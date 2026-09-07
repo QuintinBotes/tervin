@@ -1,0 +1,474 @@
+/**
+ * Form B of the glass well: one read-only xterm instance per finished Block, with the
+ * live shell last.
+ *
+ * Decision 37 of the v3 specification is *decorations first, measured, with the
+ * two-instance variant as the second prototype*, and this is the second prototype. Form A
+ * draws a Block by asking one terminal for decorations over its own rows, which buys a
+ * card that cannot insert a header row and cannot take a collapsed Block's height away.
+ * Form B buys both of those by making each finished Block a terminal of its own: the
+ * header is an ordinary DOM row above the instance, and a collapse unmounts the instance,
+ * so the rows really stop taking space.
+ *
+ * **Nothing is removed from the live terminal's scrollback.** That is the phase's own
+ * ruling and it is the reason three of the four pane-spanning features cost this form
+ * nothing: vi-mode scrollback, the replay a reattach writes back, and every scan that
+ * walks a pane's buffer all read the live terminal, and the live terminal still holds
+ * every row. What it costs instead is memory, because a Block's rows are then held twice,
+ * once in the live buffer and once in the instance that copies them. The measurement is
+ * Task 5's and `docs/PERFORMANCE.md` is where it lands.
+ *
+ * **How the rows are copied.** `@xterm/addon-serialize` 0.14.0 takes a range, and the
+ * range is exactly what this needs: `serialize({ range: { start, end } })` accepts an
+ * `IMarker` or an absolute line for each end, both inclusive, and it reads
+ * `terminal.buffer.normal` rather than the active buffer, so a Block can be copied out
+ * even while a full-screen program holds the grid. Two options are set with it and each
+ * one is load-bearing. `excludeAltBuffer` keeps `\x1b[?1049h` out of the answer, which
+ * would otherwise put the card itself on the alternate screen. `excludeModes` keeps
+ * bracketed paste and the mouse modes out, which are the live shell's state and are not
+ * facts about a Block that has ended.
+ *
+ * **What is not drawn is as deliberate as what is.** An instance that cannot honestly show
+ * what the live terminal showed is not drawn at all: a Block a full-screen program ran
+ * inside has no rows in the normal buffer to copy, because the program drew on the
+ * alternate one and `block-engine` counts rather than captures there, so the card carries
+ * the header and a sentence saying where those rows were drawn. A Block that is still
+ * running has no card at all; the live terminal is where it is being drawn, which is the
+ * one place it is true.
+ *
+ * **Module state rather than React state**, for the invariant `TerminalPane` is built on:
+ * what changes per frame does not live in React. Nothing here changes per frame, but the
+ * terminals themselves must outlive a render and be reachable from `searchInPane`, which
+ * runs outside React entirely.
+ */
+
+import { memo, useEffect, useRef, useSyncExternalStore } from "react";
+import { Terminal } from "@xterm/xterm";
+import { WebglAddon } from "@xterm/addon-webgl";
+import type { SearchAddon } from "@xterm/addon-search";
+import type { BlockStatus } from "../lib/api";
+import { chooseRenderer } from "../lib/renderer";
+import { findChrome, findPalette, toXtermTheme } from "../design/themes";
+import { BlockHeader } from "./BlockHeader";
+
+/**
+ * The most finished Blocks one pane draws an instance for.
+ *
+ * Form A's ceiling is 500 cards across the window, because a card there is a handful of
+ * decorations. A card here is a whole `Terminal`: its own buffer, its own DOM, its own
+ * renderer, and on the WebGL rung its own GPU context. WebKit keeps a per-page limit on
+ * those and drops the oldest when it is passed, which arrives as a context loss the
+ * instance below handles by falling to xterm's own renderer for that card. So the bound
+ * is not what makes the page correct; it is what keeps a long session from holding a
+ * hundred terminals it is not looking at.
+ *
+ * 50 is an order below form A's and no measurement supports it yet; Task 5's per-instance
+ * mount cost is what should move it. Past the ceiling the oldest card goes whole, and
+ * *nothing is lost by that*, which is the ruling's own payoff: those rows are still in the
+ * live terminal, where they were never removed from.
+ */
+export const MAX_BLOCK_INSTANCES = 50;
+
+/**
+ * The most rows one instance opens with.
+ *
+ * A Block is not bounded: a build log is thousands of rows, and a terminal opened at that
+ * height is thousands of rows of DOM or one canvas nothing can draw. So the instance opens
+ * at this many and carries the rest of the Block in its own scrollback, which keeps every
+ * row reachable inside the card rather than dropping any.
+ *
+ * 200 rather than a rounder number because it is comfortably more than the tallest pane a
+ * laptop draws, which is what makes it "taller than you can look at in one go" rather than
+ * a figure chosen for the look of it. A card that hits it says so under its header, so the
+ * scroll is announced rather than discovered.
+ */
+export const MAX_INSTANCE_ROWS = 200;
+
+/** What a pane is drawn with, resolved by `TerminalPane` and handed down. */
+export interface WellLook {
+  paletteId: string;
+  chromeId: string;
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+}
+
+/** A finished Block, as the column draws it. */
+export interface FinishedBlock {
+  blockId: string;
+  command: string;
+  /** A Thread ran it. The same fact `CardMeta.agent` carries, for the same header. */
+  agent: boolean;
+  status: BlockStatus;
+  durationMs: number | null;
+  /** Rows the Block covered in the live terminal, its own prompt row included. */
+  rows: number;
+  /** Columns those rows were laid out at, which is the width they are replayed at. */
+  cols: number;
+  /**
+   * What the live terminal would replay for exactly those rows, or null.
+   *
+   * Null is an answer rather than a gap, and it has one cause: a full-screen program held
+   * the grid during this Block, so the rows it drew were never in the buffer this copies
+   * from. The card says that instead of drawing an empty terminal.
+   */
+  content: string | null;
+  /** A full-screen program held the grid at some point while this Block ran. */
+  altScreen: boolean;
+  collapsed: boolean;
+}
+
+/**
+ * One instance, reachable from outside React.
+ *
+ * `term` is the terminal the card mounted; `search` is its own search addon, attached by
+ * the first search that reaches it and held here so the second one does not attach a
+ * second. The object is mutable on purpose: `TerminalPane.searchInPane` is the writer and
+ * runs from the keymap, outside any render.
+ */
+export interface BlockInstance {
+  blockId: string;
+  term: Terminal;
+  search: SearchAddon | null;
+}
+
+interface Held {
+  record: FinishedBlock;
+  instance: BlockInstance | null;
+}
+
+/** Every pane's finished Blocks, oldest first. Insertion order is `Map`'s own. */
+const wells = new Map<string, Map<string, Held>>();
+
+const listeners = new Set<() => void>();
+
+/**
+ * Bumped whenever something a reader can see has changed.
+ *
+ * A number rather than the list, for `useSyncExternalStore`'s reason: `blocksOn` builds a
+ * fresh array and identity comparison over one of those is an infinite render.
+ */
+let version = 0;
+
+function notify(): void {
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+/** Subscribe to the column's changes. Returns the unsubscribe. */
+export function subscribeWellB(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The value that changes when the column does. */
+export function wellBVersion(): number {
+  return version;
+}
+
+/**
+ * Record a Block that has just finished, so the column draws a card for it.
+ *
+ * Answers false when there is nothing to add: a Block already recorded under this id,
+ * which a duplicate event produces, or a row count below one, which a marker disposed
+ * between the event and the write callback produces.
+ */
+export function recordFinishedBlock(
+  paneId: string,
+  block: Omit<FinishedBlock, "collapsed">,
+): boolean {
+  if (block.rows < 1) return false;
+  let well = wells.get(paneId);
+  if (!well) {
+    well = new Map();
+    wells.set(paneId, well);
+  }
+  if (well.has(block.blockId)) return false;
+  well.set(block.blockId, { record: { ...block, collapsed: false }, instance: null });
+  // Oldest first, and the oldest goes whole. Its rows are still in the live terminal, so
+  // what an eviction costs is the card and not the output.
+  for (const oldest of [...well.keys()]) {
+    if (well.size <= MAX_BLOCK_INSTANCES) break;
+    well.delete(oldest);
+  }
+  notify();
+  return true;
+}
+
+/**
+ * Draw or hide a Block's body.
+ *
+ * A toggle with no argument, because the header's chevron is a toggle and a second
+ * spelling of the same state is a second thing to keep in step. Hiding it unmounts the
+ * instance, which is what makes this a collapse rather than a curtain: the terminal is
+ * disposed and its rows stop taking height.
+ */
+export function collapseBlock(paneId: string, blockId: string, collapsed?: boolean): void {
+  const held = wells.get(paneId)?.get(blockId);
+  if (!held) return;
+  held.record = { ...held.record, collapsed: collapsed ?? !held.record.collapsed };
+  notify();
+}
+
+/** Every finished Block on one pane, oldest first. */
+export function blocksOn(paneId: string): FinishedBlock[] {
+  const well = wells.get(paneId);
+  if (!well) return [];
+  return [...well.values()].map((held) => held.record);
+}
+
+/**
+ * Every mounted instance on one pane, oldest first.
+ *
+ * The door `searchInPane` comes through. A collapsed Block and a Block whose rows were
+ * never captured have no terminal, so neither appears here: what this returns is what
+ * something can actually be found in.
+ */
+export function instancesOn(paneId: string): BlockInstance[] {
+  const well = wells.get(paneId);
+  if (!well) return [];
+  const out: BlockInstance[] = [];
+  for (const held of well.values()) if (held.instance) out.push(held.instance);
+  return out;
+}
+
+/**
+ * Let go of one pane's column.
+ *
+ * The records only. The terminals belong to the components that opened them, and clearing
+ * the records is what unmounts those components, whose own cleanup disposes them. Doing it
+ * here as well would be a second disposal of the same terminal from a second owner.
+ */
+export function disposeWell(paneId: string): void {
+  if (!wells.delete(paneId)) return;
+  notify();
+}
+
+/** Let go of every pane's column. The tests' reset. */
+export function disposeAllWells(): void {
+  if (wells.size === 0) return;
+  wells.clear();
+  notify();
+}
+
+function holdInstance(paneId: string, instance: BlockInstance): void {
+  const held = wells.get(paneId)?.get(instance.blockId);
+  if (held) held.instance = instance;
+}
+
+function releaseInstance(paneId: string, blockId: string): void {
+  const held = wells.get(paneId)?.get(blockId);
+  if (held) held.instance = null;
+}
+
+/**
+ * A colour the chrome wrote, as the `#RRGGBB` xterm insists on, or null.
+ *
+ * The same reader `blockcards.ts` keeps privately, and the duplication is deliberate. One
+ * of the two prototypes is going to be deleted, and the instruction the phase carries is
+ * that deleting it should be a directory rather than a diff through the survivor. Six
+ * lines each is what that costs here.
+ */
+function wellColour(name: string): string | null {
+  const root = document.documentElement;
+  const inline = root.style.getPropertyValue(name).trim();
+  const value = inline || getComputedStyle(root).getPropertyValue(name).trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : null;
+}
+
+/** The theme an instance draws in: the pane's own, on the card's ground. */
+function instanceTheme(look: WellLook): Record<string, string> {
+  const theme = toXtermTheme(findPalette(look.paletteId), findChrome(look.chromeId));
+  const card = wellColour("--tervin-well-card");
+  // The card's fill when a chrome has written one, so form B's body and form A's tinted
+  // rows are the same colour and the owner is comparing two shapes rather than two
+  // grounds. Without a chrome applied there is nothing to read and the well's own
+  // background stays, which is the honest fallback: a guessed literal could be light.
+  return card ? { ...theme, background: card } : theme;
+}
+
+/**
+ * The column of finished Blocks, above the live terminal.
+ *
+ * Rendered only on form B, by `TerminalPane`, and it draws nothing at all until a Block in
+ * this pane has finished.
+ */
+export function WellB({ paneId, look }: { paneId: string; look: WellLook }) {
+  // Subscribed for the notification rather than for a value: `blocksOn` reads the module
+  // state directly and this is what says when to read it again.
+  useSyncExternalStore(subscribeWellB, wellBVersion, () => 0);
+  const blocks = blocksOn(paneId);
+  if (blocks.length === 0) return null;
+  return (
+    <div className="block-card-column" data-testid="well-b">
+      {blocks.map((block) => (
+        <BlockCard key={block.blockId} paneId={paneId} block={block} look={look} />
+      ))}
+    </div>
+  );
+}
+
+/** One card: an accent bar, a header row, and a body that is a terminal or a sentence. */
+const BlockCard = memo(function BlockCard({
+  paneId,
+  block,
+  look,
+}: {
+  paneId: string;
+  block: FinishedBlock;
+  look: WellLook;
+}) {
+  return (
+    <div
+      className="block-card-b"
+      data-status={block.status}
+      data-block-id={block.blockId}
+      data-testid="well-b-block"
+    >
+      {/* The bar the design draws down the side of a card. In form A it is a decoration
+          bleeding into the pane's padding, because a decoration has no margin; here it is
+          an element inside the card, which is one of the two things this form buys. */}
+      <span className="block-card-b-accent" aria-hidden="true" />
+      <div className="block-card-b-main">
+        {/* The header is the shared one, drawn as an ordinary row rather than portalled
+            into an element xterm made. Same component, same states, one rung tall. */}
+        <div className="block-card-b-head">
+          <BlockHeader
+            command={block.command}
+            status={block.status}
+            durationMs={block.durationMs}
+            collapsed={block.collapsed}
+            agent={block.agent}
+            onToggle={() => collapseBlock(paneId, block.blockId)}
+          />
+        </div>
+        {!block.collapsed &&
+          (block.content === null ? (
+            <p className="block-card-b-note">
+              {block.altScreen
+                ? "A full-screen program held the grid while this ran, so these rows were " +
+                  "never in the buffer a card copies from. They were drawn in the live " +
+                  "terminal below."
+                : "Tervin recorded no rows for this command."}
+            </p>
+          ) : (
+            <BlockInstanceView paneId={paneId} block={block} look={look} />
+          ))}
+      </div>
+    </div>
+  );
+});
+
+/**
+ * One finished Block's own terminal.
+ *
+ * Created on mount and disposed on unmount, which is the whole of the lifetime: a collapse
+ * unmounts this component, and so does the pane closing, the form switching and the card
+ * falling off the end of the bound.
+ */
+function BlockInstanceView({
+  paneId,
+  block,
+  look,
+}: {
+  paneId: string;
+  block: FinishedBlock;
+  look: WellLook;
+}) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const lookRef = useRef(look);
+  lookRef.current = look;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const a = lookRef.current;
+    // Opened at the Block's own row count, so the card is the height of what it holds and
+    // nothing scrolls that does not have to. A Block past the ceiling opens at the ceiling
+    // and keeps the rest in scrollback, which is why `scrollback` is the whole Block.
+    const rows = Math.max(1, Math.min(block.rows, MAX_INSTANCE_ROWS));
+    const term = new Terminal({
+      // Proposed API for the same reason the pane sets it, and because a future reader of
+      // this file will reach for a decoration on a card as the first thing they try.
+      allowProposedApi: true,
+      // No PTY is behind this and there never will be. The rows have already happened;
+      // there is nothing for a keystroke here to mean, and `disableStdin` is xterm's own
+      // way of saying so rather than a handler that swallows keys.
+      disableStdin: true,
+      // A cursor is a claim that something is waiting for you to type. Nothing is.
+      cursorInactiveStyle: "none",
+      cursorBlink: false,
+      rows,
+      cols: Math.max(1, block.cols),
+      scrollback: Math.max(0, block.rows - rows),
+      fontFamily: a.fontFamily,
+      fontSize: a.fontSize,
+      lineHeight: a.lineHeight,
+      theme: instanceTheme(a),
+      convertEol: false,
+    });
+
+    // The same ladder the live terminal is on, and deliberately not a hand-picked `dom`
+    // for the cards. A WebGL context per instance is precisely the cost Task 5 measures,
+    // and choosing the floor here would answer that question by refusing to ask it.
+    //
+    // No `markRendererAttempt`: the crash marker is one key for the whole application and
+    // it is the *pane's* protocol, written before a pane's first paint and cleared when it
+    // survives. A card opens inside a run a pane has already recorded as survived, and a
+    // mark and a clear per finished command would trade a real signal for noise.
+    const { mode } = chooseRenderer();
+    host.replaceChildren();
+    term.open(host);
+    if (mode === "webgl") {
+      try {
+        const webgl = new WebglAddon();
+        // Context loss is ordinary here in a way it is not for a pane: a page holds a
+        // limited number of WebGL contexts and a long session opens one card after
+        // another, so the oldest card is the one the browser drops. Dropping the addon
+        // leaves that card drawing through xterm's own renderer, which is slower and
+        // correct.
+        webgl.onContextLoss(() => webgl.dispose());
+        term.loadAddon(webgl);
+      } catch {
+        // xterm's built-in renderer stays. There is no rung between the two since 6.0.0.
+      }
+    }
+
+    term.write(block.content ?? "", () => {
+      // The top of the Block, not the bottom of it. A card is read from its command
+      // downwards, which is the opposite of a live terminal.
+      term.scrollToTop();
+    });
+    holdInstance(paneId, { blockId: block.blockId, term, search: null });
+
+    return () => {
+      releaseInstance(paneId, block.blockId);
+      term.dispose();
+      // xterm's dispose is not guaranteed to detach its own element.
+      host.replaceChildren();
+    };
+    // Built once. A theme or font change is applied in place by the effect below, for the
+    // reason the pane gives: rebuilding would throw the rows away and copy them again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The pane's face and colours, applied in place. A card is on the pane's own appearance
+  // rather than on a snapshot of whatever was in force when the command ended.
+  useEffect(() => {
+    const instance = instancesOn(paneId).find((held) => held.blockId === block.blockId);
+    if (!instance) return;
+    instance.term.options.theme = instanceTheme(look);
+    instance.term.options.fontFamily = look.fontFamily;
+    instance.term.options.fontSize = look.fontSize;
+    instance.term.options.lineHeight = look.lineHeight;
+  }, [paneId, block.blockId, look]);
+
+  return (
+    <div
+      className="block-card-b-body"
+      data-testid="well-b-instance"
+      data-block-id={block.blockId}
+      ref={hostRef}
+    />
+  );
+}

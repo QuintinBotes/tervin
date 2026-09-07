@@ -117,6 +117,13 @@ const TERMINAL_TEXT = new Set([
   'surfaces/settings/useSettings.ts: fontSize: "",',
   'surfaces/settings/useSettings.ts: fontSize: profile.font_size ? String(profile.font_size) : "",',
   "surfaces/settings/terminal.tsx: onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
+  // Form B's three, and each is the same terminal size taking a third route. A finished
+  // Block's card is a terminal, so it is built with the pane's own size and has it applied
+  // in place afterwards exactly as the live one does; `WellLook.fontSize` is the type
+  // annotation the pair travel on, listed for the reason the store's own is.
+  "terminal/WellB.tsx: fontSize: number;",
+  "terminal/WellB.tsx: fontSize: a.fontSize,",
+  "terminal/WellB.tsx: instance.term.options.fontSize = look.fontSize;",
 ]);
 
 /**

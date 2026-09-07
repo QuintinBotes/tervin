@@ -1485,11 +1485,70 @@ across a reflow, and a line whose cell count and character count disagree, which
 double-width character or a combining mark, is left uncoloured rather than coloured at the wrong
 columns.
 
+### Form B is a terminal per finished Block, and what spans a pane is what it costs
+
+The second prototype, `ui/src/terminal/WellB.tsx`, behind `appearance.wellForm === "b"`. A finished
+Block becomes a read-only `Terminal` of its own, opened at the Block's row count above the live
+shell; the header is an ordinary DOM row on `--h-32` rather than a box drawn over a terminal line,
+and a collapse unmounts the instance, so the rows really stop taking height. Those two are the whole
+of what this form buys, and they are exactly the two things a decoration cannot do.
+
+**Nothing is removed from the live terminal's scrollback**, which is the phase's own ruling and is
+what decides the rest of this section. The rows are *copied* into the card and left where they were,
+so three of the four pane-spanning features cost this form nothing: vi-mode scrollback, the replay a
+reattach writes back, and every scan that walks a pane's buffer all read the live terminal, and the
+live terminal is unchanged. What it costs instead is memory, because a Block's rows are then held
+twice. Moving the rows out would have made each of those three a second question about which buffer
+to ask.
+
+**The copy is `SerializeAddon`'s range**, which 0.14.0 offers directly: `serialize({ range: { start,
+end } })` takes an `IMarker` or an absolute line at each end, both inclusive, and reads
+`terminal.buffer.normal` rather than the active buffer. Two options travel with it and each is
+load-bearing. `excludeAltBuffer` keeps a `\x1b[?1049h` out of the answer, which would otherwise put
+the card itself on the alternate screen. `excludeModes` keeps bracketed paste and the mouse modes
+out, because those are the live shell's state rather than facts about a command that has ended.
+
+**Search is the one feature that needed code, and it is the one this form genuinely pays for.** A
+match inside a finished Block is in the live terminal too, so a search that stopped there would still
+report it; what it would not do is mark the card the user is looking at. So `searchInPane` runs the
+live terminal's addon and then every instance's own, each with its own cursor and its own
+decorations, and `clearSearch` clears all of them. That is one `findNext` per finished Block per
+keystroke, and it is what Task 5's search row measures.
+
+**A card that cannot honestly show what the live terminal showed is not drawn.** A Block a
+full-screen program ran inside has no rows in the normal buffer to copy, because the program drew on
+the alternate one and `block-engine` counts rather than captures there; that Block gets its header
+and a sentence saying where those rows were, not an empty terminal. The flag is read off
+`onBufferChange` while the Block runs rather than at the end, because `vim` has usually exited by the
+time the shell reports the exit status. A Block that is still *running* gets no card at all: the live
+terminal is the one place it is true.
+
+**The instances ride the renderer ladder rather than choosing a rung.** `chooseRenderer` answers for
+a card exactly as it does for a pane, so a WebGL context per instance is the cost the measurement
+sees rather than one the code dodged; a context loss drops that card to xterm's own renderer, which
+is ordinary here in a way it is not for a pane, because a page holds a limited number of contexts and
+a long session opens one card after another. They do not write the crash marker: that key is one for
+the whole application and it is the pane's protocol, and a mark and a clear per finished command
+would trade a real signal for noise. Two ceilings are named in the module with their reasoning:
+`MAX_BLOCK_INSTANCES` at 50 per pane, an order below form A's card bound because a card here is a
+whole terminal, and `MAX_INSTANCE_ROWS` at 200, past which the instance opens at the ceiling and
+carries the rest of the Block in its own scrollback. An evicted card costs nothing but the card,
+which is the ruling's payoff: its rows are still in the live terminal.
+
+**The live terminal keeps the height the shell was told about.** The column is `flex: none` above it
+and the box they share is what scrolls, so a command ending does not resize the grid and reflow the
+session. The pane's strips stay outside that box, so a strip saying what is happening to your
+keystrokes does not scroll away with the output. How far the finished rows go out of sight in the
+live terminal is however far its own buffer allows: xterm cannot scroll past the last row it holds,
+and writing blank rows to push them up would be bytes the shell did not send.
+
 **Neither form changes what the terminal shows.** The bytes reach xterm untouched, nothing is removed
-from any buffer, and every row a card draws over is still there for copy, search, `serialize` and
-vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up and Command-Down walk:
-the card registry is a second reader of the same markers, keyed by Block id, kept apart so that the
-chord's index does not go with whichever prototype loses.
+from any buffer, and every row a card draws over or copies is still there for copy, search,
+`serialize` and vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up and
+Command-Down walk: both registries are second readers of the same markers, keyed by Block id, kept
+apart so that the chord's index does not go with whichever prototype loses.
+
+### The keyboard on a pane, and what a picker is allowed to send
 
 **Unhandled keys reach the terminal.** `runAction` returns a bool and only a handled action calls
 `preventDefault`, which is what keeps `vim` and `emacs` usable and why the keymap is data with

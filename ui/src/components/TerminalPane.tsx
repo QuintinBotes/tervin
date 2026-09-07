@@ -50,7 +50,7 @@
  * state, not to guess around.
  */
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
@@ -143,6 +143,18 @@ import {
 import type { CardView } from "../terminal/blockcards";
 import { disposePathsOn, refreshPaths } from "../terminal/pathdecorations";
 import { BlockHeader } from "../terminal/BlockHeader";
+// Form B of the glass well, behind the other arm of the same setting, and kept in its own
+// module for the same reason form A is: whichever prototype loses is deleted as a file
+// rather than unpicked from this one.
+import {
+  WellB,
+  disposeWell,
+  instancesOn,
+  recordFinishedBlock,
+  subscribeWellB,
+  wellBVersion,
+  type WellLook,
+} from "../terminal/WellB";
 
 interface Props {
   paneId: string;
@@ -200,6 +212,29 @@ interface Handles {
    * longer being edited, so nothing would ever read it.
    */
   prompt: { marker: IMarker; col: number } | null;
+  /**
+   * Where each open Block began, for form B only, keyed by Block id.
+   *
+   * The same marker `marks` holds and never a second one, because two markers on one row
+   * are two answers to where a Block starts. `marks` is a list in start order and is what
+   * the Block chords walk; this is the lookup a `block://finished` needs, which arrives
+   * naming an id and nothing else.
+   *
+   * Empty on form A, which uses `blockcards.ts`'s own registry for the same job. The entry
+   * is dropped when the Block ends and when the marker disposes itself, which is what a
+   * scrollback trim does to the row it sits on.
+   */
+  blockStarts: Map<string, IMarker>;
+  /**
+   * A full-screen program has held the grid since the current Block started.
+   *
+   * Form B's honesty check. A Block a TUI ran inside has no rows in the normal buffer to
+   * copy, because the program drew on the alternate one, so its card is drawn as a header
+   * and a sentence rather than as an empty terminal. Read off the buffer's own type when
+   * it changes rather than at the end, because `vim` has usually exited by the time the
+   * shell reports the exit status.
+   */
+  altSinceBlockStart: boolean;
   /**
    * Why this pane is not recording command boundaries, in the words it already used,
    * or null.
@@ -579,16 +614,28 @@ useWorkspace.subscribe((state, previous) => {
  */
 function searchAddonFor(handles: Handles): SearchAddon | null {
   if (handles.disposed) return null;
-  if (!handles.search) {
+  return attachSearch(handles);
+}
+
+/**
+ * The half of the above that is about a terminal rather than about a pane.
+ *
+ * Form B puts a second terminal on a pane for every finished Block, and each of them needs
+ * its own addon: the addon holds the cursor a `findNext` advances and the decorations it
+ * paints, so one shared between terminals would be one search walking several buffers at
+ * once. The shape is the same either way, which is why it is one function.
+ */
+function attachSearch(target: { term: Terminal; search: SearchAddon | null }): SearchAddon | null {
+  if (!target.search) {
     if (!searchAddonCtor) {
       void loadSearchAddon();
       return null;
     }
     const addon = new searchAddonCtor();
-    handles.term.loadAddon(addon);
-    handles.search = addon;
+    target.term.loadAddon(addon);
+    target.search = addon;
   }
-  return handles.search;
+  return target.search;
 }
 
 /** Where the image addon stands for one pane. Every value is an observation. */
@@ -869,18 +916,45 @@ export function searchInPane(
       activeMatchColorOverviewRuler: BRAND.accent,
     },
   };
-  try {
-    return forward ? search.findNext(query, opts) : search.findPrevious(query, opts);
-  } catch {
-    // An in-progress regex such as `[` is a parse error, not a failure worth
-    // surfacing — the user is still typing.
-    return false;
+  const run = (addon: SearchAddon): boolean => {
+    try {
+      return forward ? addon.findNext(query, opts) : addon.findPrevious(query, opts);
+    } catch {
+      // An in-progress regex such as `[` is a parse error rather than a failure worth
+      // surfacing, because the user is still typing.
+      return false;
+    }
+  };
+  // The live terminal first, because it is where the pane's own cursor is and where a
+  // match the user is about to walk with ⌘G lives.
+  let found = run(search);
+  /*
+   * And then every finished Block's own instance, on form B.
+   *
+   * The rows are in the live terminal too, so a search that stopped here would still
+   * *report* a match; what it would not do is mark the card the user is looking at, and a
+   * highlight painted onto rows the column has scrolled out of view is a search that
+   * answers yes and shows nothing. So each instance is searched in its own right, with its
+   * own addon and its own cursor. Empty on form A, where there are no instances, so the
+   * loop costs a map lookup.
+   *
+   * Every instance runs, rather than stopping at the first: a query typed into the overlay
+   * is a question about the whole pane, and the marks are what say where the answers are.
+   * The per-keystroke cost of that is one of the four pane-spanning features Task 5
+   * measures, and it is the one form B genuinely pays for.
+   */
+  for (const instance of instancesOn(paneId)) {
+    const addon = attachSearch(instance);
+    if (addon && run(addon)) found = true;
   }
+  return found;
 }
 
 export function clearSearch(paneId: string): void {
   // `?.` on the addon too: a pane that was never searched has no decorations to clear.
   handlesByPane.get(paneId)?.search?.clearDecorations();
+  // And the cards', which are the marks the user can actually see on form B.
+  for (const instance of instancesOn(paneId)) instance.search?.clearDecorations();
 }
 
 /**
@@ -2470,6 +2544,16 @@ interface LinkActions {
 
 export function TerminalPane({ paneId, active, onFocus }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * The box the well's column and the live terminal share.
+   *
+   * Always rendered, on both forms, and that is the point of it rather than an oversight:
+   * the host below is created once at mount and the terminal's element is put inside it,
+   * so a wrapper that came and went with the setting would take a live shell's element out
+   * of the document on a form switch. On form A it holds one child at the pane's own
+   * height, which is the box that was there before this existed.
+   */
+  const columnRef = useRef<HTMLDivElement | null>(null);
   // The bordered element, which is the terminal's container rather than xterm's own
   // host: marking the host would put the line inside the padding, across the output.
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -2638,6 +2722,43 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     disposeCardsOn(handles.term);
     disposePathsOn(handles.term);
   }, [wellForm, paneId]);
+
+  // And leaving form B takes its column with it, for the mirror of that reason: a card
+  // left standing would be a terminal drawing rows the live terminal is drawing again
+  // below it, with no arm rendering it and nothing to collapse it from. The terminals go
+  // with the components, which is what clearing the records unmounts.
+  useEffect(() => {
+    if (wellForm === "b") return;
+    disposeWell(paneId);
+  }, [wellForm, paneId]);
+
+  /**
+   * Where the column and the live terminal scroll together.
+   *
+   * The live shell is the last thing in it and stays in view, so a Block finishing pushes
+   * the column up rather than pushing the prompt off the bottom. Subscribed to the
+   * registry's version because the cards are outside React's own tree from this
+   * component's point of view: `WellB` is what renders them and this is what owns the box
+   * they are in.
+   */
+  const wellBAt = useSyncExternalStore(subscribeWellB, wellBVersion, () => 0);
+  useEffect(() => {
+    const column = columnRef.current;
+    if (wellForm !== "b" || !column) return;
+    column.scrollTop = column.scrollHeight;
+  }, [wellForm, wellBAt]);
+
+  /**
+   * The pane's appearance as one value, so a card is not rebuilt for a render.
+   *
+   * `WellB`'s instances apply this in place, exactly as the live terminal does, and the
+   * effect that applies it is keyed on the object. Without the memo every render of this
+   * component would rewrite every card's theme and font.
+   */
+  const wellLook = useMemo<WellLook>(
+    () => ({ paletteId, chromeId, fontFamily, fontSize, lineHeight: appearance.lineHeight }),
+    [paletteId, chromeId, fontFamily, fontSize, appearance.lineHeight],
+  );
 
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [pasteConfirm, setPasteConfirm] = useState<PasteConfirm | null>(null);
@@ -2909,6 +3030,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
+        blockStarts: new Map(),
+        altSinceBlockStart: false,
         prompt: null,
         noBlocksReason: null,
         renderer: attached,
@@ -3573,6 +3696,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     // the ones it was placed on — and the keys it swallows are the ones the editor needs.
     const altScreenSub = term.buffer.onBufferChange(() => {
       if (term.buffer.active.type !== "normal") exitScrollback(paneId);
+      // Remembered rather than read at the end, because the program has usually exited by
+      // the time the shell reports the exit status and the buffer is back to normal. What
+      // it decides is one thing: whether form B may draw this Block's rows at all.
+      if (term.buffer.active.type === "alternate") handles.altSinceBlockStart = true;
       // The other well, handed to the grid itself.
       //
       // The pane's own rectangle changes through `data-alt-screen` and a rule in
@@ -3641,6 +3768,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             agent: block.thread_id !== null,
           });
         }
+        // Form B holds the same marker under the Block's id, because the event that ends
+        // the Block names an id and the list above is keyed by nothing. Cleared with the
+        // marker so a trimmed row does not leave an entry pointing at line -1.
+        if (appearanceRef.current.wellForm === "b") {
+          handles.blockStarts.set(block.id, marker);
+          marker.onDispose(() => {
+            if (handles.blockStarts.get(block.id) === marker) {
+              handles.blockStarts.delete(block.id);
+            }
+          });
+          // The same 500 the list above carries, for the same stated reason: a Block that
+          // starts and never reports an end leaves an entry, and a session that never
+          // scrolls trims nothing that would remove it. Oldest first, which is `Map`'s own
+          // order, and the loss is a card for a command that never finished.
+          for (const oldest of handles.blockStarts.keys()) {
+            if (handles.blockStarts.size <= 500) break;
+            handles.blockStarts.delete(oldest);
+          }
+        }
+        // A new Block, so whatever the last one saw is not this one's evidence.
+        handles.altSinceBlockStart = term.buffer.active.type === "alternate";
       });
     });
 
@@ -3655,7 +3803,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      */
     const finishedUnlisten = api.on<api.BlockSummary>("block://finished", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
-      if (appearanceRef.current.wellForm !== "a") return;
+      const form = appearanceRef.current.wellForm;
+      if (form === "b") {
+        finishBlockB(block);
+        return;
+      }
+      if (form !== "a") return;
       // Inside a write callback for the reason the marker's registration is: `term.write`
       // is buffered, so the cursor has not necessarily reached the command's last line at
       // the moment this event arrives, and the row count would be short.
@@ -3673,6 +3826,71 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         closeCard(block.id, block.status, block.duration_ms, rows);
       });
     });
+
+    /**
+     * The same event, answered the way form B answers it.
+     *
+     * The Block's rows are *copied* out of the live terminal and written into a card of
+     * its own, and the live terminal keeps every one of them: the phase's ruling is that
+     * nothing is removed from the live scrollback, because vi-mode scrollback, the replay
+     * a reattach writes back and every scan across panes read it. What that costs is the
+     * rows held twice, which is what Task 5 measures.
+     *
+     * The copy is `SerializeAddon`'s range, which 0.14.0 offers directly: `start` and
+     * `end` take a marker or an absolute line, both ends inclusive, and it reads
+     * `buffer.normal` rather than the active buffer. `excludeAltBuffer` is what keeps a
+     * `\x1b[?1049h` out of the answer, which would put the card itself on the alternate
+     * screen; `excludeModes` keeps the live shell's bracketed-paste and mouse modes out,
+     * because those are the shell's state rather than facts about a command that ended.
+     */
+    function finishBlockB(block: api.BlockSummary): void {
+      // The write callback for the reason form A uses one: `term.write` is buffered, so at
+      // the moment this arrives the cursor has not necessarily reached the command's last
+      // line and the copy would stop short of the output.
+      term.write("", () => {
+        if (handles.disposed) return;
+        const start = handles.blockStarts.get(block.id);
+        handles.blockStarts.delete(block.id);
+        const alt = handles.altSinceBlockStart;
+        handles.altSinceBlockStart = false;
+        // A Block whose first row has been trimmed out of scrollback has nothing left to
+        // copy, and a marker that never registered is the `vim`-exited case. Neither is an
+        // error and neither draws a card: what a card would say there is invented.
+        if (!start || start.line < 0) return;
+        const buffer = term.buffer.active;
+        // The Block's own first row through to wherever the cursor is now, which is form
+        // A's arithmetic and for form A's reason: the next Block's marker does not exist
+        // yet, because the shell has not drawn the next prompt.
+        const last = buffer.baseY + buffer.cursorY;
+        const rows = last - start.line + 1;
+        recordFinishedBlock(paneId, {
+          blockId: block.id,
+          command: block.command,
+          agent: block.thread_id !== null,
+          status: block.status,
+          durationMs: block.duration_ms,
+          rows,
+          cols: term.cols,
+          // Not drawn as if it could be. A full-screen program drew on the alternate
+          // buffer, which this does not read and `block-engine` does not capture, so the
+          // card carries the header and says where those rows were.
+          content: alt
+            ? null
+            : handles.serialize.serialize({
+                range: { start, end: last },
+                excludeAltBuffer: true,
+                excludeModes: true,
+              }),
+          altScreen: alt,
+        });
+        // The live terminal's own view goes to the bottom, so what it shows is the prompt
+        // waiting for the next command rather than the rows the card above now carries.
+        // How far the finished rows go out of sight is however far the buffer allows:
+        // xterm cannot scroll past the last row it holds, and writing blank rows to push
+        // them up would be bytes the shell did not send.
+        term.scrollToBottom();
+      });
+    }
 
     /**
      * Paths on the rows that are on screen, re-read when the screen changes.
@@ -4169,6 +4387,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // cards too; this is the branch where the terminal itself is about to be disposed.
       disposeCardsOn(term);
       disposePathsOn(term);
+      // And form B's column, for the same reason and the same branch: a pane that is only
+      // moving keeps its cards, and this is where the terminal itself is about to go.
+      disposeWell(paneId);
       // Held image-gate bytes go with the pane: an addon fetch resolving after this
       // must find nothing to write into a disposed terminal.
       handles.images.dispose();
@@ -4477,11 +4698,44 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           </div>
         )}
         <div
-          ref={hostRef}
-          // `display: flex` rather than block: if anything ever does leave a second
-          // element behind, it cannot silently stack and shrink the real terminal.
-          style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
-        />
+          ref={columnRef}
+          // The well's column and the live terminal, in that order, in one scrolling box.
+          //
+          // On form A it is a flex column with a single child at `height: 100%`, which is
+          // exactly the box the host used to be, and `overflow` is left alone so form A's
+          // accent bar still bleeds three pixels into the pane's padding. On form B the
+          // cards stack above the live terminal and this is what scrolls, with the shell
+          // last and in view.
+          //
+          // The bars are outside it, in the box this sits in, so a strip saying what is
+          // happening to your keystrokes does not scroll away with the output.
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
+            overflowY: wellForm === "b" ? "auto" : undefined,
+          }}
+        >
+          {wellForm === "b" && <WellB paneId={paneId} look={wellLook} />}
+          <div
+            ref={hostRef}
+            // `display: flex` rather than block: if anything ever does leave a second
+            // element behind, it cannot silently stack and shrink the real terminal.
+            //
+            // `flex: none` so a column of cards above it takes its space from the scroll
+            // rather than from the grid. The row count is what the shell was told, and
+            // shrinking it every time a command ended would reflow the whole session.
+            style={{
+              width: "100%",
+              height: "100%",
+              flex: "none",
+              display: "flex",
+              minHeight: 0,
+            }}
+          />
+        </div>
 
         {/*
           The Block cards' headers, drawn into elements xterm owns.

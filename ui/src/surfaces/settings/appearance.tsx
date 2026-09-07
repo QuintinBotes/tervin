@@ -920,12 +920,11 @@ export function AppearanceSection() {
  * presenting it as a preference, because a setting that is going to be taken away is a
  * different thing from one that is not.
  *
- * **The second segment is offered while it draws form A, and that is stated on the row.**
- * Form B is phase 2d's Task 4 and does not exist yet. Removing the segment until it does
- * would make this control appear in one release and grow an option in the next with
- * nothing saying why; naming the state is what this product does with a capability it does
- * not have yet, and a segment that silently drew the other form would be the fake parity
- * `docs/DESIGN.md` rejects by name.
+ * **Both segments draw their own form now.** The second one was offered for one task while
+ * it still drew form A, with the row saying so, because a control that appeared in one
+ * release and grew an option in the next would say nothing about why. Task 4 built it, so
+ * what the row says changed with it: the sentence under the control describes what each
+ * form does rather than what one of them does not do yet.
  */
 function WellFormField() {
   const s = useWorkspace();
@@ -952,13 +951,13 @@ function WellFormField() {
           why={
             form === "a"
               ? "One terminal a pane, with each Block tinted over its own rows and its header drawn on the line the prompt was on. Collapsing draws a curtain over the rows rather than taking their height away."
-              : "One read-only terminal per finished Block above the live shell, which gets a real header row and a real collapse. Not built yet: panes draw the decorations form until it is."
+              : "One read-only terminal per finished Block above the live shell, which gets a real header row and a real collapse. The rows are copied rather than moved, so a pane holds each finished Block twice."
           }
           onChange={(wellForm) => {
             s.setAppearance({ wellForm });
             s.pushNotice(
               wellForm === "b"
-                ? "Form B is not built yet, so panes keep drawing the decorations form. The choice is stored and takes effect when it lands."
+                ? "Panes draw each finished Block in a terminal of its own from now on. The ones already open start at their next command."
                 : "Panes opened from now on draw Blocks as decorations. The ones already open keep what they have until their next command.",
             );
           }}

@@ -265,8 +265,11 @@ describe("a Block becoming a card in a mounted pane", () => {
     await atAPrompt();
     emit("block://started", summary({}));
 
-    // Not "a card with nothing in it": nothing is registered, so the pane on form B is
-    // the pane this product shipped before phase 2d. The arm that draws form B is Task 4.
+    // Not "a card with nothing in it": nothing is registered at all, so the grid on form B
+    // is the grid this product shipped before phase 2d and the two prototypes cannot draw
+    // over each other. What form B does with the same events is
+    // `ui/src/terminal/wellb.dom.test.tsx`'s; a Block that has only *started* is drawn in
+    // the live terminal under both forms, so there is no header here either way.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(cards()).toEqual([]);
     expect(document.querySelector(".block-card-header")).toBeNull();

@@ -60,21 +60,24 @@ describe("choosing which well form draws", () => {
     // `ChoiceRow`'s own rule: a per-option `title` is not readable by touch, by keyboard,
     // or by anyone who does not hover.
     expect(view.getByText(/tinted over its own rows/)).toBeTruthy();
-    expect(view.queryByText(/Not built yet/)).toBeNull();
+    // One sentence, about the form in force. Both at once would be a comparison table
+    // rather than a statement of what this pane is doing.
+    expect(view.queryByText(/read-only terminal per finished Block/)).toBeNull();
   });
 
-  it("stores_the_second_form_and_says_plainly_that_it_is_not_built", () => {
+  it("stores_the_second_form_and_says_what_it_costs_rather_than_only_what_it_draws", () => {
     const view = render(<SettingsSurface />);
     fireEvent.click(segments(view)[1]!);
 
     expect(useWorkspace.getState().appearance.wellForm).toBe("b");
-    // The sentence changes with the choice, and the arm with nothing behind it says so.
-    // A segment that silently drew the other form would be the fake parity the design
-    // document rejects by name.
-    expect(view.getByText(/Not built yet/)).toBeTruthy();
+    // The sentence changes with the choice, and it names the thing a user cannot see: the
+    // rows are copied and not moved, so a pane holds every finished Block twice. That is
+    // the ruling this form is built on, said where the choice is made.
+    expect(view.getByText(/read-only terminal per finished Block/)).toBeTruthy();
+    expect(view.getByText(/holds each finished Block twice/)).toBeTruthy();
     expect(
-      useWorkspace.getState().notices.some((n) => n.includes("not built yet")),
-      "choosing a form with no renderer behind it says nothing about it",
+      useWorkspace.getState().notices.some((n) => n.includes("terminal of its own")),
+      "changing the form says nothing about when it takes effect",
     ).toBe(true);
   });
 
