@@ -1,0 +1,1560 @@
+/**
+ * The seven measurements behind `docs/PERFORMANCE.md`'s section "The glass well, form A".
+ *
+ * Form A draws every Block as a card out of xterm.js decorations: one bottom-layer
+ * `backgroundColor` decoration per row, a top-layer header over the shell's own prompt
+ * row, an accent bar the height of the Block, and a curtain when it is collapsed. What
+ * that costs is not a thing anybody can reason about from the source, because the cost
+ * lives in `BufferDecorationRenderer._doRefreshDecorations`, which walks **every**
+ * decoration on the terminal on **every** rendered viewport change. These scenarios are
+ * how the section's numbers were taken.
+ *
+ * The rows are numbered as `PERFORMANCE.md` numbers them, 1 through 7, and each scenario
+ * appends its own reading to `artifacts/e2e/well/well.json` through `appendWellRun`. A
+ * reading that could not be taken is `notTaken(reason)` and never an estimate. Two of the
+ * seven are observations rather than timings, which is how the brief asked for them: (3)
+ * and (4) answer with the evidence beside the answer, and (3) leaves its evidence as
+ * pictures under `tests/e2e/baselines/well/`. Those pictures are not compared against
+ * anything and the README beside them says so.
+ *
+ * ## This window is hidden, and everything below follows from that
+ *
+ * `document.visibilityState` on the harness's window is `hidden`, `document.hidden` is
+ * true, and `document.timeline.currentTime` was frozen at 166 ms across four seconds.
+ * **WebKit services no `requestAnimationFrame` callback for it at all**: a sampler that
+ * asked for frames recorded none in two seconds, and five WKWebView snapshots did not
+ * drive one either. `visual.ts` records the same fact from the other side, where a
+ * transition that never advances is what made `settleAnimations` necessary.
+ *
+ * So a display-frame reading cannot be taken here, and row 6's is written as not taken.
+ * What can be taken is the *work* a frame does, because that work is ordinary JavaScript
+ * and DOM writes: `installFrameQueue` replaces `window.requestAnimationFrame` with a queue
+ * this harness flushes, and every "frame" below is one flush of that queue, timed inside
+ * the page. Everything the product would run in a frame runs in it, in order, including
+ * the whole decoration walk. What is *not* in the number is the compositing a visible
+ * window would then do, so every figure from a pumped frame is a floor rather than the
+ * whole cost, and the section says so beside each one.
+ *
+ * The shim is installed before the Terminal surface is opened, and that ordering is
+ * load-bearing: `RenderDebouncer` holds the id of the frame it has already asked for, and
+ * a terminal that asked before the shim was installed is wedged behind a callback WebKit
+ * will never run. Measured, not reasoned: a shim installed after the pane existed left
+ * the pane with one card, no decoration element at all, and a canvas still showing the
+ * previous scenario's output.
+ *
+ * ## The instrument, and why it is not in the build you are reading
+ *
+ * Five of the seven need the terminal object itself: to register a probe decoration, to
+ * read a selection back, to time a path refresh. `TerminalPane.tsx` carried a temporary
+ * `window.__tervinWell` for the measured run and the line was reverted before the commit,
+ * exactly as the `term.open` measurement above it in `PERFORMANCE.md` reverted its marks.
+ * So on the tree as committed these scenarios find no hook and record the row as not
+ * taken, naming the hook. That is the honest failure mode: it says the reading is absent
+ * and why, rather than passing quietly on a window it could not ask anything.
+ *
+ * ## The walk, and how it is timed without patching xterm
+ *
+ * `_doRefreshDecorations` iterates `DecorationService.decorations`, which is a
+ * `SortedList` keyed on `marker.line`, so the decoration on the lowest line is visited
+ * first and the one on the highest line last. Each visit ends in
+ * `decoration.onRenderEmitter.fire(element)` for any decoration that has an element,
+ * whether or not it is on screen. So two probe decorations, one on the first line of the
+ * buffer and one on the last, bracket the whole walk: the low one stamps
+ * `performance.now()` and the high one records the difference. Nothing is patched and
+ * nothing is estimated; the number is the time xterm spent between the two ends of its
+ * own loop.
+ *
+ * A probe's element exists only once its row has been inside the viewport during a
+ * refresh, which is also true of every row tint form A registers, so the probes are
+ * installed with the viewport parked on their rows and a frame pumped before the next
+ * step.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import { Key } from "webdriverio";
+
+import { appPid, appWebkitPids } from "./app";
+import { compare, crop, decode, encode } from "./image";
+import { waitForWorkspace } from "./ipc";
+import {
+  keepOnlyOnePane,
+  openScratchPane,
+  openTerminalSurface,
+  paneIds,
+  runInNamedPane,
+  typeInNamedPane,
+  waitForBlock,
+} from "./pane";
+import { median, residentProcesses, residentTotalKib } from "./renderer-comparison";
+import { clearRendererState, macosProductVersion, settle } from "./visual";
+import {
+  appendWellRun,
+  deviceRectFrom,
+  frameStats,
+  headCommit,
+  hexOf,
+  methodLine,
+  notTaken,
+  pixelAt,
+  rangeOf,
+  screenIsLocked,
+  taken,
+  writeWellPicture,
+  xtermVersion,
+} from "./well";
+
+/**
+ * How many times each timing is taken.
+ *
+ * Five, which is the register `PERFORMANCE.md` publishes in: a median with the range of
+ * the five beside it. Overridable so a debugging pass can take one, and the section says
+ * which number it was written from.
+ */
+const RUNS = Math.max(1, Number(process.env.TERVIN_WELL_RUNS ?? "5") || 1);
+
+/**
+ * How many Blocks the second measurement makes, and how many rows of output each prints.
+ *
+ * 500 and 19 are the brief's own figures, one row short of twenty so that the Block's own
+ * prompt row makes it up. 500 is also `MAX_CARDS`, so this is the registry at its ceiling
+ * rather than near it, and 500 Blocks of 20 rows is 10,000 rows, which is exactly the
+ * default scrollback: what that costs is part of the reading rather than a flaw in it.
+ */
+const BLOCKS = Math.max(1, Number(process.env.TERVIN_WELL_BLOCKS ?? "500") || 1);
+const ROWS_PER_BLOCK = 19;
+
+/** How many commands are typed into the pane before waiting for the shell to catch up. */
+const BLOCK_CHUNK = 25;
+
+/** Frames pumped per sampling run. Sixty, which is a second of a display that ran. */
+const FRAMES_PER_RUN = 60;
+
+/** Frames row 6 pumps one at a time, so the shells' output arrives between them. */
+const YES_FRAMES = 40;
+
+/**
+ * Lines of `yes` each of the twelve panes writes, per run.
+ *
+ * Bounded, and the bound is not tidiness. `yes` on its own writes as fast as the pipe will
+ * take it, the pane's pump reads it into an unbounded channel, and a window WebKit is not
+ * painting drains that channel only when this harness asks it to: a first attempt at ten
+ * unbounded seconds a run took the application to 2.8 GB resident with the machine at a
+ * load average of sixteen, and was stopped rather than finished. A hundred thousand lines
+ * is seven hundred kilobytes a pane, which is well past the ten thousand rows a pane's
+ * scrollback keeps and ends by itself.
+ */
+const YES_LINES = 100_000;
+
+/** Panes row 6 opens. Twelve, as the brief says, and as the `term.open` row measured. */
+const YES_PANES = 12;
+
+/**
+ * Screens the element pass walks per round trip.
+ *
+ * Twenty-five, because a pass at thirteen thousand decorations costs tens of milliseconds
+ * a frame and one WebDriver call has two minutes before it is abandoned.
+ */
+const ELEMENT_PASS_STEPS = 25;
+
+/** The decoration counts row 2 sweeps through, on top of what the Blocks registered. */
+const EXTRA_DECORATIONS = [0, 2_000, 5_000, 10_000];
+
+/** What the `before` hook established, for the scenarios to read. */
+let method = "";
+let pane = "";
+let hooked = false;
+
+/** The machine, in the form the rest of `PERFORMANCE.md` writes it. */
+function machineLine(): string {
+  const silicon = os.arch() === "arm64" ? "Apple Silicon" : os.arch();
+  return `${silicon}, macOS ${macosProductVersion()}, Darwin ${os.release()}`;
+}
+
+/** Is the temporary measurement hook in this build? */
+async function hookPresent(): Promise<boolean> {
+  return await browser.execute(function () {
+    return typeof (window as unknown as { __tervinWell?: unknown }).__tervinWell === "object";
+  });
+}
+
+/** Record one row, and say in the run's log what it read. */
+function record(measurement: number, title: string, reading: ReturnType<typeof taken>): void {
+  appendWellRun({
+    measurement,
+    title,
+    measured_at: new Date().toISOString(),
+    method,
+    reading,
+  });
+  console.log(`[well] (${measurement}) ${title}: ${JSON.stringify(reading)}`);
+}
+
+/** The row is not taken because the hook this build does not carry is what it needs. */
+function noHook(measurement: number, title: string, needs: string): void {
+  record(
+    measurement,
+    title,
+    notTaken(
+      `this build carries no window.__tervinWell, and the reading needs ${needs}. The hook ` +
+        `is the temporary instrument PERFORMANCE.md's method paragraph describes; it was ` +
+        `reverted after the measured run.`,
+    ),
+  );
+}
+
+/** Every process of this window, summed, with the count that makes the sum readable. */
+function residentKib(): { kib: number; counted: number } {
+  const pid = appPid();
+  if (pid === null) return { kib: 0, counted: 0 };
+  return residentTotalKib(residentProcesses([pid, ...appWebkitPids()]));
+}
+
+/**
+ * What the window says about whether anything is painting it.
+ *
+ * Read rather than assumed, and recorded with every row: a reading taken on a window
+ * WebKit is painting and one taken on a window it is not are different measurements, and
+ * the difference is not visible in the numbers themselves.
+ */
+async function visibility(): Promise<{
+  state: string;
+  hidden: boolean;
+  timelineMs: number | null;
+  framesInAnIdleSecond: number;
+  screenLocked: boolean | null;
+}> {
+  const before = await browser.execute(function () {
+    const w = window as unknown as {
+      __idleFrames?: number;
+      __realRaf?: typeof requestAnimationFrame;
+    };
+    w.__idleFrames = 0;
+    const raf = w.__realRaf ?? window.requestAnimationFrame.bind(window);
+    const tick = (): void => {
+      w.__idleFrames = (w.__idleFrames ?? 0) + 1;
+      raf(tick);
+    };
+    raf(tick);
+    return {
+      state: document.visibilityState,
+      hidden: document.hidden,
+      timelineMs:
+        typeof document.timeline.currentTime === "number" ? document.timeline.currentTime : null,
+    };
+  });
+  await browser.pause(1_000);
+  const frames = await browser.execute(function () {
+    return (window as unknown as { __idleFrames?: number }).__idleFrames ?? 0;
+  });
+  // Read from outside the window, because it is the reason the two numbers above read
+  // the way they do: WebKit paints nothing for the window of a locked session.
+  return { ...before, framesInAnIdleSecond: frames, screenLocked: screenIsLocked() };
+}
+
+/**
+ * Put a queue in front of `requestAnimationFrame`, and keep the real one for the check
+ * above.
+ *
+ * Installed before any terminal exists. See the module comment for what happens when it
+ * is not.
+ */
+async function installFrameQueue(): Promise<void> {
+  await browser.execute(function () {
+    const w = window as unknown as {
+      __pump?: { queue: [number, FrameRequestCallback][]; next: number };
+      __realRaf?: typeof requestAnimationFrame;
+    };
+    if (w.__pump) return;
+    const state = { queue: [] as [number, FrameRequestCallback][], next: 1 };
+    w.__pump = state;
+    w.__realRaf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      const id = state.next++;
+      state.queue.push([id, callback]);
+      return id;
+    }) as typeof requestAnimationFrame;
+    window.cancelAnimationFrame = ((id: number) => {
+      state.queue = state.queue.filter((entry) => entry[0] !== id);
+    }) as typeof cancelAnimationFrame;
+  });
+}
+
+/**
+ * Flush the queue `batches` times, and answer with what each flush cost and how much it
+ * had to do.
+ *
+ * The callback count travels with the cost because without it a zero is two different
+ * answers: a frame that did nothing measurable, and a frame with nothing in it at all. On
+ * a window that is not painting, the second is common and is not a fast frame.
+ */
+async function pump(batches: number): Promise<{ ms: number; callbacks: number }[]> {
+  return await browser.execute(function (count: number) {
+    const state = (window as unknown as { __pump: { queue: [number, FrameRequestCallback][] } })
+      .__pump;
+    const out: { ms: number; callbacks: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const due = state.queue;
+      state.queue = [];
+      const start = performance.now();
+      for (const entry of due) entry[1](start);
+      out.push({ ms: performance.now() - start, callbacks: due.length });
+    }
+    return out;
+  }, batches);
+}
+
+/**
+ * What the pane is drawing right now, counted rather than asked for.
+ *
+ * The card and tint counts come from the registry, and the element count comes from the
+ * DOM, because they answer different questions: the registry says what form A asked xterm
+ * for, and `.xterm-decoration` says how many of those xterm has made an element for,
+ * which is the population the refresh walk pays the expensive branch for.
+ */
+async function drawing(): Promise<{
+  cards: number;
+  tints: number;
+  headers: number;
+  elements: number;
+  bufferLength: number;
+  cols: number;
+  rows: number;
+  jsHeapKib: number | null;
+}> {
+  return await browser.execute(function (paneId: string) {
+    const hook = (
+      window as unknown as {
+        __tervinWell: {
+          handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+          cardsOn: (term: unknown) => { tints: unknown[] }[];
+        };
+      }
+    ).__tervinWell;
+    const term = hook.handles.get(paneId)!.term;
+    const cards = hook.cardsOn(term);
+    let tints = 0;
+    for (const card of cards) tints += card.tints.length;
+    const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+    const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+    return {
+      cards: cards.length,
+      tints,
+      headers: host.querySelectorAll(".block-card-header").length,
+      elements: host.querySelectorAll(".xterm-decoration").length,
+      bufferLength: term.buffer.active.length,
+      cols: term.cols,
+      rows: term.rows,
+      jsHeapKib: memory ? Math.round(memory.usedJSHeapSize / 1024) : null,
+    };
+  }, pane);
+}
+
+/** Move the viewport without writing anything, and draw a frame there. */
+async function park(where: "top" | "bottom"): Promise<void> {
+  await browser.execute(
+    function (paneId: string, edge: string) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      if (edge === "top") term.scrollToTop();
+      else term.scrollToBottom();
+    },
+    pane,
+    where,
+  );
+  await pump(4);
+}
+
+/** Park the viewport, then put a probe on the row it is parked on. */
+async function installProbe(where: "low" | "high"): Promise<boolean> {
+  const made = await browser.execute(
+    function (paneId: string, which: string) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        __well?: { walk: number[]; lowAt: number; probes: (() => void)[]; extra: (() => void)[] };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      if (!w.__well) w.__well = { walk: [], lowAt: 0, probes: [], extra: [] };
+      const state = w.__well;
+      const buffer = term.buffer.active;
+      // The row the viewport is parked on, so the frame pumped after this registration
+      // makes the element. A probe with no element is skipped by the walk entirely.
+      const line = which === "low" ? buffer.viewportY : buffer.baseY + buffer.cursorY;
+      const marker = term.registerMarker(line - (buffer.baseY + buffer.cursorY));
+      if (!marker) return false;
+      const decoration = term.registerDecoration({
+        marker,
+        x: 0,
+        width: 1,
+        height: 1,
+        layer: "top",
+      });
+      if (!decoration) {
+        marker.dispose();
+        return false;
+      }
+      decoration.onRender(() => {
+        if (which === "low") {
+          state.lowAt = performance.now();
+        } else if (state.lowAt > 0) {
+          state.walk.push(performance.now() - state.lowAt);
+          state.lowAt = 0;
+        }
+      });
+      state.probes.push(() => {
+        decoration.dispose();
+        marker.dispose();
+      });
+      return true;
+    },
+    pane,
+    where,
+  );
+  await pump(4);
+  return made;
+}
+
+/**
+ * One sampling run: `FRAMES_PER_RUN` frames, each one a scroll and a flush.
+ *
+ * A line up, then a line back down. A viewport change is what `onRenderedViewportChange`
+ * is, and it is the event the refresh walk hangs off, so this is the cheapest honest way
+ * to ask for frames without writing bytes that would scroll the Blocks being measured out
+ * of the buffer. Everything happens inside one round trip, because a WebDriver call
+ * between two frames would put its own latency in the gap.
+ *
+ * **The whole run is timed as well as each frame, and the run is the figure to publish.**
+ * `performance.now()` in this WKWebView is clamped to a millisecond, so a single frame
+ * that costs 1.4 ms reads as 1 or 2 and a median over sixty of those is an integer. The
+ * total across sixty frames is a number in the hundreds measured with the same clock, so
+ * dividing it is a mean with a tenth of a percent of quantisation in it rather than fifty.
+ */
+async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
+  totalMs: number;
+  batchMs: number[];
+  walkMs: number[];
+  walkTotalMs: number;
+}> {
+  return await browser.execute(
+    function (paneId: string, count: number) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        __well: { walk: number[]; lowAt: number };
+        __pump: { queue: [number, FrameRequestCallback][] };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const state = w.__well;
+      const pumpState = w.__pump;
+      state.walk = [];
+      state.lowAt = 0;
+      const batches: number[] = [];
+      let direction = -1;
+      const runStart = performance.now();
+      for (let i = 0; i < count; i++) {
+        term.scrollLines(direction);
+        direction = -direction;
+        const due = pumpState.queue;
+        pumpState.queue = [];
+        const start = performance.now();
+        for (const entry of due) entry[1](start);
+        batches.push(performance.now() - start);
+      }
+      const total = performance.now() - runStart;
+      let walkTotal = 0;
+      for (const one of state.walk) walkTotal += one;
+      return { totalMs: total, batchMs: batches, walkMs: state.walk.slice(), walkTotalMs: walkTotal };
+    },
+    pane,
+    frames,
+  );
+}
+
+/**
+ * Register `count` more decorations of the shape a row tint has, spread over the buffer.
+ *
+ * The same options `blockcards.ts` registers a tint with, because the walk's cost is a
+ * property of the population rather than of who asked for it: one bottom-layer,
+ * full-width, one-row decoration carrying a background colour. Spread over the whole
+ * buffer rather than piled on the viewport, which is where a real card's rows are.
+ */
+async function addDecorations(count: number): Promise<number> {
+  return await browser.execute(
+    function (paneId: string, howMany: number) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        __well: { extra: (() => void)[] };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const state = w.__well;
+      const buffer = term.buffer.active;
+      const cursor = buffer.baseY + buffer.cursorY;
+      const lines = buffer.length;
+      let made = 0;
+      for (let i = 0; i < howMany; i++) {
+        const line = Math.floor((i * lines) / howMany);
+        const marker = term.registerMarker(line - cursor);
+        if (!marker) continue;
+        const decoration = term.registerDecoration({
+          marker,
+          x: 0,
+          width: term.cols,
+          height: 1,
+          layer: "bottom",
+          backgroundColor: "#12131A",
+        });
+        if (!decoration) {
+          marker.dispose();
+          continue;
+        }
+        state.extra.push(() => {
+          decoration.dispose();
+          marker.dispose();
+        });
+        made++;
+      }
+      return made;
+    },
+    pane,
+    count,
+  );
+}
+
+/** Take every decoration this spec registered back off the terminal. */
+async function removeExtras(): Promise<void> {
+  await browser.execute(function () {
+    const state = (window as unknown as { __well?: { extra?: (() => void)[] } }).__well;
+    if (!state?.extra) return;
+    for (const dispose of state.extra) dispose();
+    state.extra = [];
+  });
+}
+
+/**
+ * Walk the viewport from the top of the buffer to the bottom, a screen and a frame at a
+ * time, and answer with how many decoration elements exist afterwards.
+ *
+ * `BufferDecorationRenderer` makes a decoration's element the first time its row is in
+ * the viewport during a refresh, and skips a decoration that has never had one. A real
+ * card's tints get their elements as the output is printed under them, so a synthetic
+ * population has to be shown to the viewport once or the walk it is measured with is a
+ * walk over a cheaper thing.
+ */
+async function createElements(): Promise<number> {
+  // Sliced, because one round trip has 120 seconds before WebDriver gives up on it and a
+  // pass over ten thousand rows at thirteen thousand decorations took longer than that.
+  // The slices are frames of the same pass; nothing is reset between them.
+  for (let slice = 0; slice < 200; slice++) {
+    const done = await browser.execute(function (paneId: string, steps: number, first: boolean) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        __pump: { queue: [number, FrameRequestCallback][] };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const flush = (): void => {
+        const due = w.__pump.queue;
+        w.__pump.queue = [];
+        for (const entry of due) entry[1](performance.now());
+      };
+      if (first) {
+        term.scrollToTop();
+        flush();
+      }
+      for (let step = 0; step < steps; step++) {
+        const buffer = term.buffer.active;
+        if (buffer.viewportY >= buffer.baseY) return true;
+        term.scrollLines(term.rows);
+        flush();
+      }
+      return false;
+    }, pane, ELEMENT_PASS_STEPS, slice === 0);
+    if (done) break;
+  }
+  await browser.execute(function (paneId: string) {
+    const w = window as unknown as {
+      __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+      __pump: { queue: [number, FrameRequestCallback][] };
+    };
+    w.__tervinWell.handles.get(paneId)!.term.scrollToBottom();
+    const due = w.__pump.queue;
+    w.__pump.queue = [];
+    for (const entry of due) entry[1](performance.now());
+  }, pane);
+  return await browser.execute(function (paneId: string) {
+    return document.querySelectorAll(`[data-pane="${paneId}"] .xterm-decoration`).length;
+  }, pane);
+}
+
+/** Type `count` commands into the pane, in chunks, and wait for the shell to run them. */
+async function makeBlocks(count: number): Promise<void> {
+  for (let first = 1; first <= count; first += BLOCK_CHUNK) {
+    const last = Math.min(first + BLOCK_CHUNK - 1, count);
+    let typed = "";
+    for (let k = first; k <= last; k++) typed += `seq ${ROWS_PER_BLOCK} ; : ${k}\n`;
+    await typeInNamedPane(pane, typed);
+    // Waited for by the *last* command of the chunk, matched whole: a Block appearing is
+    // the weak claim, and the one that matters is that the shell ran the line that was
+    // typed rather than a line the terminal dropped a character from.
+    await waitForBlock(`seq ${ROWS_PER_BLOCK} ; : ${last}`, 180_000);
+    // A frame per chunk, so the rows just printed get their decoration elements the way
+    // they would on a window somebody is looking at.
+    await pump(2);
+  }
+}
+
+/** The text the pane's ⌘C would put on the clipboard. */
+async function selectionText(): Promise<string> {
+  return await browser.execute(function (paneId: string) {
+    const w = window as unknown as {
+      __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+    };
+    return w.__tervinWell.handles.get(paneId)!.term.getSelection();
+  }, pane);
+}
+
+/** Where an element is, in CSS pixels, or null when it is not on screen. */
+async function boxOf(selector: string): Promise<{
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+} | null> {
+  return await browser.execute(function (css: string) {
+    const found = document.querySelector(css);
+    if (!found) return null;
+    const box = found.getBoundingClientRect();
+    return { left: box.left, top: box.top, width: box.width, height: box.height };
+  }, selector);
+}
+
+/** The viewport, for a picture's sidecar. */
+async function viewport(): Promise<{
+  cssWidth: number;
+  cssHeight: number;
+  devicePixelRatio: number;
+}> {
+  return await browser.execute(function () {
+    return {
+      cssWidth: window.innerWidth,
+      cssHeight: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio,
+    };
+  });
+}
+
+/** Photograph one element and answer with the crop. */
+async function photograph(
+  selector: string,
+): Promise<{ png: Buffer; width: number; height: number }> {
+  const box = await boxOf(selector);
+  if (!box) throw new Error(`nothing matches ${selector}, so there is nothing to photograph`);
+  const view = await viewport();
+  const frame = decode(Buffer.from(await browser.takeScreenshot(), "base64"));
+  const rect = deviceRectFrom(box, view.devicePixelRatio);
+  const cropped = crop(frame, rect);
+  return { png: encode(cropped), width: cropped.width, height: cropped.height };
+}
+
+describe("The glass well, form A, measured", () => {
+  before(async () => {
+    await waitForWorkspace();
+    // Before the Terminal surface, which is where panes mount. See the module comment.
+    await installFrameQueue();
+    await openTerminalSurface();
+    // Cleared and then pinned, for the reason `renderer-comparison.e2e.ts` gives: a
+    // number taken on the DOM renderer would be published as Tervin's and be nobody's.
+    // Pinned before the pane exists, because `chooseRenderer` runs when a pane mounts.
+    await clearRendererState();
+    await browser.execute(function () {
+      localStorage.setItem("tervin.renderer.force", "webgl");
+    });
+    // One pane, full width, rather than a scratch pane beside whatever this session
+    // already had: a card's rows are as wide as the pane, so a pane sharing the window
+    // with three others is a smaller measurement wearing the same name.
+    pane = await keepOnlyOnePane();
+    if (!pane) pane = await openScratchPane();
+    await pump(8);
+    hooked = await hookPresent();
+    const seen = await visibility();
+    method = methodLine({
+      machine: machineLine(),
+      commit: headCommit(),
+      xterm: xtermVersion(),
+      renderer: "webgl",
+      note:
+        `document.visibilityState ${seen.state}, screen locked ${String(seen.screenLocked)}, ` +
+        `${seen.framesInAnIdleSecond} animation frames in an idle second, so frames are ` +
+        `pumped by the harness` +
+        (hooked
+          ? "; a temporary window.__tervinWell in TerminalPane.tsx, reverted after the run"
+          : ""),
+    });
+    console.log(`[well] ${method}`);
+    record(0, "the window every row below was read on", taken(seen));
+    // A prompt of this spec's own, so a picture of a card carries no hostname and no path
+    // out of the machine that took it. Everything else about the pane is the product's.
+    await runInNamedPane(pane, "PROMPT='tervin %# '");
+    await waitForBlock("PROMPT='tervin %# '", 60_000);
+    await pump(4);
+  });
+
+  after(async () => {
+    // The pin comes off unconditionally: WKWebView keeps this page's localStorage under
+    // the developer's own home, so a pin left here outlives the run and every run after
+    // it. See `unpinRenderer` in renderer-comparison.e2e.ts.
+    await clearRendererState();
+    if (hooked) {
+      await removeExtras();
+      await browser.execute(function (paneId: string) {
+        const w = window as unknown as {
+          __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+          __well?: { probes?: (() => void)[] };
+          __realRaf?: typeof requestAnimationFrame;
+        };
+        for (const dispose of w.__well?.probes ?? []) dispose();
+        if (w.__well) w.__well.probes = [];
+        const term = w.__tervinWell.handles.get(paneId)?.term;
+        if (term) term.options.allowTransparency = false;
+        // The real animation frame goes back, so a spec after this one is not left with a
+        // window whose frames only run when somebody asks.
+        if (w.__realRaf) window.requestAnimationFrame = w.__realRaf;
+      }, pane);
+    }
+    // Every pane this spec opened goes back, so the specs after it photograph a window
+    // this one did not fill with ten thousand rows.
+    for (let attempt = 0; attempt < YES_PANES + 4; attempt++) {
+      const open = await paneIds();
+      if (open.length <= 1) break;
+      await browser.keys([Key.Command, "w"]);
+      await browser.waitUntil(async () => (await paneIds()).length < open.length, {
+        timeout: 20_000,
+        timeoutMsg: "⌘W did not close a pane this spec opened",
+      });
+    }
+  });
+
+  it("(1) draws no blur over the well, so there is no compositing pass to time", async () => {
+    // The row the brief asked for is the frame cost of `backdrop-filter` on the glass
+    // panel while a build streams under it. Task 2 did not build the panel, and the
+    // controller's ruling is that this row is written as not taken with that reason
+    // rather than estimated. What can still be established is the premise: that the
+    // running window has no blur over the terminal stack at all. So this reads the
+    // computed style of every ancestor of the well, which is the same walk
+    // `app.zones.dom.test.tsx` makes in jsdom, against the real thing.
+    const chain = await browser.execute(function () {
+      const stack =
+        document.querySelector('[data-testid="pane-well"]') ??
+        document.querySelector(".terminal-surface");
+      const out: { tag: string; className: string; backdropFilter: string; filter: string }[] = [];
+      let node: Element | null = stack;
+      while (node) {
+        const style = getComputedStyle(node);
+        out.push({
+          tag: node.tagName.toLowerCase(),
+          className: typeof node.className === "string" ? node.className : "",
+          backdropFilter:
+            style.backdropFilter ||
+            (style as unknown as { webkitBackdropFilter?: string }).webkitBackdropFilter ||
+            "none",
+          filter: style.filter,
+        });
+        node = node.parentElement;
+      }
+      return out;
+    });
+
+    const blurred = chain.filter(
+      (row) => row.backdropFilter !== "none" && row.backdropFilter !== "",
+    );
+    expect(blurred).toEqual([]);
+    record(
+      1,
+      "the blur's frame cost over the WebGL canvas under a streaming build",
+      notTaken(
+        `form A ships no glass panel around the well, so there is no backdrop-filter to ` +
+          `turn on and off: every one of the ${chain.length} ancestors of the terminal ` +
+          `stack answers backdrop-filter none in the running window. The panel was not ` +
+          `built because the well sits on a flat page and blur over a flat background ` +
+          `composites to nothing; if that ruling is overturned the row is taken then.`,
+      ),
+    );
+  });
+
+  it("(2) walks every decoration on every frame, and this is what that walk costs", async function () {
+    this.timeout(40 * 60_000);
+    if (!hooked) {
+      noHook(2, "the refresh walk per frame at 500 Blocks", "a probe decoration on the terminal");
+      return;
+    }
+
+    const idle = residentKib();
+    const before = await drawing();
+
+    const startedAt = Date.now();
+    await makeBlocks(BLOCKS);
+    const blocksMs = Date.now() - startedAt;
+    await pump(4);
+    const beforeThePass = await drawing();
+    // A pass over the buffer, because this window paints only when it is pumped and a
+    // decoration whose row was never on screen during a refresh has no element. On a
+    // window somebody is looking at, every row of every Block was on screen as it was
+    // printed. Without this the population being measured is a tenth of the real one.
+    await createElements();
+
+    const after = await drawing();
+    const loaded = residentKib();
+
+    // The probes go on after the Blocks, because they have to bracket the population
+    // being measured rather than a population that grew around them.
+    await park("top");
+    const low = await installProbe("low");
+    await park("bottom");
+    const high = await installProbe("high");
+    expect(low && high).toBe(true);
+
+    const sweep: {
+      extra: number;
+      elements: number;
+      cards: number;
+      tints: number;
+      rssKib: number;
+      jsHeapKib: number | null;
+      walkMs: number[];
+      frameMs: number[];
+      walkSamples: number[];
+    }[] = [];
+
+    let already = 0;
+    for (const target of EXTRA_DECORATIONS) {
+      if (target > already) {
+        expect(await addDecorations(target - already)).toBeGreaterThan(0);
+        expect(await createElements()).toBeGreaterThan(0);
+        already = target;
+      }
+      const counted = await drawing();
+      const walks: number[] = [];
+      const frames: number[] = [];
+      const samples: number[] = [];
+      for (let run = 0; run < RUNS; run++) {
+        const reading = await sampleFrames();
+        expect(reading.batchMs.length).toBe(FRAMES_PER_RUN);
+        // The run divided by its frames rather than the median of the frames. See
+        // `sampleFrames`: this clock is clamped to a millisecond and the per-frame
+        // figures are integers, so a median of them is a claim the clock cannot make.
+        frames.push(reading.totalMs / FRAMES_PER_RUN);
+        samples.push(reading.walkMs.length);
+        if (reading.walkMs.length > 0) walks.push(reading.walkTotalMs / reading.walkMs.length);
+      }
+      sweep.push({
+        extra: already,
+        elements: counted.elements,
+        cards: counted.cards,
+        tints: counted.tints,
+        rssKib: residentKib().kib,
+        jsHeapKib: counted.jsHeapKib,
+        walkMs: walks,
+        frameMs: frames,
+        walkSamples: samples,
+      });
+      console.log(
+        `[well] ${counted.elements} decoration elements: walk ` +
+          `${walks.length > 0 ? median(walks).toFixed(2) : "none"} ms, frame ` +
+          `${median(frames).toFixed(2)} ms`,
+      );
+    }
+
+    await removeExtras();
+
+    record(
+      2,
+      "the refresh walk per frame at 500 Blocks",
+      taken({
+        blocks_asked: BLOCKS,
+        rows_per_block: ROWS_PER_BLOCK,
+        blocks_typed_in_ms: blocksMs,
+        before,
+        before_the_pass: beforeThePass,
+        after,
+        idle_rss_kib: idle.kib,
+        idle_processes: idle.counted,
+        loaded_rss_kib: loaded.kib,
+        loaded_processes: loaded.counted,
+        js_heap_available: after.jsHeapKib !== null,
+        runs: RUNS,
+        frames_per_run: FRAMES_PER_RUN,
+        sweep,
+      }),
+    );
+
+    // Deliberately weak, as `renderer-comparison.e2e.ts` argues: this scenario exists to
+    // produce a number a person reads, and a threshold taken on somebody else's laptop is
+    // the check PERFORMANCE.md refuses to put in CI. What is asserted is that the reading
+    // describes work that happened.
+    expect(after.cards).toBeGreaterThan(0);
+    expect(after.elements).toBeGreaterThan(before.elements);
+    expect(sweep.every((step) => step.walkMs.length > 0)).toBe(true);
+  });
+
+  // Out of numerical order on purpose, and this is the only scenario that is: it needs
+  // the ten thousand rows and five hundred cards row 2 made, and rows 3 and 4 each begin
+  // with a `clear`. Ordering it by its number would have measured a reflow of two hundred
+  // lines and published it as a reflow at 500 Blocks.
+  it("(5) drops and re-registers every path span when the columns change", async function () {
+    this.timeout(10 * 60_000);
+    if (!hooked) {
+      noHook(5, "the path refresh on a column change", "the path module's own functions");
+      return;
+    }
+
+    // Rows with paths on them, which is what a path span is registered for. Three per row
+    // over more than a screenful, which is the shape a `cargo` or a `grep` run has.
+    //
+    // `./src/a1.rs` rather than `src/a1.rs`, and the difference is the product's own: the
+    // matcher behind these decorations does not match a bare relative path, which
+    // `blockcards`' own report states and which a first run of this scenario confirmed by
+    // registering nothing at all for two hundred rows of them. What is cyan is exactly
+    // what is clickable.
+    const paths = `for i in $(seq 1 200); do echo "./src/a$i.rs ./crates/b$i.rs /tmp/c$i.rs"; done`;
+    await runInNamedPane(pane, paths);
+    await waitForBlock(paths, 120_000);
+    await pump(8);
+
+    const churn: {
+      spansBefore: number;
+      disposeMs: number;
+      refreshMs: number;
+      spansAfter: number;
+      resizeMs: number;
+      cols: number;
+      bufferLength: number;
+      pathColour: string;
+      topRow: string;
+      topRowLength: number;
+    }[] = [];
+
+    for (let run = 0; run < RUNS; run++) {
+      const reading = await browser.execute(
+        function (paneId: string, shrink: boolean) {
+          const w = window as unknown as {
+            __tervinWell: {
+              handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+              refreshPaths: (term: unknown) => void;
+              disposePathsOn: (term: unknown) => void;
+              pathSpansOn: (term: unknown) => unknown[];
+            };
+          };
+          const hook = w.__tervinWell;
+          const term = hook.handles.get(paneId)!.term;
+          hook.refreshPaths(term);
+          const spansBefore = hook.pathSpansOn(term).length;
+          // What the module reads before it colours anything, so a run that finds no span
+          // says which of the two reasons it was: no colour, or no path on screen.
+          const root = document.documentElement;
+          const colour =
+            root.style.getPropertyValue("--tervin-well-path").trim() ||
+            getComputedStyle(root).getPropertyValue("--tervin-well-path").trim();
+          const buffer = term.buffer.active;
+          const top = buffer.getLine(buffer.viewportY);
+          const topRow = top ? top.translateToString(false) : "";
+
+          // The column change itself, which is xterm reflowing every line it holds.
+          const cols = term.cols + (shrink ? -1 : 1);
+          const resizeAt = performance.now();
+          term.resize(cols, term.rows);
+          const resizeMs = performance.now() - resizeAt;
+
+          // What the pane's own `onResize` does, timed either side. `disposePathsOn` is
+          // the whole of the pane's reaction and `refreshPaths` is what the next frame
+          // runs.
+          const disposeAt = performance.now();
+          hook.disposePathsOn(term);
+          const disposeMs = performance.now() - disposeAt;
+
+          const refreshAt = performance.now();
+          hook.refreshPaths(term);
+          const refreshMs = performance.now() - refreshAt;
+
+          return {
+            spansBefore,
+            disposeMs,
+            refreshMs,
+            spansAfter: hook.pathSpansOn(term).length,
+            resizeMs,
+            cols: term.cols,
+            bufferLength: term.buffer.active.length,
+            pathColour: colour,
+            topRow: topRow.trimEnd(),
+            topRowLength: topRow.length,
+          };
+        },
+        pane,
+        run % 2 === 0,
+      );
+      churn.push(reading);
+      await pump(4);
+    }
+
+    const cards = await drawing();
+    record(
+      5,
+      "the path spans dropped and re-registered on a column change",
+      taken({
+        runs: RUNS,
+        cards: cards.cards,
+        tints: cards.tints,
+        elements: cards.elements,
+        buffer_length: cards.bufferLength,
+        churn,
+        dispose_ms: {
+          median: median(churn.map((c) => c.disposeMs)),
+          range: rangeOf(churn.map((c) => c.disposeMs)),
+        },
+        refresh_ms: {
+          median: median(churn.map((c) => c.refreshMs)),
+          range: rangeOf(churn.map((c) => c.refreshMs)),
+        },
+        resize_ms: {
+          median: median(churn.map((c) => c.resizeMs)),
+          range: rangeOf(churn.map((c) => c.resizeMs)),
+        },
+      }),
+    );
+
+    expect(churn.every((c) => c.spansBefore > 0)).toBe(true);
+  });
+
+  it("(3) needs allowTransparency for a tint behind the glyphs, and here is the pair", async function () {
+    this.timeout(10 * 60_000);
+    if (!hooked) {
+      noHook(3, "a tint behind the glyphs", "the terminal's own options");
+      return;
+    }
+
+    // A screen of this scenario's own, so the pictures show a card rather than whatever
+    // the scenario before it left on the grid.
+    await runInNamedPane(pane, "clear");
+    await pump(4);
+    const shown = "printf 'tint probe %s\\n' one two three four five six";
+    await runInNamedPane(pane, shown);
+    await waitForBlock(shown, 60_000);
+    await pump(8);
+
+    const view = await viewport();
+    const shipped = await photograph(`[data-pane="${pane}"] .xterm-screen`);
+    const asShipped = writeWellPicture("tint-as-a-cell-colour", shipped.png, {
+      shows:
+        "form A as built: the card's fill is a bottom-layer backgroundColor decoration, " +
+        "resolved per cell inside the renderer, under the glyphs",
+      method,
+      cssWidth: view.cssWidth,
+      cssHeight: view.cssHeight,
+      devicePixelRatio: view.devicePixelRatio,
+    });
+
+    // The alternative the row asks about: a translucent theme background, transparency
+    // turned on, and the card's own decoration elements painted behind the canvas.
+    const flipped = await browser.execute(function (paneId: string) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const theme = term.options.theme ?? {};
+      const background = theme.background ?? "#000000";
+      term.options.allowTransparency = true;
+      term.options.theme = { ...theme, background: `${background.slice(0, 7)}80` };
+      const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+      const tints = Array.from(
+        host.querySelectorAll<HTMLElement>(".xterm-decoration:not(.xterm-decoration-top-layer)"),
+      );
+      for (const element of tints) {
+        element.style.background = "#12131A";
+        element.style.zIndex = "-1";
+      }
+      const canvas = host.querySelector("canvas");
+      const screen = host.querySelector(".xterm-screen");
+      const xterm = host.querySelector(".xterm");
+      // Where a tint is, so the pictures can be read at a coordinate that is inside a
+      // card rather than at one that happens to be. The right-hand end of the row, which
+      // holds no glyph.
+      const box = tints.length > 0 ? tints[tints.length - 1]!.getBoundingClientRect() : null;
+      const screenBox = screen?.getBoundingClientRect() ?? null;
+      return {
+        tints: tints.length,
+        background: term.options.theme.background,
+        canvasZIndex: canvas ? getComputedStyle(canvas).zIndex : null,
+        canvases: host.querySelectorAll("canvas").length,
+        screenBackground: screen ? getComputedStyle(screen).backgroundColor : null,
+        xtermBackground: xterm ? getComputedStyle(xterm).backgroundColor : null,
+        tintAt:
+          box && screenBox
+            ? { x: box.left + box.width * 0.92 - screenBox.left, y: box.top + box.height / 2 - screenBox.top }
+            : null,
+      };
+    }, pane);
+    await pump(8);
+
+    const behind = await photograph(`[data-pane="${pane}"] .xterm-screen`);
+    const asUnderlay = writeWellPicture("tint-behind-a-transparent-canvas", behind.png, {
+      shows:
+        "the same screen with allowTransparency on, the theme background carrying an " +
+        "alpha byte, and the card's decoration elements pushed behind the canvas at " +
+        "z-index -1",
+      method,
+      cssWidth: view.cssWidth,
+      cssHeight: view.cssHeight,
+      devicePixelRatio: view.devicePixelRatio,
+    });
+
+    // How much of the picture moved, and what colour two named pixels hold on each side.
+    // The count alone would not answer the row: the tint and the well are four units
+    // apart per channel, which is under any colour threshold worth setting, so the
+    // reading that matters is the pixel itself. `colourThreshold: 0` for the same reason,
+    // which `image.ts` says is what a comparison asking *which* token painted a surface
+    // has to pass.
+    let differing: number | null = null;
+    let fraction: number | null = null;
+    let pixels: Record<string, string> | null = null;
+    if (shipped.width === behind.width && shipped.height === behind.height) {
+      const first = decode(shipped.png);
+      const second = decode(behind.png);
+      const comparison = compare(first, second, { colourThreshold: 0, maxDifferingFraction: 1 });
+      differing = comparison.differing;
+      fraction = comparison.fraction;
+      // Two coordinates: one inside a tinted row at its right-hand end, which holds no
+      // glyph, and one well below the card, which is outside it. The difference between
+      // those two is what a tint is, and the first is read off the tint's own box rather
+      // than guessed at a fraction of the crop.
+      const insideX = Math.min(
+        first.width - 4,
+        Math.round((flipped.tintAt?.x ?? first.width * 0.9) * view.devicePixelRatio),
+      );
+      const insideY = Math.min(
+        first.height - 4,
+        Math.round((flipped.tintAt?.y ?? 30) * view.devicePixelRatio),
+      );
+      const outsideY = Math.min(first.height - 4, Math.round(first.height * 0.9));
+      pixels = {
+        inside_the_block_as_shipped: hexOf(pixelAt(first, insideX, insideY)),
+        inside_the_block_with_transparency: hexOf(pixelAt(second, insideX, insideY)),
+        below_the_block_as_shipped: hexOf(pixelAt(first, insideX, outsideY)),
+        below_the_block_with_transparency: hexOf(pixelAt(second, insideX, outsideY)),
+        at: `${insideX},${insideY} and ${insideX},${outsideY} in a ${first.width}x${first.height} crop`,
+      };
+    }
+
+    // Put it back before anything else looks at this pane.
+    await browser.execute(function (paneId: string) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const theme = term.options.theme ?? {};
+      term.options.allowTransparency = false;
+      term.options.theme = { ...theme, background: (theme.background ?? "#000000").slice(0, 7) };
+      const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+      for (const element of host.querySelectorAll<HTMLElement>(".xterm-decoration")) {
+        element.style.background = "";
+        element.style.zIndex = "";
+      }
+    }, pane);
+    await pump(8);
+
+    record(
+      3,
+      "a tint behind the glyphs, and what the atlas does to their edges",
+      taken({
+        pictures: [asShipped.picture, asUnderlay.picture],
+        tint_elements_moved: flipped.tints,
+        theme_background: flipped.background,
+        canvas_z_index: flipped.canvasZIndex,
+        canvases: flipped.canvases,
+        screen_background: flipped.screenBackground,
+        xterm_background: flipped.xtermBackground,
+        crop: { width: shipped.width, height: shipped.height },
+        differing_pixels: differing,
+        differing_fraction: fraction,
+        pixels,
+      }),
+    );
+
+    expect(fs.existsSync(asShipped.picture)).toBe(true);
+    expect(fs.existsSync(asUnderlay.picture)).toBe(true);
+    expect(flipped.tints).toBeGreaterThan(0);
+  });
+
+  it("(4) leaves the prompt row selectable, copyable and searchable under its header", async function () {
+    this.timeout(10 * 60_000);
+    if (!hooked) {
+      noHook(
+        4,
+        "selection, copy, search and composition under the header",
+        "the terminal's selection",
+      );
+      return;
+    }
+
+    await runInNamedPane(pane, "clear");
+    await pump(4);
+    const command = "printf 'under the header\\n'";
+    await runInNamedPane(pane, command);
+    await waitForBlock(command, 60_000);
+    await pump(8);
+
+    const header = await boxOf(`[data-pane="${pane}"] .block-card-header`);
+    expect(header).not.toBeNull();
+
+    // A drag that starts inside the header and ends a few rows below it, delivered to
+    // whatever `document.elementFromPoint` says is under the pointer at that spot. That
+    // detail is the measurement: `elementFromPoint` honours `pointer-events: none`, so
+    // what it answers over the header row is the whole of the claim the split makes.
+    // Dispatching straight at the terminal instead would prove nothing about the header.
+    //
+    // Mouse events rather than pointer events, because that is what xterm's
+    // `SelectionService` listens for; `resize.e2e.ts` documents the opposite case, a
+    // Tervin divider that listens for `pointerdown` and cannot be driven this way.
+    const dragged = await browser.execute(
+      function (
+        paneId: string,
+        box: { left: number; top: number; width: number; height: number },
+      ) {
+        const w = window as unknown as {
+          __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        };
+        const term = w.__tervinWell.handles.get(paneId)!.term;
+        term.clearSelection();
+        const named = (element: Element | null): string =>
+          element === null
+            ? "nothing"
+            : `${element.tagName.toLowerCase()}.${
+                typeof element.className === "string"
+                  ? element.className.trim().split(/\s+/).join(".")
+                  : ""
+              }`;
+
+        const fromX = Math.round(box.left + box.width * 0.55);
+        const fromY = Math.round(box.top + box.height / 2);
+        const toX = Math.round(box.left + box.width * 0.9);
+        const toY = Math.round(box.top + box.height * 3.5);
+
+        const overHeader = document.elementFromPoint(fromX, fromY);
+        const overOutput = document.elementFromPoint(toX, toY);
+        const send = (kind: string, x: number, y: number): void => {
+          const target = document.elementFromPoint(x, y) ?? document.body;
+          target.dispatchEvent(
+            new MouseEvent(kind, {
+              bubbles: true,
+              cancelable: true,
+              clientX: x,
+              clientY: y,
+              button: 0,
+              // The button that is *held*, which is a different field from the one that
+              // changed and is the one a drag is recognised by. Without it the move
+              // events read as a pointer with nothing pressed.
+              buttons: 1,
+            }),
+          );
+        };
+        const drag = (x1: number, y1: number, x2: number, y2: number): string => {
+          term.clearSelection();
+          send("mousedown", x1, y1);
+          send("mousemove", Math.round((x1 + x2) / 2), Math.round((y1 + y2) / 2));
+          send("mousemove", x2, y2);
+          send("mouseup", x2, y2);
+          return term.getSelection();
+        };
+
+        const throughTheHeader = drag(fromX, fromY, toX, toY);
+        // The control, and it is what makes the line above readable: the same synthetic
+        // drag two rows higher, where no header is drawn. A drag that selects nothing in
+        // both places is an instrument that cannot select; one that selects only here is
+        // a header that swallowed it.
+        const controlY = Math.max(1, Math.round(box.top - box.height * 2));
+        const control = drag(fromX, controlY, toX, Math.round(controlY + box.height * 2));
+        term.clearSelection();
+        return {
+          selected: throughTheHeader,
+          control_two_rows_higher: control,
+          over_the_header_row: named(overHeader),
+          over_the_output_row: named(overOutput),
+        };
+      },
+      pane,
+      header!,
+    );
+    await pump(4);
+
+    // What ⌘C would put on the clipboard for the Block's own row, which is the row the
+    // header is drawn over. Selected through the terminal rather than through the mouse,
+    // because the claim is about what the buffer still holds under an opaque element.
+    const promptRow = await browser.execute(function (paneId: string) {
+      const w = window as unknown as {
+        __tervinWell: {
+          handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+          cardsOn: (term: unknown) => { startLine: number; command: string }[];
+        };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const cards = w.__tervinWell.cardsOn(term);
+      const card = cards[cards.length - 1];
+      if (!card) return { selected: "", line: -1, command: "", rows: [] as string[] };
+      term.selectLines(card.startLine, card.startLine);
+      // The rows around the card's own first row, as text. What the header is drawn over
+      // is the claim this row is about, and a selection on its own cannot say whether the
+      // row under it is the command's or somebody else's.
+      const buffer = term.buffer.active;
+      const rows: string[] = [];
+      for (let line = card.startLine - 2; line <= card.startLine + 2; line++) {
+        if (line < 0 || line >= buffer.length) continue;
+        rows.push(`${line}: ${buffer.getLine(line)?.translateToString(true) ?? ""}`);
+      }
+      return { selected: term.getSelection(), line: card.startLine, command: card.command, rows };
+    }, pane);
+
+    // The search a user runs: ⌘F, the command's own text, and the overlay's own answer.
+    await browser.keys([Key.Command, "f"]);
+    const field = await $('[aria-label="Find in terminal"]');
+    await field.waitForDisplayed({ timeout: 10_000, timeoutMsg: "⌘F did not open the search" });
+    await field.setValue("under the header");
+    await pump(4);
+    await settle();
+    const searchSaid = await $('[role="search"] [role="status"]').getText();
+    await browser.keys([Key.Escape]);
+    await pump(4);
+
+    // The composition view is where an IME draws what is being typed before it is
+    // committed. xterm positions it at the cursor, which on a pane at a prompt is the row
+    // the newest card's header is drawn over.
+    const composition = await browser.execute(function (paneId: string) {
+      const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+      const textarea = host.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+      textarea.focus();
+      textarea.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      textarea.value = "にほんご";
+      textarea.dispatchEvent(
+        new CompositionEvent("compositionupdate", { bubbles: true, data: "にほんご" }),
+      );
+      const view = host.querySelector<HTMLElement>(".composition-view");
+      const headerElement = host.querySelector<HTMLElement>(".block-card-header-slot");
+      const box = view?.getBoundingClientRect();
+      const headerBox = headerElement?.getBoundingClientRect();
+      return {
+        present: view !== null,
+        active: view?.classList.contains("active") ?? false,
+        zIndex: view ? getComputedStyle(view).zIndex : null,
+        headerZIndex: headerElement ? getComputedStyle(headerElement).zIndex : null,
+        view: box ? { top: box.top, left: box.left, width: box.width, height: box.height } : null,
+        header: headerBox
+          ? {
+              top: headerBox.top,
+              left: headerBox.left,
+              width: headerBox.width,
+              height: headerBox.height,
+            }
+          : null,
+      };
+    }, pane);
+
+    await browser.execute(function (paneId: string) {
+      const host = document.querySelector(`[data-pane="${paneId}"]`)!;
+      const textarea = host.querySelector<HTMLTextAreaElement>(".xterm-helper-textarea")!;
+      textarea.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+      textarea.value = "";
+    }, pane);
+
+    const overlaps =
+      composition.view !== null &&
+      composition.header !== null &&
+      composition.view.top < composition.header.top + composition.header.height &&
+      composition.view.top + composition.view.height > composition.header.top;
+
+    record(
+      4,
+      "selection, copy, search and composition under the header",
+      taken({
+        drag_through_the_header: { ...dragged, empty: dragged.selected.length === 0 },
+        copy_of_the_prompt_row: promptRow,
+        search_for_the_output_said: searchSaid,
+        composition: { ...composition, overlaps_the_header: overlaps },
+      }),
+    );
+
+    expect(promptRow.line).toBeGreaterThanOrEqual(0);
+  });
+
+  it("(6) is asked about sixty frames a second, and this window paints none", async function () {
+    this.timeout(30 * 60_000);
+    if (!hooked) {
+      noHook(6, "sixty frames a second at twelve panes of yes", "the terminals of twelve panes");
+      return;
+    }
+
+    while ((await paneIds()).length < YES_PANES) {
+      await openScratchPane();
+      await pump(2);
+    }
+    const panes = await paneIds();
+    expect(panes.length).toBeGreaterThanOrEqual(YES_PANES);
+
+    // What a frame costs with twelve idle shells, so the flooded reading has something to
+    // be a number against. One frame per round trip, because the point of the exercise is
+    // that the shells' output arrives *between* frames, and a loop inside one round trip
+    // would starve the write buffer that is delivering it.
+    const idleFrames: { ms: number; callbacks: number }[] = [];
+    for (let i = 0; i < YES_FRAMES; i++) idleFrames.push((await pump(1))[0]!);
+    const idleRss = residentKib();
+
+    const runs: (ReturnType<typeof frameStats> | null)[] = [];
+    const carried: number[] = [];
+    let floodedRss = idleRss;
+    for (let run = 0; run < RUNS; run++) {
+      for (const id of panes) {
+        await typeInNamedPane(id, `yes tervin | head -n ${YES_LINES}\n`);
+      }
+      await browser.pause(2_000);
+      const flushes: { ms: number; callbacks: number }[] = [];
+      for (let i = 0; i < YES_FRAMES; i++) flushes.push((await pump(1))[0]!);
+      floodedRss = residentKib();
+      // Only the flushes that had something to run. A flush of an empty queue is not a
+      // fast frame, it is a frame that did not happen, and averaging those in would
+      // publish an idle window as a fast one.
+      const costs = flushes.filter((f) => f.callbacks > 0).map((f) => Math.max(f.ms, 0.0001));
+      carried.push(flushes.filter((f) => f.callbacks > 0).length);
+      runs.push(costs.length > 0 ? frameStats(costs) : null);
+      // Interrupted between runs rather than only at the end, so a pane that is still
+      // being written to is not the next run's starting condition.
+      await browser.execute(function (ids: string[]) {
+        const w = window as unknown as {
+          __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        };
+        for (const id of ids) w.__tervinWell.handles.get(id)?.term.input(String.fromCharCode(3));
+      }, panes);
+      await browser.pause(2_000);
+    }
+    const grew = await drawing();
+    const measured = runs.filter((run): run is ReturnType<typeof frameStats> => run !== null);
+    expect(measured.length).toBeGreaterThan(0);
+
+    // An interrupt through `term.input`, which is the door `onData` watches and the one
+    // typing ends on, so each shell is asked to stop the way a person asks it to. Written
+    // as a character code rather than as the byte itself, because a control character in
+    // a source file is a file `git` and `grep` go quiet about.
+    await browser.execute(function (ids: string[]) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+      };
+      for (const id of ids) w.__tervinWell.handles.get(id)?.term.input(String.fromCharCode(3));
+    }, panes);
+    await browser.pause(3_000);
+    await pump(4);
+
+    record(
+      6,
+      "sixty frames a second at twelve panes of yes",
+      taken({
+        asked_for: notTaken(
+          "the fraction of frame deltas under 16.7 ms, which needs a window WebKit is " +
+            "painting. This one is hidden and is served no animation frame at all, so " +
+            "there are no deltas to take a fraction of. What is below is the work a " +
+            "frame does, pumped, which is a floor on the cost and not a frame rate.",
+        ),
+        yes_lines_per_pane_per_run: YES_LINES,
+        panes: panes.length,
+        runs: RUNS,
+        frames_pumped_per_run: YES_FRAMES,
+        frames_that_carried_work: carried,
+        idle_frames_that_carried_work: idleFrames.filter((f) => f.callbacks > 0).length,
+        idle_frame_ms: {
+          median: median(idleFrames.map((f) => f.ms)),
+          range: rangeOf(idleFrames.map((f) => f.ms)),
+        },
+        flooded_frame_ms: {
+          median: median(measured.map((r) => r.medianMs)),
+          range: rangeOf(measured.map((r) => r.medianMs)),
+        },
+        flooded_worst_frame_ms: rangeOf(measured.map((r) => r.maxMs))[1],
+        flooded_runs: runs,
+        idle_rss_kib: idleRss.kib,
+        flooded_rss_kib: floodedRss.kib,
+        processes: floodedRss.counted,
+        measured_pane_after: grew,
+      }),
+    );
+
+    expect(measured.every((r) => r.frames > 0)).toBe(true);
+
+    // The panes go back here rather than in `after`, so the row below measures a window
+    // that is not still draining twelve shells. Down to one and then whichever survived,
+    // rather than each named pane in turn: ⌘W closes the pane that has the keyboard, and
+    // asking a particular one to take the keyboard first is the race `openScratchPane`
+    // documents and this scenario lost once.
+    pane = await keepOnlyOnePane();
+    expect(pane.length).toBeGreaterThan(0);
+    await pump(4);
+  });
+
+  it("(7) takes a click on the header's control without starting a selection", async () => {
+    await runInNamedPane(pane, "printf 'collapse me\\n'");
+    await waitForBlock("printf 'collapse me\\n'", 60_000);
+    await pump(8);
+
+    const before = hooked ? await selectionText() : "";
+    const toggles = await $$(
+      `[data-pane="${pane}"] [data-testid="block-card-toggle"]`,
+    ).getElements();
+    expect(toggles.length).toBeGreaterThan(0);
+    // The newest card, which is the one this scenario just made: the pane holds a column
+    // of these and the first in the document is whatever is furthest up the screen.
+    const toggle = toggles[toggles.length - 1]!;
+    const overTheChevron = await browser.execute(function (paneId: string) {
+      const button = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          `[data-pane="${paneId}"] [data-testid="block-card-toggle"]`,
+        ),
+      ).pop();
+      if (!button) return { at: "nothing", pointerEvents: null as string | null };
+      const box = button.getBoundingClientRect();
+      const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return {
+        at:
+          under === null
+            ? "nothing"
+            : `${under.tagName.toLowerCase()}.${
+                typeof under.className === "string"
+                  ? under.className.trim().split(/\s+/).join(".")
+                  : ""
+              }`,
+        pointerEvents: getComputedStyle(button).pointerEvents,
+      };
+    }, pane);
+
+    const expandedBefore = await toggle.getAttribute("aria-expanded");
+    await toggle.click();
+    await pump(4);
+    const expandedAfter = await toggle.getAttribute("aria-expanded");
+    const after = hooked ? await selectionText() : "";
+    const curtains = await $$(`[data-pane="${pane}"] .block-card-curtain`).getElements();
+
+    // And back, so the pane is left the way it was found.
+    await toggle.click();
+    await pump(4);
+
+    record(
+      7,
+      "the header's control takes a click without starting a selection",
+      taken({
+        expanded_before: expandedBefore,
+        expanded_after: expandedAfter,
+        curtains_after_the_click: curtains.length,
+        what_is_under_the_pointer_at_the_chevron: overTheChevron,
+        selection_before: before,
+        selection_after: after,
+        selection_stayed_empty: hooked ? after.length === 0 : null,
+        selection_readable: hooked,
+      }),
+    );
+
+    expect(expandedBefore).toBe("true");
+    expect(expandedAfter).toBe("false");
+    if (hooked) expect(after).toBe("");
+  });
+});

@@ -321,3 +321,281 @@ modules to evaluate here, and none of the 177,214 came out of them.
   `Suspense` fallback draws nothing while it happens, which is a rendering nobody has
   timed.
 - **One build, one machine.** As with everything else in this file.
+
+## The glass well, form A
+
+Form A is phase 2d's first prototype of the Block well: every Block drawn as a card out of
+xterm.js decorations, one bottom-layer `backgroundColor` decoration per row of output, a
+top-layer header portalled over the row the Block starts on, an accent bar the height of the
+Block, and a curtain when it is collapsed. `ui/src/terminal/blockcards.ts` is the whole of
+it and `docs/ARCHITECTURE.md` says where it sits.
+
+Seven measurements were asked for. **Five were taken, two were not**, and this section says
+which is which at the row rather than in a footnote. The scenarios are
+`tests/e2e/well.e2e.ts`, the arithmetic and the file layout under them are
+`tests/e2e/well.ts`, and `tests/e2e/well.test.ts` holds that arithmetic to its claims
+without a window.
+
+### How it was measured
+
+`pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway `HOME`
+and `TAURI_WEBDRIVER_PORT` and driven over raw W3C WebDriver, exactly as the startup section
+above describes. Apple Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized with
+debuginfo, not `--release`. `@xterm/xterm@6.0.0`. Built from `d50f577`. The pane's renderer
+was pinned to `webgl`, which is the rung a user gets, and the pin was cleared afterwards.
+One pane, 72 columns by 16 rows, at a 1440 by 900 viewport on a 2x display. Medians of five
+with the range beside them, milliseconds.
+
+**Two things about the run change what every number below means, and both are stated again
+where they bite.**
+
+**The window was hidden, because the machine's screen was locked.**
+`document.visibilityState` answered `hidden`, `IOConsoleUsers` carried
+`CGSSessionScreenIsLocked`, `document.timeline.currentTime` was frozen at 168 ms, and a
+sampler asking for animation frames was served **none in a second**. WebKit paints nothing
+for such a window and runs no `requestAnimationFrame` callback for it; five WKWebView
+snapshots did not drive one either. So the harness put a queue in front of
+`requestAnimationFrame` and flushed it itself, and every "frame" below is one flush of that
+queue timed inside the page: the product's own render callbacks, in order, including the
+whole decoration walk. **What is not in these numbers is the compositing a visible window
+would do after that work, so each of them is a floor rather than the whole cost.** The one
+row that asked for a frame *rate* is written as not taken for the same reason.
+
+**The instrument is not in the tree.** `TerminalPane.tsx` carried a temporary
+`window.__tervinWell` exposing the pane's terminal, the card registry and the path module,
+and the line was reverted before this commit, exactly as the `term.open` section above
+reverted its marks. `ui/src/components/TerminalPane.tsx` is byte-identical to what it was.
+Run against the tree as committed, the five scenarios that need the hook record their rows
+as not taken and name it, which is the honest failure rather than a green run that measured
+nothing.
+
+One more property of the clock is load-bearing: **`performance.now()` in this WKWebView is
+clamped to a millisecond.** A single frame that costs 1.4 ms reads as 1 or as 2, so the
+figures below are a run's total divided by its frames rather than a median of integers,
+and where a row reports `0` it means "under a millisecond" rather than "no time".
+
+### The seven rows
+
+| | method | reading |
+|---|---|---|
+| **(1)** the blur's frame cost over the WebGL canvas | `backdrop-filter` on and off under a streaming build | **not taken**: form A ships no glass panel, and all 16 ancestors of the terminal stack answer `backdrop-filter: none` in the running window |
+| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | **0.67 ms** (0.57–0.70) at the 2,988 decoration elements 500 Blocks produce; **29.78 ms** (25.15–33.33) at 12,988 |
+| **(3)** a translucent tint behind the glyphs | two frames and the pixels in them | the card's fill reaches the screen as `#12131A` under the glyphs; `allowTransparency` with an alpha background does **not** put a decoration element behind them |
+| **(4)** selection, copy, search and IME under the header | four observations in the running window | copy **passes**, search **passes**, the IME view is **covered** by the header, and the drag is **not taken** |
+| **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | dispose **under 1 ms**, re-register **1 ms** (1–3), the reflow itself **18 ms** (4–52) |
+| **(6)** 60 fps of `yes` at twelve panes | frame deltas over ten seconds | **not taken**: this window paints no frames to take deltas of. The pumped frames that carried work cost **1 ms** median and **32 ms** at worst |
+| **(7)** the header's click reaching its button | a real click on the chevron, then the terminal's selection | **passes**: `aria-expanded` went true to false and the selection stayed empty |
+
+### (1) There is no blur to time
+
+The brief asked for the frame cost of `backdrop-filter` on the glass panel while a build
+streams underneath. Task 2 did not build the panel, and the reason is three refusals already
+in the tree: `app.zones.dom.test.tsx` walks the terminal stack's ancestors for
+`backdrop-filter` by name, and `themes.ts` and `glow.css` both record that blur over a flat
+background is invisible. What is behind the well is `--tervin-bg`, flat.
+
+So the row is **not taken**, and the running window was asked to confirm the premise rather
+than the premise being assumed: every one of the 16 ancestors of `[data-testid="pane-well"]`
+answers `backdrop-filter: none`. Nothing is estimated here. If the panel is built, this row
+is taken then.
+
+### (2) Every decoration is visited on every frame, and that is the whole cost
+
+`BufferDecorationRenderer._doRefreshDecorations` iterates `DecorationService.decorations` on
+every rendered viewport change and calls `_refreshStyle` on each one, whether or not its row
+is on screen. A decoration outside the viewport still has its element hidden and its
+`onRender` fired. So the cost of a frame is a function of how many decorations exist, not of
+how many are visible, and that is what makes a bound necessary rather than tidy.
+
+The walk is timed by two probe decorations, one on the lowest line of the buffer and one on
+the highest. `DecorationService` keeps them in a `SortedList` keyed on `marker.line`, so
+those two are the first and last the loop visits, and the difference between their own
+`onRender` callbacks is the walk. Nothing is patched.
+
+**Five hundred Blocks of twenty rows, made by typing 500 real commands into a real shell**
+(`seq 19 ; : <n>`, 6.9 seconds of typing), then a pass over the buffer so that every
+decoration has an element, which is what a window somebody is looking at would have done as
+the rows were printed.
+
+| decoration elements | what they are | the walk, per frame | the whole frame | resident set |
+|---|---|---|---|---|
+| 2,988 | 500 headers, 500 accent bars, 1,986 row tints, 2 probes | **0.67** (0.57–0.70) | **0.92** (0.88–0.93) | 574,496 KiB |
+| 4,988 | 2,000 more, registered as a tint is | **1.02** (0.97–1.25) | **1.25** (1.25–1.47) | 671,792 KiB |
+| 7,988 | 5,000 more | **1.55** (1.50–1.70) | **1.83** (1.80–1.87) | 680,016 KiB |
+| 12,988 | 10,000 more, which is the brief's figure | **29.78** (25.15–33.33) | **32.48** (26.98–35.53) | 801,232 KiB |
+
+**The first three rows are a straight line and the fourth is a cliff.** Up to eight thousand
+elements the walk costs about 0.2 microseconds each and the whole frame stays under two
+milliseconds. At thirteen thousand it is thirty, which is two frames of a sixty hertz
+display for the walk alone, and the cliff was in both runs that reached it (the run before
+this one read 30.18 ms with a range of 26.90 to 68.28). That is the same order xterm's own
+tracker filed #4911 and #5176 at, and it is why `MAX_ROW_TINTS` exists.
+
+**What `handles.cards`' bound becomes: `MAX_ROW_TINTS` stays at 2,000.** It was set an order
+below the range those bug reports name and with no measurement behind it; the measurement
+now says the shipped value lands at 2,988 elements and 0.67 ms, comfortably inside a frame,
+and that the number must not approach ten thousand. There is room to raise it to 5,000 tints
+if a card's fill is ever worth two milliseconds of every frame, and there is no room at all
+above that. The card bound, `MAX_CARDS`, is not what binds: 500 cards is 1,000 of the
+elements above and the tints are the other two thirds.
+
+**Memory is `ps` rather than `performance.memory`, which this WKWebView does not expose.**
+`js_heap_available` is false in the artefact and the row is the summed resident set of the
+four processes a Tervin window is. Idle, before any of this, 346,016 KiB. With 500 Blocks
+and 10,002 rows of scrollback under them, 566,672 KiB. **That 215 MiB is the scrollback and
+the cards together and this measurement does not separate them**; what it does separate is
+the marginal cost of a decoration, which the sweep puts between 2.7 and 48.6 KiB each
+depending on where in the sweep it is read, with the allocator's own noise inside that
+spread.
+
+Two things in the artefact are worth reading beside the table. **The tint bound was reached
+and did its job**: 500 Blocks asked for about 10,000 row tints and 1,986 were held, the
+oldest cards keeping their headers and losing their fills, which is what `enforceBounds`
+promises. And **500 header portals are mounted at once**: `headers` is 500 after the pass,
+one React component per Block, which is a cost this measurement did not isolate either.
+
+### (3) The tint is a cell colour, and transparency does not move it
+
+Two frames of the same screen, in `tests/e2e/baselines/well/`. They are evidence and not
+baselines: nothing compares them and no run goes red because one changed. The README beside
+them says so.
+
+- `tint-as-a-cell-colour.png`, form A as built.
+- `tint-behind-a-transparent-canvas.png`, the same screen with `allowTransparency` turned
+  on, the theme's background carrying an alpha byte (`#0D0E1480`), and the card's decoration
+  elements pushed behind the canvas at `z-index: -1`.
+
+**As shipped, the fill reaches the screen exactly.** A pixel inside a tinted row, at a
+column holding no glyph, reads `#12131A`, which is `--tervin-well-card` to the byte. The
+override is resolved per cell inside the renderer, under the glyphs, which is what the row
+asked about and the answer is yes.
+
+**Turning transparency on does not put a decoration element behind the glyphs.** The same
+pixel still reads `#12131A` afterwards, unchanged, while a pixel *below* the card moves from
+`#0D0E14` to `#0C0C11`. So what the option bought is the canvas compositing over the page
+behind it, and what it did not buy is the underlay: a cell carrying a `backgroundColor`
+override is painted opaque whatever the theme's alpha says, so it covers the element under
+it. `.xterm` and `.xterm-screen` both compute to `rgba(0, 0, 0, 0)`, so an opaque ancestor
+background is not the explanation; the canvas is, at `z-index: 2` over an element at `-1`.
+87.4% of the crop's pixels differ between the two frames, all of it that darkening.
+
+**What the texture atlas did to the glyph edges is not answered here.** The two frames
+differ almost everywhere, so a count cannot separate a re-rasterised glyph edge from a
+canvas that darkened; reading it needs a per-glyph comparison nobody has taken. What can be
+said is that the pane kept drawing and no glyph was lost.
+
+### (4) Under the header: three answers and one that is not
+
+The header is drawn over a real row of a real terminal, which is what makes these questions
+worth asking at all.
+
+- **Copy of the prompt row: passes, with a finding attached.** The buffer still holds
+  everything: line 0 reads `tervin % printf 'under the header\n'`, line 1 reads
+  `under the header`. But the card's own first row is line **2**, which holds the *next*
+  prompt, so selecting the card's row copies `tervin % ` and not the command. The marker
+  the `block://started` handler registers lands after the command's output rather than on
+  its prompt row, because the shell's whole exchange arrives in one PTY read and the
+  `term.write("", cb)` the marker is registered inside runs after all of it. **The header is drawn at the end of the
+  Block, not at its start.** That is a defect in form A rather than in the measurement, and
+  it is what the pictures in `tests/e2e/baselines/well/` show as well.
+- **Search: passes.** ⌘F, the output's own text typed into the field, and the overlay
+  answered `match`. Text under an opaque header is still found.
+- **The IME composition view is covered.** It is present and active where an IME would draw
+  it, at `z-index: 1`, on the same row as the header, which is at `z-index: 7` and opaque
+  across the full width. So what is being composed is painted over. In the run before this
+  one the marker landed a row earlier and the two did not overlap, which is the same defect
+  as the first item seen from another side.
+- **The selection drag is not taken.** The scenario dispatches a mouse press and two moves
+  at whatever `document.elementFromPoint` answers over the header row, and reads
+  `term.getSelection()` afterwards: it read empty. **The control says the instrument is at
+  fault rather than the header**: the identical drag two rows higher, where no header is
+  drawn, also selected nothing. Synthetic mouse events do not make a selection in this
+  WebView, so this row needs a real pointer and has not had one.
+
+What the run *can* say about the pointer is that the split is in force:
+`document.elementFromPoint` over the middle of the header row answers a bottom-layer
+decoration element rather than the header, so the header slot's `pointer-events: none` is
+doing what it was written to do, and over the chevron it answers the SVG inside the button,
+whose computed `pointer-events` is `auto`.
+
+### (5) A column change costs the reflow, not the paths
+
+Taken with the 500 Blocks of row 2 still in the buffer, 10,016 lines, 491 cards and 3,012
+decoration elements, and 45 path spans on the rows in view. Five column changes, alternating
+one narrower and one wider.
+
+| | method | reading |
+|---|---|---|
+| disposing every path span | `disposePathsOn`, timed either side | **under 1 ms** (0–0) |
+| re-registering them | `refreshPaths`, timed either side | **1 ms** (1–3) |
+| the column change itself | `term.resize(cols ± 1, rows)`, timed either side | **18 ms** (4–52) |
+
+**The path decorations are not the cost of a resize; xterm's reflow of ten thousand lines
+is.** The pane's own reaction to `onResize` is `disposePathsOn`, which did not reach a
+millisecond over 45 spans, and the next frame's `refreshPaths` re-derived them from the new
+line text in one. The reflow beside it is one to two orders larger and belongs to the
+terminal rather than to form A.
+
+One property of the matcher is worth recording because a first run of this scenario
+registered nothing at all: **a bare relative path is not coloured**. `./src/a1.rs` is a
+span and `src/a1.rs` is not, because `findLinks` does not match one, which is deliberate and
+is what makes what is cyan exactly what is clickable.
+
+### (6) This window paints no frames, so there is no frame rate
+
+The row asked for the fraction of frame deltas under 16.7 ms across ten seconds of `yes` in
+twelve panes. **Not taken.** A hidden window is served no animation frame, so there are no
+deltas to take a fraction of, and a number computed from the harness's own pumping would be
+a property of the harness.
+
+What was taken instead is the work a frame does under that load, and it is a floor rather
+than a frame rate. Twelve panes, each running `yes tervin | head -n 100000` five times, with
+forty frames pumped one round trip apart during each flood so the shells' output arrives
+between them:
+
+- Of forty pumped frames per run, **2 to 15 carried any work at all**; the rest found an
+  empty queue, which is a frame that did not happen rather than a fast one. Idle, one frame
+  in forty carried work.
+- The frames that did carry work cost **1 ms** median across the five runs, with the
+  per-run medians spanning 0 to 16 ms, and **the worst single frame was 32 ms**. The run
+  before this one, whose floods overlapped more, saw 99 ms.
+- The resident set went from 1,019,712 KiB with twelve panes idle to 1,419,632 KiB while
+  flooding, across the same four processes.
+
+**Two facts about the pane are findings rather than method.** A flush of the queue runs
+*every* pane's pending render, so a frame here is all twelve terminals' rendering rather
+than one. And after 100,000 lines per pane, the measured pane held **no cards at all**: the
+`yes` output pushed all 10,000 scrollback rows past its Blocks, xterm disposed their
+markers, and the registry let every card go, which is exactly what `openCard`'s
+`start.onDispose` is for.
+
+### (7) The chevron takes the click and the terminal keeps its selection
+
+A real WebDriver click on the header's collapse control, which is the one interactive
+element in the row. `aria-expanded` went from `true` to `false` and back on the second
+click, `term.getSelection()` was empty before and after, and `document.elementFromPoint` at
+the middle of the control answers the SVG inside the button rather than anything behind it.
+**Passes.**
+
+One observation beside it: no curtain element existed after the collapse, because the Block
+was one row tall. `refreshCurtain` draws nothing for a Block that is only its own row, which
+is correct, and the Block was one row tall because of the marker defect (4) records.
+
+### What none of this covers
+
+- **A window somebody is looking at.** Every figure here was taken on a window WebKit was
+  not painting, with the frames pumped by the harness. The walk and the reflow are ordinary
+  JavaScript and DOM work, and how much a real compositing pass would add to each of them
+  is not measured anywhere here; row 6 is absent entirely for the same reason. **Every
+  timing here is a floor**, and a run on an unlocked machine is what would put a ceiling
+  on any of them.
+- **This machine only**, one build, dev profile, and one pane at 72 by 16. A wider pane
+  registers wider tints; it does not register more of them.
+- **The scrollback and the cards are not separated** in the memory rows. A control run with
+  `wellForm` on the other arm would separate them and was not taken.
+- **Nothing here compares form A with form B**, which does not exist yet. That comparison
+  is what the owner's choice rests on and it belongs to the task that measures the second
+  prototype.
+- **The glyph-edge half of row 3** is not answered, as that row says.
+- **The pictures are evidence, not baselines.** Nothing compares them and no run goes red if
+  they change.
