@@ -1437,11 +1437,16 @@ curtain are the first mechanism; the card's fill and the cyan paths are the seco
 
 - **It cannot insert vertical space.** There is no row between two buffer lines, so the header is
   drawn *over* the row the shell wrote its prompt on, which is the row `block://started` marks. The
-  prompt text stays in the buffer and is still what copy, search and `serialize` return.
+  prompt text stays in the buffer and is still what copy, search and `serialize` return. What it
+  does not stay is *visible*: `.block-card-header` is opaque `--tervin-well-card` across
+  `width: term.cols` on the top layer, so a selection that covers the command line is painted over
+  while it is drawn. The text can still be selected, copied, searched and serialised; it cannot be
+  seen while the card is there, which is the same cost the curtain pays one row down.
 - **It cannot take a row's height away.** A collapse is a curtain: one opaque top-layer element over
   the rows under the header, in the well's own colour, `pointer-events: none` so a drag through it
   still selects. What it cannot do is let that selection *show*, because it is painted over it. That
-  is the cost form A pays and form B does not.
+  is the cost form A pays and form B does not, and the header above pays the same one over the
+  command line whether or not the Block is collapsed.
 - **It cannot carry an alpha, a gradient or a blur.** `backgroundColor` is documented as `#RRGGBB`
   only, and the renderer masks the alpha byte off regardless. The card's fill is therefore flat, at
   `--tervin-well-card`.

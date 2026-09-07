@@ -73,19 +73,21 @@ function colour(): string | null {
   return /^#[0-9A-Fa-f]{6}$/.test(value) ? value : null;
 }
 
-function disposeLine(spans: Span[]): void {
-  for (const span of spans) {
+/**
+ * Spans held right now, across every terminal.
+ *
+ * A counter rather than a walk of every terminal's every held line. The bound is checked
+ * once per unscanned line and once per match inside `refreshPaths`, which runs from a
+ * frame callback, so a walk there is quadratic in the thing it is bounding.
+ */
+let spans = 0;
+
+function disposeLine(line: Span[]): void {
+  for (const span of line) {
     span.decoration.dispose();
     span.marker.dispose();
   }
-}
-
-function total(): number {
-  let count = 0;
-  for (const lines of held.values()) {
-    for (const spans of lines.values()) count += spans.length;
-  }
-  return count;
+  spans -= line.length;
 }
 
 /**
@@ -110,9 +112,9 @@ export function refreshPaths(term: Terminal): void {
   const first = buffer.viewportY;
   const last = Math.min(first + term.rows - 1, buffer.length - 1);
 
-  for (const [line, spans] of [...lines]) {
+  for (const [line, held_] of [...lines]) {
     if (line >= first && line <= last) continue;
-    disposeLine(spans);
+    disposeLine(held_);
     lines.delete(line);
   }
 
@@ -121,11 +123,11 @@ export function refreshPaths(term: Terminal): void {
 
   for (let line = first; line <= last; line++) {
     if (lines.has(line)) continue;
-    if (total() >= MAX_PATH_SPANS) break;
-    const spans = spansOn(term, line, ink);
+    if (spans >= MAX_PATH_SPANS) break;
+    const found = spansOn(term, line, ink);
     // An empty array is stored as well as a full one: it is the record that this line has
     // been read, and without it every frame re-scans every line that has no path on it.
-    lines.set(line, spans);
+    lines.set(line, found);
   }
 }
 
@@ -143,7 +145,7 @@ function spansOn(term: Terminal, line: number, ink: string): Span[] {
   const out: Span[] = [];
   for (const match of findLinks(text)) {
     if (!PATH_KINDS.has(match.kind)) continue;
-    if (total() + out.length >= MAX_PATH_SPANS) break;
+    if (spans >= MAX_PATH_SPANS) break;
     const marker = term.registerMarker(line - (buffer.baseY + buffer.cursorY));
     if (!marker) break;
     const decoration = term.registerDecoration({
@@ -161,7 +163,15 @@ function spansOn(term: Terminal, line: number, ink: string): Span[] {
       marker.dispose();
       break;
     }
-    out.push({ marker, decoration, x: match.start, width: match.end - match.start, text: match.text, colour: ink });
+    out.push({
+      marker,
+      decoration,
+      x: match.start,
+      width: match.end - match.start,
+      text: match.text,
+      colour: ink,
+    });
+    spans += 1;
   }
   return out;
 }
@@ -171,8 +181,8 @@ export function pathSpansOn(term: Terminal): PathSpanView[] {
   const lines = held.get(term);
   if (!lines) return [];
   const out: PathSpanView[] = [];
-  for (const [line, spans] of lines) {
-    for (const span of spans) {
+  for (const [line, held_] of lines) {
+    for (const span of held_) {
       out.push({
         line,
         x: span.x,
@@ -190,7 +200,7 @@ export function pathSpansOn(term: Terminal): PathSpanView[] {
 export function disposePathsOn(term: Terminal): void {
   const lines = held.get(term);
   if (!lines) return;
-  for (const spans of lines.values()) disposeLine(spans);
+  for (const held_ of lines.values()) disposeLine(held_);
   held.delete(term);
 }
 

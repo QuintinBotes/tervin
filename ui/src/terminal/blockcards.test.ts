@@ -14,10 +14,24 @@
  * **The renderer is xterm's DOM one**, which is what jsdom can construct and what the
  * fallback ladder ends at. The decoration *element* is renderer-independent, because
  * `BufferDecorationRenderer` creates it whatever is drawing the glyphs, so what is
- * checked here is the half that is the same under WebGL. The other half, the per-cell
- * colour override, is resolved inside the renderer and is not observable from here; the
- * registry's contract with it is the `#RRGGBB` string it passes, which is asserted as a
- * string.
+ * checked here is the half that is the same under WebGL.
+ *
+ * **What is observed and what is only recorded, said plainly, because the difference is
+ * what makes these assertions worth reading.** The layer is observed: `_createElement`
+ * toggles `xterm-decoration-top-layer` for a top-layer decoration and nothing else in the
+ * tree writes that class. The geometry is observed: the same function writes `width` and
+ * `height` in pixels from xterm's own measured cell, and `_refreshStyle` rewrites both on
+ * every refresh. **The two colours cannot be observed at all**, because a colour override
+ * is resolved per cell inside the renderer and reaches no attribute, no class and no
+ * style, and `IDecoration` reports back only `overviewRulerOptions`; so `DecorationView`
+ * carries the argument that was handed to `registerDecoration`, read off the very options
+ * object that was passed, and the assertions below say which of the two they are making.
+ *
+ * The pixel claims are written as *relations* rather than against 8 by 15, which is what
+ * `installMeasuredCell` gives jsdom. A test that asserted the header is fifteen pixels
+ * tall would be asserting the harness; asserting that the accent bar is exactly the
+ * header's height times the Block's rows is a claim about the registry that holds at any
+ * cell size.
  *
  * What is checked, and each is a claim form A rests on:
  *
@@ -145,44 +159,83 @@ describe("opening a Block's card", () => {
     openCard(term, "block-1", term.registerMarker(-1)!, { command: "pnpm test", agent: false });
     await write(term, "ok\r\nok\r\n");
     extendCard("block-1", 3);
+    // Closed before the frames below run, and the reason is a behaviour rather than a
+    // convenience: a *running* card grows to whatever its output now covers on every
+    // frame, so a geometry claim made after a frame on an open card would be measuring
+    // the buffer's cursor rather than the three rows this test set up.
+    closeCard("block-1", "succeeded", 20);
+    // The elements are what every claim below is read off, and xterm makes them inside a
+    // refresh rather than at registration.
+    await frames();
 
     const card = cardsOn(term).find((c) => c.blockId === "block-1");
     expect(card, "the registry has no card for a Block it was asked to open").toBeDefined();
     expect(card!.rows).toBe(3);
+    expect(card!.startLine).toBe(startLine);
 
-    // One tint per row, at the grid's full width, under the selection.
+    // The header first, because the two pixel figures every other claim here is relative
+    // to are its own: it is registered one row tall and the full width of the grid.
+    const header = card!.header!;
+    expect(header, "the card registered no header at all").not.toBeNull();
+    // Observed, off the class `BufferDecorationRenderer` toggles: above the selection, so
+    // the header's own control takes clicks.
+    expect(header.layer).toBe("top");
+    expect(header.heightPx, "the header has no measured height yet").toBeGreaterThan(0);
+    expect(header.widthPx).toBeGreaterThan(0);
+    // The header paints no cell: it is an opaque DOM element over the prompt row, and a
+    // background override there would repaint the shell's own prompt text.
+    expect(header.backgroundColor).toBeNull();
+    expect(header.foregroundColor).toBeNull();
+
+    // One tint per row, each the full width of the grid and each under the selection.
     expect(card!.tints).toHaveLength(3);
     for (const tint of card!.tints) {
       expect(tint.layer).toBe("bottom");
-      expect(tint.width).toBe(term.cols);
-      // The design's card fill, opaque, because `IDecorationOptions.backgroundColor`
-      // accepts `#RRGGBB` and nothing else.
+      // One row tall and as wide as the header, which is `term.cols` cells. Relative
+      // rather than absolute: what matters is that a tint spans the same width the header
+      // does, because a card that stopped short of the right edge would be ragged on
+      // every line shorter than the grid.
+      expect(tint.widthPx).toBe(header.widthPx);
+      expect(tint.heightPx).toBe(header.heightPx);
+      // The argument rather than an observation, and it is the design's card fill,
+      // opaque, because `IDecorationOptions.backgroundColor` accepts `#RRGGBB` and the
+      // renderer masks any alpha off regardless.
       expect(tint.backgroundColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(tint.foregroundColor).toBeNull();
     }
 
-    // And the header is one decoration above the selection, on the Block's own first row.
-    expect(card!.header).toEqual({ layer: "top", line: startLine, width: term.cols, height: 1 });
-
     // The elements really exist in the screen xterm drew, which is what a portal needs.
-    await frames();
     expect(elements(host).length).toBeGreaterThanOrEqual(4);
     term.dispose();
   });
 
   it("draws_the_accent_bar_as_one_decoration_the_height_of_the_whole_block", async () => {
     const { term } = terminal();
-    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\n`);
-    openCard(term, "block-1", markHere(term), { command: "make", agent: false });
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\nout\r\nout\r\nout\r\nout\r\nout\r\n`);
+    openCard(term, "block-1", term.registerMarker(-6)!, { command: "make", agent: false });
     extendCard("block-1", 6);
+    // Closed for the reason the test above gives: a running card grows on every frame.
+    closeCard("block-1", "succeeded", 20);
+    await frames();
 
     const card = cardsOn(term)[0]!;
-    // One cell wide and six rows tall, so xterm computes the bar's pixel height from its
-    // own cell metrics: there is no way to ask a decoration for a height in pixels, and a
-    // number computed here would be stale the moment the font size changed.
-    expect(card.accent).toEqual({ layer: "bottom", width: 1, height: 6 });
-    // No colour on it at all. A `backgroundColor` here would recolour the cells of column
-    // zero on the Block's first row, which is a glyph the program drew.
-    expect(card.accentPaintsCells).toBe(false);
+    const header = card.header!;
+    const accent = card.accent!;
+    expect(accent, "the card registered no accent bar").not.toBeNull();
+
+    // Six rows tall, measured against the header's one row. xterm multiplies the row count
+    // by its own cell height, which is the whole reason the decoration is sized in rows: a
+    // pixel figure computed in this module would be stale the moment the font size moved.
+    expect(accent.heightPx).toBe(header.heightPx! * 6);
+    // And one cell wide, measured against the header's `term.cols` of them.
+    expect(accent.widthPx).toBe(header.widthPx! / term.cols);
+    expect(accent.layer).toBe("bottom");
+    // No colour argument at all, which is what "it paints no cell" means here. A
+    // `backgroundColor` would recolour column zero on every row of the Block, over glyphs
+    // the program drew. This one is the recorded argument: an override reaches no
+    // attribute, so there is nothing on the element for a test to look at.
+    expect(accent.backgroundColor).toBeNull();
+    expect(accent.foregroundColor).toBeNull();
     term.dispose();
   });
 
@@ -241,14 +294,23 @@ describe("closing and collapsing", () => {
 
     const before = term.buffer.active.length;
     collapse("block-1");
+    await frames();
 
     const card = cardsOn(term)[0]!;
     expect(card.collapsed).toBe(true);
     // One element over the five rows under the header, above the selection so it covers
     // them, and it colours no cell: a curtain is a thing drawn over rows, not a change to
-    // what is in them.
-    expect(card.curtain).toEqual({ layer: "top", width: term.cols, height: 5 });
-    expect(card.curtainPaintsCells).toBe(false);
+    // what is in them. The height is measured against the header's own row, so the claim
+    // is "the whole Block less its header" rather than a pixel figure.
+    const curtain = card.curtain!;
+    expect(curtain, "the collapse registered no curtain").not.toBeNull();
+    expect(curtain.layer).toBe("top");
+    expect(curtain.heightPx).toBe(card.header!.heightPx! * 5);
+    expect(curtain.widthPx).toBe(card.header!.widthPx);
+    // The recorded argument again: no override, so nothing under it is recoloured and the
+    // rows are covered rather than changed.
+    expect(curtain.backgroundColor).toBeNull();
+    expect(curtain.foregroundColor).toBeNull();
 
     // The rows are still in the buffer, which is the whole of what a curtain is: copy,
     // search and `serialize` all read this and none of them is told a Block is collapsed.

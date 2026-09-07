@@ -91,16 +91,44 @@ describe("the Block card's header", () => {
   });
 
   it("puts_one_control_in_the_row_so_a_drag_through_the_rest_still_selects", () => {
-    // The pointer-events split, at the level this test can see it: exactly one element in
-    // the header is interactive, and it is not the row. `base.css` is what sets
-    // `pointer-events: none` on the header and `auto` on the control, and
-    // `design/terminal-surfaces.test.ts` reads the rules; what is asserted here is the
-    // half a stylesheet cannot state, which is that nothing else in the row is a control.
+    // Half of the pointer-events split, and the half a stylesheet cannot state: nothing in
+    // this row is a control except the chevron. The other half is the rules themselves,
+    // `pointer-events: none` on the slot and `auto` on the toggle, and it is asserted in
+    // `design/terminal-surfaces.test.ts`'s
+    // `takes_the_pointer_only_where_the_one_control_is_and_nowhere_else`, over `base.css`
+    // as text. **It cannot be asserted here**: `vitest.config.ts` leaves `css` off, so
+    // jsdom applies no stylesheet at all and `getComputedStyle` would report the initial
+    // value for every element in this file whatever the sheet says.
     const { host } = draw({ agent: true, status: "failed", durationMs: 90 });
     const interactive = host.querySelectorAll("button, a, input, select, textarea, [tabindex]");
     expect([...interactive].map((el) => el.getAttribute("data-testid"))).toEqual([
       "block-card-toggle",
     ]);
+  });
+
+  it("lets_a_press_on_the_row_reach_the_terminal_underneath_it", () => {
+    // The other thing that could break a drag through the header, and the one jsdom *can*
+    // answer: a handler in this component calling `preventDefault` or `stopPropagation` on
+    // the way past. `pointer-events: none` is what the browser does with a press on the
+    // row; this is what the component does with one, and the two have to agree or the CSS
+    // rule is undone in JavaScript.
+    //
+    // The listener is on the host, which stands in for the decoration's element, and the
+    // press is dispatched on the row inside it. xterm's own selection handler is a
+    // `mousedown` listener on `.xterm-screen`, an ancestor of that element, so this is the
+    // same route a real drag takes.
+    const { host } = draw();
+    const row = host.querySelector<HTMLElement>(".block-card-header")!;
+    let reached = 0;
+    let defaultPrevented = true;
+    host.addEventListener("mousedown", (event) => {
+      reached += 1;
+      defaultPrevented = event.defaultPrevented;
+    });
+
+    fireEvent.mouseDown(row, { bubbles: true, cancelable: true });
+    expect(reached, "the header swallowed a press meant for the grid under it").toBe(1);
+    expect(defaultPrevented, "the header cancelled a press meant for the grid").toBe(false);
   });
 
   it("draws_a_word_for_every_status_a_block_can_report", () => {

@@ -20,7 +20,9 @@
  * - It cannot insert vertical space. There is no row between two buffer lines to put an
  *   18px header in, so the header is drawn *over* the row the shell drew its own prompt
  *   on, which is the row `block://started` marks. The prompt text stays in the buffer and
- *   is still what copy, search and `serialize` return.
+ *   is still what copy, search and `serialize` return. It does not stay visible: the
+ *   header is opaque and full width on the top layer, so a selection covering the command
+ *   line is painted over exactly as one under a curtain is.
  * - It cannot take a row's height away. A collapse is therefore a curtain: one opaque
  *   element over the rows under the header, in the well's own colour, with the rows still
  *   in the buffer behind it. A selection under a curtain is invisible while it is drawn,
@@ -46,7 +48,7 @@
  * changed, never on the `onRender` that fires for every decoration on every frame.
  */
 
-import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
+import type { IDecoration, IDecorationOptions, IMarker, Terminal } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
 
 /**
@@ -95,11 +97,47 @@ export interface CardMeta {
   agent: boolean;
 }
 
-/** One decoration, as much of it as a reader outside this module can check. */
-export interface TintView {
-  layer: "bottom" | "top";
-  width: number;
-  backgroundColor: string;
+/**
+ * One decoration, read back off what xterm did with it rather than off what was asked for.
+ *
+ * This shape used to be built from literals at the call site below, which made every
+ * assertion about it a sentence agreeing with itself: a test could say the tint is
+ * bottom-layer and full width while the module registered something else entirely. So
+ * every field here is either observed on the element `BufferDecorationRenderer` made, or
+ * read out of the very `IDecorationOptions` object that was handed to
+ * `registerDecoration`, and each says which it is.
+ *
+ * `IDecoration`'s public surface is `marker`, `onRender`, `element` and an `options` that
+ * is only `Pick<IDecorationOptions, 'overviewRulerOptions'>`, so xterm reports none of
+ * this back. The element does: `_createElement` toggles `xterm-decoration-top-layer` for
+ * a top-layer decoration and writes `width` and `height` in pixels from its own measured
+ * cell, and `_refreshStyle` rewrites both on every refresh.
+ */
+export interface DecorationView {
+  /**
+   * `"top"` or `"bottom"`, from the class on the element, or null before it exists.
+   *
+   * Observed. Null is not "no layer": it is a decoration whose row has never been inside
+   * the viewport, so `BufferDecorationRenderer` has not made an element for it yet.
+   */
+  layer: "bottom" | "top" | null;
+  /** The element's width in pixels, as xterm computed it from its own cell. Observed. */
+  widthPx: number | null;
+  /** The element's height in pixels, the same way. Observed. */
+  heightPx: number | null;
+  /**
+   * The `backgroundColor` this decoration was registered with, or null for none.
+   *
+   * The argument rather than an observation, because there is nothing to observe: a
+   * background override is resolved per cell inside the renderer and never reaches an
+   * attribute, a class or a style. It is read from the options object that was passed, so
+   * it cannot disagree with what xterm holds.
+   */
+  backgroundColor: string | null;
+  /** The `foregroundColor` it was registered with, the same way. */
+  foregroundColor: string | null;
+  /** The element itself, for a caller that has to portal into it. */
+  element: HTMLElement | null;
 }
 
 /** A card, as the header portal and the tests read it. */
@@ -114,28 +152,36 @@ export interface CardView {
   rows: number;
   /** The buffer line the Block starts on, right now. */
   startLine: number;
-  tints: TintView[];
-  header: { layer: "top"; line: number; width: number; height: number } | null;
-  accent: { layer: "bottom"; width: number; height: number } | null;
-  /** Whether the accent bar's decoration overrides any cell's colour. Always false. */
-  accentPaintsCells: boolean;
-  curtain: { layer: "top"; width: number; height: number } | null;
-  /** Whether the curtain's decoration overrides any cell's colour. Always false. */
-  curtainPaintsCells: boolean;
+  tints: DecorationView[];
+  header: DecorationView | null;
+  accent: DecorationView | null;
+  curtain: DecorationView | null;
   /**
    * The element xterm drew the header decoration into, or null.
    *
-   * Null until the Block's own row has been inside the viewport once:
-   * `BufferDecorationRenderer._refreshStyle` creates the element lazily and leaves
+   * The same element `header.element` holds, lifted to the top of the view because the
+   * portal is what most callers want and reaching through a nullable decoration for it
+   * reads as an accident. Null until the Block's own row has been inside the viewport
+   * once: `BufferDecorationRenderer._refreshStyle` creates the element lazily and leaves
    * `decoration.element` undefined for a decoration that has only ever been off screen.
    */
   element: HTMLElement | null;
 }
 
-interface Tint {
-  marker: IMarker;
+/**
+ * A decoration and the options it was registered with, kept together.
+ *
+ * The options object is the one that was passed, not a copy: a copy is a second record
+ * free to drift from the first, which is the whole defect this shape was rewritten to
+ * close.
+ */
+interface Held {
   decoration: IDecoration;
-  backgroundColor: string;
+  options: IDecorationOptions;
+}
+
+interface Tint extends Held {
+  marker: IMarker;
 }
 
 interface Card {
@@ -147,11 +193,11 @@ interface Card {
   durationMs: number | null;
   collapsed: boolean;
   rows: number;
-  header: IDecoration | null;
+  header: Held | null;
   element: HTMLElement | null;
-  accent: IDecoration | null;
+  accent: Held | null;
   accentRows: number;
-  curtain: IDecoration | null;
+  curtain: Held | null;
   curtainMarker: IMarker | null;
   curtainRows: number;
   tints: Tint[];
@@ -169,8 +215,18 @@ interface Card {
 /** Every open card, in the order they were opened. Insertion order is `Map`'s own. */
 const cards = new Map<string, Card>();
 
-/** The `onRender` subscription that grows a running Block's card, one per terminal. */
-const growers = new Map<Terminal, { dispose: () => void; cards: number }>();
+/**
+ * The `onRender` subscription that grows a running Block's card, one per terminal.
+ *
+ * `open` is the running cards on that terminal, held as a set rather than derived from
+ * the global map, and it is what makes the per-frame path cheap enough to justify: with
+ * nothing running, a frame is one map lookup and one size check, and with a command
+ * running it walks that command rather than every card in the window.
+ */
+const growers = new Map<
+  Terminal,
+  { dispose: () => void; cards: number; open: Set<Card> }
+>();
 
 const listeners = new Set<() => void>();
 
@@ -197,6 +253,49 @@ export function subscribeCards(listener: () => void): () => void {
 /** The value that changes when the cards do. */
 export function cardsVersion(): number {
   return version;
+}
+
+/**
+ * Register a decoration and keep the options object that was handed to xterm.
+ *
+ * One function, so no call site can hold a decoration without the arguments it was made
+ * from. `cardsOn` reads those arguments for the two facts the DOM cannot report, and a
+ * second copy of them anywhere would be a record free to drift from the registration.
+ */
+function register(term: Terminal, options: IDecorationOptions): Held | null {
+  const decoration = term.registerDecoration(options);
+  return decoration ? { decoration, options } : null;
+}
+
+/**
+ * One decoration, as much of it as anything outside this module can actually check.
+ *
+ * The layer and the geometry come off the element, which is where xterm wrote them; the
+ * two colours come off the options object, which is where xterm read them. Nothing here
+ * is a value this module made up for the occasion.
+ */
+function viewOf(held: Held | null): DecorationView | null {
+  if (!held) return null;
+  const element = held.decoration.element ?? null;
+  return {
+    layer: element
+      ? element.classList.contains("xterm-decoration-top-layer")
+        ? "top"
+        : "bottom"
+      : null,
+    widthPx: pixels(element?.style.width),
+    heightPx: pixels(element?.style.height),
+    backgroundColor: held.options.backgroundColor ?? null,
+    foregroundColor: held.options.foregroundColor ?? null,
+    element,
+  };
+}
+
+/** A CSS length xterm wrote, as a number, or null when it has written none yet. */
+function pixels(value: string | undefined): number | null {
+  if (!value) return null;
+  const measure = Number.parseFloat(value);
+  return Number.isFinite(measure) ? measure : null;
 }
 
 /**
@@ -233,12 +332,13 @@ function markerAt(term: Terminal, line: number): IMarker | null {
   return term.registerMarker(line - (buffer.baseY + buffer.cursorY)) ?? null;
 }
 
-/** Total row tints held right now. */
-function tintTotal(): number {
-  let total = 0;
-  for (const card of cards.values()) total += card.tints.length;
-  return total;
-}
+/**
+ * Row tints held right now, across every terminal.
+ *
+ * A counter rather than a walk, because `enforceBounds` asks this once per `openCard` and
+ * once per `extendCard`, and `extendCard` runs from a frame callback.
+ */
+let tints = 0;
 
 function disposeTints(card: Card): void {
   for (const tint of card.tints) {
@@ -250,6 +350,7 @@ function disposeTints(card: Card): void {
     // fill, and then removed the next one, and the next.
     if (tint.marker !== card.start) tint.marker.dispose();
   }
+  tints -= card.tints.length;
   card.tints = [];
 }
 
@@ -258,9 +359,9 @@ function disposeCard(card: Card): void {
   // and does not run this function a second time.
   cards.delete(card.blockId);
   disposeTints(card);
-  card.header?.dispose();
-  card.accent?.dispose();
-  card.curtain?.dispose();
+  card.header?.decoration.dispose();
+  card.accent?.decoration.dispose();
+  card.curtain?.decoration.dispose();
   card.curtainMarker?.dispose();
   card.header = null;
   card.accent = null;
@@ -268,7 +369,7 @@ function disposeCard(card: Card): void {
   card.curtainMarker = null;
   card.element = null;
   if (!card.start.isDisposed) card.start.dispose();
-  releaseGrower(card.term);
+  releaseGrower(card.term, card);
 }
 
 /**
@@ -282,9 +383,9 @@ function enforceBounds(): void {
     if (cards.size <= MAX_CARDS) break;
     disposeCard(card);
   }
-  if (tintTotal() <= MAX_ROW_TINTS) return;
+  if (tints <= MAX_ROW_TINTS) return;
   for (const card of cards.values()) {
-    if (tintTotal() <= MAX_ROW_TINTS) break;
+    if (tints <= MAX_ROW_TINTS) break;
     if (card.tints.length === 0) continue;
     disposeTints(card);
     card.tintsDropped = true;
@@ -296,37 +397,52 @@ function enforceBounds(): void {
  *
  * One subscription per terminal, reference-counted by the cards on it, because the
  * alternative is a card that shows a header and one tinted row until the command ends.
- * `onRender` fires at most once per animation frame and the work inside it is a
- * comparison of two integers on the common path.
+ * `onRender` fires at most once per animation frame, and on the common path, which is a
+ * shell sitting at a prompt, the work inside it is a map lookup and a size check.
  */
-function holdGrower(term: Terminal): void {
+function holdGrower(term: Terminal, card: Card): void {
   const held = growers.get(term);
   if (held) {
     held.cards += 1;
+    held.open.add(card);
     return;
   }
   const subscription = term.onRender(() => growOpenCards(term));
-  growers.set(term, { dispose: () => subscription.dispose(), cards: 1 });
+  growers.set(term, {
+    dispose: () => subscription.dispose(),
+    cards: 1,
+    open: new Set([card]),
+  });
 }
 
-function releaseGrower(term: Terminal): void {
+function releaseGrower(term: Terminal, card: Card): void {
   const held = growers.get(term);
   if (!held) return;
+  held.open.delete(card);
   held.cards -= 1;
   if (held.cards > 0) return;
   held.dispose();
   growers.delete(term);
 }
 
+/** This card has stopped running, so no frame need look at it again. */
+function closeGrower(card: Card): void {
+  growers.get(card.term)?.open.delete(card);
+}
+
 /** Extend every still-running card on this terminal to the rows its output now covers. */
 function growOpenCards(term: Terminal): void {
+  // The two reads the comment on `holdGrower` claims, and they are what a frame costs on a
+  // terminal whose shell is sitting at a prompt: this used to walk every card in the
+  // window on every frame of every pane.
+  const held = growers.get(term);
+  if (!held || held.open.size === 0) return;
   const buffer = term.buffer.active;
   // Nothing grows while a full-screen program owns the grid. `block-engine` counts rather
   // than captures there, the decoration elements are hidden anyway, and a marker
   // registered against the alternate buffer dies when the program exits.
   if (buffer.type === "alternate") return;
-  for (const card of cards.values()) {
-    if (card.term !== term || card.status !== "running") continue;
+  for (const card of [...held.open]) {
     const line = card.start.line;
     if (line < 0) continue;
     const rows = buffer.baseY + buffer.cursorY - line + 1;
@@ -373,17 +489,16 @@ export function openCard(
 
   // `layer: "top"` so the header's own controls take clicks: the class raises the
   // element's `z-index` from 6 to 7, above the bottom-layer tints it sits on.
-  const header =
-    term.registerDecoration({
-      marker: start,
-      x: 0,
-      width: term.cols,
-      height: 1,
-      layer: "top",
-    }) ?? null;
+  const header = register(term, {
+    marker: start,
+    x: 0,
+    width: term.cols,
+    height: 1,
+    layer: "top",
+  });
   if (!header) return false;
   card.header = header;
-  header.onRender((element) => {
+  header.decoration.onRender((element) => {
     // Fired on every refresh with the same element, so the class is idempotent and the
     // notification is not: React is told when the element it portals into appears, and
     // never again for the same one.
@@ -394,7 +509,7 @@ export function openCard(
   });
 
   cards.set(blockId, card);
-  holdGrower(term);
+  holdGrower(term, card);
   // Everything the card owns hangs off this marker, so xterm trimming the Block's first
   // row out of scrollback is what removes the card. The decorations dispose themselves,
   // which `DecorationService` wires, and this is the reference this module holds.
@@ -447,6 +562,8 @@ export function closeCard(
   if (!card) return;
   card.status = status;
   card.durationMs = durationMs;
+  // Off the grower's list the moment it stops running, so a finished Block costs no frame.
+  closeGrower(card);
   paintStatus(card);
   if (rows !== undefined && rows > card.rows) {
     card.rows = rows;
@@ -485,20 +602,10 @@ export function cardsOn(term: Terminal): CardView[] {
       collapsed: card.collapsed,
       rows: card.rows,
       startLine: card.start.line,
-      tints: card.tints.map((tint) => ({
-        layer: "bottom",
-        width: term.cols,
-        backgroundColor: tint.backgroundColor,
-      })),
-      header: card.header
-        ? { layer: "top", line: card.start.line, width: term.cols, height: 1 }
-        : null,
-      accent: card.accent ? { layer: "bottom", width: 1, height: card.accentRows } : null,
-      accentPaintsCells: false,
-      curtain: card.curtain
-        ? { layer: "top", width: term.cols, height: card.curtainRows }
-        : null,
-      curtainPaintsCells: false,
+      tints: card.tints.map((tint) => viewOf(tint)!),
+      header: viewOf(card.header),
+      accent: viewOf(card.accent),
+      curtain: viewOf(card.curtain),
       element: card.element,
     });
   }
@@ -511,6 +618,9 @@ export function disposeAll(): void {
   cards.clear();
   for (const held of growers.values()) held.dispose();
   growers.clear();
+  // Set rather than decremented, because this is the one path that empties the registry
+  // outright and a counter that drifted here would drift for the life of the window.
+  tints = 0;
   notify();
 }
 
@@ -545,17 +655,16 @@ export function disposeCardsOn(term: Terminal): void {
  */
 function refreshAccent(card: Card): void {
   if (card.accentRows === card.rows && card.accent) return;
-  card.accent?.dispose();
-  card.accent =
-    card.term.registerDecoration({
-      marker: card.start,
-      x: 0,
-      width: 1,
-      height: card.rows,
-      layer: "bottom",
-    }) ?? null;
+  card.accent?.decoration.dispose();
+  card.accent = register(card.term, {
+    marker: card.start,
+    x: 0,
+    width: 1,
+    height: card.rows,
+    layer: "bottom",
+  });
   card.accentRows = card.rows;
-  card.accent?.onRender((element) => {
+  card.accent?.decoration.onRender((element) => {
     element.classList.add("block-card-accent-slot");
     // The status as an attribute rather than a colour: the stylesheet keys the fill off
     // it, so the bar is drawn out of the well's own tokens under every chrome and this
@@ -572,7 +681,8 @@ function refreshAccent(card: Card): void {
 
 /** Publish the Block's status onto the element the stylesheet keys its colours off. */
 function paintStatus(card: Card): void {
-  if (card.accent?.element) card.accent.element.dataset.status = card.status;
+  const element = card.accent?.decoration.element;
+  if (element) element.dataset.status = card.status;
 }
 
 /**
@@ -598,7 +708,7 @@ function refreshTints(card: Card): void {
   for (let row = card.tints.length; row < card.rows; row++) {
     const marker = row === 0 ? card.start : markerAt(card.term, start + row);
     if (!marker) break;
-    const decoration = card.term.registerDecoration({
+    const tint = register(card.term, {
       marker,
       x: 0,
       width: card.term.cols,
@@ -606,11 +716,12 @@ function refreshTints(card: Card): void {
       layer: "bottom",
       backgroundColor: colour,
     });
-    if (!decoration) {
+    if (!tint) {
       if (marker !== card.start) marker.dispose();
       break;
     }
-    card.tints.push({ marker, decoration, backgroundColor: colour });
+    card.tints.push({ ...tint, marker });
+    tints += 1;
   }
 }
 
@@ -630,7 +741,7 @@ function refreshTints(card: Card): void {
 function refreshCurtain(card: Card): void {
   const rows = card.rows - 1;
   if (card.collapsed && rows > 0 && card.curtainRows === rows && card.curtain) return;
-  card.curtain?.dispose();
+  card.curtain?.decoration.dispose();
   card.curtain = null;
   card.curtainMarker?.dispose();
   card.curtainMarker = null;
@@ -639,19 +750,19 @@ function refreshCurtain(card: Card): void {
 
   const marker = markerAt(card.term, card.start.line + 1);
   if (!marker) return;
-  const decoration = card.term.registerDecoration({
+  const curtain = register(card.term, {
     marker,
     x: 0,
     width: card.term.cols,
     height: rows,
     layer: "top",
   });
-  if (!decoration) {
+  if (!curtain) {
     marker.dispose();
     return;
   }
   card.curtainMarker = marker;
-  card.curtain = decoration;
+  card.curtain = curtain;
   card.curtainRows = rows;
-  decoration.onRender((element) => element.classList.add("block-card-curtain"));
+  curtain.decoration.onRender((element) => element.classList.add("block-card-curtain"));
 }

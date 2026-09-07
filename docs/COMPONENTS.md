@@ -784,7 +784,8 @@ tree with its tab strip and the composer under it, and the dock at **360** on th
 edge. Both side columns collapse; the centre does not, because a surface whose centre can
 be closed is not this surface. The two widths are fixed rather than draggable in this
 phase: a drag needs a persisted width, and a width persisted before the columns have been
-used is a setting nobody chose. The well's interior is untouched here and is phase 2d's.
+used is a setting nobody chose. The well's interior is phase 2d's and is `BlockHeader`
+below.
 
 The surface is hidden and never unmounted, which is what makes a background command
 possible: `TerminalPane`'s cleanup closes its PTY. `ExplorerColumn` and `FrameHint` are
@@ -866,6 +867,48 @@ composer under the table, and is the one file under `components/` the Agents fol
 imports. `profileRows` and
 `shadowedProfileNote` moved to `lib/profiles.ts`, which the composer, the panel, Settings
 and the top bar's default-agent chip all read.
+
+### BlockHeader: `.block-card-header`, in `ui/src/terminal/`
+
+`BlockHeader({ command, status, durationMs, collapsed, agent, onToggle })`. Form A of the
+glass well draws a Block as decorations, and this is the one piece of it that is a React
+component: `blockcards.ts` registers a top-layer decoration on the row the shell wrote its
+prompt on, and `TerminalPane` portals this into the element xterm makes for it.
+
+**No height rung, and that is the entry's first fact.** The box is one terminal row, which
+is the user's font size times their line height, so the row is `height: 100%` of whatever
+xterm measured. Every rung on the scale would be wrong at some font size, and `--h-20`, the
+tightest, is already taller than a row at the appearance default. The pinned figures are the
+ones that are *not* the row: the role avatar is a **14** square at `--radius-chip` with a
+`--tervin-well-hairline` edge, the chevron and the role glyph are **11** each, and the accent
+bar `blockcards.ts` draws beside the card is **3** wide at a 2px corner, offset `left: -3px`
+into the pane's own padding so it sits next to column zero rather than over the first
+character of every row.
+
+Type is the design's own three rungs: `--text-chip` for the role word and the state,
+`--text-control` for the command, `--text-meta` for the duration, all in
+`--tervin-font-mono`, which is the pane's terminal face rather than the workspace's. Every
+colour is `--tervin-well-*`, for `design/well.test.ts`'s reason: under Paper the chrome's ink
+is near-black and a chrome colour here would be invisible text on the well.
+
+**Three deviations from `Tervin.dc.html`'s Block, each because of where this is drawn.**
+The state is a dot and a word rather than Glow's `Pill`: that component is `--h-20` and is
+coloured out of the chrome, and neither fits a terminal row on the well. The role avatar and
+label are drawn only when a Thread ran the command, because nothing in the event vocabulary
+carries a role, which is the same answer `useThreads.ts` gives. And the duration is absent
+while a command runs, because a Block that has not ended has no duration and a figure
+counting up beside output is a loop with nothing behind it.
+
+**The row is not the control.** The design makes the whole header a collapse button; here it
+is drawn over a live terminal row, so the chevron is the only `<button>`, the slot carries
+`pointer-events: none` and the toggle `auto`. The control's accessible name is the command
+rather than "collapse", because a pane holds a column of these.
+`design/terminal-surfaces.test.ts`'s
+`takes_the_pointer_only_where_the_one_control_is_and_nowhere_else` holds the rules and
+`terminal/blockheader.dom.test.tsx`: **7 tests** holds the component, including that a press
+on the row is neither swallowed nor cancelled on its way to the grid.
+`terminal/blockcards.test.ts`: **12**; `terminal/pathdecorations.test.ts`: **8**;
+`components/terminal-blockcards.dom.test.tsx`: **6**.
 
 ---
 

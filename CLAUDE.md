@@ -189,6 +189,7 @@ crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ct
 ui/                       React 19 + xterm.js workspace
 ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
 ui/src/surfaces           one folder per surface: its components, its hook and its tests
+ui/src/terminal           the well's own modules: the Block card registry and what it draws
 ui/src/design/glow        the component library every surface is composed from
 ```
 
@@ -202,8 +203,10 @@ and a change to a surface land in different directories. Seven surfaces have a f
 since phase 2c, each holding its components, the hook every string on it is decided in, and
 its tests; the rest are still single files in `ui/src/components`, which is also where the
 overlays, the panels and the pane tree live, so a component that is not a surface belongs
-there whatever phase it was written in. `ui/src/design/glow` is the
-vocabulary all three are built out of. `docs.cratemap.test.ts` holds the crate rows against
+there whatever phase it was written in. `ui/src/terminal` is the fourth row and is neither
+of those: it is what is drawn *inside* the well, on elements xterm.js owns, so nothing in it
+is a surface and nothing in it is chrome. `ui/src/design/glow` is the
+vocabulary all four are built out of. `docs.cratemap.test.ts` holds the crate rows against
 `docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
 deliberate: they are not crates, and the two documents describe the UI at different
 resolutions.
