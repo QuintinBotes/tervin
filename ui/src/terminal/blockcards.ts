@@ -110,6 +110,22 @@ export const MAX_CARDS = 500;
  * is still marked, and what is given up is a fill nobody is looking at. Refusing to draw
  * the card in front of the user would be the other end to give up, and it is the wrong
  * one.
+ *
+ * **This is also a per-card ceiling, and that is the answer to what a bound does when one
+ * card alone asks for more than the whole budget.** A Block of ten thousand rows is a Block
+ * whose fill cannot fit under any policy, and the eviction above is written to make room
+ * *for* a card: run for one that will not fit whatever it evicts, it walks the whole list,
+ * takes the fill off every card on screen, reaches the asking card and takes that too. That
+ * is measured rather than reasoned. `docs/PERFORMANCE.md`'s row 2 attributed 67,466 row
+ * tints to 500 cards each spanning the buffer, and the registry it left behind held **no
+ * row tints at all**: every reader lost their fill to serve one card that did not get one
+ * either. Serving nobody is the one outcome a bound can reach that is worse than every
+ * alternative, so a card takes at most `MAX_ROW_TINTS` rows of fill and the eviction never
+ * reaches the card it is evicting for.
+ *
+ * What the reader sees instead is a fill that stops part-way down a very long Block, which
+ * is why `CardView.fillBounded` exists: the card says the ceiling decided its fill rather
+ * than leaving a difference on screen with nothing behind it.
  */
 export const MAX_ROW_TINTS = 2_000;
 
@@ -203,6 +219,16 @@ export interface CardView {
    * is not said anywhere is how many rows went: nothing observed a count.
    */
   beganBeforeScrollback: boolean;
+  /**
+   * Fewer of this Block's rows are filled than it has, and `MAX_ROW_TINTS` is why.
+   *
+   * Two ways to reach it and one sentence for both, because what a reader can act on is
+   * the same either way: the ceiling evicted this card's fill to make room for a newer
+   * one, or the Block is longer than the whole budget and its fill stops at the budget.
+   * False while a running card is still catching up with its own output, which is a frame
+   * rather than a decision.
+   */
+  fillBounded: boolean;
   /** The buffer line the Block starts on, right now. */
   startLine: number;
   tints: DecorationView[];
@@ -628,7 +654,7 @@ function reanchorCard(card: Card): void {
   refreshAccent(card);
   refreshTints(card);
   if (card.collapsed) refreshCurtain(card);
-  enforceBounds();
+  enforceBounds(card);
   notify();
 }
 
@@ -665,8 +691,16 @@ function openHeader(card: Card): boolean {
  *
  * The card bound is enforced before the tint bound so that a card evicted whole takes its
  * own rows with it and is not counted twice.
+ *
+ * `serving` is the card whose own registration brought the count here, and it is the one
+ * card the tint loop may not take the fill off. Every caller has one, because a bound is
+ * only ever enforced after something asked for room. Without it the loop is not an eviction
+ * at all in the case that matters: it walks from the oldest, and the oldest card is the
+ * newest card whenever the newest card is the only one there is, or whenever a long-running
+ * Block at the top of the list is the one still growing. `MAX_ROW_TINTS` argues why a card
+ * that asks for more than the budget still gets the budget rather than nothing.
  */
-function enforceBounds(): void {
+function enforceBounds(serving: Card): void {
   for (const card of [...cards.values()]) {
     if (cards.size <= MAX_CARDS) break;
     disposeCard(card);
@@ -674,7 +708,7 @@ function enforceBounds(): void {
   if (tints <= MAX_ROW_TINTS) return;
   for (const card of cards.values()) {
     if (tints <= MAX_ROW_TINTS) break;
-    if (card.tints.length === 0) continue;
+    if (card === serving || card.tints.length === 0) continue;
     disposeTints(card);
     card.tintsDropped = true;
   }
@@ -795,7 +829,7 @@ export function openCard(
 
   refreshAccent(card);
   refreshTints(card);
-  enforceBounds();
+  enforceBounds(card);
   notify();
   return true;
 }
@@ -813,7 +847,7 @@ export function extendCard(blockId: string, rows: number): void {
   refreshAccent(card);
   refreshTints(card);
   if (card.collapsed) refreshCurtain(card);
-  enforceBounds();
+  enforceBounds(card);
   notify();
 }
 
@@ -840,7 +874,7 @@ function setRows(card: Card, rows: number): void {
   refreshAccent(card);
   refreshTints(card);
   if (card.collapsed) refreshCurtain(card);
-  enforceBounds();
+  enforceBounds(card);
 }
 
 /**
@@ -1068,6 +1102,11 @@ export function cardsOn(term: Terminal): CardView[] {
       collapsed: card.collapsed,
       rows: card.rows,
       beganBeforeScrollback: card.beganBeforeScrollback,
+      // The two ways the ceiling decides a card's fill, read rather than remembered: the
+      // eviction took this card's rows, or the Block is longer than the whole budget and
+      // `refreshTints` stopped at it. A card still catching up with its own output has
+      // neither and is not making a statement about the bound.
+      fillBounded: card.tintsDropped || card.rows > MAX_ROW_TINTS,
       startLine: card.start.line,
       tints: card.tints.map((tint) => viewOf(tint)!),
       header: viewOf(card.header),
@@ -1166,13 +1205,19 @@ function paintStatus(card: Card): void {
  * decoration get nothing.
  */
 function refreshTints(card: Card): void {
-  if (card.tintsDropped || card.tints.length >= card.rows) return;
+  // Never more of the budget than the budget holds. A Block longer than `MAX_ROW_TINTS` is
+  // one no policy can fill whole, and registering its rows anyway means registering them,
+  // counting them, and then walking the list to throw them and everybody else's away; the
+  // ceiling's own comment argues why the answer is the first rows of the asking card rather
+  // than none of anybody's.
+  const wanted = Math.min(card.rows, MAX_ROW_TINTS);
+  if (card.tintsDropped || card.tints.length >= wanted) return;
   const colour = chromeColour("--tervin-well-card");
   if (!colour) return;
   const start = card.start.line;
   if (start < 0) return;
 
-  for (let row = card.tints.length; row < card.rows; row++) {
+  for (let row = card.tints.length; row < wanted; row++) {
     const marker = row === 0 ? card.start : markerAt(card.term, start + row);
     if (!marker) break;
     const tint = register(card.term, {

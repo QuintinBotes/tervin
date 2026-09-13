@@ -5813,6 +5813,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               agent={card.agent}
               beganBeforeScrollback={card.beganBeforeScrollback}
               rows={card.rows}
+              // Null unless the row-tint ceiling has decided this card's fill, which is
+              // what keeps the clause off every ordinary Block: the count is the tints the
+              // registry is holding, and the ceiling is the only thing that makes it
+              // differ from the Block's rows once the card has caught up with its output.
+              filledRows={card.fillBounded ? card.tints.length : null}
               onToggle={() => collapse(card.blockId)}
             />,
             card.element!,

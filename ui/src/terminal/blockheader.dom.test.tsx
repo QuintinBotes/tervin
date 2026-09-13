@@ -35,6 +35,7 @@ function draw(props: Partial<BlockHeaderProps> = {}) {
         agent={false}
         beganBeforeScrollback={false}
         rows={4}
+        filledRows={null}
         {...props}
         onToggle={onToggle}
       />,
@@ -172,6 +173,34 @@ describe("the Block card's header", () => {
     draw({ beganBeforeScrollback: false, rows: 480 });
     expect(document.querySelector(".block-card-note")).toBeNull();
     expect(document.body.textContent).not.toContain("scrollback");
+  });
+
+  it("says_how_far_a_blocks_fill_reached_when_the_row_limit_stopped_it_short", () => {
+    // A Block longer than the whole row-tint budget. The card is drawn over all of its
+    // rows and only the first of them carry a fill, so the row says where the fill stops:
+    // a body that looks unlike every other card's with nothing said about it is a state
+    // the reader has to guess at.
+    draw({ rows: 9_500, filledRows: 2_000 });
+    expect(document.querySelector(".block-card-note")?.textContent).toBe(
+      "row fill stops at 2000 of 9500 rows",
+    );
+  });
+
+  it("says_a_blocks_fill_was_dropped_when_the_limit_took_all_of_it", () => {
+    // The other end of the same ceiling: this card's rows were evicted whole to make room
+    // for a newer Block. Zero is an answer rather than the absence of one, which is why the
+    // prop is nullable and this is not spelled as a count of none.
+    draw({ rows: 40, filledRows: 0 });
+    expect(document.querySelector(".block-card-note")?.textContent).toBe(
+      "row fill dropped at the window's limit",
+    );
+  });
+
+  it("says_nothing_about_the_row_limit_for_a_card_it_never_decided", () => {
+    // Every ordinary card, and every card in form B, which has no such ceiling at all.
+    draw({ rows: 40, filledRows: null });
+    expect(document.querySelector(".block-card-note")).toBeNull();
+    expect(document.body.textContent).not.toContain("row fill");
   });
 
   it("draws_a_word_for_every_status_a_block_can_report", () => {

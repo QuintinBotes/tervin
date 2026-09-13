@@ -445,6 +445,10 @@ const BlockCard = memo(function BlockCard({
             // where the Block began; a count of rows that are not under the header would
             // contradict the body's note that they were never in the buffer this copies.
             rows={block.content === null ? 0 : block.rows}
+            // Form B draws a Block's rows as its own elements rather than as one decoration
+            // per row, so there is no window-wide tint ceiling here and nothing for one to
+            // have decided. Null is that, and it is not a count of zero.
+            filledRows={null}
             onToggle={() => collapseBlock(paneId, block.blockId)}
           />
         </div>

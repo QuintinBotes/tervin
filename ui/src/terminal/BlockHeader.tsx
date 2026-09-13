@@ -77,6 +77,22 @@ function trimmedNote(rows: number): string {
     : `began before the scrollback; the last ${rows} rows are here`;
 }
 
+/**
+ * What the row says about a Block whose fill the row-tint ceiling decided.
+ *
+ * Form A fills a Block's rows with one decoration each, under a ceiling the whole window
+ * shares, so a card can be drawn over rows that carry no fill: the ceiling evicted this
+ * card's rows to make room for a newer Block, or the Block is longer than the whole budget
+ * and its fill stops at the budget. Either way the body does not look like its neighbours',
+ * and a difference on screen with nothing said about it is the silent disabled control
+ * `docs/DESIGN.md` refuses. Both numbers are observed: the tints the registry holds for this
+ * card, and the rows it has.
+ */
+function fillNote(filled: number, rows: number): string {
+  if (filled < 1) return "row fill dropped at the window's limit";
+  return `row fill stops at ${filled} of ${rows} rows`;
+}
+
 export interface BlockHeaderProps {
   /** The command the shell reported, drawn as it was typed. */
   command: string;
@@ -102,6 +118,14 @@ export interface BlockHeaderProps {
    * count when nothing is drawn, so the sentence never counts rows the reader cannot see.
    */
   rows: number;
+  /**
+   * Rows of this Block the row-tint ceiling left filled, or null when it decided nothing.
+   *
+   * Null is every ordinary card and every card in form B, which draws a Block's rows as its
+   * own elements and has no such ceiling. A number is the ceiling having had to choose, and
+   * zero is a real answer inside that: the card's fill was evicted whole.
+   */
+  filledRows: number | null;
   onToggle: () => void;
 }
 
@@ -113,10 +137,12 @@ export const BlockHeader = memo(function BlockHeader({
   agent,
   beganBeforeScrollback,
   rows,
+  filledRows,
   onToggle,
 }: BlockHeaderProps) {
   const word = STATE_WORD[status];
   const note = beganBeforeScrollback ? trimmedNote(rows) : null;
+  const fill = filledRows === null ? null : fillNote(filledRows, rows);
   return (
     <div className="block-card-header" data-status={status}>
       <button
@@ -150,6 +176,15 @@ export const BlockHeader = memo(function BlockHeader({
       {note !== null && (
         <span className="block-card-note" title={note}>
           {note}
+        </span>
+      )}
+
+      {/* The same slot as the clause above and a second element rather than a joined
+          sentence: a Block can have lost its first rows to the scrollback and had its fill
+          decided by the ceiling, and the two facts are about different things. */}
+      {fill !== null && (
+        <span className="block-card-note" title={fill}>
+          {fill}
         </span>
       )}
 

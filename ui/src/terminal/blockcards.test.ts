@@ -431,8 +431,63 @@ describe("what the registry gives back to the terminal", () => {
     expect(live.at(-1)!.tints).toHaveLength(rows);
     expect(live[0]!.tints).toEqual([]);
     expect(live[0]!.header).not.toBeNull();
+    // And the card that lost its fill says so, because a Block drawn with no body under a
+    // header beside Blocks that have one is otherwise a difference with nothing behind it.
+    expect(live[0]!.fillBounded).toBe(true);
+    expect(live.at(-1)!.fillBounded).toBe(false);
     term.dispose();
   });
+
+  it(
+    "fills_a_card_that_asks_for_more_than_the_whole_budget_up_to_the_budget_and_no_further",
+    async () => {
+      // 2,500 rows written and 2,000 decorations registered, against a five-second default
+      // that a loaded machine reaches on the existing bound case beside this one. Thirty
+      // seconds is the bound the tripwire cases in `terminal-blockcards.dom.test.tsx` carry
+      // for the same reason, and it is a ceiling on a healthy run rather than an estimate.
+      const asked = MAX_ROW_TINTS + 500;
+      const others = 3;
+      const rows = 10;
+      const { term } = terminal(24, asked + others * rows + 200);
+      for (let i = 0; i < others; i++) {
+        await write(term, `${PROMPT_START}$ ${PROMPT_END}cmd ${i}\r\n`);
+        const start = term.registerMarker(0)!;
+        await write(term, "out\r\n".repeat(rows - 1));
+        openCard(term, `block-${i}`, start, meta(`cmd ${i}`));
+        extendCard(`block-${i}`, rows);
+        closeCard(`block-${i}`, "succeeded", 1, { kind: "unmarked" });
+      }
+
+      // One Block longer than the whole ceiling, which `docs/PERFORMANCE.md`'s row 2 met at
+      // 10,001 rows. The eviction used to walk from the oldest card to this one and drop
+      // this one too, and the registry then held no row tints at all: every card on screen
+      // lost its fill to serve a card that did not get one either.
+      await write(term, `${PROMPT_START}$ ${PROMPT_END}seq ${asked}\r\n`);
+      const start = term.registerMarker(0)!;
+      await write(term, "out\r\n".repeat(asked - 1));
+      openCard(term, "block-long", start, meta(`seq ${asked}`));
+      extendCard("block-long", asked);
+      closeCard("block-long", "succeeded", 1, { kind: "unmarked" });
+
+      const live = cardsOn(term);
+      const held = live.reduce((sum, card) => sum + card.tints.length, 0);
+      expect(held).toBeLessThanOrEqual(MAX_ROW_TINTS);
+
+      // The card in front of the user is filled for as much of itself as the budget holds,
+      // and it is filled from its own first row, so what the reader sees is a fill that
+      // stops rather than a card drawn somewhere it is not.
+      const long = live.find((card) => card.blockId === "block-long")!;
+      expect(long.tints).toHaveLength(MAX_ROW_TINTS);
+      expect(long.rows).toBe(asked);
+      expect(long.fillBounded).toBe(true);
+      // The whole budget is spent on it and none of it is wasted, which is the half of the
+      // defect a ceiling check alone cannot see: `0` is also under the bound.
+      expect(held).toBe(MAX_ROW_TINTS);
+      for (const card of live) expect(card.header).not.toBeNull();
+      term.dispose();
+    },
+    30_000,
+  );
 
   it("keeps_the_card_count_itself_under_a_bound_the_module_names", async () => {
     // The second ceiling, and it is the one `handles.marks` has carried at 500 since
