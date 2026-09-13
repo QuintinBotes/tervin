@@ -106,6 +106,10 @@ xterm.js 6.0 and the renderer ladder, then the two forms of the Block well built
 
 ## Phase 3: the work model and the board (spec 7, 8, worktree tier of 9)
 
+**In progress from 2026-09-13. The plan is `plans/2026-09-13-v3-phase-3-work-model.md`**, fifteen tasks written from a five-part reading of the spec and of the tree it lands on rather than from memory. It closes twelve questions the specification leaves open, each with what the ruling costs if it is wrong, and three of those are worth knowing before any task is read. **The ledger's seal:** section 8.3 puts `task_id` and `spec_hash` inside the hash chain, and `Run::canonical` is positional and unversioned, so appending two fields would make every ledger ever written verify as broken at seq 1; the plan pushes them only when present, so a row with neither produces exactly the bytes it produces today. **The transition table:** section 8.4 says Forge's table verbatim, and verbatim breaks two of the spec's own flows, so it is seeded from Forge's and each added edge is written with the flow that demands it. **A trace is undefined** anywhere in the spec or the tree, and four things rest on it, so the plan defines it as an assembly of the run, its blocks and its thread events, which observes and never derives.
+
+The branch is cut from `main` once 2d merges, per decision 23. Nothing in phase 3 depends on which well form ships, so if the owner would rather it start before that choice it is cut from `v3-phase-2d` and rebased later. Every task's commit updates its line here in the same commit, which is the habit `d31e03a` recorded breaking.
+
 - [ ] `tervin-core/src/work.rs` vocabulary. open.
 - [ ] `crates/tervin-work`: specs, tasks, transitions, roles, gates, verdicts, named in ARCHITECTURE.md. open.
 - [ ] `block-engine/src/spec_file.rs` read-only parser under the no-write guard; raw lines kept. open.
