@@ -1101,6 +1101,118 @@ describe("a finished Block becoming its own terminal", () => {
     TRIPWIRE_TIMEOUT_MS,
   );
 
+  /**
+   * Two commands, fully marked, whose finish events arrive in a given order.
+   *
+   * The backend emits each one from its own detached thread after a SQLite write, so which
+   * of the two lands first is decided by which write finished and says nothing about which
+   * command ended. `runCommand` cannot drive this, because it waits for each card in turn.
+   */
+  async function twoCommandsFinishing(order: "in order" | "reversed") {
+    await atAPrompt();
+    emit("block://started", summary({ id: "block-1", command: "printf one" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf one\r\n${COMMAND_START}ONE-OUTPUT\r\n${commandEnd(0)}`);
+    output(`${PROMPT}${PROMPT_END}`);
+    emit("block://started", summary({ id: "block-2", command: "printf two" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf two\r\n${COMMAND_START}TWO-OUTPUT\r\n${commandEnd(0)}`);
+    output(`${PROMPT}${PROMPT_END}`);
+
+    const ids = ["block-1", "block-2"] as const;
+    for (const id of order === "reversed" ? [...ids].reverse() : ids) {
+      emit(
+        "block://finished",
+        summary({
+          id,
+          command: id === "block-1" ? "printf one" : "printf two",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+    }
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(2));
+  }
+
+  it("copies_each_block_its_own_rows_when_the_finish_events_arrive_out_of_order", async () => {
+    await twoCommandsFinishing("reversed");
+    // Each card holds its own command and its own output and neither holds the other's.
+    // Routing these events by arrival gave the first one to land the *first* end mark, so
+    // `printf one` was copied down to `printf two`'s last row and `printf two`'s range
+    // inverted and drew nothing at all.
+    const byId = new Map(blocksOn(PANE).map((block) => [block.blockId, block]));
+    expect([...byId.keys()].sort()).toEqual(["block-1", "block-2"]);
+    expect(byId.get("block-1")!.content).toContain("ONE-OUTPUT");
+    expect(byId.get("block-1")!.content).not.toContain("TWO-OUTPUT");
+    expect(byId.get("block-2")!.content).toContain("TWO-OUTPUT");
+    expect(byId.get("block-2")!.content).not.toContain("ONE-OUTPUT");
+    expect(byId.get("block-1")!.rows).toBe(2);
+    expect(byId.get("block-2")!.rows).toBe(2);
+  });
+
+  it("copies_each_block_its_own_rows_when_the_finish_events_arrive_in_order", async () => {
+    await twoCommandsFinishing("in order");
+    const byId = new Map(blocksOn(PANE).map((block) => [block.blockId, block]));
+    expect(byId.get("block-1")!.content).toContain("ONE-OUTPUT");
+    expect(byId.get("block-1")!.content).not.toContain("TWO-OUTPUT");
+    expect(byId.get("block-2")!.content).toContain("TWO-OUTPUT");
+    expect(byId.get("block-2")!.rows).toBe(2);
+  });
+
+  it("draws_no_card_for_a_block_whose_end_the_bound_discarded_before_its_start_arrived",
+    async () => {
+      await atAPrompt();
+      // The end channel taken to exactly its bound with the start channel in step, as
+      // `terminal-blockcards.dom.test.tsx` takes it for form A.
+      for (let i = 0; i < 1024; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: `printf o${i + 1}` }));
+      }
+      output(`${COMMAND_START}${commandEnd(0)}`.repeat(1024));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(useWorkspace.getState().logLines).toHaveLength(0);
+
+      // The 1,025th command, whole, with its start event still crossing.
+      output(`${PROMPT}${PROMPT_END}printf open\r\n${COMMAND_START}OPEN-OUTPUT\r\n${commandEnd(0)}`);
+      await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
+        timeout: TRIPWIRE_TIMEOUT_MS,
+      });
+      emit("block://started", summary({ id: "block-open", command: "printf open" }));
+      output(`${PROMPT}${PROMPT_END}printf later\r\n${COMMAND_START}LATER-OUTPUT\r\n${commandEnd(0)}`);
+      await waitFor(() => expect(serialisePane(PANE)).toContain("LATER-OUTPUT"));
+      emit(
+        "block://finished",
+        summary({
+          id: "block-open",
+          command: "printf open",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+
+      // No card, which form B already answered this way before the start channel was asked
+      // the same question: a Block whose end row went at the crossing has no range to copy,
+      // and the rows below its first one belong to `printf later`. Held here because the two
+      // forms must not disagree about a Block, and form A's answer changed to match.
+      expect(blocksOn(PANE).map((block) => block.blockId)).toEqual([]);
+      expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+      expect(serialisePane(PANE)).toContain("LATER-OUTPUT");
+    },
+    TRIPWIRE_TIMEOUT_MS,
+  );
+
   it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
     await onAFullBuffer();
     emit("block://started", summary({ id: "block-1", command: "pnpm build" }));

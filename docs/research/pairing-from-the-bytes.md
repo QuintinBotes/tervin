@@ -180,9 +180,27 @@ needed *there*: two execute marks with no `133;B` between them would otherwise r
 one command's row. It is `Handles.blockOpenedOnPrompt` now, and the design file's own probe spends the
 prompt the same way, one line after it opens a position on it.
 
-**And one the note did not reach: `releaseCardEnd` goes with the cursor.** Form A's card is sealed by
-the `133;D` itself, before the bound is consulted, so at a crossing there is no unsealed card to
-dispose: it is already off the grower's list and is no longer the newest card with no end. The case
-that held the disposal was deleted and
-`seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed` was written for what
-happens instead.
+**And one the note did not reach: `releaseCardEnd` goes with the cursor, but only half of its reason
+does.** Form A's card is sealed by the `133;D` itself, before the bound is consulted, so a card that
+is already open costs nothing at a crossing, and
+`seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed` was written for it.
+The first build then claimed there is *no* unsealed card at a crossing, and that was wrong: `sealCard`
+answers false when the start event has not arrived, so the card opens afterwards, grows, and takes the
+next command's mark. `openCardForStart` asks the same question from the start side, and
+`draws_no_card_for_a_block_whose_end_the_bound_discarded_before_its_start_arrived` holds it in both
+forms.
+
+## The premise both of us were working from, and it is false
+
+**The two channels do not correspond by arrival, because the finish half does not.**
+`handle_block_events` emits `BlockEvent::Started` inline and in order, which is what makes positional
+matching sound on the start channel; the finish arm spawns a thread per Block, writes it to SQLite
+there and emits from inside the thread, so two finishes race each other. Counting them gave one
+command the other's end row with both counters level, and nothing detects that. This is true at
+`8851169` as well, so it is older than the rebuild and the rebuild's own doc comment repeated it.
+
+The design is therefore narrower than this note describes: **ordinals are the start channel's alone.**
+A `133;C` carries no id and has to be matched positionally; a finish event carries one, and that id
+already has a start ordinal, so a finish is routed through its Block. The marks stay in stream order
+on both channels, so the nth end mark is still the nth command's, and the rule is one sentence: a
+Block's end row is the row of the end mark with its own command's ordinal, or nothing.

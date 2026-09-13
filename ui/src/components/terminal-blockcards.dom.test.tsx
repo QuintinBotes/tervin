@@ -713,6 +713,131 @@ describe("a Block becoming a card in a mounted pane", () => {
     TRIPWIRE_TIMEOUT_MS,
   );
 
+  /**
+   * Two commands, fully marked, whose finish events arrive in a given order.
+   *
+   * `handle_block_events` spawns a thread per finished Block and emits from inside it after a
+   * SQLite write, so the order these two land in is decided by which write finished first and
+   * says nothing about which command ended. Both orders are driven here for that reason.
+   */
+  async function twoCommandsFinishing(order: "in order" | "reversed") {
+    await atAPrompt();
+    emit("block://started", summary({ id: "block-1", command: "printf one" }));
+    output("printf one\r\n" + COMMAND_START + "one\r\n" + commandEnd(0));
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    emit("block://started", summary({ id: "block-2", command: "printf two" }));
+    output("printf two\r\n" + COMMAND_START + "two\r\n" + commandEnd(0));
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(cards()).toHaveLength(2));
+
+    const finishes = ["block-1", "block-2"] as const;
+    for (const id of order === "reversed" ? [...finishes].reverse() : finishes) {
+      emit(
+        "block://finished",
+        summary({
+          id,
+          command: id === "block-1" ? "printf one" : "printf two",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+    }
+    await waitFor(() => expect(cards().every((card) => card.status === "succeeded")).toBe(true));
+  }
+
+  it("gives_each_block_its_own_rows_when_the_finish_events_arrive_out_of_order", async () => {
+    await twoCommandsFinishing("reversed");
+    // Two rows each, which is the prompt row the command was echoed onto and the row of
+    // output under it. Counting arrivals instead handed the first event the *first* end mark,
+    // so `printf one` closed on `printf two`'s end row and reported four rows while
+    // `printf two` closed on a row above its own start and reported none. Both counters ended
+    // level, so nothing in the pane could have noticed.
+    const [first, second] = cards();
+    expect(first!.blockId).toBe("block-1");
+    expect(second!.blockId).toBe("block-2");
+    expect(first!.rows).toBe(2);
+    expect(second!.rows).toBe(2);
+    // And stated as rows rather than as a count, so a failure names the overlap: the first
+    // card must end above the second card's first row.
+    expect(first!.startLine + first!.rows - 1).toBeLessThan(second!.startLine);
+  });
+
+  it("gives_each_block_its_own_rows_when_the_finish_events_arrive_in_order", async () => {
+    await twoCommandsFinishing("in order");
+    const [first, second] = cards();
+    expect(first!.rows).toBe(2);
+    expect(second!.rows).toBe(2);
+    expect(first!.startLine + first!.rows - 1).toBeLessThan(second!.startLine);
+  });
+
+  it("draws_no_card_for_a_block_whose_end_the_bound_discarded_before_its_start_arrived",
+    async () => {
+      await atAPrompt();
+      // The end channel taken to exactly its bound, with the start channel in step: 1,024
+      // Blocks announced and then 1,024 pairs of marks, so every start is met and every end
+      // mark is held for a finish event that is not coming.
+      for (let i = 0; i < 1024; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: `printf o${i + 1}` }));
+      }
+      output(`${COMMAND_START}${commandEnd(0)}`.repeat(1024));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(useWorkspace.getState().logLines).toHaveLength(0);
+
+      // The 1,025th command, whole, with its start event still crossing. Its `133;D` is the
+      // mark that takes the end channel past the bound, and `sealCard` answers false at it
+      // because this Block has no card open yet.
+      output(PROMPT_START + PROMPT + PROMPT_END + "printf open\r\n" + COMMAND_START +
+        "OPEN-OUTPUT\r\n" + commandEnd(0));
+      await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
+        timeout: TRIPWIRE_TIMEOUT_MS,
+      });
+      expect(useWorkspace.getState().logLines[0]?.text).toContain("counted 1025 command ends");
+
+      // And only now the start event. Opening a running card here is what the claim refuses:
+      // this Block's end row was discarded at the crossing, so nothing left can say where it
+      // stopped, and a card opened running would be the newest one with no end for every
+      // `133;D` after it.
+      emit("block://started", summary({ id: "block-open", command: "printf open" }));
+      output(PROMPT_START + PROMPT + PROMPT_END + "printf later\r\n" + COMMAND_START +
+        "LATER-OUTPUT\r\n" + commandEnd(0));
+      await waitFor(() => expect(buffer()).toContain("LATER-OUTPUT"));
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+        });
+      }
+      emit(
+        "block://finished",
+        summary({
+          id: "block-open",
+          command: "printf open",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // No card, which is the claim. Before this, the card opened unsealed, grew to the
+      // cursor on every frame, and took `printf later`'s own `133;D` as its end: it reported
+      // rows 0 to 3 while `printf later` began on row 2, and `closeCard` then kept them
+      // because a sealed card keeps its rows.
+      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
+      const lines = rows();
+      const laterPrompt = lines.findIndex((line) => line === PROMPT + "printf later");
+      expect(laterPrompt).toBeGreaterThanOrEqual(0);
+      for (const card of cards()) {
+        expect(card.startLine + card.rows - 1).toBeLessThan(laterPrompt);
+      }
+    },
+    TRIPWIRE_TIMEOUT_MS,
+  );
+
   it("does_not_lend_a_late_mark_to_an_event_still_ahead_of_its_own_bytes", async () => {
     await atAPrompt();
     const commands = Array.from({ length: 20 }, (_, i) => `printf early_${i + 1}_done`);

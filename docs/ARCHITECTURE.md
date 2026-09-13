@@ -1568,16 +1568,34 @@ arrives second draws the Block: `Handles.startPairing` and `endPairing` each hol
 rows waiting for events and a map of events waiting for marks, and at most one of the two ever holds
 anything, which is arithmetic rather than a rule.
 
-**They meet at an ordinal, and that is not a queue index.** `block-engine` emits exactly one event
-per mark it reads, in the order it reads them, so mark n belongs to event n and to no other. A FIFO
-says the same thing right up until something has to be dropped, and then it says it one Block out for
-the rest of the pane's life: the bound below drops what one side is holding, and with an ordinal
-that costs those Blocks their cards and leaves every later pairing exactly where it was. The counters
-are also what lets a mark with no row need no placeholder. A `133;C` the shell drew no `133;B` before
-has nothing to offer and is counted all the same, and its event then finds an ordinal below `marked`
-with no row against it, which is "this pane read the mark and observed no row" rather than "the bytes
-are still coming". `counts_a_command_start_that_carried_no_prompt_mark_rather_than_skipping_it` holds
-it, and what it holds is the *next* command's row.
+**A start meets its mark at an ordinal, and matching positionally there is forced rather than
+chosen.** A `133;C` carries no Block id, so there is nothing else to match it on, and
+`handle_block_events` in `crates/tervin-app/src/commands.rs` emits `BlockEvent::Started` inline in
+the order `block-engine` produced it, so start event n really is the answer to mark n. A FIFO says
+the same thing right up until something has to be dropped, and then it says it one Block out for the
+rest of the pane's life: the bound below drops what one side is holding, and with an ordinal that
+costs those Blocks their cards and leaves every later pairing exactly where it was. The counters are
+also what lets a mark with no row need no placeholder. A `133;C` the shell drew no `133;B` before has
+nothing to offer and is counted all the same, and its event then finds an ordinal below `marked` with
+no row against it, which is "this pane read the mark and observed no row" rather than "the bytes are
+still coming". `counts_a_command_start_that_carried_no_prompt_mark_rather_than_skipping_it` holds it,
+and what it holds is the *next* command's row.
+
+**A finish does not, and counting its arrivals was wrong before this phase as well as during it.**
+The finish arm of that same function spawns a detached thread per Block, writes it to SQLite there
+and emits `block://finished` from inside the thread, so two Blocks whose writes take different times
+arrive in either order. Nothing about that order says which command ended. Pairing it by arrival gave
+`printf one` the end row of `printf two`, so the first card reported four rows where it had two and
+the second closed on a row above its own start and reported none, and because both counters still
+ended level nothing in the pane could detect it. A finish event *does* carry a Block id, and the
+start channel has already learned which ordinal that Block is, so a finish is routed through its own
+Block rather than through its arrival: `EndChannel.ordinalOf` is that hop, and the two maps beside it
+are the two things a finish can be waiting on, its Block's ordinal or its own end mark. The marks
+themselves are still in stream order and still one end per start, which `markedCommandOpen` mirrors
+from `builder.rs`, so the nth end mark is the nth command's. The rule that leaves is one sentence: a
+Block's end row is the row of the end mark with its own command's ordinal, or nothing.
+`gives_each_block_its_own_rows_when_the_finish_events_arrive_out_of_order` and its form B twin drive
+both arrival orders through a real xterm.
 
 **One Block per prompt, spent at the mark.** The shell draws one prompt per command, so a second
 `133;C` with no `133;B` between them is a second command with no prompt row of its own, and a marker
@@ -1647,11 +1665,22 @@ which is what makes that class of defect unreachable rather than answered.
 arm calls when the Block's card is already open, and it takes the card off the grower's list there:
 between the mark and the event a frame would otherwise extend the Block over the rows of the command
 after it, and the shell has already said where it stops. It runs *before* the bound below is
-consulted, which is what a card at a crossing now costs nothing: sealed, it is off the grower's list
-and is no longer the newest card with no end, so neither of the two things that used to happen to an
-unsealed card can, and its finish event arrives with no row and keeps the rows the mark gave it.
-`seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed` holds that, and it is
-the case that replaced a card being disposed there. `sealCard` reads `Card.sealed` rather than
+consulted, so a card that is already open costs nothing at a crossing: sealed, it is off the grower's
+list and is no longer the newest card with no end, and its finish event arrives with no row and keeps
+the rows the mark gave it.
+`seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed` holds that.
+
+**It does not cover the card that is not open yet, and that is the second half of the same rule.**
+`sealCard` answers false when this command's card has not been opened, which is a start event still
+crossing, and the card then opens *after* its own `133;D` has gone past. It is the newest running card
+with no end from that moment, so the next command's `133;D` seals it across every row in between and
+`closeCard` keeps them, which is the defect the sealing exists to prevent arriving through the door it
+left open. So `openCardForStart` asks the same question from the start side: a Block whose end mark
+has already been read is opened and sealed at that row in one breath, and one whose end row was let go
+of at the bound is drawn no card at all, which is the answer form B was already giving it.
+`draws_no_card_for_a_block_whose_end_the_bound_discarded_before_its_start_arrived` holds it in both
+forms, and it is where the claim of the case deleted with the cursor now lives. `sealCard` reads
+`Card.sealed` rather than
 `Card.end` for the same reason one step on: `setEnd`'s own disposal handler puts `end` back to null
 when the row leaves the buffer, so a card sealed and then erased by a full-screen program's `\x1b[2J`
 or by a `CSI M`, with its `block://finished` still crossing, would otherwise look open again and take
@@ -1660,9 +1689,11 @@ there, so the re-anchor guard never sees it.
 `never_seals_a_card_a_second_time_over_the_next_commands_rows` holds it.
 
 **The bound releases what a channel is holding and never the counting, which are different things.**
-Both channels are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, on both sides: a mark waiting for its event
-holds a marker and an event waiting for its mark holds a `BlockSummary`, and neither is bounded by
-anything else. What an excessive backlog costs is those references rather than the arithmetic.
+Both channels are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, on every side: a mark waiting for its event
+holds a marker and an event waiting holds a `BlockSummary`, and neither is bounded by anything else.
+`EndChannel.ordinalOf` is not one of those sides and a crossing leaves it alone, because an entry
+there belongs to a running command that is owed nothing; it carries the 500 the per-Block collections
+around it carry. What an excessive backlog costs is those references rather than the arithmetic.
 Releasing the counting as well is what let a delayed counterpart of a discarded start pair with the
 marker of a command that ran *after* the reset, so a Block from before it took a new command's prompt
 row: the review reproduced that with event 1 landing on command 1,026's prompt. The ordinals are

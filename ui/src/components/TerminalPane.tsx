@@ -53,11 +53,13 @@
  * is. `133;C` opens a position on the row `133;B` recorded and `133;D` closes it, both read
  * in the parser handler for the reason the prompt column is read there. The event naming a
  * Block crosses a different transport and either side can be first, so whichever half
- * arrives first is held and whichever arrives second draws the Block; `Pairing` below is
- * that rendezvous and says how the two meet. Nothing is drawn from the cursor when an
- * event lands: for a command that finishes inside one PTY read the cursor is 31 rows past
- * the Block's own first row by the time the read has been applied, which is another
- * command's row rather than an imprecision.
+ * arrives first is held and whichever arrives second draws the Block. `Pairing` below is the
+ * start channel's rendezvous, matched by ordinal because a mark carries no Block id, and
+ * `EndChannel` is the finish channel's, routed through each Block's own ordinal because a
+ * finish event carries an id and its *arrival order* carries nothing. Nothing is drawn from
+ * the cursor when an event lands: for a command that finishes inside one PTY read the cursor
+ * is 31 rows past the Block's own first row by the time the read has been applied, which is
+ * another command's row rather than an imprecision.
  *
  * **Two states get no card because of it, and they are named here rather than left to be
  * discovered.** A Block `on_session_end` closed writes no `133;D` at all, so its finish
@@ -251,7 +253,7 @@ interface MarkedRow {
 }
 
 /**
- * One channel of marks meeting one channel of events, by ordinal.
+ * The command-start channel: `133;C` marks meeting `block://started` events, by ordinal.
  *
  * The bytes decide *where* a Block is and the events decide *what* it is, and neither
  * channel can be waited for: a command that finishes inside one PTY read has its whole
@@ -259,23 +261,30 @@ interface MarkedRow {
  * seconds behind its events has the opposite. So both sides are held and whichever half
  * arrives second draws the Block.
  *
- * **The ordinal is what they meet at, and it is not a queue index.** `block-engine` emits
- * exactly one event per mark it reads, in the order it reads them, so mark n belongs to
- * event n and to no other. A FIFO says the same thing right up until something has to be
- * dropped, and then it says it one Block out for the rest of the pane's life: the bound
- * below drops what one side is holding, and with an ordinal that costs those Blocks their
- * cards and leaves every later pairing exactly where it was.
+ * **The ordinal is what they meet at, and matching positionally is forced rather than
+ * chosen.** A `133;C` carries no Block id, so there is nothing else to match it on.
+ * `handle_block_events` in `crates/tervin-app/src/commands.rs` emits `BlockEvent::Started`
+ * inline, in the order `block-engine` produced it, so start event n really is the answer to
+ * mark n. That is a fact about one arm of one function and is written here because the
+ * pairing rests on it: **the finish arm of the same function does not hold it**, which is
+ * why `EndChannel` below is routed by Block id instead of counted.
  *
- * `marked` and `evented` are therefore the whole of the accounting, and a mark with no row
- * to offer needs no placeholder to hold its slot: the counter has already counted it. A
- * `133;C` the shell drew no `133;B` before, and a row the scrollback trimmed before its
- * event arrived, both leave nothing in `rows` and are still counted, which is why an event
- * whose ordinal is below `marked` and finds no row is answered with "no row was observed"
- * rather than held.
+ * A queue says the same thing as an ordinal right up until something has to be dropped, and
+ * then it says it one Block out for the rest of the pane's life. `marked` and `evented` are
+ * therefore the whole of the accounting, and a mark with no row to offer needs no
+ * placeholder to hold its slot: the counter has already counted it. A `133;C` the shell drew
+ * no `133;B` before, and a row the scrollback trimmed before its event arrived, both leave
+ * nothing in `rows` and are still counted, which is why an event whose ordinal is below
+ * `marked` and finds no row is answered with "no row was observed" rather than held.
  *
  * At most one of the two maps holds anything at a time, which is the arithmetic rather than
  * a rule: `rows` only ever holds ordinals at or above `evented`, `events` only ever holds
  * ordinals at or above `marked`, and one of those two ranges is always empty.
+ *
+ * **What is not guaranteed**: that the two counts end level. A shell that exits under a
+ * command leaves a `133;C` with no `block://started` behind it only in the other direction,
+ * and `on_session_end` leaves a Block whose finish event never meets an end mark at all.
+ * Those are unmatched halves the pane deliberately keeps holding, bounded and nothing more.
  */
 interface Pairing {
   /** How many marks this pane has read on this channel, and the ordinal the next one takes. */
@@ -286,6 +295,51 @@ interface Pairing {
   rows: Map<number, MarkedRow>;
   /** Events whose mark has not been parsed, by ordinal. */
   events: Map<number, api.BlockSummary>;
+}
+
+/**
+ * The command-end channel: end marks meeting `block://finished` events, routed by Block id.
+ *
+ * **Counting arrivals here would be wrong, and it was.** `handle_block_events` spawns a
+ * detached thread per finished Block, writes it to SQLite there, and emits
+ * `block://finished` from inside that thread, so two Blocks whose writes take different
+ * times arrive in either order. Nothing about the arrival order of this channel is a fact
+ * about which command ended, and an ordinal taken from it hands command 1 the rows of
+ * command 2 while both counters stay level, so nothing detects it either.
+ *
+ * A finish event does carry a Block id, which is what makes the other route available. The
+ * *marks* are still in stream order and still one end per start, which `markedCommandOpen`
+ * mirrors from `builder.rs`, so the nth end mark belongs to the nth command. The start
+ * channel already learned which ordinal a Block is, so a finish is routed through its
+ * Block's start ordinal rather than through its own arrival: `ordinalOf` is that hop, and
+ * the two absences below are the two ways it can be waited on.
+ *
+ * The rule this leaves is one sentence: a Block's end row is the row of the end mark with
+ * its own command's ordinal, or nothing.
+ */
+interface EndChannel {
+  /** How many end marks this pane has read, and the ordinal the next one takes. */
+  marked: number;
+  /**
+   * Which command ordinal each Block is, learned when its start event met its mark.
+   *
+   * The entry goes when the Block's finish is drawn. One that never finishes leaves it, so
+   * it carries the same 500 the per-Block collections around it do and for the same reason:
+   * a session that never scrolls trims nothing that would remove it.
+   */
+  ordinalOf: Map<string, number>;
+  /** End rows whose Block has not been routed here yet, by command ordinal. */
+  rows: Map<number, MarkedRow>;
+  /** Finish events whose command ordinal is known and whose end mark is not parsed yet. */
+  awaitingRow: Map<number, api.BlockSummary>;
+  /**
+   * Finish events whose Block has no ordinal yet, by Block id.
+   *
+   * Its `block://started` has not met its own `133;C`, so nothing here knows which command
+   * this is. Emitted inline and ahead of this event, so it is a wait rather than a loss,
+   * except where the start channel let that half go at its bound.
+   */
+  awaitingStart: Map<string, api.BlockSummary>;
 }
 
 /**
@@ -324,13 +378,13 @@ function markArrived(pairing: Pairing, row: MarkedRow | null): api.BlockSummary 
 function eventArrived(
   pairing: Pairing,
   block: api.BlockSummary,
-): { met: true; row: MarkedRow | null } | { met: false } {
+): { met: true; ordinal: number; row: MarkedRow | null } | { met: false } {
   const ordinal = pairing.evented;
   pairing.evented += 1;
   if (ordinal < pairing.marked) {
     const row = pairing.rows.get(ordinal) ?? null;
     pairing.rows.delete(ordinal);
-    return { met: true, row };
+    return { met: true, ordinal, row };
   }
   pairing.events.set(ordinal, block);
   return { met: false };
@@ -350,6 +404,23 @@ function releaseUnpaired(pairing: Pairing): number {
   for (const row of pairing.rows.values()) row.marker.dispose();
   pairing.rows.clear();
   pairing.events.clear();
+  return held;
+}
+
+/**
+ * The same, for the end channel's three halves, and `ordinalOf` is not one of them.
+ *
+ * That map is per Block rather than per unmatched half: a running command has an entry and
+ * is owed nothing, so clearing it here would strand every Block currently on screen. It
+ * carries its own 500, stated where it is declared.
+ */
+function releaseUnpairedEnds(ends: EndChannel): number {
+  const held = ends.rows.size + ends.awaitingRow.size + ends.awaitingStart.size;
+  if (held <= MAX_UNPAIRED_BLOCK_STARTS) return 0;
+  for (const row of ends.rows.values()) row.marker.dispose();
+  ends.rows.clear();
+  ends.awaitingRow.clear();
+  ends.awaitingStart.clear();
   return held;
 }
 
@@ -433,13 +504,13 @@ interface Handles {
    */
   startPairing: Pairing;
   /**
-   * The same, for the row the shell wrote each command's completion mark on.
+   * Where each command end this pane has read was, and which Block each one belongs to.
    *
    * A Block ends on the row the shell wrote `133;D` on, and the event reporting it is
    * emitted from the backend's own persistence thread, so it can arrive after the next
-   * command has written: a card that took its last row from the cursor there drew an accent
-   * bar over that command's output and, for a Block whose own rows had been trimmed away in
-   * the meantime, a header over it with a retained count to state it with.
+   * command has written *and* out of order against its neighbours: a card that took its last
+   * row from the cursor drew an accent bar over the next command's output, and one that took
+   * it by counting arrivals took the next command's mark outright. See `EndChannel`.
    *
    * What counts as an end here mirrors `builder.rs` rather than guessing at it, because two
    * readers that disagreed about what an end is would put this channel's ordinals out by one
@@ -447,7 +518,7 @@ interface Handles {
    * that command as Unknown, and a `133;C` with a command open is one because the builder
    * closes the previous command before it starts the next.
    */
-  endPairing: Pairing;
+  ends: EndChannel;
   /**
    * A backlog has been reported here and the pairing has not been observably in step since.
    *
@@ -3525,7 +3596,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
         startPairing: { marked: 0, evented: 0, rows: new Map(), events: new Map() },
-        endPairing: { marked: 0, evented: 0, rows: new Map(), events: new Map() },
+        ends: {
+          marked: 0,
+          ordinalOf: new Map(),
+          rows: new Map(),
+          awaitingRow: new Map(),
+          awaitingStart: new Map(),
+        },
         pairingReported: false,
         markedCommandOpen: false,
         blockStarts: new Map(),
@@ -4277,7 +4354,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           return;
         }
         notePairingSettled();
-        drawBlockStart(block, met.row);
+        drawBlockStart(block, met.row, met.ordinal);
       });
     });
 
@@ -4289,11 +4366,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * the cursor, and a Block with no row observed draws nothing at all: a gap a reader can
      * see is the better of the two answers, and the other one is a header over the rows of
      * whatever ran while the two channels were apart.
+     *
+     * `ordinal` is which command this is, and it is what tells the end channel where to send
+     * this Block's finish event. It is also read here, because a Block whose own end mark has
+     * *already* been parsed must not be opened as a running card: see `openCardForStart`.
      */
-    function drawBlockStart(block: api.BlockSummary, at: MarkedRow | null): void {
+    function drawBlockStart(
+      block: api.BlockSummary,
+      at: MarkedRow | null,
+      ordinal: number,
+    ): void {
       if (handles.disposed) return;
+      // Which command this Block is, recorded before anything is judged: a Block with no row
+      // still has an ordinal, and a finish event routed through it then finds no card and
+      // draws nothing, which is the answer. Without it that finish waits for the life of the
+      // pane in `awaitingStart`.
+      noteBlockOrdinal(block.id, ordinal);
       if (!at || at.marker.isDisposed || at.marker.line < 0) {
         at?.marker.dispose();
+        releaseWaitingFinish(block.id);
         return;
       }
       const marker = at.marker;
@@ -4325,12 +4416,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Kept apart rather than merged, because one of the two well forms is going to be
       // deleted and the chord's index must not go with it.
       if (appearanceRef.current.wellForm === "a") {
-        openCard(term, block.id, marker, {
-          command: block.command,
-          // The one thing the payload says about who ran it. See `CardMeta.agent`.
-          agent: block.thread_id !== null,
-          onNormalBuffer,
-        });
+        openCardForStart(block, marker, onNormalBuffer, ordinal);
       }
       // Form B holds the same marker under the Block's id, because the event that ends
       // the Block names an id and the list above is keyed by nothing. Cleared with the
@@ -4392,6 +4478,108 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           handles.blockStarts.delete(oldest);
         }
       }
+      // Last, because a finish event already waiting for this Block closes the card the lines
+      // above have just opened.
+      releaseWaitingFinish(block.id);
+    }
+
+    /**
+     * Open form A's card for a Block whose start row is known, running or already ended.
+     *
+     * **A card is only opened as a *running* one while this command's end mark has not been
+     * read.** `sealCard` picks the newest running card with no end, which is the rule that
+     * stops a delayed finish event growing a card over the next command; a card opened after
+     * its own `133;D` has gone past is exactly that newest card, so the *next* command's
+     * `133;D` seals it across every row in between and `closeCard` then keeps them. It needs
+     * only a start event running a little late, which a burst produces.
+     *
+     * So a start that arrives behind its own end is settled here rather than left to grow. If
+     * the end row is still held, the card opens and is sealed at it in the same breath, which
+     * is where it was always going to stop. If it is not, this command's end was let go of at
+     * the bound and nothing left can say where the Block stopped, so no card is drawn at all:
+     * that is the same answer form B gives such a Block, and drawing one in form A alone
+     * would give one Block two answers.
+     */
+    function openCardForStart(
+      block: api.BlockSummary,
+      marker: IMarker,
+      onNormalBuffer: boolean,
+      ordinal: number,
+    ): void {
+      const ended = ordinal < handles.ends.marked;
+      const held = handles.ends.rows.get(ordinal);
+      const endLine =
+        held && held.onNormalBuffer && !held.marker.isDisposed && held.marker.line >= 0
+          ? held.marker.line
+          : null;
+      if (ended && endLine === null) return;
+      openCard(term, block.id, marker, {
+        command: block.command,
+        // The one thing the payload says about who ran it. See `CardMeta.agent`.
+        agent: block.thread_id !== null,
+        onNormalBuffer,
+      });
+      if (ended && endLine !== null) sealCard(term, endLine);
+    }
+
+    /**
+     * Remember which command a Block is, and let a finish event that was waiting for it go.
+     *
+     * The one hop the end channel is routed through. Bounded at the 500 the per-Block
+     * collections around it carry, and for the same reason: a Block that starts and never
+     * reports an end leaves an entry.
+     */
+    function noteBlockOrdinal(blockId: string, ordinal: number): void {
+      handles.ends.ordinalOf.set(blockId, ordinal);
+      for (const oldest of handles.ends.ordinalOf.keys()) {
+        if (handles.ends.ordinalOf.size <= 500) break;
+        handles.ends.ordinalOf.delete(oldest);
+      }
+    }
+
+    /**
+     * A Block now has an ordinal, so a finish event that was waiting on one can go.
+     *
+     * Separate from recording it, and always called *after* the start has been drawn: a
+     * finish released into a card that has not been opened yet closes nothing and the card
+     * is then left running for good.
+     */
+    function releaseWaitingFinish(blockId: string): void {
+      const waiting = handles.ends.awaitingStart.get(blockId);
+      if (!waiting) return;
+      handles.ends.awaitingStart.delete(blockId);
+      routeBlockFinish(waiting);
+    }
+
+    /**
+     * Send one finish event to the end mark of its own command, or hold it until it can be.
+     *
+     * Never by arrival order. `block://finished` is emitted from a detached thread per Block,
+     * so two of them race each other; the Block id it carries is the only thing about it that
+     * says which command ended. See `EndChannel`.
+     */
+    function routeBlockFinish(block: api.BlockSummary): void {
+      const ordinal = handles.ends.ordinalOf.get(block.id);
+      if (ordinal === undefined) {
+        handles.ends.awaitingStart.set(block.id, block);
+        const released = releaseUnpairedEnds(handles.ends);
+        if (released > 0) reportPairingBacklog(released, "end-events");
+        return;
+      }
+      if (ordinal >= handles.ends.marked) {
+        handles.ends.awaitingRow.set(ordinal, block);
+        const released = releaseUnpairedEnds(handles.ends);
+        if (released > 0) reportPairingBacklog(released, "end-events");
+        return;
+      }
+      // The mark has been read. A row against it is this Block's last row; none is the
+      // answer every way of losing one gives, and they are all the same answer here.
+      const row = handles.ends.rows.get(ordinal) ?? null;
+      handles.ends.rows.delete(ordinal);
+      handles.ends.awaitingRow.delete(ordinal);
+      handles.ends.ordinalOf.delete(block.id);
+      notePairingSettled();
+      drawBlockFinish(block, row);
     }
 
     /**
@@ -4407,21 +4595,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
       // Inside a write callback for the reason the start event's answer is: `term.write` is
       // buffered, so at the moment this event arrives the shell's own end mark may already be
-      // queued and unparsed, and this channel would hold an event whose mark is a few bytes
-      // away.
+      // queued and unparsed, and this Block would be held for a mark a few bytes away.
+      //
+      // Routed by the Block id it carries and never by its arrival, because these events race
+      // each other: the backend writes each finished Block to SQLite on a detached thread and
+      // emits from inside it, so the one that wrote faster arrives first. A Block
+      // `on_session_end` closed writes no end mark at all, so its event waits for the life of
+      // the pane and the Block is drawn no card: see the module comment, where that is named.
       term.write("", () => {
         if (handles.disposed) return;
-        const met = eventArrived(handles.endPairing, block);
-        if (!met.met) {
-          // Held until its own end mark is parsed. A Block `on_session_end` closed never
-          // writes one, so that event is held for the life of the pane and the Block is drawn
-          // no card: see the module comment, where the two states that cost is named.
-          const released = releaseUnpaired(handles.endPairing);
-          if (released > 0) reportPairingBacklog(released, "end-events");
-          return;
-        }
-        notePairingSettled();
-        drawBlockFinish(block, met.row);
+        routeBlockFinish(block);
       });
     });
 
@@ -4798,14 +4981,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * next real command after the replay is the next ordinal on both.
      */
     function forgetBlockStarts(): void {
-      for (const pairing of [handles.startPairing, handles.endPairing]) {
-        for (const row of pairing.rows.values()) row.marker.dispose();
-        pairing.rows.clear();
-        pairing.events.clear();
-        const resumeAt = Math.max(pairing.marked, pairing.evented);
-        pairing.marked = resumeAt;
-        pairing.evented = resumeAt;
-      }
+      const starts = handles.startPairing;
+      for (const row of starts.rows.values()) row.marker.dispose();
+      starts.rows.clear();
+      starts.events.clear();
+      const resumeAt = Math.max(starts.marked, starts.evented);
+      starts.marked = resumeAt;
+      starts.evented = resumeAt;
+      // The end channel has no arrival count to realign, only marks and the Blocks routed
+      // through them. The replay's marks are read here and no event is coming for any of
+      // them, so what they left goes; `ordinalOf` goes with it, because an ordinal is a claim
+      // about a mark this pane is about to stop knowing anything about.
+      const ends = handles.ends;
+      for (const row of ends.rows.values()) row.marker.dispose();
+      ends.rows.clear();
+      ends.awaitingRow.clear();
+      ends.awaitingStart.clear();
+      ends.ordinalOf.clear();
       handles.markedCommandOpen = false;
       handles.pairingReported = false;
     }
@@ -4830,14 +5022,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * Both channels have counted the same number of commands, so the next failure is a new
      * one to report.
      *
-     * Equal counts is the whole test, and it is exact rather than a proxy: `rows` only holds
-     * ordinals at or above `evented` and `events` only holds ordinals at or above `marked`,
-     * so two channels that have counted alike are holding nothing at all.
+     * Equal counts is the whole test on the start channel, and it is exact rather than a
+     * proxy: `rows` only holds ordinals at or above `evented` and `events` only holds
+     * ordinals at or above `marked`, so a channel that has counted alike is holding nothing.
+     * The end channel has no arrival count to compare, so it is asked directly what it is
+     * still holding, and `ordinalOf` is not part of the question: a running command has an
+     * entry there and is owed nothing.
      */
     function notePairingSettled(): void {
       if (!handles.pairingReported) return;
       if (handles.startPairing.marked !== handles.startPairing.evented) return;
-      if (handles.endPairing.marked !== handles.endPairing.evented) return;
+      const ends = handles.ends;
+      if (ends.rows.size > 0 || ends.awaitingRow.size > 0 || ends.awaitingStart.size > 0) return;
       handles.pairingReported = false;
     }
 
@@ -4910,7 +5106,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // Drawn from inside the parser handler rather than from a write callback, because the
         // rest of this same chunk can decide what happens to the card: a `133;D` a few bytes
         // on is this Block's end mark and seals it.
-        drawBlockStart(waiting, row);
+        drawBlockStart(waiting, row, ordinal);
         return;
       }
       const released = releaseUnpaired(handles.startPairing);
@@ -4929,7 +5125,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * at event time, a transport later, that this design has nothing left of.
      *
      * A mark whose row could not be registered is counted with no row, for the reason
-     * `recordBlockStartRow` counts one: the ordinal is the pairing.
+     * `recordBlockStartRow` counts one: the ordinal is what a Block is routed to, and the nth
+     * end mark belongs to the nth command whatever it managed to record.
      */
     function recordBlockEndRow(): void {
       // The row above the mark's own whenever the shell was at the start of a fresh one,
@@ -4944,28 +5141,39 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const row: MarkedRow | null = marker
         ? { marker, onNormalBuffer: buffer.type === "normal" }
         : null;
-      // Its ordinal, read before the rendezvous for the reason `recordBlockStartRow` reads
-      // its own there: a trim disposes many markers at once.
-      const ordinal = handles.endPairing.marked;
-      marker?.onDispose(() => handles.endPairing.rows.delete(ordinal));
+      // Which command this end belongs to. The marks are in stream order and there is one end
+      // per start, which `Handles.markedCommandOpen` mirrors from `builder.rs`, so the nth end
+      // mark is the nth command's. Read before anything else for the reason
+      // `recordBlockStartRow` reads its own there: a trim disposes many markers at once.
+      const ordinal = handles.ends.marked;
+      handles.ends.marked += 1;
+      marker?.onDispose(() => handles.ends.rows.delete(ordinal));
       // The card that is open right now stops growing here, rather than at whatever the
       // finish event finds. Between the mark and the event a frame would otherwise extend
       // this Block over the rows of the command after it, and the shell has already said
       // where it stops. Its own marker, because the position's belongs to the position: two
       // markers on a row is what `promptRowMarker` already pays for the same separation.
       //
-      // Before the bound below and not after it, which is what a card at a crossing now
-      // costs nothing: sealed, it is off the grower's list and is no longer the newest card
-      // with no end, so neither of the two things that used to happen to it can. Its finish
-      // event then arrives with no position and keeps the rows the shell's own mark gave it.
+      // Before the bound below and not after it, which is what makes a card at a crossing cost
+      // nothing: sealed, it is off the grower's list and is no longer the newest card with no
+      // end, so neither of the two things that used to happen to it can. Its finish event then
+      // arrives with no row and keeps the rows the shell's own mark gave it.
+      //
+      // `sealCard` answers false when this command's card is not open yet, which is a start
+      // event still crossing. That card is opened later by `openCardForStart`, which is where
+      // the same rule is applied from the other side.
       if (marker && appearanceRef.current.wellForm === "a") sealCard(term, marker.line);
-      const waiting = markArrived(handles.endPairing, row);
-      notePairingSettled();
+      const waiting = handles.ends.awaitingRow.get(ordinal);
       if (waiting) {
+        handles.ends.awaitingRow.delete(ordinal);
+        handles.ends.ordinalOf.delete(waiting.id);
+        notePairingSettled();
         drawBlockFinish(waiting, row);
         return;
       }
-      const released = releaseUnpaired(handles.endPairing);
+      if (row) handles.ends.rows.set(ordinal, row);
+      notePairingSettled();
+      const released = releaseUnpairedEnds(handles.ends);
       if (released > 0) reportPairingBacklog(released, "end-marks");
     }
 
