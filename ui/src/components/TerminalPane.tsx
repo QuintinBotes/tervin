@@ -289,6 +289,19 @@ interface Handles {
    */
   prompt: { marker: IMarker; col: number } | null;
   /**
+   * The prompt a `block://started` has already taken its row from, or null.
+   *
+   * The entry itself rather than a copy of its line, so the comparison is identity: `B`
+   * replaces `handles.prompt` wholesale for every prompt the shell draws, and a row number
+   * would match the next prompt drawn on a reused row of a cleared screen.
+   *
+   * One Block per prompt is what it holds. A start event whose own `133;C` has not been
+   * parsed yet may read the cursor as its Block's first row, and the second event to reach
+   * the same still prompt would read the same row: the shell draws one prompt per command,
+   * so the second card would be a second Block claiming the first one's row.
+   */
+  startRowPromptSpent: { marker: IMarker; col: number } | null;
+  /**
    * One entry per command start whose `block://started` has not arrived yet, oldest
    * first, holding the row that command's prompt was drawn on or null for no row.
    *
@@ -3495,6 +3508,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         selectionFrom: null,
         altSinceBlockStart: false,
         prompt: null,
+        startRowPromptSpent: null,
         noBlocksReason: null,
         renderer: attached,
         backendPaneId: null,
@@ -4248,6 +4262,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         }
         const counted = handles.blockStartRows.length > 0;
         const queued = counted ? (handles.blockStartRows.shift() ?? null) : null;
+        // Read before the increment below: how many earlier start events are still owed
+        // their own mark. Any at all and this pane's two channels are out of step, so the
+        // prompt on screen belongs to whatever has run since rather than to the Block
+        // arriving now. See where it is spent.
+        const owed = handles.blockStartsAhead;
         if (!counted) {
           handles.blockStartsAhead += 1;
           // The crossing itself, and only it. The credit is kept from here on rather than
@@ -4260,8 +4279,52 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         notePairingSettled();
         const marked =
           queued && !queued.marker.isDisposed && queued.marker.line >= 0 ? queued : null;
-        const marker = marked ? marked.marker : term.registerMarker(0);
-        if (!marker) return;
+        // The row nothing marked, and the one case the cursor is honestly this Block's own
+        // first row: no `133;C` has been parsed for this command yet, so the shell is still
+        // standing at the prompt it will echo the command onto, and the cursor is on that
+        // prompt's row with nothing written under it.
+        //
+        // Every other way into this branch is a row that belongs to some other command, and
+        // taking the cursor for those is the defect `docs/PERFORMANCE.md`'s row 2 attributed
+        // 67,466 row tints to: on a window whose writes were seconds behind its events, the
+        // queue was empty and the cursor was the top of a buffer nothing had been written
+        // into, so all five hundred cards opened on line 0 and each one spanned the buffer.
+        // A card there is not a Block drawn imprecisely, it is a header and a fill over
+        // another command's output, and a gap a reader can see is the better of the two.
+        //
+        // `counted` and not just a null `marked`, because a queued entry that carried no row
+        // is a row that *was* observed and has since gone: `recordBlockStartRow` keeps one
+        // for a `133;C` with no `133;B` behind it and for a prompt row the scrollback
+        // trimmed, and the prompt on screen by then is a later command's.
+        //
+        // `owed` is the same fact from the other channel. A pane already owing an answer to
+        // an earlier start event is one whose events are running behind its bytes, and the
+        // Block this event names is far more likely to be one of those older ones than the
+        // command about to be typed at the prompt on screen. That is what the backlog
+        // tripwire is counting when it fires, and a card taken from the current prompt
+        // there is a Block a thousand commands old drawn over the newest one's row.
+        //
+        // The alternate screen is the one exception, and it is an exception about what the
+        // marker is *for* rather than a looser reading of the row. A full-screen program
+        // owns the grid, so the cursor is a cell of a screen that will be discarded and the
+        // marker dies with it: form A's `growOpenCards` does not grow on it, its re-anchor
+        // refuses it outright, and form B draws no rows for it at all. What both forms do
+        // read is the buffer the marker was made on, which is this Block's own full-screen
+        // card. Refusing here would take that card away rather than move it.
+        const onAlternate = term.buffer.active.type === "alternate";
+        const spendable =
+          counted || owed > 0 || onAlternate ? null : promptTheCursorIsStandingOn();
+        const marker = marked
+          ? marked.marker
+          : spendable || onAlternate
+            ? term.registerMarker(0)
+            : null;
+        if (!marker) {
+          // A new Block either way, so the evidence the last one left is not this one's.
+          handles.altSinceBlockStart = term.buffer.active.type === "alternate";
+          return;
+        }
+        if (!marked) handles.startRowPromptSpent = spendable;
         // Which buffer this marker lives on, taken from whoever registered it rather than
         // from what is on screen now. A queued row carries the answer `recordBlockStartRow`
         // observed when it registered the marker, which is usually the shell's own prompt
@@ -4862,6 +4925,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     }
 
     /**
+     * The prompt the cursor is still standing on and no Block has taken, or null.
+     *
+     * The one observation that makes the cursor a Block's own first row when nothing
+     * marked one: the shell has finished drawing a prompt, the cursor has not moved off
+     * that prompt's row, and no earlier start event has already opened a Block there. All
+     * three, because each of them is a different way the cursor is somebody else's row.
+     *
+     * `recordBlockStartRow` already refuses to guess a row from the cursor at the mark, and
+     * says why: a guessed row is not one a header may be drawn over. This is that same
+     * refusal on the other transport, which had been guessing.
+     */
+    function promptTheCursorIsStandingOn(): { marker: IMarker; col: number } | null {
+      const prompt = handles.prompt;
+      if (!prompt || prompt.marker.isDisposed) return null;
+      if (handles.startRowPromptSpent === prompt) return null;
+      const buffer = term.buffer.active;
+      if (prompt.marker.line !== buffer.baseY + buffer.cursorY) return null;
+      return prompt;
+    }
+
+    /**
      * Count this command start, with the row its prompt was drawn on when there is one.
      *
      * Called from the `133;C` arm below, where the shell says it is handing off to a
@@ -5071,6 +5155,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // scrollback for something nothing reads.
       handles.prompt?.marker.dispose();
       handles.prompt = null;
+      // The prompt a Block was opened on goes with the prompt itself: what the record says
+      // is "this one is spent", and there is no longer a this one.
+      handles.startRowPromptSpent = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
       const at = { marker, col: term.buffer.active.cursorX };

@@ -16,9 +16,13 @@
  * here: `pty_spawn`'s answer, and the event channel a Block arrives on. Both are
  * supplied in the shapes the backend defines, and neither is the thing under test.
  *
- * A PTY, a shell hook and a real OSC 133 stream belong to the desktop lane in
- * `tests/e2e`, which drives the assembled application; what those cannot cheaply do is
- * put a hundred lines of scrollback behind two commands and press a key.
+ * A PTY and a shell hook belong to the desktop lane in `tests/e2e`, which drives the
+ * assembled application; what that cannot cheaply do is put a hundred lines of scrollback
+ * behind two commands and press a key. The OSC 133 stream is not one of those: it is
+ * written here as the bytes a hook emits, because `block-engine` opens a Block on `133;C`
+ * and on nothing else, so a pane reporting a Block with no mark in its stream is a pane
+ * the backend cannot produce and the marker these presses walk would be placed on a row
+ * nothing observed.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,13 +152,23 @@ async function commandStarted(command: string): Promise<void> {
   await settle();
 }
 
+/** The prompt marks a shell hook writes, as `crates/shell-integration` emits them. */
+const PROMPT_START = "\x1b]133;A\x07";
+const PROMPT_END = "\x1b]133;B\x07";
+const COMMAND_START = "\x1b]133;C\x07";
+
 /** Run a command the way a shell does: echo the line, report the Block, then print. */
 async function run(command: string): Promise<void> {
   // Sixty lines of output: more than the twenty-four rows the terminal has, and more
   // than the ten the old implementation scrolled, so a press that moves by one command
   // and a press that moves by ten lines cannot both pass.
   const lines = 60;
-  await output(`$ ${command}\r\n`);
+  // With the shell's own marks around it, because `block-engine` opens a Block on `133;C`
+  // and on nothing else: a pane that reports a Block has written one, so a pane here that
+  // did not would be asking the product to place a row no shell ever marked. The pane
+  // records the row `B` ended on and hands it to the event below, which is where every
+  // marker these presses walk comes from.
+  await output(`${PROMPT_START}$ ${PROMPT_END}${command}\r\n${COMMAND_START}`);
   await commandStarted(command);
   await output(
     Array.from({ length: lines }, (_, i) => `${command} output line ${i + 1}\r\n`).join(""),

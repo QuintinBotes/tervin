@@ -348,11 +348,11 @@ describe("a Block becoming a card in a mounted pane", () => {
   it("counts_a_command_start_that_carried_no_prompt_mark_rather_than_skipping_it", async () => {
     await mounted();
     // A `133;C` with no `133;B` before it, which is a shell whose `PS1` lost the mark and
-    // a prompt row already trimmed out of scrollback. There is no row to record, and the
-    // card falls back to the cursor: the row is not guessed from the echo.
+    // a prompt row already trimmed out of scrollback. `recordBlockStartRow` records no row
+    // for it, deliberately, and the event that answers it draws no card: the row is not
+    // guessed from the echo at the mark and it is not guessed from the cursor here either.
     output("printf first\r\n" + COMMAND_START + "first\r\n" + commandEnd(0));
     emit("block://started", summary({ id: "block-1", command: "printf first" }));
-    await waitFor(() => expect(cards()).toHaveLength(1));
 
     // The claim is about the *next* command, and it is why a mark with no row still takes
     // an entry. Skipping it would leave this Block's event to find nothing counted, take
@@ -360,12 +360,62 @@ describe("a Block becoming a card in a mounted pane", () => {
     // and every Block in the pane after it would be a card on the cursor's row.
     output(fastCommand("printf second", "second") + PROMPT_START + PROMPT + PROMPT_END);
     emit("block://started", summary({ id: "block-2", command: "printf second" }));
-    await waitFor(() => expect(cards()).toHaveLength(2));
+    await waitFor(() => expect(cards()).toHaveLength(1));
 
     const lines = rows();
     const secondPrompt = lines.findIndex((row) => row.includes("printf second"));
     expect(secondPrompt).toBeGreaterThanOrEqual(0);
-    expect(cards()[1]!.startLine).toBe(secondPrompt);
+    expect(cards()[0]!.blockId).toBe("block-2");
+    expect(cards()[0]!.startLine).toBe(secondPrompt);
+  });
+
+  /**
+   * A flush that proves every start event has been answered.
+   *
+   * The started handler does its work inside `term.write("", cb)`, and xterm's write queue
+   * is FIFO, so a write made after the events drains only once each of their callbacks has
+   * run. Waiting on a prompt this writes is therefore a wait on the answers, which is what
+   * lets a case below assert that no card was drawn rather than that none had been yet.
+   */
+  async function settleAtAPrompt() {
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+  }
+
+  it("draws_no_card_for_a_start_event_that_reached_the_pane_ahead_of_every_byte", async () => {
+    await mounted();
+    // The arrangement `docs/PERFORMANCE.md`'s row 2 was measured in: the events cross IPC
+    // ahead of the bytes the same commands wrote, so the pane's queue of marked rows is
+    // empty and the cursor is still the top of a buffer nothing has been written into.
+    // Every card the attribution read started on line 0 for this reason, and line 0 is not
+    // a row anything observed to be any of these Blocks': it is where an empty buffer's
+    // cursor sits.
+    for (let i = 1; i <= 3; i++) {
+      emit("block://started", summary({ id: `block-${i}`, command: `printf c${i}` }));
+    }
+    await settleAtAPrompt();
+
+    expect(cards()).toEqual([]);
+  });
+
+  it("opens_one_card_on_a_prompt_row_and_draws_none_for_the_events_behind_it", async () => {
+    await atAPrompt();
+    // The first of these is the case the cursor is honestly the Block's own first row in:
+    // the shell has finished drawing a prompt, the cursor is still on it, and nothing has
+    // been echoed onto it. The second and third events reach the same still prompt, and a
+    // card for either would be a second and a third Block claiming one command's row.
+    for (let i = 1; i <= 3; i++) {
+      emit("block://started", summary({ id: `block-${i}`, command: `printf c${i}` }));
+    }
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    const promptRow = cards()[0]!.startLine;
+
+    output("printf c1\r\n" + COMMAND_START + "c1\r\n" + commandEnd(0));
+    await settleAtAPrompt();
+
+    expect(cards().map((card) => card.blockId)).toEqual(["block-1"]);
+    const lines = rows();
+    expect(lines[promptRow]).toContain("printf c1");
   });
 
   it("keeps_every_prompt_row_when_nine_commands_precede_their_events_in_separate_writes", async () => {
@@ -524,18 +574,21 @@ describe("a Block becoming a card in a mounted pane", () => {
     async () => {
       await mounted();
       // The other direction: 1,025 events with no marks behind them, which is a channel that
-      // has stopped pairing rather than a burst. Each of them falls back to the cursor,
-      // which is the ordinary answer for an event that has beaten its own bytes.
+      // has stopped pairing rather than a burst. Not one of them draws a card: no `133;B`
+      // has been parsed in this pane at all, so nothing has observed a row for any of them
+      // and the cursor is the top of a buffer nothing has been written into.
       const orphans = Array.from({ length: 1025 }, (_, i) => `printf orphan_${i + 1}_done`);
       act(() => {
         orphans.forEach((command, i) => {
           emit("block://started", summary({ id: `orphan-${i + 1}`, command }));
         });
       });
-      await waitFor(
-        () => expect(cards().some((card) => card.blockId === "orphan-1025")).toBe(true),
-        { timeout: TRIPWIRE_TIMEOUT_MS },
-      );
+      // The tripwire's own line is what says all 1,025 were answered, which a card count of
+      // zero cannot say on its own.
+      await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
+        timeout: TRIPWIRE_TIMEOUT_MS,
+      });
+      expect(cards()).toEqual([]);
 
       const lines = useWorkspace.getState().logLines;
       expect.soft(lines).toHaveLength(1);
@@ -552,16 +605,16 @@ describe("a Block becoming a card in a mounted pane", () => {
       const promptRow = wholeBuffer.findIndex((line) => line === PROMPT + "printf after_one");
       expect(promptRow).toBeGreaterThanOrEqual(0);
 
-      // And a new Block announced after it falls back to the cursor rather than taking that
-      // row. Zeroing the credit at the reset is what let this card open on a prompt row
-      // belonging to a command 1,025 Blocks older than it.
+      // And a new Block announced after it takes no row at all rather than that one.
+      // Zeroing the credit at the reset is what let a card open on a prompt row belonging
+      // to a command 1,025 Blocks older than it; keeping it is what says this pane's two
+      // channels are still out of step, which is the whole reason the prompt on screen
+      // cannot be attributed to whichever event arrives next.
       emit("block://started", summary({ id: "block-new", command: "printf new" }));
-      await waitFor(() =>
-        expect(cards().some((card) => card.blockId === "block-new")).toBe(true),
-      );
-      const opened = cards().find((card) => card.blockId === "block-new")!;
-      expect(opened.startLine).not.toBe(promptRow);
-      expect(wholeBuffer[opened.startLine]).not.toContain("printf after_one");
+      output("\r" + fastCommand("printf settle", "out") + PROMPT_START + PROMPT + PROMPT_END);
+      await waitFor(() => expect(buffer()).toContain("printf settle"));
+      expect(cards()).toEqual([]);
+      expect(wholeBuffer[promptRow]).toContain("printf after_one");
       expect(useWorkspace.getState().logLines).toHaveLength(1);
     },
     TRIPWIRE_TIMEOUT_MS,
@@ -585,10 +638,14 @@ describe("a Block becoming a card in a mounted pane", () => {
       });
       expect(useWorkspace.getState().logLines).toHaveLength(0);
 
-      // The Block this case is about. Its card opens, and its own `133;D` is the 1,025th end
+      // The Block this case is about. It gets a prompt of its own first, because the one the
+      // pane opened on was spent by `orphan-1` and a second Block is not drawn on a prompt
+      // a Block already took. Its card then opens, and its own `133;D` is the 1,025th end
       // mark: `recordBlockEndRow` releases the queue and returns before it registers a row, so
       // this is the one card per crossing that `sealCard` never reaches. It stays on the
       // grower's list, and every frame after this extends it to the cursor.
+      output(PROMPT_START + PROMPT + PROMPT_END);
+      await waitFor(() => expect(currentLine(PANE)).toBe(""));
       emit("block://started", summary({ id: "block-open", command: "printf open" }));
       await waitFor(() => expect(cards().some((card) => card.blockId === "block-open")).toBe(true),
         { timeout: TRIPWIRE_TIMEOUT_MS });
@@ -655,15 +712,17 @@ describe("a Block becoming a card in a mounted pane", () => {
     commands.forEach((command, i) => {
       emit("block://started", summary({ id: `block-${i + 1}`, command }));
     });
-    await waitFor(() => expect(cards()).toHaveLength(commands.length));
+    // Only the first of the twenty, and it is on the prompt the pane is sitting at: the
+    // nineteen behind it are events the pane already owed an answer to, and the row they
+    // would have taken is the one Block one is on.
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(cards()[0]!.blockId).toBe("block-1");
 
     // Partial catch-up must preserve the remaining credit. Resetting at eight would
     // leave the third late mark available for an event whose own bytes have not arrived.
     output(commands.slice(0, 3).map((command) => fastCommand(command, "out")).join(""));
     await waitFor(() => expect(buffer()).toContain(commands[2]!));
     emit("block://started", summary({ id: "block-still-ahead", command: "printf still-ahead" }));
-    await waitFor(() => expect(cards()).toHaveLength(commands.length + 1));
-    expect(cards().find((card) => card.blockId === "block-still-ahead")!.startLine).toBe(6);
 
     output(
       commands.slice(3).map((command) => fastCommand(command, "out")).join("") +
@@ -671,11 +730,18 @@ describe("a Block becoming a card in a mounted pane", () => {
         PROMPT_START + PROMPT + PROMPT_END,
     );
     emit("block://started", summary({ id: "block-after", command: "printf after-credit" }));
-    await waitFor(() => expect(cards()).toHaveLength(commands.length + 2));
+    // The claim, and the one the credit's arithmetic decides: the mark `printf after-credit`
+    // wrote is the first one past the credit, so it is queued rather than spent, and this
+    // event is the one it is paired with. A credit reset part-way through would have lent
+    // that row to `block-still-ahead` instead.
+    await waitFor(() => expect(cards()).toHaveLength(2));
 
     const promptRow = rows().findIndex((line) => line === PROMPT + "printf after-credit");
     expect(promptRow).toBeGreaterThanOrEqual(0);
     expect(cards().find((card) => card.blockId === "block-after")!.startLine).toBe(promptRow);
+    // And the event that was still ahead of its own bytes got no row at all, which is the
+    // other half: nothing observed one for it and the prompts on screen are other commands'.
+    expect(cards().find((card) => card.blockId === "block-still-ahead")).toBeUndefined();
   });
 
   it("keeps_a_trimmed_prompt_counted_so_the_next_block_gets_its_own_row", async () => {
@@ -696,9 +762,14 @@ describe("a Block becoming a card in a mounted pane", () => {
 
     emit("block://started", summary({ id: "block-trimmed", command: "printf trimmed" }));
     emit("block://started", summary({ id: "block-retained", command: "printf retained" }));
-    await waitFor(() => expect(cards()).toHaveLength(2));
-    expect(cards()[0]!.startLine).toBeGreaterThan(promptRow);
-    expect(cards()[1]!.startLine).toBe(promptRow);
+    // One card, and it is the second Block's. The first Block's row was observed and has
+    // since left the buffer, which is why its mark still took an entry: without it this
+    // event would have found nothing counted and taken the credit that belongs to the mark
+    // below, and every Block in the pane after it would have been one row out for good. The
+    // entry it takes carries no row, so the Block it answers draws nothing.
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    expect(cards()[0]!.blockId).toBe("block-retained");
+    expect(cards()[0]!.startLine).toBe(promptRow);
   });
 
   it("does_not_give_a_new_block_a_prompt_row_out_of_a_supervisors_replay", async () => {
