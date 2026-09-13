@@ -520,10 +520,14 @@ conditions, not as an explanation the numbers above have been checked against.
 
 **The row's own operating point is now unmeasured rather than floored.** `MAX_ROW_TINTS`
 stays at 2,000 on the evidence already in this section: nothing above changes the reading
-that the shipped population is comfortably under a frame and that the cliff sits an order
-above it. What changed is that a walk-only figure at the shipped population could not be
-taken this run; the frame-total figure could, at 5.13 ms, and it is still comfortably
-under a 16.7 ms budget.
+that the cliff sits an order above the shipped population. What changed is that a walk-only
+figure at the shipped population could not be taken this run. The 5.13 ms figure that could
+be taken is **the whole of a pumped flush's callbacks**, and this sentence used to compare it
+to a 16.7 ms frame budget, which it may not be compared to: it is the callbacks' own work
+divided by the batch count, with no paint and no compositing in it, and an unlocked screen
+does not put them there. Reading (10) below states that vocabulary once for the whole
+document, takes the walk at the shipped population on real frames, and is where this row's
+question is answered.
 
 **Why it could not be taken is now known, and a walk figure at the shipped population is
 below**, in reading (10) of the section "The three readings `ade4c31` left unmeasured". It
