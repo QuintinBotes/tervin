@@ -1580,6 +1580,16 @@ card anchored to absolute line 0 and counted to a later command's cursor is a li
 confidence. `draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it in
 both forms.
 
+**Every finish event spends its queue entry, whatever it then decides to draw.** The pairing is by
+order, so an event that returned without taking its entry would leave the queue owed one for the life
+of the pane and hand every Block after it the previous command's end row. Form B did that, and
+`clear` is the ordinary route in: `\x1b[2J` disposes the Block's own start marker where it stands,
+`fronttrim` is right to refuse to call that a trim, the shell's next precmd writes the `133;D` all
+the same, and form B returned on "no start and no trim" with that entry still queued. What followed
+was every later Block being handed a row above its own first one, the range inverting, and form B
+drawing no card at all from then on, silently and with nothing in the Debug feed.
+`spends_the_end_mark_of_a_cleared_block_that_is_drawn_no_card` holds it.
+
 **Frames stop growing a card at the mark rather than at the event.** `sealCard` is what the `133;D`
 arm calls when the Block's card is already open, and it takes the card off the grower's list there:
 between the mark and the event a frame would otherwise extend the Block over the rows of the command

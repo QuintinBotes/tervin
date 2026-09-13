@@ -927,6 +927,72 @@ describe("a finished Block becoming its own terminal", () => {
     expect(liveRows()[0]).toContain("old-");
   });
 
+  it("spends_the_end_mark_of_a_cleared_block_that_is_drawn_no_card", async () => {
+    await atAPrompt();
+    emit("block://started", summary({ id: "block-1", command: "clear" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`clear\r\n${COMMAND_START}`);
+    // The erase, and then the shell's own end mark for the same command. `\x1b[2J` disposes
+    // every marker on the grid, this Block's start included, and `fronttrim` is right to
+    // refuse to call that a trim: the row was blanked where it stood. So this Block is drawn
+    // no card, which is correct and is not what this case is about. What it is about is the
+    // mark below, which is queued for a finish event that is about to decide it has nothing
+    // to draw.
+    //
+    // Without `clear`'s own `\x1b[H` in front of it, deliberately: homing the cursor leaves
+    // the mark on absolute line -1 with no row to register, and the queue then drifts by a
+    // null rather than by a marker. That is the same defect arriving one step further on,
+    // and the marker is the form the next Block cannot survive.
+    output("\x1b[2J");
+    output(commandEnd(0));
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "clear", status: "succeeded", exit_code: 0 }),
+    );
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(blocksOn(PANE)).toHaveLength(0);
+
+    // An ordinary command after it, with both its own marks and a prompt finish event. Its
+    // end mark is the second entry in the queue, so a queue left out by one hands this
+    // Block the *cleared* command's end row, which sits above this Block's first row: the
+    // range inverts, and form B returns without drawing anything at all. Silently, and for
+    // every command in the pane from here on.
+    output(`${PROMPT}${PROMPT_END}`);
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf second\r\n${COMMAND_START}SECOND-OUTPUT\r\n${commandEnd(0)}`);
+    emit(
+      "block://finished",
+      summary({
+        id: "block-2",
+        command: "printf second",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 4,
+      }),
+    );
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    // Its own card, on its own rows, which is the claim.
+    expect(blocksOn(PANE).map((block) => block.blockId)).toEqual(["block-2"]);
+    const card = blocksOn(PANE)[0]!;
+    expect(card.content).toContain("printf second");
+    expect(card.content).toContain("SECOND-OUTPUT");
+    expect(card.beganBeforeScrollback).toBe(false);
+  });
+
   it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
     await onAFullBuffer();
     emit("block://started", summary({ id: "block-1", command: "pnpm build" }));

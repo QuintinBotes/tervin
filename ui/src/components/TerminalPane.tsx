@@ -4469,12 +4469,26 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         const startedOnAlt = handles.altStartedBlocks.delete(block.id);
         const alt = handles.altSinceBlockStart;
         handles.altSinceBlockStart = false;
+        // The row the shell's own end mark was written on, taken here rather than where it
+        // is read, because this event is what the queue is paired against and the pairing
+        // is by order: an event that returned without taking its entry would leave the
+        // queue owed one forever, and every Block after it would be handed the previous
+        // command's end row. `clear` is the ordinary route into that state, and it is the
+        // route this used to take: `\x1b[2J` disposes the Block's start marker where it
+        // stands, the shell's next precmd writes the `133;D` all the same, and the branch
+        // below then returned with that entry still queued. See `recordBlockEndRow`, whose
+        // own comment says what an uncounted end costs. The marker is ours from here and is
+        // let go on whichever path this callback leaves by.
+        const end = takeBlockEndRow();
         // A marker that never registered is the case no row was ever recorded for: nothing
         // here knows where this Block was. That is not an error and it is not a card,
         // because what a card would say there is invented. A Block whose first row was
         // *trimmed*, and a Block whose start was marked on a full-screen program's own
         // screen, are the other two things entirely and are both drawn below.
-        if (!start && !trimmed && !startedOnAlt) return;
+        if (!start && !trimmed && !startedOnAlt) {
+          end?.dispose();
+          return;
+        }
         // A Block whose start was marked on the alternate buffer is the full-screen case
         // however `altSinceBlockStart` reads by now: that flag is one pane-wide bit about
         // the Block that started most recently, and a second command starting before this
@@ -4482,9 +4496,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // fact about this Block.
         const altScreen = alt || startedOnAlt;
         const buffer = term.buffer.active;
-        // The row the shell's own end mark was written on, which is where this Block stops.
-        // The marker is ours from here and is let go at the end of this callback.
-        const end = takeBlockEndRow();
         // Absolute line 0 when the Block's own first row has gone. It is the first of its
         // rows still in the buffer, because a trim takes rows off the front and everything
         // above this Block left before it did. `SerializeAddon`'s range takes a line as
