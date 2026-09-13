@@ -66,6 +66,17 @@ const PROMPT = "$ ";
 const ALT_ON = "\x1b[?1049h";
 const ALT_OFF = "\x1b[?1049l";
 
+/**
+ * What a supervisor repeats into a pane whose session it took mid-run.
+ *
+ * A prompt, a command line and its execute mark, and no `133;D`: the backend read these bytes
+ * the first time round, so no event is coming for that `133;C`, and the command it opened is
+ * one this pane will never see the end of. The start channel has therefore read one mark the
+ * end channel has not, which is the state the case below is about.
+ */
+const REPLAYED_MID_COMMAND =
+  `${PROMPT}${PROMPT_END}printf from-the-daemon\r\n${COMMAND_START}from-the-daemon\r\n`;
+
 let feed: ((bytes: Uint8Array) => void) | null = null;
 let listeners: Map<string, (payload: unknown) => void>;
 
@@ -115,6 +126,17 @@ beforeEach(() => {
       integration_installed: true,
       integration_note: null,
     } as Awaited<ReturnType<typeof api.ptySpawn>>;
+  });
+  // A supervisor handing this pane's session back, in the shape
+  // `terminal-blockcards.dom.test.tsx` uses: the replayed bytes and then the boundary, both in
+  // one task, which is the order the Tauri channel numbers them in. Only reached by a pane the
+  // store gave an `attachId` to, which is one case below.
+  vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
+    feed = onOutput;
+    const bytes = new TextEncoder().encode(REPLAYED_MID_COMMAND);
+    onOutput(bytes);
+    onReplayed({ kind: "replayed", pane_id: paneId, bytes: bytes.length, missing: null });
+    return { pane_id: BACKEND_PANE, alive: true };
   });
 
   useWorkspace.setState({
@@ -1212,6 +1234,50 @@ describe("a finished Block becoming its own terminal", () => {
     },
     TRIPWIRE_TIMEOUT_MS,
   );
+
+  it("copies_each_block_its_own_rows_when_a_replay_ended_inside_a_command", async () => {
+    // The same discontinuity form A's own case drives: a session handed back mid-run, so the
+    // replay carries a `133;C` with no `133;D` and nothing later closes that command.
+    act(() => {
+      useWorkspace.setState({
+        panes: {
+          [PANE]: {
+            ...useWorkspace.getState().panes[PANE]!,
+            attachId: "session_from_the_last_window",
+          },
+        },
+      });
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+
+    for (const [id, command, out] of [
+      ["block-1", "printf one", "ONE-OUTPUT"],
+      ["block-2", "printf two", "TWO-OUTPUT"],
+    ] as const) {
+      output(`${PROMPT}${PROMPT_END}`);
+      emit("block://started", summary({ id, command }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      output(`${command}\r\n${COMMAND_START}${out}\r\n${commandEnd(0)}`);
+      emit(
+        "block://finished",
+        summary({ id, command, status: "succeeded", exit_code: 0, duration_ms: 4 }),
+      );
+    }
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(2));
+
+    // Each card holds its own command and its own output. Resuming the start counters without
+    // the end counter left the two one apart for good, so `printf one` was copied down to
+    // `printf two`'s last row and `printf two` was left waiting for a mark nothing would write.
+    const byId = new Map(blocksOn(PANE).map((block) => [block.blockId, block]));
+    expect(byId.get("block-1")!.content).toContain("ONE-OUTPUT");
+    expect(byId.get("block-1")!.content).not.toContain("TWO-OUTPUT");
+    expect(byId.get("block-1")!.rows).toBe(2);
+    expect(byId.get("block-2")!.content).toContain("TWO-OUTPUT");
+    expect(byId.get("block-2")!.rows).toBe(2);
+  });
 
   it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
     await onAFullBuffer();

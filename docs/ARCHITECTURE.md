@@ -1688,6 +1688,18 @@ the *next* command's `133;D` as its own end, across the rows in between. Nothing
 there, so the re-anchor guard never sees it.
 `never_seals_a_card_a_second_time_over_the_next_commands_rows` holds it.
 
+**A supervisor's replay resumes every counter at one ordinal, and resuming only some of them is a
+defect that reached the tree.** The marks in replayed bytes were read by the backend the first time
+round and no event is coming for any of them, so `forgetBlockStarts` lets both channels go and moves
+the start counters to the higher of the two. The end counter has to move with them, because the two
+number the same command. A replay that ends *inside* a command is what makes that visible: it carries
+a `133;C` with no `133;D`, so the starts are one ahead, and clearing the open-command bit means no
+later mark ever closes that command. The next live command then took start ordinal 1 and end ordinal
+0, its finish waited for the command after it and consumed that row, and the first card reported four
+rows where it had two, for the rest of the session.
+`keeps_each_block_on_its_own_rows_when_a_replay_ended_inside_a_command` and its form B twin drive a
+replay cut off mid-command through a real reattachment.
+
 **The bound releases what a channel is holding and never the counting, which are different things.**
 Both channels are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, on every side: a mark waiting for its event
 holds a marker and an event waiting holds a `BlockSummary`, and neither is bounded by anything else.

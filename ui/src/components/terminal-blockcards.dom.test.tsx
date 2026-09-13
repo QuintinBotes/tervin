@@ -69,6 +69,18 @@ function fastCommand(command: string, out: string): string {
  */
 const REPLAYED = fastCommand("printf from-the-daemon", "from-the-daemon");
 
+/**
+ * The same replay cut off inside the command, which is what a supervisor hands back when the
+ * session was taken mid-run.
+ *
+ * The `133;D` is the whole difference: without it the replay leaves a command open, so the
+ * start channel has read one mark the end channel has not.
+ */
+const REPLAYED_MID_COMMAND = REPLAYED.slice(0, REPLAYED.indexOf("\x1b]133;D"));
+
+/** What `ptyAttach` repeats into the pane, which one case below replaces. */
+let replayed = REPLAYED;
+
 let feed: ((bytes: Uint8Array) => void) | null = null;
 let listeners: Map<string, (payload: unknown) => void>;
 
@@ -99,6 +111,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   feed = null;
+  replayed = REPLAYED;
   listeners = new Map();
   window.localStorage.setItem("tervin.renderer.force", "dom");
 
@@ -125,12 +138,12 @@ beforeEach(() => {
   // Only reached by a pane the store gave an `attachId` to.
   vi.spyOn(api, "ptyAttach").mockImplementation(async (paneId, _cwd, onOutput, onReplayed) => {
     feed = onOutput;
-    const replayed = new TextEncoder().encode(REPLAYED);
-    onOutput(replayed);
+    const bytes = new TextEncoder().encode(replayed);
+    onOutput(bytes);
     onReplayed({
       kind: "replayed",
       pane_id: paneId,
-      bytes: replayed.length,
+      bytes: bytes.length,
       missing: null,
     });
     return { pane_id: BACKEND_PANE, alive: true };
@@ -949,6 +962,57 @@ describe("a Block becoming a card in a mounted pane", () => {
     // the shell's own end mark says by sitting at the start of it. A card opened up in the
     // replay would report eight.
     expect(cards()[0]!.rows).toBe(2);
+  });
+
+  it("keeps_each_block_on_its_own_rows_when_a_replay_ended_inside_a_command", async () => {
+    // A supervisor handing back a session it took mid-run: the replayed bytes carry a `133;C`
+    // and no `133;D`, so the start channel has read one mark the end channel has not. Nothing
+    // later closes that command either, because the reattachment clears the open-command bit
+    // along with everything else.
+    replayed = REPLAYED_MID_COMMAND;
+    act(() => {
+      useWorkspace.setState({
+        panes: {
+          [PANE]: {
+            ...useWorkspace.getState().panes[PANE]!,
+            attachId: "session_from_the_last_window",
+          },
+        },
+      });
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+
+    // Two whole commands after it, each with both its marks and both its events.
+    for (const [id, command, out] of [
+      ["block-1", "printf one", "ONE"],
+      ["block-2", "printf two", "TWO"],
+    ] as const) {
+      output(PROMPT_START + PROMPT + PROMPT_END);
+      emit("block://started", summary({ id, command }));
+      output(`${command}\r\n` + COMMAND_START + `${out}\r\n` + commandEnd(0));
+      emit(
+        "block://finished",
+        summary({ id, command, status: "succeeded", exit_code: 0, duration_ms: 4 }),
+      );
+    }
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // Two rows each, which is the prompt row and the row of output under it. Resuming the
+    // start counters without the end counter left them one apart for good: `printf one`
+    // waited for `printf two`'s end mark and closed on it, reporting four rows, and
+    // `printf two` waited for a mark no command was ever going to write.
+    const [first, second] = cards();
+    expect(first!.blockId).toBe("block-1");
+    expect(first!.status).toBe("succeeded");
+    expect(first!.rows).toBe(2);
+    expect(second!.blockId).toBe("block-2");
+    expect(second!.status).toBe("succeeded");
+    expect(second!.rows).toBe(2);
+    expect(first!.startLine + first!.rows - 1).toBeLessThan(second!.startLine);
   });
 
   it("keeps_a_card_whose_event_arrived_after_a_full_screen_program_took_the_grid", async () => {

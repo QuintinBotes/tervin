@@ -281,10 +281,18 @@ interface MarkedRow {
  * a rule: `rows` only ever holds ordinals at or above `evented`, `events` only ever holds
  * ordinals at or above `marked`, and one of those two ranges is always empty.
  *
- * **What is not guaranteed**: that the two counts end level. A shell that exits under a
- * command leaves a `133;C` with no `block://started` behind it only in the other direction,
- * and `on_session_end` leaves a Block whose finish event never meets an end mark at all.
- * Those are unmatched halves the pane deliberately keeps holding, bounded and nothing more.
+ * **What is not guaranteed**: that the two counts end level. A start mark with no event
+ * behind it is not one of the ways they part, because `builder.rs` pushes a
+ * `BlockEvent::Started` on every `133;C` it reads, including the last one before a shell
+ * exits under its command. What does part them is a start *event* whose mark has not been
+ * parsed, which the maps above hold until it is, and a half released at the bound, which is
+ * counted and drawn as nothing.
+ *
+ * The end channel's own unmatched half is a finish rather than a mark, and `on_session_end`
+ * is where it comes from: the builder closes that Block with no `133;D` behind it, so its
+ * finish event waits in `EndChannel` for a mark that will never be read. A supervisor's
+ * replay is on neither list: `forgetBlockStarts` clears both channels and resumes every
+ * counter at one ordinal rather than holding anything.
  */
 interface Pairing {
   /** How many marks this pane has read on this channel, and the ordinal the next one takes. */
@@ -4561,6 +4569,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     function routeBlockFinish(block: api.BlockSummary): void {
       const ordinal = handles.ends.ordinalOf.get(block.id);
       if (ordinal === undefined) {
+        // This Block's `block://started` has not met its own `133;C` yet, so nothing here
+        // knows which command it is. It waits, and if that start never pairs it is never
+        // drawn: the bound below, a supervisor's replay and the pane's own teardown each
+        // discard it where it sits, and none of them lets it take a substitute end. A Block
+        // the start channel released at *its* bound is the ordinary way in.
         handles.ends.awaitingStart.set(block.id, block);
         const released = releaseUnpairedEnds(handles.ends);
         if (released > 0) reportPairingBacklog(released, "end-events");
@@ -4998,6 +5011,15 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       ends.awaitingRow.clear();
       ends.awaitingStart.clear();
       ends.ordinalOf.clear();
+      // **Its counter moves to the same ordinal the starts resume at, and leaving it where it
+      // was is a defect that reached the tree.** The two counters name the same command, so
+      // they have to resume together. A replay that ends *inside* a command carries a `133;C`
+      // with no `133;D` behind it, which puts the starts one ahead of the ends; clearing
+      // `markedCommandOpen` below then means no later mark ever closes that command, so the
+      // gap never shuts. The next live command took start ordinal 1 and end ordinal 0, its
+      // finish waited for the command after it and consumed that row, and the first card
+      // reported four rows where it had two, for the rest of the session.
+      ends.marked = resumeAt;
       handles.markedCommandOpen = false;
       handles.pairingReported = false;
     }
