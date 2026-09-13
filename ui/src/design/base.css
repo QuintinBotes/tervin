@@ -3980,6 +3980,36 @@ kbd {
 }
 
 /*
+ * The viewport's ground is the well's, and this rule is what stops it being xterm's.
+ *
+ * `@xterm/xterm/css/xterm.css` paints `.xterm-viewport` a literal `#000`, under a comment
+ * saying it is "required in order for the scroll bar to appear fully opaque" on OS X. That
+ * reason left with xterm.js 6.0.0, which gave the viewport no native overflow and so no
+ * scrollbar to be opaque behind; the colour stayed. Until 6.0.0 nothing showed it, because
+ * xterm's own code also wrote `theme.background` onto that element. 6.0.0 stopped writing
+ * it, and the vendored declaration became the whole of what paints the box.
+ *
+ * Where it showed is the band the grid does not fill. A terminal is a whole number of
+ * rows, so `.xterm-screen` is that many cell heights and the viewport is the pane: the
+ * remainder is a strip along the bottom, measured at 590x20 CSS pixels on a 1440x900
+ * window and 430x10 on a 1280x900 one, and pure black under all three chromes. Black is
+ * darker than `--tervin-well-alt`, which is the darkest value any chrome writes, so this
+ * was a colour from outside the vocabulary sitting inside the well's own box.
+ *
+ * `transparent` rather than the well's token, because the viewport is xterm's scroll box
+ * and not a surface of its own. The pane underneath it is already painted
+ * `var(--tervin-well)`, so the band follows the alt-screen swap and the 160ms fade above
+ * without a second copy of either.
+ *
+ * `the_band_the_grid_leaves_below_it_is_the_well_and_not_a_ground_of_xterms` in
+ * `tests/e2e/appearance.e2e.ts` is what holds it, by reading that band out of a frame of
+ * the real window rather than off this file.
+ */
+.terminal-surface .xterm-viewport {
+  background-color: transparent;
+}
+
+/*
  * The pane's box takes the well's corner, so the focus hairline follows it.
  *
  * The ring below draws one pixel inside this box — the same pixel the well's own border

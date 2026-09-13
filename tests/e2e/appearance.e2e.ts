@@ -1,6 +1,6 @@
 /**
  * The frame a baseline would be taken from, pinned and then photographed twice — and the
- * three claims the design system could only make about its own source files.
+ * four claims the design system could only make about its own source files.
  *
  * This spec stores no picture and reads none; `visual.e2e.ts` is the one that does, and
  * it rests on everything the first half of this file establishes. What that half proves
@@ -22,7 +22,7 @@
  * does, so the chrome is switched through the real picker and the same crop is required
  * to come back different.
  *
- * ## The second half: three claims, measured off a rendered frame
+ * ## The second half: four claims, measured off a rendered frame
  *
  * `docs/v1/specs/23-e2e-verification.md` §23.7 asks for the claim spec 02 could not make
  * to "finally become mechanical": overlays have the corners their tokens specify, the
@@ -45,10 +45,16 @@
  * `base.css` as text because `vitest.config.ts` leaves CSS off. A real WebView has none
  * of those limits, and these three scenarios are what that buys.
  *
+ * **The fourth claim is not one of §23.7's**, and it is here because a frame is the only
+ * instrument that could have found it. §23.7 asks what each surface is painted, and the
+ * mode of a region is the honest answer to that; a strip too small to move the mode is
+ * invisible to it, and a strip is what the well had. So the band the grid leaves below
+ * itself is measured on its own, and the scenario says where it came from.
+ *
  * Each is run under both chromes, because a claim about what is on screen is a claim
  * about the chrome that painted it, and the well one is only interesting under two.
  *
- * **The negative controls, all three run rather than reasoned about.** A scenario that
+ * **The negative controls, all four run rather than reasoned about.** A scenario that
  * cannot fail is decoration, so each was made to fail on purpose and the message it
  * produced is recorded beside it:
  *
@@ -77,6 +83,12 @@
  *   0px it casts`. That is the whole path, the two boxes and the edge that came back into
  *   view. A card that shrank below the well would produce the same message, and that
  *   message is the signal to put the well back into the measured list.
+ * - the `.terminal-surface .xterm-viewport` rule taken back out of `base.css`, which is
+ *   the defect the band scenario was written for and so the only control worth running on
+ *   it: the vendored `#000` comes back and nothing else moves. Run on 2026-09-13, red with
+ *   `the part of the grid's box no row fills is #000000 and the well is #0a0a0c` against an
+ *   expected `#0a0a0c` for both, with the floor scenario beside it still green, which is
+ *   the whole reason the band is measured separately.
  *
  * **This spec runs first**, by name in `wdio.conf.ts` rather than by sorting first in the
  * directory. Every other spec leaves something on screen — `failure-modes.e2e.ts` ends
@@ -305,6 +317,19 @@ const WELL = '[data-testid="pane-well"]';
 
 /** The band the well sits in, whose own pixels are the gutter around it. */
 const SURFACE_AREA = '[data-testid="surface-area"]';
+
+/**
+ * The box xterm sizes to the pane, and the grid of whole rows it draws inside that box.
+ *
+ * Two selectors rather than one because the interesting region is the difference between
+ * them. A terminal is a whole number of rows and columns, so the grid is a cell multiple
+ * and the box is whatever the pane gave it: what is left over is an L along the bottom and
+ * the right, and nothing xterm draws reaches it. Scoped through `WELL` so both are read
+ * inside the pane rather than anywhere a terminal happens to be mounted, which is also
+ * what makes "one match" the right expectation for each.
+ */
+const GRID_BOX = `${WELL} .xterm-viewport`;
+const GRID_ROWS = `${WELL} .xterm-screen`;
 
 /** One overlay, and the route that opens it. */
 interface OverlayRoute {
@@ -617,7 +642,7 @@ function coversTheSurface(
   };
 }
 
-describe("Three claims a token file cannot make", () => {
+describe("Four claims a token file cannot make", () => {
   let asFound: { x: number; y: number; width: number; height: number };
 
   before(async () => {
@@ -803,6 +828,53 @@ describe("Three claims a token file cannot make", () => {
       // able to say is that the card is its own surface over everything it covers.
       const underACardDistinct = paintsAColourNothingElseDoes(underACard, cardName);
       expect(underACardDistinct.actual).toBe(underACardDistinct.expected);
+    }
+  });
+
+  /**
+   * The one part of the well the scenario above cannot see, and the defect that lived in it.
+   *
+   * `measureSurfaces` answers with the most common colour across a region, which is the
+   * right instrument for "what is this surface painted" and the wrong one for a strip. On
+   * the pinned window the band below the grid is 590x20 CSS pixels against a well of
+   * 608x419: under five per cent of it, so a band painted anything at all leaves the well's
+   * mode untouched and the floor claim green. It was pure black there, under all three
+   * chromes and at both stored widths, from a `background-color: #000` in
+   * `@xterm/xterm/css/xterm.css` that nothing had overridden since xterm.js 6.0.0 stopped
+   * writing `theme.background` onto the same element. `base.css` carries the whole account
+   * beside the rule that fixes it.
+   *
+   * So the band is measured on its own rather than as part of the well, by subtracting the
+   * grid from the box xterm was given. What is left is that strip plus the column beside
+   * the slider, and the claim is that it reads the same colour the well does. Equality with
+   * the *measured* well rather than with a token, for the reason the floor scenario reads
+   * `wellAlt` off the chrome: a design system that moves the well moves this with it, and a
+   * scenario carrying its own copy would go on asserting a colour nothing paints.
+   *
+   * If the grid ever fills its box exactly there is no band to read, and `measureSurfaces`
+   * says so in those words rather than passing on an empty region. That is the honest
+   * failure for this claim: a band nobody can photograph is not a band nobody can get wrong.
+   */
+  it("the_band_the_grid_leaves_below_it_is_the_well_and_not_a_ground_of_xterms", async () => {
+    const WELL_NAME = "the well";
+    const BAND_NAME = "the part of the grid's box no row fills";
+
+    for (const chromeId of PINNED_CHROMES) {
+      const pinned = await pinChrome(chromeId);
+      const fills = await measureSurfaces([
+        { what: WELL_NAME, selector: WELL },
+        { what: BAND_NAME, selector: GRID_BOX, minus: [{ selector: GRID_ROWS }] },
+      ]);
+      console.log(`[e2e] ${chromeId} (${pinned.appearance}): ${fills.map(describeFill).join("; ")}`);
+
+      const well = fills.find((fill) => fill.what === WELL_NAME)!;
+      const band = fills.find((fill) => fill.what === BAND_NAME)!;
+      // Both halves inside the value, for the reason `reachesTheFloor` gives: `expect`
+      // takes one argument here and drops the second, so a message that names only the
+      // measured colour says a number moved and not which two were compared.
+      expect(`${BAND_NAME} is ${band.hex} and ${WELL_NAME} is ${well.hex}`).toBe(
+        `${BAND_NAME} is ${well.hex} and ${WELL_NAME} is ${well.hex}`,
+      );
     }
   });
 
