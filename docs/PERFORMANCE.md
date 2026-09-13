@@ -336,6 +336,11 @@ which is which at the row rather than in a footnote. The scenarios are
 `tests/e2e/well.ts`, and `tests/e2e/well.test.ts` holds that arithmetic to its claims
 without a window.
 
+**Three more were taken on 2026-09-13**, after the card-less work of `ade4c31`, and they
+are numbered (8), (9) and (10) in a section of their own below the seven. They were run on
+a window WebKit was painting with no frame queue in front of it, which is a different
+method from every row above, and their own method paragraph says what that changes.
+
 **Rows 2, 5 and 6 were re-taken on `64badfd` on 2026-09-07, with the machine's screen
 unlocked**, which is what turned row 6 from not taken into taken: a window WebKit is
 painting has real animation frames to take deltas of. Each of the three rows says so again
@@ -520,6 +525,14 @@ above it. What changed is that a walk-only figure at the shipped population coul
 taken this run; the frame-total figure could, at 5.13 ms, and it is still comfortably
 under a 16.7 ms budget.
 
+**Why it could not be taken is now known, and a walk figure at the shipped population is
+below**, in reading (10) of the section "The three readings `ade4c31` left unmeasured". It
+is not a property of the population: one of the two probes never had an element, so it
+never fired, and the arithmetic that needs both ends of the walk recorded nothing. The
+5.13 ms figure beside it is untouched by that finding; what it is a measurement *of* is a
+separate question the method paragraph of that section is the place for, and reading (8)'s
+own method paragraph states the distinction this document turns on.
+
 ### (3) The tint is a cell colour, and transparency does not move it
 
 Two frames of the same screen, in `tests/e2e/baselines/well/`. They are evidence and not
@@ -695,6 +708,211 @@ One observation beside it: no curtain element existed after the collapse, becaus
 was one row tall. `refreshCurtain` draws nothing for a Block that is only its own row, which
 is correct, and the Block was one row tall because of the marker defect (4) records.
 
+### The three readings `ade4c31` left unmeasured
+
+`ade4c31` made a card whose first row has been trimmed re-anchor to the buffer's first
+retained row, coalesced to one `requestAnimationFrame` per card, and gave every finished
+card one marker on its last row so it can shrink as well as grow. The coalescing's bound was
+asserted in jsdom by counting `registerDecoration` calls, and neither it nor the extra
+marker had been read in a window. These are those readings, numbered on from the seven
+above, and the third of them is the reason row (2) could not take a walk-only sample at its
+own operating point.
+
+**How they were measured.** `pnpm e2e:build`, then the `--features e2e` binary launched
+directly with a throwaway `HOME` and `TAURI_WEBDRIVER_PORT` and driven over raw W3C
+WebDriver, exactly as the two method paragraphs above describe. Apple Silicon, macOS 26.6.2,
+Darwin 25.6.0; dev profile, optimized with debuginfo, not `--release`. `@xterm/xterm@6.0.0`.
+Built from `9fdb8ec`, on 2026-09-13. The pane's renderer was pinned to `webgl` and the pin
+was cleared afterwards. One pane, 72 columns by 16 rows. Medians of five with the range
+beside them, milliseconds.
+
+**The screen was unlocked and no frame queue was installed**, which is the difference from
+every row above. `screenIsLocked()` answered false, `document.visibilityState` was
+`visible`, and an idle-second sampler collected 60 to 61 real animation frames on each of
+the runs.
+`scheduleReanchor` hangs off `requestAnimationFrame`, so a shimmed one would have been
+measuring the harness rather than the product.
+
+**Two quantities are kept apart here and they are not interchangeable, which is the
+distinction every figure below is labelled against.** `installFrameQueue` replaces
+`window.requestAnimationFrame` with a queue and `sampleFrames` flushes sixty batches of
+callbacks inside one round trip and divides the elapsed JavaScript time by sixty. **What
+that measures is the callbacks' own work.** It contains no paint and no compositing, an
+unlocked screen does not add either to it, and a number taken that way may not be compared
+against a 16.7 ms frame budget or called a frame cost. A **frame delta** is the other
+quantity: the gap between two frames WebKit actually served, which is the only figure here
+that a budget applies to, and it is what row (6) above reports. Every frame column in
+readings (8) and (9) is a real frame delta, because no queue was installed for them. Reading
+(10) is the one that uses the pumped queue, because reproducing row (2)'s failure needed row
+(2)'s instrument, and it publishes no timing from it at all.
+
+**The machine was not idle.** `uptime` either side of each run read one-minute load
+averages between 5.2 and 8.5 on ten cores, with another worktree's work running throughout.
+That is a fact about the conditions rather than an explanation the numbers have been
+checked against.
+
+**The instrument is not in the tree.** `TerminalPane.tsx` carried the temporary
+`window.__tervinWell` again, and `blockcards.ts` carried two `performance.now()` marks
+around `reanchorCard` inside its frame callback, plus a switch that takes every end marker
+off a terminal. All of it was reverted before this commit, and the spec run against the
+reverted tree records its rows as not taken and names the hook, which is the honest failure
+rather than a green run that measured nothing.
+
+#### (8) The chase costs about a fiftieth of a millisecond, and at short Blocks it never runs
+
+Per run: the pane cleared through the product's own `clearPane`, then twenty commands of
+`seq 399` (400 rows each, 8,000 rows) while the buffer is below the 10,016 lines it holds,
+so nothing is trimmed and no card can re-anchor; then ten more, unmeasured, to carry it past
+that ceiling; then the same twenty commands again, trimming throughout. The two measured
+arms are the same commands at the same rate on either side of the bound.
+
+| | control, nothing trims | trimming throughout |
+|---|---|---|
+| re-anchors in the arm | **0**, in every one of five runs | 27 to 32 |
+| re-anchors per second | 0 | **46.0** (34.3 to 47.6) |
+| re-anchors per real frame | 0 | **0.79** (0.59 to 0.88) |
+| real frame delta, median | **16.5 ms** (16 to 17) | **18 ms** (17 to 19.5) |
+| fraction of deltas under 16.7 ms | **47.4%**, 99 of 209 | **39.0%**, 76 of 195 |
+| worst single delta | 36 ms | 47 ms |
+| cards, tints, buffer at the end | 20, 1,607, 8,001 | 25, 1,607, 10,016 |
+
+**One re-anchor a frame is what the bound promises and what the window did.** 0.79 of a
+real frame at the median here, and an earlier run of the same spec on the same day read 0.92
+to 1.30. A figure above one is not the bound failing: the coalescing is one re-anchor per
+card per frame, so a frame in which a second card's own first row was trimmed carries two.
+
+**A re-anchor costs less than this clock can see.** Of 145 timed re-anchors, **142 read
+0 ms and 3 read 1 ms**; `performance.now()` in this WKWebView is clamped to a millisecond,
+so the mean over the whole sample is the estimator it allows and that is **0.021 ms**.
+That is the marks around `reanchorCard` inside its own frame callback, so it is the
+re-anchor's JavaScript and DOM work and nothing else: no paint, no compositing, and not a
+frame cost. At 46 a second, the chase adds about **1 ms of that work in every 1,000 ms of
+wall clock**. **Yes, one re-anchor a frame is cheap enough during a burst**, and the reading
+that says so is the mean rather than any single sample.
+
+**What it does not say is that the difference between the two arms is the chase.** The
+trimming arm lost about eight points of its frames under budget and gained 1.5 ms of median
+delta, and everything else a trim does is in that too: markers disposed, decorations
+removed, `enforceBounds` run, cards dropped whole. At 0.021 ms of work each and 46 a second,
+the chase is about 0.02 ms of work in a frame that is 18 ms long, which is three orders
+below the 1.5 ms the median moved. The chase is not what moved it, and this measurement does
+not say what did.
+
+**The card being re-anchored never has tints, and that is the steady state rather than the
+scenario.** `enforceBounds` drops tints oldest first, and the card whose first row a trim
+reaches is the oldest one there is. So a re-anchor re-registers a header and an accent bar
+and nothing else, at any workload. A reading of the expensive case, a re-anchor that also
+re-registers hundreds of row tints, cannot be taken from the product because the product
+cannot reach it.
+
+**At 500 Blocks of 20 rows the re-anchor path does not run at all.** The first run of this
+spec used row 2's own population, and recorded **zero re-anchors in both arms of all five
+runs**, with 500 cards, 2,000 tints and 10,016 lines in the buffer. The reason is
+arithmetic rather than a defect: 500 cards of 20 rows are exactly the rows the scrollback
+holds, so the 501st Block opening evicts the oldest card whole through `MAX_CARDS` before a
+trim can reach the row that card starts on. **The chase only exists for Blocks longer than
+`scrollback / MAX_CARDS`, which is about twenty rows**, and that is why the arms above print
+four hundred.
+
+#### (9) The 500 end markers do not move the walk, and `ps` cannot see them
+
+Five hundred Blocks of twenty rows, which is `MAX_CARDS` itself, then the walk timed by the
+two probe decorations row (2) uses and the resident set read five times 400 ms apart. The
+"without" arm is the same population of the same run with every end marker taken off,
+through a switch in the instrument rather than a build of `ade4c31~1`, so nothing but the
+markers differs between the two arms. Both resident-set readings are taken a sampling run
+away from the work that made the population, because five reads taken immediately after it
+spanned 21 MiB while the same five taken later spanned 288 KiB.
+
+| | with the 500 end markers | without them |
+|---|---|---|
+| cards | 500 | 500 |
+| markers on the buffer | 2,904 | 2,406 |
+| decoration elements | 832 | 837 |
+| the walk, mean of the pooled samples | **0.495 ms**, over 299 | **0.483 ms**, over 298 |
+| the walk, per-sample readings | 151 read 0 ms, 148 read 1 | 154 read 0 ms, 144 read 1 |
+| the walk, median of five runs | 0.5 (0 to 1) | 0 (0 to 1) |
+| real frame delta, median | 17 ms (17 to 17) | 17 ms (17 to 17) |
+| resident set, median of five | **787,904 KiB** (787,392 to 788,304) | **796,592 KiB** (796,208 to 796,704) |
+
+**The difference is 0.012 ms of walk and minus 8,688 KiB of resident set**, and neither is a
+measurement of the markers. The walk difference is about a hundredth of the millisecond
+those samples are quantised to, which is finer than the mean over three hundred of them can
+resolve. The memory difference has the wrong sign, since dropping five hundred
+markers cannot raise a resident set, and an earlier run of the same scenario read it the
+other way round, 998,144 KiB with against 979,184 KiB without. Across the two runs the sign
+flips and the magnitude is between 8 and 19 MiB, which is what the process does on its own
+over the seconds between the two arms.
+
+**The walk cannot move, and the mechanism says why before the numbers do.**
+`BufferDecorationRenderer._doRefreshDecorations` iterates
+`DecorationService.decorations`, and a marker is not a decoration: the end markers are in
+`Buffer.markers` and are never visited by that loop. The reading is published because the
+row asked for it, and it agrees with the mechanism rather than establishing it.
+
+**Where 500 markers do cost something is not priced here.** `Buffer.addMarker` registers
+three listeners per marker on the buffer's own trim, insert and delete emitters, and
+`CircularList` fires the trim one once per line trimmed, so five hundred more markers are
+five hundred more calls per trimmed line. Nothing above measures that, and nothing above
+should be read as saying it is free.
+
+#### (10) The probes recorded nothing because one of the two never had an element
+
+Row (2)'s re-take recorded 0 of 60 samples in every one of five runs at the shipped
+population and could not say why. **It is the high probe, and it never fires because it
+never gets an element.**
+
+`BufferDecorationRenderer._refreshStyle` creates a decoration's element only while the
+marker's row is inside the viewport, and for a row outside it fires `onRender` **only if the
+element already exists**. The low probe is registered on line 0 with the viewport parked
+there and nothing writing, so the next frame makes its element and it fires on every walk
+afterwards. The high probe is registered on the cursor's row, and on a window whose frames
+the harness pumps the pane is still draining when that happens: the shell's Block records
+arrive over IPC long before the bytes reach xterm, so the cursor and the viewport move past
+the probe's row before the flush that would have made its element. It then has no element
+for the rest of the run, and a walk with only one of its two ends firing records nothing.
+
+The evidence, on the same arrangement as row (2) with the probes asked what they are rather
+than only what they timed:
+
+| | the run that failed | two runs that did not |
+|---|---|---|
+| low probe fires, per 60 frames | 61 | 60 or 61 |
+| high probe fires, per 60 frames | **0** | 60 or 61 |
+| high probe's `element` | **absent**, at every read | present |
+| order of the first twenty fires | `llllllllllllllllllll` | `lhlhlhlhlhlhlhlhlhlh` |
+| walk samples recorded | **0**, in all five sweeps | 59 to 61 per sweep |
+| buffer length at the low, then high, install | 6,763, then 6,923 | 5,884 then 5,884; 1,883 then 1,883 |
+
+The last row is the whole cause in one line: the run that failed installed its two probes
+160 lines apart in a buffer that was still growing, and the two that did not installed both
+in a buffer that had stopped. **It reproduces one run in three**, which is consistent with a
+race rather than with a property of the population, and it is also why row (2)'s later sweep
+steps recorded normally: `createElements` walks the viewport from the top of the buffer to
+the bottom, which passes over the high probe's row and makes its element.
+
+**The reading row (2) wanted, taken on real frames.** With both probes firing, at the
+shipped population of 832 decoration elements from 500 Blocks, the walk is **0.495 ms**,
+the mean over 299 samples, of which 151 read 0 ms and 148 read 1 on a clock clamped to a
+millisecond. That is the "with" arm of reading (9) above and its full range is there. **It
+is the time xterm spent between the two ends of its own decoration loop**, which is work
+inside a frame and not a frame cost. It is not comparable with row (2)'s 5.13 ms, which is
+the whole of a pumped flush's callbacks rather than the walk alone, and it is not comparable
+with the 17 ms beside it in reading (9), which is a real frame delta.
+
+**The population a run reaches is not stable and none of the three figures is wrong.** The
+three runs of this spec at 500 Blocks materialised 481, 618 and 832 decoration elements, and
+row (2)'s own run reported 1,490 after a deliberate pass over the buffer. A decoration gets
+an element the first time its row is inside the viewport during a refresh, so how many exist
+is a fact about how the output and the frames interleaved on that run. Every figure in this
+section is published against the element count it was taken at, for that reason.
+
+**One caveat this reading leaves on every pumped row above.** On the pumped arrangement the
+pane held 300 of the 500 Blocks' output, 6,004 lines, when the spec stopped waiting, against
+10,001 lines for the same 500 commands on real frames. Whether the rest was still in flight
+or was never going to arrive was not established here, and it is recorded because a pumped
+reading's population may be well under the one its scenario asked for.
+
 ### What none of this covers
 
 - **A window somebody is looking at, for rows 1, 3, 4, 5 and 7.** Those readings were taken
@@ -702,9 +920,22 @@ is correct, and the Block was one row tall because of the marker defect (4) reco
   reflow row 5 reports is still ordinary JavaScript and DOM work with no compositing pass
   added to it. **Those timings are floors.** Rows 2 and 6 were re-taken on `64badfd` with
   the screen unlocked, and each says at its own row what changed and what did not: row 2
-  gained a frame-total figure but still could not take a walk-only sample at its own
-  operating population, and row 6 has a real frame rate now, kept beside the locked run's
-  floor as history.
+  gained a frame-total figure but could not take a walk-only sample at its own operating
+  population, and row 6 has a real frame rate now, kept beside the locked run's floor as
+  history. Row 2's missing sample is answered in reading (10), which also takes it.
+- **Whether the difference between reading (8)'s two arms is the re-anchor**, which it
+  explicitly is not: everything else a trim does is in the trimming arm too, and the chase
+  is two orders below the 1.5 ms the median frame delta moved. What produced that is not
+  something reading (8) was built to separate.
+- **A re-anchor that also re-registers row tints.** Reading (8) records that the card being
+  re-anchored is always the oldest and so has always lost its tints to `MAX_ROW_TINTS`, so
+  the expensive case is not one the product can be driven into.
+- **What five hundred end markers cost per trimmed line.** Reading (9) prices them in the
+  refresh walk and in the resident set, which is what was asked for, and names the place
+  they are not free without measuring it.
+- **Where the output that did not arrive on a pumped window went.** Reading (10)'s last
+  paragraph records 300 of 500 Blocks drained where a real-frame run drained all of them,
+  and says plainly that it did not establish whether the rest was in flight or lost.
 - **This machine only**, one build, dev profile, and one pane at 72 by 16. A wider pane
   registers wider tints; it does not register more of them. The re-take was on the same
   machine, not a second one.
