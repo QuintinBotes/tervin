@@ -273,6 +273,11 @@ interface Card {
    * only while the Block is still running: once the shell has said where a Block ended, the
    * cursor is the next command's and a card that followed it would grow over that command's
    * rows on the next frame.
+   *
+   * `sealCard` reads this and not `end`, for the same reason one step on: a card whose end
+   * row was erased while its `block://finished` was still crossing has `end` back at null and
+   * a status still reading running, and taking it as open again would seal it a second time
+   * on the *next* command's `133;D`.
    */
   sealed: boolean;
   /**
@@ -877,7 +882,14 @@ function setEnd(card: Card, end: IMarker): void {
 export function sealCard(term: Terminal, line: number): boolean {
   let open: Card | null = null;
   for (const card of cards.values()) {
-    if (card.term !== term || card.end || card.status !== "running") continue;
+    // `card.sealed` and not `card.end` alone, because the two say different things and only
+    // the first of them is about this question. `setEnd`'s own `onDispose` puts `card.end`
+    // back to null the moment the end row leaves the buffer, which a full-screen program's
+    // `\x1b[2J` or a `CSI M` does without touching the start, so a card that *has* been
+    // told where it stops would otherwise look open again while its `block://finished` was
+    // still crossing, and the next command's `133;D` would seal it a second time across the
+    // rows in between. Nothing disposed its start, so the re-anchor guard never sees that.
+    if (card.term !== term || card.sealed || card.status !== "running") continue;
     open = card;
   }
   if (!open) return false;

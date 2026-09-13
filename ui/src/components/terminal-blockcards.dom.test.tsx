@@ -799,6 +799,61 @@ describe("a Block becoming a card in a mounted pane", () => {
     );
   });
 
+  it("never_seals_a_card_a_second_time_over_the_next_commands_rows", async () => {
+    await atAPrompt();
+    output(PROMPT_START + PROMPT + PROMPT_END + "pnpm build\r\n" + COMMAND_START);
+    emit("block://started", summary({ id: "block-1", command: "pnpm build" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    // Enough output to leave this Block's own first row in the scrollback and its last one
+    // on the grid, which is the arrangement the case needs: `\x1b[2J` blanks the grid and
+    // leaves the scrollback alone, so it takes the end marker and not the start.
+    for (let i = 0; i < 40; i++) output(`build-${i}\r\n`);
+    output(commandEnd(0));
+    await waitFor(() => expect(buffer()).toContain("build-39"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    // The seal itself, read off the buffer: the card stops on the row its own `133;D`
+    // marked, which for output that ended in a newline is the last row the command wrote.
+    // This is the precondition as well as a claim, and the arrangement is in it: the start
+    // is on absolute line 0, which the scrollback holds, and the end is down on the grid.
+    const sealedLines = rows();
+    const lastOutput = sealedLines.indexOf("build-39");
+    expect(lastOutput).toBeGreaterThan(0);
+    const sealedRows = cards()[0]!.rows;
+    expect(cards()[0]!.startLine).toBe(0);
+    expect(sealedRows - 1).toBe(lastOutput);
+
+    // A full-screen program opening on this pane, or anything else that erases the grid,
+    // while this Block's `block://finished` is still crossing from the backend's persistence
+    // thread. The end marker is disposed where it stands and `Card.end` goes back to null,
+    // which is honest: there is no observed end left in the buffer. What it must not do is
+    // make the card *open* again. The card was sealed, its status reads running only because
+    // its own event has not landed, and the next command's `133;D` is not its end.
+    output("\x1b[2J");
+    await waitFor(() => expect(buffer()).not.toContain("build-39"));
+    expect(cards().map((card) => card.blockId)).toEqual(["block-1"]);
+    expect(cards()[0]!.rows).toBe(sealedRows);
+
+    // The next command, whole, before its own `block://started` crosses. At its `133;D` the
+    // only card on this terminal is the one above, so a `sealCard` reading nothing but
+    // `Card.end` and the status finds it and seals it a second time, across the intervening
+    // command's rows. Nothing disposed the start, so the re-anchor guard never sees this.
+    output(fastCommand("printf second", "SECOND-OUTPUT"));
+    await waitFor(() => expect(buffer()).toContain("SECOND-OUTPUT"));
+
+    const card = cards()[0]!;
+    expect(card.blockId).toBe("block-1");
+    expect(card.rows).toBe(sealedRows);
+    const lines = rows();
+    const secondPrompt = lines.findIndex((line) => line === PROMPT + "printf second");
+    expect(secondPrompt).toBeGreaterThanOrEqual(0);
+    expect(card.startLine + card.rows - 1).toBeLessThan(secondPrompt);
+    expect(lines.slice(card.startLine, card.startLine + card.rows).join("\n")).not.toContain(
+      "SECOND-OUTPUT",
+    );
+  });
+
   it("draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced", async () => {
     act(() => {
       useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });

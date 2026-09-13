@@ -1595,7 +1595,13 @@ arm calls when the Block's card is already open, and it takes the card off the g
 between the mark and the event a frame would otherwise extend the Block over the rows of the command
 after it, and the shell has already said where it stops. A card sealed and then trimmed has no
 observed end any more, which `Card.sealed` keeps apart from a card that never had one, because only
-the second of those may still be measured to the cursor.
+the second of those may still be measured to the cursor. `sealCard` reads that flag rather than
+`Card.end` for the same reason one step on: `setEnd`'s own disposal handler puts `end` back to null
+when the row leaves the buffer, so a card sealed and then erased by a full-screen program's `\x1b[2J`
+or by a `CSI M`, with its `block://finished` still crossing, would otherwise look open again and take
+the *next* command's `133;D` as its own end, across the rows in between. Nothing disposed its start
+there, so the re-anchor guard never sees it.
+`never_seals_a_card_a_second_time_over_the_next_commands_rows` holds it.
 
 **The backlog tripwire releases the rows and keeps the counting, which are different things.** Both
 queues are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, and what an excessive backlog costs is the marker
