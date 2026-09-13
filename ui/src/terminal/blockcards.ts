@@ -928,10 +928,17 @@ export function sealCard(term: Terminal, line: number): boolean {
  * either: this Block's `block://finished` arrives with a released end, and every row still
  * queued belongs to a command that ran after the reset.
  *
- * The rows this card holds are not wrong at this instant, and that is the trade being made:
- * the Block really was the thing writing at the cursor until now. What is refused is a card
- * that nothing will be able to stand behind a moment later, and the ruling on a released row
- * is to draw nothing rather than to keep a header somebody has to take on trust.
+ * The rows this card holds are not wrong at this instant, and refusing them anyway is a
+ * deliberate trade rather than the only reading. The row *was* observed: the mark is in the
+ * byte stream and the caller returns before it registers anything, so what the tripwire
+ * released is the queue's claim on that row and not the row itself. A narrower rule could
+ * seal here from the cursor the parser is standing on and keep the card. It is not taken,
+ * because it would give one Block two answers for good, a card in form A and a gap in form B,
+ * which has no reader but the queue; and because the rule a reader of `finishBlockB` would
+ * then have to hold is "a spent credit is known absence of a queued row, and the mark's own
+ * row is not the queue's" instead of one clause. One card per crossing is what that costs,
+ * and `sealCard` reads its own marker rather than the queue, so the cards ahead of this one
+ * keep their genuinely marked ends. ARCHITECTURE.md argues it where the behaviour is.
  *
  * Answers false when no card is open here, which is a pane whose events are behind its bytes.
  */

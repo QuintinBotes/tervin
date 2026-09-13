@@ -1609,10 +1609,25 @@ kept, and the card the mark would have sealed is still open: the grower extends 
 every frame from then on, and it is still the newest card with no end, so the *next* command's
 `133;D` seals it across the rows in between. `releaseCardEnd` is what takes it, through the same
 `endMarkBelongsTo` that `sealCard` picks with, because two readers disagreeing about which Block just
-ended is the defect one level down. The rows that card held were not wrong at the instant it went,
-and that is the trade being made plainly: what is refused is a card nothing arriving later can stand
-behind. `disposes_the_card_whose_end_row_the_tripwire_released_before_any_mark_sealed_it` holds form
-A and `draws_no_card_for_a_block_whose_end_row_the_tripwire_released` holds form B.
+ended is the defect one level down. `disposes_the_card_whose_end_row_the_tripwire_released_before_any_mark_sealed_it`
+holds form A and `draws_no_card_for_a_block_whose_end_row_the_tripwire_released` holds form B, and
+`draws_no_card_on_a_released_end_for_a_block_a_program_took_the_grid_during` holds the one bypass that
+survived the first attempt: the range check at the bottom of `finishBlockB` waves an alternate-screen
+Block through, and a Block whose program took the grid part-way has `altScreen` with a live start
+marker, so it recorded `last - firstLine + 1` from a `last` of -1. The rule is a return of its own now
+rather than a clause in that check, so "a released end draws no card" has nothing after the comma.
+
+**What that costs is a card the pane could have drawn, and it is worth writing down.** At the tripwire
+arm the row *was* observed: the mark is in the byte stream, and the code returns before
+`registerMarker` rather than after losing anything. What the tripwire released is the queue's claim on
+that row, not the row itself, and `sealCard` does not read the queue, so the 1,024 cards ahead of this
+one keep genuinely marked ends and only the card whose mark happened to be the 1,025th is refused. A
+narrower rule could therefore have kept it, by sealing at the crossing from the cursor the parser is
+standing on. It is not taken, for two reasons that outlast the one card. It would give a single Block
+two answers permanently, a card in form A and a gap in form B, since form B has no reader but the
+queue. And the rule at the call site would become "a spent credit is known absence of a queued row,
+and the mark's own row is not the queue's", which is not a sentence anyone will carry in their head
+while reading `finishBlockB`. One card per crossing, for a rule that is one clause long, is the trade.
 
 **A card the shell's own mark had already sealed keeps its rows through the same release.** `closeCard`
 disposes on a released end only when `Card.sealed` is false, because a sealed card's rows came from

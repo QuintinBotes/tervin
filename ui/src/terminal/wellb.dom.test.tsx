@@ -119,6 +119,10 @@ beforeEach(() => {
 
   useWorkspace.setState({
     appearance: { ...DEFAULT_APPEARANCE, wellForm: "b" },
+    // The Debug feed is pane state that outlives a `cleanup`, and the two tripwire cases
+    // below each count the lines they caused. `terminal-blockcards.dom.test.tsx` resets it
+    // here for the same reason; without it the second case reads the first one's warning.
+    logLines: [],
     panes: {
       [PANE]: {
         id: PANE,
@@ -1067,6 +1071,69 @@ describe("a finished Block becoming its own terminal", () => {
       // rather than an accident of the fixture.
       expect(serialisePane(PANE)).toContain("printf open");
       expect(serialisePane(PANE)).toContain("LATER-OUTPUT");
+    },
+    TRIPWIRE_TIMEOUT_MS,
+  );
+
+  it("draws_no_card_on_a_released_end_for_a_block_a_program_took_the_grid_during",
+    async () => {
+      await atAPrompt();
+      // The same crossing as the case above, and the same reason for each part of it: 1,024
+      // events with no bytes behind them are the credit the marks are spent against, so the
+      // start channel stays in step and the end channel is the one that runs away.
+      for (let i = 0; i < 1024; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: `printf o${i + 1}` }));
+      }
+      output(`${COMMAND_START}${commandEnd(0)}`.repeat(1024));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(useWorkspace.getState().logLines).toHaveLength(0);
+
+      // A row of somebody else's first, so this Block's own first row is not absolute line 0.
+      // That is what makes the count below negative rather than zero, and it is the whole
+      // reason this case is separate: `rows` is `last - firstLine + 1`.
+      output(`filler\r\n${PROMPT}${PROMPT_END}`);
+      emit("block://started", summary({ id: "block-open", command: "vim README.md" }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // A program that takes the grid part-way through the Block and gives it back. That is
+      // `alt` without `startedOnAlt`: the start marker was registered on the normal buffer and
+      // is still alive there, so this Block reaches the range check with a real `firstLine`
+      // and, on a released end, a `last` of -1.
+      output(`vim README.md\r\n${COMMAND_START}`);
+      output(`${ALT_ON}~\r\n~\r\n${ALT_OFF}`);
+      output(commandEnd(0));
+      await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
+        timeout: TRIPWIRE_TIMEOUT_MS,
+      });
+      expect(useWorkspace.getState().logLines[0]?.text).toContain("counted 1025 command ends");
+
+      emit(
+        "block://finished",
+        summary({
+          id: "block-open",
+          command: "vim README.md",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+
+      // Nothing, which is the same claim the case above makes and is the whole of it: the
+      // alternate-screen bypass is not an exception to a released end. What it let through was
+      // a card with a negative row count, which is inert on screen because the readers of a
+      // null-content card clamp it, and is still a number nothing should be producing. The
+      // rows are read into the assertion so a failure states the count rather than just the id.
+      expect(blocksOn(PANE).map((block) => ({ id: block.blockId, rows: block.rows }))).toEqual([]);
+      expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
     },
     TRIPWIRE_TIMEOUT_MS,
   );

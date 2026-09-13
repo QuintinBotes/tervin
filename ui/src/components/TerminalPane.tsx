@@ -4482,6 +4482,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // let go on whichever path this callback leaves by.
         const end = takeBlockEndRow();
         const endMarker = end.kind === "marked" ? end.marker : null;
+        // A released end draws no card, with nothing after the comma. Here rather than folded
+        // into the range check at the bottom, because that check has an alternate-screen
+        // bypass and the bypass reached this: a Block whose start is alive and whose program
+        // took the grid part-way through has `altScreen` without `startedOnAlt`, so it went
+        // past `last < firstLine` and computed `last - firstLine + 1` from a `last` of -1. A
+        // negative row count is a number nothing should be producing, and the card carrying it
+        // was one drawn on an end this pane knows it released. The full-screen card is worth
+        // no exception either: it states no rows, but it is still a card for a Block the rule
+        // above says the well says nothing about. See `BlockEnd`.
+        if (end.kind === "released") return;
         // A marker that never registered is the case no row was ever recorded for: nothing
         // here knows where this Block was. That is not an error and it is not a card,
         // because what a card would say there is invented. A Block whose first row was
@@ -4515,7 +4525,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // and removing the arm would cost those Blocks a card without making any other card
         // more true. A released end is refused above instead, because there the pane knows an
         // end existed and knows the queue has been out of step since, which is the one state
-        // where this arm would be reliably wrong. Taken only with the
+        // where this arm would be reliably wrong, and it returns above rather than reaching
+        // here at all. The `unmarked` test below is that rule written a second time on
+        // purpose: it is what keeps this expression correct on its own terms if the guard
+        // above is ever moved. Taken only with the
         // Block's own first row still in the buffer, which bounds the copy at the front; with
         // both ends unknown the range would be absolute line 0 through whatever the command
         // after it has written, and every row of it would be that command's. So a Block with
