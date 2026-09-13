@@ -762,7 +762,49 @@ one decoration per row, so a card that spans the buffer asks for the buffer. The
 `enforceBounds` doing what it says on an input it was not written for: a card asking for
 10,001 tints puts the count over the bound, the loop drops the oldest card's tints and reaches
 the asking card itself, and every card ends with none. **Both of those are findings about form
-A rather than about this measurement**, and neither is repaired here.
+A rather than about this measurement**, and both were repaired on 2026-09-13, after this
+reading and against it. The paragraph below is what they are now; the figures above stay as
+they were taken, because a measurement is not amended by the fix that follows it.
+
+**Both reproduced at `0a69870` before they were repaired, in jsdom against a real xterm**, so
+neither is a description of a tree that had already moved on. Three `block://started` events
+delivered to a mounted pane before any byte of their commands opened three cards all starting
+on line 0, and one card asking for `MAX_ROW_TINTS + 500` rows beside three ordinary ones left
+the registry holding zero row tints, the asking card's included. `61da748` carries the
+anchoring fix and `db756ae` the bound's, each with the tests that fail without it.
+
+**A start row nobody observed is no longer taken from the cursor.** `TerminalPane`'s started
+handler may read the cursor as a Block's own first row in exactly one state: the shell has
+finished drawing a prompt, the cursor is still on that prompt's row, no earlier Block has been
+opened on that prompt, and no earlier start event is still owed its own mark. Anything else
+draws no card, which is the rule this phase settled: a row that was not observed is not
+invented, and a missing card is a gap a reader can see while a misplaced one is a confident
+lie. `recordBlockStartRow` already refused to guess a row from the cursor at the mark, saying
+that a guessed row is not one a header may be drawn over; the event path had been guessing,
+and now it does not. The alternate screen keeps the marker it always had, because there what
+the marker records is the buffer rather than a row, and it is the one fact a full-screen
+Block's card rests on.
+`draws_no_card_for_a_start_event_that_reached_the_pane_ahead_of_every_byte` and
+`opens_one_card_on_a_prompt_row_and_draws_none_for_the_events_behind_it` in
+`ui/src/components/terminal-blockcards.dom.test.tsx` hold it.
+
+**And the bound now serves the card it is evicting for.** A card takes at most `MAX_ROW_TINTS`
+rows of fill, and the eviction loop never reaches the card whose registration brought it
+there. Serving nobody was the one outcome worth ruling out: the old loop walked from the
+oldest card, took the fill off every card on screen, arrived at the asking card and took that
+too, which is the zero the attribution read. A Block longer than the whole budget is one no
+policy can fill whole, so what it gets is the budget, from its own first row, and the card
+says where its fill stops rather than leaving a body that looks unlike its neighbours' with
+nothing said about it. `fills_a_card_that_asks_for_more_than_the_whole_budget_up_to_the_budget_and_no_further`
+in `ui/src/terminal/blockcards.test.ts` holds the numbers and
+`says_how_far_a_blocks_fill_reached_when_the_row_limit_stopped_it_short` in
+`ui/src/terminal/blockheader.dom.test.tsx` holds the sentence.
+
+**What this does not do is make the leak above smaller.** A pane that draws fewer cards
+strands fewer entries only in proportion, and the step this section measures is 67,000 entries
+in the first hundred Blocks whatever a card's rows are: the two per Block in the steady state
+are the header and the accent bar, which every card has. The population this workload produces
+would be different now, and nobody has re-measured it.
 
 **What this row therefore reports.** Not the cost of drawing 500 Blocks. It is the cost of one
 frame's walk over a list that this pane had filled with 67,466 disposed entries, of which the
@@ -904,22 +946,31 @@ said is that the pane kept drawing and no glyph was lost.
 The header is drawn over a real row of a real terminal, which is what makes these questions
 worth asking at all.
 
-- **Copy of the prompt row: passes, with a finding attached.** The buffer still holds
-  everything: line 0 reads `tervin % printf 'under the header\n'`, line 1 reads
-  `under the header`. But the card's own first row is line **2**, which holds the *next*
-  prompt, so selecting the card's row copies `tervin % ` and not the command. The marker
-  the `block://started` handler registers lands after the command's output rather than on
-  its prompt row, because the shell's whole exchange arrives in one PTY read and the
-  `term.write("", cb)` the marker is registered inside runs after all of it. **The header is drawn at the end of the
-  Block, not at its start.** That is a defect in form A rather than in the measurement, and
-  it is what the pictures in `tests/e2e/baselines/well/` show as well.
+- **Copy of the prompt row: passed here, on a finding that has since been repaired.** The
+  buffer still holds everything: line 0 reads `tervin % printf 'under the header\n'`, line 1
+  reads `under the header`. But the card's own first row was line **2**, which holds the
+  *next* prompt, so selecting the card's row copied `tervin % ` and not the command. The
+  marker the `block://started` handler registered landed after the command's output rather
+  than on its prompt row, because the shell's whole exchange arrives in one PTY read and the
+  `term.write("", cb)` the marker is registered inside runs after all of it. **The header was
+  drawn at the end of the Block rather than at its start**, which is what the pictures in
+  `tests/e2e/baselines/well/` show. That was a defect in form A rather than in the
+  measurement and it is not this tree's behaviour: `3b442a7`, on 2026-09-07, moved the row
+  off the cursor and onto the queue the shell's own `133;C` fills, and
+  `opens_on_the_prompt_row_when_the_whole_block_is_written_before_the_event` in
+  `ui/src/components/terminal-blockcards.dom.test.tsx` drives this exact arrangement, one
+  PTY read and an event behind all of it, and reads the card's first row back off the buffer.
+  The reading stays as it was taken; the bullet no longer says a repaired defect is current,
+  and the two items below that rest on it say the same.
 - **Search: passes.** ⌘F, the output's own text typed into the field, and the overlay
   answered `match`. Text under an opaque header is still found.
 - **The IME composition view is covered.** It is present and active where an IME would draw
   it, at `z-index: 1`, on the same row as the header, which is at `z-index: 7` and opaque
   across the full width. So what is being composed is painted over. In the run before this
   one the marker landed a row earlier and the two did not overlap, which is the same defect
-  as the first item seen from another side.
+  as the first item seen from another side. **Which way round it falls on a repaired tree
+  has not been re-taken**, and the two rows differ by exactly the row the fix above moved
+  the header to, so this item is the one in (4) most likely to read the other way now.
 - **The selection drag is not taken.** The scenario dispatches a mouse press and two moves
   at whatever `document.elementFromPoint` answers over the header row, and reads
   `term.getSelection()` afterwards: it read empty. **The control says the instrument is at
@@ -1334,6 +1385,14 @@ reading's population may be well under the one its scenario asked for.
   What nobody has measured is a session: how many a day's work strands, and what a pane's
   resident set looks like after one. The rate is the registration rate, and that is an
   argument rather than a reading.
+- **What the two repairs of 2026-09-13 do to any of these populations.** Row 2's attribution
+  found every card starting on line 0 and the row-tint bound leaving the registry with no
+  fill at all; both were repaired after it, at the code and with tests, and the attribution
+  says which commits. Nothing here was re-taken afterwards. The repaired pane draws fewer
+  and shorter cards, so the element counts and the walk figures above belong to the
+  population the defect produced, and the disposed-entry step is the one number with an
+  argument for being unmoved: the two entries a Block strands in the steady state are the
+  header and the accent bar, which every card has whatever its rows.
 - **Whether the difference between reading (8)'s two arms is the re-anchor**, which it
   explicitly is not: everything else a trim does is in the trimming arm too, and the chase
   is two orders below the 1.5 ms the median frame delta moved. What produced that is not
