@@ -361,6 +361,14 @@ using any figure in this row as the cost of drawing Blocks: the walk iterates a 
 than the elements, and on that pane the list was 68,466 entries of which 1,000 were the
 product's.
 
+**And then what fills that list was sampled while a pane was being used**, on the same
+commit and the same hook, rather than read once at the end. "What the leak is a function of"
+is that section, and it is what a reader deciding between the two forms needs after the
+attribution: the list is a step to about 67,000 entries in a pane's first hundred Blocks and
+two per Block afterwards, four routes out of it were tried and none recovers anything the
+product is not already doing, and `docs/research/xterm-decoration-disposal.md` is the
+upstream report it produced.
+
 ### How it was measured
 
 `pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway `HOME`
@@ -732,10 +740,14 @@ this one's own before and after.
 **Nothing bounds them.** `MAX_CARDS` and `MAX_ROW_TINTS` bound what is live, not what has ever
 been registered, and every registration that is later disposed can strand. This pane stranded
 67,466 of them while 500 commands were typed in 9.7 to 10.5 seconds and drained in 14.2 to
-16.6, and a pane loses them only when it is closed. **What a longer session costs has not been
-measured**, and the shape of the arithmetic is the registration rate rather than the bounds: a
-pane running ordinary Blocks registers one tint per row of each and strands them as their rows
-scroll away, which is slower than this pane and is not a different ending.
+16.6, and a pane loses them only when it is closed.
+
+**What a longer session costs was measured later the same day** and is the section after this
+one. The two sentences that used to close this paragraph are withdrawn there rather than
+here, because both were wrong in the same direction: the cost was guessed at as a steady
+registration rate, and what it is is a step. A pane meets about 67,000 of these in its first
+hundred Blocks and two per Block after that, and the row tints scrolling away are not what
+strands them, because a scrollback trim removes its decoration correctly.
 
 **Why this pane registered 67,466 row tints for 500 Blocks, which is the other half.** The
 attribution read the cards too: 500 of them, every one `succeeded`, none re-anchored, and
@@ -758,6 +770,104 @@ product's own live decorations are 1,000. The elements counted 1,977 before the 
 1,979 with them, inside the 1,975 to 1,980 the row publishes, and of those **1,002 are the
 product's cards and the probes, and 977 are elements of decorations nothing owns**. The
 figures stay as they were taken; what changes is the sentence beside them.
+
+### What the leak is a function of, and what a pane can do about it
+
+The block above ends on "nothing bounds them" and on "what a longer session costs has not
+been measured". Both sentences are answered here, by a sitting on 2026-09-13 that sampled
+the list while a pane was being used instead of reading it once at the end. Same commit,
+`0393735`, same temporary `window.__tervinWell` back in and out again, one pane at 72 by 16,
+renderer pinned to `webgl`, screen unlocked and `document.visibilityState` visible in every
+run. The scenarios are a scratch spec that is not in the tree, for the same reason the hook
+is not: `tests/e2e/leak.e2e.ts`, four runs of five hundred `seq 19 ; : <n>` Blocks on a
+fresh pane, differing only in how the commands were delivered. The xterm level cases beside
+them were taken under jsdom against a real `Terminal`, which is where
+`ui/src/terminal/decorationservice.test.ts` already reads this behaviour.
+
+**The accumulation is per Block, and almost all of it arrives in the first hundred.** The
+curve, from the run driven exactly as the block above drives it, chunks of twenty five
+commands, on the window's own frames:
+
+| Blocks | lines in the buffer | entries on the list | of them disposed |
+|---|---|---|---|
+| 25 | 500 | 3,895 | 1,959 |
+| 50 | 1,000 | 17,817 | 15,733 |
+| 75 | 1,500 | 42,329 | 40,676 |
+| 90 | 1,780 | 56,378 | 54,417 |
+| 106 | 2,101 | 67,384 | 67,172 |
+| 500 | 5,741 | 68,112 | 67,536 |
+| 500, drained | 10,000 | 68,964 | 67,964 |
+
+**Then it is two entries per Block, and nothing per line.** Over the four hundred Blocks
+after the step, one run read 66,526 disposed entries at Block 100 and 67,328 at Block 500,
+which is 2.0 a Block; another read exactly 100 more per 50 Blocks. **Both of the two still
+have live markers**, which is the half that matters: the count of disposed entries whose
+marker is alive went from 181 to 981 across the same four hundred Blocks, 800 of the 802. A
+live marker means xterm did not start that disposal, so those two a Block are decorations the
+registry disposed *itself*, decoration first, which is the order that works on a clean list
+and which missed here on a list already holding sixty seven thousand `-1` keys. And a line of
+output inside
+a Block costs nothing at all: one Block of **200,001 lines** left the list holding **four**
+entries, two of them disposed.
+
+**The population reproduces on every arrangement tried.** Disposed entries at five hundred
+Blocks: 67,964 on the window's own frames in chunks of twenty five; 67,545 one command at a
+time; 67,328 one command at a time with Return sent as its own keystroke; 67,266 at the 402
+Blocks a pumped run had reached after 95 seconds. So the 67,466 the attribution published is
+what this workload does, and the harness's pumped frames are not what produces it.
+
+**One run of the five did not leak and this document cannot say why.** The same five hundred
+commands, on a pane that had already run a 200,000 line flood and a `clear` before them, left
+**2** disposed entries on a list of 2,997, with the cards and the tints correct the whole way
+through, 500 cards and 1,995 tints. Everything about the other four says the pane's history
+before the first Block decides whether the step happens. Nothing here establishes which part
+of that history, and the difference is large enough that it is written down rather than
+smoothed over.
+
+**What the product can do about it, tried rather than argued.** Four routes, each measured
+against a real terminal:
+
+- **Dispose our decoration before its marker dies, on the paths we control.** This is
+  already what `disposeTints`, `disposeCard` and `setRows` do, and it is measured to work:
+  eighty of eighty entries removed when the decoration goes first and the marker second. It
+  is also why the 200,001 line flood costs two entries rather than two hundred thousand.
+  There is nothing further to recover on those paths, and the two per Block above is this
+  same correct call failing on a list that is already polluted.
+- **Retire a tint before its row reaches the trim edge.** Recovers nothing, because there is
+  nothing there to recover: a scrollback trim takes one line at a time, and a one line trim
+  removes the entry correctly. Measured twice, at 80 decorations trimmed over 200 lines and
+  at 6,000 tints registered across 6,000 lines of output, and both left **zero** disposed
+  entries on the list. **The attribution above calls its largest row "its marker gone with a
+  trimmed row", and the trim half of that is withdrawn**: what it read was
+  `marker.isDisposed`, and which of the several things that dispose a marker had done it was
+  an interpretation rather than an observation. What actually strands is the bulk paths: an
+  erase (`\x1b[2J`, 16 of 80), a line delete inside a scroll region (`CSI M`, 6 of 80), and
+  the multi line trim a reflow fires (38 of 80, trimming 39 rows at once).
+- **Anchor a tint where a trim will not take it.** Not available. A `backgroundColor`
+  decoration colours its marker's own row and no other, whatever its height: a decoration of
+  height 20 answers `getDecorationsAtCell` on its own line and not on the next one. A tint
+  has to be on the row it tints.
+- **Register fewer decorations per Block.** Lowers the population and not the rate. The two
+  a Block leaks in the steady state are the header and the accent bar, which are the two a
+  card cannot be drawn without.
+
+**And nothing in xterm's public surface removes an entry once its marker is gone.** Tried in
+turn against a list holding sixteen stranded entries, reading the list after each: more rows
+written, a column change and back, an alternate screen round trip, `scrollback` set to 0 and
+back, `term.clear()`, a forced `term.refresh()`. All sixteen survived all six.
+`term.reset()` clears them and takes the buffer and the scrollback with it, which is not a
+repair a pane can offer. `docs/research/xterm-decoration-disposal.md` is the upstream report,
+with the two lines that cause it and a reproduction that needs none of this product.
+
+**So the cost as a function of a pane's lifetime is a step and then a crawl.** About 67,000
+entries in the first hundred Blocks, which is a few seconds of a pane that is being used,
+and then two per command for as long as the pane is open. On the slope this row measured for
+a disposed entry, 0.054 microseconds each, the step is worth about 3.6 ms of every frame and
+a further ten thousand commands would add about 1.1 ms. Those last two figures are
+arithmetic on a slope this row already published and not a fifth reading. **The shape is the
+one that matters for the choice: this is not a leak that takes a week of uptime to matter,
+and it is also not one that keeps getting worse at the rate it starts with.** A pane meets
+nearly all of it in its first minute, and then carries it until it is closed.
 
 ### (3) The tint is a cell colour, and transparency does not move it
 
@@ -1568,8 +1678,15 @@ measurements actually establish, in one place:
 - **What a Block costs.** Form A pays a decoration walk that every frame runs over every
   decoration on the terminal, **including the ones it has disposed**: the attribution of
   2026-09-13 found 67,466 disposed entries against 1,000 live ones on a pane of 500 Blocks,
-  worth 3.63 ms of that pane's 4.10 ms walk, kept until the pane closes, and bounded by
-  nothing the product holds. Form B registers no decoration for a Block at all. Unlocked, the walk found no cliff up to 11,977 elements, 6.72
+  worth 3.63 ms of that pane's 4.10 ms walk, kept until the pane closes. **That is a step
+  rather than a fixed cost and rather than a rising one**, which the sitting later the same
+  day measured: about 67,000 of them arrive in a pane's first hundred Blocks, which is a few
+  seconds of use, and two more arrive per Block after that, so an hour of work adds a few
+  hundred and a day of it adds a few thousand. Four runs reproduced the step and a fifth did
+  not, and what separated them is not established. Tervin cannot take them off: the ordering
+  that would prevent a strand is what the registry already does, no trim strands anything, and
+  `term.reset()` is the only call in xterm's surface that clears one. Form B registers no
+  decoration for a Block at all. Unlocked, the walk found no cliff up to 11,977 elements, 6.72
   ms there against 5.70 ms at 6,977. Its reading at the shipped population, 1,490 elements,
   is not taken, 0 of 60 samples in every run; the frame total there was 5.13 ms. The
   locked-screen floor, kept as history: 0.67 ms at 2,988 elements, a cliff to 29.78 ms at
