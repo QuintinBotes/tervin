@@ -1571,7 +1571,8 @@ it is.
 
 **Where no end was marked, none is invented.** A pane with no shell integration writes no `133;D`,
 `on_session_end` closes a Block with no mark at all, a `133;D` written with the shell at the buffer's
-very first row has no row above it to register on, and a mark can be lost with the pairing. Form A
+very first row has no row above it to register on. A mark lost with the pairing used to belong on
+that list and no longer does: it is `BlockEnd`'s third arm and is refused outright. Form A
 then keeps the rows the card already had, from the frames that watched it while it ran, and stops
 growing it. With neither end known both forms draw nothing: form A disposes the card in `closeCard`,
 form B returns before recording. A card missing is a gap a reader can see, and a card anchored to
@@ -1590,6 +1591,33 @@ ones a Block's shell has usually just exited under, where the cursor really is w
 stopped, and removing it would cost those Blocks a card without making any other card more true. It
 is written here rather than left in a comment because a reader looking at such a card cannot tell
 from its face which rows it is holding.
+
+**A row this pane released is not a row it never saw, and the type says so.** `BlockEnd` has three
+arms and not a nullable marker: `marked`, `unmarked`, and `released` for a row the backlog tripwire
+let go of. That distinction is `tervin_core::binaries`' one pointed at the terminal, where `Unproven`
+is never collapsed into `NotInstalled`, and it exists because a spent credit is the *strongest*
+evidence of absence the pane has. It knows an end existed, knows it released the row, and knows the
+queue has been out of step since, so every row still queued belongs to a command that ran after the
+reset and the cursor is one of those too. That is the one state where the arm above would be reliably
+wrong, and it is refused rather than documented: form B draws no card, and form A's card is disposed.
+Both readers of the queue have to answer all three arms to compile, which is what stops the
+distinction being reintroduced as a fourth way of returning null.
+
+**Form A refuses that card at the mark rather than at the event, because two things happen to it in
+between.** The tripwire arm in `recordBlockEndRow` is the one place a `133;D` is parsed and no row is
+kept, and the card the mark would have sealed is still open: the grower extends it to the cursor on
+every frame from then on, and it is still the newest card with no end, so the *next* command's
+`133;D` seals it across the rows in between. `releaseCardEnd` is what takes it, through the same
+`endMarkBelongsTo` that `sealCard` picks with, because two readers disagreeing about which Block just
+ended is the defect one level down. The rows that card held were not wrong at the instant it went,
+and that is the trade being made plainly: what is refused is a card nothing arriving later can stand
+behind. `disposes_the_card_whose_end_row_the_tripwire_released_before_any_mark_sealed_it` holds form
+A and `draws_no_card_for_a_block_whose_end_row_the_tripwire_released` holds form B.
+
+**A card the shell's own mark had already sealed keeps its rows through the same release.** `closeCard`
+disposes on a released end only when `Card.sealed` is false, because a sealed card's rows came from
+the `133;D` itself rather than from a frame, and the queue entry it lost says nothing about them. That
+is the same reading of `Card.sealed` that `endMarkBelongsTo` makes, one question later.
 
 **Every finish event spends its queue entry, whatever it then decides to draw.** The pairing is by
 order, so an event that returned without taking its entry would leave the queue owed one for the life
@@ -1623,9 +1651,9 @@ before it took a new command's prompt row: the review reproduced that with event
 released entry, each spent by the next event on that channel before the queue is read. What such an
 event is given is no row at all, because every row still queued belongs to a command that ran after
 the reset. On the start channel that is a Block drawn no card, since neither form draws one with no
-first row; on the end channel it is a Block closed with no observed end, which is form A keeping the
-rows it had and form B falling to the arm two paragraphs above. The credit in the other direction is
-the accounting there, so it is no longer zeroed either.
+first row; on the end channel it is `BlockEnd`'s `released`, which both forms refuse rather than fall
+back on, for the reason the two paragraphs above give. The credit in the other direction is the
+accounting there, so it is no longer zeroed either.
 
 **The Debug line says what the pane does now rather than what it might do, and it counts the queue
 that overflowed.** It promised that "Blocks in flight may show their headers at the cursor", and in

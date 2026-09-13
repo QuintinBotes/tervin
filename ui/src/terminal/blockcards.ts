@@ -252,11 +252,12 @@ interface Card {
    * can, which is the whole reason this is not read off the cursor there.
    *
    * **Null after the command has ended is an answer rather than a gap.** A pane with no
-   * shell integration writes no `133;D`, `on_session_end` closes a Block with no mark at
-   * all, and a mark can be lost with the pairing. Nothing then observed where this Block
-   * stopped, so the card keeps the rows it had and no later end is invented for it: a
-   * re-anchor with no end lets the card go rather than measuring to a cursor that is the
-   * next command's.
+   * shell integration writes no `133;D` and `on_session_end` closes a Block with no mark at
+   * all. Nothing then observed where this Block stopped, so the card keeps the rows it had
+   * and no later end is invented for it: a re-anchor with no end lets the card go rather than
+   * measuring to a cursor that is the next command's. A mark the pairing *released* is not
+   * one of these and never reaches here as a null: `closeCard` is handed `BlockEnd`'s
+   * `released` and disposes the card unless a mark had already sealed it.
    *
    * When this marker is disposed it is set back to null, because a Block whose last row has
    * left the buffer has no observed end any more. One marker per card, against the up to
@@ -867,31 +868,45 @@ function setEnd(card: Card, end: IMarker): void {
 }
 
 /**
+ * The card an end mark on this terminal belongs to, or null when there is none.
+ *
+ * The newest still-running card that has no end yet, which is the command the shell has just
+ * reported on: a pane runs one command at a time, and an older card still marked running is
+ * one whose own finish event never arrived. Null is the ordinary answer for a command whose
+ * whole Block is written before its `block://started` crosses.
+ *
+ * `card.sealed` and not `card.end` alone, because the two say different things and only the
+ * first of them is about this question. `setEnd`'s own `onDispose` puts `card.end` back to
+ * null the moment the end row leaves the buffer, which a full-screen program's `\x1b[2J` or a
+ * `CSI M` does without touching the start, so a card that *has* been told where it stops
+ * would otherwise look open again while its `block://finished` was still crossing, and the
+ * next command's `133;D` would seal it a second time across the rows in between. Nothing
+ * disposed its start, so the re-anchor guard never sees that.
+ *
+ * One reader of the rule and not two, because the tripwire's arm below has to pick the same
+ * card this one does or the two disagree about which Block just ended.
+ */
+function endMarkBelongsTo(term: Terminal): Card | null {
+  let open: Card | null = null;
+  for (const card of cards.values()) {
+    if (card.term !== term || card.sealed || card.status !== "running") continue;
+    open = card;
+  }
+  return open;
+}
+
+/**
  * The shell's own `133;D`: the row the command that is open here ended on.
  *
  * Called from the pane's parser hook, where the mark sits in the byte stream, so it cannot
- * arrive after the next command's output the way `block://finished` can. The card it
- * belongs to is the newest still-running one on this terminal that has no end yet, which is
- * the command the shell has just reported on: a pane runs one command at a time, and an
- * older card still marked running is one whose own finish event never arrived.
+ * arrive after the next command's output the way `block://finished` can.
  *
  * Answers false when there is no such card, which is the ordinary case for a command whose
  * whole Block is written before its `block://started` crosses: the pane holds the row in
  * its own queue instead and hands it to `closeCard`.
  */
 export function sealCard(term: Terminal, line: number): boolean {
-  let open: Card | null = null;
-  for (const card of cards.values()) {
-    // `card.sealed` and not `card.end` alone, because the two say different things and only
-    // the first of them is about this question. `setEnd`'s own `onDispose` puts `card.end`
-    // back to null the moment the end row leaves the buffer, which a full-screen program's
-    // `\x1b[2J` or a `CSI M` does without touching the start, so a card that *has* been
-    // told where it stops would otherwise look open again while its `block://finished` was
-    // still crossing, and the next command's `133;D` would seal it a second time across the
-    // rows in between. Nothing disposed its start, so the re-anchor guard never sees that.
-    if (card.term !== term || card.sealed || card.status !== "running") continue;
-    open = card;
-  }
+  const open = endMarkBelongsTo(term);
   if (!open) return false;
   const end = markerAt(term, line);
   if (!end) return false;
@@ -901,12 +916,69 @@ export function sealCard(term: Terminal, line: number): boolean {
 }
 
 /**
+ * The pane released the end row of the command open here, so the card goes with it.
+ *
+ * Called from the backlog tripwire's own arm, which is the one place a `133;D` is parsed and
+ * no row is kept for it. Refusing the card at the mark rather than at the event is what the
+ * moment requires, because two things would otherwise happen to it and both are wrong. It
+ * stays on the grower's list, so every frame after this extends it to the cursor, across
+ * whatever runs while the channel is out of step; and it stays the newest card with no end,
+ * so the *next* command's `133;D` seals it over the rows in between, which is the same defect
+ * `sealCard` reading `Card.sealed` closed the other route into. Nothing later can correct
+ * either: this Block's `block://finished` arrives with a released end, and every row still
+ * queued belongs to a command that ran after the reset.
+ *
+ * The rows this card holds are not wrong at this instant, and that is the trade being made:
+ * the Block really was the thing writing at the cursor until now. What is refused is a card
+ * that nothing will be able to stand behind a moment later, and the ruling on a released row
+ * is to draw nothing rather than to keep a header somebody has to take on trust.
+ *
+ * Answers false when no card is open here, which is a pane whose events are behind its bytes.
+ */
+export function releaseCardEnd(term: Terminal): boolean {
+  const open = endMarkBelongsTo(term);
+  if (!open) return false;
+  disposeCard(open);
+  notify();
+  return true;
+}
+
+/**
+ * What the pane's end queue had for one finished Block.
+ *
+ * Three arms and not a nullable marker, because "no mark was ever seen" and "this pane
+ * released this Block's end row" are different facts and only the first of them leaves the
+ * cursor available. The type is what keeps them apart, in the shape `tervin_core::binaries`
+ * uses for the same distinction: `Unproven` is not `NotInstalled`, and a released end is not
+ * an unmarked one. Both readers of the queue have to answer all three to compile.
+ */
+export type BlockEnd =
+  /** The row the shell's own `133;D` marked. The reader takes ownership of the marker. */
+  | { kind: "marked"; marker: IMarker }
+  /**
+   * Nothing observed an end for this Block, and nothing released one either.
+   *
+   * A pane with no shell integration, a Block `on_session_end` closed, a mark whose row could
+   * not be registered, and a mark written while a full-screen program held the grid. The card
+   * keeps the rows it has and form B may still copy to the cursor.
+   */
+  | { kind: "unmarked" }
+  /**
+   * The backlog tripwire let this Block's end row go, so where it stopped is known-absent.
+   *
+   * Stronger evidence of absence than never having seen a mark: the pane knows an end existed
+   * and knows it released it, and it knows the queue has been out of step since. Every row
+   * still queued belongs to a command that ran after the reset and the cursor is one of those
+   * too, so this is the one state where the cursor is reliably another command's row.
+   */
+  | { kind: "released" };
+
+/**
  * The shell reported how this command went.
  *
- * `end` is the marker the shell's own `133;D` left on the Block's last row, or null where
- * no such mark was seen: a pane with no shell integration, a Block `on_session_end` closed,
- * or a mark lost with the pairing. This module takes ownership of it either way, including
- * when there is no card left to give it to.
+ * `end` is what the pane's end queue had for this Block, and the three arms of `BlockEnd` are
+ * three different answers rather than a marker and two spellings of null. This module takes
+ * ownership of a marked one either way, including when there is no card left to give it to.
  *
  * The row count is settled from that marker and from nothing else. It used to be settled
  * from the cursor, and the cursor is only this Block's last row while the event has beaten
@@ -919,11 +991,25 @@ export function closeCard(
   blockId: string,
   status: BlockStatus,
   durationMs: number | null,
-  end: IMarker | null,
+  end: BlockEnd,
 ): void {
+  const marker = end.kind === "marked" ? end.marker : null;
   const card = cards.get(blockId);
   if (!card) {
-    if (end && !end.isDisposed) end.dispose();
+    if (marker && !marker.isDisposed) marker.dispose();
+    return;
+  }
+  // A released end on a card nothing sealed, which is the one state where keeping the rows
+  // is a claim about another command. `sealCard` never ran for this Block: the mark that
+  // would have called it is the one that crossed the tripwire, so the card has stayed on the
+  // grower's list and every frame since has extended it to the cursor, across however many
+  // commands ran while the channel was out of step. A sealed card is the other thing
+  // entirely and keeps its rows, because they came from the shell's own mark rather than
+  // from a frame. The honesty rule decides the rest: a gap a reader can see beats a header
+  // over rows the Block never wrote, and a spent credit is not ambiguity about that.
+  if (end.kind === "released" && !card.sealed) {
+    disposeCard(card);
+    notify();
     return;
   }
   // Neither end of this Block is known: its own first row was trimmed away while it ran, so
@@ -932,7 +1018,7 @@ export function closeCard(
   // that has moved on since, and both of the things a card states here would be about the
   // command after this one. So it goes, which is the same answer form B gives a Block whose
   // start has gone and whose end was never marked.
-  if (!end && card.beganBeforeScrollback) {
+  if (!marker && card.beganBeforeScrollback) {
     disposeCard(card);
     notify();
     return;
@@ -942,8 +1028,8 @@ export function closeCard(
   // Off the grower's list the moment it stops running, so a finished Block costs no frame.
   closeGrower(card);
   paintStatus(card);
-  if (end && !end.isDisposed && end.line >= 0) setEnd(card, end);
-  else if (end && !end.isDisposed) end.dispose();
+  if (marker && !marker.isDisposed && marker.line >= 0) setEnd(card, marker);
+  else if (marker && !marker.isDisposed) marker.dispose();
   notify();
 }
 

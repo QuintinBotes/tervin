@@ -567,6 +567,88 @@ describe("a Block becoming a card in a mounted pane", () => {
     TRIPWIRE_TIMEOUT_MS,
   );
 
+  it("disposes_the_card_whose_end_row_the_tripwire_released_before_any_mark_sealed_it",
+    async () => {
+      await atAPrompt();
+      // 1,024 Blocks announced with no bytes behind them, which is the credit the marks below
+      // are spent against. The start channel stays exactly in step and the end channel is the
+      // one that runs away; 1,024 is one short of the tripwire, so nothing crosses here.
+      for (let i = 0; i < 1024; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: `printf o${i + 1}` }));
+      }
+      // The marks those events are owed, as bytes: a `133;C` with a credit outstanding spends
+      // it rather than queueing, and each `133;D` takes an entry in the end queue and seals
+      // the newest card that has none. No rows, because what fills this queue is marks.
+      output(`${COMMAND_START}${commandEnd(0)}`.repeat(1024));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(useWorkspace.getState().logLines).toHaveLength(0);
+
+      // The Block this case is about. Its card opens, and its own `133;D` is the 1,025th end
+      // mark: `recordBlockEndRow` releases the queue and returns before it registers a row, so
+      // this is the one card per crossing that `sealCard` never reaches. It stays on the
+      // grower's list, and every frame after this extends it to the cursor.
+      emit("block://started", summary({ id: "block-open", command: "printf open" }));
+      await waitFor(() => expect(cards().some((card) => card.blockId === "block-open")).toBe(true),
+        { timeout: TRIPWIRE_TIMEOUT_MS });
+      output("printf open\r\n" + COMMAND_START + "OPEN-OUTPUT\r\n" + commandEnd(0));
+      await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
+        timeout: TRIPWIRE_TIMEOUT_MS,
+      });
+      expect(useWorkspace.getState().logLines[0]?.text).toContain("counted 1025 command ends");
+
+      // The card goes at the mark, which is the claim. Its rows were not wrong at that
+      // instant, and that is the trade: nothing arriving later can stand behind them, because
+      // this Block's finish event comes with a released end and every row still queued belongs
+      // to a command that ran after the reset.
+      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
+
+      // A command after the reset, and the frames a card left open would have grown across.
+      // Two things would have happened to it here and both are wrong: the grower extends it to
+      // the cursor, and the `133;D` below is the next mark `sealCard` would hand it.
+      output(PROMPT_START + PROMPT + PROMPT_END + "printf later\r\n" + COMMAND_START +
+        "LATER-OUTPUT\r\n" + commandEnd(0));
+      await waitFor(() => expect(buffer()).toContain("LATER-OUTPUT"));
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+        });
+      }
+      const lines = rows();
+      const laterPrompt = lines.findIndex((line) => line === PROMPT + "printf later");
+      expect(laterPrompt).toBeGreaterThanOrEqual(0);
+      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
+      // And no other card reaches those rows either, so the absence above is not one card's
+      // claim moving to its neighbour.
+      for (const card of cards()) {
+        expect(card.startLine + card.rows - 1).toBeLessThan(laterPrompt);
+      }
+
+      emit(
+        "block://finished",
+        summary({
+          id: "block-open",
+          command: "printf open",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      // Still nothing, and the released end is what the event is answered with rather than a
+      // fifth way of saying null. A card the shell's own mark had sealed keeps its rows
+      // through the same release, which is the other half of the rule and is what
+      // `Card.sealed` is read for in `closeCard`.
+      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
+      expect(useWorkspace.getState().logLines).toHaveLength(1);
+    },
+    TRIPWIRE_TIMEOUT_MS,
+  );
+
   it("does_not_lend_a_late_mark_to_an_event_still_ahead_of_its_own_bytes", async () => {
     await atAPrompt();
     const commands = Array.from({ length: 20 }, (_, i) => `printf early_${i + 1}_done`);

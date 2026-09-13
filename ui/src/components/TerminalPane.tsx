@@ -138,10 +138,11 @@ import {
   collapse,
   disposeCardsOn,
   openCard,
+  releaseCardEnd,
   sealCard,
   subscribeCards,
 } from "../terminal/blockcards";
-import type { CardView } from "../terminal/blockcards";
+import type { BlockEnd, CardView } from "../terminal/blockcards";
 // The evidence that separates a scrollback trim from the other ways a marker dies. Read by
 // both forms, because a card drawn from absolute line 0 after something that was not a trim
 // is the same wrong header in either of them.
@@ -4480,13 +4481,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // own comment says what an uncounted end costs. The marker is ours from here and is
         // let go on whichever path this callback leaves by.
         const end = takeBlockEndRow();
+        const endMarker = end.kind === "marked" ? end.marker : null;
         // A marker that never registered is the case no row was ever recorded for: nothing
         // here knows where this Block was. That is not an error and it is not a card,
         // because what a card would say there is invented. A Block whose first row was
         // *trimmed*, and a Block whose start was marked on a full-screen program's own
         // screen, are the other two things entirely and are both drawn below.
         if (!start && !trimmed && !startedOnAlt) {
-          end?.dispose();
+          endMarker?.dispose();
           return;
         }
         // A Block whose start was marked on the alternate buffer is the full-screen case
@@ -4506,19 +4508,27 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // from the others by looking at it: on this arm the card can carry the row the shell
         // drew the *next* prompt on, and, where the event crossed after the next command had
         // written, that command's rows as well, counted into the N the header states. It is
-        // kept rather than removed because of which states reach it: a Block `on_session_end`
-        // closed, a `133;D` written with no row above it to register on, and a mark lost with
-        // the pairing. In the first of those the shell has just exited under the command, so
-        // the cursor really is where that command stopped, and removing the arm would cost
-        // those Blocks a card without making any other card more true. Taken only with the
+        // kept rather than removed because of which states reach it, and a row this pane
+        // *released* is no longer one of them: a Block `on_session_end` closed, and a `133;D`
+        // written with no row above it to register on. In the first of those the shell has
+        // just exited under the command, so the cursor really is where that command stopped,
+        // and removing the arm would cost those Blocks a card without making any other card
+        // more true. A released end is refused above instead, because there the pane knows an
+        // end existed and knows the queue has been out of step since, which is the one state
+        // where this arm would be reliably wrong. Taken only with the
         // Block's own first row still in the buffer, which bounds the copy at the front; with
         // both ends unknown the range would be absolute line 0 through whatever the command
         // after it has written, and every row of it would be that command's. So a Block with
         // neither an observed end nor a start draws no card at all, which is a gap a reader
         // can see rather than a card that is wrong with confidence. ARCHITECTURE.md's
         // terminal-well section states the same trade where a reader will look for it.
-        const last = end ? end.line : start ? buffer.baseY + buffer.cursorY : -1;
-        end?.dispose();
+        const last =
+          endMarker !== null
+            ? endMarker.line
+            : start && end.kind === "unmarked"
+              ? buffer.baseY + buffer.cursorY
+              : -1;
+        endMarker?.dispose();
         if (last < firstLine && !altScreen) return;
         recordFinishedBlock(paneId, {
           blockId: block.id,
@@ -4910,6 +4920,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const unpaired = handles.blockEndRows.length + 1;
       if (unpaired === MAX_UNPAIRED_BLOCK_STARTS + 1) {
         handles.endRowsForgotten += 1;
+        // The card this mark would have sealed goes with the row it does not keep. Refusing
+        // it here rather than at its finish event is the whole of `releaseCardEnd`'s reason:
+        // left open it grows to the cursor on every frame from now on, and the next command's
+        // `133;D` seals it across the rows in between.
+        if (appearanceRef.current.wellForm === "a") releaseCardEnd(term);
         resetBlockPairing(unpaired, "end-marks");
         return;
       }
@@ -4939,35 +4954,36 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     }
 
     /**
-     * The row this Block ended on, or null when nothing here observed one.
+     * What this pane's end queue has for this Block, in the three answers it can have.
      *
-     * The caller owns the marker it is handed. Null covers a pane with no shell integration,
-     * a Block `on_session_end` closed with no mark at all, a mark whose row has since been
-     * trimmed, and a mark written while a full-screen program held the grid, which is a row
-     * on a buffer no card is drawn from.
+     * The caller owns a marked one's marker. `unmarked` covers a pane with no shell
+     * integration, a Block `on_session_end` closed with no mark at all, a mark whose row has
+     * since been trimmed, and a mark written while a full-screen program held the grid, which
+     * is a row on a buffer no card is drawn from. `released` is the tripwire's, and it is a
+     * separate arm rather than a fourth way of returning null because it is the one state
+     * where the cursor is reliably another command's row. See `BlockEnd`.
      */
-    function takeBlockEndRow(): IMarker | null {
-      // An end the tripwire released owes this event an answer, and the answer is that no
-      // row was observed: the queue by now holds the ends of commands that ran after the
-      // reset. See `Handles.endRowsForgotten`.
+    function takeBlockEndRow(): BlockEnd {
+      // An end the tripwire released owes this event an answer, and the answer is that this
+      // pane knows an end existed and knows it let it go. See `Handles.endRowsForgotten`.
       if (handles.endRowsForgotten > 0) {
         handles.endRowsForgotten -= 1;
-        return null;
+        return { kind: "released" };
       }
       if (handles.blockEndRows.length === 0) {
         handles.blockEndsAhead += 1;
         if (handles.blockEndsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
           resetBlockPairing(handles.blockEndsAhead, "end-events");
         }
-        return null;
+        return { kind: "unmarked" };
       }
       const queued = handles.blockEndRows.shift() ?? null;
-      if (!queued) return null;
+      if (!queued) return { kind: "unmarked" };
       if (!queued.onNormalBuffer || queued.marker.isDisposed || queued.marker.line < 0) {
         if (!queued.marker.isDisposed) queued.marker.dispose();
-        return null;
+        return { kind: "unmarked" };
       }
-      return queued.marker;
+      return { kind: "marked", marker: queued.marker };
     }
 
     // The shell in this pane finishing a prompt and then handing off to a command,

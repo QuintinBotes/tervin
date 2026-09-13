@@ -993,6 +993,84 @@ describe("a finished Block becoming its own terminal", () => {
     expect(card.beganBeforeScrollback).toBe(false);
   });
 
+  /**
+   * Thirty seconds, the bound `terminal-blockcards.dom.test.tsx` gives its own two tripwire
+   * cases and for the same stated reason: 1,025 marks through a real xterm is real work, and
+   * a case that times out on a loaded machine is a red suite that says nothing.
+   */
+  const TRIPWIRE_TIMEOUT_MS = 30_000;
+
+  it("draws_no_card_for_a_block_whose_end_row_the_tripwire_released",
+    async () => {
+      await atAPrompt();
+      // 1,024 Blocks announced with no bytes behind them, which is the credit the marks below
+      // are spent against. That keeps the *start* channel exactly in step while the end
+      // channel is the one that runs away, which is the direction this case is about; 1,024
+      // is one short of the tripwire, so nothing crosses on this side.
+      for (let i = 0; i < 1024; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: `printf o${i + 1}` }));
+      }
+      // The marks those events are owed, as bytes. A `133;C` with a credit outstanding spends
+      // it rather than queueing, so the start queue stays empty and the end queue takes one
+      // entry per pair. No rows are written, because what fills this queue is marks.
+      output(`${COMMAND_START}${commandEnd(0)}`.repeat(1024));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(useWorkspace.getState().logLines).toHaveLength(0);
+
+      // And now a Block whose rows are its own and whose end mark is the 1,025th. At that
+      // mark `recordBlockEndRow` releases the queue and returns before it registers a row, so
+      // this Block's end is one the pane knows it let go of rather than one it never saw.
+      emit("block://started", summary({ id: "block-open", command: "printf open" }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      output(`printf open\r\n${COMMAND_START}OPEN-OUTPUT\r\n${commandEnd(0)}`);
+      await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
+        timeout: TRIPWIRE_TIMEOUT_MS,
+      });
+      const warning = useWorkspace.getState().logLines[0]!;
+      expect(warning.text).toContain("counted 1025 command ends");
+      expect(warning.text).toContain("terminal marks without matching Block events");
+
+      // A command after the reset, with rows of its own. This is what the cursor names by the
+      // time the held-back event lands, and every row of it is another command's.
+      output(`${PROMPT}${PROMPT_END}printf later\r\n${COMMAND_START}LATER-OUTPUT\r\n`);
+      output(commandEnd(0));
+      await waitFor(() => expect(serialisePane(PANE)).toContain("LATER-OUTPUT"));
+
+      emit(
+        "block://finished",
+        summary({
+          id: "block-open",
+          command: "printf open",
+          status: "succeeded",
+          exit_code: 0,
+          duration_ms: 4,
+        }),
+      );
+      for (let i = 0; i < 2; i++) {
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      }
+
+      // No card, which is the claim. This Block's own first row is still in the buffer, so
+      // the copy had a front to start from and would have run to the cursor: a header over
+      // `printf later` with a row count that counted its output. A released credit is not
+      // ambiguity about where this Block stopped, it is the pane knowing it released the row,
+      // and the ruling on absent evidence is to draw nothing.
+      expect(blocksOn(PANE).map((block) => block.blockId)).toEqual([]);
+      expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+      // The rows were there to be taken, which is what makes the absence above a decision
+      // rather than an accident of the fixture.
+      expect(serialisePane(PANE)).toContain("printf open");
+      expect(serialisePane(PANE)).toContain("LATER-OUTPUT");
+    },
+    TRIPWIRE_TIMEOUT_MS,
+  );
+
   it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
     await onAFullBuffer();
     emit("block://started", summary({ id: "block-1", command: "pnpm build" }));
