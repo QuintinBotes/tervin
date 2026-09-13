@@ -61,6 +61,7 @@ import {
   extendCard,
   openCard,
 } from "./blockcards";
+import type { CardMeta } from "./blockcards";
 
 /**
  * The prompt marks a shell hook writes, as `crates/shell-integration` emits them.
@@ -104,6 +105,21 @@ async function frames(count = 2): Promise<void> {
 /** Hand bytes to the terminal and wait for its own write queue to drain. */
 function write(term: Terminal, text: string): Promise<void> {
   return new Promise((resolve) => term.write(text, () => resolve()));
+}
+
+/**
+ * What a card is opened with here: a command, nobody's agent, and a normal-buffer marker.
+ *
+ * The third is constant in this file because every marker in it is registered against a
+ * terminal no full-screen program has ever claimed. It is stated rather than read, because
+ * which buffer a marker lives on is a fact about the marker and only the caller that
+ * registered it knows; `TerminalPane` is the caller in the product and this is the caller
+ * here. The one case about an alternate-screen marker,
+ * `disposes_every_handle_a_card_holds_when_its_marker_goes_with_no_row_trimmed`, hands over
+ * a marker already disposed, which `openCard` refuses before it reads any of this.
+ */
+function meta(command: string): CardMeta {
+  return { command, agent: false, onNormalBuffer: true };
 }
 
 /** A marker on the row the cursor is on, the way `block://started` registers one. */
@@ -158,7 +174,7 @@ describe("opening a Block's card", () => {
     const startLine = start.line - 1;
     expect(startLine).toBeGreaterThanOrEqual(0);
 
-    openCard(term, "block-1", term.registerMarker(-1)!, { command: "pnpm test", agent: false });
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
     await write(term, "ok\r\nok\r\n");
     extendCard("block-1", 3);
     // Closed before the frames below run, and the reason is a behaviour rather than a
@@ -214,7 +230,7 @@ describe("opening a Block's card", () => {
   it("draws_the_accent_bar_as_one_decoration_the_height_of_the_whole_block", async () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\nout\r\nout\r\nout\r\nout\r\nout\r\n`);
-    openCard(term, "block-1", term.registerMarker(-6)!, { command: "make", agent: false });
+    openCard(term, "block-1", term.registerMarker(-6)!, meta("make"));
     extendCard("block-1", 6);
     // Closed for the reason the test above gives: a running card grows on every frame.
     closeCard("block-1", "succeeded", 20);
@@ -251,7 +267,7 @@ describe("opening a Block's card", () => {
     // `BufferSet.activateNormalBuffer` clears the alt buffer's markers.
     expect(marker.line).toBe(-1);
 
-    expect(openCard(term, "block-1", marker, { command: "vim", agent: false })).toBe(false);
+    expect(openCard(term, "block-1", marker, meta("vim"))).toBe(false);
     expect(cardsOn(term)).toEqual([]);
     term.dispose();
   });
@@ -263,7 +279,7 @@ describe("opening a Block's card", () => {
     document.documentElement.style.removeProperty("--tervin-well-card");
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\n`);
-    openCard(term, "block-1", markHere(term), { command: "ls", agent: false });
+    openCard(term, "block-1", markHere(term), meta("ls"));
     extendCard("block-1", 3);
 
     const card = cardsOn(term)[0]!;
@@ -277,7 +293,7 @@ describe("closing and collapsing", () => {
   it("carries_the_status_the_shell_reported_onto_the_card", async () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}false\r\n`);
-    openCard(term, "block-1", markHere(term), { command: "false", agent: false });
+    openCard(term, "block-1", markHere(term), meta("false"));
     expect(cardsOn(term)[0]!.status).toBe("running");
 
     closeCard("block-1", "failed", 1_250);
@@ -290,7 +306,7 @@ describe("closing and collapsing", () => {
   it("draws_a_curtain_over_the_rows_below_the_header_and_takes_no_row_away", async () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}seq 5\r\n1\r\n2\r\n3\r\n4\r\n5\r\n`);
-    openCard(term, "block-1", term.registerMarker(-6)!, { command: "seq 5", agent: false });
+    openCard(term, "block-1", term.registerMarker(-6)!, meta("seq 5"));
     extendCard("block-1", 6);
     closeCard("block-1", "succeeded", 12);
 
@@ -328,7 +344,7 @@ describe("closing and collapsing", () => {
   it("draws_no_curtain_for_a_block_that_is_only_its_own_prompt_row", async () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}true\r\n`);
-    openCard(term, "block-1", markHere(term), { command: "true", agent: false });
+    openCard(term, "block-1", markHere(term), meta("true"));
     closeCard("block-1", "succeeded", 3);
     collapse("block-1");
     // There is nothing under the header to cover, and a zero-height decoration is one
@@ -344,7 +360,7 @@ describe("what the registry gives back to the terminal", () => {
     const { term, host } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\nout\r\nout\r\n`);
     const marker = term.registerMarker(-3)!;
-    openCard(term, "block-1", marker, { command: "ls", agent: false });
+    openCard(term, "block-1", marker, meta("ls"));
     extendCard("block-1", 4);
     collapse("block-1");
 
@@ -371,7 +387,7 @@ describe("what the registry gives back to the terminal", () => {
   it("lets_go_of_every_card_on_a_terminal_that_is_being_torn_down", async () => {
     const { term, host } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\n`);
-    openCard(term, "block-1", markHere(term), { command: "ls", agent: false });
+    openCard(term, "block-1", markHere(term), meta("ls"));
     expect(cardsOn(term)).toHaveLength(1);
 
     disposeAll();
@@ -396,7 +412,7 @@ describe("what the registry gives back to the terminal", () => {
       await write(term, `${PROMPT_START}$ ${PROMPT_END}cmd ${i}\r\n`);
       const start = term.registerMarker(0)!;
       await write(term, "out\r\n".repeat(rows - 1));
-      openCard(term, `block-${i}`, start, { command: `cmd ${i}`, agent: false });
+      openCard(term, `block-${i}`, start, meta(`cmd ${i}`));
       extendCard(`block-${i}`, rows);
       // Closed, because a running card grows with the buffer on every frame and fifty-two
       // of them running at once is a shape no pane produces: a shell runs one command at
@@ -431,7 +447,7 @@ describe("what the registry gives back to the terminal", () => {
     for (let i = 0; i < count; i++) {
       const marker = term.registerMarker(i - count);
       if (!marker) throw new Error(`no marker ${count - i} rows above the cursor`);
-      openCard(term, `block-${i}`, marker, { command: `cmd ${i}`, agent: false });
+      openCard(term, `block-${i}`, marker, meta(`cmd ${i}`));
     }
     expect(cardsOn(term).length).toBeLessThanOrEqual(MAX_CARDS);
     // And it is the oldest that went, so the Blocks on screen are the ones still drawn.
@@ -445,7 +461,7 @@ describe("what the registry gives back to the terminal", () => {
     // anything about the scrollback there would be a note on every Block in the window.
     const { term } = terminal(24, 1_000);
     await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\nout\r\n`);
-    openCard(term, "block-1", term.registerMarker(-2)!, { command: "ls", agent: false });
+    openCard(term, "block-1", term.registerMarker(-2)!, meta("ls"));
     extendCard("block-1", 2);
     closeCard("block-1", "succeeded", 5);
     await frames();
@@ -460,8 +476,8 @@ describe("what the registry gives back to the terminal", () => {
     const b = terminal();
     await write(a.term, `${PROMPT_START}$ ${PROMPT_END}one\r\n`);
     await write(b.term, `${PROMPT_START}$ ${PROMPT_END}two\r\n`);
-    openCard(a.term, "block-a", markHere(a.term), { command: "one", agent: false });
-    openCard(b.term, "block-b", markHere(b.term), { command: "two", agent: false });
+    openCard(a.term, "block-a", markHere(a.term), meta("one"));
+    openCard(b.term, "block-b", markHere(b.term), meta("two"));
 
     expect(cardsOn(a.term).map((c) => c.blockId)).toEqual(["block-a"]);
     expect(cardsOn(b.term).map((c) => c.blockId)).toEqual(["block-b"]);
@@ -485,7 +501,7 @@ describe("a Block longer than the pane's scrollback", () => {
     const { term, host } = terminal(8, 2);
     await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm build\r\n${OUTPUT_START}`);
     const start = term.registerMarker(-1)!;
-    openCard(term, "block-1", start, { command: "pnpm build", agent: false });
+    openCard(term, "block-1", start, meta("pnpm build"));
     await write(term, "out\r\n".repeat(lines));
     await frames();
     return { term, host, start };
@@ -594,7 +610,7 @@ describe("a Block longer than the pane's scrollback", () => {
     const { term } = terminal(8, 2);
     await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm build\r\n${OUTPUT_START}`);
     const start = term.registerMarker(-1)!;
-    openCard(term, "block-1", start, { command: "pnpm build", agent: false });
+    openCard(term, "block-1", start, meta("pnpm build"));
     await write(term, "out\r\n".repeat(40));
     expect(start.isDisposed).toBe(true);
 

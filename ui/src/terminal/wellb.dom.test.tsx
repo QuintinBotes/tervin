@@ -56,6 +56,8 @@ const BACKEND_PANE = "backend_wellb";
 
 /** OSC 133;B, the sequence `tervin.zsh` appends to `PS1`. */
 const PROMPT_END = "\x1b]133;B\x07";
+/** OSC 133;C, the mark its preexec writes as the shell hands off to the command. */
+const COMMAND_START = "\x1b]133;C\x07";
 const PROMPT = "$ ";
 
 /** The two sequences a full-screen program brackets its own screen with. */
@@ -456,6 +458,135 @@ describe("a finished Block becoming its own terminal", () => {
     expect(terminals()).toHaveLength(1);
   });
 
+  it("draws_a_card_for_a_block_whose_event_arrived_after_the_program_took_the_grid", async () => {
+    await atAPrompt();
+    // The shell echoes the command line and hands off with its own `133;C`, which is what
+    // puts this Block's prompt row in the pairing queue. The row is on the normal buffer,
+    // because that is where the shell was standing when it wrote the mark.
+    output(`vim README.md\r\n${COMMAND_START}`);
+    // And then the program takes the grid and draws on it, *before* the event naming the
+    // Block has crossed IPC. That is the ordinary order for a fast TUI launch: the mark is
+    // in the byte stream and the event is a few milliseconds behind it.
+    output(`${ALT_ON}~\r\n~\r\n`);
+    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(ALT_OFF);
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "vim README.md",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 40,
+      }),
+    );
+
+    // A card, which is the claim. The marker this Block was opened on is the queued one and
+    // lives on the normal buffer, so nothing ever disposed it; reading the *active* buffer
+    // at event time recorded it as the program's own and lost the card entirely.
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    const block = blocksOn(PANE)[0]!;
+    expect(block.altScreen).toBe(true);
+    expect(block.content).toBeNull();
+    // And it is the full-screen sentence rather than the trimmed one. Nothing was trimmed
+    // here: the buffer holds every row it was ever written.
+    expect(block.beganBeforeScrollback).toBe(false);
+
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    expect(card.querySelector(".block-card-header")?.textContent).toContain("vim README.md");
+    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
+      "full-screen program",
+    );
+    expect(card.querySelector(".block-card-note")).toBeNull();
+    // Nothing to draw rows in, so the pane holds only the live shell.
+    expect(instancesOn(PANE)).toHaveLength(0);
+    expect(terminals()).toHaveLength(1);
+  });
+
+  it("keeps_that_card_when_the_scrollback_later_trims_the_blocks_own_first_row", async () => {
+    act(() => {
+      useWorkspace.setState({
+        appearance: { ...DEFAULT_APPEARANCE, wellForm: "b", scrollback: 1 },
+      });
+    });
+    await atAPrompt();
+    // The same order as the case above, on a pane whose buffer is one row of scrollback:
+    // the mark, the program taking the grid, and only then the event. `vim && pnpm build`
+    // is the command, so the program exits and the rest of the Block writes past the
+    // buffer, which is what trims the row the whole card hangs off.
+    const command = "vim README.md && pnpm build";
+    output(`${command}\r\n${COMMAND_START}`);
+    output(`${ALT_ON}~\r\n~\r\n`);
+    emit("block://started", summary({ id: "block-1", command }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(ALT_OFF);
+    for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command, status: "succeeded", exit_code: 0, duration_ms: 40 }),
+    );
+
+    // The trim is what the card has to survive, and it only survives it if the marker's own
+    // provenance was recorded. Reading the active buffer at event time called this a marker
+    // on the program's screen, so its death was classified as the program exiting and the
+    // Block got neither a card, nor a header, nor a sentence.
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    const block = blocksOn(PANE)[0]!;
+    expect(block.beganBeforeScrollback).toBe(true);
+    expect(block.altScreen).toBe(true);
+    expect(block.content).toBeNull();
+
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    // Both sentences, one in each place, which is what a Block that is two absences at once
+    // gets: where the rows were, and where the Block began.
+    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
+      "full-screen program",
+    );
+    expect(card.querySelector(".block-card-note")?.textContent).toBe(
+      "began before the scrollback",
+    );
+  });
+
+  it("keeps_the_card_for_a_block_whose_event_arrived_before_the_program_took_the_grid", async () => {
+    await atAPrompt();
+    // The other order, and the one that has always worked: the event is answered while the
+    // shell is still at its prompt, so the marker is a fresh one on the normal buffer and
+    // the mark that follows spends the credit the event left. Held here so the change that
+    // fixes the order above cannot quietly move this one.
+    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`vim README.md\r\n${COMMAND_START}`);
+    output(`${ALT_ON}~\r\n~\r\n${ALT_OFF}`);
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "vim README.md",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 40,
+      }),
+    );
+
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    const block = blocksOn(PANE)[0]!;
+    expect(block.altScreen).toBe(true);
+    expect(block.content).toBeNull();
+    expect(block.beganBeforeScrollback).toBe(false);
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
+      "full-screen program",
+    );
+    expect(card.querySelector(".block-card-note")).toBeNull();
+  });
+
   /**
    * A pane whose buffer is smaller than the command written into it.
    *
@@ -571,7 +702,7 @@ describe("a finished Block becoming its own terminal", () => {
     await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
   }
 
-  it("never_says_a_block_that_began_on_the_alternate_screen_began_before_the_scrollback", async () => {
+  it("gives_a_block_marked_on_the_alternate_screen_the_full_screen_card_and_not_the_trimmed_one", async () => {
     await onAFullBuffer();
     // The program takes the grid before the Block is announced, which is the order a slow
     // `vim` produces, so the start marker is registered on the alternate buffer.
@@ -594,13 +725,69 @@ describe("a finished Block becoming its own terminal", () => {
     // what says the alternate screen has been left and the disposal has happened.
     await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
 
-    // No card, which is the answer a Block no row was ever recorded for has always got
-    // here: the pane cannot say where it began, and the rows the buffer does hold belong
-    // to the commands before it. What must never happen is the *other* answer, a card
-    // offering those rows as this Block's last ones.
-    expect(blocksOn(PANE)).toHaveLength(0);
-    expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+    // A card, and the full-screen one. The Block's start was marked on the program's own
+    // screen, which is a fact the pane recorded at the start because the marker does not
+    // survive to be asked, and it is the same absence every other full-screen Block has:
+    // the rows were never in the buffer a card copies from.
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    const block = blocksOn(PANE)[0]!;
+    expect(block.altScreen).toBe(true);
+    expect(block.content).toBeNull();
+
+    // And never the other sentence, which is this case's name. Every test for a trim is
+    // true of the normal buffer at the moment that marker died, so a form reading the
+    // buffer instead of the record would say this Block began before the scrollback and
+    // offer sixty rows of the commands before it as its last ones.
+    expect(block.beganBeforeScrollback).toBe(false);
     expect(pane().querySelector(".block-card-note")).toBeNull();
+    // No count either, because no rows are drawn: the card is the header and the sentence.
+    expect(block.rows).toBe(0);
+    expect(instancesOn(PANE)).toHaveLength(0);
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    expect(card.querySelector(".block-card-header")?.textContent).toContain("vim README.md");
+    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
+      "full-screen program",
+    );
+    // The live terminal still holds what it held, untouched by any of it.
+    expect(serialisePane(PANE)).toContain("old-59");
+  });
+
+  it("never_calls_a_block_whose_prompt_row_was_marked_on_the_programs_own_screen_a_trimmed_one", async () => {
+    await onAFullBuffer();
+    // A program that exited without `\x1b[?1049l` and left the grid claimed, which is a
+    // real thing a TUI does. The shell draws its next prompt on the alternate buffer and
+    // hands off from there, so the row this Block's `133;C` queues is an alternate-buffer
+    // row rather than the normal-buffer prompt row a queued mark is usually taken to be.
+    output(ALT_ON);
+    output(`${PROMPT}${PROMPT_END}vim README.md\r\n${COMMAND_START}`);
+    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // This program does restore the screen, and `BufferSet.activateNormalBuffer` disposes
+    // every marker on the alternate buffer with it, this Block's start included.
+    output(ALT_OFF);
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),
+    );
+    await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
+
+    // The full-screen card, and never the trimmed one. Deducing the marker's buffer from
+    // the pairing queue instead of observing it would call this queued row a normal-buffer
+    // prompt row, and the sixty rows under it belong to the commands before this one.
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    const block = blocksOn(PANE)[0]!;
+    expect(block.beganBeforeScrollback).toBe(false);
+    expect(block.altScreen).toBe(true);
+    expect(block.content).toBeNull();
+    expect(block.rows).toBe(0);
+    expect(instancesOn(PANE)).toHaveLength(0);
+    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
+    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
+      "full-screen program",
+    );
+    expect(card.querySelector(".block-card-note")).toBeNull();
   });
 
   it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {

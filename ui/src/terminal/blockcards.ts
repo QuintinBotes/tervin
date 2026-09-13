@@ -125,6 +125,21 @@ export interface CardMeta {
    * saying you typed it.
    */
   agent: boolean;
+  /**
+   * The marker this card is opened on lives on the normal buffer.
+   *
+   * A fact about the marker rather than about the moment the card was opened, which is why
+   * the caller states it instead of this module reading it: whoever registered the marker
+   * is the only thing that saw which buffer was active then, and a marker registered at the
+   * shell's prompt can reach `openCard` milliseconds later with a full-screen program
+   * already holding the grid. Reading the active buffer here took a fast `vim`'s card away
+   * at the next scrollback trim, because that trim was then read as the program exiting.
+   *
+   * It is an observation on both sides and never a deduction. False is as real an answer as
+   * true, for a shell left drawing its prompt on a screen a program never restored, and it
+   * is the only guard `reanchorCard` has left by the time it runs.
+   */
+  onNormalBuffer: boolean;
 }
 
 /**
@@ -243,12 +258,12 @@ interface Card {
    */
   end: IMarker | null;
   /**
-   * The card was opened while the normal buffer was on.
+   * This card's marker lives on the normal buffer, as `CardMeta.onNormalBuffer` stated it.
    *
    * A marker registered while a full-screen program held the grid is disposed wholesale by
    * `BufferSet.activateNormalBuffer` when the program exits, and the rows under it then
    * belong to the shell rather than to the Block. Re-anchoring one of those would put a
-   * card over somebody else's output, so only a card opened on the normal buffer chases.
+   * card over somebody else's output, so only a card on the normal buffer chases.
    */
   onNormalBuffer: boolean;
   /** The frame callback that will re-anchor this card, or null when none is pending. */
@@ -518,6 +533,16 @@ function reanchorCard(card: Card): void {
   // Not every disposed marker is a trimmed row, and each of the three ways it is not would
   // put this card over rows that are not the Block's. `onNormalBuffer` and the buffer type
   // are the alternate screen from both ends; `bufferIsFull` is a clear or a reset.
+  //
+  // The first of the three is where form A draws nothing at all for a Block, and form B
+  // draws it a header with no rows. That is a difference in what the two forms *are* rather
+  // than an omission here: form B's card is an element of its own, so a header and a
+  // sentence saying where the rows were is a whole card; form A's header is a decoration on
+  // a row of the live terminal, and a Block whose only row was on a screen the program took
+  // away has no row of its own to hang one on. Absolute line 0 is the only row available
+  // and it belongs to other commands, which is the claim this branch exists to refuse. So
+  // the card goes, and the Block is one form A says nothing about rather than one it
+  // misplaces. Form B's answer is `Handles.altStartedBlocks` in `TerminalPane`.
   if (!card.onNormalBuffer || buffer.type !== "normal" || !bufferIsFull(term)) {
     disposeCard(card);
     notify();
@@ -701,7 +726,7 @@ export function openCard(
     meta,
     start,
     end: null,
-    onNormalBuffer: term.buffer.active.type === "normal",
+    onNormalBuffer: meta.onNormalBuffer,
     reanchor: null,
     beganBeforeScrollback: false,
     status: "running",

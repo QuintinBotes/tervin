@@ -42,6 +42,9 @@ const PROMPT_START = "\x1b]133;A\x07";
 const COMMAND_START = "\x1b]133;C\x07";
 /** OSC 133;D, the mark that carries the exit status back. */
 const commandEnd = (code: number) => `\x1b]133;D;${code}\x07`;
+/** The two sequences a full-screen program brackets its own screen with. */
+const ALT_ON = "\x1b[?1049h";
+const ALT_OFF = "\x1b[?1049l";
 const PROMPT = "$ ";
 
 /** One command written the way a shell with the hook loaded writes it. */
@@ -594,6 +597,106 @@ describe("a Block becoming a card in a mounted pane", () => {
     // is the whole Block from its prompt row, its one row of output, and the next prompt
     // the cursor is resting on. A card opened up in the replay would report nine.
     expect(cards()[0]!.rows).toBe(3);
+  });
+
+  it("keeps_a_card_whose_event_arrived_after_a_full_screen_program_took_the_grid", async () => {
+    await atAPrompt();
+    // The shell echoes the command and hands off with its own `133;C`, which queues this
+    // Block's prompt row while the shell is still standing on the normal buffer. The
+    // program then takes the grid and only after that does the event naming the Block
+    // arrive, which is the ordinary order for a fast TUI launch.
+    output("vim README.md\r\n" + COMMAND_START);
+    output(ALT_ON + "~\r\n~\r\n");
+    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    output(ALT_OFF + commandEnd(0) + PROMPT_START + PROMPT + PROMPT_END);
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "vim README.md",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 40,
+      }),
+    );
+
+    // The card survives the program exiting and carries the status the shell reported. The
+    // marker it hangs off is the queued one, on the normal buffer, so
+    // `BufferSet.activateNormalBuffer` never had it to clear.
+    await waitFor(() => expect(cards()[0]!.status).toBe("succeeded"));
+    const promptRow = rows().findIndex((line) => line.includes("vim README.md"));
+    expect(promptRow).toBeGreaterThanOrEqual(0);
+    expect(cards()[0]!.startLine).toBe(promptRow);
+    expect(cards()[0]!.beganBeforeScrollback).toBe(false);
+  });
+
+  it("re_anchors_that_card_when_the_scrollback_trims_the_blocks_own_first_row", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
+    });
+    await atAPrompt();
+    // `vim && pnpm build` on a pane holding one row of scrollback: the program takes the
+    // grid before the event arrives, exits, and the rest of the Block then writes past the
+    // buffer and trims the row the card hangs off.
+    const command = "vim README.md && pnpm build";
+    output(`${command}\r\n` + COMMAND_START);
+    output(ALT_ON + "~\r\n~\r\n");
+    emit("block://started", summary({ id: "block-1", command }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    output(ALT_OFF);
+    for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+
+    // Re-anchored rather than disposed, which is only correct because the marker's own
+    // provenance was recorded: it was registered on the normal buffer whatever buffer was
+    // active when the event landed. Reading the active buffer instead read this trim as a
+    // full-screen program exiting and took the card away with nothing said.
+    await waitFor(() => expect(cards()[0]?.beganBeforeScrollback).toBe(true));
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]!.startLine).toBe(0);
+    expect(cards()[0]!.command).toBe(command);
+    // The sentence itself is not asserted here, and the reason is the portal rather than
+    // the clause: the header's element is created by `BufferDecorationRenderer` only for a
+    // row inside the viewport, and a card re-anchored to absolute line 0 on a buffer this
+    // short is sitting in the scrollback above it. `blockheader.dom.test.tsx` holds what
+    // the clause says, off `beganBeforeScrollback`, which is the flag asserted above.
+  });
+
+  it("never_re_anchors_a_card_whose_prompt_row_was_marked_on_the_programs_own_screen", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
+    });
+    await atAPrompt();
+    // Sixty rows of other commands' output, on one row of scrollback, so the buffer is full
+    // before any of this starts. That is what makes the disposal below ambiguous: every
+    // test for "a row was trimmed" is true of the normal buffer at the moment it happens.
+    for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+
+    // A program that exited without `\x1b[?1049l` and left the grid claimed, which is a
+    // real thing a TUI does. The shell goes on drawing its prompts on the alternate buffer,
+    // so the row this Block's `133;C` queues is an alternate-buffer row rather than the
+    // normal-buffer prompt row a queued mark is usually taken to be.
+    output(ALT_ON);
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    output(`ls\r\n${COMMAND_START}`);
+    emit("block://started", summary({ id: "block-1", command: "ls" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    // The next program restores the screen, and `BufferSet.activateNormalBuffer` disposes
+    // every marker on the alternate buffer with it, this card's included. The re-anchor is
+    // deferred to a frame, by which time the active buffer is normal and the buffer is
+    // full, so the record of where the marker was registered is the only thing left that
+    // can tell this disposal from a trim.
+    output(ALT_OFF);
+
+    // Nothing, which is the claim and is the ruling rather than an oversight: form A's
+    // header is a decoration on a row of the live terminal, and this Block has no row of
+    // its own in this buffer to hang one on. Re-anchoring would put it on absolute line 0
+    // and offer the rows below as this Block's last ones, and they are other commands'.
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(buffer()).toContain("line-59");
   });
 
   it("carries_the_exit_status_the_shell_reported_onto_the_card_and_its_header", async () => {

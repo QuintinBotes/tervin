@@ -112,7 +112,13 @@ export interface FinishedBlock {
   agent: boolean;
   status: BlockStatus;
   durationMs: number | null;
-  /** Rows the Block covered in the live terminal, its own prompt row included. */
+  /**
+   * Rows the Block covered in the live terminal, its own prompt row included.
+   *
+   * Zero when none of them were in that buffer at all, which is a Block whose start was
+   * marked on a full-screen program's own screen. That card draws no rows, so a count taken
+   * off the live buffer would be a number for rows the reader cannot see.
+   */
   rows: number;
   /** Columns those rows were laid out at, which is the width they are replayed at. */
   cols: number;
@@ -189,14 +195,21 @@ export function wellBVersion(): number {
  * Record a Block that has just finished, so the column draws a card for it.
  *
  * Answers false when there is nothing to add: a Block already recorded under this id,
- * which a duplicate event produces, or a row count below one, which a marker disposed
- * between the event and the write callback produces.
+ * which a duplicate event produces, or a card with rows to draw and a count below one,
+ * which a marker disposed between the event and the write callback produces.
+ *
+ * The row count is only asked of a card that has content, and that is the whole of what
+ * the refusal was ever about: a terminal cannot be opened at zero rows. A card whose
+ * content is null opens no terminal and draws no rows, so zero is the honest count for it
+ * rather than a defect, and it is what a Block marked on a full-screen program's own screen
+ * reports. Counting the live buffer's rows there instead would put a number on the header
+ * for rows the reader cannot see.
  */
 export function recordFinishedBlock(
   paneId: string,
   block: Omit<FinishedBlock, "collapsed">,
 ): boolean {
-  if (block.rows < 1) return false;
+  if (block.content !== null && block.rows < 1) return false;
   let well = wells.get(paneId);
   if (!well) {
     well = new Map();

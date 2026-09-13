@@ -188,6 +188,29 @@ const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
 const MAX_UNPAIRED_BLOCK_STARTS = 1024;
 
 /**
+ * A command start waiting for its `block://started`, with the buffer its row is in.
+ *
+ * The buffer is recorded here because `recordBlockStartRow` is the one reader that has the
+ * evidence: it registers the marker, so it is standing in the moment the answer is true.
+ * Nothing downstream can recover it. `promptRowMarker` registers against whatever buffer is
+ * active when the shell's `133;B` and `133;C` are parsed and checks neither, so a program
+ * that exits without `\x1b[?1049l` leaves the shell drawing its prompt on the *alternate*
+ * buffer and this row is an alternate-buffer row; and by the time either form asks, the
+ * marker is dead and reports nothing about where it lived.
+ *
+ * Deciding it from where the marker came from instead ("a queued marker is on the normal
+ * buffer, because that is where a shell sits at its prompt") is an argument rather than an
+ * observation, and the case above is the one it gets wrong: form A's re-anchor runs a frame
+ * after the disposal, by which time the active buffer is normal and this field is the only
+ * guard left, so a card would be moved over rows belonging to other commands.
+ */
+interface QueuedStartRow {
+  marker: IMarker;
+  /** The marker was registered while the normal buffer was on, rather than the alternate. */
+  onNormalBuffer: boolean;
+}
+
+/**
  * Where an open Block began, for form B, with the fact that decides what a dead marker means.
  *
  * The marker alone cannot answer it. `Marker.dispose` sets the line to `-1` before it fires,
@@ -287,8 +310,11 @@ interface Handles {
    * carry no shared ordinal that could identify a late start from before the reset.
    * A supervisor's replay is a known discontinuity, so its queued write callback clears
    * both sides after the replay bytes have actually been parsed.
+   *
+   * An entry carries the buffer its row is in beside the row itself, which is the one fact
+   * about a marker that cannot be read back later. See `QueuedStartRow`.
    */
-  blockStartRows: (IMarker | null)[];
+  blockStartRows: (QueuedStartRow | null)[];
   /**
    * How many `block://started` events have been answered before their own `133;C` was
    * parsed here.
@@ -331,6 +357,22 @@ interface Handles {
    * that would remove it.
    */
   trimmedBlocks: Set<string>;
+  /**
+   * Blocks whose own start was marked on the alternate buffer, for form B.
+   *
+   * The third answer a dead start marker can have, beside the trim above and the "no row
+   * was ever recorded" the map's absence means. It exists because the marker cannot be
+   * asked afterwards: `BufferSet.activateNormalBuffer` disposes every alternate-buffer
+   * marker when the program exits, so by the time the Block finishes there is nothing left
+   * holding the fact. Without it that Block looked exactly like the one nothing is known
+   * about and got no card, no header and no sentence.
+   *
+   * What it draws is the full-screen case the other Blocks of this kind already get: the
+   * header and a sentence saying where those rows were, and no rows, because there are
+   * none in the buffer a card copies from. Bounded at the same 500 as the two collections
+   * above and for the same reason.
+   */
+  altStartedBlocks: Set<string>;
   /**
    * The terminal in this pane a selection was most recently made in, or null.
    *
@@ -1795,6 +1837,11 @@ export function clearPane(paneId: string): void {
   disposeCardsOn(handles.term);
   handles.blockStarts.clear();
   handles.trimmedBlocks.clear();
+  // And the third of form B's collections, so a clear leaves nothing behind that could
+  // still draw a card for a Block in flight. What this one holds would survive a clear
+  // truthfully, since its rows were the program's and were never in this buffer, but a
+  // clear that let go of two of the three would be a state nothing here argues for.
+  handles.altStartedBlocks.clear();
   handles.term.clear();
 }
 
@@ -3327,6 +3374,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         blockStartsAhead: 0,
         blockStarts: new Map(),
         trimmedBlocks: new Set(),
+        altStartedBlocks: new Set(),
         selectionFrom: null,
         altSinceBlockStart: false,
         prompt: null,
@@ -4067,16 +4115,35 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // included, is applied before this callback runs, and the cursor then names the
         // *next* prompt's row.
         const counted = handles.blockStartRows.length > 0;
-        const marked = counted ? (handles.blockStartRows.shift() ?? null) : null;
+        const queued = counted ? (handles.blockStartRows.shift() ?? null) : null;
         if (!counted) {
           handles.blockStartsAhead += 1;
           if (handles.blockStartsAhead > MAX_UNPAIRED_BLOCK_STARTS) {
             resetBlockPairing(handles.blockStartsAhead, "events");
           }
         }
-        const marker =
-          marked && !marked.isDisposed && marked.line >= 0 ? marked : term.registerMarker(0);
+        const marked =
+          queued && !queued.marker.isDisposed && queued.marker.line >= 0 ? queued : null;
+        const marker = marked ? marked.marker : term.registerMarker(0);
         if (!marker) return;
+        // Which buffer this marker lives on, taken from whoever registered it rather than
+        // from what is on screen now. A queued row carries the answer `recordBlockStartRow`
+        // observed when it registered the marker, which is usually the shell's own prompt
+        // on the normal buffer however long the event then took to cross IPC, and is the
+        // alternate buffer for a shell left drawing its prompt there by a program that
+        // exited without restoring the screen. Only a marker registered here has no such
+        // record, and for that one the active buffer is the observation.
+        //
+        // Reading the active buffer for both is the defect this replaces, and it cost a
+        // card rather than misplacing one: for `vim file` the event lands a few
+        // milliseconds after the program has taken the grid, so a normal-buffer marker was
+        // recorded as the program's own, and both forms then read the eventual scrollback
+        // trim of that row as a full-screen program exiting. Form A disposed the card
+        // instead of re-anchoring it and form B recorded nothing, which is a Block with no
+        // card, no header and no sentence.
+        const onNormalBuffer = marked
+          ? marked.onNormalBuffer
+          : term.buffer.active.type === "normal";
         handles.marks.push({ marker, command: block.command });
         marker.onDispose(() => {
           const i = handles.marks.findIndex((m) => m.marker === marker);
@@ -4097,14 +4164,31 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             command: block.command,
             // The one thing the payload says about who ran it. See `CardMeta.agent`.
             agent: block.thread_id !== null,
+            onNormalBuffer,
           });
         }
         // Form B holds the same marker under the Block's id, because the event that ends
         // the Block names an id and the list above is keyed by nothing. Cleared with the
         // marker so a trimmed row does not leave an entry pointing at line -1.
         if (appearanceRef.current.wellForm === "b") {
-          const onNormalBuffer = term.buffer.active.type === "normal";
           handles.blockStarts.set(block.id, { marker, onNormalBuffer });
+          // A marker on the alternate buffer is the one Block form B can say nothing at all
+          // about from its rows, whether it was registered here with the program already
+          // holding the grid or queued by a shell drawing its prompt on a screen a program
+          // never restored. It has to be remembered now because the marker does not survive
+          // to be asked: the program's exit takes it, and a Block with no marker and no trim
+          // is the `vim`-exited case that draws nothing. This is the other thing entirely
+          // and gets the card every other full-screen Block gets.
+          if (!onNormalBuffer) {
+            handles.altStartedBlocks.add(block.id);
+            // The same 500 the two collections around it carry, for the same stated reason:
+            // a Block that starts and never reports an end leaves an entry, and a session
+            // that never scrolls trims nothing that would remove it.
+            for (const oldest of handles.altStartedBlocks) {
+              if (handles.altStartedBlocks.size <= 500) break;
+              handles.altStartedBlocks.delete(oldest);
+            }
+          }
           marker.onDispose(() => {
             if (handles.blockStarts.get(block.id)?.marker !== marker) return;
             handles.blockStarts.delete(block.id);
@@ -4225,13 +4309,23 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // evidence is how the two came to be confused in the first place.
         const start = held && held.marker.line >= 0 ? held.marker : null;
         const trimmed = handles.trimmedBlocks.delete(block.id);
+        // And the third answer, decided at the start for the same reason the trim is decided
+        // at the disposal: that is the only moment the evidence exists.
+        const startedOnAlt = handles.altStartedBlocks.delete(block.id);
         const alt = handles.altSinceBlockStart;
         handles.altSinceBlockStart = false;
-        // A marker that never registered is the `vim`-exited case: no row was ever recorded
-        // for this Block and nothing here knows where it was. That is not an error and it
-        // is not a card, because what a card would say there is invented. A Block whose
-        // first row was *trimmed* is the other thing entirely and is drawn below.
-        if (!start && !trimmed) return;
+        // A marker that never registered is the case no row was ever recorded for: nothing
+        // here knows where this Block was. That is not an error and it is not a card,
+        // because what a card would say there is invented. A Block whose first row was
+        // *trimmed*, and a Block whose start was marked on a full-screen program's own
+        // screen, are the other two things entirely and are both drawn below.
+        if (!start && !trimmed && !startedOnAlt) return;
+        // A Block whose start was marked on the alternate buffer is the full-screen case
+        // however `altSinceBlockStart` reads by now: that flag is one pane-wide bit about
+        // the Block that started most recently, and a second command starting before this
+        // one ended would have reset it. What was marked on the program's screen stays a
+        // fact about this Block.
+        const altScreen = alt || startedOnAlt;
         const buffer = term.buffer.active;
         // The Block's own first row through to wherever the cursor is now, which is form
         // A's arithmetic and for form A's reason: the next Block's marker does not exist
@@ -4243,30 +4337,34 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // a marker, which is what makes the two cases one expression.
         const firstLine = start ? start.line : 0;
         const last = buffer.baseY + buffer.cursorY;
-        const rows = last - firstLine + 1;
         recordFinishedBlock(paneId, {
           blockId: block.id,
           command: block.command,
           agent: block.thread_id !== null,
           status: block.status,
           durationMs: block.duration_ms,
-          rows,
+          // Zero for a Block marked on the program's own screen, because none of its rows
+          // are in this buffer and line 0 is not its first row: it belongs to whatever the
+          // shell had written before the program started. Every other card counts from the
+          // Block's own first retained row to the cursor.
+          rows: startedOnAlt ? 0 : last - firstLine + 1,
           cols: term.cols,
           // Not drawn as if it could be. A full-screen program drew on the alternate
           // buffer, which this does not read and `block-engine` does not capture, so the
           // card carries the header and says where those rows were.
-          content: alt
+          content: altScreen
             ? null
             : handles.serialize.serialize({
                 range: { start: start ?? firstLine, end: last },
                 excludeAltBuffer: true,
                 excludeModes: true,
               }),
-          altScreen: alt,
-          // The header's own clause, and the count it states is `rows` above: what is left
-          // in the buffer. What was lost is not counted anywhere, because nothing observed
-          // it.
-          beganBeforeScrollback: start === null,
+          altScreen,
+          // The header's own clause, and the count it states is the `rows` field above:
+          // what is left in the buffer. What was lost is not counted anywhere, because
+          // nothing observed it. Never for a Block marked on the program's own screen: its
+          // start marker died with the program, which is not the scrollback taking a row.
+          beganBeforeScrollback: !startedOnAlt && start === null,
         });
         // The live terminal's own view goes to the bottom, so what it shows is the prompt
         // waiting for the next command rather than the rows the card above now carries.
@@ -4472,7 +4570,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * or the backlog tripwire fires. Retaining one side would preserve the old offset.
      */
     function forgetBlockStarts(): void {
-      for (const stale of handles.blockStartRows.splice(0)) stale?.dispose();
+      for (const stale of handles.blockStartRows.splice(0)) stale?.marker.dispose();
       handles.blockStartsAhead = 0;
     }
 
@@ -4530,11 +4628,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         return;
       }
       const marker = promptRowMarker();
-      handles.blockStartRows.push(marker);
+      // The buffer that row is in, observed here because this is the instant it is true and
+      // the marker cannot be asked afterwards. Usually the normal buffer, since this is the
+      // shell handing off at its own prompt, and the alternate one when a program exited
+      // without restoring the screen and the shell has been drawing its prompt on the grid
+      // that program claimed. See `QueuedStartRow` for what reads it.
+      handles.blockStartRows.push(
+        marker ? { marker, onNormalBuffer: term.buffer.active.type === "normal" } : null,
+      );
       // A trimmed row is unavailable, but its start still needs to consume its own
       // event. Removing the entry would give that event the next command's prompt.
       marker?.onDispose(() => {
-        const i = handles.blockStartRows.indexOf(marker);
+        const i = handles.blockStartRows.findIndex((row) => row?.marker === marker);
         if (i >= 0) handles.blockStartRows[i] = null;
       });
     }

@@ -1567,6 +1567,52 @@ reading only the active buffer would be resting on an ordering inside xterm. And
 every row it can, which is the only state a scroll trims a line in, since `CircularList.push` fires
 `onTrim` only at `maxLength` and `\x1b[3J` shortens the list before its own trim fires.
 
+**The first of those three is the marker's provenance, and it is observed where the marker is made
+rather than read off the screen later.** A queued command start carries the buffer it was registered
+on beside its row, as `QueuedStartRow`, because `recordBlockStartRow` is standing in the one instant
+the answer is true: `promptRowMarker` registers against whatever buffer is active when the shell's
+`133;B` and `133;C` are parsed. `TerminalPane`'s `block://started` handler then takes that entry's own
+answer, falls back to the active buffer only for a marker it registers itself, and states the result
+to both forms as `CardMeta.onNormalBuffer` and as the `BlockStart` field. Both forms read the active
+buffer at event time until 2026-09-13, and that lost a fast TUI its card rather than misplacing one:
+`vim file` announces its Block a few milliseconds after the program has taken the grid, so a
+normal-buffer marker was recorded as the program's own and the eventual scrollback trim of that row
+was then read as a program exiting. Form A disposed the card instead of re-anchoring it and form B
+recorded nothing, which is the same silent absence the paragraphs above exist to refuse.
+
+**Deducing it from the pairing queue instead is what the observation replaces**, and the case it gets
+wrong is a shell whose prompt is on the alternate buffer: a program that exits without `\x1b[?1049l`
+leaves the grid claimed, the shell draws its next prompt there, and the row `133;C` queues is an
+alternate-buffer row that "a queued marker is a prompt row on the normal buffer" calls a normal one.
+Form B survives that on the second condition, since its `onDispose` runs inside
+`activateNormalBuffer` while the active buffer is still the alternate one. Form A does not: its
+re-anchor is deferred to a frame, the active buffer is normal by then, and `Card.onNormalBuffer` is
+the only guard left, so the card would be moved to absolute line 0 and offer other commands' rows as
+this Block's last ones.
+
+**A marker really registered on the alternate buffer is the fourth answer, not the first.** No mark
+was queued and the program already held the grid, so the marker is on the program's own screen and
+`activateNormalBuffer` takes it when the program exits, leaving nothing to ask at the end. Form B
+records the id in `Handles.altStartedBlocks` at the start, beside `trimmedBlocks` and bounded at the
+same 500, and draws that Block as the full-screen case every other Block of the kind gets: the
+header, the sentence saying where those rows were, no content, and a row count of zero. Zero rather
+than a count off the live buffer, because not one of those rows is this Block's, and
+`recordFinishedBlock` accepts it for a card with no content for that reason. Its `rows < 1` refusal
+is unchanged for a card that has rows to draw, where it still means a marker disposed between the
+event and the write callback. `beganBeforeScrollback` is false there whatever the buffer looks like,
+which is what
+`gives_a_block_marked_on_the_alternate_screen_the_full_screen_card_and_not_the_trimmed_one` holds.
+
+**This fourth answer is form B's alone, and form A draws nothing for that Block.** The paragraph above
+this one is answered in both forms; this one is not, and the reason is what the two forms are rather
+than an omission. Form B's card is an element of its own, so a header and a sentence saying where the
+rows were is a whole card. Form A's header is a decoration on a row of the live terminal, and a Block
+whose only row was on a screen the program took away has no row of its own to hang one on; the only
+row available is absolute line 0, which belongs to other commands, and putting a header there is
+exactly the misplacement the three conditions exist to refuse. So `reanchorCard` disposes the card,
+where the argument is written beside the branch, and that Block is one form A says nothing about
+rather than one it draws in the wrong place.
+
 **`term.clear()` is the killer that third condition cannot see, and `clearPane` is what answers for
 it in both forms.** It disposes every marker and only *then* leaves the buffer at one screen, so at
 the disposal the pane still looks exactly as it does after a trim; form A escapes that only because
