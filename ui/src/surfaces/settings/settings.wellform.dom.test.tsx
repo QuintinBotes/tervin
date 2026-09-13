@@ -114,6 +114,9 @@ describe("choosing which well form draws", () => {
     expect(onA).toMatch(/header shares a row with the shell's own text/);
     expect(onA).toMatch(/curtain rather than taking the rows' height away/);
     expect(onA).toMatch(/2,000 rows a window/);
+    // And the absence this form has and form B does not: its header is a decoration on a
+    // row, so a Block with no row of its own in the normal buffer has nowhere to put one.
+    expect(onA).toMatch(/gets no card at all/);
 
     fireEvent.click(segments(view)[1]!);
     // And form B's three, in the same place and the same shape: the rows held twice, a
@@ -124,10 +127,13 @@ describe("choosing which well form draws", () => {
     expect(onB).toMatch(/holds each finished Block twice/);
     expect(onB).toMatch(/its own renderer/);
     expect(onB).toMatch(/newest 50 Blocks/);
-    // The one clause the measurement added: past about a dozen cards the *pane* loses its
-    // WebGL context to them, which is the fact most likely to decide this and the one a
-    // person cannot see by looking at either form.
-    expect(onB).toMatch(/loses its own WebGL context/);
+    // The clause the measurements argued about, and the sentence says which way each ran:
+    // the locked run lost the *pane's* own context past about a dozen cards and the
+    // unlocked re-take lost none at any number, so the copy offers a risk and not a rule.
+    // A sentence that stated it flatly would be deciding this for the reader on one run.
+    expect(onB).toMatch(/on one measured run the live terminal lost its own WebGL context/);
+    expect(onB).toMatch(/a later run lost none at any number/);
+    expect(onB).toMatch(/a risk rather than a rule/);
     // And the one a person meets only after their window has died: a replay is bytes, the
     // column is built from events, so the cards do not come back.
     expect(onB).toMatch(/the cards do not come back/);
