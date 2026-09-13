@@ -4501,14 +4501,22 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // above this Block left before it did. `SerializeAddon`'s range takes a line as
         // readily as a marker, which is what makes the two cases one expression.
         const firstLine = start ? start.line : 0;
-        // The cursor is the fallback, and it is an inference rather than an observation:
-        // this Block is the last thing that wrote only while its finish event has beaten
-        // the next command's bytes. It is taken only with the Block's own first row still
-        // in the buffer, which bounds the copy at the front; with both ends unknown the
-        // range would be absolute line 0 through whatever the command after it has written,
-        // and every row of it would be that command's. So a Block with neither an observed
-        // end nor a start draws no card at all, which is a gap a reader can see rather than
-        // a card that is wrong with confidence.
+        // The cursor is the fallback, and it is the last inference either form makes. Named
+        // rather than described in the abstract, because a reader cannot tell such a card
+        // from the others by looking at it: on this arm the card can carry the row the shell
+        // drew the *next* prompt on, and, where the event crossed after the next command had
+        // written, that command's rows as well, counted into the N the header states. It is
+        // kept rather than removed because of which states reach it: a Block `on_session_end`
+        // closed, a `133;D` written with no row above it to register on, and a mark lost with
+        // the pairing. In the first of those the shell has just exited under the command, so
+        // the cursor really is where that command stopped, and removing the arm would cost
+        // those Blocks a card without making any other card more true. Taken only with the
+        // Block's own first row still in the buffer, which bounds the copy at the front; with
+        // both ends unknown the range would be absolute line 0 through whatever the command
+        // after it has written, and every row of it would be that command's. So a Block with
+        // neither an observed end nor a start draws no card at all, which is a gap a reader
+        // can see rather than a card that is wrong with confidence. ARCHITECTURE.md's
+        // terminal-well section states the same trade where a reader will look for it.
         const last = end ? end.line : start ? buffer.baseY + buffer.cursorY : -1;
         end?.dispose();
         if (last < firstLine && !altScreen) return;

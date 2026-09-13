@@ -1570,15 +1570,26 @@ its own body. Where the shell was part-way along a row, that row is the Block's 
 it is.
 
 **Where no end was marked, none is invented.** A pane with no shell integration writes no `133;D`,
-`on_session_end` closes a Block with no mark at all, and a mark can be lost with the pairing. Form A
+`on_session_end` closes a Block with no mark at all, a `133;D` written with the shell at the buffer's
+very first row has no row above it to register on, and a mark can be lost with the pairing. Form A
 then keeps the rows the card already had, from the frames that watched it while it ran, and stops
-growing it; form B copies from the Block's own first row to the cursor, which is an inference rather
-than an observation and is taken only while that first row is still in the buffer, because it is what
-bounds the copy at the front. With neither end known, both forms draw nothing: form A disposes the
-card in `closeCard`, form B returns before recording. A card missing is a gap a reader can see, and a
-card anchored to absolute line 0 and counted to a later command's cursor is a lie told with
-confidence. `draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it in
-both forms.
+growing it. With neither end known both forms draw nothing: form A disposes the card in `closeCard`,
+form B returns before recording. A card missing is a gap a reader can see, and a card anchored to
+absolute line 0 and counted to a later command's cursor is a lie told with confidence.
+`draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it in both forms.
+
+**Form B's copy to the cursor is the last inference either form makes, and this is what a reader may
+see in it.** With the end unknown and the Block's own first row still in the buffer, form B
+serializes from that row *to the cursor*, which is this Block's last row only while its finish event
+has beaten the next command's bytes. So a card drawn on that arm can carry the row the shell drew the
+next prompt on, and, where the event crossed after the next command had written, that command's rows
+as well, counted into the N its header states. The arm is bounded at the front and nowhere else: the
+Block's own first row is what the range starts at, which is why a Block with neither end known draws
+nothing rather than copying from line 0. It was kept rather than removed because the states above are
+ones a Block's shell has usually just exited under, where the cursor really is where that command
+stopped, and removing it would cost those Blocks a card without making any other card more true. It
+is written here rather than left in a comment because a reader looking at such a card cannot tell
+from its face which rows it is holding.
 
 **Every finish event spends its queue entry, whatever it then decides to draw.** The pairing is by
 order, so an event that returned without taking its entry would leave the queue owed one for the life
