@@ -4253,7 +4253,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // zeroed, so a `>` would warn once for every event while the backlog stayed above
           // the line; the count moves by one at a time, so equality is the crossing.
           if (handles.blockStartsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
-            resetBlockPairing(handles.blockStartsAhead, "events");
+            resetBlockPairing(handles.blockStartsAhead, "start-events");
           }
         }
         notePairingSettled();
@@ -4791,7 +4791,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
     }
 
-    function resetBlockPairing(unpaired: number, direction: "marks" | "events"): void {
+    function resetBlockPairing(
+      unpaired: number,
+      direction: "start-marks" | "start-events" | "end-marks" | "end-events",
+    ): void {
       releaseBlockPairing();
       // The release happens every time the tripwire is crossed, because that is the memory
       // bound; the line is written once per failure. See `Handles.pairingReported`.
@@ -4862,7 +4865,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // This mark goes with the backlog it crossed the line on, counted first so that the
         // number the Debug line states is the number of starts still owed an answer.
         handles.startRowsForgotten += 1;
-        resetBlockPairing(unpaired, "marks");
+        resetBlockPairing(unpaired, "start-marks");
         return;
       }
       const marker = promptRowMarker();
@@ -4907,7 +4910,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const unpaired = handles.blockEndRows.length + 1;
       if (unpaired === MAX_UNPAIRED_BLOCK_STARTS + 1) {
         handles.endRowsForgotten += 1;
-        resetBlockPairing(unpaired, "marks");
+        resetBlockPairing(unpaired, "end-marks");
         return;
       }
       // The row above the mark's own whenever the shell was at the start of a fresh one,
@@ -4954,7 +4957,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (handles.blockEndRows.length === 0) {
         handles.blockEndsAhead += 1;
         if (handles.blockEndsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
-          resetBlockPairing(handles.blockEndsAhead, "events");
+          resetBlockPairing(handles.blockEndsAhead, "end-events");
         }
         return null;
       }

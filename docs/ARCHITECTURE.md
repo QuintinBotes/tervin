@@ -1621,19 +1621,24 @@ of a discarded start pair with the marker of a command that ran *after* the rese
 before it took a new command's prompt row: the review reproduced that with event 1 landing on command
 1,026's prompt. `Handles.startRowsForgotten` and `endRowsForgotten` are what survive instead, one per
 released entry, each spent by the next event on that channel before the queue is read. What such an
-event is given is no row at all, so the Block is drawn no card: every row still queued belongs to a
-command that ran after the reset and the cursor is another command's too, and the honesty rule
-prefers a gap a reader can see to a header on a row the Block never wrote. The credit in the other
-direction is the accounting there, so it is no longer zeroed either.
+event is given is no row at all, because every row still queued belongs to a command that ran after
+the reset. On the start channel that is a Block drawn no card, since neither form draws one with no
+first row; on the end channel it is a Block closed with no observed end, which is form A keeping the
+rows it had and form B falling to the arm two paragraphs above. The credit in the other direction is
+the accounting there, so it is no longer zeroed either.
 
-**The Debug line says what the pane does now rather than what it might do.** It promised that "Blocks
-in flight may show their headers at the cursor", and in the state this fires in the cursor is another
-command's row, so the sentence offered as a fallback the exact defect the recovery exists to prevent.
-It now names the two halves of the recovery in the direction that failed, and it is written once per
-failure rather than once per command: with the credit kept, a pane sitting exactly at the tripwire
-crosses it again on every command, which `Handles.pairingReported` is what stops. That flag clears
-the moment both queues are empty and nothing is owed in either direction, which is the pairing
-observably back in step rather than a guess that it might be.
+**The Debug line says what the pane does now rather than what it might do, and it counts the queue
+that overflowed.** It promised that "Blocks in flight may show their headers at the cursor", and in
+the state this fires in the cursor is another command's row, so the sentence offered as a fallback
+the exact defect the recovery exists to prevent. `lineFromPairingReset` now takes one of four
+directions rather than two, because a pane can cross the tripwire on its command starts or on its
+command ends and the line said "counted N command starts" for all four: a pane that fell behind on
+its end marks reported a count of starts it had never counted, which is the same untrue sentence
+again one channel over. Each of the four says what was counted and what the release costs, and it is
+written once per failure rather than once per command: with the credit kept, a pane sitting exactly
+at the tripwire crosses it again on every command, which `Handles.pairingReported` is what stops.
+That flag clears the moment both queues are empty and nothing is owed in either direction, which is
+the pairing observably back in step rather than a guess that it might be.
 
 **N is what was retained, and the rows that went are counted nowhere**, which is the honesty rule
 deciding what the sentence may say. Nothing observed a count: `Marker.dispose` sets the line to `-1`
