@@ -141,6 +141,11 @@ import {
   subscribeCards,
 } from "../terminal/blockcards";
 import type { CardView } from "../terminal/blockcards";
+// The evidence that separates a scrollback trim from the other ways a marker dies. Read by
+// both forms, because a card drawn from absolute line 0 after something that was not a trim
+// is the same wrong header in either of them.
+import { frontTrimEvidence, frontTrimmed, watchFrontTrims } from "../terminal/fronttrim";
+import type { FrontTrimEvidence } from "../terminal/fronttrim";
 import { disposePathsOn, refreshPaths } from "../terminal/pathdecorations";
 import { BlockHeader } from "../terminal/BlockHeader";
 // Form B of the glass well, behind the other arm of the same setting, and kept in its own
@@ -357,6 +362,19 @@ interface Handles {
    * that would remove it.
    */
   trimmedBlocks: Set<string>;
+  /**
+   * Start markers whose disposal has not been classified yet, and what was seen at it.
+   *
+   * A disposal says a row has gone and never says why, and the evidence that separates a
+   * scrollback trim from the `\x1b[2J` a full-screen program opens with has to be read in
+   * two places: at the disposal, where the buffer is still in the state that killed the
+   * row, and after the parse run, where the sentinel `fronttrim.ts` holds has finished
+   * being disposed itself. So the disposal records what it saw here and the verdict is
+   * taken a microtask later, or by `finishBlockB` if that reaches the Block first.
+   *
+   * Bounded by the same 500 as the sets around it, and for the same reason.
+   */
+  trimCandidates: Map<string, FrontTrimEvidence>;
   /**
    * Blocks whose own start was marked on the alternate buffer, for form B.
    *
@@ -1837,6 +1855,7 @@ export function clearPane(paneId: string): void {
   disposeCardsOn(handles.term);
   handles.blockStarts.clear();
   handles.trimmedBlocks.clear();
+  handles.trimCandidates.clear();
   // And the third of form B's collections, so a clear leaves nothing behind that could
   // still draw a card for a Block in flight. What this one holds would survive a clear
   // truthfully, since its rows were the program's and were never in this buffer, but a
@@ -3374,6 +3393,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         blockStartsAhead: 0,
         blockStarts: new Map(),
         trimmedBlocks: new Set(),
+        trimCandidates: new Map(),
         altStartedBlocks: new Set(),
         selectionFrom: null,
         altSinceBlockStart: false,
@@ -4080,6 +4100,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       publishAltScreen(paneId, term.buffer.active.type === "alternate");
     });
 
+    // Armed with the terminal rather than with the first Block, because the sentinel is only
+    // evidence about the trims that happen after it is registered and a Block's own marker
+    // must never be the older of the two by accident.
+    watchFrontTrims(term);
+
     const startedUnlisten = api.on<api.BlockSummary>("block://started", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
       // A Block formed here, which is the strongest evidence there is that something in
@@ -4193,10 +4218,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             if (handles.blockStarts.get(block.id)?.marker !== marker) return;
             handles.blockStarts.delete(block.id);
             // A trimmed row is remembered as one rather than dropped, so the card this
-            // Block gets is the rows it has left rather than nothing at all. Three
-            // conditions tell a trim from the other ways a marker dies, the same three
-            // form A's re-anchor asks, and each of the three would otherwise draw a card
-            // over rows the Block never wrote.
+            // Block gets is the rows it has left rather than nothing at all. What tells a
+            // trim from the other ways a marker dies is the same evidence form A's
+            // re-anchor asks for, and each of the others would otherwise draw a card over
+            // rows the Block never wrote.
             //
             // The marker was registered on the normal buffer, and the normal buffer is
             // what is on now. Both, rather than either: a marker registered while a
@@ -4205,20 +4230,18 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // before it switches the active buffer, so reading the active buffer alone
             // leaves the answer resting on an ordering inside xterm.
             //
-            // And the buffer holds every row it can, which is the only state a scroll
-            // trims a line in: `CircularList.push` fires `onTrim` only at `maxLength`,
-            // and `\x1b[3J` shortens the list before its own trim fires, so a cleared
-            // scrollback reads as the absence it is. `term.clear()` is the one killer
-            // this cannot see, because it disposes the markers before it shortens the
-            // buffer, and `clearPane` lets these entries go before it calls it.
+            // And the buffer's own first line has gone with it, which is what a scrollback
+            // trim does and what `\x1b[2J` and `CSI M` do not. Captured here because here
+            // is the only moment the buffer is in the state that killed this row; settled
+            // below, because the verdict needs the parse run to have finished.
             const buffer = term.buffer.active;
-            const full = buffer.length >= term.rows + (term.options.scrollback ?? 1000);
-            if (!onNormalBuffer || buffer.type !== "normal" || !full) return;
-            handles.trimmedBlocks.add(block.id);
-            for (const oldest of handles.trimmedBlocks) {
-              if (handles.trimmedBlocks.size <= 500) break;
-              handles.trimmedBlocks.delete(oldest);
+            if (!onNormalBuffer || buffer.type !== "normal") return;
+            handles.trimCandidates.set(block.id, frontTrimEvidence(term));
+            for (const oldest of handles.trimCandidates.keys()) {
+              if (handles.trimCandidates.size <= 500) break;
+              handles.trimCandidates.delete(oldest);
             }
+            queueMicrotask(() => settleFrontTrim(block.id));
           });
           // The same 500 the list above carries, for the same stated reason: a Block that
           // starts and never reports an end leaves an entry, and a session that never
@@ -4270,6 +4293,31 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     });
 
     /**
+     * Decide whether one recorded disposal was a scrollback trim, once and for good.
+     *
+     * Called from the microtask the disposal queues and again by `finishBlockB`, because
+     * either can reach a Block first: `WriteBuffer` runs a write callback synchronously
+     * inside the parse loop, so a finish event queued before the run that killed the row
+     * can be answered ahead of any microtask. Idempotent, and the answer is frozen the
+     * first time it is asked rather than re-derived later, because the evidence is about
+     * the run the row died in and a trim two commands afterwards is not that run.
+     */
+    function settleFrontTrim(blockId: string): void {
+      const at = handles.trimCandidates.get(blockId);
+      if (!at) return;
+      handles.trimCandidates.delete(blockId);
+      if (!frontTrimmed(term, at)) return;
+      handles.trimmedBlocks.add(blockId);
+      // The same 500 the collections around it carry, for the same stated reason: a Block
+      // that starts and never reports an end leaves an entry, and a session that never
+      // scrolls trims nothing that would remove it.
+      for (const oldest of handles.trimmedBlocks) {
+        if (handles.trimmedBlocks.size <= 500) break;
+        handles.trimmedBlocks.delete(oldest);
+      }
+    }
+
+    /**
      * The same event, answered the way form B answers it.
      *
      * The Block's rows are *copied* out of the live terminal and written into a card of
@@ -4308,6 +4356,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // recorded" rather than "a row was trimmed": a second classifier working from less
         // evidence is how the two came to be confused in the first place.
         const start = held && held.marker.line >= 0 ? held.marker : null;
+        // Settled here as well as from its own microtask, because either can be the first
+        // to reach this Block. See `settleFrontTrim`.
+        settleFrontTrim(block.id);
         const trimmed = handles.trimmedBlocks.delete(block.id);
         // And the third answer, decided at the start for the same reason the trim is decided
         // at the disposal: that is the only moment the evidence exists.

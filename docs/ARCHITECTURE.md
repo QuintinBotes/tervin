@@ -1557,15 +1557,49 @@ before it fires, so a marker trimmed out of the buffer cannot say how far below 
 `api.BlockSummary` carries `output_total` in bytes and `output_truncated` as a flag, neither of which
 is a row count. The retained count may be stated because it is read off the buffer.
 
-**Not every disposed marker is a trimmed row, and each form asks the same three conditions.** Form A
-asks them in `reanchorCard`, off `Card.onNormalBuffer` and `bufferIsFull`; form B asks them in the
-start marker's own `onDispose`, off the `BlockStart` record it keeps beside the marker. The marker
-was registered while the normal buffer was on, and the normal buffer is still on: both, rather than
+**Not every disposed marker is a trimmed row, and both forms read one answer.** The marker was
+registered while the normal buffer was on, and the normal buffer is still on: both, rather than
 either, because `BufferSet.activateNormalBuffer` disposes the alternate screen's markers wholesale
 when a full-screen program exits, and it does that *before* it switches the active buffer, so a form
-reading only the active buffer would be resting on an ordering inside xterm. And the buffer holds
-every row it can, which is the only state a scroll trims a line in, since `CircularList.push` fires
-`onTrim` only at `maxLength` and `\x1b[3J` shortens the list before its own trim fires.
+reading only the active buffer would be resting on an ordering inside xterm. And the buffer's own
+first line went with the row, which is what `ui/src/terminal/fronttrim.ts` observes.
+
+**That module exists because "the buffer holds every row it can" was used as the evidence and is
+not.** A trim does leave the buffer full, so the test never said anything false about a trim; it says
+nothing at all about the other killers, and two ordinary sequences pass it. `\x1b[2J`, which is what
+`clear` writes and what a full-screen program writes as it starts, blanks each row on the grid
+through xterm's `_resetBufferLine`, which disposes every marker on the row it blanks while the buffer
+is exactly as full as it was. `CSI M` disposes the markers inside the deleted range and inserts a
+blank line at the bottom of the scroll region, so the length is one short of full for the length of
+the disposal and back at full by the next frame; that is why the deletion reached form A, whose
+re-anchor runs a frame later, and not form B, whose classifier runs inside the disposal. Measured at
+xterm 6.0.0 in jsdom, and both are now refused by both forms:
+`does_not_read_a_line_deleted_out_of_the_grid_as_a_scrollback_trim` and
+`never_calls_a_start_row_a_program_erased_off_the_grid_a_trimmed_one`.
+
+**The evidence is a sentinel marker on the buffer's first line.** A front trim is the one event that
+must dispose it, since `Buffer.addMarker` subtracts the trimmed amount from every marker's line and
+disposes the ones that go below zero. It is read in two places because the disposal order is not
+ours to choose: marker handlers run in registration order, so a Block's marker may be older or newer
+than the sentinel, and in one of those orders the sentinel's own disposal has not run yet. What is
+captured inside the disposal is a pair, whether the sentinel had already gone and how many trims had
+been counted, and the verdict is taken after the parse run from both halves. Fullness is still
+required and is now captured at the disposal rather than a frame later, which is what refuses a
+scrollback erased with `\x1b[3J` and refilled before the re-anchor frame runs. Form A settles the
+verdict into `Card.trimmed` from a microtask and reads it in `reanchorCard`; form B settles
+`Handles.trimCandidates` into `trimmedBlocks` from the same microtask, or from `finishBlockB` when a
+write callback reaches the Block first, because `WriteBuffer` runs those callbacks synchronously
+inside its parse loop.
+
+**What the sentinel cannot see is written down rather than argued away.** A parse run that trims the
+front *and* erases or deletes the Block's own row is read as a trim, because the evidence is per run
+rather than per row and nothing in xterm's public surface says which of the two killed a particular
+marker. A deletion whose range starts at the buffer's own first line disposes the sentinel like a
+trim, which needs `baseY` to be zero and so needs a buffer that is not full, which is the second
+reason fullness is still asked for. And `term.clear()` disposes every marker in the buffer, the
+sentinel included, *before* it shortens the buffer, so it would read as a trim; `clearPane` is its
+only caller and it lets both forms' markers go before it clears, which is where that case is
+answered.
 
 **The first of those three is the marker's provenance, and it is observed where the marker is made
 rather than read off the screen later.** A queued command start carries the buffer it was registered

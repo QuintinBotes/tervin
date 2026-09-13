@@ -790,6 +790,46 @@ describe("a finished Block becoming its own terminal", () => {
     expect(card.querySelector(".block-card-note")).toBeNull();
   });
 
+  it("never_calls_a_start_row_a_program_erased_off_the_grid_a_trimmed_one", async () => {
+    await onAFullBuffer();
+    output(`${PROMPT}${PROMPT_END}printf hi\r\n${COMMAND_START}`);
+    emit("block://started", summary({ id: "block-1", command: "printf hi" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output("hi\r\n");
+    await waitFor(() => expect(serialisePane(PANE)).toContain("hi"));
+
+    // `\x1b[2J`, which is what `clear` writes and what a full-screen program writes as it
+    // starts. xterm erases each row on the grid through `_resetBufferLine`, and that
+    // disposes every marker on the row it blanks. Nothing about the buffer moves: it held
+    // every row it can before the sequence and it holds every row it can after it, so the
+    // one test this used to make cannot tell this from the scrollback taking a row.
+    output("\x1b[2J");
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "printf hi", status: "succeeded", exit_code: 0 }),
+    );
+    // Two turns of the event loop, because the card is recorded from a `term.write`
+    // callback and `WriteBuffer` reaches one from a timer rather than a microtask. A
+    // `waitFor` cannot stand in for it here: what this case asserts is an absence.
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    // No card, which is this case's claim. A card called trimmed here would be copied from
+    // absolute line 0, and the rows there are the sixty another command wrote: this Block's
+    // row was blanked where it stood rather than taken off the front of the buffer.
+    expect(blocksOn(PANE)).toHaveLength(0);
+    expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+    // And the row a card called trimmed would have been copied from, named: `\x1b[2J`
+    // blanks the grid and leaves the scrollback alone, so absolute line 0 is still the
+    // last row of the sixty another command wrote.
+    expect(liveRows()[0]).toContain("old-");
+  });
+
   it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
     await onAFullBuffer();
     emit("block://started", summary({ id: "block-1", command: "pnpm build" }));

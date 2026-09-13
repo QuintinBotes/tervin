@@ -58,6 +58,7 @@
 
 import type { IDecoration, IDecorationOptions, IMarker, Terminal } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
+import { frontTrimEvidence, frontTrimmed, watchFrontTrims } from "./fronttrim";
 
 /**
  * The most cards one window holds at once, across every pane.
@@ -268,6 +269,16 @@ interface Card {
   onNormalBuffer: boolean;
   /** The frame callback that will re-anchor this card, or null when none is pending. */
   reanchor: number | null;
+  /**
+   * This card's own row was trimmed off the front of the buffer, or null before it is known.
+   *
+   * Written from a microtask scheduled at the marker's disposal and read from the frame the
+   * re-anchor is deferred to, which is always the later of the two. Null is "no disposal has
+   * been classified", which is the state every live card is in and the state a card whose
+   * classification never ran is left in: a re-anchor reads it as "not a trim", because a
+   * card that cannot say its rows moved down has nothing to move down to.
+   */
+  trimmed: boolean | null;
   beganBeforeScrollback: boolean;
   status: BlockStatus;
   durationMs: number | null;
@@ -459,23 +470,6 @@ function disposeCard(card: Card): void {
 }
 
 /**
- * The buffer holds every row it can, which is the only state xterm trims a line in.
- *
- * `Buffer.addMarker` disposes a marker when a trim pushes its line below zero, and a trim
- * happens only on a push into a full `CircularList`. Nothing else that kills a marker
- * leaves the buffer in this state by the time this is asked: `term.clear()` disposes every
- * marker and then leaves the buffer at one screen, and this runs a frame after the
- * disposal, which is on the far side of that. So this is what tells a trimmed row from a
- * cleared one, and without it a cleared pane would re-anchor every card it held onto rows
- * the Blocks never wrote. Read at the disposal instead it would answer the other way, which
- * is why `clearPane` lets both forms' markers go before it clears. `?? 1000` is xterm's own
- * default for a terminal opened without the option, which `TerminalPane` never is.
- */
-function bufferIsFull(term: Terminal): boolean {
-  return term.buffer.active.length >= term.rows + (term.options.scrollback ?? 1000);
-}
-
-/**
  * Watch this card's own marker, so the card outlives the row it was opened on.
  *
  * Re-registered on every re-anchor, because the marker it follows is a new one each time
@@ -486,6 +480,15 @@ function watchStart(card: Card): void {
     // The registry has already let this card go: `disposeCard` removes it from the map
     // before it disposes this marker, so that path is not a trim and draws nothing again.
     if (cards.get(card.blockId) !== card) return;
+    // Captured here because here is the only moment the buffer is in the state that killed
+    // this row, and settled in a microtask because the verdict needs the whole parse run to
+    // have finished. See `fronttrim.ts` for both halves of that.
+    const at = frontTrimEvidence(card.term);
+    card.trimmed = null;
+    queueMicrotask(() => {
+      if (cards.get(card.blockId) !== card) return;
+      card.trimmed = frontTrimmed(card.term, at);
+    });
     scheduleReanchor(card);
   });
 }
@@ -530,9 +533,12 @@ function reanchorCard(card: Card): void {
   if (cards.get(card.blockId) !== card) return;
   const term = card.term;
   const buffer = term.buffer.active;
-  // Not every disposed marker is a trimmed row, and each of the three ways it is not would
-  // put this card over rows that are not the Block's. `onNormalBuffer` and the buffer type
-  // are the alternate screen from both ends; `bufferIsFull` is a clear or a reset.
+  // Not every disposed marker is a trimmed row, and each of the ways it is not would put
+  // this card over rows that are not the Block's. `onNormalBuffer` and the buffer type are
+  // the alternate screen from both ends; `card.trimmed` is the sentinel on the buffer's own
+  // first line, which is what tells a trim from the `\x1b[2J` a full-screen program opens
+  // with and from the `CSI M` a program deletes a line with. It used to be "the buffer holds
+  // every row it can", which both of those are also true of.
   //
   // The first of the three is where form A draws nothing at all for a Block, and form B
   // draws it a header with no rows. That is a difference in what the two forms *are* rather
@@ -543,7 +549,7 @@ function reanchorCard(card: Card): void {
   // and it belongs to other commands, which is the claim this branch exists to refuse. So
   // the card goes, and the Block is one form A says nothing about rather than one it
   // misplaces. Form B's answer is `Handles.altStartedBlocks` in `TerminalPane`.
-  if (!card.onNormalBuffer || buffer.type !== "normal" || !bufferIsFull(term)) {
+  if (!card.onNormalBuffer || buffer.type !== "normal" || card.trimmed !== true) {
     disposeCard(card);
     notify();
     return;
@@ -567,6 +573,10 @@ function reanchorCard(card: Card): void {
   }
 
   card.start = start;
+  // Back to "no disposal has been classified", so the next one is decided on its own
+  // evidence rather than on this one's. A card that has been trimmed once is not a card
+  // every later disposal may be read as a trim for.
+  card.trimmed = null;
   card.beganBeforeScrollback = true;
   card.rows = Math.max(1, last + 1);
   // A Block that ended while a full-screen program held the grid has no end marker:
@@ -719,6 +729,9 @@ export function openCard(
 ): boolean {
   if (start.isDisposed || start.line < 0) return false;
   if (cards.has(blockId)) return false;
+  // Armed before the card's own marker can die, because the sentinel is only evidence about
+  // the trims that happen after it is registered.
+  watchFrontTrims(term);
 
   const card: Card = {
     blockId,
@@ -728,6 +741,7 @@ export function openCard(
     end: null,
     onNormalBuffer: meta.onNormalBuffer,
     reanchor: null,
+    trimmed: null,
     beganBeforeScrollback: false,
     status: "running",
     durationMs: null,

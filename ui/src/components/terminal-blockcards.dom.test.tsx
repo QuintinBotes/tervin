@@ -699,6 +699,72 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(buffer()).toContain("line-59");
   });
 
+  it("does_not_read_a_line_deleted_out_of_the_grid_as_a_scrollback_trim", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
+    });
+    await atAPrompt();
+    // Sixty rows of other commands' output on one row of scrollback, so the buffer holds
+    // every row it can before this Block starts. That is the state that makes the disposal
+    // below ambiguous, and it is the whole of what "the buffer is full" could ever say.
+    for (let i = 0; i < 60; i++) output(`other-${i}\r\n`);
+
+    output(PROMPT_START + PROMPT + PROMPT_END + "printf hi\r\n" + COMMAND_START);
+    emit("block://started", summary({ id: "block-1", command: "printf hi" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    output("hi\r\n");
+    await waitFor(() => expect(buffer()).toContain("hi"));
+    expect(cards()[0]!.startLine).toBeGreaterThan(0);
+
+    // `CSI M` on the card's own row, which is two rows above the cursor: the prompt row,
+    // the row the output went on, and the row the cursor is resting on. xterm disposes a
+    // marker inside a deleted range and then inserts a blank line at the bottom of the
+    // scroll region, so the buffer is back at its full length before the re-anchor frame
+    // runs and nothing about its length distinguishes this from a trim.
+    output("\x1b[2A\x1b[M");
+
+    // Nothing, which is this case's claim. The rows this card would be re-anchored over
+    // are the sixty another command wrote, and its own row was taken out of the middle of
+    // the grid rather than off the front of the buffer.
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(rows()[0]).toContain("other-");
+  });
+
+  it("does_not_read_a_cleared_scrollback_and_a_refill_inside_one_frame_as_a_trim", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 40 } });
+    });
+    await atAPrompt();
+    // A Block that ended while a full-screen program held the grid, which is the one that
+    // reaches the re-anchor with no marker on its last row: `closeCard` refuses to register
+    // one on the alternate screen, because it would die with the program that claimed it.
+    output(PROMPT_START + PROMPT + PROMPT_END + "vim README.md\r\n" + COMMAND_START);
+    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    output(ALT_ON + "~\r\n~\r\n");
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),
+    );
+    await waitFor(() => expect(cards()[0]!.status).toBe("succeeded"));
+    output(ALT_OFF);
+
+    // A second command pushes the first one's rows above the viewport, and then a program
+    // erases the scrollback with `\x1b[3J` and writes enough to fill the buffer again, all
+    // inside one write and so inside one frame. `\x1b[3J` shortens the buffer at the moment
+    // it takes those rows, which is the moment the card's marker dies; by the time the
+    // re-anchor frame runs the refill has put the length back where a trim would have left
+    // it, and only evidence taken at the disposal can still tell the two apart.
+    output(PROMPT_START + PROMPT + PROMPT_END + "printf second\r\n" + COMMAND_START);
+    for (let i = 0; i < 30; i++) output(`second-${i}\r\n`);
+    output("\x1b[3J");
+    for (let i = 0; i < 40; i++) output(`refill-${i}\r\n`);
+
+    // No card, rather than one anchored to a row the refill wrote. The rows this Block had
+    // went with the scrollback the program erased, and nothing left in the buffer is its.
+    await waitFor(() => expect(cards()).toHaveLength(0));
+  });
+
   it("carries_the_exit_status_the_shell_reported_onto_the_card_and_its_header", async () => {
     await atAPrompt();
     emit("block://started", summary({}));
