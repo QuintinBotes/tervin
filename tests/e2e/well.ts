@@ -3,13 +3,13 @@
  * well, form A" and "The glass well, form B".
  *
  * `well.e2e.ts` is the half that needs a window: it opens the real application, makes
- * real Blocks in a real pane and reads timestamps back over WebDriver. This file is
- * everything that does not need one, held apart for the reason `renderer-comparison.ts`
- * gives for the same split: a median, a frame budget and a file name are claims a test
- * can check in milliseconds, and a claim nobody checks is how a published table drifts
- * from the run it came from.
+ * real Blocks in a real pane and reads timestamps back over WebDriver. This file holds
+ * the arithmetic, file layout and probe helpers the spec serializes into that window.
+ * They live here so tests can check the arithmetic and drive the probes against real
+ * xterm under jsdom without launching the application.
  *
- * `well.test.ts` is that test. Nothing here launches anything.
+ * `well.test.ts` holds the arithmetic; `well-probe.dom.test.ts` holds the probes and the
+ * drain evidence. Nothing here launches anything.
  *
  * ## What the numbers are
  *
@@ -50,6 +50,172 @@ export const WELL_ARTEFACT_DIR = path.join(artifactDir, "well");
 
 /** The file every scenario appends its readings to. */
 export const wellResultFile = path.join(WELL_ARTEFACT_DIR, "well.json");
+
+/** Evidence survives a refusal, so a missed callback has a named end of the walk. */
+export interface WalkProbeEvidence {
+  fired: boolean;
+  element: boolean;
+  line: number;
+  bufferLengthAtInstall: number;
+}
+
+export interface WalkProbeReadiness {
+  ready: boolean;
+  low: WalkProbeEvidence | null;
+  high: WalkProbeEvidence | null;
+}
+
+/** Warm-up callbacks must not enter the samples that a row publishes. */
+export interface WalkProbeState {
+  walk: number[];
+  lowAt: number;
+  sampling: boolean;
+  probes: (() => void)[];
+  extra: (() => void)[];
+  ends: Partial<Record<"low" | "high", () => WalkProbeEvidence>>;
+  evidence: () => WalkProbeReadiness;
+}
+
+/**
+ * Runs in the page, with the viewport parked by the caller as before. The marker
+ * arithmetic and onRender interval are unchanged; only observed readiness can arm them.
+ */
+export function registerWalkProbe(paneId: string, which: "low" | "high"): boolean {
+  const w = window as unknown as {
+    __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+    __well?: WalkProbeState;
+  };
+  const term = w.__tervinWell.handles.get(paneId)!.term;
+  if (!w.__well) {
+    const ends: WalkProbeState["ends"] = {};
+    w.__well = {
+      walk: [], lowAt: 0, sampling: false, probes: [], extra: [], ends,
+      evidence: () => {
+        const low = ends.low?.() ?? null;
+        const high = ends.high?.() ?? null;
+        return { ready: !!(low?.fired && low.element && high?.fired && high.element), low, high };
+      },
+    };
+  }
+  const state = w.__well;
+  const buffer = term.buffer.active;
+  const bufferLengthAtInstall = buffer.length;
+  const line = which === "low" ? buffer.viewportY : buffer.baseY + buffer.cursorY;
+  const marker = term.registerMarker(line - (buffer.baseY + buffer.cursorY));
+  if (!marker) return false;
+  const decoration = term.registerDecoration({ marker, x: 0, width: 1, height: 1, layer: "top" });
+  if (!decoration) {
+    marker.dispose();
+    return false;
+  }
+  let fired = false;
+  decoration.onRender(() => {
+    fired = true;
+    if (!state.sampling) return;
+    if (which === "low") {
+      state.lowAt = performance.now();
+    } else if (state.lowAt > 0) {
+      state.walk.push(performance.now() - state.lowAt);
+      state.lowAt = 0;
+    }
+  });
+  state.ends[which] = () => ({
+    fired,
+    element: decoration.element?.isConnected === true,
+    line: marker.line,
+    bufferLengthAtInstall,
+  });
+  state.probes.push(() => {
+    decoration.dispose();
+    marker.dispose();
+  });
+  return true;
+}
+
+/**
+ * Serialized into the page by WebDriver, so this helper has no module dependencies.
+ *
+ * Block completion crosses a different transport from terminal bytes. A quiet buffer
+ * alone can therefore be an unfinished one. Require the final command's echo, every
+ * output row and its following prompt, plus a write callback and a quiet parsing interval.
+ * `onWriteParsed` also notices writes after scrollback fills, when length stops changing.
+ * This is for this spec's finite `seq` workload; it cannot certify an idle background job.
+ */
+export async function waitForWalkDrain(
+  paneId: string,
+  finalCommand: string,
+  outputRows: number,
+  timeoutMs: number,
+  quietMs: number,
+  pollMs: number,
+): Promise<{ ready: boolean; finalOutput: boolean; parsed: number; bufferLength: number }> {
+  const w = window as unknown as {
+    __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+    __pump: { queue: [number, FrameRequestCallback][] };
+  };
+  const term = w.__tervinWell.handles.get(paneId)!.term;
+  let parsed = 0;
+  let lastParsed = Date.now();
+  let fenced = false;
+  const listener = term.onWriteParsed(() => {
+    parsed++;
+    lastParsed = Date.now();
+  });
+  const deadline = Date.now() + timeoutMs;
+  try {
+    term.write("", () => { fenced = true; });
+    for (;;) {
+      const due = w.__pump.queue;
+      w.__pump.queue = [];
+      for (const entry of due) entry[1](performance.now());
+      const buffer = term.buffer.active;
+      const cursor = buffer.baseY + buffer.cursorY;
+      const text = (line: number): string => buffer.getLine(line)?.translateToString(true) ?? "";
+      let finalOutput = text(cursor - outputRows - 1).endsWith(finalCommand) &&
+        /^tervin [#%] $/.test(buffer.getLine(cursor)?.translateToString(false, 0, buffer.cursorX) ?? "");
+      for (let row = 1; row <= outputRows && finalOutput; row++) {
+        finalOutput = text(cursor - outputRows - 1 + row) === String(row);
+      }
+      const ready = fenced && finalOutput && Date.now() - lastParsed >= quietMs;
+      if (ready || Date.now() >= deadline) {
+        return { ready, finalOutput, parsed, bufferLength: buffer.length };
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+    }
+  } finally {
+    listener.dispose();
+  }
+}
+
+/**
+ * Registration is not evidence of a working probe. Require a callback from each end
+ * and an element still attached to the document before the timing loop can be armed.
+ * A refresh retries creation only on the parked viewport; it never relocates a marker
+ * to turn a failed bracket into a timing of a different part of the walk.
+ * Like the drain helper, this runs as a serialized function inside the measured page.
+ */
+export async function waitForWalkProbes(
+  paneId: string,
+  timeoutMs: number,
+  pollMs: number,
+): Promise<WalkProbeReadiness> {
+  const w = window as unknown as {
+    __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+    __well: { evidence: () => WalkProbeReadiness };
+    __pump: { queue: [number, FrameRequestCallback][] };
+  };
+  const term = w.__tervinWell.handles.get(paneId)!.term;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    term.refresh(0, term.rows - 1);
+    const due = w.__pump.queue;
+    w.__pump.queue = [];
+    for (const entry of due) entry[1](performance.now());
+    const seen = w.__well.evidence();
+    if (seen.ready || Date.now() >= deadline) return seen;
+    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+  }
+}
 
 /**
  * A rectangle in device pixels, the unit a screenshot is cropped in.

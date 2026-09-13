@@ -87,8 +87,9 @@
  *
  * A probe's element exists only once its row has been inside the viewport during a
  * refresh, which is also true of every row tint form A registers, so the probes are
- * installed with the viewport parked on their rows and a frame pumped before the next
- * step.
+ * installed only after the final command's output and prompt have parsed and parsing
+ * has gone quiet. Registration still parks the viewport on each probe's row. Both must
+ * then fire with an attached element before sampling; otherwise row (2) is not taken.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -121,12 +122,16 @@ import {
   notTaken,
   pixelAt,
   rangeOf,
+  registerWalkProbe,
   screenIsLocked,
   spread,
   taken,
+  waitForWalkDrain,
+  waitForWalkProbes,
   writeWellPicture,
   xtermVersion,
 } from "./well";
+import type { WalkProbeReadiness, WalkProbeState } from "./well";
 
 /**
  * How many times each timing is taken.
@@ -161,6 +166,18 @@ const BLOCK_CHUNK = 25;
 
 /** Frames pumped per sampling run. Sixty, which is a second of a display that ran. */
 const FRAMES_PER_RUN = 60;
+
+// Ten seconds allows twenty quiet windows for the finite workload to catch up while
+// staying below WebDriver's script timeout. A slower drain is a named refusal.
+const WALK_DRAIN_WAIT_MS = 10_000;
+// Half a second exceeds xterm's 12 ms parsing slices; the final output check below
+// also has to pass, so quiet between two delayed chunks cannot certify completion.
+const WALK_QUIET_MS = 500;
+// Twenty reads per quiet window yield to writes instead of spinning in one page task.
+const WALK_POLL_MS = 25;
+// Three seconds gives creation many refresh opportunities without waiting forever for
+// an off-viewport probe that never had an element and cannot fire in this arrangement.
+const WALK_PROBE_WAIT_MS = 3_000;
 
 /** Frames row 6 pumps one at a time, so the shells' output arrives between them. */
 const YES_FRAMES = 40;
@@ -425,51 +442,9 @@ async function park(where: "top" | "bottom"): Promise<void> {
   await pump(4);
 }
 
-/** Park the viewport, then put a probe on the row it is parked on. */
+/** The viewport stays parked while registration's queued refresh creates the element. */
 async function installProbe(where: "low" | "high"): Promise<boolean> {
-  const made = await browser.execute(
-    function (paneId: string, which: string) {
-      const w = window as unknown as {
-        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
-        __well?: { walk: number[]; lowAt: number; probes: (() => void)[]; extra: (() => void)[] };
-      };
-      const term = w.__tervinWell.handles.get(paneId)!.term;
-      if (!w.__well) w.__well = { walk: [], lowAt: 0, probes: [], extra: [] };
-      const state = w.__well;
-      const buffer = term.buffer.active;
-      // The row the viewport is parked on, so the frame pumped after this registration
-      // makes the element. A probe with no element is skipped by the walk entirely.
-      const line = which === "low" ? buffer.viewportY : buffer.baseY + buffer.cursorY;
-      const marker = term.registerMarker(line - (buffer.baseY + buffer.cursorY));
-      if (!marker) return false;
-      const decoration = term.registerDecoration({
-        marker,
-        x: 0,
-        width: 1,
-        height: 1,
-        layer: "top",
-      });
-      if (!decoration) {
-        marker.dispose();
-        return false;
-      }
-      decoration.onRender(() => {
-        if (which === "low") {
-          state.lowAt = performance.now();
-        } else if (state.lowAt > 0) {
-          state.walk.push(performance.now() - state.lowAt);
-          state.lowAt = 0;
-        }
-      });
-      state.probes.push(() => {
-        decoration.dispose();
-        marker.dispose();
-      });
-      return true;
-    },
-    pane,
-    where,
-  );
+  const made = await browser.execute(registerWalkProbe, pane, where);
   await pump(4);
   return made;
 }
@@ -494,12 +469,13 @@ async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
   batchMs: number[];
   walkMs: number[];
   walkTotalMs: number;
+  probes: WalkProbeReadiness;
 }> {
   return await browser.execute(
     function (paneId: string, count: number) {
       const w = window as unknown as {
         __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
-        __well: { walk: number[]; lowAt: number };
+        __well: WalkProbeState;
         __pump: { queue: [number, FrameRequestCallback][] };
       };
       const term = w.__tervinWell.handles.get(paneId)!.term;
@@ -507,22 +483,37 @@ async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
       const pumpState = w.__pump;
       state.walk = [];
       state.lowAt = 0;
+      const probes = state.evidence();
+      if (!probes.ready) return { totalMs: 0, batchMs: [], walkMs: [], walkTotalMs: 0, probes };
+      state.sampling = true;
       const batches: number[] = [];
       let direction = -1;
       const runStart = performance.now();
-      for (let i = 0; i < count; i++) {
-        term.scrollLines(direction);
-        direction = -direction;
-        const due = pumpState.queue;
-        pumpState.queue = [];
-        const start = performance.now();
-        for (const entry of due) entry[1](start);
-        batches.push(performance.now() - start);
+      try {
+        for (let i = 0; i < count; i++) {
+          term.scrollLines(direction);
+          direction = -direction;
+          const due = pumpState.queue;
+          pumpState.queue = [];
+          const start = performance.now();
+          for (const entry of due) entry[1](start);
+          batches.push(performance.now() - start);
+        }
+      } finally {
+        // A callback that throws must not leave later warm-up frames in the sample list.
+        state.sampling = false;
+        state.lowAt = 0;
       }
       const total = performance.now() - runStart;
       let walkTotal = 0;
       for (const one of state.walk) walkTotal += one;
-      return { totalMs: total, batchMs: batches, walkMs: state.walk.slice(), walkTotalMs: walkTotal };
+      return {
+        totalMs: total,
+        batchMs: batches,
+        walkMs: state.walk.slice(),
+        walkTotalMs: walkTotal,
+        probes,
+      };
     },
     pane,
     frames,
@@ -959,7 +950,19 @@ describe("The glass well, form A, measured", () => {
     const startedAt = Date.now();
     await makeBlocks(BLOCKS);
     const blocksMs = Date.now() - startedAt;
-    await pump(4);
+    const drain = await browser.execute(
+      waitForWalkDrain, pane, `seq ${ROWS_PER_BLOCK} ; : ${BLOCKS}`, ROWS_PER_BLOCK,
+      WALK_DRAIN_WAIT_MS, WALK_QUIET_MS, WALK_POLL_MS,
+    );
+    if (!drain.ready) {
+      record(2, "the refresh walk per frame at 500 Blocks", notTaken(
+        `the pane did not finish draining within ${WALK_DRAIN_WAIT_MS} ms: the final ` +
+        `command's output and prompt must be parsed and parsing quiet for ${WALK_QUIET_MS} ms; ` +
+        `no walk probes were installed and no timing was taken`,
+        { drain },
+      ));
+      return;
+    }
     const beforeThePass = await drawing();
     // A pass over the buffer, because this window paints only when it is pumped and a
     // decoration whose row was never on screen during a refresh has no element. On a
@@ -976,7 +979,17 @@ describe("The glass well, form A, measured", () => {
     const low = await installProbe("low");
     await park("bottom");
     const high = await installProbe("high");
-    expect(low && high).toBe(true);
+    const probes = await browser.execute(waitForWalkProbes, pane, WALK_PROBE_WAIT_MS, WALK_POLL_MS);
+    if (!probes.ready) {
+      record(2, "the refresh walk per frame at 500 Blocks", notTaken(
+        `the walk probes were not ready within ${WALK_PROBE_WAIT_MS} ms: ` +
+        `low fired ${probes.low?.fired ?? false}, element attached ${probes.low?.element ?? false}; ` +
+        `high fired ${probes.high?.fired ?? false}, element attached ${probes.high?.element ?? false}; ` +
+        `an off-viewport decoration without an element cannot fire onRender; no timing was taken`,
+        { drain, registered: { low, high }, probes },
+      ));
+      return;
+    }
 
     const sweep: {
       extra: number;
@@ -1003,13 +1016,22 @@ describe("The glass well, form A, measured", () => {
       const samples: number[] = [];
       for (let run = 0; run < RUNS; run++) {
         const reading = await sampleFrames();
+        if (!reading.probes.ready || reading.walkMs.length === 0) {
+          await removeExtras();
+          record(2, "the refresh walk per frame at 500 Blocks", notTaken(
+            `the walk probes did not record a paired onRender sample at ${counted.elements} ` +
+            `elements in sampling run ${run + 1}; no timing is published for this row`,
+            { drain, probes: reading.probes, extra: already, walkSamples: reading.walkMs.length },
+          ));
+          return;
+        }
         expect(reading.batchMs.length).toBe(FRAMES_PER_RUN);
         // The run divided by its frames rather than the median of the frames. See
         // `sampleFrames`: this clock is clamped to a millisecond and the per-frame
         // figures are integers, so a median of them is a claim the clock cannot make.
         frames.push(reading.totalMs / FRAMES_PER_RUN);
         samples.push(reading.walkMs.length);
-        if (reading.walkMs.length > 0) walks.push(reading.walkTotalMs / reading.walkMs.length);
+        walks.push(reading.walkTotalMs / reading.walkMs.length);
       }
       sweep.push({
         extra: already,
@@ -1022,19 +1044,24 @@ describe("The glass well, form A, measured", () => {
         frameMs: frames,
         walkSamples: samples,
       });
-      console.log(
-        `[well] ${counted.elements} decoration elements: walk ` +
-          `${walks.length > 0 ? median(walks).toFixed(2) : "none"} ms, frame ` +
-          `${median(frames).toFixed(2)} ms`,
-      );
     }
 
     await removeExtras();
+
+    // A later empty sample refuses the whole row, including the log's timings.
+    for (const step of sweep) {
+      console.log(
+        `[well] ${step.elements} decoration elements: walk ` +
+          `${median(step.walkMs).toFixed(2)} ms, frame ${median(step.frameMs).toFixed(2)} ms`,
+      );
+    }
 
     record(
       2,
       "the refresh walk per frame at 500 Blocks",
       taken({
+        drain,
+        probes,
         blocks_asked: BLOCKS,
         rows_per_block: ROWS_PER_BLOCK,
         blocks_typed_in_ms: blocksMs,
