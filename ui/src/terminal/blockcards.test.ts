@@ -181,7 +181,7 @@ describe("opening a Block's card", () => {
     // convenience: a *running* card grows to whatever its output now covers on every
     // frame, so a geometry claim made after a frame on an open card would be measuring
     // the buffer's cursor rather than the three rows this test set up.
-    closeCard("block-1", "succeeded", 20, { kind: "unmarked" });
+    closeCard("block-1", "succeeded", 20, null);
     // The elements are what every claim below is read off, and xterm makes them inside a
     // refresh rather than at registration.
     await frames();
@@ -233,7 +233,7 @@ describe("opening a Block's card", () => {
     openCard(term, "block-1", term.registerMarker(-6)!, meta("make"));
     extendCard("block-1", 6);
     // Closed for the reason the test above gives: a running card grows on every frame.
-    closeCard("block-1", "succeeded", 20, { kind: "unmarked" });
+    closeCard("block-1", "succeeded", 20, null);
     await frames();
 
     const card = cardsOn(term)[0]!;
@@ -296,7 +296,7 @@ describe("closing and collapsing", () => {
     openCard(term, "block-1", markHere(term), meta("false"));
     expect(cardsOn(term)[0]!.status).toBe("running");
 
-    closeCard("block-1", "failed", 1_250, { kind: "unmarked" });
+    closeCard("block-1", "failed", 1_250, null);
     const card = cardsOn(term)[0]!;
     expect(card.status).toBe("failed");
     expect(card.durationMs).toBe(1_250);
@@ -308,7 +308,7 @@ describe("closing and collapsing", () => {
     await write(term, `${PROMPT_START}$ ${PROMPT_END}seq 5\r\n1\r\n2\r\n3\r\n4\r\n5\r\n`);
     openCard(term, "block-1", term.registerMarker(-6)!, meta("seq 5"));
     extendCard("block-1", 6);
-    closeCard("block-1", "succeeded", 12, { kind: "unmarked" });
+    closeCard("block-1", "succeeded", 12, null);
 
     const before = term.buffer.active.length;
     collapse("block-1");
@@ -345,7 +345,7 @@ describe("closing and collapsing", () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}true\r\n`);
     openCard(term, "block-1", markHere(term), meta("true"));
-    closeCard("block-1", "succeeded", 3, { kind: "unmarked" });
+    closeCard("block-1", "succeeded", 3, null);
     collapse("block-1");
     // There is nothing under the header to cover, and a zero-height decoration is one
     // xterm would refuse: `_verifyPositiveIntegers` throws on it.
@@ -417,7 +417,7 @@ describe("what the registry gives back to the terminal", () => {
       // Closed, because a running card grows with the buffer on every frame and fifty-two
       // of them running at once is a shape no pane produces: a shell runs one command at
       // a time. What is under test is the ceiling, not that behaviour.
-      closeCard(`block-${i}`, "succeeded", 1, { kind: "unmarked" });
+      closeCard(`block-${i}`, "succeeded", 1, null);
     }
 
     const live = cardsOn(term);
@@ -455,7 +455,7 @@ describe("what the registry gives back to the terminal", () => {
         await write(term, "out\r\n".repeat(rows - 1));
         openCard(term, `block-${i}`, start, meta(`cmd ${i}`));
         extendCard(`block-${i}`, rows);
-        closeCard(`block-${i}`, "succeeded", 1, { kind: "unmarked" });
+        closeCard(`block-${i}`, "succeeded", 1, null);
       }
 
       // One Block longer than the whole ceiling, which `docs/PERFORMANCE.md`'s row 2 met at
@@ -467,7 +467,7 @@ describe("what the registry gives back to the terminal", () => {
       await write(term, "out\r\n".repeat(asked - 1));
       openCard(term, "block-long", start, meta(`seq ${asked}`));
       extendCard("block-long", asked);
-      closeCard("block-long", "succeeded", 1, { kind: "unmarked" });
+      closeCard("block-long", "succeeded", 1, null);
 
       const live = cardsOn(term);
       const held = live.reduce((sum, card) => sum + card.tints.length, 0);
@@ -518,7 +518,7 @@ describe("what the registry gives back to the terminal", () => {
     await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\nout\r\n`);
     openCard(term, "block-1", term.registerMarker(-2)!, meta("ls"));
     extendCard("block-1", 2);
-    closeCard("block-1", "succeeded", 5, { kind: "unmarked" });
+    closeCard("block-1", "succeeded", 5, null);
     await frames();
 
     expect(cardsOn(term)[0]!.beganBeforeScrollback).toBe(false);
@@ -635,7 +635,7 @@ describe("a Block longer than the pane's scrollback", () => {
     // The marker the shell's own `133;D` would have left, on the row the Block ended on.
     // `closeCard` takes the end from a mark in the byte stream now rather than a row count
     // computed at the event, so a test that wants a Block's own last row states it as one.
-    closeCard("block-1", "failed", 9_000, { kind: "marked", marker: term.registerMarker(0)! });
+    closeCard("block-1", "failed", 9_000, term.registerMarker(0)!);
     await frames();
 
     const finished = theCard(term);
@@ -676,7 +676,7 @@ describe("a Block longer than the pane's scrollback", () => {
     // trims exactly as the card's does, so what it reads at the end is the answer the card
     // has to match, and it is registered before the close so it cannot be the card's.
     const lastRow = term.registerMarker(0)!;
-    closeCard("block-1", "succeeded", 20, { kind: "marked", marker: term.registerMarker(0)! });
+    closeCard("block-1", "succeeded", 20, term.registerMarker(0)!);
 
     // The next prompt and three rows of the next command, each of them trimming one more
     // row off the front. This is what a card that took the cursor at re-anchor time would

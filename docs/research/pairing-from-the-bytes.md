@@ -1,6 +1,8 @@
 # Pairing from the bytes: the marks say where, the events say what
 
-**Status: research, tested against the tree, not implemented.** Branch `v3-rethink-pairing`,
+**Status: research, tested against the tree, and built on 2026-09-13 on branch `v3-2d-pairing`.**
+What shipped differs from the counts below in three places, and "What the rebuild found" at the
+bottom says where. Originally: branch `v3-rethink-pairing`,
 cut from `v3-phase-2d` at `af06e25`. The one file added is
 `ui/src/terminal/pairingbytes.dom.test.ts`, eight real-xterm cases that are the evidence for
 everything below. Nothing in `ui/src/components/TerminalPane.tsx` was changed.
@@ -152,3 +154,35 @@ gets a wrong card under the design; each gets no card. That is at most one Block
 the first and a rare grid state for the second, and the honesty rule already prefers a gap a
 reader can see to a header on a row the Block never wrote. If the estimate is wrong it is
 wrong in the direction of drawing less, which is the recoverable direction.
+
+## What the rebuild found
+
+Three things this note had wrong, each discovered by building it.
+
+**The bound cannot drop the oldest held event while the pairing is a queue.** Dropping one entry off
+the front of a FIFO shifts every pairing after it by one for the life of the pane, which is the
+defect `startRowsForgotten` existed to prevent, so "it moves: the bound holds held events instead of
+queued rows" is not implementable as written. What replaced the queue is an **ordinal**: the pane
+counts marks and events on each channel and they meet at the number, so releasing what one side holds
+costs those Blocks their cards and leaves every later pairing exactly where it was. Both sides are
+bounded, because both are memory.
+
+**The null entry that keeps its slot is not needed.** With a queue it was load-bearing; with an
+ordinal the counter has already counted the mark, so a `133;C` with no row leaves nothing behind and
+its event still finds an ordinal below `marked` with nothing against it, which is a different answer
+from "the bytes are still coming". The claim it carried is unchanged and
+`counts_a_command_start_that_carried_no_prompt_mark_rather_than_skipping_it` still holds it.
+
+**`startRowPromptSpent` does not go; it moves to the mark.** The note deletes it under "nothing is
+drawn from the cursor", which was its reason for existing on the event side. The claim underneath it
+is that the shell draws one prompt per command, and with positions built at `133;C` that claim is
+needed *there*: two execute marks with no `133;B` between them would otherwise register two markers on
+one command's row. It is `Handles.blockOpenedOnPrompt` now, and the design file's own probe spends the
+prompt the same way, one line after it opens a position on it.
+
+**And one the note did not reach: `releaseCardEnd` goes with the cursor.** Form A's card is sealed by
+the `133;D` itself, before the bound is consulted, so at a crossing there is no unsealed card to
+dispose: it is already off the grower's list and is no longer the newest card with no end. The case
+that held the disposal was deleted and
+`seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed` was written for what
+happens instead.

@@ -247,6 +247,9 @@ describe("a Block becoming a card in a mounted pane", () => {
   it("opens_a_card_on_the_row_the_shell_drew_its_prompt_on", async () => {
     await atAPrompt();
     emit("block://started", summary({}));
+    // The shell's own `133;C`, which is where the card is drawn: the event says which Block
+    // this is and the mark says where it is, and neither half draws one on its own.
+    output("pnpm test\r\n" + COMMAND_START);
 
     await waitFor(() => expect(cards()).toHaveLength(1));
     const card = cards()[0]!;
@@ -314,13 +317,16 @@ describe("a Block becoming a card in a mounted pane", () => {
     await mounted();
     output(PROMPT_START + PROMPT + PROMPT_END);
     await waitFor(() => expect(currentLine(PANE)).toBe(""));
-    // The other order, which a command that takes a while produces: the event is answered
-    // while the shell is still on the prompt row it started from.
+    // The other order, which a command that takes a while produces: the event crosses while
+    // the shell is still on the prompt row it started from, so it is held until the shell's
+    // own `133;C` says which row that was. The row it then gets is the prompt's, which is
+    // the same answer the other order gives, and that is the claim.
     emit("block://started", summary({ id: "block-slow", command: "sleep 1" }));
+    output("sleep 1\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
     const startLine = cards()[0]!.startLine;
 
-    output("sleep 1\r\n" + COMMAND_START + "done\r\n" + commandEnd(0));
+    output("done\r\n" + commandEnd(0));
     emit(
       "block://finished",
       summary({ id: "block-slow", status: "succeeded", exit_code: 0, duration_ms: 1_000 }),
@@ -332,8 +338,8 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(rows()[startLine]).toContain("sleep 1");
     expect(cards()[0]!.rows).toBeGreaterThan(1);
 
-    // And the mark that arrived late did not go to the *next* command: a queued row this
-    // Block had already been answered with would put every card after it one behind.
+    // And the mark that arrived late did not go to the *next* command: a row this Block had
+    // already been answered with would put every card after it one behind.
     output(PROMPT_START + PROMPT + PROMPT_END);
     output("printf hi\r\n" + COMMAND_START + "hi\r\n" + commandEnd(0) + PROMPT_START + PROMPT + PROMPT_END);
     emit("block://started", summary({ id: "block-fast", command: "printf hi" }));
@@ -400,17 +406,20 @@ describe("a Block becoming a card in a mounted pane", () => {
 
   it("opens_one_card_on_a_prompt_row_and_draws_none_for_the_events_behind_it", async () => {
     await atAPrompt();
-    // The first of these is the case the cursor is honestly the Block's own first row in:
-    // the shell has finished drawing a prompt, the cursor is still on it, and nothing has
-    // been echoed onto it. The second and third events reach the same still prompt, and a
-    // card for either would be a second and a third Block claiming one command's row.
+    // Three events against one prompt, and the shell then runs one command on it. The first
+    // execute mark opens a position on that prompt row; the second and third events are
+    // behind it and a card for either would be a second and a third Block claiming one
+    // command's row, so the prompt is spent when the first mark takes it.
     for (let i = 1; i <= 3; i++) {
       emit("block://started", summary({ id: `block-${i}`, command: `printf c${i}` }));
     }
+    output("printf c1\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
     const promptRow = cards()[0]!.startLine;
 
-    output("printf c1\r\n" + COMMAND_START + "c1\r\n" + commandEnd(0));
+    // The two execute marks the other two events are owed, with no prompt of their own
+    // between them, which is what the shell writes for a command list on one line.
+    output("c1\r\n" + commandEnd(0) + COMMAND_START + COMMAND_START);
     await settleAtAPrompt();
 
     expect(cards().map((card) => card.blockId)).toEqual(["block-1"]);
@@ -620,18 +629,19 @@ describe("a Block becoming a card in a mounted pane", () => {
     TRIPWIRE_TIMEOUT_MS,
   );
 
-  it("disposes_the_card_whose_end_row_the_tripwire_released_before_any_mark_sealed_it",
+  it("seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed",
     async () => {
       await atAPrompt();
-      // 1,024 Blocks announced with no bytes behind them, which is the credit the marks below
-      // are spent against. The start channel stays exactly in step and the end channel is the
-      // one that runs away; 1,024 is one short of the tripwire, so nothing crosses here.
+      // 1,024 Blocks announced with no bytes behind them, which is the event channel running
+      // ahead on the start side while the end side stays empty. 1,024 is the bound itself, so
+      // nothing has crossed yet.
       for (let i = 0; i < 1024; i++) {
         emit("block://started", summary({ id: `orphan-${i + 1}`, command: `printf o${i + 1}` }));
       }
-      // The marks those events are owed, as bytes: a `133;C` with a credit outstanding spends
-      // it rather than queueing, and each `133;D` takes an entry in the end queue and seals
-      // the newest card that has none. No rows, because what fills this queue is marks.
+      // The marks those events are owed, as bytes. Each `133;C` meets the event with its own
+      // ordinal, and only the first of them has a prompt row to offer: the shell draws one
+      // prompt per command and this fixture wrote one. Each `133;D` records an end row that no
+      // finish event is coming for, which is what fills the end channel.
       output(`${COMMAND_START}${commandEnd(0)}`.repeat(1024));
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -639,31 +649,29 @@ describe("a Block becoming a card in a mounted pane", () => {
       expect(useWorkspace.getState().logLines).toHaveLength(0);
 
       // The Block this case is about. It gets a prompt of its own first, because the one the
-      // pane opened on was spent by `orphan-1` and a second Block is not drawn on a prompt
-      // a Block already took. Its card then opens, and its own `133;D` is the 1,025th end
-      // mark: `recordBlockEndRow` releases the queue and returns before it registers a row, so
-      // this is the one card per crossing that `sealCard` never reaches. It stays on the
-      // grower's list, and every frame after this extends it to the cursor.
+      // pane opened on was spent by `orphan-1` and a second Block is not drawn on a prompt a
+      // Block already took.
       output(PROMPT_START + PROMPT + PROMPT_END);
       await waitFor(() => expect(currentLine(PANE)).toBe(""));
       emit("block://started", summary({ id: "block-open", command: "printf open" }));
+      output("printf open\r\n" + COMMAND_START);
       await waitFor(() => expect(cards().some((card) => card.blockId === "block-open")).toBe(true),
         { timeout: TRIPWIRE_TIMEOUT_MS });
-      output("printf open\r\n" + COMMAND_START + "OPEN-OUTPUT\r\n" + commandEnd(0));
+
+      // Its own `133;D` is the 1,025th end mark, so the end channel lets go of everything it
+      // is holding here. The card is sealed *by that mark* before the bound is consulted,
+      // which is the claim: the row was observed in the byte stream, and what the bound
+      // released is the channel's claim on it rather than the row itself.
+      output("OPEN-OUTPUT\r\n" + commandEnd(0));
       await waitFor(() => expect(useWorkspace.getState().logLines).toHaveLength(1), {
         timeout: TRIPWIRE_TIMEOUT_MS,
       });
       expect(useWorkspace.getState().logLines[0]?.text).toContain("counted 1025 command ends");
+      const sealed = cards().find((card) => card.blockId === "block-open")!;
+      expect(sealed).toBeDefined();
+      const rowsAtTheMark = sealed.rows;
 
-      // The card goes at the mark, which is the claim. Its rows were not wrong at that
-      // instant, and that is the trade: nothing arriving later can stand behind them, because
-      // this Block's finish event comes with a released end and every row still queued belongs
-      // to a command that ran after the reset.
-      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
-
-      // A command after the reset, and the frames a card left open would have grown across.
-      // Two things would have happened to it here and both are wrong: the grower extends it to
-      // the cursor, and the `133;D` below is the next mark `sealCard` would hand it.
+      // A command after the reset, and the frames a card still growing would have crossed.
       output(PROMPT_START + PROMPT + PROMPT_END + "printf later\r\n" + COMMAND_START +
         "LATER-OUTPUT\r\n" + commandEnd(0));
       await waitFor(() => expect(buffer()).toContain("LATER-OUTPUT"));
@@ -671,15 +679,6 @@ describe("a Block becoming a card in a mounted pane", () => {
         await act(async () => {
           await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
         });
-      }
-      const lines = rows();
-      const laterPrompt = lines.findIndex((line) => line === PROMPT + "printf later");
-      expect(laterPrompt).toBeGreaterThanOrEqual(0);
-      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
-      // And no other card reaches those rows either, so the absence above is not one card's
-      // claim moving to its neighbour.
-      for (const card of cards()) {
-        expect(card.startLine + card.rows - 1).toBeLessThan(laterPrompt);
       }
 
       emit(
@@ -696,11 +695,19 @@ describe("a Block becoming a card in a mounted pane", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
 
-      // Still nothing, and the released end is what the event is answered with rather than a
-      // fifth way of saying null. A card the shell's own mark had sealed keeps its rows
-      // through the same release, which is the other half of the rule and is what
-      // `Card.sealed` is read for in `closeCard`.
-      expect(cards().find((card) => card.blockId === "block-open")).toBeUndefined();
+      // The card is still here, still holding the rows its own mark sealed it at, and it is
+      // closed with the status the shell reported. Neither of the two things that used to
+      // happen to an unsealed card can: it is off the grower's list, so no frame extends it
+      // over `printf later`, and it is no longer the newest card with no end, so that
+      // command's `133;D` was not handed to it.
+      const closed = cards().find((card) => card.blockId === "block-open")!;
+      expect(closed).toBeDefined();
+      expect(closed.status).toBe("succeeded");
+      expect(closed.rows).toBe(rowsAtTheMark);
+      const lines = rows();
+      const laterPrompt = lines.findIndex((line) => line === PROMPT + "printf later");
+      expect(laterPrompt).toBeGreaterThanOrEqual(0);
+      expect(closed.startLine + closed.rows - 1).toBeLessThan(laterPrompt);
       expect(useWorkspace.getState().logLines).toHaveLength(1);
     },
     TRIPWIRE_TIMEOUT_MS,
@@ -712,16 +719,22 @@ describe("a Block becoming a card in a mounted pane", () => {
     commands.forEach((command, i) => {
       emit("block://started", summary({ id: `block-${i + 1}`, command }));
     });
-    // Only the first of the twenty, and it is on the prompt the pane is sitting at: the
-    // nineteen behind it are events the pane already owed an answer to, and the row they
-    // would have taken is the one Block one is on.
-    await waitFor(() => expect(cards()).toHaveLength(1));
-    expect(cards()[0]!.blockId).toBe("block-1");
+    // Twenty events ahead of every byte they name. Not one card yet: an event says which
+    // Block it is and never where it is, and the prompt the pane is sitting at belongs to
+    // whichever of the twenty is typed onto it rather than to all of them at once.
+    await settleAtAPrompt();
+    expect(cards()).toEqual([]);
 
-    // Partial catch-up must preserve the remaining credit. Resetting at eight would
-    // leave the third late mark available for an event whose own bytes have not arrived.
+    // The first three commands' bytes. Each execute mark meets the event with its own
+    // ordinal and no other, which is what "not lent" means here: mark 1 goes to block-1
+    // rather than to whichever event happens to be at the head of a queue.
     output(commands.slice(0, 3).map((command) => fastCommand(command, "out")).join(""));
-    await waitFor(() => expect(buffer()).toContain(commands[2]!));
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(cards().map((card) => card.blockId)).toEqual(["block-1", "block-2", "block-3"]);
+
+    // A twenty-first Block announced part-way through, still ahead of its own bytes. The
+    // seventeen marks that follow are owed to the seventeen events before it, so none of
+    // them may be lent to this one however long its own bytes take.
     emit("block://started", summary({ id: "block-still-ahead", command: "printf still-ahead" }));
 
     output(
@@ -730,18 +743,21 @@ describe("a Block becoming a card in a mounted pane", () => {
         PROMPT_START + PROMPT + PROMPT_END,
     );
     emit("block://started", summary({ id: "block-after", command: "printf after-credit" }));
-    // The claim, and the one the credit's arithmetic decides: the mark `printf after-credit`
-    // wrote is the first one past the credit, so it is queued rather than spent, and this
-    // event is the one it is paired with. A credit reset part-way through would have lent
-    // that row to `block-still-ahead` instead.
-    await waitFor(() => expect(cards()).toHaveLength(2));
+    await waitFor(() => expect(cards()).toHaveLength(22));
 
-    const promptRow = rows().findIndex((line) => line === PROMPT + "printf after-credit");
-    expect(promptRow).toBeGreaterThanOrEqual(0);
-    expect(cards().find((card) => card.blockId === "block-after")!.startLine).toBe(promptRow);
-    // And the event that was still ahead of its own bytes got no row at all, which is the
-    // other half: nothing observed one for it and the prompts on screen are other commands'.
-    expect(cards().find((card) => card.blockId === "block-still-ahead")).toBeUndefined();
+    // The claim, read off the buffer: the two Blocks announced out of order are each on the
+    // prompt row their own command was echoed onto. Pairing through a queue answered this
+    // correctly too, and answered it by handing nineteen of the twenty no row at all; the
+    // ordinal is what lets every one of them keep the row its shell marked.
+    const lines = rows();
+    for (const [id, command] of [
+      ["block-still-ahead", "printf still-ahead"],
+      ["block-after", "printf after-credit"],
+    ] as const) {
+      const promptRow = lines.findIndex((line) => line === PROMPT + command);
+      expect(promptRow).toBeGreaterThanOrEqual(0);
+      expect(cards().find((card) => card.blockId === id)!.startLine).toBe(promptRow);
+    }
   });
 
   it("keeps_a_trimmed_prompt_counted_so_the_next_block_gets_its_own_row", async () => {
@@ -1098,6 +1114,10 @@ describe("a Block becoming a card in a mounted pane", () => {
     emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
     await waitFor(() => expect(cards()).toHaveLength(1));
     output(ALT_ON + "~\r\n~\r\n");
+    // The shell's own end mark, written while the program still holds the grid, which is
+    // what makes this Block's last row one on the alternate buffer: no card is measured to
+    // a row there, so the card is closed with no observed end and keeps the rows it has.
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),
@@ -1124,11 +1144,13 @@ describe("a Block becoming a card in a mounted pane", () => {
   it("carries_the_exit_status_the_shell_reported_onto_the_card_and_its_header", async () => {
     await atAPrompt();
     emit("block://started", summary({}));
+    // The shell's own marks around the command, because they are what the backend read
+    // before it sent either event: `133;C` is where the card is drawn and `133;D` is the
+    // row it takes as this Block's last.
+    output("false\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
 
-    // The shell's own marks around the command, because they are what the backend read
-    // before it sent either event, and the card takes this Block's last row from `133;D`.
-    output("false\r\n" + COMMAND_START + "boom\r\n" + commandEnd(1));
+    output("boom\r\n" + commandEnd(1));
     emit("block://finished", summary({ status: "failed", exit_code: 1, duration_ms: 2_500 }));
 
     await waitFor(() => expect(cards()[0]!.status).toBe("failed"));
@@ -1149,6 +1171,7 @@ describe("a Block becoming a card in a mounted pane", () => {
   it("ignores_a_block_that_finished_in_a_different_pane", async () => {
     await atAPrompt();
     emit("block://started", summary({}));
+    output("pnpm test\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
 
     // The payload names a pane by the id the *backend* generated, which is not the id the
@@ -1161,8 +1184,9 @@ describe("a Block becoming a card in a mounted pane", () => {
   it("collapses_and_expands_from_the_header_without_touching_the_buffer", async () => {
     await atAPrompt();
     emit("block://started", summary({}));
+    output("seq 2\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
-    output("seq 2\r\n" + COMMAND_START + "one\r\ntwo\r\n" + commandEnd(0));
+    output("one\r\ntwo\r\n" + commandEnd(0));
     emit("block://finished", summary({ status: "succeeded", exit_code: 0, duration_ms: 40 }));
     await waitFor(() => expect(cards()[0]!.rows).toBeGreaterThan(2));
 
@@ -1206,6 +1230,7 @@ describe("a Block becoming a card in a mounted pane", () => {
   it("takes_its_cards_away_when_the_form_is_switched_under_it", async () => {
     await atAPrompt();
     emit("block://started", summary({}));
+    output("pnpm test\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
 
     // Switching leaves nothing behind. Without the pane telling the registry, the tint and

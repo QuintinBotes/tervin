@@ -48,6 +48,28 @@
  * the hook appended the marker to it; that was never the reason, and bash reports
  * 133;B like every other injected shell. Both remaining cases are limitations to
  * state, not to guess around.
+ *
+ * WHERE A BLOCK IS COMES FROM THE SAME MARKS, and the `block://` events say only what it
+ * is. `133;C` opens a position on the row `133;B` recorded and `133;D` closes it, both read
+ * in the parser handler for the reason the prompt column is read there. The event naming a
+ * Block crosses a different transport and either side can be first, so whichever half
+ * arrives first is held and whichever arrives second draws the Block; `Pairing` below is
+ * that rendezvous and says how the two meet. Nothing is drawn from the cursor when an
+ * event lands: for a command that finishes inside one PTY read the cursor is 31 rows past
+ * the Block's own first row by the time the read has been applied, which is another
+ * command's row rather than an imprecision.
+ *
+ * **Two states get no card because of it, and they are named here rather than left to be
+ * discovered.** A Block `on_session_end` closed writes no `133;D` at all, so its finish
+ * event is held for the life of the pane; and a `133;D` written with the shell at the
+ * buffer's very first row has no row above it to register on. Both used to be drawn by
+ * copying from the Block's own first row to the cursor, and in both of them the shell had
+ * usually just exited under the command, so the cursor really was where it stopped. The
+ * same arm also drew a card that carried the next command's rows whenever the event crossed
+ * late, and a reader cannot tell the two apart by looking at them. So neither is drawn, and
+ * the interface says nothing extra: a card that is absent for a reason the product already
+ * states in the rail is an absence rather than a silent disabled control.
+ * `docs/ARCHITECTURE.md`'s terminal-well section argues it where a reader will look.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -138,11 +160,10 @@ import {
   collapse,
   disposeCardsOn,
   openCard,
-  releaseCardEnd,
   sealCard,
   subscribeCards,
 } from "../terminal/blockcards";
-import type { BlockEnd, CardView } from "../terminal/blockcards";
+import type { CardView } from "../terminal/blockcards";
 // The evidence that separates a scrollback trim from the other ways a marker dies. Read by
 // both forms, because a card drawn from absolute line 0 after something that was not a trim
 // is the same wrong header in either of them.
@@ -181,70 +202,155 @@ interface Props {
 const EMPTY_CARDS: ReturnType<typeof cardsOn> = [];
 
 /**
- * A tripwire for channels that have stopped pairing, far beyond the bursts observed in
- * the running app: ten command lines in the harness, with unbracketed pasted scripts
- * expected to be tens of lines. Every live `133;C` produces a `BlockEvent::Started`, so
- * a lead beyond 1,024 is treated as a pairing defect rather than normal transport latency.
+ * How far one side of a rendezvous may run ahead of the other before this pane lets go of
+ * what it is holding for it.
  *
- * Keeping that many starts preserves ordinary bursts; the 1,025th releases both sides
- * and itself, with a Debug warning about cursor headers. This bounds an excessive
- * backlog without silently turning it into another command's prompt. The number is a
- * recovery policy, not proof of a lost event: a sufficiently large real paste or delay
- * can reach it too, and a fixed smaller offset can stay below it indefinitely.
+ * Both sides cost memory and neither is bounded by anything else. A mark waiting for its
+ * event holds a marker; an event waiting for its mark holds a `BlockSummary`. The lead is
+ * real in both directions and was measured in both: a thirty-line command applied in one
+ * PTY read leaves the bytes 31 rows ahead, and `docs/PERFORMANCE.md`'s row 2 has the events
+ * seconds and thousands of rows ahead instead. 1,024 is far beyond either, and beyond the
+ * bursts observed in the running app: ten command lines in the harness, with unbracketed
+ * pasted scripts expected to be tens of lines. Every live `133;C` produces a
+ * `BlockEvent::Started`, so a lead past this is a pairing defect rather than transport
+ * latency.
+ *
+ * At the crossing the side that is ahead lets go of everything it holds, and says so once.
+ * What that costs is a card for each of those Blocks and nothing else: the ordinals below
+ * go on counting, so every command after the reset still meets its own half. The number is
+ * a recovery policy rather than proof of a lost event, since a large enough real paste or
+ * delay can reach it too.
  */
 const MAX_UNPAIRED_BLOCK_STARTS = 1024;
 
 /**
- * A command start waiting for its `block://started`, with the buffer its row is in.
- *
- * The buffer is recorded here because `recordBlockStartRow` is the one reader that has the
- * evidence: it registers the marker, so it is standing in the moment the answer is true.
- * Nothing downstream can recover it. `promptRowMarker` registers against whatever buffer is
- * active when the shell's `133;B` and `133;C` are parsed and checks neither, so a program
- * that exits without `\x1b[?1049l` leaves the shell drawing its prompt on the *alternate*
- * buffer and this row is an alternate-buffer row; and by the time either form asks, the
- * marker is dead and reports nothing about where it lived.
- *
- * Deciding it from where the marker came from instead ("a queued marker is on the normal
- * buffer, because that is where a shell sits at its prompt") is an argument rather than an
- * observation, and the case above is the one it gets wrong: form A's re-anchor runs a frame
- * after the disposal, by which time the active buffer is normal and this field is the only
- * guard left, so a card would be moved over rows belonging to other commands.
- */
-interface QueuedStartRow {
-  marker: IMarker;
-  /** The marker was registered while the normal buffer was on, rather than the alternate. */
-  onNormalBuffer: boolean;
-}
-
-/**
- * Where an open Block began, for form B, with the fact that decides what a dead marker means.
+ * A row one of the shell's own marks was written on, with the fact that decides what a dead
+ * marker means.
  *
  * The marker alone cannot answer it. `Marker.dispose` sets the line to `-1` before it fires,
  * so by the time anything asks, a marker trimmed out of the scrollback and a marker cleared
- * off the alternate screen look identical; reading the *active* buffer instead answers only
- * for the moment of asking. Which buffer the marker was registered on is a fact about the
- * marker, so it is kept beside it, as form A's `Card.onNormalBuffer` keeps the same one.
+ * off the alternate screen look identical, and
+ * `cannot_tell_a_trimmed_start_from_an_alternate_screen_start_by_the_marker_alone` in
+ * `ui/src/terminal/pairingbytes.dom.test.ts` is that refusal driven through a real xterm.
+ * Reading the *active* buffer instead answers only for the moment of asking.
+ *
+ * So the buffer is recorded where it is observed, which is the instant the marker is
+ * registered. Deciding it later from where the marker came from ("a marked row is on the
+ * normal buffer, because that is where a shell sits at its prompt") is an argument rather
+ * than an observation, and a program that exits without `\x1b[?1049l` is the case it gets
+ * wrong: the shell then draws its prompt, its `133;C` and its `133;D` on the *alternate*
+ * buffer, and a row there is not a row any card on the normal buffer may be measured to.
+ * Form A's re-anchor runs a frame after the disposal, by which time the active buffer is
+ * normal and this field is the only guard left, so a card would be moved over rows
+ * belonging to other commands.
  */
-interface BlockStart {
+interface MarkedRow {
   marker: IMarker;
   /** The marker was registered while the normal buffer was on, rather than the alternate. */
   onNormalBuffer: boolean;
 }
 
 /**
- * A command end waiting for its `block://finished`, with the buffer its row is in.
+ * One channel of marks meeting one channel of events, by ordinal.
  *
- * The same shape as `QueuedStartRow` and kept apart from it because the two answer
- * different questions and are consumed by different events. The buffer is recorded for the
- * reason it is there: a shell left drawing its prompt on a screen a program never restored
- * writes its completion mark on the alternate buffer, and a row there is not a row any card
- * on the normal buffer may be measured to.
+ * The bytes decide *where* a Block is and the events decide *what* it is, and neither
+ * channel can be waited for: a command that finishes inside one PTY read has its whole
+ * exchange applied before its `block://started` crosses, and a window whose writes are
+ * seconds behind its events has the opposite. So both sides are held and whichever half
+ * arrives second draws the Block.
+ *
+ * **The ordinal is what they meet at, and it is not a queue index.** `block-engine` emits
+ * exactly one event per mark it reads, in the order it reads them, so mark n belongs to
+ * event n and to no other. A FIFO says the same thing right up until something has to be
+ * dropped, and then it says it one Block out for the rest of the pane's life: the bound
+ * below drops what one side is holding, and with an ordinal that costs those Blocks their
+ * cards and leaves every later pairing exactly where it was.
+ *
+ * `marked` and `evented` are therefore the whole of the accounting, and a mark with no row
+ * to offer needs no placeholder to hold its slot: the counter has already counted it. A
+ * `133;C` the shell drew no `133;B` before, and a row the scrollback trimmed before its
+ * event arrived, both leave nothing in `rows` and are still counted, which is why an event
+ * whose ordinal is below `marked` and finds no row is answered with "no row was observed"
+ * rather than held.
+ *
+ * At most one of the two maps holds anything at a time, which is the arithmetic rather than
+ * a rule: `rows` only ever holds ordinals at or above `evented`, `events` only ever holds
+ * ordinals at or above `marked`, and one of those two ranges is always empty.
  */
-interface QueuedEndRow {
-  marker: IMarker;
-  /** The marker was registered while the normal buffer was on, rather than the alternate. */
-  onNormalBuffer: boolean;
+interface Pairing {
+  /** How many marks this pane has read on this channel, and the ordinal the next one takes. */
+  marked: number;
+  /** How many events it has been handed, and the ordinal the next one takes. */
+  evented: number;
+  /** Rows whose event has not arrived, by ordinal. Absent is "no row was observed". */
+  rows: Map<number, MarkedRow>;
+  /** Events whose mark has not been parsed, by ordinal. */
+  events: Map<number, api.BlockSummary>;
+}
+
+/**
+ * A mark was read here: the event that was waiting for it, or null while none is.
+ *
+ * The row is handed back to the caller rather than stored when an event is waiting, because
+ * the caller is the one that draws. A null row is counted exactly as a row is, for the
+ * reason `Pairing` gives: what holds the pairing is the ordinal.
+ */
+function markArrived(pairing: Pairing, row: MarkedRow | null): api.BlockSummary | null {
+  const ordinal = pairing.marked;
+  pairing.marked += 1;
+  const waiting = pairing.events.get(ordinal);
+  if (waiting) {
+    pairing.events.delete(ordinal);
+    return waiting;
+  }
+  // Below the event channel's own count with nothing held here is an event the bound let go
+  // of, so this row is owed to nobody. Kept, it would be memory nothing will ever read.
+  if (ordinal < pairing.evented) {
+    row?.marker.dispose();
+    return null;
+  }
+  if (row) pairing.rows.set(ordinal, row);
+  return null;
+}
+
+/**
+ * An event arrived here: the row marked for it, or `met: false` while its mark has not been
+ * parsed.
+ *
+ * `met` with a null row is the answer that draws no card, and it is a different answer from
+ * `met: false`: the first is "this pane read the mark and observed no row", which nothing
+ * later will improve on, and the second is "the bytes are still coming".
+ */
+function eventArrived(
+  pairing: Pairing,
+  block: api.BlockSummary,
+): { met: true; row: MarkedRow | null } | { met: false } {
+  const ordinal = pairing.evented;
+  pairing.evented += 1;
+  if (ordinal < pairing.marked) {
+    const row = pairing.rows.get(ordinal) ?? null;
+    pairing.rows.delete(ordinal);
+    return { met: true, row };
+  }
+  pairing.events.set(ordinal, block);
+  return { met: false };
+}
+
+/**
+ * Let go of everything one side is holding once it is past the bound, and say how many.
+ *
+ * Zero while the pane is inside the bound, which is the ordinary answer and the one that
+ * writes no line. The ordinals are untouched on purpose: they are the pairing, and releasing
+ * them as well is what let a delayed counterpart of a discarded mark meet the event of a
+ * command that ran after the reset.
+ */
+function releaseUnpaired(pairing: Pairing): number {
+  const held = pairing.rows.size + pairing.events.size;
+  if (held <= MAX_UNPAIRED_BLOCK_STARTS) return 0;
+  for (const row of pairing.rows.values()) row.marker.dispose();
+  pairing.rows.clear();
+  pairing.events.clear();
+  return held;
 }
 
 /** Per-pane handles, held outside React so effects can reach them cheaply. */
@@ -289,152 +395,77 @@ interface Handles {
    */
   prompt: { marker: IMarker; col: number } | null;
   /**
-   * The prompt a `block://started` has already taken its row from, or null.
+   * The prompt a `133;C` has already opened a Block on, or null.
    *
    * The entry itself rather than a copy of its line, so the comparison is identity: `B`
    * replaces `handles.prompt` wholesale for every prompt the shell draws, and a row number
    * would match the next prompt drawn on a reused row of a cleared screen.
    *
-   * One Block per prompt is what it holds. A start event whose own `133;C` has not been
-   * parsed yet may read the cursor as its Block's first row, and the second event to reach
-   * the same still prompt would read the same row: the shell draws one prompt per command,
-   * so the second card would be a second Block claiming the first one's row.
+   * One Block per prompt is what it holds, and the shell is what makes that true: it draws
+   * one prompt per command, so two execute marks with no `133;B` between them are two
+   * commands and only the first of them has a prompt row of its own. Without this the second
+   * would take a second marker on the first one's row and a second card would claim it.
+   * `attachMarkOnlyPairing` in `ui/src/terminal/pairingbytes.dom.test.ts` spends the prompt
+   * the same way, one line after it opens a position on it.
    */
-  startRowPromptSpent: { marker: IMarker; col: number } | null;
+  blockOpenedOnPrompt: { marker: IMarker; col: number } | null;
   /**
-   * One entry per command start whose `block://started` has not arrived yet, oldest
-   * first, holding the row that command's prompt was drawn on or null for no row.
+   * Where each command start this pane has read was, waiting for the event that names it.
    *
    * A Block begins on the row its shell drew the prompt on, and that row is only knowable
    * from where the shell's own `133;C` sits in the byte stream. The event naming the Block
    * crosses a different transport and arrives whenever it arrives: for a command that
-   * finishes inside one PTY read, which is most of them, that is after the output *and*
-   * the next prompt have been written, so a marker taken at event time lands on the next
-   * prompt's row. Measured in the running window, and it is what this list exists for: a
-   * card's `startLine` read 2 in a five-line buffer whose command was on line 0, with the
-   * header drawn under the output rather than over the command.
+   * finishes inside one PTY read, which is most of them, that is after the output *and* the
+   * next prompt have been written. Measured, and it is what this exists for: a card's
+   * `startLine` read 2 in a five-line buffer whose command was on line 0, with the header
+   * drawn under the output rather than over the command, and
+   * `reaches_the_end_of_a_one_read_exchange_before_the_cursor_is_still_on_the_block` in
+   * `ui/src/terminal/pairingbytes.dom.test.ts` puts the same lead at 31 rows.
    *
-   * A list rather than one entry, because two command lines can be submitted before the
-   * first event comes back, and the pairing is by order: `block-engine` emits exactly one
-   * `BlockEvent::Started` per `133;C` it reads, in the order it reads them.
+   * **Nothing here is ever read off the cursor.** The row is the one the mark sits on or it
+   * is nothing at all, in both directions and on both channels. A cursor read at event time
+   * is another command's row far more often than it is this Block's, and a card there is not
+   * a Block drawn imprecisely: it is a header and a fill over somebody else's output. That
+   * is what `docs/PERFORMANCE.md`'s row 2 attributed 67,466 row tints to, with all five
+   * hundred cards opening on line 0 of a buffer nothing had been written into.
    *
-   * **A mark with no row still takes an entry, and that is the whole reason `null` is a
-   * value here rather than a skip.** A `133;C` the shell drew no `133;B` before has no
-   * row to offer, and a command that queued nothing would be a command the pairing never
-   * counted: its own event would find the list empty and the *next* command's row would
-   * be handed out one Block early, for the rest of the pane's life. Keeping the entry and
-   * saying the row is unknown is the same rule the event vocabulary follows when it
-   * cannot classify something. A trimmed marker becomes null for the same reason:
-   * losing a row does not mean its event has arrived.
-   *
-   * **Ordinary bursts retain every start.** With ten marks before any events, the former
-   * bound of eight gave Block 1 command 10's row and the other nine Blocks the cursor row;
-   * the real-xterm ten- and twenty-command cases in `terminal-blockcards.dom.test.tsx`
-   * hold this against another reset inside those bursts.
-   *
-   * The FIFO and `blockStartsAhead` preserve the difference between the monotonically
-   * counted starts on the two channels. While marks and events are one to one and each
-   * channel stays in order and neither exceeds `MAX_UNPAIRED_BLOCK_STARTS`, event n
-   * consumes mark n or leaves one credit for its later mark. A live prompt marker parsed
-   * before the event is therefore that Block's own row; an absent or trimmed row still
-   * needs the cursor fallback.
-   * Unmatched marks cost one marker reference or null each until their events arrive.
-   * xterm still trims their rows normally. An excessive backlog releases the marker
-   * references and **keeps the counting**, in `startRowsForgotten`: the rows are what costs
-   * memory and the count is what holds the pairing, and dropping the count is what let a
-   * delayed counterpart of a discarded start take a later command's prompt row. A
-   * supervisor's replay is a known discontinuity rather than a backlog, so its queued write
-   * callback clears both sides outright after the replay bytes have actually been parsed.
-   *
-   * An entry carries the buffer its row is in beside the row itself, which is the one fact
-   * about a marker that cannot be read back later. See `QueuedStartRow`.
+   * See `Pairing` for how the two halves meet and why the meeting point is an ordinal.
    */
-  blockStartRows: (QueuedStartRow | null)[];
+  startPairing: Pairing;
   /**
-   * How many `block://started` events have been answered before their own `133;C` was
-   * parsed here.
+   * The same, for the row the shell wrote each command's completion mark on.
    *
-   * The two travel on different channels and either can win, which is why the list above
-   * is not enough on its own. When the event wins, no parsed start row is available and
-   * the cursor is the fallback. Its later mark must not go to the next Block, so every
-   * event answered early leaves one credit for its own mark to spend.
+   * A Block ends on the row the shell wrote `133;D` on, and the event reporting it is
+   * emitted from the backend's own persistence thread, so it can arrive after the next
+   * command has written: a card that took its last row from the cursor there drew an accent
+   * bar over that command's output and, for a Block whose own rows had been trimmed away in
+   * the meantime, a header over it with a retained count to state it with.
    *
-   * The same tripwire applies here, and it reports the backlog without spending it: this
-   * credit *is* the accounting in that direction, so zeroing it is what would let a late
-   * mark be claimed by another event while the event channel was still ahead.
+   * What counts as an end here mirrors `builder.rs` rather than guessing at it, because two
+   * readers that disagreed about what an end is would put this channel's ordinals out by one
+   * for good: `133;D` is one, a `133;A` with a command open is one because the builder closes
+   * that command as Unknown, and a `133;C` with a command open is one because the builder
+   * closes the previous command before it starts the next.
    */
-  blockStartsAhead: number;
+  endPairing: Pairing;
   /**
-   * Command starts the tripwire released the rows of, each still owed one event.
+   * A backlog has been reported here and the pairing has not been observably in step since.
    *
-   * A count rather than a list of nulls, because what the backlog costs is the markers and
-   * what the pairing needs is the number. Each one is spent by the next `block://started`,
-   * and what that event gets is no row at all: the queue by then holds the rows of commands
-   * that came after the reset, and the cursor is another command's too. So a Block whose
-   * start was discarded draws no card, which is a gap a reader can see, rather than a header
-   * on a row it never wrote, which is not.
-   */
-  startRowsForgotten: number;
-  /**
-   * The same count for the end queue, each one still owed one `block://finished`.
-   *
-   * Spent the same way and for the same reason: an end released by the tripwire cannot be
-   * told from the end of a command that ran after it, so the Block it belonged to is closed
-   * with no observed end rather than with somebody else's row.
-   */
-  endRowsForgotten: number;
-  /**
-   * The backlog has been reported here and the pairing has not been in step since.
-   *
-   * One line per failure rather than one per command. The credit in the event direction is
-   * kept now rather than zeroed, so a pane whose two channels sit exactly at the tripwire
-   * crosses it again on every command that arrives: a mark spends a credit, the next event
-   * takes it back, and the reader is told the same thing forever. Cleared the moment both
-   * queues are empty and nothing is owed in either direction, which is the pairing observably
-   * back in step rather than a guess that it might be.
+   * One line per failure rather than one per command. A pane whose two channels sit exactly
+   * at the bound crosses it again on every command that arrives, and the reader would be told
+   * the same thing forever. Cleared the moment both channels have counted the same number of
+   * commands, which is the pairing observably back in step rather than a guess that it might
+   * be.
    */
   pairingReported: boolean;
-  /**
-   * One entry per `133;D` whose `block://finished` has not arrived yet, oldest first.
-   *
-   * A Block ends on the row the shell wrote its completion mark on, and that row is only
-   * knowable from where the mark sits in the byte stream. The event reporting the Block
-   * crosses a different transport and is emitted from the backend's own persistence
-   * thread, so it can arrive after the next command has written: a card that took its last
-   * row from the cursor there drew an accent bar over that command's output and, for a
-   * Block whose own rows had been trimmed away in the meantime, a header over it with a
-   * retained count to state it with.
-   *
-   * Paired in order with the finish events, exactly as `blockStartRows` is paired with the
-   * start events and for the same reason: `block-engine` emits one `BlockEvent::Finished`
-   * per end it reads, in the order it reads them. What counts as an end here mirrors
-   * `builder.rs` rather than guessing at it, because two readers that disagreed about what
-   * an end is would put this queue out by one for good: `133;D` is one, a `133;A` with a
-   * command open is one because the builder closes that command as Unknown, and a `133;C`
-   * with a command open is one because the builder closes the previous command before it
-   * starts the next.
-   *
-   * An entry carries the buffer its row is in for the reason `QueuedStartRow` does, and a
-   * null entry is a mark whose row could not be registered: the count still has to be kept,
-   * or every end after it would go to the wrong Block.
-   */
-  blockEndRows: (QueuedEndRow | null)[];
-  /**
-   * How many `block://finished` events were answered before their own end mark was parsed.
-   *
-   * The mirror of `blockStartsAhead`, and it exists for the same case: either channel can
-   * win, and an event answered early must leave a credit so that its own later mark is not
-   * spent on the next Block's event.
-   */
-  blockEndsAhead: number;
   /**
    * A command start has been marked here and nothing has marked its end yet.
    *
    * The pane's own copy of the one bit of `builder.rs`'s phase machine that decides whether
    * a mark is an end: the builder finishes an open command on `133;D`, on a `133;A` that
    * arrives with one open, and on a `133;C` that starts the next one. Reading only `133;D`
-   * would leave those two ends uncounted, and one uncounted end puts the queue above out by
-   * one for the rest of the pane's life.
+   * would leave those two ends uncounted, and one uncounted end puts `endPairing` out by one
+   * for the rest of the pane's life.
    */
   markedCommandOpen: boolean;
   /**
@@ -450,7 +481,7 @@ interface Handles {
    * scrollback trim does to the row it sits on. A trim moves the id to the set below
    * rather than losing it.
    */
-  blockStarts: Map<string, BlockStart>;
+  blockStarts: Map<string, MarkedRow>;
   /**
    * Blocks whose own first row was trimmed out of scrollback while they ran, for form B.
    *
@@ -3493,12 +3524,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // One marker per command start, so the viewport can be mapped back to a command —
         // by the sticky header below and by ⌘↑/⌘↓ from outside.
         marks: [],
-        blockStartRows: [],
-        blockStartsAhead: 0,
-        blockEndRows: [],
-        blockEndsAhead: 0,
-        startRowsForgotten: 0,
-        endRowsForgotten: 0,
+        startPairing: { marked: 0, evented: 0, rows: new Map(), events: new Map() },
+        endPairing: { marked: 0, evented: 0, rows: new Map(), events: new Map() },
         pairingReported: false,
         markedCommandOpen: false,
         blockStarts: new Map(),
@@ -3508,7 +3535,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         selectionFrom: null,
         altSinceBlockStart: false,
         prompt: null,
-        startRowPromptSpent: null,
+        blockOpenedOnPrompt: null,
         noBlocksReason: null,
         renderer: attached,
         backendPaneId: null,
@@ -4234,202 +4261,138 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Outside the write callback below, because the registry does not care where the
       // command landed on screen — only that it started, which is now.
       noteBlockStarted(paneId, block.id, block.command);
-      // Registered inside a write callback, not immediately. `term.write` is buffered, so
-      // at the moment this event arrives the bytes that moved the cursor to the command's
-      // line may not have been applied yet, and the marker would land a line or two off.
+      // Inside a write callback, not immediately. `term.write` is buffered, so at the moment
+      // this event arrives the bytes carrying this command's own `133;C` may already be
+      // queued and unparsed, and answering here would hold an event whose mark is one line
+      // of the same chunk away. The ordinal would still pair them; what the callback buys is
+      // that the ordinary case stays the ordinary case, with the row already recorded.
       term.write("", () => {
         if (handles.disposed) return;
-        // The row the shell's own `133;C` marked for this command, when that mark has
-        // been parsed. It is the prompt row, which is where the design draws the header
-        // and where the accent bar and the row tints start counting from.
-        //
-        // The cursor is only the right answer when the mark has *not* been seen yet,
-        // which is a command whose bytes are still behind this event in the write queue:
-        // the shell has drawn its prompt and nothing has been echoed onto it, so the
-        // cursor is on that row. The other order is the one this list exists for. For a
-        // command that finishes inside one PTY read the whole Block, the next prompt
-        // included, is applied before this callback runs, and the cursor then names the
-        // *next* prompt's row.
-        // A start the tripwire released owes this event an answer, and what it owes is "the
-        // row is unknown". Every row still queued belongs to a command that ran after the
-        // reset and the cursor is another command's too, so this Block is one the well says
-        // nothing about rather than one it draws in the wrong place. See
-        // `Handles.startRowsForgotten`.
-        if (handles.startRowsForgotten > 0) {
-          handles.startRowsForgotten -= 1;
-          notePairingSettled();
+        const met = eventArrived(handles.startPairing, block);
+        if (!met.met) {
+          // Held until its `133;C` is parsed, and bounded because holding events is memory in
+          // exactly the way holding rows is. See `MAX_UNPAIRED_BLOCK_STARTS`.
+          const released = releaseUnpaired(handles.startPairing);
+          if (released > 0) reportPairingBacklog(released, "start-events");
           return;
-        }
-        const counted = handles.blockStartRows.length > 0;
-        const queued = counted ? (handles.blockStartRows.shift() ?? null) : null;
-        // Read before the increment below: how many earlier start events are still owed
-        // their own mark. Any at all and this pane's two channels are out of step, so the
-        // prompt on screen belongs to whatever has run since rather than to the Block
-        // arriving now. See where it is spent.
-        const owed = handles.blockStartsAhead;
-        if (!counted) {
-          handles.blockStartsAhead += 1;
-          // The crossing itself, and only it. The credit is kept from here on rather than
-          // zeroed, so a `>` would warn once for every event while the backlog stayed above
-          // the line; the count moves by one at a time, so equality is the crossing.
-          if (handles.blockStartsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
-            resetBlockPairing(handles.blockStartsAhead, "start-events");
-          }
         }
         notePairingSettled();
-        const marked =
-          queued && !queued.marker.isDisposed && queued.marker.line >= 0 ? queued : null;
-        // The row nothing marked, and the one case the cursor is honestly this Block's own
-        // first row: no `133;C` has been parsed for this command yet, so the shell is still
-        // standing at the prompt it will echo the command onto, and the cursor is on that
-        // prompt's row with nothing written under it.
-        //
-        // Every other way into this branch is a row that belongs to some other command, and
-        // taking the cursor for those is the defect `docs/PERFORMANCE.md`'s row 2 attributed
-        // 67,466 row tints to: on a window whose writes were seconds behind its events, the
-        // queue was empty and the cursor was the top of a buffer nothing had been written
-        // into, so all five hundred cards opened on line 0 and each one spanned the buffer.
-        // A card there is not a Block drawn imprecisely, it is a header and a fill over
-        // another command's output, and a gap a reader can see is the better of the two.
-        //
-        // `counted` and not just a null `marked`, because a queued entry that carried no row
-        // is a row that *was* observed and has since gone: `recordBlockStartRow` keeps one
-        // for a `133;C` with no `133;B` behind it and for a prompt row the scrollback
-        // trimmed, and the prompt on screen by then is a later command's.
-        //
-        // `owed` is the same fact from the other channel. A pane already owing an answer to
-        // an earlier start event is one whose events are running behind its bytes, and the
-        // Block this event names is far more likely to be one of those older ones than the
-        // command about to be typed at the prompt on screen. That is what the backlog
-        // tripwire is counting when it fires, and a card taken from the current prompt
-        // there is a Block a thousand commands old drawn over the newest one's row.
-        //
-        // The alternate screen is the one exception, and it is an exception about what the
-        // marker is *for* rather than a looser reading of the row. A full-screen program
-        // owns the grid, so the cursor is a cell of a screen that will be discarded and the
-        // marker dies with it: form A's `growOpenCards` does not grow on it, its re-anchor
-        // refuses it outright, and form B draws no rows for it at all. What both forms do
-        // read is the buffer the marker was made on, which is this Block's own full-screen
-        // card. Refusing here would take that card away rather than move it.
-        const onAlternate = term.buffer.active.type === "alternate";
-        const spendable =
-          counted || owed > 0 || onAlternate ? null : promptTheCursorIsStandingOn();
-        const marker = marked
-          ? marked.marker
-          : spendable || onAlternate
-            ? term.registerMarker(0)
-            : null;
-        if (!marker) {
-          // A new Block either way, so the evidence the last one left is not this one's.
-          handles.altSinceBlockStart = term.buffer.active.type === "alternate";
-          return;
-        }
-        if (!marked) handles.startRowPromptSpent = spendable;
-        // Which buffer this marker lives on, taken from whoever registered it rather than
-        // from what is on screen now. A queued row carries the answer `recordBlockStartRow`
-        // observed when it registered the marker, which is usually the shell's own prompt
-        // on the normal buffer however long the event then took to cross IPC, and is the
-        // alternate buffer for a shell left drawing its prompt there by a program that
-        // exited without restoring the screen. Only a marker registered here has no such
-        // record, and for that one the active buffer is the observation.
-        //
-        // Reading the active buffer for both is the defect this replaces, and it cost a
-        // card rather than misplacing one: for `vim file` the event lands a few
-        // milliseconds after the program has taken the grid, so a normal-buffer marker was
-        // recorded as the program's own, and both forms then read the eventual scrollback
-        // trim of that row as a full-screen program exiting. Form A disposed the card
-        // instead of re-anchoring it and form B recorded nothing, which is a Block with no
-        // card, no header and no sentence.
-        const onNormalBuffer = marked
-          ? marked.onNormalBuffer
-          : term.buffer.active.type === "normal";
-        handles.marks.push({ marker, command: block.command });
-        marker.onDispose(() => {
-          const i = handles.marks.findIndex((m) => m.marker === marker);
-          if (i >= 0) handles.marks.splice(i, 1);
-        });
-        // Bounded independently of xterm's own disposal, so a session that never scrolls
-        // cannot accumulate markers without limit.
-        if (handles.marks.length > 500) {
-          handles.marks.splice(0, handles.marks.length - 500);
-        }
-        // The same marker, read a second way. `handles.marks` is the navigation index
-        // that Command-Up and Command-Down walk and `lib/blocknav` reads; the card
-        // registry is keyed by Block id and knows about status, rows and a collapse.
-        // Kept apart rather than merged, because one of the two well forms is going to be
-        // deleted and the chord's index must not go with it.
-        if (appearanceRef.current.wellForm === "a") {
-          openCard(term, block.id, marker, {
-            command: block.command,
-            // The one thing the payload says about who ran it. See `CardMeta.agent`.
-            agent: block.thread_id !== null,
-            onNormalBuffer,
-          });
-        }
-        // Form B holds the same marker under the Block's id, because the event that ends
-        // the Block names an id and the list above is keyed by nothing. Cleared with the
-        // marker so a trimmed row does not leave an entry pointing at line -1.
-        if (appearanceRef.current.wellForm === "b") {
-          handles.blockStarts.set(block.id, { marker, onNormalBuffer });
-          // A marker on the alternate buffer is the one Block form B can say nothing at all
-          // about from its rows, whether it was registered here with the program already
-          // holding the grid or queued by a shell drawing its prompt on a screen a program
-          // never restored. It has to be remembered now because the marker does not survive
-          // to be asked: the program's exit takes it, and a Block with no marker and no trim
-          // is the `vim`-exited case that draws nothing. This is the other thing entirely
-          // and gets the card every other full-screen Block gets.
-          if (!onNormalBuffer) {
-            handles.altStartedBlocks.add(block.id);
-            // The same 500 the two collections around it carry, for the same stated reason:
-            // a Block that starts and never reports an end leaves an entry, and a session
-            // that never scrolls trims nothing that would remove it.
-            for (const oldest of handles.altStartedBlocks) {
-              if (handles.altStartedBlocks.size <= 500) break;
-              handles.altStartedBlocks.delete(oldest);
-            }
-          }
-          marker.onDispose(() => {
-            if (handles.blockStarts.get(block.id)?.marker !== marker) return;
-            handles.blockStarts.delete(block.id);
-            // A trimmed row is remembered as one rather than dropped, so the card this
-            // Block gets is the rows it has left rather than nothing at all. What tells a
-            // trim from the other ways a marker dies is the same evidence form A's
-            // re-anchor asks for, and each of the others would otherwise draw a card over
-            // rows the Block never wrote.
-            //
-            // The marker was registered on the normal buffer, and the normal buffer is
-            // what is on now. Both, rather than either: a marker registered while a
-            // full-screen program held the grid is disposed wholesale by
-            // `BufferSet.activateNormalBuffer`, and that runs `_alt.clearAllMarkers()`
-            // before it switches the active buffer, so reading the active buffer alone
-            // leaves the answer resting on an ordering inside xterm.
-            //
-            // And the buffer's own first line has gone with it, which is what a scrollback
-            // trim does and what `\x1b[2J` and `CSI M` do not. Captured here because here
-            // is the only moment the buffer is in the state that killed this row; settled
-            // below, because the verdict needs the parse run to have finished.
-            const buffer = term.buffer.active;
-            if (!onNormalBuffer || buffer.type !== "normal") return;
-            handles.trimCandidates.set(block.id, frontTrimEvidence(term));
-            for (const oldest of handles.trimCandidates.keys()) {
-              if (handles.trimCandidates.size <= 500) break;
-              handles.trimCandidates.delete(oldest);
-            }
-            queueMicrotask(() => settleFrontTrim(block.id));
-          });
-          // The same 500 the list above carries, for the same stated reason: a Block that
-          // starts and never reports an end leaves an entry, and a session that never
-          // scrolls trims nothing that would remove it. Oldest first, which is `Map`'s own
-          // order, and the loss is a card for a command that never finished.
-          for (const oldest of handles.blockStarts.keys()) {
-            if (handles.blockStarts.size <= 500) break;
-            handles.blockStarts.delete(oldest);
-          }
-        }
-        // A new Block, so whatever the last one saw is not this one's evidence.
-        handles.altSinceBlockStart = term.buffer.active.type === "alternate";
+        drawBlockStart(block, met.row);
       });
     });
+
+    /**
+     * Draw a Block on the row its own `133;C` marked, now that both halves are here.
+     *
+     * Called from whichever half arrives second, so it runs from a write callback when the
+     * event is last and from inside the parser handler when the mark is. Nothing in it reads
+     * the cursor, and a Block with no row observed draws nothing at all: a gap a reader can
+     * see is the better of the two answers, and the other one is a header over the rows of
+     * whatever ran while the two channels were apart.
+     */
+    function drawBlockStart(block: api.BlockSummary, at: MarkedRow | null): void {
+      if (handles.disposed) return;
+      if (!at || at.marker.isDisposed || at.marker.line < 0) {
+        at?.marker.dispose();
+        return;
+      }
+      const marker = at.marker;
+      // Which buffer this marker lives on, taken from whoever registered it rather than from
+      // what is on screen now. `recordBlockStartRow` observed it at the mark, which is the
+      // instant it is true, and by here the marker may be dead and reports nothing about
+      // where it lived.
+      //
+      // Reading the active buffer instead is the defect this replaces, and it cost a card
+      // rather than misplacing one: for `vim file` the row is marked a few milliseconds
+      // before the program takes the grid, so a normal-buffer marker was recorded as the
+      // program's own, and both forms then read the eventual scrollback trim of that row as a
+      // full-screen program exiting. Form A disposed the card instead of re-anchoring it and
+      // form B recorded nothing, which is a Block with no card, no header and no sentence.
+      const onNormalBuffer = at.onNormalBuffer;
+      handles.marks.push({ marker, command: block.command });
+      marker.onDispose(() => {
+        const i = handles.marks.findIndex((m) => m.marker === marker);
+        if (i >= 0) handles.marks.splice(i, 1);
+      });
+      // Bounded independently of xterm's own disposal, so a session that never scrolls
+      // cannot accumulate markers without limit.
+      if (handles.marks.length > 500) {
+        handles.marks.splice(0, handles.marks.length - 500);
+      }
+      // The same marker, read a second way. `handles.marks` is the navigation index
+      // that Command-Up and Command-Down walk and `lib/blocknav` reads; the card
+      // registry is keyed by Block id and knows about status, rows and a collapse.
+      // Kept apart rather than merged, because one of the two well forms is going to be
+      // deleted and the chord's index must not go with it.
+      if (appearanceRef.current.wellForm === "a") {
+        openCard(term, block.id, marker, {
+          command: block.command,
+          // The one thing the payload says about who ran it. See `CardMeta.agent`.
+          agent: block.thread_id !== null,
+          onNormalBuffer,
+        });
+      }
+      // Form B holds the same marker under the Block's id, because the event that ends
+      // the Block names an id and the list above is keyed by nothing. Cleared with the
+      // marker so a trimmed row does not leave an entry pointing at line -1.
+      if (appearanceRef.current.wellForm === "b") {
+        handles.blockStarts.set(block.id, { marker, onNormalBuffer });
+        // A marker on the alternate buffer is the one Block form B can say nothing at all
+        // about from its rows, whether it was registered here with the program already
+        // holding the grid or queued by a shell drawing its prompt on a screen a program
+        // never restored. It has to be remembered now because the marker does not survive
+        // to be asked: the program's exit takes it, and a Block with no marker and no trim
+        // is the `vim`-exited case that draws nothing. This is the other thing entirely
+        // and gets the card every other full-screen Block gets.
+        if (!onNormalBuffer) {
+          handles.altStartedBlocks.add(block.id);
+          // The same 500 the two collections around it carry, for the same stated reason:
+          // a Block that starts and never reports an end leaves an entry, and a session
+          // that never scrolls trims nothing that would remove it.
+          for (const oldest of handles.altStartedBlocks) {
+            if (handles.altStartedBlocks.size <= 500) break;
+            handles.altStartedBlocks.delete(oldest);
+          }
+        }
+        marker.onDispose(() => {
+          if (handles.blockStarts.get(block.id)?.marker !== marker) return;
+          handles.blockStarts.delete(block.id);
+          // A trimmed row is remembered as one rather than dropped, so the card this
+          // Block gets is the rows it has left rather than nothing at all. What tells a
+          // trim from the other ways a marker dies is the same evidence form A's
+          // re-anchor asks for, and each of the others would otherwise draw a card over
+          // rows the Block never wrote.
+          //
+          // The marker was registered on the normal buffer, and the normal buffer is
+          // what is on now. Both, rather than either: a marker registered while a
+          // full-screen program held the grid is disposed wholesale by
+          // `BufferSet.activateNormalBuffer`, and that runs `_alt.clearAllMarkers()`
+          // before it switches the active buffer, so reading the active buffer alone
+          // leaves the answer resting on an ordering inside xterm.
+          //
+          // And the buffer's own first line has gone with it, which is what a scrollback
+          // trim does and what `\x1b[2J` and `CSI M` do not. Captured here because here
+          // is the only moment the buffer is in the state that killed this row; settled
+          // below, because the verdict needs the parse run to have finished.
+          const buffer = term.buffer.active;
+          if (!onNormalBuffer || buffer.type !== "normal") return;
+          handles.trimCandidates.set(block.id, frontTrimEvidence(term));
+          for (const oldest of handles.trimCandidates.keys()) {
+            if (handles.trimCandidates.size <= 500) break;
+            handles.trimCandidates.delete(oldest);
+          }
+          queueMicrotask(() => settleFrontTrim(block.id));
+        });
+        // The same 500 the list above carries, for the same stated reason: a Block that
+        // starts and never reports an end leaves an entry, and a session that never
+        // scrolls trims nothing that would remove it. Oldest first, which is `Map`'s own
+        // order, and the loss is a card for a command that never finished.
+        for (const oldest of handles.blockStarts.keys()) {
+          if (handles.blockStarts.size <= 500) break;
+          handles.blockStarts.delete(oldest);
+        }
+      }
+    }
 
     /**
      * The shell reported how a command in *this* pane went.
@@ -4442,23 +4405,48 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      */
     const finishedUnlisten = api.on<api.BlockSummary>("block://finished", (block) => {
       if (handles.disposed || block.pane_id !== handles.backendPaneId) return;
-      const form = appearanceRef.current.wellForm;
-      if (form === "b") {
-        finishBlockB(block);
-        return;
-      }
-      if (form !== "a") return;
-      // Inside a write callback for the reason the marker's registration is: `term.write`
-      // is buffered, so at the moment this event arrives the shell's own end mark may not
-      // have been parsed yet, and the queue would be read one command short.
+      // Inside a write callback for the reason the start event's answer is: `term.write` is
+      // buffered, so at the moment this event arrives the shell's own end mark may already be
+      // queued and unparsed, and this channel would hold an event whose mark is a few bytes
+      // away.
       term.write("", () => {
         if (handles.disposed) return;
-        // The row the shell said this command ended on, or null where nothing observed one.
-        // The cursor was what this used to measure to, and the cursor is this Block's last
-        // row only while the event has beaten the next command's bytes.
-        closeCard(block.id, block.status, block.duration_ms, takeBlockEndRow());
+        const met = eventArrived(handles.endPairing, block);
+        if (!met.met) {
+          // Held until its own end mark is parsed. A Block `on_session_end` closed never
+          // writes one, so that event is held for the life of the pane and the Block is drawn
+          // no card: see the module comment, where the two states that cost is named.
+          const released = releaseUnpaired(handles.endPairing);
+          if (released > 0) reportPairingBacklog(released, "end-events");
+          return;
+        }
+        notePairingSettled();
+        drawBlockFinish(block, met.row);
       });
     });
+
+    /**
+     * Close a Block on the row its own `133;D` marked, now that both halves are here.
+     *
+     * A row on the alternate buffer and a row whose marker has died are the same answer as
+     * no row at all: this pane observed no end it may measure a card to. Form A keeps the
+     * rows the shell's own mark already sealed it at and stops growing it; form B draws
+     * nothing, because the range it copies has no end to stop at.
+     */
+    function drawBlockFinish(block: api.BlockSummary, at: MarkedRow | null): void {
+      if (handles.disposed) return;
+      const marker =
+        at && at.onNormalBuffer && !at.marker.isDisposed && at.marker.line >= 0
+          ? at.marker
+          : null;
+      if (at && !marker && !at.marker.isDisposed) at.marker.dispose();
+      const form = appearanceRef.current.wellForm;
+      // `closeCard` and `finishBlockB` each take the marker from here, including when there
+      // is no card left to give it to.
+      if (form === "a") closeCard(block.id, block.status, block.duration_ms, marker);
+      else if (form === "b") finishBlockB(block, marker);
+      else marker?.dispose();
+    }
 
     /**
      * Decide whether one recorded disposal was a scrollback trim, once and for good.
@@ -4507,141 +4495,107 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * record nothing at all, which drew neither a card nor a header nor a sentence for a
      * command whose output was still on screen.
      */
-    function finishBlockB(block: api.BlockSummary): void {
-      // The write callback for the reason form A uses one: `term.write` is buffered, so at
-      // the moment this arrives the cursor has not necessarily reached the command's last
-      // line and the copy would stop short of the output.
-      term.write("", () => {
-        if (handles.disposed) return;
-        const held = handles.blockStarts.get(block.id);
-        handles.blockStarts.delete(block.id);
-        // Whether the start was trimmed is decided in the marker's own `onDispose` above
-        // and nowhere else, because that handler is the only reader with the evidence: the
-        // buffer as it was at the disposal. A marker still in this map has not been
-        // disposed, since `Marker.dispose` fires that handler before anything else can
-        // look and the handler removes the entry, so a `line` below zero here is a state
-        // xterm does not produce. The guard stays anyway, and answers "no row was
-        // recorded" rather than "a row was trimmed": a second classifier working from less
-        // evidence is how the two came to be confused in the first place.
-        const start = held && held.marker.line >= 0 ? held.marker : null;
-        // Settled here as well as from its own microtask, because either can be the first
-        // to reach this Block. See `settleFrontTrim`.
-        settleFrontTrim(block.id);
-        const trimmed = handles.trimmedBlocks.delete(block.id);
-        // And the third answer, decided at the start for the same reason the trim is decided
-        // at the disposal: that is the only moment the evidence exists.
-        const startedOnAlt = handles.altStartedBlocks.delete(block.id);
-        const alt = handles.altSinceBlockStart;
-        handles.altSinceBlockStart = false;
-        // The row the shell's own end mark was written on, taken here rather than where it
-        // is read, because this event is what the queue is paired against and the pairing
-        // is by order: an event that returned without taking its entry would leave the
-        // queue owed one forever, and every Block after it would be handed the previous
-        // command's end row. `clear` is the ordinary route into that state, and it is the
-        // route this used to take: `\x1b[2J` disposes the Block's start marker where it
-        // stands, the shell's next precmd writes the `133;D` all the same, and the branch
-        // below then returned with that entry still queued. See `recordBlockEndRow`, whose
-        // own comment says what an uncounted end costs. The marker is ours from here and is
-        // let go on whichever path this callback leaves by.
-        const end = takeBlockEndRow();
-        const endMarker = end.kind === "marked" ? end.marker : null;
-        // A released end draws no card, with nothing after the comma. Here rather than folded
-        // into the range check at the bottom, because that check has an alternate-screen
-        // bypass and the bypass reached this: a Block whose start is alive and whose program
-        // took the grid part-way through has `altScreen` without `startedOnAlt`, so it went
-        // past `last < firstLine` and computed `last - firstLine + 1` from a `last` of -1. A
-        // negative row count is a number nothing should be producing, and the card carrying it
-        // was one drawn on an end this pane knows it released. The full-screen card is worth
-        // no exception either: it states no rows, but it is still a card for a Block the rule
-        // above says the well says nothing about. See `BlockEnd`.
-        if (end.kind === "released") return;
-        // A marker that never registered is the case no row was ever recorded for: nothing
-        // here knows where this Block was. That is not an error and it is not a card,
-        // because what a card would say there is invented. A Block whose first row was
-        // *trimmed*, and a Block whose start was marked on a full-screen program's own
-        // screen, are the other two things entirely and are both drawn below.
-        if (!start && !trimmed && !startedOnAlt) {
-          endMarker?.dispose();
-          return;
-        }
-        // A Block whose start was marked on the alternate buffer is the full-screen case
-        // however `altSinceBlockStart` reads by now: that flag is one pane-wide bit about
-        // the Block that started most recently, and a second command starting before this
-        // one ended would have reset it. What was marked on the program's screen stays a
-        // fact about this Block.
-        const altScreen = alt || startedOnAlt;
-        const buffer = term.buffer.active;
-        // Absolute line 0 when the Block's own first row has gone. It is the first of its
-        // rows still in the buffer, because a trim takes rows off the front and everything
-        // above this Block left before it did. `SerializeAddon`'s range takes a line as
-        // readily as a marker, which is what makes the two cases one expression.
-        const firstLine = start ? start.line : 0;
-        // The cursor is the fallback, and it is the last inference either form makes. Named
-        // rather than described in the abstract, because a reader cannot tell such a card
-        // from the others by looking at it: on this arm the card can carry the row the shell
-        // drew the *next* prompt on, and, where the event crossed after the next command had
-        // written, that command's rows as well, counted into the N the header states. It is
-        // kept rather than removed because of which states reach it, and a row this pane
-        // *released* is no longer one of them: a Block `on_session_end` closed, and a `133;D`
-        // written with no row above it to register on. In the first of those the shell has
-        // just exited under the command, so the cursor really is where that command stopped,
-        // and removing the arm would cost those Blocks a card without making any other card
-        // more true. A released end is refused above instead, because there the pane knows an
-        // end existed and knows the queue has been out of step since, which is the one state
-        // where this arm would be reliably wrong, and it returns above rather than reaching
-        // here at all. The `unmarked` test below is that rule written a second time on
-        // purpose: it is what keeps this expression correct on its own terms if the guard
-        // above is ever moved. Taken only with the
-        // Block's own first row still in the buffer, which bounds the copy at the front; with
-        // both ends unknown the range would be absolute line 0 through whatever the command
-        // after it has written, and every row of it would be that command's. So a Block with
-        // neither an observed end nor a start draws no card at all, which is a gap a reader
-        // can see rather than a card that is wrong with confidence. ARCHITECTURE.md's
-        // terminal-well section states the same trade where a reader will look for it.
-        const last =
-          endMarker !== null
-            ? endMarker.line
-            : start && end.kind === "unmarked"
-              ? buffer.baseY + buffer.cursorY
-              : -1;
+    function finishBlockB(block: api.BlockSummary, endMarker: IMarker | null): void {
+      if (handles.disposed) return;
+      const held = handles.blockStarts.get(block.id);
+      handles.blockStarts.delete(block.id);
+      // Whether the start was trimmed is decided in the marker's own `onDispose` above
+      // and nowhere else, because that handler is the only reader with the evidence: the
+      // buffer as it was at the disposal. A marker still in this map has not been
+      // disposed, since `Marker.dispose` fires that handler before anything else can
+      // look and the handler removes the entry, so a `line` below zero here is a state
+      // xterm does not produce. The guard stays anyway, and answers "no row was
+      // recorded" rather than "a row was trimmed": a second classifier working from less
+      // evidence is how the two came to be confused in the first place.
+      const start = held && held.marker.line >= 0 ? held.marker : null;
+      // Settled here as well as from its own microtask, because either can be the first
+      // to reach this Block. See `settleFrontTrim`.
+      settleFrontTrim(block.id);
+      const trimmed = handles.trimmedBlocks.delete(block.id);
+      // And the third answer, decided at the start for the same reason the trim is decided
+      // at the disposal: that is the only moment the evidence exists.
+      const startedOnAlt = handles.altStartedBlocks.delete(block.id);
+      const alt = handles.altSinceBlockStart;
+      handles.altSinceBlockStart = false;
+      // No observed end, no card, with nothing after the comma. A row this pane never saw is
+      // not one it may invent, and the range a card copies has to stop somewhere: the only
+      // other candidate is the cursor, and the cursor is this Block's last row exactly while
+      // its event beat the next command's bytes and is that command's row the rest of the
+      // time. Here rather than folded into the range check at the bottom, because that check
+      // waves an alternate-screen Block through, and one whose start is alive and whose
+      // program took the grid part-way has `altScreen` without `startedOnAlt`: it went past
+      // `last < firstLine` and computed `last - firstLine + 1` from a `last` of -1. A
+      // negative row count is a number nothing should be producing. The full-screen card is
+      // worth no exception either: it states no rows, but it is still a card for a Block the
+      // rule above says the well says nothing about.
+      //
+      // **Two states lose a card they used to get here**, and both are named in the module
+      // comment: a Block `on_session_end` closed, which writes no `133;D` at all, and a
+      // `133;D` written with no row above it to register on. Each now gets no card rather
+      // than a card measured to a cursor, and the honesty rule is what decides it: a gap a
+      // reader can see beats a header on a row the Block never wrote.
+      if (!endMarker) return;
+      // A marker that never registered is the case no row was ever recorded for: nothing
+      // here knows where this Block was. That is not an error and it is not a card,
+      // because what a card would say there is invented. A Block whose first row was
+      // *trimmed*, and a Block whose start was marked on a full-screen program's own
+      // screen, are the other two things entirely and are both drawn below.
+      if (!start && !trimmed && !startedOnAlt) {
         endMarker?.dispose();
-        if (last < firstLine && !altScreen) return;
-        recordFinishedBlock(paneId, {
-          blockId: block.id,
-          command: block.command,
-          agent: block.thread_id !== null,
-          status: block.status,
-          durationMs: block.duration_ms,
-          // Zero for a Block marked on the program's own screen, because none of its rows
-          // are in this buffer and line 0 is not its first row: it belongs to whatever the
-          // shell had written before the program started. Every other card counts from the
-          // Block's own first retained row to the cursor.
-          rows: startedOnAlt ? 0 : last - firstLine + 1,
-          cols: term.cols,
-          // Not drawn as if it could be. A full-screen program drew on the alternate
-          // buffer, which this does not read and `block-engine` does not capture, so the
-          // card carries the header and says where those rows were.
-          content: altScreen
-            ? null
-            : handles.serialize.serialize({
-                range: { start: start ?? firstLine, end: last },
-                excludeAltBuffer: true,
-                excludeModes: true,
-              }),
-          altScreen,
-          // The header's own clause, and the count it states is the `rows` field above:
-          // what is left in the buffer. What was lost is not counted anywhere, because
-          // nothing observed it. Never for a Block marked on the program's own screen: its
-          // start marker died with the program, which is not the scrollback taking a row.
-          beganBeforeScrollback: !startedOnAlt && start === null,
-        });
-        // The live terminal's own view goes to the bottom, so what it shows is the prompt
-        // waiting for the next command rather than the rows the card above now carries.
-        // How far the finished rows go out of sight is however far the buffer allows:
-        // xterm cannot scroll past the last row it holds, and writing blank rows to push
-        // them up would be bytes the shell did not send.
-        term.scrollToBottom();
+        return;
+      }
+      // A Block whose start was marked on the alternate buffer is the full-screen case
+      // however `altSinceBlockStart` reads by now: that flag is one pane-wide bit about
+      // the Block that started most recently, and a second command starting before this
+      // one ended would have reset it. What was marked on the program's screen stays a
+      // fact about this Block.
+      const altScreen = alt || startedOnAlt;
+      // Absolute line 0 when the Block's own first row has gone. It is the first of its
+      // rows still in the buffer, because a trim takes rows off the front and everything
+      // above this Block left before it did. `SerializeAddon`'s range takes a line as
+      // readily as a marker, which is what makes the two cases one expression.
+      const firstLine = start ? start.line : 0;
+      // The row the shell's own `133;D` was written on, and the only candidate there is. The
+      // marker is ours from the moment `drawBlockFinish` handed it over, so it is let go on
+      // whichever path this function leaves by.
+      const last = endMarker.line;
+      endMarker.dispose();
+      if (last < firstLine && !altScreen) return;
+      recordFinishedBlock(paneId, {
+        blockId: block.id,
+        command: block.command,
+        agent: block.thread_id !== null,
+        status: block.status,
+        durationMs: block.duration_ms,
+        // Zero for a Block marked on the program's own screen, because none of its rows
+        // are in this buffer and line 0 is not its first row: it belongs to whatever the
+        // shell had written before the program started. Every other card counts from the
+        // Block's own first retained row to the cursor.
+        rows: startedOnAlt ? 0 : last - firstLine + 1,
+        cols: term.cols,
+        // Not drawn as if it could be. A full-screen program drew on the alternate
+        // buffer, which this does not read and `block-engine` does not capture, so the
+        // card carries the header and says where those rows were.
+        content: altScreen
+          ? null
+          : handles.serialize.serialize({
+              range: { start: start ?? firstLine, end: last },
+              excludeAltBuffer: true,
+              excludeModes: true,
+            }),
+        altScreen,
+        // The header's own clause, and the count it states is the `rows` field above:
+        // what is left in the buffer. What was lost is not counted anywhere, because
+        // nothing observed it. Never for a Block marked on the program's own screen: its
+        // start marker died with the program, which is not the scrollback taking a row.
+        beganBeforeScrollback: !startedOnAlt && start === null,
       });
+      // The live terminal's own view goes to the bottom, so what it shows is the prompt
+      // waiting for the next command rather than the rows the card above now carries.
+      // How far the finished rows go out of sight is however far the buffer allows:
+      // xterm cannot scroll past the last row it holds, and writing blank rows to push
+      // them up would be bytes the shell did not send.
+      term.scrollToBottom();
     }
 
     /**
@@ -4836,69 +4790,54 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      *
      * A supervisor's replay is the one discontinuity where the counting is worth nothing:
      * the marks in those bytes were read by the backend the first time round and no event
-     * is coming for any of them, so a count kept here would be a debt nothing will ever
-     * pay. The queues and the credits only mean anything as one pairing, so no half of it
-     * survives either.
+     * is coming for any of them, so a count kept here would be a debt nothing will ever pay.
+     *
+     * Both ordinals are moved to the higher of the two rather than to zero, which is what
+     * makes this a realignment rather than a reset. Whichever channel had counted more is
+     * the one that has seen the commands the other is about to stop hearing about, and the
+     * next real command after the replay is the next ordinal on both.
      */
     function forgetBlockStarts(): void {
-      for (const stale of handles.blockStartRows.splice(0)) stale?.marker.dispose();
-      handles.blockStartsAhead = 0;
-      handles.startRowsForgotten = 0;
-      // The end pairing goes with it, and for the same reason: the two queues count the
-      // same commands, so half a pairing kept is an offset preserved rather than a pairing.
-      for (const stale of handles.blockEndRows.splice(0)) stale?.marker.dispose();
-      handles.blockEndsAhead = 0;
-      handles.endRowsForgotten = 0;
+      for (const pairing of [handles.startPairing, handles.endPairing]) {
+        for (const row of pairing.rows.values()) row.marker.dispose();
+        pairing.rows.clear();
+        pairing.events.clear();
+        const resumeAt = Math.max(pairing.marked, pairing.evented);
+        pairing.marked = resumeAt;
+        pairing.evented = resumeAt;
+      }
       handles.markedCommandOpen = false;
       handles.pairingReported = false;
     }
 
     /**
-     * The backlog tripwire: release the rows, keep what is owed.
+     * Say once that a channel ran past the bound, and what a reader may see because of it.
      *
-     * The two are different things and only one of them is the problem. What an excessive
-     * backlog costs is the marker references, which is what this lets go of; what the
-     * pairing rests on is the *count*, and dropping that is what let a delayed counterpart
-     * of a discarded start pair with the marker of a command that ran after the reset, so
-     * an old Block took a new command's prompt row. Each released entry is still owed one
-     * event, and what that event is given is no row at all.
-     *
-     * Both queues, because the two count the same commands: a channel that has fallen a
-     * thousand starts behind has fallen the same distance behind on the ends.
+     * The release itself is `releaseUnpaired`'s and happens every time the bound is crossed,
+     * because that is the memory bound; the line is written once per failure. See
+     * `Handles.pairingReported`.
      */
-    function releaseBlockPairing(): void {
-      for (const stale of handles.blockStartRows.splice(0)) {
-        stale?.marker.dispose();
-        handles.startRowsForgotten += 1;
-      }
-      for (const stale of handles.blockEndRows.splice(0)) {
-        stale?.marker.dispose();
-        handles.endRowsForgotten += 1;
-      }
-    }
-
-    function resetBlockPairing(
+    function reportPairingBacklog(
       unpaired: number,
       direction: "start-marks" | "start-events" | "end-marks" | "end-events",
     ): void {
-      releaseBlockPairing();
-      // The release happens every time the tripwire is crossed, because that is the memory
-      // bound; the line is written once per failure. See `Handles.pairingReported`.
       if (handles.pairingReported) return;
       handles.pairingReported = true;
       noteLogLine(lineFromPairingReset(paneId, unpaired, direction, new Date().toISOString()));
     }
 
     /**
-     * Nothing is owed in either direction, so the next failure is a new one to report.
+     * Both channels have counted the same number of commands, so the next failure is a new
+     * one to report.
      *
-     * Called where a pairing is consumed, which is the only place the backlog can shrink.
+     * Equal counts is the whole test, and it is exact rather than a proxy: `rows` only holds
+     * ordinals at or above `evented` and `events` only holds ordinals at or above `marked`,
+     * so two channels that have counted alike are holding nothing at all.
      */
     function notePairingSettled(): void {
       if (!handles.pairingReported) return;
-      if (handles.blockStartRows.length > 0 || handles.blockEndRows.length > 0) return;
-      if (handles.blockStartsAhead > 0 || handles.blockEndsAhead > 0) return;
-      if (handles.startRowsForgotten > 0 || handles.endRowsForgotten > 0) return;
+      if (handles.startPairing.marked !== handles.startPairing.evented) return;
+      if (handles.endPairing.marked !== handles.endPairing.evented) return;
       handles.pairingReported = false;
     }
 
@@ -4925,106 +4864,74 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     }
 
     /**
-     * The prompt the cursor is still standing on and no Block has taken, or null.
-     *
-     * The one observation that makes the cursor a Block's own first row when nothing
-     * marked one: the shell has finished drawing a prompt, the cursor has not moved off
-     * that prompt's row, and no earlier start event has already opened a Block there. All
-     * three, because each of them is a different way the cursor is somebody else's row.
-     *
-     * `recordBlockStartRow` already refuses to guess a row from the cursor at the mark, and
-     * says why: a guessed row is not one a header may be drawn over. This is that same
-     * refusal on the other transport, which had been guessing.
-     */
-    function promptTheCursorIsStandingOn(): { marker: IMarker; col: number } | null {
-      const prompt = handles.prompt;
-      if (!prompt || prompt.marker.isDisposed) return null;
-      if (handles.startRowPromptSpent === prompt) return null;
-      const buffer = term.buffer.active;
-      if (prompt.marker.line !== buffer.baseY + buffer.cursorY) return null;
-      return prompt;
-    }
-
-    /**
-     * Count this command start, with the row its prompt was drawn on when there is one.
+     * Open a position for this command start, on the row its prompt was drawn on.
      *
      * Called from the `133;C` arm below, where the shell says it is handing off to a
      * command. The row is the one `B` left its marker on and not the row the cursor is on
      * here: by `C` the command line has been echoed and the cursor has moved under it.
      *
-     * A `C` with no `B` behind it still takes an entry, carrying null. The row is not
-     * guessed from the cursor, which is one row under the command line only if the echo
-     * arrived in this chunk, and a guessed row is not one a header may be drawn over; but
-     * the *command* is counted, because the pairing is by order and a mark that counted
-     * nothing would hand the next command's row out one Block early for good.
+     * A `C` with no prompt behind it opens a position with no row, and is counted all the
+     * same. The row is not guessed from the cursor, which is one row under the command line
+     * only if the echo arrived in this chunk, and a guessed row is not one a header may be
+     * drawn over; but the *command* is counted, because the ordinal is the pairing.
      */
     function recordBlockStartRow(): void {
-      // This mark's own event has already been answered, from the prompt row the shell
-      // was still sitting on. Queueing it now would hand this command's row to the next
-      // command's event and leave every Block after it one behind.
-      if (handles.blockStartsAhead > 0) {
-        handles.blockStartsAhead -= 1;
-        notePairingSettled();
-        return;
-      }
-      const unpaired = handles.blockStartRows.length + 1;
-      if (unpaired === MAX_UNPAIRED_BLOCK_STARTS + 1) {
-        // This mark goes with the backlog it crossed the line on, counted first so that the
-        // number the Debug line states is the number of starts still owed an answer.
-        handles.startRowsForgotten += 1;
-        resetBlockPairing(unpaired, "start-marks");
-        return;
-      }
-      const marker = promptRowMarker();
+      // One Block per prompt, spent here rather than read back later. The shell draws one
+      // prompt per command, so a second `133;C` with no `133;B` between them is a second
+      // command with no prompt row of its own, and a marker registered for it would put two
+      // Blocks on one command's row. See `Handles.blockOpenedOnPrompt`.
+      const prompt = handles.prompt;
+      const spendable = prompt && handles.blockOpenedOnPrompt !== prompt ? prompt : null;
+      const marker = spendable ? promptRowMarker() : null;
+      if (marker) handles.blockOpenedOnPrompt = spendable;
       // The buffer that row is in, observed here because this is the instant it is true and
       // the marker cannot be asked afterwards. Usually the normal buffer, since this is the
       // shell handing off at its own prompt, and the alternate one when a program exited
       // without restoring the screen and the shell has been drawing its prompt on the grid
-      // that program claimed. See `QueuedStartRow` for what reads it.
-      handles.blockStartRows.push(
-        marker ? { marker, onNormalBuffer: term.buffer.active.type === "normal" } : null,
-      );
-      // A trimmed row is unavailable, but its start still needs to consume its own
-      // event. Removing the entry would give that event the next command's prompt.
-      marker?.onDispose(() => {
-        const i = handles.blockStartRows.findIndex((row) => row?.marker === marker);
-        if (i >= 0) handles.blockStartRows[i] = null;
-      });
+      // that program claimed. See `MarkedRow` for what reads it.
+      const row: MarkedRow | null = marker
+        ? { marker, onNormalBuffer: term.buffer.active.type === "normal" }
+        : null;
+      // A trimmed row is unavailable and its ordinal is still counted, which is the whole of
+      // why nothing has to be left behind in its place. The ordinal is read before the
+      // rendezvous rather than searched for afterwards, because a scrollback trim disposes
+      // many markers at once and a scan per marker is the bound's size of work each time.
+      const ordinal = handles.startPairing.marked;
+      marker?.onDispose(() => handles.startPairing.rows.delete(ordinal));
+      // A new Block either way, so whatever the last one saw is not this one's evidence.
+      // Read at the mark rather than when the event lands, because the mark is where the
+      // Block begins and a program can have taken the grid by the time an event crosses.
+      handles.altSinceBlockStart = term.buffer.active.type === "alternate";
+      const waiting = markArrived(handles.startPairing, row);
+      // Before the branch, because a mark can be what brings the two counts level again even
+      // when it meets nothing: the last mark owed to a released event is one of those.
+      notePairingSettled();
+      if (waiting) {
+        // Drawn from inside the parser handler rather than from a write callback, because the
+        // rest of this same chunk can decide what happens to the card: a `133;D` a few bytes
+        // on is this Block's end mark and seals it.
+        drawBlockStart(waiting, row);
+        return;
+      }
+      const released = releaseUnpaired(handles.startPairing);
+      if (released > 0) reportPairingBacklog(released, "start-marks");
     }
 
     /**
-     * Count this command end, with the row the shell marked it on.
+     * Close the position for this command end, on the row the shell marked it on.
      *
      * Called from the three arms of the OSC handler that `builder.rs` finishes a command
      * on. The row is the cursor's, which is where the mark sits: the shell writes it after
      * the command's last line and before it draws the next prompt, so the row is the last
      * one of this Block and, for a command whose output ended in a newline, the row the
-     * next prompt is about to be drawn on. That is the same row the product has always
-     * counted as a Block's last, and the whole change is that it is now observed in the
-     * byte stream instead of read off the cursor when an event crosses.
+     * next prompt is about to be drawn on. Reading the cursor *here* is reading the byte
+     * stream, because a parser handler is called where the sequence sits; it is the reading
+     * at event time, a transport later, that this design has nothing left of.
      *
-     * A mark whose row could not be registered still takes an entry, carrying null, for the
-     * reason `recordBlockStartRow` keeps one: the pairing is by order and a mark that
-     * counted nothing would hand the next command's row out one Block early for good.
+     * A mark whose row could not be registered is counted with no row, for the reason
+     * `recordBlockStartRow` counts one: the ordinal is the pairing.
      */
     function recordBlockEndRow(): void {
-      // This mark's own event has already been answered from somewhere else. Queueing it
-      // now would give this command's last row to the next command's finish event.
-      if (handles.blockEndsAhead > 0) {
-        handles.blockEndsAhead -= 1;
-        return;
-      }
-      const unpaired = handles.blockEndRows.length + 1;
-      if (unpaired === MAX_UNPAIRED_BLOCK_STARTS + 1) {
-        handles.endRowsForgotten += 1;
-        // The card this mark would have sealed goes with the row it does not keep. Refusing
-        // it here rather than at its finish event is the whole of `releaseCardEnd`'s reason:
-        // left open it grows to the cursor on every frame from now on, and the next command's
-        // `133;D` seals it across the rows in between.
-        if (appearanceRef.current.wellForm === "a") releaseCardEnd(term);
-        resetBlockPairing(unpaired, "end-marks");
-        return;
-      }
       // The row above the mark's own whenever the shell was at the start of a fresh one,
       // which is what a command whose output ended in a newline leaves. That row is where
       // the next prompt is about to be drawn rather than a row this Block wrote, and a card
@@ -5034,53 +4941,32 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       const back = buffer.cursorX === 0 ? 1 : 0;
       const marker =
         buffer.baseY + buffer.cursorY - back >= 0 ? term.registerMarker(-back) : null;
-      handles.blockEndRows.push(
-        marker ? { marker, onNormalBuffer: buffer.type === "normal" } : null,
-      );
-      // A trimmed row is unavailable, and its entry stays so that the counting holds.
-      marker?.onDispose(() => {
-        const i = handles.blockEndRows.findIndex((row) => row?.marker === marker);
-        if (i >= 0) handles.blockEndRows[i] = null;
-      });
-      // And the card that is open right now stops growing here, rather than at whatever the
+      const row: MarkedRow | null = marker
+        ? { marker, onNormalBuffer: buffer.type === "normal" }
+        : null;
+      // Its ordinal, read before the rendezvous for the reason `recordBlockStartRow` reads
+      // its own there: a trim disposes many markers at once.
+      const ordinal = handles.endPairing.marked;
+      marker?.onDispose(() => handles.endPairing.rows.delete(ordinal));
+      // The card that is open right now stops growing here, rather than at whatever the
       // finish event finds. Between the mark and the event a frame would otherwise extend
       // this Block over the rows of the command after it, and the shell has already said
-      // where it stops. Its own marker, because the queue's belongs to the queue: two
+      // where it stops. Its own marker, because the position's belongs to the position: two
       // markers on a row is what `promptRowMarker` already pays for the same separation.
+      //
+      // Before the bound below and not after it, which is what a card at a crossing now
+      // costs nothing: sealed, it is off the grower's list and is no longer the newest card
+      // with no end, so neither of the two things that used to happen to it can. Its finish
+      // event then arrives with no position and keeps the rows the shell's own mark gave it.
       if (marker && appearanceRef.current.wellForm === "a") sealCard(term, marker.line);
-    }
-
-    /**
-     * What this pane's end queue has for this Block, in the three answers it can have.
-     *
-     * The caller owns a marked one's marker. `unmarked` covers a pane with no shell
-     * integration, a Block `on_session_end` closed with no mark at all, a mark whose row has
-     * since been trimmed, and a mark written while a full-screen program held the grid, which
-     * is a row on a buffer no card is drawn from. `released` is the tripwire's, and it is a
-     * separate arm rather than a fourth way of returning null because it is the one state
-     * where the cursor is reliably another command's row. See `BlockEnd`.
-     */
-    function takeBlockEndRow(): BlockEnd {
-      // An end the tripwire released owes this event an answer, and the answer is that this
-      // pane knows an end existed and knows it let it go. See `Handles.endRowsForgotten`.
-      if (handles.endRowsForgotten > 0) {
-        handles.endRowsForgotten -= 1;
-        return { kind: "released" };
+      const waiting = markArrived(handles.endPairing, row);
+      notePairingSettled();
+      if (waiting) {
+        drawBlockFinish(waiting, row);
+        return;
       }
-      if (handles.blockEndRows.length === 0) {
-        handles.blockEndsAhead += 1;
-        if (handles.blockEndsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
-          resetBlockPairing(handles.blockEndsAhead, "end-events");
-        }
-        return { kind: "unmarked" };
-      }
-      const queued = handles.blockEndRows.shift() ?? null;
-      if (!queued) return { kind: "unmarked" };
-      if (!queued.onNormalBuffer || queued.marker.isDisposed || queued.marker.line < 0) {
-        if (!queued.marker.isDisposed) queued.marker.dispose();
-        return { kind: "unmarked" };
-      }
-      return { kind: "marked", marker: queued.marker };
+      const released = releaseUnpaired(handles.endPairing);
+      if (released > 0) reportPairingBacklog(released, "end-marks");
     }
 
     // The shell in this pane finishing a prompt and then handing off to a command,
@@ -5157,7 +5043,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       handles.prompt = null;
       // The prompt a Block was opened on goes with the prompt itself: what the record says
       // is "this one is spent", and there is no longer a this one.
-      handles.startRowPromptSpent = null;
+      handles.blockOpenedOnPrompt = null;
       const marker = term.registerMarker(0);
       if (!marker) return false;
       const at = { marker, col: term.buffer.active.cursorX };

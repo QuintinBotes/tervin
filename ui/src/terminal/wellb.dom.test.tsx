@@ -437,10 +437,15 @@ describe("a finished Block becoming its own terminal", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    output("vim README.md\r\n");
+    // The shell echoes the command line and hands off with its own `133;C`, which is what
+    // opens this Block's position; the `133;D` under the program is what closes it. A
+    // fixture that left them out was asking the pane to take both rows off the cursor when
+    // each event landed, which is the inference this whole file now refuses.
+    output(`vim README.md\r\n${COMMAND_START}`);
     // The alternate screen, entered and left, which is every full-screen program. What it
     // drew is on a buffer nothing here reads and `block-engine` does not capture.
     output(`${ALT_ON}~\r\n~\r\n${ALT_OFF}`);
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),
@@ -483,6 +488,8 @@ describe("a finished Block becoming its own terminal", () => {
       await Promise.resolve();
     });
     output(ALT_OFF);
+    // And the shell's own end mark, back on the normal buffer it has just been given.
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({
@@ -536,6 +543,7 @@ describe("a finished Block becoming its own terminal", () => {
     });
     output(ALT_OFF);
     for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({ id: "block-1", command, status: "succeeded", exit_code: 0, duration_ms: 40 }),
@@ -574,6 +582,7 @@ describe("a finished Block becoming its own terminal", () => {
     });
     output(`vim README.md\r\n${COMMAND_START}`);
     output(`${ALT_ON}~\r\n~\r\n${ALT_OFF}`);
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({
@@ -716,56 +725,6 @@ describe("a finished Block becoming its own terminal", () => {
     await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
   }
 
-  it("gives_a_block_marked_on_the_alternate_screen_the_full_screen_card_and_not_the_trimmed_one", async () => {
-    await onAFullBuffer();
-    // The program takes the grid before the Block is announced, which is the order a slow
-    // `vim` produces, so the start marker is registered on the alternate buffer.
-    // `BufferSet.activateNormalBuffer` disposes it wholesale when the program exits, and
-    // every other test for a trim is true of the normal buffer at that moment.
-    output(ALT_ON);
-    emit("block://started", summary({ id: "block-1", command: "vim README.md" }));
-    await act(async () => {
-      await Promise.resolve();
-    });
-    output(`~\r\n~\r\n${ALT_OFF}`);
-    emit(
-      "block://finished",
-      summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),
-    );
-    await act(async () => {
-      await Promise.resolve();
-    });
-    // The normal buffer is back and holds what it held before the program ran, which is
-    // what says the alternate screen has been left and the disposal has happened.
-    await waitFor(() => expect(serialisePane(PANE)).toContain("old-59"));
-
-    // A card, and the full-screen one. The Block's start was marked on the program's own
-    // screen, which is a fact the pane recorded at the start because the marker does not
-    // survive to be asked, and it is the same absence every other full-screen Block has:
-    // the rows were never in the buffer a card copies from.
-    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
-    const block = blocksOn(PANE)[0]!;
-    expect(block.altScreen).toBe(true);
-    expect(block.content).toBeNull();
-
-    // And never the other sentence, which is this case's name. Every test for a trim is
-    // true of the normal buffer at the moment that marker died, so a form reading the
-    // buffer instead of the record would say this Block began before the scrollback and
-    // offer sixty rows of the commands before it as its last ones.
-    expect(block.beganBeforeScrollback).toBe(false);
-    expect(pane().querySelector(".block-card-note")).toBeNull();
-    // No count either, because no rows are drawn: the card is the header and the sentence.
-    expect(block.rows).toBe(0);
-    expect(instancesOn(PANE)).toHaveLength(0);
-    const card = pane().querySelector<HTMLElement>('[data-testid="well-b-block"]')!;
-    expect(card.querySelector(".block-card-header")?.textContent).toContain("vim README.md");
-    expect(card.querySelector(".block-card-b-note")?.textContent).toContain(
-      "full-screen program",
-    );
-    // The live terminal still holds what it held, untouched by any of it.
-    expect(serialisePane(PANE)).toContain("old-59");
-  });
-
   it("never_calls_a_block_whose_prompt_row_was_marked_on_the_programs_own_screen_a_trimmed_one", async () => {
     await onAFullBuffer();
     // A program that exited without `\x1b[?1049l` and left the grid claimed, which is a
@@ -781,6 +740,10 @@ describe("a finished Block becoming its own terminal", () => {
     // This program does restore the screen, and `BufferSet.activateNormalBuffer` disposes
     // every marker on the alternate buffer with it, this Block's start included.
     output(ALT_OFF);
+    // The shell's own end mark, written back on the normal buffer it has just been given,
+    // which is the row this Block's card is closed on. Its start marker died with the
+    // program's screen and that is the fact the card is drawn from.
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({ id: "block-1", command: "vim README.md", status: "succeeded", exit_code: 0 }),

@@ -1551,105 +1551,107 @@ Form B starts its serialize range at line 0 instead and records the Block with
 `beganBeforeScrollback` set. The clause is decided once, in `BlockHeader.tsx`, which both forms draw:
 *began before the scrollback; the last N rows are here*.
 
-**A Block's last row is the shell's own `133;D`, and never the cursor at the finish event.** The
-backend emits `block://finished` from a detached persistence thread, so the event crosses on a
-different transport from the bytes and can arrive after the next command has written; the cursor by
-then is that command's row. The mark is in the byte stream and cannot be late, which is the argument
-the *start* row already rests on, pointed at the other end. `TerminalPane`'s OSC 133 handler records
-the row in `Handles.blockEndRows` and the finish event takes it from there, paired in order exactly
-as the start rows are, and what counts as an end mirrors `builder.rs` rather than guessing at it:
-`133;D`, a `133;A` with a command open, and a `133;C` with a command open, which are the three arms
-that reach `finish_command`. Two readers disagreeing about what an end is would put the queue out by
-one for good, which is why the mirror is written rather than assumed.
+**A Block's position comes from the shell's own marks and from nothing else.** `133;C` opens a
+position on the row `133;B` recorded and `133;D` closes it, both read in `TerminalPane`'s OSC 133
+parser handler, where the sequence sits in the byte stream. The events on the `block://` channel say
+*what* a Block is, which is its id, its command, its status, its duration and its thread, and they
+never say where. That division is the whole of the pairing, and it is what `docs/research/pairing-from-the-bytes.md`
+established against a real xterm before any of this was written: `133;C` and `133;D` carry four of
+the five positions the phase found outright, and carry the honest partial answer for the fifth.
 
-**The row recorded is the one above the mark whenever the shell was at the start of a fresh line.**
-A command whose output ended in a newline leaves the cursor on a row the next prompt is about to be
-drawn on, and that row is that prompt's rather than this Block's: the card used to count it, so its
-accent bar covered the next command's prompt row and form B's copy carried that command's echo into
-its own body. Where the shell was part-way along a row, that row is the Block's last and is taken as
-it is.
+**Neither channel may be waited for, so both are held.** A command that finishes inside one PTY read
+has its whole exchange applied before its `block://started` crosses, and the cursor by then is 31
+rows past the Block's own first row, which is another command's row rather than an imprecision.
+`docs/PERFORMANCE.md`'s row 2 is the other direction, with 500 events crossing seconds and thousands
+of rows ahead of the bytes that named them. So whichever half arrives first is kept and whichever
+arrives second draws the Block: `Handles.startPairing` and `endPairing` each hold a map of marked
+rows waiting for events and a map of events waiting for marks, and at most one of the two ever holds
+anything, which is arithmetic rather than a rule.
 
-**Where no end was marked, none is invented.** A pane with no shell integration writes no `133;D`,
-`on_session_end` closes a Block with no mark at all, a `133;D` written with the shell at the buffer's
-very first row has no row above it to register on. A mark lost with the pairing used to belong on
-that list and no longer does: it is `BlockEnd`'s third arm and is refused outright. Form A
-then keeps the rows the card already had, from the frames that watched it while it ran, and stops
-growing it. With neither end known both forms draw nothing: form A disposes the card in `closeCard`,
-form B returns before recording. A card missing is a gap a reader can see, and a card anchored to
-absolute line 0 and counted to a later command's cursor is a lie told with confidence.
+**They meet at an ordinal, and that is not a queue index.** `block-engine` emits exactly one event
+per mark it reads, in the order it reads them, so mark n belongs to event n and to no other. A FIFO
+says the same thing right up until something has to be dropped, and then it says it one Block out for
+the rest of the pane's life: the bound below drops what one side is holding, and with an ordinal
+that costs those Blocks their cards and leaves every later pairing exactly where it was. The counters
+are also what lets a mark with no row need no placeholder. A `133;C` the shell drew no `133;B` before
+has nothing to offer and is counted all the same, and its event then finds an ordinal below `marked`
+with no row against it, which is "this pane read the mark and observed no row" rather than "the bytes
+are still coming". `counts_a_command_start_that_carried_no_prompt_mark_rather_than_skipping_it` holds
+it, and what it holds is the *next* command's row.
+
+**One Block per prompt, spent at the mark.** The shell draws one prompt per command, so a second
+`133;C` with no `133;B` between them is a second command with no prompt row of its own, and a marker
+registered for it would put two Blocks on one command's row. `Handles.blockOpenedOnPrompt` is that
+one bit, compared by identity because `133;B` replaces the prompt wholesale and a row number would
+match the next prompt drawn on a reused row of a cleared screen.
+`opens_one_card_on_a_prompt_row_and_draws_none_for_the_events_behind_it` holds it.
+
+**The row a `133;D` records is the one above the mark whenever the shell was at the start of a fresh
+line.** A command whose output ended in a newline leaves the cursor on a row the next prompt is about
+to be drawn on, and that row is that prompt's rather than this Block's: the card used to count it, so
+its accent bar covered the next command's prompt row and form B's copy carried that command's echo
+into its own body. Where the shell was part-way along a row, that row is the Block's last and is
+taken as it is. What counts as an end mirrors `builder.rs` rather than guessing at it: `133;D`, a
+`133;A` with a command open, and a `133;C` with a command open, which are the three arms that reach
+`finish_command`. Two readers disagreeing about what an end is would put this channel's ordinals out
+by one for good, which is why the mirror is written rather than assumed.
+
+**Where no row was marked, none is invented, and that is now the whole rule.** A pane with no shell
+integration writes no marks at all; a `133;C` with no prompt behind it opens a position with no row;
+a `133;D` written with the shell at the buffer's very first row has no row above it to register on; a
+mark written while a full-screen program held the grid is on a buffer no card is drawn from; a row
+the scrollback trimmed is gone. Every one of those answers the same way. Form A keeps the rows the
+shell's own mark already sealed its card at and stops growing it; form B draws no card, because the
+range it copies has to stop somewhere and the only other candidate is the cursor. A card missing is a
+gap a reader can see, and a card anchored to absolute line 0 and counted to a later command's cursor
+is a lie told with confidence.
 `draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it in both forms.
 
-**Form B's copy to the cursor is the last inference either form makes, and this is what a reader may
-see in it.** With the end unknown and the Block's own first row still in the buffer, form B
-serializes from that row *to the cursor*, which is this Block's last row only while its finish event
-has beaten the next command's bytes. So a card drawn on that arm can carry the row the shell drew the
-next prompt on, and, where the event crossed after the next command had written, that command's rows
-as well, counted into the N its header states. The arm is bounded at the front and nowhere else: the
-Block's own first row is what the range starts at, which is why a Block with neither end known draws
-nothing rather than copying from line 0. It was kept rather than removed because the states above are
-ones a Block's shell has usually just exited under, where the cursor really is where that command
-stopped, and removing it would cost those Blocks a card without making any other card more true. It
-is written here rather than left in a comment because a reader looking at such a card cannot tell
-from its face which rows it is holding.
+**Two states lose a card they used to get, and it is worth writing down rather than discovering.** A
+Block `on_session_end` closed writes no `133;D` at all, so its finish event is held for the life of
+the pane; and a `133;D` written with no row above it to register on records no row. Both used to be
+drawn by form B by serializing from the Block's own first row *to the cursor*, and in both of them
+the shell has usually just exited under the command, so the cursor really was where that command
+stopped. What that arm cost is that a reader could not tell such a card from the others by looking at
+it: on the same arm a card could carry the row the shell drew the next prompt on, and, where the
+event crossed after the next command had written, that command's rows as well, counted into the N its
+header states. One arm cannot be right for both, and the honesty rule decides which way it goes. At
+most one Block per pane for the first and a rare grid state for the second, and the absence is stated
+here and in `TerminalPane.tsx`'s module comment rather than in the interface, because a card that is
+absent for a reason the product already states in the rail is an absence and not a silent disabled
+control.
 
-**A row this pane released is not a row it never saw, and the type says so.** `BlockEnd` has three
-arms and not a nullable marker: `marked`, `unmarked`, and `released` for a row the backlog tripwire
-let go of. That distinction is `tervin_core::binaries`' one pointed at the terminal, where `Unproven`
-is never collapsed into `NotInstalled`, and it exists because a spent credit is the *strongest*
-evidence of absence the pane has. It knows an end existed, knows it released the row, and knows the
-queue has been out of step since, so every row still queued belongs to a command that ran after the
-reset and the cursor is one of those too. That is the one state where the arm above would be reliably
-wrong, and it is refused rather than documented: form B draws no card, and form A's card is disposed.
-Both readers of the queue have to answer all three arms to compile, which is what stops the
-distinction being reintroduced as a fourth way of returning null.
+**Nothing is drawn from the cursor at event time, and there is no arm left that could be.** The
+cursor fallbacks, the five conditions that decided when one was honest, the credits that counted how
+far each channel had run ahead, and the third `BlockEnd` arm that told a released row from an unseen
+one all went with them on 2026-09-13. What replaced sixteen names is the two `Pairing` records and
+three functions on them, and the reason the distinction the third arm carried is no longer needed is
+that a Block whose row this pane let go of and a Block whose row it never saw now get the same thing:
+no card. `closeCard` takes a nullable marker for that reason, and every way of having no end row
+costs the same.
 
-**Form A refuses that card at the mark rather than at the event, because two things happen to it in
-between.** The tripwire arm in `recordBlockEndRow` is the one place a `133;D` is parsed and no row is
-kept, and the card the mark would have sealed is still open: the grower extends it to the cursor on
-every frame from then on, and it is still the newest card with no end, so the *next* command's
-`133;D` seals it across the rows in between. `releaseCardEnd` is what takes it, through the same
-`endMarkBelongsTo` that `sealCard` picks with, because two readers disagreeing about which Block just
-ended is the defect one level down. `disposes_the_card_whose_end_row_the_tripwire_released_before_any_mark_sealed_it`
-holds form A and `draws_no_card_for_a_block_whose_end_row_the_tripwire_released` holds form B, and
-`draws_no_card_on_a_released_end_for_a_block_a_program_took_the_grid_during` holds the one bypass that
-survived the first attempt: the range check at the bottom of `finishBlockB` waves an alternate-screen
-Block through, and a Block whose program took the grid part-way has `altScreen` with a live start
-marker, so it recorded `last - firstLine + 1` from a `last` of -1. The rule is a return of its own now
-rather than a clause in that check, so "a released end draws no card" has nothing after the comma.
-
-**What that costs is a card the pane could have drawn, and it is worth writing down.** At the tripwire
-arm the row *was* observed: the mark is in the byte stream, and the code returns before
-`registerMarker` rather than after losing anything. What the tripwire released is the queue's claim on
-that row, not the row itself, and `sealCard` does not read the queue, so the 1,024 cards ahead of this
-one keep genuinely marked ends and only the card whose mark happened to be the 1,025th is refused. A
-narrower rule could therefore have kept it, by sealing at the crossing from the cursor the parser is
-standing on. It is not taken, for two reasons that outlast the one card. It would give a single Block
-two answers permanently, a card in form A and a gap in form B, since form B has no reader but the
-queue. And the rule at the call site would become "a spent credit is known absence of a queued row,
-and the mark's own row is not the queue's", which is not a sentence anyone will carry in their head
-while reading `finishBlockB`. One card per crossing, for a rule that is one clause long, is the trade.
-
-**A card the shell's own mark had already sealed keeps its rows through the same release.** `closeCard`
-disposes on a released end only when `Card.sealed` is false, because a sealed card's rows came from
-the `133;D` itself rather than from a frame, and the queue entry it lost says nothing about them. That
-is the same reading of `Card.sealed` that `endMarkBelongsTo` makes, one question later.
-
-**Every finish event spends its queue entry, whatever it then decides to draw.** The pairing is by
-order, so an event that returned without taking its entry would leave the queue owed one for the life
-of the pane and hand every Block after it the previous command's end row. Form B did that, and
-`clear` is the ordinary route in: `\x1b[2J` disposes the Block's own start marker where it stands,
-`fronttrim` is right to refuse to call that a trim, the shell's next precmd writes the `133;D` all
-the same, and form B returned on "no start and no trim" with that entry still queued. What followed
-was every later Block being handed a row above its own first one, the range inverting, and form B
-drawing no card at all from then on, silently and with nothing in the Debug feed.
+**Every finish event takes its ordinal, whatever it then decides to draw.** The pairing is by
+ordinal, and the counter moves where the event is answered rather than where a card is recorded, so
+a form that returned before taking it would leave that channel one behind for the life of the pane
+and hand every Block after it the previous command's end row. Form B did that when the pairing was a
+queue, and `clear` is the ordinary route in: `\x1b[2J` disposes the Block's own start marker where it
+stands, `fronttrim` is right to refuse to call that a trim, the shell's next precmd writes the
+`133;D` all the same, and form B returned on "no start and no trim" with that entry still queued.
+What followed was every later Block being handed a row above its own first one, the range inverting,
+and form B drawing no card at all from then on, silently and with nothing in the Debug feed. The
+ordinal is taken in `drawBlockFinish`'s caller now, one level above every one of form B's returns,
+which is what makes that class of defect unreachable rather than answered.
 `spends_the_end_mark_of_a_cleared_block_that_is_drawn_no_card` holds it.
 
 **Frames stop growing a card at the mark rather than at the event.** `sealCard` is what the `133;D`
 arm calls when the Block's card is already open, and it takes the card off the grower's list there:
 between the mark and the event a frame would otherwise extend the Block over the rows of the command
-after it, and the shell has already said where it stops. A card sealed and then trimmed has no
-observed end any more, which `Card.sealed` keeps apart from a card that never had one, because only
-the second of those may still be measured to the cursor. `sealCard` reads that flag rather than
+after it, and the shell has already said where it stops. It runs *before* the bound below is
+consulted, which is what a card at a crossing now costs nothing: sealed, it is off the grower's list
+and is no longer the newest card with no end, so neither of the two things that used to happen to an
+unsealed card can, and its finish event arrives with no row and keeps the rows the mark gave it.
+`seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed` holds that, and it is
+the case that replaced a card being disposed there. `sealCard` reads `Card.sealed` rather than
 `Card.end` for the same reason one step on: `setEnd`'s own disposal handler puts `end` back to null
 when the row leaves the buffer, so a card sealed and then erased by a full-screen program's `\x1b[2J`
 or by a `CSI M`, with its `block://finished` still crossing, would otherwise look open again and take
@@ -1657,18 +1659,19 @@ the *next* command's `133;D` as its own end, across the rows in between. Nothing
 there, so the re-anchor guard never sees it.
 `never_seals_a_card_a_second_time_over_the_next_commands_rows` holds it.
 
-**The backlog tripwire releases the rows and keeps the counting, which are different things.** Both
-queues are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, and what an excessive backlog costs is the marker
-references rather than the arithmetic. Releasing the count as well is what let a delayed counterpart
-of a discarded start pair with the marker of a command that ran *after* the reset, so a Block from
-before it took a new command's prompt row: the review reproduced that with event 1 landing on command
-1,026's prompt. `Handles.startRowsForgotten` and `endRowsForgotten` are what survive instead, one per
-released entry, each spent by the next event on that channel before the queue is read. What such an
-event is given is no row at all, because every row still queued belongs to a command that ran after
-the reset. On the start channel that is a Block drawn no card, since neither form draws one with no
-first row; on the end channel it is `BlockEnd`'s `released`, which both forms refuse rather than fall
-back on, for the reason the two paragraphs above give. The credit in the other direction is the
-accounting there, so it is no longer zeroed either.
+**The bound releases what a channel is holding and never the counting, which are different things.**
+Both channels are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, on both sides: a mark waiting for its event
+holds a marker and an event waiting for its mark holds a `BlockSummary`, and neither is bounded by
+anything else. What an excessive backlog costs is those references rather than the arithmetic.
+Releasing the counting as well is what let a delayed counterpart of a discarded start pair with the
+marker of a command that ran *after* the reset, so a Block from before it took a new command's prompt
+row: the review reproduced that with event 1 landing on command 1,026's prompt. The ordinals are
+untouched at a crossing, which is the whole of the fix and is why nothing has to be counted twice to
+get it. A Block whose half was released then meets an ordinal with nothing against it and is drawn no
+card, on either channel and in either form. `refuses_the_counterparts_of_the_marks_it_released_and_keeps_the_rows_it_did_not`
+and `does_not_hand_a_late_mark_to_a_new_command_after_releasing_the_events_ahead_of_it` hold the two
+directions on the start channel, and `draws_no_card_for_a_block_whose_end_row_the_tripwire_released`
+holds the end channel in form B.
 
 **The Debug line says what the pane does now rather than what it might do, and it counts the queue
 that overflowed.** It promised that "Blocks in flight may show their headers at the cursor", and in
@@ -1678,10 +1681,10 @@ directions rather than two, because a pane can cross the tripwire on its command
 command ends and the line said "counted N command starts" for all four: a pane that fell behind on
 its end marks reported a count of starts it had never counted, which is the same untrue sentence
 again one channel over. Each of the four says what was counted and what the release costs, and it is
-written once per failure rather than once per command: with the credit kept, a pane sitting exactly
-at the tripwire crosses it again on every command, which `Handles.pairingReported` is what stops.
-That flag clears the moment both queues are empty and nothing is owed in either direction, which is
-the pairing observably back in step rather than a guess that it might be.
+written once per failure rather than once per command: a pane sitting exactly at the bound crosses it
+again on every command, which `Handles.pairingReported` is what stops. That flag clears the moment
+both channels have counted the same number of commands, which is exact rather than a proxy for it:
+two channels that have counted alike are holding nothing at all.
 
 **N is what was retained, and the rows that went are counted nowhere**, which is the honesty rule
 deciding what the sentence may say. Nothing observed a count: `Marker.dispose` sets the line to `-1`
@@ -1734,13 +1737,14 @@ only caller and it lets both forms' markers go before it clears, which is where 
 answered.
 
 **The first of those three is the marker's provenance, and it is observed where the marker is made
-rather than read off the screen later.** A queued command start carries the buffer it was registered
-on beside its row, as `QueuedStartRow`, because `recordBlockStartRow` is standing in the one instant
-the answer is true: `promptRowMarker` registers against whatever buffer is active when the shell's
-`133;B` and `133;C` are parsed. `TerminalPane`'s `block://started` handler then takes that entry's own
-answer, falls back to the active buffer only for a marker it registers itself, and states the result
-to both forms as `CardMeta.onNormalBuffer` and as the `BlockStart` field. Both forms read the active
-buffer at event time until 2026-09-13, and that lost a fast TUI its card rather than misplacing one:
+rather than read off the screen later.** A marked row carries the buffer it was registered on beside
+itself, as `MarkedRow`, because `recordBlockStartRow` is standing in the one instant the answer is
+true: `promptRowMarker` registers against whatever buffer is active when the shell's `133;B` and
+`133;C` are parsed. `drawBlockStart` then takes that row's own answer and has no second source to
+fall back to, since no marker is registered at event time any more, and it states the result to both
+forms as `CardMeta.onNormalBuffer` and as the value form B holds under the Block's id. Both forms read
+the active buffer at event time until 2026-09-13, and that lost a fast TUI its card rather than
+misplacing one:
 `vim file` announces its Block a few milliseconds after the program has taken the grid, so a
 normal-buffer marker was recorded as the program's own and the eventual scrollback trim of that row
 was then read as a program exiting. Form A disposed the card instead of re-anchoring it and form B
@@ -1756,18 +1760,23 @@ re-anchor is deferred to a frame, the active buffer is normal by then, and `Card
 the only guard left, so the card would be moved to absolute line 0 and offer other commands' rows as
 this Block's last ones.
 
-**A marker really registered on the alternate buffer is the fourth answer, not the first.** No mark
-was queued and the program already held the grid, so the marker is on the program's own screen and
-`activateNormalBuffer` takes it when the program exits, leaving nothing to ask at the end. Form B
+**A row marked on the alternate buffer is the fourth answer, not the first.** A program that exited
+without `\x1b[?1049l` left the grid claimed, so the shell drew its next prompt there and its `133;C`
+marked a row on the program's own screen; `activateNormalBuffer` takes that marker when the next
+program restores the normal screen, leaving nothing to ask at the end. Form B
 records the id in `Handles.altStartedBlocks` at the start, beside `trimmedBlocks` and bounded at the
 same 500, and draws that Block as the full-screen case every other Block of the kind gets: the
 header, the sentence saying where those rows were, no content, and a row count of zero. Zero rather
 than a count off the live buffer, because not one of those rows is this Block's, and
 `recordFinishedBlock` accepts it for a card with no content for that reason. Its `rows < 1` refusal
 is unchanged for a card that has rows to draw, where it still means a marker disposed between the
-event and the write callback. `beganBeforeScrollback` is false there whatever the buffer looks like,
+mark and the write callback. `beganBeforeScrollback` is false there whatever the buffer looks like,
 which is what
-`gives_a_block_marked_on_the_alternate_screen_the_full_screen_card_and_not_the_trimmed_one` holds.
+`never_calls_a_block_whose_prompt_row_was_marked_on_the_programs_own_screen_a_trimmed_one` holds.
+That case used to have a twin, drawn from a marker registered at *event* time while the program
+already held the grid, and it went on 2026-09-13 with the registration it described: no marker is
+made at event time any more, so the shell's own marks are the only way a start row reaches the
+alternate buffer.
 
 **This fourth answer is form B's alone, and form A draws nothing for that Block.** The paragraph above
 this one is answered in both forms; this one is not, and the reason is what the two forms are rather
