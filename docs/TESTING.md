@@ -122,9 +122,10 @@ comparison of pictures belongs to this repository's own end-to-end lane, which r
 compare at all where the display conditions do not match the ones a stored picture was
 taken under. Two mechanisms photographing the same window and disagreeing about which is
 authoritative is worse than one, so the lane keeps the pictures and Warden gets the pass or
-fail. And there is nothing for it to keep yet: `tests/e2e/baselines/` holds no picture,
-because the v3 frame replaced every band the twelve stored ones showed and no run since has
-photographed the new one. Its README says so and says what to store.
+fail. What the lane keeps is twelve pictures under `tests/e2e/baselines/`, three surfaces
+under two chromes at two widths, recorded on 2026-09-13 against the v3 shell after that
+frame had replaced every band the twelve before them showed. Its README says what each was
+taken on, and what a run does on a machine whose display does not match.
 
 **No CUJ health baseline until two runs exist.** A journey's health in Warden is a
 comparison between runs. The first run of `CUJ-surfaces` has nothing to compare against,
