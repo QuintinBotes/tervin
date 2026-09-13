@@ -123,6 +123,7 @@ regression it introduced and one older than it, which is written up where that w
 
 The branch is cut from `main` once 2d merges, per decision 23. Nothing in phase 3 depended on which well form shipped, and the choice was made on 2026-09-13 in any case; if it starts before the merge it is cut from `v3-phase-2d` and rebased later. Every task's commit updates its line here in the same commit, which is the habit `d31e03a` recorded breaking.
 
+- [x] The background task's id is renamed so the board's Task can take the plain name. done, 2026-09-13, "The background task's id says which task it is" (Opus). `cargo build --workspace` named three readers, `crates/tervin-core/src/lib.rs`, `crates/tervin-core/src/task.rs` and `crates/tervin-app/src/tasks.rs`; each is changed and nothing else. `ui/src/lib/api.ts` names neither and needed no change. Codex's adversarial read caught the rest: the phase 3 plan's own ruling R2 still described the old name as current, and the doc comment called background work the product's own schedule when `path_index_rebuild` is a person asking for it. Both are corrected in this commit, and the distinction the comment now draws is what the record is for rather than who asked for it.
 - [ ] `tervin-core/src/work.rs` vocabulary. open.
 - [ ] `crates/tervin-work`: specs, tasks, transitions, roles, gates, verdicts, named in ARCHITECTURE.md. open.
 - [ ] `block-engine/src/spec_file.rs` read-only parser under the no-write guard; raw lines kept. open.

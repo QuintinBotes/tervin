@@ -34,7 +34,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 use tervin_core::task::{Task, TaskKind, TaskProgress, TaskState};
-use tervin_core::TaskId;
+use tervin_core::BackgroundTaskId;
 
 /// The event a task change arrives on.
 ///
@@ -89,7 +89,7 @@ impl Tasks {
     }
 
     /// Record work that has started, returning the handle to finish it with.
-    pub fn start(&self, kind: TaskKind, title: impl Into<String>) -> TaskId {
+    pub fn start(&self, kind: TaskKind, title: impl Into<String>) -> BackgroundTaskId {
         let task = Task::new(kind, title);
         let id = task.id.clone();
         {
@@ -111,12 +111,17 @@ impl Tasks {
     /// `progress` is the count the source reported, and `detail` is the caveat on a
     /// success that was not complete — a walk that hit its size cap succeeded and is
     /// still missing part of the project.
-    pub fn succeeded(&self, id: &TaskId, progress: Option<TaskProgress>, detail: Option<String>) {
+    pub fn succeeded(
+        &self,
+        id: &BackgroundTaskId,
+        progress: Option<TaskProgress>,
+        detail: Option<String>,
+    ) {
         self.finish(id, TaskState::Succeeded, progress, detail);
     }
 
     /// Finish a task that did not, in the words of whatever refused it.
-    pub fn failed(&self, id: &TaskId, reason: impl std::fmt::Display) {
+    pub fn failed(&self, id: &BackgroundTaskId, reason: impl std::fmt::Display) {
         self.finish(id, TaskState::Failed, None, Some(reason.to_string()));
     }
 
@@ -127,7 +132,7 @@ impl Tasks {
     /// cannot be asked to care whether it was still on the list.
     pub fn finish(
         &self,
-        id: &TaskId,
+        id: &BackgroundTaskId,
         state: TaskState,
         progress: Option<TaskProgress>,
         detail: Option<String>,
@@ -156,7 +161,7 @@ impl Tasks {
     }
 
     /// One task, by id.
-    pub fn get(&self, id: &TaskId) -> Option<Task> {
+    pub fn get(&self, id: &BackgroundTaskId) -> Option<Task> {
         self.tasks.lock().iter().find(|t| &t.id == id).cloned()
     }
 

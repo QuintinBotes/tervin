@@ -60,9 +60,9 @@ and emptiness apart, the same rule the `exit_code` comment already argues one li
 adversarial review and a test that opens an existing ledger written before the change.
 
 **R2. The board's identifier is `TaskId` and the background one is renamed.** `tervin-core`
-already exports a `TaskId` with the prefix `tsk` for background work, and section 3 retires
-the surface that noun was named for. The background identifier becomes `BackgroundTaskId` in
-one mechanical commit that changes nothing else, and `work.rs` takes the name. *Cost if
+exported a `TaskId` with the prefix `tsk` for background work, and section 3 retires the
+surface that noun was named for. That identifier became `BackgroundTaskId` in Task 1, one
+mechanical commit that changed nothing else, and `work.rs` takes the plain name. *Cost if
 wrong:* a wide rename to undo, which is why it is first and alone.
 
 **R3. The transition table is Tervin's, seeded from Forge's.** Section 8.4 says "Forge's

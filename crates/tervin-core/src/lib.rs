@@ -36,8 +36,8 @@ pub mod thread;
 pub use capability::{Capabilities, CapabilityLevel, Tier};
 pub use events::{EventPayload, Link, RawRef, TervinEvent};
 pub use ids::{
-    ArtifactId, BlockId, DiagnosticId, EventId, PaneId, ProjectId, RequestId, RunId, SessionId,
-    TabId, TaskId, ThreadId, WorkspaceId,
+    ArtifactId, BackgroundTaskId, BlockId, DiagnosticId, EventId, PaneId, ProjectId, RequestId,
+    RunId, SessionId, TabId, ThreadId, WorkspaceId,
 };
 pub use platform::{Platform, PlatformCapabilities, Support as PlatformSupport};
 pub use risk::{RiskAssessment, RiskCategory, RiskLevel};

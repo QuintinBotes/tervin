@@ -103,8 +103,18 @@ define_id!(
     ArtifactId, "art"
 );
 define_id!(
-    /// One unit of background work — an index walk, a retention prune.
-    TaskId, "tsk"
+    /// One record in the session's own registry of background work: an index walk, a
+    /// retention prune, a rebuild a person asked for through `path_index_rebuild`. It
+    /// lives as long as the window does and no longer, and the registry that holds it is
+    /// bounded and pruned, so an id here identifies a row somebody may be watching rather
+    /// than anything durable.
+    ///
+    /// Named `BackgroundTaskId`, not `TaskId`, because phase 3 gives the board's own Task
+    /// the plain name and the two are not the same noun. The distinction is not who asked
+    /// for the work, since both arrive either way, but what the record is for: this one is
+    /// a progress row the window draws and forgets, and a board Task is a unit of work
+    /// that is tracked, approved, launched and answered with a verdict.
+    BackgroundTaskId, "tsk"
 );
 define_id!(
     /// One thing that ran: a command, or an agent's turn.
