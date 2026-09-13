@@ -455,32 +455,16 @@ describe("a Block becoming a card in a mounted pane", () => {
    */
   const TRIPWIRE_TIMEOUT_MS = 30_000;
 
-  it.each(["marks", "events"] as const)(
-    "releases_unpaired_%s_with_a_debug_warning_and_pairs_the_next_command",
-    async (direction) => {
+  it("refuses_the_counterparts_of_the_marks_it_released_and_keeps_the_rows_it_did_not",
+    async () => {
       await mounted();
-      // One beyond the 1,024-start tripwire must release the incoming start too, or
-      // the first command after recovery would inherit that last orphan's position.
-      const commands = Array.from({ length: 1025 }, (_, i) => `printf orphan_${i + 1}_done`);
-      if (direction === "marks") {
-        output(commands.map((command) => fastCommand(command, "out")).join("") +
-          PROMPT_START + PROMPT + PROMPT_END);
-        await waitFor(() => expect(currentLine(PANE)).toBe(""), { timeout: TRIPWIRE_TIMEOUT_MS });
-      } else {
-        act(() => {
-          commands.forEach((command, i) => {
-            emit("block://started", summary({ id: `orphan-${i + 1}`, command }));
-          });
-        });
-        // The registry retains only 500 cards, so completion is the last event's card,
-        // not the population. This also waits for the real terminal's write callbacks,
-        // and it waits under the case's own bound rather than waitFor's one second.
-        await waitFor(
-          () => expect(cards().some((card) => card.blockId === "orphan-1025")).toBe(true),
-          { timeout: TRIPWIRE_TIMEOUT_MS },
-        );
-        expect(cards().every((card) => card.startLine === 0)).toBe(true);
-      }
+      // One beyond the 1,024-start tripwire. Every one of these commands is written with no
+      // event behind it, so the mark channel runs away from the event channel and the
+      // 1,025th mark is the one that crosses the line.
+      const orphans = Array.from({ length: 1025 }, (_, i) => `printf orphan_${i + 1}_done`);
+      output(orphans.map((command) => fastCommand(command, "out")).join("") +
+        PROMPT_START + PROMPT + PROMPT_END);
+      await waitFor(() => expect(currentLine(PANE)).toBe(""), { timeout: TRIPWIRE_TIMEOUT_MS });
 
       const lines = useWorkspace.getState().logLines;
       expect.soft(lines).toHaveLength(1);
@@ -490,22 +474,94 @@ describe("a Block becoming a card in a mounted pane", () => {
         raw: null,
         text: expect.stringContaining(`pane ${PANE}: counted 1025 command starts`),
       });
-      expect.soft(lines[0]?.text).toContain(direction === "marks"
-        ? "terminal marks without matching Block events"
-        : "Block events without matching terminal marks");
-      expect.soft(lines[0]?.text).toContain("released the unpaired starts");
-      expect.soft(lines[0]?.text).toContain("headers at the cursor");
+      expect.soft(lines[0]?.text).toContain("terminal marks without matching Block events");
+      expect.soft(lines[0]?.text).toContain("released the rows they marked and kept the count");
+      expect.soft(lines[0]?.text).not.toContain("at the cursor");
       expect.soft(Number.isFinite(Date.parse(lines[0]?.at ?? ""))).toBe(true);
 
-      output("\r" + fastCommand("printf recovered", "out") + PROMPT_START + PROMPT + PROMPT_END);
-      emit("block://started", summary({ id: "block-recovered", command: "printf recovered" }));
-      await waitFor(() => expect(cards().some((card) => card.blockId === "block-recovered")).toBe(true));
-      // The default 2,000-row serialization omits the beginning of this burst and
-      // makes its indices relative to that suffix rather than to the real buffer.
-      const wholeBuffer = serialisePane(PANE, DEFAULT_APPEARANCE.scrollback)!;
-      const promptRow = wholeBuffer.split("\r\n").findIndex((line) => line === PROMPT + "printf recovered");
+      // A real command after the reset, whose own mark is queued normally.
+      output("\r" + fastCommand("printf after_one", "out") + PROMPT_START + PROMPT + PROMPT_END);
+
+      // And now the delayed counterparts of the discarded starts, interleaved with a second
+      // real command. Each of them is owed an answer and the answer is that no row was
+      // observed: the only rows the queue holds by now are the two commands below, and the
+      // cursor is one of those too.
+      for (let i = 0; i < 600; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: orphans[i]! }));
+      }
+      output("\r" + fastCommand("printf after_two", "out") + PROMPT_START + PROMPT + PROMPT_END);
+      for (let i = 600; i < orphans.length; i++) {
+        emit("block://started", summary({ id: `orphan-${i + 1}`, command: orphans[i]! }));
+      }
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      // Not one card between them. Before the accounting survived the reset, the first of
+      // these took the prompt row of `printf after_one`, which is a header over a command
+      // that had not even been submitted when this Block ran.
+      expect(cards()).toEqual([]);
+
+      // The two rows the reset did not touch are still their own commands', which is the
+      // other half of keeping the count: the queue was not consumed by the counterparts.
+      emit("block://started", summary({ id: "block-after-one", command: "printf after_one" }));
+      emit("block://started", summary({ id: "block-after-two", command: "printf after_two" }));
+      await waitFor(() => expect(cards()).toHaveLength(2), { timeout: TRIPWIRE_TIMEOUT_MS });
+      const wholeBuffer = serialisePane(PANE, DEFAULT_APPEARANCE.scrollback)!.split("\r\n");
+      for (const [id, command] of [
+        ["block-after-one", "printf after_one"],
+        ["block-after-two", "printf after_two"],
+      ] as const) {
+        const promptRow = wholeBuffer.findIndex((line) => line === PROMPT + command);
+        expect(promptRow).toBeGreaterThanOrEqual(0);
+        expect(cards().find((card) => card.blockId === id)!.startLine).toBe(promptRow);
+      }
+      expect(useWorkspace.getState().logLines).toHaveLength(1);
+    },
+    TRIPWIRE_TIMEOUT_MS,
+  );
+
+  it("does_not_hand_a_late_mark_to_a_new_command_after_releasing_the_events_ahead_of_it",
+    async () => {
+      await mounted();
+      // The other direction: 1,025 events with no marks behind them, which is a channel that
+      // has stopped pairing rather than a burst. Each of them falls back to the cursor,
+      // which is the ordinary answer for an event that has beaten its own bytes.
+      const orphans = Array.from({ length: 1025 }, (_, i) => `printf orphan_${i + 1}_done`);
+      act(() => {
+        orphans.forEach((command, i) => {
+          emit("block://started", summary({ id: `orphan-${i + 1}`, command }));
+        });
+      });
+      await waitFor(
+        () => expect(cards().some((card) => card.blockId === "orphan-1025")).toBe(true),
+        { timeout: TRIPWIRE_TIMEOUT_MS },
+      );
+
+      const lines = useWorkspace.getState().logLines;
+      expect.soft(lines).toHaveLength(1);
+      expect.soft(lines[0]?.text).toContain(`pane ${PANE}: counted 1025 command starts`);
+      expect.soft(lines[0]?.text).toContain("Block events without matching terminal marks");
+      expect.soft(lines[0]?.text).toContain("kept the count");
+      expect.soft(lines[0]?.text).not.toContain("at the cursor");
+
+      // A real command runs now. Its mark is owed to the first of those events and is spent
+      // against it, so it is not in the queue for anything else to take.
+      output("\r" + fastCommand("printf after_one", "out") + PROMPT_START + PROMPT + PROMPT_END);
+      await waitFor(() => expect(currentLine(PANE)).toBe(""));
+      const wholeBuffer = serialisePane(PANE, DEFAULT_APPEARANCE.scrollback)!.split("\r\n");
+      const promptRow = wholeBuffer.findIndex((line) => line === PROMPT + "printf after_one");
       expect(promptRow).toBeGreaterThanOrEqual(0);
-      expect(cards().find((card) => card.blockId === "block-recovered")!.startLine).toBe(promptRow);
+
+      // And a new Block announced after it falls back to the cursor rather than taking that
+      // row. Zeroing the credit at the reset is what let this card open on a prompt row
+      // belonging to a command 1,025 Blocks older than it.
+      emit("block://started", summary({ id: "block-new", command: "printf new" }));
+      await waitFor(() =>
+        expect(cards().some((card) => card.blockId === "block-new")).toBe(true),
+      );
+      const opened = cards().find((card) => card.blockId === "block-new")!;
+      expect(opened.startLine).not.toBe(promptRow);
+      expect(wholeBuffer[opened.startLine]).not.toContain("printf after_one");
       expect(useWorkspace.getState().logLines).toHaveLength(1);
     },
     TRIPWIRE_TIMEOUT_MS,

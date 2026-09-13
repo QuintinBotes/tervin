@@ -253,6 +253,14 @@ export function lineFromSupervisorLost(paneId: string, reason: string, at: strin
 /**
  * Losing row ownership does not mean the command failed, so recovery is a warning
  * naming the observed backlog and its visible cost, without guessing which channel lost data.
+ *
+ * The cost the line states is what the pane does now and not what it might do. It used to
+ * promise headers "at the cursor", and the cursor in the case this fires in is another
+ * command's row, so the sentence was offering as a fallback the exact defect the recovery
+ * exists to prevent. What actually happens is in the two clauses below: the rows the marks
+ * held are released and the counting is kept, so the Blocks those marks belonged to are
+ * drawn no card at all, and the marks still to be parsed are spent against the events that
+ * are already owed them rather than handed to a command that ran after the reset.
  */
 export function lineFromPairingReset(
   paneId: string,
@@ -263,12 +271,15 @@ export function lineFromPairingReset(
   const pending = direction === "marks"
     ? "terminal marks without matching Block events"
     : "Block events without matching terminal marks";
+  const kept = direction === "marks"
+    ? "released the rows they marked and kept the count, so those Blocks are drawn no card here"
+    : "kept the count, so the marks still to be parsed are spent against those events rather " +
+      "than given to a later command";
   return {
     at,
     source: "pty",
     severity: "warning",
-    text: `pane ${paneId}: counted ${unpaired} command starts from ${pending}; ` +
-      "released the unpaired starts, so Blocks in flight may show their headers at the cursor.",
+    text: `pane ${paneId}: counted ${unpaired} command starts from ${pending}; ${kept}.`,
     raw: null,
   };
 }

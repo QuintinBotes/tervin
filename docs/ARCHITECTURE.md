@@ -1587,6 +1587,27 @@ after it, and the shell has already said where it stops. A card sealed and then 
 observed end any more, which `Card.sealed` keeps apart from a card that never had one, because only
 the second of those may still be measured to the cursor.
 
+**The backlog tripwire releases the rows and keeps the counting, which are different things.** Both
+queues are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, and what an excessive backlog costs is the marker
+references rather than the arithmetic. Releasing the count as well is what let a delayed counterpart
+of a discarded start pair with the marker of a command that ran *after* the reset, so a Block from
+before it took a new command's prompt row: the review reproduced that with event 1 landing on command
+1,026's prompt. `Handles.startRowsForgotten` and `endRowsForgotten` are what survive instead, one per
+released entry, each spent by the next event on that channel before the queue is read. What such an
+event is given is no row at all, so the Block is drawn no card: every row still queued belongs to a
+command that ran after the reset and the cursor is another command's too, and the honesty rule
+prefers a gap a reader can see to a header on a row the Block never wrote. The credit in the other
+direction is the accounting there, so it is no longer zeroed either.
+
+**The Debug line says what the pane does now rather than what it might do.** It promised that "Blocks
+in flight may show their headers at the cursor", and in the state this fires in the cursor is another
+command's row, so the sentence offered as a fallback the exact defect the recovery exists to prevent.
+It now names the two halves of the recovery in the direction that failed, and it is written once per
+failure rather than once per command: with the credit kept, a pane sitting exactly at the tripwire
+crosses it again on every command, which `Handles.pairingReported` is what stops. That flag clears
+the moment both queues are empty and nothing is owed in either direction, which is the pairing
+observably back in step rather than a guess that it might be.
+
 **N is what was retained, and the rows that went are counted nowhere**, which is the honesty rule
 deciding what the sentence may say. Nothing observed a count: `Marker.dispose` sets the line to `-1`
 before it fires, so a marker trimmed out of the buffer cannot say how far below zero it went, and

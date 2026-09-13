@@ -170,18 +170,35 @@ describe("a pane's lifecycle", () => {
 
 describe("a pane's command-start pairing", () => {
   it.each([
-    ["marks", "terminal marks without matching Block events"],
-    ["events", "Block events without matching terminal marks"],
-  ] as const)("reports_unpaired_%s_and_the_cursor_headers_recovery_costs", (direction, pending) => {
-    expect(lineFromPairingReset("pane_2", 1025, direction, "2026-09-07T09:16:00Z")).toEqual({
-      at: "2026-09-07T09:16:00Z",
-      source: "pty",
-      severity: "warning",
-      text: `pane pane_2: counted 1025 command starts from ${pending}; ` +
-        "released the unpaired starts, so Blocks in flight may show their headers at the cursor.",
-      raw: null,
-    });
-  });
+    [
+      "marks",
+      "terminal marks without matching Block events",
+      "released the rows they marked and kept the count, so those Blocks are drawn no card here",
+    ],
+    [
+      "events",
+      "Block events without matching terminal marks",
+      "kept the count, so the marks still to be parsed are spent against those events rather " +
+        "than given to a later command",
+    ],
+  ] as const)(
+    "reports_unpaired_%s_and_what_the_recovery_actually_does_with_them",
+    (direction, pending, kept) => {
+      const line = lineFromPairingReset("pane_2", 1025, direction, "2026-09-07T09:16:00Z");
+      expect(line).toEqual({
+        at: "2026-09-07T09:16:00Z",
+        source: "pty",
+        severity: "warning",
+        text: `pane pane_2: counted 1025 command starts from ${pending}; ${kept}.`,
+        raw: null,
+      });
+      // Never the sentence this replaced. "Headers at the cursor" named as the recovery's
+      // cost the one thing the recovery exists to prevent: the cursor in the state this
+      // fires in is a later command's row, so the reader was being promised a card in the
+      // wrong place rather than the missing card they actually get.
+      expect(line.text).not.toContain("at the cursor");
+    },
+  );
 });
 
 describe("an adapter diagnostic", () => {

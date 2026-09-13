@@ -325,12 +325,12 @@ interface Handles {
    * before the event is therefore that Block's own row; an absent or trimmed row still
    * needs the cursor fallback.
    * Unmatched marks cost one marker reference or null each until their events arrive.
-   * xterm still trims their rows normally. An excessive backlog releases both sides and
-   * reports the loss in Debug, because retaining it would perpetuate wrong row ownership.
-   * This recovery abandons the ordering guarantee for starts in flight; the transports
-   * carry no shared ordinal that could identify a late start from before the reset.
-   * A supervisor's replay is a known discontinuity, so its queued write callback clears
-   * both sides after the replay bytes have actually been parsed.
+   * xterm still trims their rows normally. An excessive backlog releases the marker
+   * references and **keeps the counting**, in `startRowsForgotten`: the rows are what costs
+   * memory and the count is what holds the pairing, and dropping the count is what let a
+   * delayed counterpart of a discarded start take a later command's prompt row. A
+   * supervisor's replay is a known discontinuity rather than a backlog, so its queued write
+   * callback clears both sides outright after the replay bytes have actually been parsed.
    *
    * An entry carries the buffer its row is in beside the row itself, which is the one fact
    * about a marker that cannot be read back later. See `QueuedStartRow`.
@@ -345,10 +345,41 @@ interface Handles {
    * the cursor is the fallback. Its later mark must not go to the next Block, so every
    * event answered early leaves one credit for its own mark to spend.
    *
-   * The same tripwire applies here: losing part of the credit silently would let a late
+   * The same tripwire applies here, and it reports the backlog without spending it: this
+   * credit *is* the accounting in that direction, so zeroing it is what would let a late
    * mark be claimed by another event while the event channel was still ahead.
    */
   blockStartsAhead: number;
+  /**
+   * Command starts the tripwire released the rows of, each still owed one event.
+   *
+   * A count rather than a list of nulls, because what the backlog costs is the markers and
+   * what the pairing needs is the number. Each one is spent by the next `block://started`,
+   * and what that event gets is no row at all: the queue by then holds the rows of commands
+   * that came after the reset, and the cursor is another command's too. So a Block whose
+   * start was discarded draws no card, which is a gap a reader can see, rather than a header
+   * on a row it never wrote, which is not.
+   */
+  startRowsForgotten: number;
+  /**
+   * The same count for the end queue, each one still owed one `block://finished`.
+   *
+   * Spent the same way and for the same reason: an end released by the tripwire cannot be
+   * told from the end of a command that ran after it, so the Block it belonged to is closed
+   * with no observed end rather than with somebody else's row.
+   */
+  endRowsForgotten: number;
+  /**
+   * The backlog has been reported here and the pairing has not been in step since.
+   *
+   * One line per failure rather than one per command. The credit in the event direction is
+   * kept now rather than zeroed, so a pane whose two channels sit exactly at the tripwire
+   * crosses it again on every command that arrives: a mark spends a credit, the next event
+   * takes it back, and the reader is told the same thing forever. Cleared the moment both
+   * queues are empty and nothing is owed in either direction, which is the pairing observably
+   * back in step rather than a guess that it might be.
+   */
+  pairingReported: boolean;
   /**
    * One entry per `133;D` whose `block://finished` has not arrived yet, oldest first.
    *
@@ -3452,6 +3483,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         blockStartsAhead: 0,
         blockEndRows: [],
         blockEndsAhead: 0,
+        startRowsForgotten: 0,
+        endRowsForgotten: 0,
+        pairingReported: false,
         markedCommandOpen: false,
         blockStarts: new Map(),
         trimmedBlocks: new Set(),
@@ -4201,14 +4235,28 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // command that finishes inside one PTY read the whole Block, the next prompt
         // included, is applied before this callback runs, and the cursor then names the
         // *next* prompt's row.
+        // A start the tripwire released owes this event an answer, and what it owes is "the
+        // row is unknown". Every row still queued belongs to a command that ran after the
+        // reset and the cursor is another command's too, so this Block is one the well says
+        // nothing about rather than one it draws in the wrong place. See
+        // `Handles.startRowsForgotten`.
+        if (handles.startRowsForgotten > 0) {
+          handles.startRowsForgotten -= 1;
+          notePairingSettled();
+          return;
+        }
         const counted = handles.blockStartRows.length > 0;
         const queued = counted ? (handles.blockStartRows.shift() ?? null) : null;
         if (!counted) {
           handles.blockStartsAhead += 1;
-          if (handles.blockStartsAhead > MAX_UNPAIRED_BLOCK_STARTS) {
+          // The crossing itself, and only it. The credit is kept from here on rather than
+          // zeroed, so a `>` would warn once for every event while the backlog stayed above
+          // the line; the count moves by one at a time, so equality is the crossing.
+          if (handles.blockStartsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
             resetBlockPairing(handles.blockStartsAhead, "events");
           }
         }
+        notePairingSettled();
         const marked =
           queued && !queued.marker.isDisposed && queued.marker.line >= 0 ? queued : null;
         const marker = marked ? marked.marker : term.registerMarker(0);
@@ -4679,25 +4727,71 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         : null;
 
     /**
-     * Let go of every unpaired command start, in both directions at once.
+     * Let go of every unpaired command start and end, counting included.
      *
-     * The list and the credit only mean anything as one pairing, so there is no state in
-     * which half of it is still worth keeping after a supervisor hands a session back
-     * or the backlog tripwire fires. Retaining one side would preserve the old offset.
+     * A supervisor's replay is the one discontinuity where the counting is worth nothing:
+     * the marks in those bytes were read by the backend the first time round and no event
+     * is coming for any of them, so a count kept here would be a debt nothing will ever
+     * pay. The queues and the credits only mean anything as one pairing, so no half of it
+     * survives either.
      */
     function forgetBlockStarts(): void {
       for (const stale of handles.blockStartRows.splice(0)) stale?.marker.dispose();
       handles.blockStartsAhead = 0;
+      handles.startRowsForgotten = 0;
       // The end pairing goes with it, and for the same reason: the two queues count the
       // same commands, so half a pairing kept is an offset preserved rather than a pairing.
       for (const stale of handles.blockEndRows.splice(0)) stale?.marker.dispose();
       handles.blockEndsAhead = 0;
+      handles.endRowsForgotten = 0;
       handles.markedCommandOpen = false;
+      handles.pairingReported = false;
+    }
+
+    /**
+     * The backlog tripwire: release the rows, keep what is owed.
+     *
+     * The two are different things and only one of them is the problem. What an excessive
+     * backlog costs is the marker references, which is what this lets go of; what the
+     * pairing rests on is the *count*, and dropping that is what let a delayed counterpart
+     * of a discarded start pair with the marker of a command that ran after the reset, so
+     * an old Block took a new command's prompt row. Each released entry is still owed one
+     * event, and what that event is given is no row at all.
+     *
+     * Both queues, because the two count the same commands: a channel that has fallen a
+     * thousand starts behind has fallen the same distance behind on the ends.
+     */
+    function releaseBlockPairing(): void {
+      for (const stale of handles.blockStartRows.splice(0)) {
+        stale?.marker.dispose();
+        handles.startRowsForgotten += 1;
+      }
+      for (const stale of handles.blockEndRows.splice(0)) {
+        stale?.marker.dispose();
+        handles.endRowsForgotten += 1;
+      }
     }
 
     function resetBlockPairing(unpaired: number, direction: "marks" | "events"): void {
-      forgetBlockStarts();
+      releaseBlockPairing();
+      // The release happens every time the tripwire is crossed, because that is the memory
+      // bound; the line is written once per failure. See `Handles.pairingReported`.
+      if (handles.pairingReported) return;
+      handles.pairingReported = true;
       noteLogLine(lineFromPairingReset(paneId, unpaired, direction, new Date().toISOString()));
+    }
+
+    /**
+     * Nothing is owed in either direction, so the next failure is a new one to report.
+     *
+     * Called where a pairing is consumed, which is the only place the backlog can shrink.
+     */
+    function notePairingSettled(): void {
+      if (!handles.pairingReported) return;
+      if (handles.blockStartRows.length > 0 || handles.blockEndRows.length > 0) return;
+      if (handles.blockStartsAhead > 0 || handles.blockEndsAhead > 0) return;
+      if (handles.startRowsForgotten > 0 || handles.endRowsForgotten > 0) return;
+      handles.pairingReported = false;
     }
 
     /**
@@ -4741,10 +4835,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // command's event and leave every Block after it one behind.
       if (handles.blockStartsAhead > 0) {
         handles.blockStartsAhead -= 1;
+        notePairingSettled();
         return;
       }
       const unpaired = handles.blockStartRows.length + 1;
-      if (unpaired > MAX_UNPAIRED_BLOCK_STARTS) {
+      if (unpaired === MAX_UNPAIRED_BLOCK_STARTS + 1) {
+        // This mark goes with the backlog it crossed the line on, counted first so that the
+        // number the Debug line states is the number of starts still owed an answer.
+        handles.startRowsForgotten += 1;
         resetBlockPairing(unpaired, "marks");
         return;
       }
@@ -4788,7 +4886,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         return;
       }
       const unpaired = handles.blockEndRows.length + 1;
-      if (unpaired > MAX_UNPAIRED_BLOCK_STARTS) {
+      if (unpaired === MAX_UNPAIRED_BLOCK_STARTS + 1) {
+        handles.endRowsForgotten += 1;
         resetBlockPairing(unpaired, "marks");
         return;
       }
@@ -4826,9 +4925,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      * on a buffer no card is drawn from.
      */
     function takeBlockEndRow(): IMarker | null {
+      // An end the tripwire released owes this event an answer, and the answer is that no
+      // row was observed: the queue by now holds the ends of commands that ran after the
+      // reset. See `Handles.endRowsForgotten`.
+      if (handles.endRowsForgotten > 0) {
+        handles.endRowsForgotten -= 1;
+        return null;
+      }
       if (handles.blockEndRows.length === 0) {
         handles.blockEndsAhead += 1;
-        if (handles.blockEndsAhead > MAX_UNPAIRED_BLOCK_STARTS) {
+        if (handles.blockEndsAhead === MAX_UNPAIRED_BLOCK_STARTS + 1) {
           resetBlockPairing(handles.blockEndsAhead, "events");
         }
         return null;
