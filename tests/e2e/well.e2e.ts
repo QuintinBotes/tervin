@@ -167,9 +167,48 @@ const BLOCK_CHUNK = 25;
 /** Frames pumped per sampling run. Sixty, which is a second of a display that ran. */
 const FRAMES_PER_RUN = 60;
 
-// Ten seconds allows twenty quiet windows for the finite workload to catch up while
-// staying below WebDriver's script timeout. A slower drain is a named refusal.
-const WALK_DRAIN_WAIT_MS = 10_000;
+/**
+ * Reads of `performance.now()` each sampling run spends establishing what its clock can
+ * resolve.
+ *
+ * Two hundred thousand, which costs a few milliseconds and is enough that a clock ticking
+ * once a millisecond still shows its tick several times: the loop only learns the tick
+ * when the value changes, so too few reads answers "no tick observed" on a coarse clock,
+ * which is the one answer this measurement exists to rule out.
+ */
+const CLOCK_READS = 200_000;
+
+/**
+ * How long the real-frame diagnostic waits for one frame before giving up on the run.
+ *
+ * Two seconds, which is a hundred and twenty frames of a display that is running: a window
+ * being painted at all answers inside one of them, so anything near this bound is a window
+ * that stopped being painted rather than a slow one. That is the case this exists for: a
+ * screen locking part way through a run leaves WebKit serving no frames at all, and an
+ * unbounded wait would turn that into a hang with no reading and no reason.
+ */
+const REAL_FRAME_WAIT_MS = 2_000;
+
+// A bound on how long a healthy drain may take, not an estimate of how long one takes.
+// Measured on 2026-09-13 with the bound raised out of the way: sixteen runs of 500 Blocks
+// of twenty rows drained in 11.9 to 18.3 seconds, on a window WebKit was painting. Ten
+// seconds was under every one of them, which is why the row refused four runs in five: the
+// refusal was honest and the bound was wrong. Sixty is more than three times the slowest
+// drain observed, which is the margin a slower or busier machine needs, and it still
+// leaves nine of the ten minutes `wdio.conf.ts` allows a scenario against the 80 to 90
+// seconds the rest of this one costs. A refusal now means the pane stopped receiving
+// rather than that the machine was busy: five runs on a window that had gone hidden
+// reached 2,843 to 3,143 of the 10,002 lines a drained pane holds in that minute, and
+// that is the case this refuses on.
+const WALK_DRAIN_WAIT_MS = 60_000;
+// The bound above is a total across round trips rather than one call's, for the reason
+// `createElements` below is sliced: a `browser.execute` has thirty seconds before the
+// driver kills it, which is the W3C default and is not this file's to set. A sixty second
+// bound inside one call was measured doing exactly that on 2026-09-13, twice, and a killed
+// script is a red scenario with no row where a bound is an honest refusal with a reason.
+// Five seconds is ten of the quiet windows the check needs, so a slice can still certify a
+// drain rather than only fail to.
+const WALK_DRAIN_SLICE_MS = 5_000;
 // Half a second exceeds xterm's 12 ms parsing slices; the final output check below
 // also has to pass, so quiet between two delayed chunks cannot certify completion.
 const WALK_QUIET_MS = 500;
@@ -392,6 +431,10 @@ async function drawing(): Promise<{
   tints: number;
   headers: number;
   elements: number;
+  headerSlots: number;
+  accentSlots: number;
+  pathSpans: number;
+  census: Record<string, number>;
   bufferLength: number;
   cols: number;
   rows: number;
@@ -403,6 +446,7 @@ async function drawing(): Promise<{
         __tervinWell: {
           handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
           cardsOn: (term: unknown) => { tints: unknown[] }[];
+          pathSpansOn: (term: unknown) => unknown[];
         };
       }
     ).__tervinWell;
@@ -412,11 +456,43 @@ async function drawing(): Promise<{
     for (const card of cards) tints += card.tints.length;
     const host = document.querySelector(`[data-pane="${paneId}"]`)!;
     const memory = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+    // Every decoration element by the classes on it, so the population a walk figure is
+    // published against is a description rather than a count. A reader comparing two
+    // counts is comparing two numbers that do not say what they are made of.
+    const census: Record<string, number> = {};
+    for (const element of host.querySelectorAll(".xterm-decoration")) {
+      const classes = Array.from(element.classList)
+        .filter((name) => name !== "xterm-decoration")
+        .sort()
+        .join(" ");
+      // A decoration form A registers wears a class; one nothing listens to does not, and
+      // those are told apart by the box xterm wrote on them, which is its `width` and
+      // `height` options in pixels: a row tint and a harness decoration are the pane's
+      // full width and one row tall, a file path's span is as wide as the path, and an
+      // accent bar is one cell wide and as tall as its Block.
+      const box = element as HTMLElement;
+      const key =
+        classes.length > 0
+          ? classes
+          : `(no class, ${box.style.width || "auto"} by ${box.style.height || "auto"})`;
+      census[key] = (census[key] ?? 0) + 1;
+    }
     return {
       cards: cards.length,
       tints,
       headers: host.querySelectorAll(".block-card-header").length,
       elements: host.querySelectorAll(".xterm-decoration").length,
+      // An element count alone does not predict the walk, because the walk fires each
+      // decoration's own `onRender` and form A's three kinds do different amounts of work
+      // in theirs: an accent writes a data attribute on every frame, a header adds a
+      // class it already has, and a row tint listens to nothing at all.
+      headerSlots: host.querySelectorAll(".xterm-decoration.block-card-header-slot").length,
+      accentSlots: host.querySelectorAll(".xterm-decoration.block-card-accent-slot").length,
+      // The other module on this terminal that registers decorations, counted from its own
+      // index: a file path's span wears no class, so the census below cannot tell one from
+      // anything else that does not, and an element nobody can name is not a population.
+      pathSpans: hook.pathSpansOn(term).length,
+      census,
       bufferLength: term.buffer.active.length,
       cols: term.cols,
       rows: term.rows,
@@ -469,10 +545,11 @@ async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
   batchMs: number[];
   walkMs: number[];
   walkTotalMs: number;
+  clock: { tickMs: number; reads: number; ticks: number; spanMs: number };
   probes: WalkProbeReadiness;
 }> {
   return await browser.execute(
-    function (paneId: string, count: number) {
+    function (paneId: string, count: number, clockReads: number) {
       const w = window as unknown as {
         __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
         __well: WalkProbeState;
@@ -481,10 +558,33 @@ async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
       const term = w.__tervinWell.handles.get(paneId)!.term;
       const state = w.__well;
       const pumpState = w.__pump;
+      // What this clock can resolve, read here rather than assumed, and read in the same
+      // round trip and the same page task the walk below is timed in: the smallest
+      // difference `performance.now()` returns between two reads that are not equal. A
+      // walk shorter than one tick is a boundary crossing rather than a duration, and
+      // which of the two a figure is cannot be told from the figure.
+      const clock = { tickMs: Infinity, reads: clockReads, ticks: 0, spanMs: 0 };
+      {
+        const clockStart = performance.now();
+        let previous = clockStart;
+        for (let i = 0; i < clockReads; i++) {
+          const at = performance.now();
+          const gap = at - previous;
+          if (gap > 0) {
+            clock.ticks++;
+            if (gap < clock.tickMs) clock.tickMs = gap;
+            previous = at;
+          }
+        }
+        clock.spanMs = performance.now() - clockStart;
+        if (!Number.isFinite(clock.tickMs)) clock.tickMs = -1;
+      }
       state.walk = [];
       state.lowAt = 0;
       const probes = state.evidence();
-      if (!probes.ready) return { totalMs: 0, batchMs: [], walkMs: [], walkTotalMs: 0, probes };
+      if (!probes.ready) {
+        return { totalMs: 0, batchMs: [], walkMs: [], walkTotalMs: 0, clock, probes };
+      }
       state.sampling = true;
       const batches: number[] = [];
       let direction = -1;
@@ -512,11 +612,90 @@ async function sampleFrames(frames = FRAMES_PER_RUN): Promise<{
         batchMs: batches,
         walkMs: state.walk.slice(),
         walkTotalMs: walkTotal,
+        clock,
         probes,
       };
     },
     pane,
     frames,
+    CLOCK_READS,
+  );
+}
+
+/**
+ * The same walk, with a real animation frame between one flush and the next.
+ *
+ * The diagnostic that separates the two things a walk figure could be a property of: the
+ * population it walks, and the arrangement it is walked in. `sampleFrames` above flushes
+ * sixty batches back to back inside one page task, so nothing between them is ever styled,
+ * laid out or painted. This waits for a frame WebKit actually served before each flush, on
+ * the same probes, the same population and the same clock. A walk that costs the same in
+ * both is a property of the population; one that does not is a property of the
+ * arrangement, and no arithmetic over a single arrangement could have told the two apart.
+ *
+ * Bounded by `REAL_FRAME_WAIT_MS` per frame, because a screen that locks part way through
+ * a run stops WebKit serving frames at all and an unbounded wait would then be a hang
+ * rather than a reading. A short run is reported as the count it reached.
+ */
+async function sampleAcrossRealFrames(frames = FRAMES_PER_RUN): Promise<{
+  walkMs: number[];
+  walkTotalMs: number;
+  realFrames: number;
+  timedOut: boolean;
+  probes: WalkProbeReadiness;
+}> {
+  return await browser.execute(
+    async function (paneId: string, count: number, waitMs: number) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        __well: WalkProbeState;
+        __pump: { queue: [number, FrameRequestCallback][] };
+        __realRaf?: typeof requestAnimationFrame;
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const state = w.__well;
+      const pumpState = w.__pump;
+      state.walk = [];
+      state.lowAt = 0;
+      const probes = state.evidence();
+      if (!probes.ready) {
+        return { walkMs: [], walkTotalMs: 0, realFrames: 0, timedOut: false, probes };
+      }
+      const raf = w.__realRaf ?? window.requestAnimationFrame.bind(window);
+      let realFrames = 0;
+      let timedOut = false;
+      state.sampling = true;
+      try {
+        for (let i = 0; i < count; i++) {
+          const served = await new Promise<boolean>((resolve) => {
+            const timer = setTimeout(() => resolve(false), waitMs);
+            raf(() => {
+              clearTimeout(timer);
+              resolve(true);
+            });
+          });
+          if (!served) {
+            timedOut = true;
+            break;
+          }
+          realFrames++;
+          term.scrollLines(i % 2 === 0 ? -1 : 1);
+          const due = pumpState.queue;
+          pumpState.queue = [];
+          const start = performance.now();
+          for (const entry of due) entry[1](start);
+        }
+      } finally {
+        state.sampling = false;
+        state.lowAt = 0;
+      }
+      let walkTotal = 0;
+      for (const one of state.walk) walkTotal += one;
+      return { walkMs: state.walk.slice(), walkTotalMs: walkTotal, realFrames, timedOut, probes };
+    },
+    pane,
+    frames,
+    REAL_FRAME_WAIT_MS,
   );
 }
 
@@ -950,16 +1129,25 @@ describe("The glass well, form A, measured", () => {
     const startedAt = Date.now();
     await makeBlocks(BLOCKS);
     const blocksMs = Date.now() - startedAt;
-    const drain = await browser.execute(
-      waitForWalkDrain, pane, `seq ${ROWS_PER_BLOCK} ; : ${BLOCKS}`, ROWS_PER_BLOCK,
-      WALK_DRAIN_WAIT_MS, WALK_QUIET_MS, WALK_POLL_MS,
-    );
+    // Timed from outside the page, because how long the drain takes is the evidence
+    // `WALK_DRAIN_WAIT_MS` is set from and a bound nobody measured is a guess.
+    const drainStartedAt = Date.now();
+    let drain: Awaited<ReturnType<typeof waitForWalkDrain>>;
+    for (;;) {
+      drain = await browser.execute(
+        waitForWalkDrain, pane, `seq ${ROWS_PER_BLOCK} ; : ${BLOCKS}`, ROWS_PER_BLOCK,
+        WALK_DRAIN_SLICE_MS, WALK_QUIET_MS, WALK_POLL_MS,
+      );
+      if (drain.ready || Date.now() - drainStartedAt >= WALK_DRAIN_WAIT_MS) break;
+    }
+    const drainMs = Date.now() - drainStartedAt;
+    console.log(`[well] drain ${drain.ready ? "finished" : "refused"} after ${drainMs} ms`);
     if (!drain.ready) {
       record(2, "the refresh walk per frame at 500 Blocks", notTaken(
         `the pane did not finish draining within ${WALK_DRAIN_WAIT_MS} ms: the final ` +
         `command's output and prompt must be parsed and parsing quiet for ${WALK_QUIET_MS} ms; ` +
         `no walk probes were installed and no timing was taken`,
-        { drain },
+        { drain, drain_ms: drainMs },
       ));
       return;
     }
@@ -1001,7 +1189,29 @@ describe("The glass well, form A, measured", () => {
       walkMs: number[];
       frameMs: number[];
       walkSamples: number[];
+      clockTickMs: number[];
+      walkHistogram: Record<string, number>;
+      kinds: {
+        headerSlots: number;
+        accentSlots: number;
+        other: number;
+        pathSpans: number;
+        cards: number;
+        tints: number;
+        census: Record<string, number>;
+      };
     }[] = [];
+
+    // Read again here rather than trusted from the `before` hook: a screen that locks part
+    // way through a run changes what the numbers below are, and the row that says which
+    // window it was taken on has to have looked at the window it was taken on.
+    const windowAtTheWalk = await visibility();
+    let realFrameWalk: {
+      walkMs: number[];
+      walkTotalMs: number;
+      realFrames: number;
+      timedOut: boolean;
+    } | null = null;
 
     let already = 0;
     for (const target of EXTRA_DECORATIONS) {
@@ -1011,11 +1221,31 @@ describe("The glass well, form A, measured", () => {
         already = target;
       }
       const counted = await drawing();
+      const kinds = {
+        headerSlots: counted.headerSlots,
+        accentSlots: counted.accentSlots,
+        other: counted.elements - counted.headerSlots - counted.accentSlots,
+        pathSpans: counted.pathSpans,
+        cards: counted.cards,
+        tints: counted.tints,
+        census: counted.census,
+      };
       const walks: number[] = [];
       const frames: number[] = [];
       const samples: number[] = [];
+      const ticks: number[] = [];
+      // Every individual sample this step read, counted by value. Without it a mean is
+      // published with no way to tell a duration from a count of clock boundaries
+      // crossed: 0.495 over samples that are each 0 or 1 and 5.50 over samples that are
+      // each 5 or 6 are the same field and are not the same kind of number.
+      const histogram: Record<string, number> = {};
       for (let run = 0; run < RUNS; run++) {
         const reading = await sampleFrames();
+        ticks.push(reading.clock.tickMs);
+        for (const one of reading.walkMs) {
+          const key = one.toFixed(3);
+          histogram[key] = (histogram[key] ?? 0) + 1;
+        }
         if (!reading.probes.ready || reading.walkMs.length === 0) {
           await removeExtras();
           record(2, "the refresh walk per frame at 500 Blocks", notTaken(
@@ -1033,6 +1263,25 @@ describe("The glass well, form A, measured", () => {
         samples.push(reading.walkMs.length);
         walks.push(reading.walkTotalMs / reading.walkMs.length);
       }
+      // The arrangement diagnostic, at the population the product itself reaches and
+      // nowhere else: asking the same question at ten thousand synthetic decorations
+      // would answer it about a population no user has.
+      if (already === 0) {
+        const real = await sampleAcrossRealFrames();
+        realFrameWalk = {
+          walkMs: real.walkMs,
+          walkTotalMs: real.walkTotalMs,
+          realFrames: real.realFrames,
+          timedOut: real.timedOut,
+        };
+        const mean =
+          real.walkMs.length > 0 ? (real.walkTotalMs / real.walkMs.length).toFixed(2) : "none";
+        console.log(
+          `[well] the same walk across ${real.realFrames} real frames: ` +
+            `${real.walkMs.length} samples, mean ${mean} ms, ` +
+            `timed out ${String(real.timedOut)}`,
+        );
+      }
       sweep.push({
         extra: already,
         elements: counted.elements,
@@ -1043,6 +1292,9 @@ describe("The glass well, form A, measured", () => {
         walkMs: walks,
         frameMs: frames,
         walkSamples: samples,
+        clockTickMs: ticks,
+        walkHistogram: histogram,
+        kinds,
       });
     }
 
@@ -1051,8 +1303,14 @@ describe("The glass well, form A, measured", () => {
     // A later empty sample refuses the whole row, including the log's timings.
     for (const step of sweep) {
       console.log(
-        `[well] ${step.elements} decoration elements: walk ` +
-          `${median(step.walkMs).toFixed(2)} ms, frame ${median(step.frameMs).toFixed(2)} ms`,
+        `[well] ${step.elements} decoration elements ` +
+          `(${step.kinds.headerSlots} headers, ${step.kinds.accentSlots} accents, ` +
+          `${step.kinds.other} other, ${step.kinds.pathSpans} path spans, ` +
+          `${step.kinds.cards} cards, ${step.kinds.tints} tints, ` +
+          `census ${JSON.stringify(step.kinds.census)}): ` +
+          `walk ${median(step.walkMs).toFixed(2)} ms, frame ` +
+          `${median(step.frameMs).toFixed(2)} ms, clock tick ${median(step.clockTickMs)} ms, ` +
+          `samples ${JSON.stringify(step.walkHistogram)}`,
       );
     }
 
@@ -1061,6 +1319,8 @@ describe("The glass well, form A, measured", () => {
       "the refresh walk per frame at 500 Blocks",
       taken({
         drain,
+        drain_ms: drainMs,
+        drain_bound_ms: WALK_DRAIN_WAIT_MS,
         probes,
         blocks_asked: BLOCKS,
         rows_per_block: ROWS_PER_BLOCK,
@@ -1075,6 +1335,8 @@ describe("The glass well, form A, measured", () => {
         js_heap_available: after.jsHeapKib !== null,
         runs: RUNS,
         frames_per_run: FRAMES_PER_RUN,
+        window_at_the_walk: windowAtTheWalk,
+        walk_across_real_frames: realFrameWalk,
         sweep,
       }),
     );
