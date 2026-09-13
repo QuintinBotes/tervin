@@ -1050,43 +1050,6 @@ export interface Appearance {
    * choosing it.
    */
   chromeId: string;
-  /**
-   * Which prototype of the glass well is drawing, while there are two of them.
-   *
-   * Decision 37 of the v3 specification is *decorations first, measured, with the
-   * two-instance variant as the second prototype*, and it deliberately does not choose
-   * between them. Both ship behind this until the owner has run each of them and said
-   * which; the losing one is deleted in the commit that records the choice, so this field
-   * goes with it rather than becoming a preference nobody asked for.
-   *
-   * `"a"` is the default and the only arm built today: one xterm instance a pane, with a
-   * Block drawn as decorations over its own rows. `"b"` is one read-only xterm instance
-   * per finished Block above the live shell, and phase 2d's Task 4 is what fills it in;
-   * until then the value is accepted and stored and the pane draws form A, which is the
-   * honest behaviour for a setting whose second answer does not exist yet. Settings says
-   * so in words rather than offering a control that does nothing.
-   */
-  wellForm: WellForm;
-}
-
-/**
- * The two shapes of the well being measured against each other.
- *
- * A union rather than a boolean, because the names are what `docs/PERFORMANCE.md` records
- * the measurements under and a `useSecondWell: true` would have to be translated back into
- * one of them at every reader.
- */
-export type WellForm = "a" | "b";
-
-/**
- * The stored value read back as one of the two, or the default.
- *
- * The record is JSON in the workspace database rather than a control's output, so a row
- * written by a future build can hold a third name. The honest reading of a form this build
- * does not have is the one it does, which is also what keeps a pane drawing something.
- */
-export function wellFormFromStored(value: unknown): WellForm {
-  return value === "b" ? "b" : "a";
 }
 
 /**
@@ -1230,8 +1193,6 @@ export const DEFAULT_APPEARANCE: Appearance = {
   inactivePaneDim: 0,
   themeSync: false,
   chromeId: DEFAULT_CHROME_ID,
-  // Form A, which is the prototype that exists. See `Appearance.wellForm`.
-  wellForm: "a",
 };
 
 /**
@@ -1270,13 +1231,16 @@ export function appearanceFromStored(stored: unknown): Appearance {
   const rest: Record<string, unknown> = { ...(stored as Record<string, unknown>) };
   delete rest.lightThemeId;
   delete rest.darkThemeId;
+  // And `wellForm`, which chose between the two prototypes of the glass well while there
+  // were two. Form B was deleted on 2026-09-13 and the field went with it, so a row written
+  // before then names a setting this build has no arm for; keeping it would re-persist a key
+  // nothing reads, which is what the two deletes above exist to prevent.
+  // `drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds` holds it.
+  delete rest.wellForm;
 
   const appearance = {
     ...DEFAULT_APPEARANCE,
     ...(rest as Partial<Appearance>),
-    // Read through rather than spread, because the two arms are a closed set and a row
-    // holding a third name would otherwise put a pane on a form this build cannot draw.
-    wellForm: wellFormFromStored(rest.wellForm),
   };
   if (typeof rest.chromeId === "string") return appearance;
   const drawnFor = RENAMED_PALETTES[appearance.themeId] ?? appearance.themeId;

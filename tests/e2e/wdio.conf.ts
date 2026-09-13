@@ -63,19 +63,19 @@ process.env.TERVIN_E2E_HOME = profileHome;
  * all of them with it, turning one broken thing into a page of red that says nothing
  * about which.
  *
- * Between the three restarting specs the order is not alphabetical and is load-bearing.
+ * Between the three specs pinned last the order is not alphabetical and is load-bearing.
  * `persistence.e2e.ts` asserts that a restored pane says nothing above it is running,
  * which is true of a window that owns its own pseudo-terminals; `reattach.e2e.ts`
  * starts a daemon and leaves the window connected to it, after which restored panes are
  * reattached and correctly say the opposite. Running them the other way round would
  * have the first spec assert the old line about a pane that had just been taken over.
  *
- * `well.e2e.ts` is third and last for both reasons at once. It is a measurement rather
- * than an assertion, so it wants a window nothing is about to take from it; its form B
- * row (4) starts a daemon of its own and kills the window to read the replay back, which
- * is `reattach.e2e.ts`'s trick with a different question; and it fills a pane with
- * thousands of rows and fifty terminals, which is not a window any other spec should
- * inherit. Its own teardown stops the daemon it started and puts the well setting back.
+ * `well.e2e.ts` is third and last, and it is the one in this list that does not restart
+ * the application: the row that did was form B's, deleted with the prototype on 2026-09-13.
+ * It stays pinned here for the two reasons that never depended on that. It is a measurement
+ * rather than an assertion, so it wants a window nothing is about to take from it; and it
+ * fills a pane with thousands of rows and a Block card on each of them, which is not a
+ * window any other spec should inherit.
  */
 const RESTART_THE_APP = ["persistence.e2e.ts", "reattach.e2e.ts", "well.e2e.ts"];
 
@@ -339,8 +339,11 @@ export const config: WebdriverIO.Config = {
     ui: "bdd",
     // Long enough for the scenarios that stop the application and start it again: a debug
     // build takes most of a minute to come back up, and that has to fit inside the test
-    // that asked for it. `well.e2e.ts`'s form B row (4) does it twice, with a daemon and a
-    // flood between, and it is what moved this number from three minutes to ten.
+    // that asked for it. What moved this number from three minutes to ten was a scenario
+    // that did it twice, with a daemon and a flood between; that scenario went with form B
+    // of the well on 2026-09-13, and the bound stays, because it is what the two specs that
+    // still restart the application are run under and neither has been measured against a
+    // smaller one.
     //
     // **A test's own `this.timeout()` does not raise this, which is worth knowing before
     // trusting one.** That row calls `this.timeout(40 * 60_000)` as its neighbours do, and

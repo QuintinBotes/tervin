@@ -32,8 +32,8 @@
  *
  * **One clause is added to the design's row**, and it is the only thing here that is not in
  * `Tervin.dc.html`: a Block longer than the pane's scrollback has lost its own first rows
- * before it ends, and the row says so. Both forms of the well draw this header, so the
- * sentence is decided once, here, from `beganBeforeScrollback`. What it states is the count
+ * before it ends, and the row says so. The sentence is decided once, here, from
+ * `beganBeforeScrollback`. What it states is the count
  * that was observed, which is the rows still in the buffer; how many were lost is not
  * stated anywhere, because nothing counted them.
  */
@@ -68,9 +68,8 @@ const STATE_WORD: Record<BlockStatus, string> = {
  * would be the honesty rule broken in a clause.
  */
 function trimmedNote(rows: number): string {
-  // Fewer than one: the card draws no rows at all, which is the alternate-screen case in
-  // form B, and a count of rows that are not under the header would contradict the body's
-  // own note that they were never in the buffer this copies from.
+  // Fewer than one: the card draws no rows at all, and a count of rows that are not under
+  // the header would be a number for rows the reader cannot see.
   if (rows < 1) return "began before the scrollback";
   return rows === 1
     ? "began before the scrollback; the last row is here"
@@ -105,8 +104,8 @@ export interface BlockHeaderProps {
   /**
    * The Block's own first row was trimmed out of the buffer before it ended.
    *
-   * The one fact that turns the clause below on. Both forms reach it the same way, from a
-   * marker xterm disposed, and neither of them knows what was lost with it.
+   * The one fact that turns the clause below on. It comes from a marker xterm disposed, and
+   * nothing knows what was lost with it.
    */
   beganBeforeScrollback: boolean;
   /**
@@ -121,8 +120,7 @@ export interface BlockHeaderProps {
   /**
    * Rows of this Block the row-tint ceiling left filled, or null when it decided nothing.
    *
-   * Null is every ordinary card and every card in form B, which draws a Block's rows as its
-   * own elements and has no such ceiling. A number is the ceiling having had to choose, and
+   * Null is every ordinary card. A number is the row-tint ceiling having had to choose, and
    * zero is a real answer inside that: the card's fill was evicted whole.
    */
   filledRows: number | null;

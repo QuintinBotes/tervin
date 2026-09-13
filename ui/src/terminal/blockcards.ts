@@ -589,15 +589,13 @@ function reanchorCard(card: Card): void {
   // with and from the `CSI M` a program deletes a line with. It used to be "the buffer holds
   // every row it can", which both of those are also true of.
   //
-  // The first of the three is where form A draws nothing at all for a Block, and form B
-  // draws it a header with no rows. That is a difference in what the two forms *are* rather
-  // than an omission here: form B's card is an element of its own, so a header and a
-  // sentence saying where the rows were is a whole card; form A's header is a decoration on
-  // a row of the live terminal, and a Block whose only row was on a screen the program took
-  // away has no row of its own to hang one on. Absolute line 0 is the only row available
-  // and it belongs to other commands, which is the claim this branch exists to refuse. So
-  // the card goes, and the Block is one form A says nothing about rather than one it
-  // misplaces. Form B's answer is `Handles.altStartedBlocks` in `TerminalPane`.
+  // The first of the three is where a Block gets nothing at all rather than a header with
+  // no rows under it, and that follows from what a card here *is*: the header is a
+  // decoration on a row of the live terminal, and a Block whose only row was on a screen the
+  // program took away has no row of its own to hang one on. Absolute line 0 is the only row
+  // available and it belongs to other commands, which is the claim this branch exists to
+  // refuse. So the card goes, and the Block is one the well says nothing about rather than
+  // one it misplaces.
   if (!card.onNormalBuffer || buffer.type !== "normal" || card.trimmed !== true) {
     disposeCard(card);
     notify();
@@ -986,8 +984,8 @@ export function closeCard(
   // the card is anchored to a row the scrollback gave it rather than to one the Block wrote,
   // and nothing observed where it stopped. The rows it is holding were measured to a cursor
   // that has moved on since, and both of the things a card states here would be about the
-  // command after this one. So it goes, which is the same answer form B gives a Block whose
-  // start has gone and whose end was never marked.
+  // command after this one. So it goes: a gap a reader can see beats a header on a row the
+  // Block never wrote.
   if (!marker && card.beganBeforeScrollback) {
     disposeCard(card);
     notify();
@@ -1172,8 +1170,8 @@ function refreshTints(card: Card): void {
  * A top layer so it covers, no colour so it changes no cell, and `pointer-events: none`
  * in the stylesheet so a drag through it still selects the text underneath. What it
  * cannot do is let that selection *show*, because it is painted over it; that is the cost
- * of a collapse in a single terminal instance and it is what form B is being measured
- * against.
+ * of a collapse in a single terminal instance, and `docs/PERFORMANCE.md` records what the
+ * alternative cost instead.
  *
  * Nothing is drawn for a Block that is only its own prompt row: there is no row under the
  * header to cover, and `Terminal.registerDecoration` throws on a height of zero

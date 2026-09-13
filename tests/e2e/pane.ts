@@ -188,15 +188,14 @@ export async function openScratchPane(): Promise<string> {
   );
 
   const opened = after.find((id) => !before.includes(id))!;
-  // **This selector is the pane's one terminal only on the well's first form.** On
-  // `appearance.wellForm === "b"` a pane holds a read-only terminal per finished Block
-  // above the live shell, each with a helper textarea of its own and each ahead of the
-  // shell's in document order, so this resolves a *card*. A card is `disableStdin`, so a
-  // command typed at one goes nowhere and the shell simply never runs it, which is what
-  // `tests/e2e/well.e2e.ts`'s `markLiveTerminal` was written for: it asks the pane's own
-  // handles which terminal is the live one and marks it. A new pane has no finished Block
-  // yet, so this line is still right here; a caller typing into a pane that has run
-  // something is not, and that is the whole hazard.
+  // **This selector takes the first `.xterm-helper-textarea` under the pane, which is the
+  // shell's only while a pane holds one terminal.** It holds one today: a Block is drawn as
+  // decorations over the live terminal's own rows. The deleted second prototype put a
+  // read-only terminal per finished Block ahead of the shell in document order, each with a
+  // helper textarea of its own and each `disableStdin`, so this resolved a *card* and a
+  // command typed at one went nowhere with the shell simply never running it. Anything that
+  // puts a second terminal in a pane again has to resolve the live one through the pane's
+  // own handles rather than through this selector.
   const textarea = await $(`[data-pane="${opened}"] .xterm-helper-textarea`);
   await textarea.waitForExist({ timeout: 20_000, timeoutMsg: "the new pane has no terminal" });
   await textarea.click();
@@ -210,13 +209,9 @@ export async function openScratchPane(): Promise<string> {
 /**
  * Type into a named pane, whether or not it is the one holding the keyboard.
  *
- * **On the well's second form this addresses a card rather than the shell.** The selector
- * takes the first `.xterm-helper-textarea` under the pane, and `wellForm === "b"` puts one
- * read-only terminal per finished Block ahead of the live one; those are `disableStdin`, so
- * the keystrokes land nowhere and the shell never sees the command. What resolves the live
- * shell there is the pane's own handles, which is what `well.e2e.ts`'s `markLiveTerminal`
- * reads before typing. Every caller of this today runs on form A, which is the default, and
- * the day that changes this function is the first thing that breaks.
+ * The selector takes the first `.xterm-helper-textarea` under the pane, which is the shell's
+ * while a pane holds one terminal. See `openScratchPane` for what a pane with more than one
+ * costs this line, and for what has to replace it if that ever comes back.
  */
 export async function typeInNamedPane(paneId: string, text: string): Promise<void> {
   await $(`[data-pane="${paneId}"] .xterm-helper-textarea`).addValue(text);

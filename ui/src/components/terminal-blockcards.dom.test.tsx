@@ -24,6 +24,7 @@ import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import {
   TerminalPane,
+  clearPane,
   currentLine,
   paneCards,
   paneObservability,
@@ -1389,8 +1390,8 @@ describe("a Block becoming a card in a mounted pane", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(cards()[0]!.collapsed).toBe(true));
     // A curtain over the rows, and the rows still in the buffer behind it. That is the
-    // only collapse a single terminal instance has, and it is what form B is measured
-    // against.
+    // only collapse a single terminal instance has, and the cost the deleted prototype was
+    // measured against: `docs/PERFORMANCE.md` records what the alternative cost instead.
     expect(cards()[0]!.curtain).not.toBeNull();
     expect(buffer()).toBe(before);
 
@@ -1399,36 +1400,112 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(cards()[0]!.curtain).toBeNull();
   });
 
-  it("draws_no_card_at_all_on_the_other_well_form", async () => {
+  /**
+   * `clear`, which is the third way a start marker dies and the one neither case above
+   * drives.
+   *
+   * `\x1b[2J` blanks every row where it stands and leaves the scrollback alone, so the
+   * buffer holds every row it can before the sequence and after it: the one test a trim
+   * could ever be read from cannot tell them apart, and `CSI M` above and `\x1b[3J` below
+   * each kill a marker a different way. The second half is the command after it, because a
+   * card is not the only thing a cleared Block could take with it.
+   */
+  it("never_re_anchors_a_card_whose_own_row_a_clear_blanked_where_it_stood", async () => {
+    // **On a buffer that is already full**, which is the whole point and which the form B
+    // case this claim came from set up and this one lost in the move. A classifier that
+    // asked only whether the buffer holds every row it can would be right on an empty
+    // pane by luck: the erase below leaves the length unchanged either way, so only a full
+    // buffer makes fullness and a trim agree and the two impossible to tell apart. One row
+    // of scrollback and sixty rows written into it is the cheapest way to be there.
     act(() => {
-      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, wellForm: "b" } });
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
     });
-    await atAPrompt();
-    emit("block://started", summary({}));
-
-    // Not "a card with nothing in it": nothing is registered at all, so the grid on form B
-    // is the grid this product shipped before phase 2d and the two prototypes cannot draw
-    // over each other. What form B does with the same events is
-    // `ui/src/terminal/wellb.dom.test.tsx`'s; a Block that has only *started* is drawn in
-    // the live terminal under both forms, so there is no header here either way.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(cards()).toEqual([]);
-    expect(document.querySelector(".block-card-header")).toBeNull();
-  });
-
-  it("takes_its_cards_away_when_the_form_is_switched_under_it", async () => {
-    await atAPrompt();
-    emit("block://started", summary({}));
-    output("pnpm test\r\n" + COMMAND_START);
+    await mounted();
+    output("filler\r\n".repeat(60) + PROMPT + PROMPT_END);
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    emit("block://started", summary({ id: "block-1", command: "clear" }));
+    output("clear\r\n" + COMMAND_START);
     await waitFor(() => expect(cards()).toHaveLength(1));
 
-    // Switching leaves nothing behind. Without the pane telling the registry, the tint and
-    // the accent bar would stay registered with no header portal drawing into them, which
-    // is a Block marked by a blank strip over its own prompt row.
+    // The erase, and then the shell's own end mark for the same command. `\x1b[2J` disposes
+    // every marker on the grid, this Block's start included, and `fronttrim` is right to
+    // refuse to call that a trim: the row was blanked where it stood. So this Block loses its
+    // card, which is correct and is not what this case is about.
+    //
+    // Without `clear`'s own `\x1b[H` in front of it, deliberately: homing the cursor leaves
+    // the mark on absolute line -1 with no row to register, and the channel then drifts by a
+    // null rather than by a marker. That is the same defect arriving one step further on.
+    output("\x1b[2J");
+    output(commandEnd(0));
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "clear", status: "succeeded", exit_code: 0 }),
+    );
+    await waitFor(() => expect(cards()).toHaveLength(0));
+
+    // An ordinary command after it, with both its own marks and its own finish event. The
+    // cleared Block spent its own end mark on the way past, because the ordinal is taken in
+    // `routeBlockFinish` above every decision about what to draw, so this Block is routed
+    // to its own row rather than to the one above its start.
+    output(PROMPT_START + PROMPT + PROMPT_END);
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    output("printf second\r\n" + COMMAND_START);
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    output("SECOND-OUTPUT\r\n" + commandEnd(0));
+    emit(
+      "block://finished",
+      summary({
+        id: "block-2",
+        command: "printf second",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 4,
+      }),
+    );
+    await waitFor(() => expect(cards()[0]!.status).toBe("succeeded"));
+
+    // Its own card, on its own rows, which is the claim. Two rows: the prompt row the
+    // command was echoed onto, and the row of output under it.
+    const card = cards()[0]!;
+    expect(card.blockId).toBe("block-2");
+    expect(card.rows).toBe(2);
+    expect(rows()[card.startLine]).toContain("printf second");
+    expect(rows()[card.startLine + 1]).toContain("SECOND-OUTPUT");
+  });
+
+  it("draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of", async () => {
     act(() => {
-      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, wellForm: "b" } });
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
     });
-    await waitFor(() => expect(cards()).toEqual([]));
+    await atAPrompt();
+    // Sixty rows of other commands' output on one row of scrollback, so the buffer holds
+    // every row it can before this Block starts: that is the state in which a disposal is
+    // ambiguous, and it is what makes the clear below indistinguishable from a trim by
+    // anything asked afterwards.
+    for (let i = 0; i < 60; i++) output(`other-${i}\r\n`);
+    output(PROMPT_START + PROMPT + PROMPT_END + "pnpm build\r\n" + COMMAND_START);
+    emit("block://started", summary({ id: "block-1", command: "pnpm build" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
+    await waitFor(() => expect(buffer()).toContain("line-59"));
+
+    // `term.clear()` disposes every marker in the buffer *before* it shortens the buffer to
+    // one screen, so at that moment the pane looks exactly as it does after a trim. That is
+    // why `clearPane` lets the cards go itself rather than leaving the disposal to be
+    // classified: the rows are gone all the same, and a card re-anchored to absolute line 0
+    // here would be drawn over rows this Block never wrote.
+    act(() => clearPane(PANE));
+    emit(
+      "block://finished",
+      summary({ id: "block-1", command: "pnpm build", status: "succeeded", exit_code: 0 }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(buffer()).not.toContain("line-59"));
+
+    // Nothing, which is what a Block with no rows left honestly gets.
+    expect(cards()).toEqual([]);
     expect(document.querySelector(".block-card-header")).toBeNull();
   });
 });

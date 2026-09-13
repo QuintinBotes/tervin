@@ -1,6 +1,7 @@
 /**
- * The arithmetic and the file layout behind `docs/PERFORMANCE.md`'s sections "The glass
- * well, form A" and "The glass well, form B".
+ * The arithmetic and the file layout behind `docs/PERFORMANCE.md`'s section "The glass
+ * well, form A", and behind the form B rows in `well.json` that were taken before that
+ * prototype was deleted on 2026-09-13.
  *
  * `well.e2e.ts` is the half that needs a window: it opens the real application, makes
  * real Blocks in a real pane and reads timestamps back over WebDriver. This file holds
@@ -383,10 +384,15 @@ export function taken(readings: unknown): Reading {
 /**
  * Which prototype of the well a reading is about.
  *
- * Both forms number their rows from one, so without this the artefact holds two
+ * Both forms numbered their rows from one, so without this the artefact holds two
  * measurement 2s and nothing in it says which is the refresh walk and which is the mount
  * cost. The field is required rather than defaulted for that reason: a run that forgot to
  * say would be filed under whichever form the reader assumed.
+ *
+ * `"b"` is still a value this can hold, and that is the point of keeping it: the prototype
+ * was deleted on 2026-09-13 but the rows it was measured under are in `well.json` and in
+ * `docs/PERFORMANCE.md`, and an artefact that could no longer name them would leave
+ * fourteen timings filed under the form that did not produce them.
  */
 export type WellForm = "a" | "b";
 
@@ -407,9 +413,9 @@ export interface WellRun {
 /**
  * A list of timings as the section publishes one: how many, the median, and the range.
  *
- * Here rather than written out at each row because form B has four rows that each publish
- * several of these, and a median computed one way in one row and another way in the next
- * is exactly the drift `well.test.ts` exists to catch. Refuses an empty list, because
+ * Here rather than written out at each row because one row publishes several of these (form
+ * B's four published fourteen between them), and a median computed one way in one row
+ * and another way in the next is exactly the drift `well.test.ts` exists to catch. Refuses an empty list, because
  * "median of nothing" is a number a reader would take for a measurement.
  */
 export function spread(values: number[]): {

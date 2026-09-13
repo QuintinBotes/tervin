@@ -1416,9 +1416,10 @@ reading's population may be well under the one its scenario asked for.
   registers wider tints; it does not register more of them. The re-take was on the same
   machine, not a second one.
 - **The scrollback and the cards are not separated** in the memory rows. A control run with
-  `wellForm` on the other arm would separate them and was not taken.
+  `wellForm` on the other arm would have separated them and was not taken, and cannot be
+  now: the setting and the other arm were deleted on 2026-09-13.
 - **Nothing here compares form A with form B.** That comparison is what the owner's choice
-  rests on, and the section below this one is where the second prototype's own four rows
+  rested on, and the section below this one is where the deleted prototype's own four rows
   are; the two forms were measured on the same machine and on the same commit, and each
   row says which of them it is about.
 - **The glyph-edge half of row 3** is not answered, as that row says.
@@ -1431,18 +1432,29 @@ reading's population may be well under the one its scenario asked for.
 
 ## The glass well, form B
 
-Form B is phase 2d's second prototype of the Block well: every finished Block drawn in a
+> **The prototype these numbers measure was deleted on 2026-09-13.** The owner chose form A
+> on those numbers, and the commit *Form B is deleted, and the numbers that chose form A
+> stay* removed `ui/src/terminal/WellB.tsx`, the `appearance.wellForm` setting, the Settings
+> row that switched between them, and the four e2e scenarios below. **The section stays, and
+> every figure in it is still the figure that was read.** It is the record of why form A
+> ships: a measurement is the reason a decision was made, and deleting it would leave the
+> decision with nothing behind it. Nothing below describes the product as it now is; read
+> "The glass well, form A" above for that. No number here can be re-taken either, because
+> `tests/e2e/well.e2e.ts` now holds form A's seven rows and nothing else.
+
+Form B was phase 2d's second prototype of the Block well: every finished Block drawn in a
 read-only xterm instance of its own above the live shell, with the header an ordinary row
-rather than a decoration over the shell's own prompt line. `ui/src/terminal/WellB.tsx` is
-the whole of it and `docs/ARCHITECTURE.md` says where it sits. **Nothing is removed from
-the live terminal's scrollback**, which is the phase's ruling: the rows are copied, so a
-pane holds each finished Block twice, and three of the four rows below are about what that
-costs.
+rather than a decoration over the shell's own prompt line. `ui/src/terminal/WellB.tsx` was
+the whole of it and `docs/ARCHITECTURE.md`'s subsection on the deleted prototype says what
+it was. **Nothing was removed from the live terminal's scrollback**, which was the phase's
+ruling: the rows were copied, so a pane held each finished Block twice, and three of the
+four rows below are about what that cost.
 
 Four measurements were asked for and **all four were taken**, one of them with a named
-substitution this section states at the row. The scenarios are the second `describe` in
-`tests/e2e/well.e2e.ts`, beside form A's, so the two forms are read on one machine, on one
-commit, in one run, and the owner is comparing measurements rather than machines.
+substitution this section states at the row. The scenarios were the second `describe` in
+`tests/e2e/well.e2e.ts`, beside form A's, so the two forms were read on one machine, on one
+commit, in one run, and the owner was comparing measurements rather than machines. That
+`describe` went with the prototype; form A's seven rows are still there and still re-takable.
 
 ### How it was measured
 

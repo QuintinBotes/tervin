@@ -622,7 +622,7 @@ describe("the Block card's header, over a row somebody can still select", () => 
   it("draws_the_curtain_and_the_accent_bar_where_no_pointer_can_reach_them_either", () => {
     // The two elements that cover rows rather than sitting on one. Both are `none`, so a
     // selection through a collapsed Block still works even though it cannot be *seen*
-    // while the curtain is up, which is the cost this form pays and form B does not.
+    // while the curtain is up, which is the cost a collapse pays in a single terminal.
     expect(rule(".block-card-curtain").get("pointer-events")).toBe("none");
     expect(rule(".block-card-accent-slot").get("pointer-events")).toBe("none");
   });

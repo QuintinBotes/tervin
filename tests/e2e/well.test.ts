@@ -100,8 +100,9 @@ describe("what a sampling run reports", () => {
   });
 
   it("summarises a list of timings the one way the whole section publishes them", () => {
-    // Form B's four rows publish fourteen of these between them. One helper is what stops
-    // a median taken one way in one row and another way in the next.
+    // Form B's four rows published fourteen of these between them before that prototype was
+    // deleted. One helper is what stops a median taken one way in one row and another way in
+    // the next.
     expect(spread([2.4, 3.2, 2.8])).toEqual({ runs: 3, median: 2.8, range: [2.4, 3.2] });
   });
 

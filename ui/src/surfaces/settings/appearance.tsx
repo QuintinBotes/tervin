@@ -709,8 +709,6 @@ export function AppearanceSection() {
 
       <RendererField />
 
-      <WellFormField />
-
       {/* What this promises depends on who owns the pseudo-terminals, which is why the
           sentence is chosen rather than written here. A window that owns its own loses
           them on exit; a window whose panes are in a daemon can ask for them back. The
@@ -907,75 +905,6 @@ export function AppearanceSection() {
         </div>
       </Group>
     </div>
-  );
-}
-
-/**
- * Which of the two glass wells is drawing, while there are two of them.
- *
- * Decision 37 of the v3 specification is *decorations first, measured, with the
- * two-instance variant as the second prototype*, and it does not choose. This is the
- * control that lets the owner run each of them and decide; when the decision is made, one
- * form is deleted and this section goes with it. Settings says that out loud rather than
- * presenting it as a preference, because a setting that is going to be taken away is a
- * different thing from one that is not.
- *
- * **Both segments draw their own form now.** The second one was offered for one task while
- * it still drew form A, with the row saying so, because a control that appeared in one
- * release and grew an option in the next would say nothing about why. Task 4 built it, so
- * what the row says changed with it: the sentence under the control describes what each
- * form does rather than what one of them does not do yet.
- *
- * **Both are measured now, and the row says what each one costs.** The hint names both
- * forms and says whose decision this is, because it is the sentence that is on screen
- * whichever form is in force; the sentence under the segments is about the form that is
- * drawing, and each version of it ends on what that form gives up. Those are not
- * adjectives: the 2,000 rows and the 50 Blocks are the two shipped bounds, both stated in
- * `docs/PERFORMANCE.md`'s two well sections beside the runs that settled them, and the
- * three sentences after each bound are the limits Tasks 3, 4 and 5 named and did not fix.
- * A prototype switch that said only what each form drew would be asking the owner to
- * choose on the drawings.
- */
-function WellFormField() {
-  const s = useWorkspace();
-  const form = s.appearance.wellForm;
-  return (
-    <Group
-      label="Terminal well"
-      hint={
-        "Two prototypes of the Block card, both measured in docs/PERFORMANCE.md. " +
-        "Decorations tints each Block over the live terminal's own rows; One terminal " +
-        "each opens a read-only terminal per finished Block above the live shell. " +
-        "Neither changes what the terminal shows. Run both and choose: the one you keep " +
-        "stays and the other is deleted."
-      }
-    >
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>
-          Draw a Block as
-        </span>
-        <ChoiceRow
-          options={[
-            { id: "a", label: "Decorations" },
-            { id: "b", label: "One terminal each" },
-          ]}
-          value={form}
-          why={
-            form === "a"
-              ? "One terminal a pane, each Block tinted over its own rows with its header on the line the prompt was on. What it gives up: the header shares a row with the shell's own text, a collapse draws a curtain rather than taking the rows' height away, the tints stop at 2,000 rows a window, so the oldest cards keep their headers and lose their fill, and a Block whose prompt row was marked while a full-screen program held the grid gets no card at all, because this form's header is drawn on a row and that Block has none of its own."
-              : "One read-only terminal per finished Block above the live shell, so a Block gets a header row of its own and a collapse that really takes its height away. What it gives up: the rows are copied rather than moved, so a pane holds each finished Block twice and a short one is on screen twice; each card carries its own renderer, and on one measured run the live terminal lost its own WebGL context to them past about a dozen cards while a later run lost none at any number, so that is a risk rather than a rule; a pane keeps the newest 50 Blocks; a reattached pane replays into the live terminal and the cards do not come back, so the column starts again at your next command; and Option-clicking a path inside a card does not expand it, which the context menu there does."
-          }
-          onChange={(wellForm) => {
-            s.setAppearance({ wellForm });
-            s.pushNotice(
-              wellForm === "b"
-                ? "Panes draw each finished Block in a terminal of its own from now on. The ones already open start at their next command."
-                : "Panes opened from now on draw Blocks as decorations. The ones already open keep what they have until their next command.",
-            );
-          }}
-        />
-      </div>
-    </Group>
   );
 }
 

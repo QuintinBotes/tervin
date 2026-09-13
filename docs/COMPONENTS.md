@@ -871,10 +871,11 @@ and the top bar's default-agent chip all read.
 ### BlockHeader: `.block-card-header`, in `ui/src/terminal/`
 
 `BlockHeader({ command, status, durationMs, collapsed, agent, beganBeforeScrollback, rows,
-onToggle })`. Form A of the glass well draws a Block as decorations, and this is the one
-piece of it that is a React component: `blockcards.ts` registers a top-layer decoration on
-the row the shell wrote its prompt on, and `TerminalPane` portals this into the element xterm
-makes for it. Form B draws the same component as an ordinary row above its own instance.
+onToggle })`. The glass well draws a Block as decorations, and this is the one piece of it
+that is a React component: `blockcards.ts` registers a top-layer decoration on the row the
+shell wrote its prompt on, and `TerminalPane` portals this into the element xterm makes for
+it. The second prototype, deleted on 2026-09-13, drew this same component as an ordinary row
+above its own instance, which is why nothing in it assumes a terminal row.
 
 **No height rung, and that is the entry's first fact.** The box is one terminal row, which
 is the user's font size times their line height, so the row is `height: 100%` of whatever
@@ -907,10 +908,9 @@ N rows are here*, where N is `rows`. It sits beside the command at `flex: none` 
 command is `1 1 auto`, so a long command truncates and the sentence does not, and it carries
 its own `title` for a row too narrow to draw it. **How many rows were lost is stated nowhere**,
 because nothing observed a count: a marker disposed by a trim reports no line, and
-`api.BlockSummary` carries bytes and a flag rather than rows. Both wells reach the prop the
-same way and neither of them draws a sentence of its own for it; form B's own note, which
-says a full-screen program held the grid, is beside the body and a Block that is both says
-both.
+`api.BlockSummary` carries bytes and a flag rather than rows. The header does not draw a
+sentence of its own for anything else: a Block a full-screen program held the grid during
+gets no card at all, which `docs/ARCHITECTURE.md` argues where the four answers are.
 
 **The row is not the control.** The design makes the whole header a collapse button; here it
 is drawn over a live terminal row, so the chevron is the only `<button>`, the slot carries

@@ -1,8 +1,8 @@
 /**
- * Evidence that the buffer's first line was trimmed away, for both forms of the well.
+ * Evidence that the buffer's first line was trimmed away.
  *
  * A card follows xterm's own markers, and a marker that disposes itself is the only
- * notice either form gets that the row under it has gone. What the notice does not carry
+ * notice the well gets that the row under it has gone. What the notice does not carry
  * is *why*, and the two reasons want opposite answers: a row trimmed off the front of the
  * scrollback leaves the rest of the Block at the top of the buffer, so the card moves down
  * to absolute line 0 and says it began before the scrollback; a row erased or deleted out
@@ -20,9 +20,9 @@
  *   holds every row it can before the sequence and after it.
  * - `CSI M`, a line deletion. xterm disposes the markers inside the deleted range and
  *   inserts a blank line at the bottom of the scroll region, so the length is one short of
- *   full for the length of the disposal and back at full by the next frame. That is why
- *   this one reached form A, whose re-anchor runs a frame later, and not form B, whose
- *   classifier runs inside the disposal.
+ *   full for the length of the disposal and back at full by the next frame. The re-anchor
+ *   runs a frame later, which is exactly when that length is back to full, so this one is
+ *   the killer the fullness test cannot see at all.
  *
  * **What is used instead is a sentinel marker on the buffer's first line.** A front trim
  * is the one event that must dispose it: `Buffer.addMarker` subtracts the trimmed amount
@@ -51,7 +51,7 @@
  *   the sentinel is what makes it sufficient.
  * - `term.clear()` disposes every marker in the buffer, the sentinel included, *before* it
  *   shortens the buffer, so it is read as a trim here. `clearPane` is the only caller and
- *   it lets both forms' markers go before it clears, which is where that case is answered.
+ *   it lets the cards go before it clears, which is where that case is answered.
  */
 
 import type { IMarker, Terminal } from "@xterm/xterm";
@@ -189,10 +189,9 @@ export function frontTrimEvidence(term: Terminal): FrontTrimEvidence {
 /**
  * Whether the evidence captured at a disposal is a front trim.
  *
- * Read after the parse run that killed the row, which both callers do: form A from the
- * frame its re-anchor is deferred to, form B from a microtask. Reading it inside the
- * disposal would answer with half the disjunction and would be wrong whenever the
- * sentinel is the newer marker of the two.
+ * Read after the parse run that killed the row, which the re-anchor does by being deferred
+ * to a frame. Reading it inside the disposal would answer with half the disjunction and
+ * would be wrong whenever the sentinel is the newer marker of the two.
  */
 export function frontTrimmed(term: Terminal, at: FrontTrimEvidence): boolean {
   return at.full && (at.gone || watchOf(term).trims > at.trims);

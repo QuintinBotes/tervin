@@ -245,10 +245,10 @@ describe("a choice among alternatives", () => {
     const lists = () => [...dialog.querySelectorAll('[role="tablist"]')];
 
     // Derived rather than written, so a fifth renderer or a third `+` action is not a
-    // failure here: tab position, the `+` button, the composer's three modes, the
-    // renderers, and phase 2d's two well forms. The explorer's two sides are absent
-    // because the explorer is hidden by default, which the next assertion is what proves.
-    expect(lists().length, "a choice row in the Appearance section lost its control").toBe(5);
+    // failure here: tab position, the `+` button, the composer's three modes, and the
+    // renderers. The explorer's two sides are absent because the explorer is hidden by
+    // default, which the next assertion is what proves.
+    expect(lists().length, "a choice row in the Appearance section lost its control").toBe(4);
     for (const list of lists()) {
       const tabs = [...list.querySelectorAll('[role="tab"]')];
       expect(tabs.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
@@ -266,7 +266,7 @@ describe("a choice among alternatives", () => {
     expect(
       lists().length,
       "the explorer's two sides do not say which one is current",
-    ).toBe(6);
+    ).toBe(5);
 
     // Two choices here are not `Segmented`, and both keep the pair the rule is about: the
     // state as `aria-pressed`, and a mark that agrees with it. The chrome picker is three

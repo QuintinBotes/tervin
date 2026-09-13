@@ -3677,8 +3677,9 @@ kbd {
  *
  * Opaque, because the rows are still in the buffer at their full height and covering them
  * is the only collapse a single terminal instance has. `pointer-events: none` so a drag
- * still selects the text underneath; what it cannot do is let that selection show, and
- * that is the cost this form pays and form B does not.
+ * still selects the text underneath; what it cannot do is let that selection show, which is
+ * what a card drawn as a terminal of its own would have bought; `docs/PERFORMANCE.md`
+ * records what that cost instead.
  *
  * `--tervin-well` and not `--tervin-well-card`, so a collapsed Block reads as the grid
  * closing over it rather than as a card with nothing in it.
@@ -3687,110 +3688,6 @@ kbd {
   pointer-events: none;
   background: var(--tervin-well);
   border-bottom: 1px solid var(--tervin-well-hairline);
-}
-
-/* ------------------------------------------------------- the Block card, form B */
-
-/*
- * The second prototype, where a finished Block is a terminal of its own.
- *
- * Every box here is an ordinary element rather than something xterm handed back, which is
- * the whole difference: the header takes a rung instead of a row, a collapse removes the
- * body instead of covering it, and the accent bar sits inside the card instead of bleeding
- * into the pane's padding. `ui/src/terminal/WellB.tsx` draws them and the colours are the
- * well's own, for `design/well.test.ts`'s reason: a chrome colour on this rectangle is
- * near-black ink or a near-white slab under Paper.
- */
-
-/*
- * The column, above the live terminal and scrolling with it.
- *
- * `flex: none` so the live terminal below keeps the height the shell was told about. A
- * column that took its space from the grid would resize the shell every time a command
- * ended, which is a reflow of everything on screen for a decoration.
- */
-.block-card-column {
-  display: flex;
-  flex-direction: column;
-  flex: none;
-  gap: var(--sp-2);
-  padding-bottom: var(--sp-2);
-}
-
-.block-card-b {
-  display: flex;
-  overflow: hidden;
-  border-radius: var(--radius-card);
-  background: var(--tervin-well-card);
-  border: 1px solid var(--tervin-well-hairline);
-}
-
-/*
- * The accent bar, three pixels of it, as the design draws it.
- *
- * `align-self: stretch` rather than a height: the bar is the card's own height whatever
- * the Block turned out to be, and no number here knows that.
- */
-.block-card-b-accent {
-  flex: none;
-  width: 3px;
-  align-self: stretch;
-  background: var(--tervin-well-ink-2);
-}
-
-/*
- * A card is only ever a Block that has ended, so there is no running arm here and the
- * default above is what `unknown` gets: the shell reported no status and the bar says
- * nothing rather than guessing at one.
- */
-.block-card-b[data-status="succeeded"] .block-card-b-accent {
-  background: var(--tervin-well-green);
-}
-
-.block-card-b[data-status="failed"] .block-card-b-accent {
-  background: var(--tervin-well-red);
-}
-
-.block-card-b[data-status="interrupted"] .block-card-b-accent {
-  background: var(--tervin-well-amber);
-}
-
-.block-card-b-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/*
- * The header's row, which is a real one here.
- *
- * `--h-32` because the header is a control row on the geometry now rather than a box drawn
- * over a terminal line. Form A's is the height of whatever row the shell drew its prompt
- * on, which is the user's font size times their line height and is not a rung at all; this
- * is the difference the two forms are being compared on, so it is worth the two lines.
- */
-.block-card-b-head {
-  height: var(--h-32);
-}
-
-/*
- * The instance's host.
- *
- * `overflow-x: auto` because the rows were laid out at the width the live terminal had
- * when they were produced, and re-wrapping them in a narrower pane would be a second
- * answer about where each line breaks. The live terminal is the one that reflows; a card
- * is a photograph.
- */
-.block-card-b-body {
-  overflow-x: auto;
-  padding: var(--sp-1) var(--sp-2);
-}
-
-/* What is said in place of a body that cannot honestly be drawn. */
-.block-card-b-note {
-  margin: 0;
-  padding: var(--sp-2);
-  font-size: var(--text-secondary);
-  color: var(--tervin-well-ink-2);
 }
 
 /*

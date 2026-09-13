@@ -176,6 +176,22 @@ surface with its own edge, corner and interior palette, not by being the darkest
 `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it` names which surfaces are below it
 under each chrome, so any of them moving is a decision rather than a drift.
 
+**The glass panel around the terminal well is not built, and the decision is the owner's, taken on
+2026-09-13.** The v3 specification asks for one: the well sits inside a panel of the chrome's glass,
+blurring whatever is behind it. Three refusals already in the tree argued against building it, and
+none of them was written for this question. `app.zones.dom.test.tsx` walks the terminal stack's
+ancestors for `backdrop-filter` by name and asserts the stack carries no border, which is the v3
+shell's own decision that the well *is* the surface rather than a thing sitting on one. `themes.ts`
+and `glow.css` each say that blur over a flat background is invisible, which is what is behind that
+stack. So a glass panel here would buy a compositing pass on every frame for an effect nothing can
+see, and the card's edge stays what it already is: its accent bar and its header's hairline.
+
+What that costs is worth naming rather than hiding. The specification's own material for the well is
+not in the product, and the measurement written to time the blur's frame cost, row (1) of the form A
+section in `docs/PERFORMANCE.md`, has nothing to time and stays recorded as not taken with that
+reason. If the well is ever given a ground that something shows through, the three refusals above are
+where the argument restarts, and each of them is a test rather than an opinion.
+
 **The two wells are one step apart under Paper and a real step apart under Graphite.** The design makes
 Paper's ordinary well *white*; Paper here keeps a dark well and takes the same `#050506` floor,
 which is the one place the product is knowingly quieter than the design. **That is a refusal rather
@@ -616,22 +632,6 @@ one takes the whole header and pushes the explanation out of the row; two shippe
 sentences at 271px and 228px, and both were fixed by naming the region in the label and putting the
 qualification beside it. `columns.test.ts` measures every literal label in `ui/src` against that
 ceiling.
-
-**The glass panel around the terminal well is not built, and the decision is the owner's, taken on
-2026-09-13.** The v3 specification asks for one: the well sits inside a panel of the chrome's glass,
-blurring whatever is behind it. Three refusals already in the tree argued against building it, and
-none of them was written for this question. `app.zones.dom.test.tsx` walks the terminal stack's
-ancestors for `backdrop-filter` by name and asserts the stack carries no border, which is the v3
-shell's own decision that the well *is* the surface rather than a thing sitting on one. `themes.ts`
-and `glow.css` each say that blur over a flat background is invisible, which is what is behind that
-stack. So a glass panel here would buy a compositing pass on every frame for an effect nothing can
-see, and the card's edge stays what it already is: its accent bar and its header's hairline.
-
-What that costs is worth naming rather than hiding. The specification's own material for the well is
-not in the product, and the measurement written to time the blur's frame cost, row (1) of the form A
-section in `docs/PERFORMANCE.md`, has nothing to time and stays recorded as not taken with that
-reason. If the well is ever given a ground that something shows through, the three refusals above are
-where the argument restarts, and each of them is a test rather than an opinion.
 
 Four things the Paper Chrome brief asks of the type layer are deliberately not built.
 

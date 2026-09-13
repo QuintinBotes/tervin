@@ -1420,9 +1420,9 @@ spell.
 The v3 design draws each command as a glass card: an accent bar down its side, an 18px header row
 with a role, a command, a duration and a status pill, a tinted body, a collapse, and file paths in
 cyan. Decision 37 of the specification is *decorations first, measured, with the two-instance
-variant as the second prototype*, and this is the first of the two. It is
-`ui/src/terminal/blockcards.ts`, `BlockHeader.tsx` and `pathdecorations.ts`, behind
-`appearance.wellForm === "a"`.
+variant as the second prototype*, and this is the first of the two and the one that ships: the owner
+chose it on the measurements on 2026-09-13 and the second was deleted, so there is no setting between
+them any more. It is `ui/src/terminal/blockcards.ts`, `BlockHeader.tsx` and `pathdecorations.ts`.
 
 **A decoration is two unrelated mechanisms and the card uses both.** Every `registerDecoration`
 makes a DOM element inside `.xterm-decoration-container`, positioned over the grid and above the
@@ -1485,71 +1485,57 @@ across a reflow, and a line whose cell count and character count disagree, which
 double-width character or a combining mark, is left uncoloured rather than coloured at the wrong
 columns.
 
-### Form B is a terminal per finished Block, and what spans a pane is what it costs
+### The second prototype was a terminal per finished Block, and it was deleted
 
-The second prototype, `ui/src/terminal/WellB.tsx`, behind `appearance.wellForm === "b"`. A finished
-Block becomes a read-only `Terminal` of its own, opened at the Block's row count above the live
-shell; the header is an ordinary DOM row on `--h-32` rather than a box drawn over a terminal line,
-and a collapse unmounts the instance, so the rows really stop taking height. Those two are the whole
-of what this form buys, and they are exactly the two things a decoration cannot do.
+**`ui/src/terminal/WellB.tsx` is not in this tree.** Decision 37 shipped two prototypes of the glass
+well side by side behind `appearance.wellForm` so the owner could choose on the numbers; the choice
+was made on 2026-09-13 and form A is what ships. Form B, the setting, its Settings row and the four
+e2e measurements that fed it were deleted in the commit *Form B is deleted, and the numbers that
+chose form A stay*. Everything in this subsection is the record of a prototype rather than a
+description of the product, and it is here because the numbers in `docs/PERFORMANCE.md`'s two well
+sections are the reason form A is what you are reading about above: a measurement whose subject has
+been deleted is worse than no measurement, so the subject is written down.
 
-**Nothing is removed from the live terminal's scrollback**, which is the phase's own ruling and is
-what decides the rest of this section. The rows are *copied* into the card and left where they were,
-so three of the four pane-spanning features cost this form nothing: vi-mode scrollback, the replay a
-reattach writes back, and every scan that walks a pane's buffer all read the live terminal, and the
-live terminal is unchanged. What it costs instead is memory, because a Block's rows are then held
-twice. Moving the rows out would have made each of those three a second question about which buffer
-to ask.
+**What it was.** A finished Block became a read-only `Terminal` of its own, opened at the Block's row
+count above the live shell; the header was an ordinary DOM row on `--h-32` rather than a box drawn
+over a terminal line, and a collapse unmounted the instance, so the rows really stopped taking
+height. Those two were the whole of what it bought, and they are exactly the two things a decoration
+cannot do, which is also why they are still written as costs in the decorations subsection above.
 
-**The replay costs the live terminal nothing and costs the column everything**, which is a sharper
-claim than the paragraph above and was measured rather than reasoned. A pane handed back by a
+**Nothing was removed from the live terminal's scrollback**, which was the phase's ruling and is what
+decided the rest of it. The rows were *copied* into the card and left where they were, so three of
+the four pane-spanning features cost that form nothing: vi-mode scrollback, the replay a reattach
+writes back, and every scan that walks a pane's buffer all read the live terminal, and the live
+terminal was unchanged. What it cost instead was memory, because a Block's rows were then held twice.
+
+**The replay cost the live terminal nothing and cost the column everything.** A pane handed back by a
 supervisor is written its backlog as bytes, and bytes are what the live terminal takes: 8,586 rows of
 a 256 KiB replay landed in it whole. The column above it came back with **no cards at all**, because
-this registry is per-window state built from `block://finished` events and a replay carries none;
-nothing was lost by that, since the rows are in the live terminal where they always were, but the
-Blocks a session had are not drawn again and the column starts over at the next command.
+that registry was per-window state built from `block://finished` events and a replay carries none.
 `docs/PERFORMANCE.md`'s form B row (4) has the reading.
 
-**The copy is `SerializeAddon`'s range**, which 0.14.0 offers directly: `serialize({ range: { start,
-end } })` takes an `IMarker` or an absolute line at each end, both inclusive, and reads
-`terminal.buffer.normal` rather than the active buffer. Two options travel with it and each is
-load-bearing. `excludeAltBuffer` keeps a `\x1b[?1049h` out of the answer, which would otherwise put
-the card itself on the alternate screen. `excludeModes` keeps bracketed paste and the mouse modes
-out, because those are the live shell's state rather than facts about a command that has ended.
-
-**Search is the one feature that needed code, and it is the one this form genuinely pays for.** A
+**Search was the one feature that needed code, and it was the one that form genuinely paid for.** A
 match inside a finished Block is in the live terminal too, so a search that stopped there would still
-report it; what it would not do is mark the card the user is looking at. So `searchInPane` runs the
-live terminal's addon and then every instance's own, each with its own cursor and its own
-decorations, and `clearSearch` clears all of them. That is one `findNext` per finished Block per
-keystroke, and it is what Task 5's search row measures.
+report it; what it would not do is mark the card the user is looking at. So `searchInPane` ran the
+live terminal's addon and then every instance's own, at one `findNext` per finished Block per
+keystroke. What is left of that is `attachSearch`, which still takes a terminal rather than a pane.
 
-**A card that cannot honestly show what the live terminal showed is not drawn.** A Block a
-full-screen program ran inside has no rows in the normal buffer to copy, because the program drew on
-the alternate one and `block-engine` counts rather than captures there; that Block gets its header
-and a sentence saying where those rows were, not an empty terminal. The flag is read off
-`onBufferChange` while the Block runs rather than at the end, because `vim` has usually exited by the
-time the shell reports the exit status. A Block that is still *running* gets no card at all: the live
-terminal is the one place it is true.
+**Two ceilings and a renderer ladder.** The instances rode `chooseRenderer` rather than picking a
+rung, so a WebGL context per instance was the cost the measurement saw rather than one the code
+dodged. `MAX_BLOCK_INSTANCES` was 50 per pane, an order below form A's card bound because a card
+there was a whole terminal, and `MAX_INSTANCE_ROWS` was 200, past which the instance opened at the
+ceiling and carried the rest of the Block in its own scrollback.
 
-**And a third Block used to get nothing, silently, which the two above never did.** A Block longer
-than the pane's scrollback has had its own first row trimmed out of the buffer by the time it ends,
-and both forms then drew neither a card, nor a header, nor a sentence: form A disposed the card when
-its start marker disposed, and form B returned before recording, because the range had no start. The
-two absences above each said what happened; that one said nothing, which is the shape
-`docs/DESIGN.md` rejects as a silent disabled control. Measured at 20,000 rows into a 10,016-line
-buffer, and fixed in both forms rather than in whichever one ships.
+**Three things it settled are the product's and did not go with it.** A Block longer than the pane's
+scrollback used to get neither a card, nor a header, nor a sentence, in *both* forms, which is the
+silent disabled control `docs/DESIGN.md` rejects by name; that was measured at 20,000 rows into a
+10,016-line buffer and fixed in both, and form A's answer (re-anchor to absolute line 0, chase the
+row down at one `requestAnimationFrame` per card, and say *began before the scrollback; the last N
+rows are here* in `BlockHeader.tsx`) is what the subsection above describes. The pairing this
+subsection used to run on into is the second. The third is the trim evidence in
+`ui/src/terminal/fronttrim.ts`, which both forms read and which form A still does.
 
-**Both now draw the rows that are left, anchored to the buffer's first.** A trim takes rows off the
-front, so everything above a Block went before the Block's own first row did, and absolute line 0 is
-the first of its rows still in the buffer. Form A re-anchors the card there rather than disposing it,
-re-registers the header on a marker at that row, and goes on chasing the row down for as long as the
-card exists, because a finished card whose rows keep leaving is the same claim as a running one's;
-the chase is coalesced to one `requestAnimationFrame` per card, because the header is a React portal
-and one re-created per trimmed line is ten thousand renders a second at ten thousand lines a second.
-Form B starts its serialize range at line 0 instead and records the Block with
-`beganBeforeScrollback` set. The clause is decided once, in `BlockHeader.tsx`, which both forms draw:
-*began before the scrollback; the last N rows are here*.
+### A Block's position comes from the shell's own marks, and the two channels that meet there
 
 **A Block's position comes from the shell's own marks and from nothing else.** `133;C` opens a
 position on the row `133;B` recorded and `133;D` closes it, both read in `TerminalPane`'s OSC 133
@@ -1594,8 +1580,8 @@ are the two things a finish can be waiting on, its Block's ordinal or its own en
 themselves are still in stream order and still one end per start, which `markedCommandOpen` mirrors
 from `builder.rs`, so the nth end mark is the nth command's. The rule that leaves is one sentence: a
 Block's end row is the row of the end mark with its own command's ordinal, or nothing.
-`gives_each_block_its_own_rows_when_the_finish_events_arrive_out_of_order` and its form B twin drive
-both arrival orders through a real xterm.
+`gives_each_block_its_own_rows_when_the_finish_events_arrive_out_of_order` drives both arrival
+orders through a real xterm.
 
 **One Block per prompt, spent at the mark.** The shell draws one prompt per command, so a second
 `133;C` with no `133;B` between them is a second command with no prompt row of its own, and a marker
@@ -1607,8 +1593,8 @@ match the next prompt drawn on a reused row of a cleared screen.
 **The row a `133;D` records is the one above the mark whenever the shell was at the start of a fresh
 line.** A command whose output ended in a newline leaves the cursor on a row the next prompt is about
 to be drawn on, and that row is that prompt's rather than this Block's: the card used to count it, so
-its accent bar covered the next command's prompt row and form B's copy carried that command's echo
-into its own body. Where the shell was part-way along a row, that row is the Block's last and is
+its accent bar covered the next command's prompt row, and the deleted prototype's copy carried that
+command's echo into its own body. Where the shell was part-way along a row, that row is the Block's last and is
 taken as it is. What counts as an end mirrors `builder.rs` rather than guessing at it: `133;D`, a
 `133;A` with a command open, and a `133;C` with a command open, which are the three arms that reach
 `finish_command`. Two readers disagreeing about what an end is would put this channel's ordinals out
@@ -1618,26 +1604,26 @@ by one for good, which is why the mirror is written rather than assumed.
 integration writes no marks at all; a `133;C` with no prompt behind it opens a position with no row;
 a `133;D` written with the shell at the buffer's very first row has no row above it to register on; a
 mark written while a full-screen program held the grid is on a buffer no card is drawn from; a row
-the scrollback trimmed is gone. Every one of those answers the same way. Form A keeps the rows the
-shell's own mark already sealed its card at and stops growing it; form B draws no card, because the
-range it copies has to stop somewhere and the only other candidate is the cursor. A card missing is a
-gap a reader can see, and a card anchored to absolute line 0 and counted to a later command's cursor
-is a lie told with confidence.
-`draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it in both forms.
+the scrollback trimmed is gone. Every one of those answers the same way: the card keeps the rows the
+shell's own mark already sealed it at and stops growing. Nothing is measured to the cursor, because
+the only other candidate for where a Block stopped is the cursor and the cursor is that row exactly
+while the event beat the next command's bytes. A card missing is a gap a reader can see, and a card
+anchored to absolute line 0 and counted to a later command's cursor is a lie told with confidence.
+`draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it.
 
-**Two states lose a card they used to get, and it is worth writing down rather than discovering.** A
-Block `on_session_end` closed writes no `133;D` at all, so its finish event is held for the life of
-the pane; and a `133;D` written with no row above it to register on records no row. Both used to be
-drawn by form B by serializing from the Block's own first row *to the cursor*, and in both of them
-the shell has usually just exited under the command, so the cursor really was where that command
-stopped. What that arm cost is that a reader could not tell such a card from the others by looking at
-it: on the same arm a card could carry the row the shell drew the next prompt on, and, where the
-event crossed after the next command had written, that command's rows as well, counted into the N its
-header states. One arm cannot be right for both, and the honesty rule decides which way it goes. At
-most one Block per pane for the first and a rare grid state for the second, and the absence is stated
-here and in `TerminalPane.tsx`'s module comment rather than in the interface, because a card that is
-absent for a reason the product already states in the rail is an absence and not a silent disabled
-control.
+**Two states stop a card where it is and never close it, and it is worth writing down rather than
+discovering.** A Block `on_session_end` closed writes no `133;D` at all, so its finish event is held
+for the life of the pane and its card keeps saying the command is running; and a `133;D` written with
+no row above it to register on records no row, so the card closes on whatever its own mark already
+sealed it at. The deleted prototype drew both by serializing from the Block's own first row *to the
+cursor*, and in both of them the shell has usually just exited under the command, so the cursor
+really was where that command stopped. What that arm cost is that a reader could not tell such a card
+from the others by looking at it: on the same arm a card could carry the row the shell drew the next
+prompt on, and, where the event crossed after the next command had written, that command's rows as
+well, counted into the N its header states. One arm cannot be right for both, and the honesty rule
+decides which way it goes. At most one Block per pane for the first and a rare grid state for the
+second, and the state is stated here and in `TerminalPane.tsx`'s module comment rather than in the
+interface, because a card that says what was observed and no more is not a silent disabled control.
 
 **Nothing is drawn from the cursor at event time, and there is no arm left that could be.** The
 cursor fallbacks, the five conditions that decided when one was honest, the credits that counted how
@@ -1649,17 +1635,22 @@ no card. `closeCard` takes a nullable marker for that reason, and every way of h
 costs the same.
 
 **Every finish event takes its ordinal, whatever it then decides to draw.** The pairing is by
-ordinal, and the counter moves where the event is answered rather than where a card is recorded, so
-a form that returned before taking it would leave that channel one behind for the life of the pane
-and hand every Block after it the previous command's end row. Form B did that when the pairing was a
-queue, and `clear` is the ordinary route in: `\x1b[2J` disposes the Block's own start marker where it
-stands, `fronttrim` is right to refuse to call that a trim, the shell's next precmd writes the
-`133;D` all the same, and form B returned on "no start and no trim" with that entry still queued.
-What followed was every later Block being handed a row above its own first one, the range inverting,
-and form B drawing no card at all from then on, silently and with nothing in the Debug feed. The
-ordinal is taken in `drawBlockFinish`'s caller now, one level above every one of form B's returns,
-which is what makes that class of defect unreachable rather than answered.
-`spends_the_end_mark_of_a_cleared_block_that_is_drawn_no_card` holds it.
+ordinal, and the counter moves where the event is answered rather than where a card is recorded, so a
+draw that returned before taking it would leave that channel one behind for the life of the pane and
+hand every Block after it the previous command's end row. The deleted prototype did that when the
+pairing was a queue, and `clear` was the ordinary route in: `\x1b[2J` disposes the Block's own start
+marker where it stands, `fronttrim` is right to refuse to call that a trim, the shell's next precmd
+writes the `133;D` all the same, and that form returned on "no start and no trim" with the entry
+still queued. What followed was every later Block being handed a row above its own first one, the
+range inverting, and no card at all drawn from then on, silently and with nothing in the Debug feed.
+The ordinal is taken in `routeBlockFinish` now, one level above `drawBlockFinish` and so above every
+decision about what to draw, which is what makes that class of defect unreachable rather than
+answered. **No test holds it, and none can**: with one draw path and the take above it, there is no
+return left that could skip the ordinal, so the failure the case guarded cannot be produced without
+first re-introducing a second draw path.
+`never_re_anchors_a_card_whose_own_row_a_clear_blanked_where_it_stood` drives that same `clear`
+through a real xterm for what it *can* still say, which is that the card goes and the command after
+it is drawn on its own rows.
 
 **Frames stop growing a card at the mark rather than at the event.** `sealCard` is what the `133;D`
 arm calls when the Block's card is already open, and it takes the card off the grower's list there:
@@ -1677,9 +1668,10 @@ with no end from that moment, so the next command's `133;D` seals it across ever
 `closeCard` keeps them, which is the defect the sealing exists to prevent arriving through the door it
 left open. So `openCardForStart` asks the same question from the start side: a Block whose end mark
 has already been read is opened and sealed at that row in one breath, and one whose end row was let go
-of at the bound is drawn no card at all, which is the answer form B was already giving it.
-`draws_no_card_for_a_block_whose_end_the_bound_discarded_before_its_start_arrived` holds it in both
-forms, and it is where the claim of the case deleted with the cursor now lives. `sealCard` reads
+of at the bound is drawn no card at all, which is the answer the deleted prototype was already giving
+it and the reason form A's was changed to match.
+`draws_no_card_for_a_block_whose_end_the_bound_discarded_before_its_start_arrived` holds it, and it is
+where the claim of the case deleted with the cursor now lives. `sealCard` reads
 `Card.sealed` rather than
 `Card.end` for the same reason one step on: `setEnd`'s own disposal handler puts `end` back to null
 when the row leaves the buffer, so a card sealed and then erased by a full-screen program's `\x1b[2J`
@@ -1697,8 +1689,8 @@ a `133;C` with no `133;D`, so the starts are one ahead, and clearing the open-co
 later mark ever closes that command. The next live command then took start ordinal 1 and end ordinal
 0, its finish waited for the command after it and consumed that row, and the first card reported four
 rows where it had two, for the rest of the session.
-`keeps_each_block_on_its_own_rows_when_a_replay_ended_inside_a_command` and its form B twin drive a
-replay cut off mid-command through a real reattachment.
+`keeps_each_block_on_its_own_rows_when_a_replay_ended_inside_a_command` drives a replay cut off
+mid-command through a real reattachment.
 
 **The bound releases what a channel is holding and never the counting, which are different things.**
 Both channels are bounded at `MAX_UNPAIRED_BLOCK_STARTS`, on every side: a mark waiting for its event
@@ -1713,8 +1705,12 @@ untouched at a crossing, which is the whole of the fix and is why nothing has to
 get it. A Block whose half was released then meets an ordinal with nothing against it and is drawn no
 card, on either channel and in either form. `refuses_the_counterparts_of_the_marks_it_released_and_keeps_the_rows_it_did_not`
 and `does_not_hand_a_late_mark_to_a_new_command_after_releasing_the_events_ahead_of_it` hold the two
-directions on the start channel, and `draws_no_card_for_a_block_whose_end_row_the_tripwire_released`
-holds the end channel in form B.
+directions on the start channel, and `seals_the_card_whose_end_mark_crossed_the_bound_and_keeps_the_rows_it_sealed`
+holds the end channel: the row was observed in the byte stream and the card was sealed at it before
+the bound was consulted, so what the crossing released is the channel's claim on that row rather than
+the row itself. The deleted prototype had a second end-channel case over the same crossing, and it
+asserted the opposite outcome, no card, because it had no sealed rows to keep; it went with the
+prototype, and nothing observes that outcome now, because nothing produces it.
 
 **The Debug line says what the pane does now rather than what it might do, and it counts the queue
 that overflowed.** It promised that "Blocks in flight may show their headers at the cursor", and in
@@ -1735,11 +1731,11 @@ before it fires, so a marker trimmed out of the buffer cannot say how far below 
 `api.BlockSummary` carries `output_total` in bytes and `output_truncated` as a flag, neither of which
 is a row count. The retained count may be stated because it is read off the buffer.
 
-**Not every disposed marker is a trimmed row, and both forms read one answer.** The marker was
-registered while the normal buffer was on, and the normal buffer is still on: both, rather than
-either, because `BufferSet.activateNormalBuffer` disposes the alternate screen's markers wholesale
-when a full-screen program exits, and it does that *before* it switches the active buffer, so a form
-reading only the active buffer would be resting on an ordering inside xterm. And the buffer's own
+**Not every disposed marker is a trimmed row.** The marker was registered while the normal buffer was
+on, and the normal buffer is still on: both, rather than either, because
+`BufferSet.activateNormalBuffer` disposes the alternate screen's markers wholesale when a full-screen
+program exits, and it does that *before* it switches the active buffer, so reading only the active
+buffer would be resting on an ordering inside xterm. And the buffer's own
 first line went with the row, which is what `ui/src/terminal/fronttrim.ts` observes.
 
 **That module exists because "the buffer holds every row it can" was used as the evidence and is
@@ -1749,11 +1745,10 @@ nothing at all about the other killers, and two ordinary sequences pass it. `\x1
 through xterm's `_resetBufferLine`, which disposes every marker on the row it blanks while the buffer
 is exactly as full as it was. `CSI M` disposes the markers inside the deleted range and inserts a
 blank line at the bottom of the scroll region, so the length is one short of full for the length of
-the disposal and back at full by the next frame; that is why the deletion reached form A, whose
-re-anchor runs a frame later, and not form B, whose classifier runs inside the disposal. Measured at
-xterm 6.0.0 in jsdom, and both are now refused by both forms:
-`does_not_read_a_line_deleted_out_of_the_grid_as_a_scrollback_trim` and
-`never_calls_a_start_row_a_program_erased_off_the_grid_a_trimmed_one`.
+the disposal and back at full by the next frame, which is exactly when the re-anchor runs: that is the
+killer the fullness test cannot see at all. Measured at xterm 6.0.0 in jsdom, and both are now
+refused: `does_not_read_a_line_deleted_out_of_the_grid_as_a_scrollback_trim` and
+`never_re_anchors_a_card_whose_own_row_a_clear_blanked_where_it_stood`.
 
 **The evidence is a sentinel marker on the buffer's first line.** A front trim is the one event that
 must dispose it, since `Buffer.addMarker` subtracts the trimmed amount from every marker's line and
@@ -1763,11 +1758,8 @@ than the sentinel, and in one of those orders the sentinel's own disposal has no
 captured inside the disposal is a pair, whether the sentinel had already gone and how many trims had
 been counted, and the verdict is taken after the parse run from both halves. Fullness is still
 required and is now captured at the disposal rather than a frame later, which is what refuses a
-scrollback erased with `\x1b[3J` and refilled before the re-anchor frame runs. Form A settles the
-verdict into `Card.trimmed` from a microtask and reads it in `reanchorCard`; form B settles
-`Handles.trimCandidates` into `trimmedBlocks` from the same microtask, or from `finishBlockB` when a
-write callback reaches the Block first, because `WriteBuffer` runs those callbacks synchronously
-inside its parse loop.
+scrollback erased with `\x1b[3J` and refilled before the re-anchor frame runs. The verdict is settled
+into `Card.trimmed` from a microtask and read in `reanchorCard`.
 
 **What the sentinel cannot see is written down rather than argued away.** A parse run that trims the
 front *and* erases or deletes the Block's own row is read as a trim, because the evidence is per run
@@ -1776,94 +1768,71 @@ marker. A deletion whose range starts at the buffer's own first line disposes th
 trim, which needs `baseY` to be zero and so needs a buffer that is not full, which is the second
 reason fullness is still asked for. And `term.clear()` disposes every marker in the buffer, the
 sentinel included, *before* it shortens the buffer, so it would read as a trim; `clearPane` is its
-only caller and it lets both forms' markers go before it clears, which is where that case is
-answered.
+only caller and it disposes the cards before it clears, which is where that case is answered.
+`draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of` holds it.
 
 **The first of those three is the marker's provenance, and it is observed where the marker is made
 rather than read off the screen later.** A marked row carries the buffer it was registered on beside
 itself, as `MarkedRow`, because `recordBlockStartRow` is standing in the one instant the answer is
 true: `promptRowMarker` registers against whatever buffer is active when the shell's `133;B` and
 `133;C` are parsed. `drawBlockStart` then takes that row's own answer and has no second source to
-fall back to, since no marker is registered at event time any more, and it states the result to both
-forms as `CardMeta.onNormalBuffer` and as the value form B holds under the Block's id. Both forms read
-the active buffer at event time until 2026-09-13, and that lost a fast TUI its card rather than
-misplacing one:
-`vim file` announces its Block a few milliseconds after the program has taken the grid, so a
-normal-buffer marker was recorded as the program's own and the eventual scrollback trim of that row
-was then read as a program exiting. Form A disposed the card instead of re-anchoring it and form B
-recorded nothing, which is the same silent absence the paragraphs above exist to refuse.
+fall back to, since no marker is registered at event time any more, and it states the result as
+`CardMeta.onNormalBuffer`. The active buffer was read at event time until 2026-09-13, and that lost a
+fast TUI its card rather than misplacing one: `vim file` announces its Block a few milliseconds after
+the program has taken the grid, so a normal-buffer marker was recorded as the program's own and the
+eventual scrollback trim of that row was then read as a program exiting, and the card was disposed
+instead of re-anchored, which is the same silent absence the paragraphs above exist to refuse.
 
 **Deducing it from the pairing queue instead is what the observation replaces**, and the case it gets
 wrong is a shell whose prompt is on the alternate buffer: a program that exits without `\x1b[?1049l`
 leaves the grid claimed, the shell draws its next prompt there, and the row `133;C` queues is an
 alternate-buffer row that "a queued marker is a prompt row on the normal buffer" calls a normal one.
-Form B survives that on the second condition, since its `onDispose` runs inside
-`activateNormalBuffer` while the active buffer is still the alternate one. Form A does not: its
-re-anchor is deferred to a frame, the active buffer is normal by then, and `Card.onNormalBuffer` is
-the only guard left, so the card would be moved to absolute line 0 and offer other commands' rows as
-this Block's last ones.
+The re-anchor is deferred to a frame, the active buffer is normal by then, and `Card.onNormalBuffer`
+is the only guard left, so the card would be moved to absolute line 0 and offer other commands' rows
+as this Block's last ones. A classifier running inside the disposal, which the deleted prototype's
+was, survives that on the buffer type alone; a deferred one cannot, which is why the provenance is
+recorded rather than deduced.
 
-**A row marked on the alternate buffer is the fourth answer, not the first.** A program that exited
-without `\x1b[?1049l` left the grid claimed, so the shell drew its next prompt there and its `133;C`
-marked a row on the program's own screen; `activateNormalBuffer` takes that marker when the next
-program restores the normal screen, leaving nothing to ask at the end. Form B
-records the id in `Handles.altStartedBlocks` at the start, beside `trimmedBlocks` and bounded at the
-same 500, and draws that Block as the full-screen case every other Block of the kind gets: the
-header, the sentence saying where those rows were, no content, and a row count of zero. Zero rather
-than a count off the live buffer, because not one of those rows is this Block's, and
-`recordFinishedBlock` accepts it for a card with no content for that reason. Its `rows < 1` refusal
-is unchanged for a card that has rows to draw, where it still means a marker disposed between the
-mark and the write callback. `beganBeforeScrollback` is false there whatever the buffer looks like,
-which is what
-`never_calls_a_block_whose_prompt_row_was_marked_on_the_programs_own_screen_a_trimmed_one` holds.
-That case used to have a twin, drawn from a marker registered at *event* time while the program
-already held the grid, and it went on 2026-09-13 with the registration it described: no marker is
-made at event time any more, so the shell's own marks are the only way a start row reaches the
-alternate buffer.
+**A row marked on the alternate buffer is the fourth answer, not the first, and the well draws
+nothing for that Block.** A program that exited without `\x1b[?1049l` left the grid claimed, so the
+shell drew its next prompt there and its `133;C` marked a row on the program's own screen;
+`activateNormalBuffer` takes that marker when the next program restores the normal screen, leaving
+nothing to ask at the end. The reason this one gets no card where the paragraph above it gets a
+re-anchored one is what a card here *is*: the header is a decoration on a row of the live terminal,
+and a Block whose only row was on a screen the program took away has no row of its own to hang one
+on. The only row available is absolute line 0, which belongs to other commands, and putting a header
+there is exactly the misplacement the three conditions exist to refuse. So `reanchorCard` disposes
+the card, where the argument is written beside the branch, and that Block is one the well says
+nothing about rather than one it draws in the wrong place.
+`never_re_anchors_a_card_whose_prompt_row_was_marked_on_the_programs_own_screen` holds it.
 
-**This fourth answer is form B's alone, and form A draws nothing for that Block.** The paragraph above
-this one is answered in both forms; this one is not, and the reason is what the two forms are rather
-than an omission. Form B's card is an element of its own, so a header and a sentence saying where the
-rows were is a whole card. Form A's header is a decoration on a row of the live terminal, and a Block
-whose only row was on a screen the program took away has no row of its own to hang one on; the only
-row available is absolute line 0, which belongs to other commands, and putting a header there is
-exactly the misplacement the three conditions exist to refuse. So `reanchorCard` disposes the card,
-where the argument is written beside the branch, and that Block is one form A says nothing about
-rather than one it draws in the wrong place.
+**The deleted prototype answered that fourth case differently, and the difference was the shape
+rather than the honesty.** Its card was an element of its own, so a header and a sentence saying
+where the rows were was a whole card with no row of the live terminal under it; it recorded the id in
+`Handles.altStartedBlocks` at the start and drew that Block as the full-screen case every other Block
+of the kind got, at a row count of zero. Zero rather than a count off the live buffer, because not
+one of those rows was the Block's. That is the one thing about a Block form A cannot say and form B
+could, and it is written here because it is the only place the two forms gave a *user* different
+answers rather than different geometry.
 
 **`term.clear()` is the killer that third condition cannot see, and `clearPane` is what answers for
-it in both forms.** It disposes every marker and only *then* leaves the buffer at one screen, so at
-the disposal the pane still looks exactly as it does after a trim; form A escapes that only because
-its check is deferred to a frame, which is on the far side of the shortening. So `clearPane` disposes
-form A's cards and drops form B's start markers before it calls `clear()`. Without that, clearing a
-pane would re-anchor every card form A held onto rows the Blocks never wrote, and form B would record
-the next Block to finish as one that began before the scrollback, offering cleared rows as its last
-ones.
+it.** It disposes every marker and only *then* leaves the buffer at one screen, so at the disposal
+the pane still looks exactly as it does after a trim; the re-anchor escapes that only because its
+check is deferred to a frame, which is on the far side of the shortening. So `clearPane` disposes the
+cards before it calls `clear()`. Without that, clearing a pane would re-anchor every card it held
+onto rows the Blocks never wrote.
 
-**The instances ride the renderer ladder rather than choosing a rung.** `chooseRenderer` answers for
-a card exactly as it does for a pane, so a WebGL context per instance is the cost the measurement
-sees rather than one the code dodged; a context loss drops that card to xterm's own renderer, which
-is ordinary here in a way it is not for a pane, because a page holds a limited number of contexts and
-a long session opens one card after another. They do not write the crash marker: that key is one for
-the whole application and it is the pane's protocol, and a mark and a clear per finished command
-would trade a real signal for noise. Two ceilings are named in the module with their reasoning:
-`MAX_BLOCK_INSTANCES` at 50 per pane, an order below form A's card bound because a card here is a
-whole terminal, and `MAX_INSTANCE_ROWS` at 200, past which the instance opens at the ceiling and
-carries the rest of the Block in its own scrollback. An evicted card costs nothing but the card,
-which is the ruling's payoff: its rows are still in the live terminal.
-
-**The live terminal keeps the height the shell was told about.** The column is `flex: none` above it
-and the box they share is what scrolls, so a command ending does not resize the grid and reflow the
+**The pane keeps the height the shell was told about.** The well's one child is the grid, so nothing
+above it takes space from the terminal and a command ending does not resize it and reflow the
 session. The pane's strips stay outside that box, so a strip saying what is happening to your
-keystrokes does not scroll away with the output. How far the finished rows go out of sight in the
-live terminal is however far its own buffer allows: xterm cannot scroll past the last row it holds,
-and writing blank rows to push them up would be bytes the shell did not send.
+keystrokes does not scroll away with the output.
 
-**Neither form changes what the terminal shows.** The bytes reach xterm untouched, nothing is removed
-from any buffer, and every row a card draws over or copies is still there for copy, search,
-`serialize` and vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up and
-Command-Down walk: both registries are second readers of the same markers, keyed by Block id, kept
-apart so that the chord's index does not go with whichever prototype loses.
+**Nothing here changes what the terminal shows.** The bytes reach xterm untouched, nothing is removed
+from any buffer, and every row a card draws over is still there for copy, search, `serialize` and
+vi-mode scrollback. `handles.marks` is unchanged and is still what Command-Up and Command-Down walk:
+the card registry is a second reader of the same markers, keyed by Block id, kept apart so that a
+change to how a Block is drawn does not take the chord's index with it, which is what let the losing
+prototype be deleted as a directory.
 
 ### The keyboard on a pane, and what a picker is allowed to send
 
