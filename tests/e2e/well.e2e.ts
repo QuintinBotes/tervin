@@ -860,6 +860,123 @@ async function createElements(): Promise<number> {
   }, pane);
 }
 
+/**
+ * Every decoration the refresh walk visits, attributed.
+ *
+ * The census in `drawing` reads the DOM, which is what the walk pays the expensive branch
+ * for; this reads `DecorationService.decorations`, which is the list the walk iterates,
+ * and asks each entry whether anything still owns it. `Decoration` extends
+ * `DisposableStore`, so `isDisposed` is the direct answer: a decoration the product has
+ * disposed and xterm is still holding is one nothing will ever dispose again.
+ */
+async function attribute(): Promise<{
+  held: number;
+  disposed: number;
+  live: number;
+  elements: number;
+  elementsOfDisposed: number;
+  elementsUnheld: number;
+  cards: number;
+  byStatus: Record<string, number>;
+  rowsMin: number;
+  rowsMedian: number;
+  rowsMax: number;
+  census: Record<string, number>;
+}> {
+  return await browser.execute(function (paneId: string) {
+    const w = window as unknown as {
+      __tervinWell: {
+        handles: Map<
+          string,
+          {
+            term: import("@xterm/xterm").Terminal & {
+              _core: {
+                _decorationService: {
+                  decorations: IterableIterator<{
+                    marker: { line: number; isDisposed: boolean };
+                    element?: HTMLElement;
+                    isDisposed: boolean;
+                    options: {
+                      width?: number;
+                      height?: number;
+                      layer?: string;
+                      backgroundColor?: string;
+                      foregroundColor?: string;
+                    };
+                  }>;
+                };
+              };
+            };
+          }
+        >;
+      };
+    };
+    const term = w.__tervinWell.handles.get(paneId)!.term;
+    const held = [...term._core._decorationService.decorations];
+    const census: Record<string, number> = {};
+    let disposed = 0;
+    let elementsOfDisposed = 0;
+    const known = new Set<HTMLElement>();
+    for (const decoration of held) {
+      if (decoration.element) known.add(decoration.element);
+      if (decoration.isDisposed) disposed += 1;
+      if (decoration.isDisposed && decoration.element?.isConnected) elementsOfDisposed += 1;
+      const options = decoration.options;
+      const key = [
+        decoration.isDisposed ? "DISPOSED" : "live",
+        `w=${options.width ?? 1}`,
+        `h=${options.height ?? 1}`,
+        options.layer ?? "bottom",
+        options.backgroundColor ? "bg" : "",
+        options.foregroundColor ? "fg" : "",
+        decoration.marker.isDisposed ? "marker-gone" : "marker-live",
+        decoration.element
+          ? decoration.element.isConnected
+            ? `in-dom [${decoration.element.className}]`
+            : "detached"
+          : "no-element",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      census[key] = (census[key] ?? 0) + 1;
+    }
+    const elements = [
+      ...document.querySelectorAll<HTMLElement>(`[data-pane="${paneId}"] .xterm-decoration`),
+    ];
+    let elementsUnheld = 0;
+    for (const element of elements) if (!known.has(element)) elementsUnheld += 1;
+    // How tall the cards are, because that is what decides how many decorations a Block
+    // asks for: a card is one decoration per row of the Block, so a card that covers the
+    // whole buffer asks for the whole buffer. The 2026-09-13 run found exactly that.
+    const cards = (
+      w.__tervinWell as unknown as {
+        cardsOn: (term: unknown) => { status: string; rows: number }[];
+      }
+    ).cardsOn(term);
+    const byStatus: Record<string, number> = {};
+    const rows: number[] = [];
+    for (const card of cards) {
+      byStatus[card.status] = (byStatus[card.status] ?? 0) + 1;
+      rows.push(card.rows);
+    }
+    rows.sort((a, b) => a - b);
+    return {
+      held: held.length,
+      disposed,
+      live: held.length - disposed,
+      elements: elements.length,
+      elementsOfDisposed,
+      elementsUnheld,
+      cards: cards.length,
+      byStatus,
+      rowsMin: rows[0] ?? 0,
+      rowsMedian: rows[Math.floor(rows.length / 2)] ?? 0,
+      rowsMax: rows[rows.length - 1] ?? 0,
+      census,
+    };
+  }, pane);
+}
+
 /** Type `count` commands into the pane, in chunks, and wait for the shell to run them. */
 async function makeBlocks(count: number): Promise<void> {
   for (let first = 1; first <= count; first += BLOCK_CHUNK) {
@@ -1159,6 +1276,13 @@ describe("The glass well, form A, measured", () => {
     await createElements();
 
     const after = await drawing();
+    // What the walk actually iterates, which the element count above is not. Row 2 was
+    // published against `.xterm-decoration` until 2026-09-13, when this attribution found
+    // 68,466 decorations on the list behind those 1,977 elements, 67,466 of them already
+    // disposed. A population is a description or it is nothing, and the DOM is only the
+    // part of it that has an element.
+    const attributed = await attribute();
+    console.log(`[well] attribution: ${JSON.stringify(attributed)}`);
     const loaded = residentKib();
 
     // The probes go on after the Blocks, because they have to bracket the population
@@ -1337,6 +1461,7 @@ describe("The glass well, form A, measured", () => {
         frames_per_run: FRAMES_PER_RUN,
         window_at_the_walk: windowAtTheWalk,
         walk_across_real_frames: realFrameWalk,
+        attributed,
         sweep,
       }),
     );

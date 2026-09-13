@@ -354,6 +354,13 @@ this document rests on was read rather than assumed. It is the last block of row
 below, it is the one a reader wanting a figure for the walk should read, and the two earlier
 runs are kept beside it because each says something the other does not.
 
+**Then the population that reading was published against was attributed**, later the same
+day, on the same spec and the same commit, because half of it was elements nothing in the
+product could name. "What the walk was walking" is that section. It is the one to read before
+using any figure in this row as the cost of drawing Blocks: the walk iterates a list rather
+than the elements, and on that pane the list was 68,466 entries of which 1,000 were the
+product's.
+
 ### How it was measured
 
 `pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway `HOME`
@@ -406,7 +413,7 @@ is named where it appears.
 | | method | reading |
 |---|---|---|
 | **(1)** the blur's frame cost over the WebGL canvas | `backdrop-filter` on and off under a streaming build | **not taken**: form A ships no glass panel, and all 16 ancestors of the terminal stack answer `backdrop-filter: none` in the running window |
-| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Taken on 2026-09-13 at a drained pane, five runs: **5.15 ms** (3.87 to 5.48) at the 1,978 elements (1,975 to 1,980) those runs held, rising to **8.12 ms** (5.65 to 8.53) at 11,978. The clock ticks once a millisecond, measured, and every sample there read 3 to 8 ms. Re-taken on `64badfd`, screen unlocked: **not taken** at the 1,490 elements that run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
+| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Taken on 2026-09-13 at a drained pane, five runs: **5.15 ms** (3.87 to 5.48) at the 1,978 elements (1,975 to 1,980) those runs held, rising to **8.12 ms** (5.65 to 8.53) at 11,978. **Half of those elements are the product's**: attributed later the same day, 1,000 are a card's header and accent, 977 are elements of decorations the registry had disposed, and the list the walk iterates held **68,466** entries of which 1,000 were live. With the disposed entries taken off, the same walk is **0.47 ms**. The clock ticks once a millisecond, measured, and every sample there read 3 to 8 ms. Re-taken on `64badfd`, screen unlocked: **not taken** at the 1,490 elements that run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
 | **(3)** a translucent tint behind the glyphs | two frames and the pixels in them | the card's fill reaches the screen as `#12131A` under the glyphs; `allowTransparency` with an alpha background does **not** put a decoration element behind them |
 | **(4)** selection, copy, search and IME under the header | four observations in the running window | copy **passes**, search **passes**, the IME view is **covered** by the header, and the drag is **not taken** |
 | **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | Re-taken on `64badfd`, screen unlocked: dispose **0 ms** (0–0), re-register **1 ms** (1–1), the reflow itself **5 ms** (3–9). Locked-screen floor, kept as history: dispose under 1 ms, re-register 1 ms (1–3), reflow 18 ms (4–52) |
@@ -618,23 +625,25 @@ every frame. **The last two rows are accounted for by nothing the product indexe
 card registry reported 500 cards and **no row tints at all** in every run, and the path
 index reported **no path spans** (read on three later runs of the same spec, which repeat
 the census). The locked-screen run of 2026-08-28 counted its own population exactly, 500
-headers, 500 accent bars, 1,986 row tints and 2 probes with nothing over. **This
-measurement found that gap and did not diagnose it**, and it is written here because the
-walk pays for those elements on every frame whoever registered them.
+headers, 500 accent bars, 1,986 row tints and 2 probes with nothing over. **That measurement
+found the gap and did not diagnose it.** The section below is the diagnosis, taken on the
+same spec a few hours later, and it changes what this row is a measurement of.
 
 **What an element costs, and what the walk costs before any of them.** From 1,978 elements
 to 11,978 the walk rose by about 3 ms, which is **0.28 microseconds an element** (0.05 to
 0.45 across the five runs, a slope this run-to-run spread barely resolves). At that rate the
 1,978 the pane holds are worth about half a millisecond of the 5.15, and the other four and
-a half are not proportional to the count at all. What is in them is not separated here. What
-can be said is that the ten thousand added decorations carry no `onRender` work and the
-thousand header slots and accent bars do, so a count of elements is not a cost and two
-populations of the same size can be worth very different amounts.
+a half are not proportional to the count at all. **What is in them is the section below**:
+the walk does not iterate elements, it iterates `DecorationService`'s own list, and on this
+pane that list held 68,466 entries behind those 1,978 elements.
 
-**`MAX_ROW_TINTS` stays at 2,000, and nothing in this run is evidence about it either way.**
-The bound rests on the locked-screen sweep above, where the cliff sat an order above the
-shipped population. These runs never reached the bound at all: the registry held no row
-tints, so the thing it bounds was not there to be bounded.
+**`MAX_ROW_TINTS` stays at 2,000, and nothing in this run is evidence about the number
+either way.** The bound rests on the locked-screen sweep above, where the cliff sat an order
+above the shipped population. These runs held no row tints at all, which reads as the bound
+never being reached and is the opposite: the attribution below found the bound reached and
+reached again, 67,466 times, by cards asking for one tint per row of a card that spans the
+buffer. What that says is about how the bound is enforced rather than about its value, and it
+is written where the attribution is.
 
 **What a refusal means now, observed rather than argued.** The machine's screen locked later
 the same evening, and five more runs went through on a window WebKit was not painting:
@@ -650,6 +659,105 @@ numbers were taken before it: the drain wait was one round trip then and is seve
 runs were killed that way rather than refused, which is a red scenario with no row where a
 bound is an honest refusal. The wait is sliced for that reason. It is the same bound over the
 same evidence and it ends before the probes are installed, so it does not touch the walk.
+
+### What the walk was walking, attributed entry by entry
+
+Taken on 2026-09-13, on `110c048` with the same temporary `window.__tervinWell` back in and
+out again, one pane at 72 by 16, renderer pinned to `webgl`, screen unlocked
+(`screenIsLocked()` false, `document.visibilityState` visible, 61 animation frames in an idle
+second read at the start) and frames pumped by the harness, exactly as the block above. Three
+runs whose drains finished in 14.2, 16.3 and 16.6 seconds. Load averages on ten cores ranged
+from 3.0 to 22.8 across the sitting, and two earlier runs at the same settings were refused at
+the drain bound with the pane still receiving, which is that load and not a different pane.
+The attribution walks `DecorationService.decorations` and asks each entry whether anything
+still owns it, reading the `isDisposed` a `Decoration` has because it extends
+`DisposableStore`. It runs after the pass that makes the elements and before the two probes
+go on, so the list the walk then iterates is this one and those two. **Every count below was
+identical in all three runs**, to the entry.
+
+| what the entry is | how many | has an element |
+|---|---|---|
+| a card header, live: full width, one row, top layer | 500 | 500, classed |
+| a card accent bar, live: one cell wide, 21 to 10,001 rows tall | 500 | 500, classed |
+| a row tint, **disposed**, its marker gone with a trimmed row | 66,487 | none |
+| a row tint, **disposed**, its marker still alive | 492 | 492, no class |
+| an accent bar one cell by one row, **disposed**, marker still alive | 485 | 485, no class |
+| a header and an accent, **disposed**, holding a detached element | 2 | detached |
+| the two walk probes | 2 | 2 |
+
+**So the ownerless elements are elements of decorations the registry disposed**, 977 of them,
+and the two groups match the earlier census exactly: 492 against "490 to 493" and 485 against
+"483 to 485". They carry no class because the class a card's element wears is added by an
+`onRender` listener and the emitter went with the disposal, so an element made after that
+carries no owner's mark. Every element on the pane belongs to an entry on the list; nothing is
+loose in the DOM.
+
+**And the list is 68,466 entries, of which 1,000 are live.** The walk visits every one of
+them on every rendered viewport change. **98.5% of what it visits is a decoration the product
+has already disposed and xterm did not remove**, and the 1,978 elements this row was published
+against are the small part of that list that has an element to style.
+
+**Why they are still on the list, read off `@xterm/xterm@6.0.0` rather than argued.**
+`DecorationService` keeps its decorations in a `SortedList` keyed on `marker.line`, and
+`SortedList.delete` finds a value by binary search on that key. `Marker.dispose()` sets `line`
+to `-1` before it fires `onDispose`, and the decoration's removal runs from that handler, so
+the search looks for a key the list was never ordered by. A miss returns false,
+`onDecorationRemoved` never fires, and the entry stays for the life of the terminal. A
+stranded `-1` in the middle then breaks the search for the keys beside it, which is how the
+misses spread. `ui/src/terminal/decorationservice.test.ts` holds both halves against a real
+terminal: an erase strands entries, and a stuck entry whose marker is still alive is handed a
+**fresh, class-less element** the next time its row is inside the viewport. That test fails
+when xterm changes rather than when Tervin does, which is the event that would put this
+paragraph back in question.
+
+**What the leak costs, measured with the entries and without them.** Inside one run of the
+spec, on one pane and one population: the walk was sampled, then every disposed entry was
+taken off the list by surgery in the page (67,466 of them, and the 979 elements they were
+holding), then sampled again. Three sampling runs of sixty frames on each side, and the two
+figures are comparable to each other rather than to the five-run median the row publishes.
+
+| the list | the walk, per frame |
+|---|---|
+| 68,468 entries as the pane reached them, probes included | **4.10 ms**, every sample between 3 ms and 7 ms |
+| 1,002 entries, the live ones and the probes | **0.47 ms**, 94 of 180 samples read 0 ms and 86 read 1 |
+
+**The dead entries are 3.63 ms of every frame at this population**, which is 89% of the walk,
+and they are cheaper each than a live one because they have no element to style: 0.054
+microseconds each against the 0.20 the same run measured by adding elements to the cleaned
+list (2,002 elements 0.75 ms, 5,002 elements 1.28 ms, 10,002 elements 2.28 ms). The same walk
+taken across sixty real animation frames on the cleaned list read 1.08 ms; the block above
+reads 5.70 ms for that arrangement on the five-run sitting, which is another run rather than
+this one's own before and after.
+
+**Nothing bounds them.** `MAX_CARDS` and `MAX_ROW_TINTS` bound what is live, not what has ever
+been registered, and every registration that is later disposed can strand. This pane stranded
+67,466 of them while 500 commands were typed in 9.7 to 10.5 seconds and drained in 14.2 to
+16.6, and a pane loses them only when it is closed. **What a longer session costs has not been
+measured**, and the shape of the arithmetic is the registration rate rather than the bounds: a
+pane running ordinary Blocks registers one tint per row of each and strands them as their rows
+scroll away, which is slower than this pane and is not a different ending.
+
+**Why this pane registered 67,466 row tints for 500 Blocks, which is the other half.** The
+attribution read the cards too: 500 of them, every one `succeeded`, none re-anchored, and
+their rows ran from 21 to 10,001 with a median of 5,021 in an arithmetic progression of
+twenty. A card's rows are its end row minus its start row, so a progression of twenty rising
+to the length of the buffer is every card starting on line 0 and ending on its own Block's
+last row. **Why they all start there was not read off the markers**, and the candidate is the
+one reading (10) already names: `block://started` crosses IPC ahead of the bytes the same
+command wrote, the pane's queue of marked rows is empty, `TerminalPane` registers the marker
+on the cursor, and on a pumped window the cursor is still the top of the buffer. A card is
+one decoration per row, so a card that spans the buffer asks for the buffer. The registry then held **no row tints at all**, which is
+`enforceBounds` doing what it says on an input it was not written for: a card asking for
+10,001 tints puts the count over the bound, the loop drops the oldest card's tints and reaches
+the asking card itself, and every card ends with none. **Both of those are findings about form
+A rather than about this measurement**, and neither is repaired here.
+
+**What this row therefore reports.** Not the cost of drawing 500 Blocks. It is the cost of one
+frame's walk over a list that this pane had filled with 67,466 disposed entries, of which the
+product's own live decorations are 1,000. The elements counted 1,977 before the probes and
+1,979 with them, inside the 1,975 to 1,980 the row publishes, and of those **1,002 are the
+product's cards and the probes, and 977 are elements of decorations nothing owns**. The
+figures stay as they were taken; what changes is the sentence beside them.
 
 ### (3) The tint is a cell colour, and transparency does not move it
 
@@ -1069,6 +1177,16 @@ was checked against real animation frames as well as pumped flushes. This readin
 what it can support on its own record: a sub-millisecond walk over a population of 832
 elements that nobody described.
 
+**What the attribution above does to that paragraph, written here because it was the one
+sentence left standing.** "The composition of the population" turned out to be the answer,
+and it is not the elements: row 2's pane carried 67,466 disposed decorations on the list the
+walk iterates, worth 3.63 ms of its 4.10 ms when they were taken off and the walk re-sampled.
+A list cleaned of them reads 0.47 ms at 1,002 entries, which is the register this reading is
+in. **That is a mechanism the two figures are consistent with and not a reconciliation of
+them**: the 832-element run's list was never counted, the spec that took it is not in the
+tree, and nothing here can say how many dead entries it was carrying. The two stay published
+as they are, with a candidate named.
+
 **The population a run reaches is not stable and none of the three figures is wrong.** The
 three runs of this spec at 500 Blocks materialised 481, 618 and 832 decoration elements, and
 row (2)'s own run reported 1,490 after a deliberate pass over the buffer. A decoration gets
@@ -1100,10 +1218,12 @@ reading's population may be well under the one its scenario asked for.
   (10) rules out the clock, the element count and the arrangement, and then says plainly
   that the composition of the 832 was never recorded and the two readings do not reconcile.
   Nothing here averages them.
-- **What registered about 975 of the decorations row 2's 2026-09-13 runs walked.** Neither
-  the card registry nor the path index accounts for them, and the run that found them did
-  not go looking for their owner. The walk pays for them either way, which is why they are
-  in the population the figure is published against.
+- **What they cost a session rather than a frame.** The 977 ownerless elements and the
+  67,466 disposed entries behind them were attributed the same day, and "What the walk was
+  walking" above says what they are, why xterm keeps them and what one frame pays for them.
+  What nobody has measured is a session: how many a day's work strands, and what a pane's
+  resident set looks like after one. The rate is the registration rate, and that is an
+  argument rather than a reading.
 - **Whether the difference between reading (8)'s two arms is the re-anchor**, which it
   explicitly is not: everything else a trim does is in the trimming arm too, and the chase
   is two orders below the 1.5 ms the median frame delta moved. What produced that is not
@@ -1446,7 +1566,10 @@ The owner's choice is what these two sections exist for, so the four differences
 measurements actually establish, in one place:
 
 - **What a Block costs.** Form A pays a decoration walk that every frame runs over every
-  decoration on the terminal. Unlocked, the walk found no cliff up to 11,977 elements, 6.72
+  decoration on the terminal, **including the ones it has disposed**: the attribution of
+  2026-09-13 found 67,466 disposed entries against 1,000 live ones on a pane of 500 Blocks,
+  worth 3.63 ms of that pane's 4.10 ms walk, kept until the pane closes, and bounded by
+  nothing the product holds. Form B registers no decoration for a Block at all. Unlocked, the walk found no cliff up to 11,977 elements, 6.72
   ms there against 5.70 ms at 6,977. Its reading at the shipped population, 1,490 elements,
   is not taken, 0 of 60 samples in every run; the frame total there was 5.13 ms. The
   locked-screen floor, kept as history: 0.67 ms at 2,988 elements, a cliff to 29.78 ms at
