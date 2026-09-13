@@ -58,6 +58,8 @@ const BACKEND_PANE = "backend_wellb";
 const PROMPT_END = "\x1b]133;B\x07";
 /** OSC 133;C, the mark its preexec writes as the shell hands off to the command. */
 const COMMAND_START = "\x1b]133;C\x07";
+/** OSC 133;D, the mark its precmd writes when the command has finished. */
+const commandEnd = (code: number) => `\x1b]133;D;${code}\x07`;
 const PROMPT = "$ ";
 
 /** The two sequences a full-screen program brackets its own screen with. */
@@ -206,8 +208,12 @@ async function runCommand(
   await act(async () => {
     await Promise.resolve();
   });
-  output(`${command}\r\n`);
+  // The shell's own marks around the command, because they are what the backend read
+  // before it sent either event: `133;C` is what opens a Block and `133;D` is what closes
+  // one, and the card takes this Block's last row from the second of them.
+  output(`${command}\r\n${COMMAND_START}`);
   for (const line of lines) output(`${line}\r\n`);
+  output(commandEnd(0));
   emit(
     "block://finished",
     summary({ id, command, status: "succeeded", exit_code: 0, duration_ms: 40, ...over }),
@@ -608,9 +614,13 @@ describe("a finished Block becoming its own terminal", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    output(`${command}\r\n`);
+    output(`${command}\r\n${COMMAND_START}`);
     for (let i = 0; i < 60; i++) output(`line-${i}\r\n`);
     tail();
+    // The shell's own `133;D`, which is what `block-engine` reads before it emits the event
+    // below. A fixture that omitted it was asking the card to take this Block's last row
+    // from the cursor, which is the inference this file's delayed-finish cases refuse.
+    output(commandEnd(0));
     emit(
       "block://finished",
       summary({ id: "block-1", command, status: "succeeded", exit_code: 0, duration_ms: 40 }),
@@ -788,6 +798,93 @@ describe("a finished Block becoming its own terminal", () => {
       "full-screen program",
     );
     expect(card.querySelector(".block-card-note")).toBeNull();
+  });
+
+  it("copies_a_delayed_finish_to_the_mark_the_shell_wrote_and_not_to_a_later_cursor", async () => {
+    await atAPrompt();
+    // Two commands, and the first one's `block://finished` held back until after the second
+    // has written. The backend emits that event from its own persistence thread, so this is
+    // an ordering the transport allows rather than one this fixture invented.
+    emit("block://started", summary({ id: "block-1", command: "printf first" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf first\r\n${COMMAND_START}FIRST-OUTPUT\r\n${commandEnd(0)}`);
+    output(`${PROMPT}${PROMPT_END}`);
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf second\r\n${COMMAND_START}SECOND-OUTPUT\r\n${commandEnd(0)}`);
+    output(`${PROMPT}${PROMPT_END}`);
+
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "printf first",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 4,
+      }),
+    );
+    await waitFor(() => expect(blocksOn(PANE)).toHaveLength(1));
+    await waitFor(() => expect(instancesOn(PANE)).toHaveLength(1));
+    const instance = instancesOn(PANE)[0]!;
+    await waitFor(() => expect(rowsOf(instance.term).length).toBeGreaterThan(1));
+
+    // The first command's own rows, and none of the second's. The copy ends where the shell
+    // said the command ended, which is the row its `133;D` sat on, and not where the cursor
+    // happened to be when the event crossed.
+    const card = rowsOf(instance.term);
+    expect(card[0]).toContain("printf first");
+    expect(card).toContain("FIRST-OUTPUT");
+    expect(card.join("\n")).not.toContain("SECOND-OUTPUT");
+    expect(card.join("\n")).not.toContain("printf second");
+  });
+
+  it("draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced", async () => {
+    await onAFullBuffer();
+    emit("block://started", summary({ id: "block-1", command: "printf first" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf first\r\n${COMMAND_START}FIRST-OUTPUT\r\n${commandEnd(0)}`);
+    output(`${PROMPT}${PROMPT_END}`);
+    await waitFor(() => expect(serialisePane(PANE)).toContain("FIRST-OUTPUT"));
+
+    // A second command that writes past the buffer, so every row the first one wrote is
+    // trimmed away, the row its `133;D` marked included, before its finish event arrives.
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    output(`printf second\r\n${COMMAND_START}`);
+    for (let i = 0; i < 60; i++) output(`SECOND-OUTPUT-${i}\r\n`);
+    await waitFor(() => expect(serialisePane(PANE)).not.toContain("FIRST-OUTPUT"));
+
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "printf first",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 4,
+      }),
+    );
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    // No card for the first command, which is the claim. Copying from absolute line 0 to the
+    // cursor would hand it sixty rows of the command after it and a count to state them
+    // with, and neither end of that range is a row this Block wrote.
+    expect(blocksOn(PANE)).toHaveLength(0);
+    expect(pane().querySelector('[data-testid="well-b-block"]')).toBeNull();
+    expect(liveRows()[0]).toContain("SECOND-OUTPUT");
   });
 
   it("never_calls_a_start_row_a_program_erased_off_the_grid_a_trimmed_one", async () => {

@@ -243,21 +243,38 @@ interface Card {
   meta: CardMeta;
   start: IMarker;
   /**
-   * The Block's last row, marked once the shell has said the command ended.
+   * The Block's last row, on the shell's own `133;D`, or null when none was seen.
    *
-   * Null while it is running, because a running Block's last row is the cursor's and
-   * `growOpenCards` reads that every frame. Once it has ended nothing else can say where
-   * the end is, and a card whose first row is later trimmed has to know how many of its
-   * rows are still in the buffer. When this marker goes too, the whole Block has left.
+   * Null while the command runs, because a running Block's last row is the cursor's and
+   * `growOpenCards` reads that every frame. It stops being null at the mark the shell
+   * writes when the command ends, which is parsed in the byte stream and so cannot arrive
+   * after the next command's output; `block://finished` crosses a different transport and
+   * can, which is the whole reason this is not read off the cursor there.
    *
-   * One marker per finished card, against the up to `MAX_ROW_TINTS` its rows already cost,
-   * and it is what lets a card *shrink*: `extendCard` only grows, and without an end a
-   * finished card whose rows kept leaving would go on drawing an accent bar over the rows
-   * the next command wrote. The last tint's marker is the same row and is not usable for
-   * it, because the tints are dropped at their own ceiling and are not registered at all
-   * when no chrome has written a card colour.
+   * **Null after the command has ended is an answer rather than a gap.** A pane with no
+   * shell integration writes no `133;D`, `on_session_end` closes a Block with no mark at
+   * all, and a mark can be lost with the pairing. Nothing then observed where this Block
+   * stopped, so the card keeps the rows it had and no later end is invented for it: a
+   * re-anchor with no end lets the card go rather than measuring to a cursor that is the
+   * next command's.
+   *
+   * When this marker is disposed it is set back to null, because a Block whose last row has
+   * left the buffer has no observed end any more. One marker per card, against the up to
+   * `MAX_ROW_TINTS` its rows already cost, and it is what lets a card *shrink*: without it
+   * a finished card would go on drawing an accent bar over the rows the next command wrote.
    */
   end: IMarker | null;
+  /**
+   * An end was observed for this Block once, whatever became of the marker.
+   *
+   * The difference between "nothing has said where this Block stops" and "the row it stopped
+   * on has since left the buffer", which `end` alone cannot hold because a disposed marker
+   * sets it back to null. Only the first of those two may be measured to the cursor, and
+   * only while the Block is still running: once the shell has said where a Block ended, the
+   * cursor is the next command's and a card that followed it would grow over that command's
+   * rows on the next frame.
+   */
+  sealed: boolean;
   /**
    * This card's marker lives on the normal buffer, as `CardMeta.onNormalBuffer` stated it.
    *
@@ -561,10 +578,18 @@ function reanchorCard(card: Card): void {
     return;
   }
 
-  // What is left of the Block, counted from the buffer's first row: the cursor's row while
-  // it runs, and the marker `closeCard` left on its last row once it has ended. An end that
-  // has been trimmed too means no row of this Block is in the buffer at all.
-  const last = card.end ? card.end.line : buffer.baseY + buffer.cursorY;
+  // What is left of the Block, counted from the buffer's first row: the marker the shell's
+  // own `133;D` left on its last row, or the cursor's row while it is still running. A
+  // Block that has ended with no such marker has nothing here that can say where it
+  // stopped, and the cursor by then is whatever the command after it has written, so the
+  // card goes rather than claiming a count off another command's output. An end that was
+  // trimmed too is the same answer arrived at from the other side: no row of this Block is
+  // in the buffer at all.
+  const last = card.end
+    ? card.end.line
+    : !card.sealed && card.status === "running"
+      ? buffer.baseY + buffer.cursorY
+      : -1;
   if (last < 0) {
     start.dispose();
     disposeCard(card);
@@ -579,12 +604,6 @@ function reanchorCard(card: Card): void {
   card.trimmed = null;
   card.beganBeforeScrollback = true;
   card.rows = Math.max(1, last + 1);
-  // A Block that ended while a full-screen program held the grid has no end marker:
-  // `closeCard` refuses to register one on the alternate screen, because it would die with
-  // the program that claimed it. This is the next moment its last row can be marked, and
-  // without it every later trim would go on counting from the cursor, which by then is the
-  // next command's.
-  if (!card.end && card.status !== "running") card.end = markerAt(term, card.rows - 1);
   watchStart(card);
 
   // The header's element went with the decoration, so React is told to stop portalling
@@ -739,6 +758,7 @@ export function openCard(
     meta,
     start,
     end: null,
+    sealed: false,
     onNormalBuffer: meta.onNormalBuffer,
     reanchor: null,
     trimmed: null,
@@ -792,51 +812,126 @@ export function extendCard(blockId: string, rows: number): void {
 }
 
 /**
+ * Set the card's rows to a count something observed, up or down.
+ *
+ * Down as well as up, which `extendCard` deliberately cannot do: a card whose end was
+ * marked while the finish event was still in flight has already grown to the cursor, and
+ * the rows past the mark belong to the command after it. The tints are the only handle
+ * that has to be taken back by hand, because they are one decoration per row and are only
+ * ever appended; the accent bar and the curtain are re-registered from `card.rows`.
+ */
+function setRows(card: Card, rows: number): void {
+  if (rows === card.rows) return;
+  card.rows = rows;
+  if (card.tints.length > rows) {
+    for (const tint of card.tints.splice(rows)) {
+      tint.decoration.dispose();
+      // Row zero's tint sits on the card's own marker, as `disposeTints` says at length.
+      if (tint.marker !== card.start) tint.marker.dispose();
+      tints -= 1;
+    }
+  }
+  refreshAccent(card);
+  refreshTints(card);
+  if (card.collapsed) refreshCurtain(card);
+  enforceBounds();
+}
+
+/**
+ * Take the marker on the Block's last row, and stop the frames growing the card past it.
+ *
+ * The marker is this module's from here on: it is disposed with the card, and replaced
+ * rather than kept if a second one arrives for the same Block.
+ */
+function setEnd(card: Card, end: IMarker): void {
+  if (card.end === end) return;
+  if (card.end && !card.end.isDisposed) card.end.dispose();
+  card.end = end;
+  card.sealed = true;
+  end.onDispose(() => {
+    // The Block's last row has left the buffer, so there is no observed end any more and
+    // nothing may be measured to one. Back to null rather than to a line of `-1`, because
+    // the two are the same fact and only one of them reads as it.
+    if (card.end === end) card.end = null;
+  });
+  // Off the grower's list, because the shell has said where this Block stops and a frame
+  // that went on extending it would be drawing over the next command's rows.
+  closeGrower(card);
+  if (card.start.line < 0 || end.line < 0) return;
+  setRows(card, Math.max(1, end.line - card.start.line + 1));
+}
+
+/**
+ * The shell's own `133;D`: the row the command that is open here ended on.
+ *
+ * Called from the pane's parser hook, where the mark sits in the byte stream, so it cannot
+ * arrive after the next command's output the way `block://finished` can. The card it
+ * belongs to is the newest still-running one on this terminal that has no end yet, which is
+ * the command the shell has just reported on: a pane runs one command at a time, and an
+ * older card still marked running is one whose own finish event never arrived.
+ *
+ * Answers false when there is no such card, which is the ordinary case for a command whose
+ * whole Block is written before its `block://started` crosses: the pane holds the row in
+ * its own queue instead and hands it to `closeCard`.
+ */
+export function sealCard(term: Terminal, line: number): boolean {
+  let open: Card | null = null;
+  for (const card of cards.values()) {
+    if (card.term !== term || card.end || card.status !== "running") continue;
+    open = card;
+  }
+  if (!open) return false;
+  const end = markerAt(term, line);
+  if (!end) return false;
+  setEnd(open, end);
+  notify();
+  return true;
+}
+
+/**
  * The shell reported how this command went.
  *
- * The row count is settled here as well as the status, because the caller knows where the
- * cursor was when the Block ended and this module does not: `growOpenCards` stops looking
- * at a card the moment it is no longer running.
+ * `end` is the marker the shell's own `133;D` left on the Block's last row, or null where
+ * no such mark was seen: a pane with no shell integration, a Block `on_session_end` closed,
+ * or a mark lost with the pairing. This module takes ownership of it either way, including
+ * when there is no card left to give it to.
+ *
+ * The row count is settled from that marker and from nothing else. It used to be settled
+ * from the cursor, and the cursor is only this Block's last row while the event has beaten
+ * the next command's bytes: the backend emits `block://finished` from a detached
+ * persistence thread, so a Block whose rows a later command has already replaced took a
+ * header over that command's output and a retained count to state it with. Where the end is
+ * unknown the card keeps the rows it had and no later end is invented for it.
  */
 export function closeCard(
   blockId: string,
   status: BlockStatus,
   durationMs: number | null,
-  rows?: number,
+  end: IMarker | null,
 ): void {
   const card = cards.get(blockId);
-  if (!card) return;
+  if (!card) {
+    if (end && !end.isDisposed) end.dispose();
+    return;
+  }
+  // Neither end of this Block is known: its own first row was trimmed away while it ran, so
+  // the card is anchored to a row the scrollback gave it rather than to one the Block wrote,
+  // and nothing observed where it stopped. The rows it is holding were measured to a cursor
+  // that has moved on since, and both of the things a card states here would be about the
+  // command after this one. So it goes, which is the same answer form B gives a Block whose
+  // start has gone and whose end was never marked.
+  if (!end && card.beganBeforeScrollback) {
+    disposeCard(card);
+    notify();
+    return;
+  }
   card.status = status;
   card.durationMs = durationMs;
   // Off the grower's list the moment it stops running, so a finished Block costs no frame.
   closeGrower(card);
   paintStatus(card);
-  if (rows !== undefined && rows > card.rows) {
-    card.rows = rows;
-    refreshAccent(card);
-    refreshTints(card);
-    enforceBounds();
-  }
-  // The Block's last row, marked while there is still something that knows where it is.
-  // `growOpenCards` stops looking at a finished card, so after this the only reader of the
-  // end is a re-anchor, and a re-anchor that counted from the cursor instead would give a
-  // finished Block whatever the next command has written since.
-  //
-  // The cursor is that row when the start has already been trimmed. This runs from the
-  // caller's write callback, so the cursor is on the Block's last line and has not reached
-  // the next prompt; a re-anchor still waiting for its frame would read it after the shell
-  // had drawn one, and the accent bar would cover a row of the next command. That is the
-  // only moment the row is knowable, because the marker that measured it from is gone.
-  //
-  // Only while the normal buffer is on. A marker registered on the alternate screen dies
-  // with the program that claimed it, and a card whose end reads `-1` is read as a Block
-  // with no rows left in the buffer at all.
-  if (!card.end && card.term.buffer.active.type === "normal") {
-    const buffer = card.term.buffer.active;
-    const last =
-      card.start.line >= 0 ? card.start.line + card.rows - 1 : buffer.baseY + buffer.cursorY;
-    card.end = markerAt(card.term, last);
-  }
+  if (end && !end.isDisposed && end.line >= 0) setEnd(card, end);
+  else if (end && !end.isDisposed) end.dispose();
   notify();
 }
 

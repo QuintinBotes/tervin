@@ -593,10 +593,12 @@ describe("a Block becoming a card in a mounted pane", () => {
 
     // And it is on its own prompt row, stated as the count a finished card reports rather
     // than as a buffer index: the reattach banner is wider than the grid, so it is two
-    // buffer rows and one serialized line and every index after it is short by one. Three
-    // is the whole Block from its prompt row, its one row of output, and the next prompt
-    // the cursor is resting on. A card opened up in the replay would report nine.
-    expect(cards()[0]!.rows).toBe(3);
+    // buffer rows and one serialized line and every index after it is short by one. Two is
+    // the whole Block, its prompt row and its one row of output, and it stops there: the
+    // row the next prompt is drawn on is that prompt's and not this Block's, which is what
+    // the shell's own end mark says by sitting at the start of it. A card opened up in the
+    // replay would report eight.
+    expect(cards()[0]!.rows).toBe(2);
   });
 
   it("keeps_a_card_whose_event_arrived_after_a_full_screen_program_took_the_grid", async () => {
@@ -699,6 +701,96 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(buffer()).toContain("line-59");
   });
 
+  it("stops_a_finished_block_at_the_mark_the_shell_wrote_and_not_at_a_later_cursor", async () => {
+    await atAPrompt();
+    // A command whose whole Block is written before its `block://finished` arrives, and
+    // then a second command that writes after it. The backend emits the finish from its own
+    // persistence thread, so the event can land after the next command's output: what the
+    // cursor names by then is the second command's last row and never the first Block's.
+    output(fastCommand("printf first", "FIRST-OUTPUT"));
+    emit("block://started", summary({ id: "block-1", command: "printf first" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+    output(fastCommand("printf second", "SECOND-OUTPUT") + PROMPT_START + PROMPT + PROMPT_END);
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "printf first",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 4,
+      }),
+    );
+    await waitFor(() => expect(cards()[0]!.status).toBe("succeeded"));
+
+    // The shell's own `133;D` for this command sits on the row the next prompt is drawn on,
+    // which is where this Block stops. Read off the buffer rather than as a literal: the
+    // card covers its own prompt row, its output, and the row the shell was standing on
+    // when it said the command had ended, and not one row of the command after it.
+    const lines = rows();
+    const secondPrompt = lines.findIndex((line) => line === PROMPT + "printf second");
+    expect(secondPrompt).toBeGreaterThanOrEqual(0);
+    const card = cards()[0]!;
+    expect(card.blockId).toBe("block-1");
+    expect(card.startLine + card.rows - 1).toBe(secondPrompt - 1);
+    expect(lines[card.startLine]).toContain("printf first");
+    expect(lines[card.startLine + card.rows - 1]).toContain("FIRST-OUTPUT");
+    expect(lines.slice(card.startLine, card.startLine + card.rows).join("\n")).not.toContain(
+      "SECOND-OUTPUT",
+    );
+  });
+
+  it("draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced", async () => {
+    act(() => {
+      useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
+    });
+    await atAPrompt();
+    output(fastCommand("printf first", "FIRST-OUTPUT"));
+    emit("block://started", summary({ id: "block-1", command: "printf first" }));
+    await waitFor(() => expect(cards()).toHaveLength(1));
+
+    // Sixty rows on one row of scrollback, so the second command really trims every row the
+    // first one wrote, its own `133;D` row included, before the first one's finish event
+    // arrives. This is the reproduction the adversarial review filed: the card acquired a
+    // header over the second command's output and a retained count off the cursor.
+    output(PROMPT_START + PROMPT + PROMPT_END + "printf second\r\n" + COMMAND_START);
+    emit("block://started", summary({ id: "block-2", command: "printf second" }));
+    for (let i = 0; i < 60; i++) output(`SECOND-OUTPUT-${i}\r\n`);
+    output(commandEnd(0) + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(buffer()).not.toContain("FIRST-OUTPUT"));
+
+    emit(
+      "block://finished",
+      summary({
+        id: "block-1",
+        command: "printf first",
+        status: "succeeded",
+        exit_code: 0,
+        duration_ms: 4,
+      }),
+    );
+    // A turn of the event loop for the finish event's own write callback, and then two
+    // animation frames, which is where a re-anchor is decided. A `waitFor` cannot stand in
+    // for either: what this case asserts is an absence.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      });
+    }
+
+    // Nothing for the first command, which is the claim. Its own rows have gone and the row
+    // its `133;D` marked went with them, so there is no row in this buffer it may be drawn
+    // on: absolute line 0 belongs to the command after it.
+    expect(cards().map((card) => card.blockId)).toEqual(["block-2"]);
+    expect(rows()[0]).toContain("SECOND-OUTPUT");
+  });
+
   it("does_not_read_a_line_deleted_out_of_the_grid_as_a_scrollback_trim", async () => {
     act(() => {
       useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, scrollback: 1 } });
@@ -770,7 +862,9 @@ describe("a Block becoming a card in a mounted pane", () => {
     emit("block://started", summary({}));
     await waitFor(() => expect(cards()).toHaveLength(1));
 
-    output("boom\r\n");
+    // The shell's own marks around the command, because they are what the backend read
+    // before it sent either event, and the card takes this Block's last row from `133;D`.
+    output("false\r\n" + COMMAND_START + "boom\r\n" + commandEnd(1));
     emit("block://finished", summary({ status: "failed", exit_code: 1, duration_ms: 2_500 }));
 
     await waitFor(() => expect(cards()[0]!.status).toBe("failed"));
@@ -804,7 +898,7 @@ describe("a Block becoming a card in a mounted pane", () => {
     await atAPrompt();
     emit("block://started", summary({}));
     await waitFor(() => expect(cards()).toHaveLength(1));
-    output("one\r\ntwo\r\n");
+    output("seq 2\r\n" + COMMAND_START + "one\r\ntwo\r\n" + commandEnd(0));
     emit("block://finished", summary({ status: "succeeded", exit_code: 0, duration_ms: 40 }));
     await waitFor(() => expect(cards()[0]!.rows).toBeGreaterThan(2));
 

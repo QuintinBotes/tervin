@@ -1551,6 +1551,42 @@ Form B starts its serialize range at line 0 instead and records the Block with
 `beganBeforeScrollback` set. The clause is decided once, in `BlockHeader.tsx`, which both forms draw:
 *began before the scrollback; the last N rows are here*.
 
+**A Block's last row is the shell's own `133;D`, and never the cursor at the finish event.** The
+backend emits `block://finished` from a detached persistence thread, so the event crosses on a
+different transport from the bytes and can arrive after the next command has written; the cursor by
+then is that command's row. The mark is in the byte stream and cannot be late, which is the argument
+the *start* row already rests on, pointed at the other end. `TerminalPane`'s OSC 133 handler records
+the row in `Handles.blockEndRows` and the finish event takes it from there, paired in order exactly
+as the start rows are, and what counts as an end mirrors `builder.rs` rather than guessing at it:
+`133;D`, a `133;A` with a command open, and a `133;C` with a command open, which are the three arms
+that reach `finish_command`. Two readers disagreeing about what an end is would put the queue out by
+one for good, which is why the mirror is written rather than assumed.
+
+**The row recorded is the one above the mark whenever the shell was at the start of a fresh line.**
+A command whose output ended in a newline leaves the cursor on a row the next prompt is about to be
+drawn on, and that row is that prompt's rather than this Block's: the card used to count it, so its
+accent bar covered the next command's prompt row and form B's copy carried that command's echo into
+its own body. Where the shell was part-way along a row, that row is the Block's last and is taken as
+it is.
+
+**Where no end was marked, none is invented.** A pane with no shell integration writes no `133;D`,
+`on_session_end` closes a Block with no mark at all, and a mark can be lost with the pairing. Form A
+then keeps the rows the card already had, from the frames that watched it while it ran, and stops
+growing it; form B copies from the Block's own first row to the cursor, which is an inference rather
+than an observation and is taken only while that first row is still in the buffer, because it is what
+bounds the copy at the front. With neither end known, both forms draw nothing: form A disposes the
+card in `closeCard`, form B returns before recording. A card missing is a gap a reader can see, and a
+card anchored to absolute line 0 and counted to a later command's cursor is a lie told with
+confidence. `draws_no_card_for_a_delayed_finish_whose_rows_a_later_command_has_replaced` holds it in
+both forms.
+
+**Frames stop growing a card at the mark rather than at the event.** `sealCard` is what the `133;D`
+arm calls when the Block's card is already open, and it takes the card off the grower's list there:
+between the mark and the event a frame would otherwise extend the Block over the rows of the command
+after it, and the shell has already said where it stops. A card sealed and then trimmed has no
+observed end any more, which `Card.sealed` keeps apart from a card that never had one, because only
+the second of those may still be measured to the cursor.
+
 **N is what was retained, and the rows that went are counted nowhere**, which is the honesty rule
 deciding what the sentence may say. Nothing observed a count: `Marker.dispose` sets the line to `-1`
 before it fires, so a marker trimmed out of the buffer cannot say how far below zero it went, and

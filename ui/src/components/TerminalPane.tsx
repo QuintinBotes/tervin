@@ -138,6 +138,7 @@ import {
   collapse,
   disposeCardsOn,
   openCard,
+  sealCard,
   subscribeCards,
 } from "../terminal/blockcards";
 import type { CardView } from "../terminal/blockcards";
@@ -225,6 +226,21 @@ interface QueuedStartRow {
  * marker, so it is kept beside it, as form A's `Card.onNormalBuffer` keeps the same one.
  */
 interface BlockStart {
+  marker: IMarker;
+  /** The marker was registered while the normal buffer was on, rather than the alternate. */
+  onNormalBuffer: boolean;
+}
+
+/**
+ * A command end waiting for its `block://finished`, with the buffer its row is in.
+ *
+ * The same shape as `QueuedStartRow` and kept apart from it because the two answer
+ * different questions and are consumed by different events. The buffer is recorded for the
+ * reason it is there: a shell left drawing its prompt on a screen a program never restored
+ * writes its completion mark on the alternate buffer, and a row there is not a row any card
+ * on the normal buffer may be measured to.
+ */
+interface QueuedEndRow {
   marker: IMarker;
   /** The marker was registered while the normal buffer was on, rather than the alternate. */
   onNormalBuffer: boolean;
@@ -333,6 +349,49 @@ interface Handles {
    * mark be claimed by another event while the event channel was still ahead.
    */
   blockStartsAhead: number;
+  /**
+   * One entry per `133;D` whose `block://finished` has not arrived yet, oldest first.
+   *
+   * A Block ends on the row the shell wrote its completion mark on, and that row is only
+   * knowable from where the mark sits in the byte stream. The event reporting the Block
+   * crosses a different transport and is emitted from the backend's own persistence
+   * thread, so it can arrive after the next command has written: a card that took its last
+   * row from the cursor there drew an accent bar over that command's output and, for a
+   * Block whose own rows had been trimmed away in the meantime, a header over it with a
+   * retained count to state it with.
+   *
+   * Paired in order with the finish events, exactly as `blockStartRows` is paired with the
+   * start events and for the same reason: `block-engine` emits one `BlockEvent::Finished`
+   * per end it reads, in the order it reads them. What counts as an end here mirrors
+   * `builder.rs` rather than guessing at it, because two readers that disagreed about what
+   * an end is would put this queue out by one for good: `133;D` is one, a `133;A` with a
+   * command open is one because the builder closes that command as Unknown, and a `133;C`
+   * with a command open is one because the builder closes the previous command before it
+   * starts the next.
+   *
+   * An entry carries the buffer its row is in for the reason `QueuedStartRow` does, and a
+   * null entry is a mark whose row could not be registered: the count still has to be kept,
+   * or every end after it would go to the wrong Block.
+   */
+  blockEndRows: (QueuedEndRow | null)[];
+  /**
+   * How many `block://finished` events were answered before their own end mark was parsed.
+   *
+   * The mirror of `blockStartsAhead`, and it exists for the same case: either channel can
+   * win, and an event answered early must leave a credit so that its own later mark is not
+   * spent on the next Block's event.
+   */
+  blockEndsAhead: number;
+  /**
+   * A command start has been marked here and nothing has marked its end yet.
+   *
+   * The pane's own copy of the one bit of `builder.rs`'s phase machine that decides whether
+   * a mark is an end: the builder finishes an open command on `133;D`, on a `133;A` that
+   * arrives with one open, and on a `133;C` that starts the next one. Reading only `133;D`
+   * would leave those two ends uncounted, and one uncounted end puts the queue above out by
+   * one for the rest of the pane's life.
+   */
+  markedCommandOpen: boolean;
   /**
    * Where each open Block began, for form B only, keyed by Block id.
    *
@@ -3391,6 +3450,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         marks: [],
         blockStartRows: [],
         blockStartsAhead: 0,
+        blockEndRows: [],
+        blockEndsAhead: 0,
+        markedCommandOpen: false,
         blockStarts: new Map(),
         trimmedBlocks: new Set(),
         trimCandidates: new Map(),
@@ -4275,20 +4337,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
       if (form !== "a") return;
       // Inside a write callback for the reason the marker's registration is: `term.write`
-      // is buffered, so the cursor has not necessarily reached the command's last line at
-      // the moment this event arrives, and the row count would be short.
+      // is buffered, so at the moment this event arrives the shell's own end mark may not
+      // have been parsed yet, and the queue would be read one command short.
       term.write("", () => {
         if (handles.disposed) return;
-        const card = cardsOn(term).find((c) => c.blockId === block.id);
-        const buffer = term.buffer.active;
-        // The Block's own first row through to wherever the cursor is now. The next
-        // Block's marker would be the other way to bound it and is not available yet: the
-        // shell has not drawn the next prompt.
-        const rows =
-          card && card.startLine >= 0
-            ? buffer.baseY + buffer.cursorY - card.startLine + 1
-            : undefined;
-        closeCard(block.id, block.status, block.duration_ms, rows);
+        // The row the shell said this command ended on, or null where nothing observed one.
+        // The cursor was what this used to measure to, and the cursor is this Block's last
+        // row only while the event has beaten the next command's bytes.
+        closeCard(block.id, block.status, block.duration_ms, takeBlockEndRow());
       });
     });
 
@@ -4378,16 +4434,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // fact about this Block.
         const altScreen = alt || startedOnAlt;
         const buffer = term.buffer.active;
-        // The Block's own first row through to wherever the cursor is now, which is form
-        // A's arithmetic and for form A's reason: the next Block's marker does not exist
-        // yet, because the shell has not drawn the next prompt.
-        //
-        // Absolute line 0 when that first row has gone. It is the first of the Block's rows
-        // still in the buffer, because a trim takes rows off the front and everything above
-        // this Block left before it did. `SerializeAddon`'s range takes a line as readily as
-        // a marker, which is what makes the two cases one expression.
+        // The row the shell's own end mark was written on, which is where this Block stops.
+        // The marker is ours from here and is let go at the end of this callback.
+        const end = takeBlockEndRow();
+        // Absolute line 0 when the Block's own first row has gone. It is the first of its
+        // rows still in the buffer, because a trim takes rows off the front and everything
+        // above this Block left before it did. `SerializeAddon`'s range takes a line as
+        // readily as a marker, which is what makes the two cases one expression.
         const firstLine = start ? start.line : 0;
-        const last = buffer.baseY + buffer.cursorY;
+        // The cursor is the fallback, and it is an inference rather than an observation:
+        // this Block is the last thing that wrote only while its finish event has beaten
+        // the next command's bytes. It is taken only with the Block's own first row still
+        // in the buffer, which bounds the copy at the front; with both ends unknown the
+        // range would be absolute line 0 through whatever the command after it has written,
+        // and every row of it would be that command's. So a Block with neither an observed
+        // end nor a start draws no card at all, which is a gap a reader can see rather than
+        // a card that is wrong with confidence.
+        const last = end ? end.line : start ? buffer.baseY + buffer.cursorY : -1;
+        end?.dispose();
+        if (last < firstLine && !altScreen) return;
         recordFinishedBlock(paneId, {
           blockId: block.id,
           command: block.command,
@@ -4623,6 +4688,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     function forgetBlockStarts(): void {
       for (const stale of handles.blockStartRows.splice(0)) stale?.marker.dispose();
       handles.blockStartsAhead = 0;
+      // The end pairing goes with it, and for the same reason: the two queues count the
+      // same commands, so half a pairing kept is an offset preserved rather than a pairing.
+      for (const stale of handles.blockEndRows.splice(0)) stale?.marker.dispose();
+      handles.blockEndsAhead = 0;
+      handles.markedCommandOpen = false;
     }
 
     function resetBlockPairing(unpaired: number, direction: "marks" | "events"): void {
@@ -4695,6 +4765,83 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       });
     }
 
+    /**
+     * Count this command end, with the row the shell marked it on.
+     *
+     * Called from the three arms of the OSC handler that `builder.rs` finishes a command
+     * on. The row is the cursor's, which is where the mark sits: the shell writes it after
+     * the command's last line and before it draws the next prompt, so the row is the last
+     * one of this Block and, for a command whose output ended in a newline, the row the
+     * next prompt is about to be drawn on. That is the same row the product has always
+     * counted as a Block's last, and the whole change is that it is now observed in the
+     * byte stream instead of read off the cursor when an event crosses.
+     *
+     * A mark whose row could not be registered still takes an entry, carrying null, for the
+     * reason `recordBlockStartRow` keeps one: the pairing is by order and a mark that
+     * counted nothing would hand the next command's row out one Block early for good.
+     */
+    function recordBlockEndRow(): void {
+      // This mark's own event has already been answered from somewhere else. Queueing it
+      // now would give this command's last row to the next command's finish event.
+      if (handles.blockEndsAhead > 0) {
+        handles.blockEndsAhead -= 1;
+        return;
+      }
+      const unpaired = handles.blockEndRows.length + 1;
+      if (unpaired > MAX_UNPAIRED_BLOCK_STARTS) {
+        resetBlockPairing(unpaired, "marks");
+        return;
+      }
+      // The row above the mark's own whenever the shell was at the start of a fresh one,
+      // which is what a command whose output ended in a newline leaves. That row is where
+      // the next prompt is about to be drawn rather than a row this Block wrote, and a card
+      // that took it copied the next command's prompt and echo into its own body and
+      // painted its accent bar down over them.
+      const buffer = term.buffer.active;
+      const back = buffer.cursorX === 0 ? 1 : 0;
+      const marker =
+        buffer.baseY + buffer.cursorY - back >= 0 ? term.registerMarker(-back) : null;
+      handles.blockEndRows.push(
+        marker ? { marker, onNormalBuffer: buffer.type === "normal" } : null,
+      );
+      // A trimmed row is unavailable, and its entry stays so that the counting holds.
+      marker?.onDispose(() => {
+        const i = handles.blockEndRows.findIndex((row) => row?.marker === marker);
+        if (i >= 0) handles.blockEndRows[i] = null;
+      });
+      // And the card that is open right now stops growing here, rather than at whatever the
+      // finish event finds. Between the mark and the event a frame would otherwise extend
+      // this Block over the rows of the command after it, and the shell has already said
+      // where it stops. Its own marker, because the queue's belongs to the queue: two
+      // markers on a row is what `promptRowMarker` already pays for the same separation.
+      if (marker && appearanceRef.current.wellForm === "a") sealCard(term, marker.line);
+    }
+
+    /**
+     * The row this Block ended on, or null when nothing here observed one.
+     *
+     * The caller owns the marker it is handed. Null covers a pane with no shell integration,
+     * a Block `on_session_end` closed with no mark at all, a mark whose row has since been
+     * trimmed, and a mark written while a full-screen program held the grid, which is a row
+     * on a buffer no card is drawn from.
+     */
+    function takeBlockEndRow(): IMarker | null {
+      if (handles.blockEndRows.length === 0) {
+        handles.blockEndsAhead += 1;
+        if (handles.blockEndsAhead > MAX_UNPAIRED_BLOCK_STARTS) {
+          resetBlockPairing(handles.blockEndsAhead, "events");
+        }
+        return null;
+      }
+      const queued = handles.blockEndRows.shift() ?? null;
+      if (!queued) return null;
+      if (!queued.onNormalBuffer || queued.marker.isDisposed || queued.marker.line < 0) {
+        if (!queued.marker.isDisposed) queued.marker.dispose();
+        return null;
+      }
+      return queued.marker;
+    }
+
     // The shell in this pane finishing a prompt and then handing off to a command,
     // through its own OSC 133;B and 133;C.
     //
@@ -4731,15 +4878,37 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // queue pairs one entry to one event, so a reader that disagreed with the backend
       // about what a command start is would put the pairing out by one for good.
       if (data.startsWith("C")) {
+        // An execute mark with a command already open ends that command as well as starting
+        // this one, which is what `builder.rs`'s `start_command` does before it opens the
+        // next Block. Counted first, so the two queues stay in the order the builder emits.
+        if (handles.markedCommandOpen) recordBlockEndRow();
         recordBlockStartRow();
+        handles.markedCommandOpen = true;
         return false;
       }
-      // `B` and nothing else, by the same first-character rule the arm above uses and for
-      // the same reason: the two readers of these marks must not disagree about what one
-      // is. `A` says the prompt has *begun*, and for zsh the gap between the two is where
-      // ZLE flushes typed input, so a column taken on `A` names a place the shell is
-      // still writing to. `D` is about a command that has finished, not about where
-      // typing begins.
+      // `D` says the command has finished and says where: the row the shell was standing on
+      // when it wrote the mark. Read here rather than when `block://finished` arrives, for
+      // the reason the start row is read here, and it is the same reason twice over: the
+      // event crosses a different transport and is emitted from a detached persistence
+      // thread, so it can land after the next command's output.
+      if (data.startsWith("D")) {
+        if (handles.markedCommandOpen) recordBlockEndRow();
+        handles.markedCommandOpen = false;
+        return false;
+      }
+      // A prompt mark with a command still open is the builder closing that command as
+      // Unknown, which is a `block://finished` like any other and needs its row counted or
+      // the next Block's end would answer for it.
+      if (data.startsWith("A")) {
+        if (handles.markedCommandOpen) recordBlockEndRow();
+        handles.markedCommandOpen = false;
+        return false;
+      }
+      // `B` and nothing else, by the same first-character rule the arms above use and for
+      // the same reason: the readers of these marks must not disagree about what one is.
+      // `A` is where a prompt *begins*, and for zsh the gap between the two is where ZLE
+      // flushes typed input, so a column taken on `A` names a place the shell is still
+      // writing to; it is read above for the command it may be ending and never for this.
       if (!data.startsWith("B")) return false;
       // The previous prompt has been submitted; its marker would pin a row in
       // scrollback for something nothing reads.
