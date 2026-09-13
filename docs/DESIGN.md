@@ -617,6 +617,22 @@ sentences at 271px and 228px, and both were fixed by naming the region in the la
 qualification beside it. `columns.test.ts` measures every literal label in `ui/src` against that
 ceiling.
 
+**The glass panel around the terminal well is not built, and the decision is the owner's, taken on
+2026-09-13.** The v3 specification asks for one: the well sits inside a panel of the chrome's glass,
+blurring whatever is behind it. Three refusals already in the tree argued against building it, and
+none of them was written for this question. `app.zones.dom.test.tsx` walks the terminal stack's
+ancestors for `backdrop-filter` by name and asserts the stack carries no border, which is the v3
+shell's own decision that the well *is* the surface rather than a thing sitting on one. `themes.ts`
+and `glow.css` each say that blur over a flat background is invisible, which is what is behind that
+stack. So a glass panel here would buy a compositing pass on every frame for an effect nothing can
+see, and the card's edge stays what it already is: its accent bar and its header's hairline.
+
+What that costs is worth naming rather than hiding. The specification's own material for the well is
+not in the product, and the measurement written to time the blur's frame cost, row (1) of the form A
+section in `docs/PERFORMANCE.md`, has nothing to time and stays recorded as not taken with that
+reason. If the well is ever given a ground that something shows through, the three refusals above are
+where the argument restarts, and each of them is a test rather than an opinion.
+
 Four things the Paper Chrome brief asks of the type layer are deliberately not built.
 
 *The terminal font picker's four faces.* The brief cuts Settings → Appearance → Terminal font from eight
@@ -864,8 +880,8 @@ rather than restating it, and measures the bar, the rail and the well against it
   palette pill goes first, from the design's own 480 as a *cap* down to its own min-content, which is
   the width at which it still says its name and shows its chord; the right-hand cluster's labels elide
   after that; and the tab row never does, because a tab reading `Setti…` is a place nobody can find.
-  **Inside the right cluster the order is the controller's proposal, awaiting the owner,
-  who may overturn it:** the identity's project name gives way to its initial first,
+  **Inside the right cluster the order is decided, on 2026-09-13:** the identity's project
+  name gives way to its initial first,
   because that initial survives, the full root stays in the identity's title, and the
   status bar's directory slot names the focused pane's directory inside the project.
   That slot follows the pane's directory and falls back to the project root only when

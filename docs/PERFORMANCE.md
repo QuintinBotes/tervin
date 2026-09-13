@@ -438,8 +438,14 @@ background is invisible. What is behind the well is `--tervin-bg`, flat.
 
 So the row is **not taken**, and the running window was asked to confirm the premise rather
 than the premise being assumed: every one of the 16 ancestors of `[data-testid="pane-well"]`
-answers `backdrop-filter: none`. Nothing is estimated here. If the panel is built, this row
-is taken then.
+answers `backdrop-filter: none`. Nothing is estimated here.
+
+**And the panel is not going to be built**, which the owner decided on 2026-09-13, so this row
+is not waiting for anything. `docs/DESIGN.md` carries the argument: the shell's own decision
+that the well is the surface rather than a thing sitting on one, and the two places that say
+blur over a flat background is invisible. The row stays rather than going, because a
+measurement that was designed and then had nothing to measure is a fact about this product, and
+the next person to propose a glass panel should meet it here before they write any of it.
 
 ### (2) Every decoration is visited on every frame, and that is the whole cost
 
