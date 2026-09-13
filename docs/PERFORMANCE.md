@@ -348,6 +348,12 @@ where it bites, with its new reading beside the original locked-screen floor kep
 history. Rows 1, 3, 4 and 7 are unaffected by the lock state (row 1 is architectural, row 3
 is a pixel comparison, row 4 and row 7 read the DOM directly) and are not re-taken here.
 
+**Row 2 was taken a third time on 2026-09-13**, once the drain bound that had been refusing
+it was measured and raised, and that is also the run where the clock every small mean in
+this document rests on was read rather than assumed. It is the last block of row 2's section
+below, it is the one a reader wanting a figure for the walk should read, and the two earlier
+runs are kept beside it because each says something the other does not.
+
 ### How it was measured
 
 `pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway `HOME`
@@ -386,12 +392,21 @@ clamped to a millisecond.** A single frame that costs 1.4 ms reads as 1 or as 2,
 figures below are a run's total divided by its frames rather than a median of integers,
 and where a row reports `0` it means "under a millisecond" rather than "no time".
 
+That sentence was an assumption until 2026-09-13, when row 2's re-take **measured** it:
+the smallest difference between two unequal reads of `performance.now()`, over two hundred
+thousand reads in the page itself, is 1 ms, in every one of a hundred measurements. It
+holds, and the readings below that depend on it are not weakened. What it also settles is
+the other half, which had not been stated: a mean of samples that are each 0 or 1 is a
+count of clock boundaries crossed, and it is a duration only under an assumption about
+where the walk's start falls against the tick. Every figure in this document of that shape
+is named where it appears.
+
 ### The seven rows
 
 | | method | reading |
 |---|---|---|
 | **(1)** the blur's frame cost over the WebGL canvas | `backdrop-filter` on and off under a streaming build | **not taken**: form A ships no glass panel, and all 16 ancestors of the terminal stack answer `backdrop-filter: none` in the running window |
-| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Re-taken on `64badfd`, screen unlocked: **not taken** at the 1,490 elements this run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
+| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Taken on 2026-09-13 at a drained pane, five runs: **5.15 ms** (3.87 to 5.48) at the 1,978 elements (1,975 to 1,980) those runs held, rising to **8.12 ms** (5.65 to 8.53) at 11,978. The clock ticks once a millisecond, measured, and every sample there read 3 to 8 ms. Re-taken on `64badfd`, screen unlocked: **not taken** at the 1,490 elements that run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
 | **(3)** a translucent tint behind the glyphs | two frames and the pixels in them | the card's fill reaches the screen as `#12131A` under the glyphs; `allowTransparency` with an alpha background does **not** put a decoration element behind them |
 | **(4)** selection, copy, search and IME under the header | four observations in the running window | copy **passes**, search **passes**, the IME view is **covered** by the header, and the drag is **not taken** |
 | **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | Re-taken on `64badfd`, screen unlocked: dispose **0 ms** (0–0), re-register **1 ms** (1–1), the reflow itself **5 ms** (3–9). Locked-screen floor, kept as history: dispose under 1 ms, re-register 1 ms (1–3), reflow 18 ms (4–52) |
@@ -518,24 +533,123 @@ quiet overnight machine the floor was taken on. `uptime` immediately after this 
 load averages of 3.15, 4.57 and 9.41 on ten cores. That is offered as a fact about the
 conditions, not as an explanation the numbers above have been checked against.
 
-**The row's own operating point is now unmeasured rather than floored.** `MAX_ROW_TINTS`
-stays at 2,000 on the evidence already in this section: nothing above changes the reading
-that the cliff sits an order above the shipped population. What changed is that a walk-only
-figure at the shipped population could not be taken this run. The 5.13 ms figure that could
-be taken is **the whole of a pumped flush's callbacks**, and this sentence used to compare it
-to a 16.7 ms frame budget, which it may not be compared to: it is the callbacks' own work
-divided by the batch count, with no paint and no compositing in it, and an unlocked screen
-does not put them there. Reading (10) below states that vocabulary once for the whole
-document, takes the walk at the shipped population on real frames, and is where this row's
-question is answered.
+**This run's own operating point was not measured.** The 5.13 ms figure that could be taken
+is **the whole of a pumped flush's callbacks**, and this sentence used to compare it to a
+16.7 ms frame budget, which it may not be compared to: it is the callbacks' own work divided
+by the batch count, with no paint and no compositing in it, and an unlocked screen does not
+put them there. Reading (10) below states that vocabulary once for the whole document.
 
-**Why it could not be taken is now known, and a walk figure at the shipped population is
-below**, in reading (10) of the section "The three readings `ade4c31` left unmeasured". It
-is not a property of the population: one of the two probes never had an element, so it
-never fired, and the arithmetic that needs both ends of the walk recorded nothing. The
-5.13 ms figure beside it is untouched by that finding; what it is a measurement *of* is a
-separate question the method paragraph of that section is the place for, and reading (8)'s
-own method paragraph states the distinction this document turns on.
+**Why it could not be taken is known**, and it is reading (10)'s finding: one of the two
+probes never had an element, so it never fired, and the arithmetic that needs both ends of
+the walk recorded nothing. The 5.13 ms figure beside it is untouched by that. **The walk at
+this row's own operating point was taken on 2026-09-13 and is the block below**, which is
+also where reading (10)'s own walk figure is reconciled with it, or rather is not.
+
+### Taken again on 2026-09-13, at a pane that had finished draining
+
+`8276354` gave this row a drain check and a probe readiness check, which is what stopped it
+publishing a timing nothing had sampled. With `WALK_DRAIN_WAIT_MS` at ten seconds it then
+refused four runs in five. The refusal was right and the bound was wrong: with the bound
+raised out of the way, sixteen runs measured the drain of 500 Blocks of twenty rows at
+**11.9 to 18.3 seconds**, every one of them over ten. The constant is sixty seconds now,
+more than three times the slowest of those, and the comment at it in `well.e2e.ts` says what
+it is a bound on and what a refusal means. These five runs are on that constant, and their
+own drains took 12.8 to 15.6 seconds.
+
+**The window each of them read.** `screenIsLocked()` false, `document.visibilityState`
+visible, and 43 to 47 real animation frames in an idle second, read in every run **at the
+walk** rather than only when the spec started: a screen that locks part way through changes
+what the numbers are, and a later pass the same evening lost two runs to exactly that.
+Load averages of 6.0 to 9.6 on ten cores, with other work on the machine throughout. Built
+from `8276354` with the temporary `window.__tervinWell` back in, and out again afterwards.
+
+**What this clock resolves, measured rather than assumed.** Every mean of small samples in
+this document rests on the millisecond clamp, and until now the clamp was asserted. Two
+hundred thousand reads of `performance.now()`, inside the same `browser.execute` that times
+the probes, keeping the smallest difference between two reads that were not equal: **1 ms**,
+in all one hundred measurements (five runs, four populations, five sampling runs each), to
+the last floating-point digit. So a walk sample is a whole number of milliseconds and
+nothing finer. **A figure with hundredths in it is a mean over many samples and never a
+finer reading of one**, and whether such a mean is a duration or a count of boundaries
+crossed depends entirely on what its samples were. That is what readings (9) and (10) turn
+out to hang on.
+
+| decoration elements | the walk, per frame | the whole flush, per frame |
+|---|---|---|
+| **1,978** (1,975 to 1,980), what a drained pane held | **5.15 ms** (3.87 to 5.48) | **5.57 ms** (4.08 to 5.92) |
+| 3,978 | **5.95 ms** (4.13 to 6.22) | **6.47 ms** (4.62 to 6.63) |
+| 6,978 | **6.53 ms** (4.32 to 7.22) | **6.98 ms** (4.68 to 7.72) |
+| 11,978 | **8.12 ms** (5.65 to 8.53) | **8.55 ms** (6.07 to 9.05) |
+
+Medians of the five runs with the range of the five beside them, each run's own figure being
+the mean of its sixty samples. **The element count is published as the range it varied over
+rather than as a property of "500 Blocks"**, because it is not one: it is what the pane had
+materialised by the time the probes went on, and the same nominal workload has produced 832,
+1,490, 1,978 and 2,988 on this machine. The second column is the whole of a pumped flush's
+callbacks divided by sixty, in reading (8)'s vocabulary, and is not a frame cost.
+
+**Every sample at that first population read between 3 ms and 8 ms, and none read 0 or 1.**
+Of 1,500 of them: 112 read 3, 516 read 4, 510 read 5, 345 read 6, 16 read 7 and one read 8.
+So 5.15 ms is a duration this clock resolved several times over rather than a count of how
+often a walk shorter than a tick happened to cross one.
+
+**The arrangement is not what the cost is a property of.** The same walk, on the same probes
+and the same population, taken with a real animation frame between one flush and the next
+instead of sixty flushes back to back: **5.70 ms** mean (5.42 to 5.97) across the five runs,
+sixty real frames served in each and none of them timed out, against 5.15 ms (3.87 to 5.48)
+for the flushes run together. Pumping the queue is not what makes this walk cost what it
+costs. That is worth establishing because it is the obvious explanation for the
+disagreement with reading (9) below, and it is not the right one.
+
+**What those 1,978 elements are, which matters more than how many there are.** Every run's
+census agreed within three:
+
+| what the element is | how many |
+|---|---|
+| a card header: top layer, the pane's full width, one row | 500 |
+| a card accent bar: one cell wide, as tall as its Block | 500 |
+| no class, the pane's full width by one row | 490 to 493 |
+| no class, one cell by one row | 483 to 485 |
+| the two probes | 2 |
+
+The first two are what form A registers per Block, and they are the two that do work in
+their own `onRender`: a header adds a class, an accent writes a `data-status` attribute on
+every frame. **The last two rows are accounted for by nothing the product indexes.** The
+card registry reported 500 cards and **no row tints at all** in every run, and the path
+index reported **no path spans** (read on three later runs of the same spec, which repeat
+the census). The locked-screen run of 2026-08-28 counted its own population exactly, 500
+headers, 500 accent bars, 1,986 row tints and 2 probes with nothing over. **This
+measurement found that gap and did not diagnose it**, and it is written here because the
+walk pays for those elements on every frame whoever registered them.
+
+**What an element costs, and what the walk costs before any of them.** From 1,978 elements
+to 11,978 the walk rose by about 3 ms, which is **0.28 microseconds an element** (0.05 to
+0.45 across the five runs, a slope this run-to-run spread barely resolves). At that rate the
+1,978 the pane holds are worth about half a millisecond of the 5.15, and the other four and
+a half are not proportional to the count at all. What is in them is not separated here. What
+can be said is that the ten thousand added decorations carry no `onRender` work and the
+thousand header slots and accent bars do, so a count of elements is not a cost and two
+populations of the same size can be worth very different amounts.
+
+**`MAX_ROW_TINTS` stays at 2,000, and nothing in this run is evidence about it either way.**
+The bound rests on the locked-screen sweep above, where the cliff sat an order above the
+shipped population. These runs never reached the bound at all: the registry held no row
+tints, so the thing it bounds was not there to be bounded.
+
+**What a refusal means now, observed rather than argued.** The machine's screen locked later
+the same evening, and five more runs went through on a window WebKit was not painting:
+`document.visibilityState` hidden and no animation frame in an idle second. All five refused
+the row at the sixty second bound, each having parsed five or six writes in that minute and
+holding 2,843 to 3,143 of the 10,002 lines a drained pane holds. So the bound separates the
+two cases it was meant to: a healthy drain finishes inside a third of it, and a pane that has
+stopped receiving is refused with what it had reached written beside the refusal.
+
+**One difference between these five runs and the spec as committed**, stated because the
+numbers were taken before it: the drain wait was one round trip then and is several now. A
+`browser.execute` has thirty seconds before the driver kills it, and two of the hidden-window
+runs were killed that way rather than refused, which is a red scenario with no row where a
+bound is an honest refusal. The wait is sliced for that reason. It is the same bound over the
+same evidence and it ends before the probes are installed, so it does not touch the walk.
 
 ### (3) The tint is a cell colour, and transparency does not move it
 
@@ -787,12 +901,23 @@ card per frame, so a frame in which a second card's own first row was trimmed ca
 
 **A re-anchor costs less than this clock can see.** Of 145 timed re-anchors, **142 read
 0 ms and 3 read 1 ms**; `performance.now()` in this WKWebView is clamped to a millisecond,
-so the mean over the whole sample is the estimator it allows and that is **0.021 ms**.
-That is the marks around `reanchorCard` inside its own frame callback, so it is the
-re-anchor's JavaScript and DOM work and nothing else: no paint, no compositing, and not a
-frame cost. At 46 a second, the chase adds about **1 ms of that work in every 1,000 ms of
-wall clock**. **Yes, one re-anchor a frame is cheap enough during a burst**, and the reading
-that says so is the mean rather than any single sample.
+which row 2's re-take of 2026-09-13 measured rather than assumed, so the mean over the whole
+sample is the estimator it allows and that is **0.021 ms**. That is the marks around
+`reanchorCard` inside its own frame callback, so it is the re-anchor's JavaScript and DOM
+work and nothing else: no paint, no compositing, and not a frame cost. At 46 a second, the
+chase adds about **1 ms of that work in every 1,000 ms of wall clock**. **Yes, one re-anchor
+a frame is cheap enough during a burst**, and the reading that says so is the mean rather
+than any single sample.
+
+**What 0.021 ms is, said exactly**, because the same shape of figure is disputed two
+readings below: it is 3 in 145, which is the fraction of re-anchors that crossed a
+millisecond boundary. **It is a count of boundaries and not a measured duration**, and it
+becomes a duration only if a re-anchor's start is placed uniformly against the clock's tick,
+which nothing here checked. What the sample supports without that assumption is the weaker
+and still sufficient claim: **a re-anchor is under a millisecond, and 142 times in 145 the
+clock could not see it at all.** The row is kept on that basis rather than removed, because
+the question it was asked was whether one re-anchor a frame is affordable, and "under a
+millisecond, usually unmeasurable" answers it.
 
 **What it does not say is that the difference between the two arms is the chase.** The
 trimming arm lost about eight points of its frames under budget and gained 1.5 ms of median
@@ -838,6 +963,16 @@ spanned 21 MiB while the same five taken later spanned 288 KiB.
 | the walk, median of five runs | 0.5 (0 to 1) | 0 (0 to 1) |
 | real frame delta, median | 17 ms (17 to 17) | 17 ms (17 to 17) |
 | resident set, median of five | **787,904 KiB** (787,392 to 788,304) | **796,592 KiB** (796,208 to 796,704) |
+
+**What the walk row is, said exactly.** Every one of those 299 samples read either 0 ms or
+1 ms on a clock since measured to tick once a millisecond, so **0.495 is the fraction of
+walks that crossed a tick and not a duration the clock returned**. What it supports is
+that the walk here was **under a millisecond**; calling it 0.495 ms as well needs the
+walk's start to fall uniformly against the tick, which nothing checked. The row is kept on
+the first reading, which is the one the comparison beside it needs. Row 2's own re-take of
+2026-09-13 walked a population of 1,978 elements on the same instrument and read 3 to 8 ms
+per sample there, and the two cannot be reconciled; reading (10) below is where that is
+set out.
 
 **The difference is 0.012 ms of walk and minus 8,688 KiB of resident set**, and neither is a
 measurement of the markers. The walk difference is about a hundredth of the millisecond
@@ -895,21 +1030,54 @@ race rather than with a property of the population, and it is also why row (2)'s
 steps recorded normally: `createElements` walks the viewport from the top of the buffer to
 the bottom, which passes over the high probe's row and makes its element.
 
-**The reading row (2) wanted, taken on real frames.** With both probes firing, at the
-shipped population of 832 decoration elements from 500 Blocks, the walk is **0.495 ms**,
-the mean over 299 samples, of which 151 read 0 ms and 148 read 1 on a clock clamped to a
-millisecond. That is the "with" arm of reading (9) above and its full range is there. **It
-is the time xterm spent between the two ends of its own decoration loop**, which is work
-inside a frame and not a frame cost. It is not comparable with row (2)'s 5.13 ms, which is
-the whole of a pumped flush's callbacks rather than the walk alone, and it is not comparable
-with the 17 ms beside it in reading (9), which is a real frame delta.
+**A walk at a population of 832 elements, taken on real frames.** With both probes firing,
+over 500 Blocks that had materialised 832 decoration elements, the walk is **0.495 ms**, the
+mean over 299 samples, of which 151 read 0 ms and 148 read 1 on a clock since measured to
+tick once a millisecond. That is the "with" arm of reading (9) above and its full range is
+there. **It is the time xterm spent between the two ends of its own decoration loop**, which
+is work inside a frame and not a frame cost. It is not comparable with row (2)'s 5.13 ms,
+which is the whole of a pumped flush's callbacks rather than the walk alone, and it is not
+comparable with the 17 ms beside it in reading (9), which is a real frame delta.
+
+This paragraph used to call 832 elements "the shipped population" and to offer this figure
+as the answer row (2) was missing. **Both claims are withdrawn.** The population a *drained*
+pane holds was measured on 2026-09-13 at 1,975 to 1,980 elements over five runs, and this
+run's pane was never shown to have drained, because the check that shows it did not exist
+until `8276354`.
+
+**These two readings cannot be reconciled, and this is what was ruled out.** Row 2's
+2026-09-13 runs read **5.15 ms** (3.87 to 5.48) at 1,978 elements with every sample between
+3 ms and 8 ms; this reading is **under a millisecond** at 832, with every sample 0 or 1. The
+clock is not the difference: it ticks once a millisecond for both, measured, so one figure
+is a boundary count and the other is a duration, and the two published numbers still differ
+by about a factor of ten once that is said. The element count is not the difference either:
+832 against 1,978 is 2.4 times, and the marginal cost measured across row 2's own sweep,
+0.28 microseconds an element (0.05 to 0.45 across its five runs), makes those extra 1,146
+decorations worth about a third of a millisecond against the four and a half that separate
+the two. The arrangement is not the difference: the same
+walk taken across real animation frames read 5.70 ms, which is the pumped figure. **What is
+left is the composition of the population, and that is where the record runs out.** These
+832 elements were never broken down by kind, and the spec that took them is not in the tree;
+what can be said is that they cannot have included the 500 header slots and 500 accent bars
+row 2's runs counted, because that is more elements than this run had.
+
+**So the two are published as unreconciled.** They are not averaged, and neither is
+withdrawn as wrong. **For the cost of the walk at a drained pane, row 2's 2026-09-13 block
+is the reading to use**, because it records the tick of its own clock, the value of every
+sample, the composition of what it walked, the drain state of the pane it walked on, and it
+was checked against real animation frames as well as pumped flushes. This reading stays as
+what it can support on its own record: a sub-millisecond walk over a population of 832
+elements that nobody described.
 
 **The population a run reaches is not stable and none of the three figures is wrong.** The
 three runs of this spec at 500 Blocks materialised 481, 618 and 832 decoration elements, and
 row (2)'s own run reported 1,490 after a deliberate pass over the buffer. A decoration gets
 an element the first time its row is inside the viewport during a refresh, so how many exist
 is a fact about how the output and the frames interleaved on that run. Every figure in this
-section is published against the element count it was taken at, for that reason.
+section is published against the element count it was taken at, for that reason. Row 2's
+2026-09-13 block adds the other half of that rule: a walk figure has to be published against
+the population's **composition** as well as its size, because the same count of elements
+costs very different amounts depending on which of them carry `onRender` work.
 
 **One caveat this reading leaves on every pumped row above.** On the pumped arrangement the
 pane held 300 of the 500 Blocks' output, 6,004 lines, when the spec stopped waiting, against
@@ -926,7 +1094,16 @@ reading's population may be well under the one its scenario asked for.
   the screen unlocked, and each says at its own row what changed and what did not: row 2
   gained a frame-total figure but could not take a walk-only sample at its own operating
   population, and row 6 has a real frame rate now, kept beside the locked run's floor as
-  history. Row 2's missing sample is answered in reading (10), which also takes it.
+  history. Row 2 was taken a third time on 2026-09-13, at a pane shown to have drained, and
+  that is where its walk figure is.
+- **Why a walk over 832 elements and a walk over 1,978 differ by a factor of ten.** Reading
+  (10) rules out the clock, the element count and the arrangement, and then says plainly
+  that the composition of the 832 was never recorded and the two readings do not reconcile.
+  Nothing here averages them.
+- **What registered about 975 of the decorations row 2's 2026-09-13 runs walked.** Neither
+  the card registry nor the path index accounts for them, and the run that found them did
+  not go looking for their owner. The walk pays for them either way, which is why they are
+  in the population the figure is published against.
 - **Whether the difference between reading (8)'s two arms is the re-anchor**, which it
   explicitly is not: everything else a trim does is in the trimming arm too, and the chase
   is two orders below the 1.5 ms the median frame delta moved. What produced that is not
