@@ -179,6 +179,17 @@ pub fn parse(path: &Path) -> ParsedSpec {
     }
 }
 
+/// Parse a spec file a caller has already read.
+///
+/// The route `spec_list` and `spec_read` take, and the reason it is `pub`: those two
+/// bound what they read from a directory somebody else wrote, and [`parse`] would read
+/// the file a second time with no bound on it. One snapshot, hashed once and parsed
+/// once, is also what an approval can be bound to: two reads of a file being edited are
+/// two documents.
+pub fn parse_str(text: &str) -> ParsedSpec {
+    parse_text(text)
+}
+
 /// What [`parse`] does once the bytes are in memory, split out so the parsing itself,
 /// which is what this module's tests are claims about, is exercised without a
 /// filesystem round trip standing between a test and the behaviour it names.

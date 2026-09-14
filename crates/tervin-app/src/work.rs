@@ -5,7 +5,7 @@
 //! `.tervin/specs/<slug>.md`, versioned with the code it describes and arriving with
 //! `git clone`; `block-engine`'s `spec_file.rs` reads it and may never write it. The
 //! review state, which is not in the file, lives in `tervin-work`'s SQLite board:
-//! where the Spec is in its lifecycle, when somebody approved it, and the resolution
+//! where the Spec is in its lifecycle, what text was approved, and the resolution
 //! written against each open question. Neither half is moved into the other. This
 //! module is the only place the two meet, which is why it is here rather than in
 //! either crate: `block-engine` does not know the board exists and `tervin-work`
@@ -27,30 +27,56 @@
 //! `every_command_here_is_named_in_the_path_argument_above` fails when a command is
 //! added without a line here.
 //!
-//! *Takes no path from the webview at all.* Every one of the six names a `SpecId` and
-//! nothing else, so there is no path parameter to traverse with:
+//! **The rule is applied to the paths beside the one in question, and the first round of
+//! this module got that wrong three times.** A save checked its destination and not the
+//! temporary file next to it; a listing declined to read an oversized file and the read
+//! path then read it; a slug could not escape the specs directory and the specs
+//! directory itself could be a link out of the project. A rule applied to one path and
+//! not to the path next to it is not a rule, so the list below is by *path* rather than
+//! by command.
 //!
-//! - [`spec_list`] takes nothing. It reads the directory
-//!   `<project>/.tervin/specs/`, which is composed here from `AppState::project_root`
-//!   and a constant, and is the only route in this module that discovers anything.
+//! *No command takes a path from the webview.* Every one of the six names a `SpecId`
+//! and nothing else, so there is no path parameter to traverse with:
+//!
+//! - [`spec_list`] takes nothing. It reads `<project>/.tervin/specs/`, composed here
+//!   from `AppState::project_root` and two constants, and is the only route in this
+//!   module that discovers anything.
 //! - [`spec_read`], [`spec_approve`], [`spec_resolve_question`] and [`spec_validate`]
-//!   take an id, look the row up in the board, and read the file its stored slug
-//!   names. A slug that is not a file name is refused by [`spec_file`] before
-//!   anything is opened, and refused identically on the read routes and on the write
-//!   one, because a row written by something other than a listing is the case the
-//!   check exists for.
-//! - [`spec_save`] takes an id and the text. The path is the same one, through the
-//!   same check, and the write is atomic: a temporary file beside it and a rename, so
-//!   a half-written Spec never replaces a whole one.
+//!   take an id, look the row up in the board, and read the file its stored slug names.
+//! - [`spec_save`] takes an id and the text.
 //!
-//! *Bounds on a directory somebody else wrote.* `.tervin/` arrives with `git clone`,
-//! so the specs directory is untrusted input in exactly the sense ARCHITECTURE.md's
+//! *The slug*, on every route including the read ones, goes through [`spec_file`],
+//! which checks it component by component rather than by canonicalising: a Spec saved
+//! for the first time names a file that does not exist, and `confined_to_project`
+//! needs one that does. The check is on the read routes as well as the write one,
+//! because a row written by something other than a listing is the case it exists for.
+//!
+//! *The directory*, on every route, goes through [`specs_dir`], which walks `.tervin`
+//! and then `.tervin/specs` and requires each to be a real directory rather than a
+//! symlink. A cloned repository can make either a link to anywhere on the disk, and a
+//! slug that cannot escape a directory buys nothing if the directory is the escape.
+//! Missing is not a failure: a project with no `.tervin/specs` has no Specs.
+//!
+//! *The file itself*, on every route, goes through [`read_snapshot`], which is ruling
+//! R19: `symlink_metadata` so a link is seen as a link, a regular-file check, the
+//! `MAX_MEMBER_BYTES` bound read from the entry rather than from the bytes, and then
+//! **one** read. Every field a caller gets is derived from that one snapshot, the
+//! parsed sections and the editor's text alike, because two reads of a file somebody is
+//! editing are two documents and an approval bound to one of them is bound to nothing.
+//!
+//! *The temporary file* a save writes through is created with `create_new`, which is
+//! `O_CREAT | O_EXCL`: it refuses an existing path, and a symlink is an existing path,
+//! so it cannot be followed. Its name carries a fresh uuid rather than the slug, which
+//! closes the same hole from the other side and also closes the race two windows had on
+//! one predictable name. The destination is checked whether or not it exists, which the
+//! first round did not: the check was an `if let Ok(meta)`, so a missing path skipped it
+//! entirely, and a missing path is exactly what a first save is aimed at.
+//!
+//! *Bounds on a directory somebody else wrote.* `.tervin/` arrives with `git clone`, so
+//! the specs directory is untrusted input in exactly the sense ARCHITECTURE.md's
 //! `.tervin/` section means. [`spec_list`] reuses `workspace_dir`'s own two numbers
 //! rather than inventing a second pair: at most `MAX_MEMBERS` files, and
-//! `MAX_MEMBER_BYTES` per file checked from the directory entry so an enormous file is
-//! *named* without being read. A symlink is not followed, because a cloned repository
-//! can link to `/`, and a link is skipped rather than reported: what is on the other
-//! end of it is not this project's Spec.
+//! `MAX_MEMBER_BYTES` per file.
 //!
 //! **The listing says when it was cut short.** A file left out of a list looks exactly
 //! like a file that is not there, and a Spec silently missing from the surface is the
@@ -66,30 +92,77 @@
 //! document is not that, and neither is saving one, which is the same line
 //! `notebook_save` sits on.
 //!
+//! ## What identifies a Spec, which is ruling R16
+//!
+//! **The project root and the slug together, and never the id in the frontmatter.**
+//! `paths::board_db()` is one file for the whole machine. A row found by slug alone made
+//! two projects that each hold a `design.md` into one Spec: reviewing one gave the other
+//! its identity and its approval, approving one promoted the other's Tasks, and saving
+//! one wrote the other's row. Every lookup in this module is scoped by the project root,
+//! and `tervin-work`'s `specs` table has no unscoped reader at all.
+//!
+//! The frontmatter id is not the key either, and that is the same ruling from the other
+//! side: it is the file's claim about itself, so a file a stranger wrote would otherwise
+//! name a row in your database, and a copy of a spec file keeping its frontmatter took
+//! over the original's review state on the next listing. It is stored as `declared_id`
+//! and reported: two files in one project claiming one id is a fact about the repository,
+//! and the honest answer is to say so on both rows rather than to pick a winner.
+//!
 //! ## A file with no row is adopted, and that is a write on a read
 //!
-//! [`spec_list`] writes a `Draft` row for a spec file the board has never seen. It is
-//! worth stating plainly because a listing that writes is surprising. The alternative
-//! is a summary with no `SpecStatus` at all, and then every command that names a Spec
-//! would have to carry a second arm for a Spec that has no identity yet. `Draft` is
-//! not a guess: it is "being written, not yet asked to be reviewed", which is the true
-//! state of a file nobody in this database has reviewed.
+//! [`spec_list`] files a `Draft` row for a spec file the board has never seen. It is
+//! worth stating plainly because a listing that writes is surprising. The alternative is
+//! a summary with no `SpecStatus` at all, and then every command that names a Spec would
+//! have to carry a second arm for a Spec that has no identity yet. `Draft` is not a
+//! guess: it is "being written, not yet asked to be reviewed", which is the true state of
+//! a file nobody in this database has reviewed.
 //!
-//! The id comes from the file's frontmatter where the file names one, because that is
-//! what survives a rename of the slug. Where it does not, one is minted and stored,
-//! and it is **not** written back into the file: section 8.2 says the file is written
-//! only by `spec_save` on an explicit Save, and a listing that edited somebody's
-//! committed document would be exactly the write this module's other half refuses.
-//! The lookup is by slug, which is the file, and a frontmatter id that disagrees with
-//! the stored one is reported as a finding rather than reconciled: the two are a fact
-//! about the repository that somebody has to look at, and picking one silently would
-//! either move the review state to a new Spec or ignore what the file says.
-
+//! **Adoption creates and never overwrites.** `Store::adopt_spec` is one transaction
+//! that inserts or does nothing and then reads back whichever row is there, so two
+//! windows opening one project cannot both decide the row is absent, and a listing can
+//! never write `Draft` over an approval. The one field a listing does keep in step with
+//! the file is `declared_id`, which decides nothing and is the input to the duplicate
+//! report; the status, the approval and the approved digest are what somebody decided
+//! and a listing does not touch them.
+//!
+//! The row's id is minted here and is **not** written back into the file: section 8.2
+//! says the file is written only by `spec_save` on an explicit Save, and a listing that
+//! edited somebody's committed document would be exactly the write this module's other
+//! half refuses.
+//!
+//! ## An approval names a document, which is ruling R17
+//!
+//! [`spec_approve`] takes the digest of the text the surface displayed. The host reads
+//! one bounded snapshot, hashes it, and refuses a mismatch with a sentence saying the
+//! file changed since it was read. Without that, an edit landing between the surface
+//! drawing the Spec and the reader pressing Approve was approved unseen and every Task
+//! under the Spec was promoted on it, which is the honesty rule in its plainest form:
+//! approving a document you were not shown is the interface claiming a certainty the
+//! user never gave it.
+//!
+//! The digest is `block_engine::run::spec_hash`, which is the function `runs.spec_hash`
+//! is computed with, so a Run and an approval can be said to be about one document
+//! rather than about one row. Two hash functions for one concept is the drift the
+//! one-list rule exists to prevent.
+//!
+//! ## A save invalidates before it replaces, which is ruling R18
+//!
+//! The rename that replaces a spec file commits before any database write could, so a
+//! database error or a process killed between the two left a replacement document on
+//! disk under a row still reading `Approved` with the previous text's digest in it, and
+//! the error neither restored the file nor invalidated the approval.
+//!
+//! So the order is: take the approval off durably, replace the file, then record the
+//! metadata the new text implies. A process that dies at any point leaves a Spec that is
+//! not approved beside a file that is either the old one or the new one, and no
+//! combination of those is a claim about a document nobody agreed to. A retry tells the
+//! interrupted state from a save that never happened by the pair `status` and
+//! `spec_hash`: a save that never started leaves `Approved` with a digest, and one that
+//! was interrupted leaves `Clarifying` with none.
 use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
@@ -113,6 +186,12 @@ const SPECS_DIR: &str = "specs";
 /// itself has no opinion on the name; the discovery is where the question belongs.
 const SPEC_EXTENSION: &str = "md";
 
+/// What a save's temporary file is called, after the slug and a fresh uuid.
+///
+/// Deliberately not `md`, so a temporary file that survived a crash is not listed as a
+/// Spec by the next launch.
+const TEMP_EXTENSION: &str = "tervin-tmp";
+
 /// How long a slug may be.
 ///
 /// A slug is a file name a person types, and this is far past any of them and far
@@ -129,9 +208,18 @@ const MAX_SLUG: usize = 100;
 /// in this module, because the criteria somebody wrote are the criteria.
 #[derive(Debug, Clone, Serialize)]
 pub struct SpecSummary {
+    /// The board's own id for this Spec, minted when the row was filed.
+    ///
+    /// Not the id in the file's frontmatter, which is [`SpecSummary::declared_id`] and
+    /// is the file's claim about itself: ruling R16.
     pub id: SpecId,
+    /// The project this Spec belongs to, as the key the board is scoped by.
+    pub project_root: String,
     /// The `<slug>` of the file, which is how the Spec is found on disk.
     pub slug: String,
+    /// The id the file's frontmatter claims, where it claims one. Reported, never used
+    /// to find anything.
+    pub declared_id: Option<SpecId>,
     pub title: String,
     pub status: SpecStatus,
     /// The file's path as text, for the provenance line. Absolute, because that is
@@ -152,6 +240,19 @@ pub struct SpecSummary {
     ///
     /// The same value on every row, deliberately: see the note in the module header.
     pub listing_truncated: bool,
+    /// The digest of the snapshot this summary was built from, or `None` where there
+    /// was no snapshot to hash.
+    ///
+    /// What [`spec_approve`] is given back: an approval names the text that was shown,
+    /// and this is how the surface says which text that was. `block_engine::run::spec_hash`,
+    /// which is the function `runs.spec_hash` is computed with.
+    pub hash: Option<String>,
+    /// The digest that was approved, where an approval is current.
+    ///
+    /// Beside `hash` rather than instead of it, because the interesting case is the two
+    /// differing: a Spec approved and then edited on disk is still `Approved` and is no
+    /// longer the document anybody approved, and only a surface holding both can say so.
+    pub approved_hash: Option<String>,
     pub updated_at: Timestamp,
     pub approved_at: Option<Timestamp>,
 }
@@ -275,16 +376,17 @@ pub async fn spec_save(
     blocking(move || save_spec_text(&board, &root, &id, &text)).await
 }
 
-/// Approve a Spec, and promote every Task filed under it.
+/// Approve a Spec, naming the text that was reviewed, and promote every Task under it.
 #[tauri::command]
 pub async fn spec_approve(
     state: State<'_, Arc<AppState>>,
     spec_id: String,
+    reviewed: String,
 ) -> Result<ApprovalResult> {
     let board = state.work.clone();
     let root = state.project_root();
     let id = SpecId::from_external(spec_id);
-    blocking(move || approve_spec(&board, &root, &id)).await
+    blocking(move || approve_spec(&board, &root, &id, reviewed)).await
 }
 
 /// Answer one of a Spec's open questions.
@@ -320,10 +422,147 @@ pub async fn spec_validate(
 // `State` exists only inside a webview call, and a rule only a command could reach is
 // a rule no test can drive. Every refusal in this module is in one of these.
 
-/// The specs directory of a project, whether or not it exists.
-fn specs_dir(root: &Path) -> PathBuf {
+/// Where a project's spec files are, whether or not the directory exists.
+///
+/// The path alone. [`specs_dir`] is what checks it.
+fn specs_path(root: &Path) -> PathBuf {
     root.join(block_engine::workspace_dir::DIR_NAME)
         .join(SPECS_DIR)
+}
+
+/// The specs directory, with every link on the way to it refused.
+///
+/// A cloned repository can make `.tervin` or `.tervin/specs` a symlink to anywhere on
+/// the disk, and a slug that cannot escape a directory buys nothing when the directory
+/// is the escape. Each level is checked with `symlink_metadata`, so a link is seen as a
+/// link rather than as whatever it points at, and `create_dir` rather than
+/// `create_dir_all` so no level is created without being checked first.
+///
+/// `Ok(None)` for a directory that is simply not there, which is the ordinary case:
+/// most repositories have no `.tervin/specs`, and a project with none has no Specs
+/// rather than a failure. `create` is what a save passes, because a save is allowed to
+/// make the directory it is about to write into and a listing is not.
+fn specs_dir(root: &Path, create: bool) -> Result<Option<PathBuf>> {
+    let mut at = root.join(block_engine::workspace_dir::DIR_NAME);
+    for level in [None, Some(SPECS_DIR)] {
+        if let Some(level) = level {
+            at = at.join(level);
+        }
+        match std::fs::symlink_metadata(&at) {
+            // A symlink's own metadata is never a directory, so this arm is the check.
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(CommandError::new(
+                    "not_a_directory",
+                    format!(
+                        "{} is not a directory. Tervin will not follow a link out of the \
+                         project to find a Spec, because a cloned repository chooses where \
+                         that link points.",
+                        at.display()
+                    ),
+                ))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !create {
+                    return Ok(None);
+                }
+                std::fs::create_dir(&at).map_err(|e| {
+                    CommandError::new("write_failed", format!("{}: {e}", at.display()))
+                })?;
+            }
+            Err(e) => {
+                return Err(CommandError::new(
+                    "no_such_path",
+                    format!("{}: {e}", at.display()),
+                ))
+            }
+        }
+    }
+    Ok(Some(at))
+}
+
+/// One spec file, read once, under every bound this module has.
+///
+/// **Ruling R19: every read path is bounded, or none of them is.** The listing declined
+/// to read an oversized file and named it instead, which is right, and the read path
+/// then parsed the same file in full on selection with no check at all. So the check
+/// lives here and every route goes through it: a link is not followed, a path that is
+/// not a regular file is reported, a file past `MAX_MEMBER_BYTES` is named and not read,
+/// and what comes back is exactly one snapshot.
+///
+/// One snapshot and not two, which is the other half. The editor's text and the parsed
+/// sections are derived from the same bytes, so a file being edited cannot be shown as
+/// one document and parsed as another, and an approval can be bound to the thing that
+/// was displayed.
+struct Snapshot {
+    /// The bytes, where there were bytes this module was willing to read.
+    text: Option<String>,
+    /// Why there were not, in a sentence. `None` is "nothing went wrong".
+    problem: Option<String>,
+}
+
+impl Snapshot {
+    /// The digest of the text, or `None` where there is none to hash.
+    fn hash(&self) -> Option<String> {
+        self.text.as_deref().map(block_engine::run::spec_hash)
+    }
+
+    /// The file parsed, or the empty document where it could not be read.
+    fn parsed(&self) -> block_engine::ParsedSpec {
+        match &self.text {
+            Some(text) => block_engine::spec_file::parse_str(text),
+            None => block_engine::ParsedSpec {
+                read_problem: self.problem.clone(),
+                ..block_engine::ParsedSpec::default()
+            },
+        }
+    }
+}
+
+fn read_snapshot(path: &Path) -> Snapshot {
+    let refused = |problem: String| Snapshot {
+        text: None,
+        problem: Some(problem),
+    };
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) => return refused(e.to_string()),
+    };
+    if !meta.is_file() {
+        return refused(format!(
+            "{} is not a regular file, so Tervin did not read it. A link here points \
+             wherever the repository that carried it chose.",
+            path.display()
+        ));
+    }
+    if meta.len() > MAX_MEMBER_BYTES {
+        return refused(format!(
+            "This file is {} bytes, which is too large to read: the bound on anything \
+             under .tervin/ is {MAX_MEMBER_BYTES} bytes per file.",
+            meta.len()
+        ));
+    }
+    match std::fs::read_to_string(path) {
+        Ok(text) => Snapshot {
+            text: Some(text),
+            problem: None,
+        },
+        Err(e) => refused(e.to_string()),
+    }
+}
+
+/// The key a Spec's rows are scoped by, which is ruling R16.
+///
+/// Canonical where the directory is there to canonicalise, so two spellings of one
+/// project are one key; the path as given otherwise, because a project whose directory
+/// has gone still needs its Specs to be findable rather than to silently become a
+/// second set. The path a summary *shows* is built from the root as the user named it,
+/// which is what they would paste into an editor.
+fn project_key(root: &Path) -> String {
+    std::fs::canonicalize(root)
+        .unwrap_or_else(|_| root.to_path_buf())
+        .display()
+        .to_string()
 }
 
 /// Where a Spec's file is, for a slug that is allowed to name one.
@@ -356,7 +595,7 @@ fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
         return refuse("It has a character a file name may not have.");
     }
 
-    Ok(specs_dir(root).join(format!("{slug}.{SPEC_EXTENSION}")))
+    Ok(specs_path(root).join(format!("{slug}.{SPEC_EXTENSION}")))
 }
 
 /// Every Spec in the project, each file joined to the board's row for it.
@@ -366,23 +605,21 @@ fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
 /// row is not deleted either, for the same reason a Thread's worktree outlives its
 /// Thread: a branch somebody has not checked out yet is not a Spec that never was.
 pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
-    let dir = specs_dir(root);
+    let Some(dir) = specs_dir(root, false)? else {
+        return Ok(Vec::new());
+    };
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
-        // A project with no `.tervin/specs/` has no Specs, which is the ordinary case
-        // and not a failure: most repositories do not have one.
-        Err(_) => return Ok(Vec::new()),
+        Err(e) => {
+            return Err(CommandError::new(
+                "no_such_path",
+                format!("{}: {e}", dir.display()),
+            ))
+        }
     };
+    let project = project_key(root);
 
-    let rows = board
-        .specs()
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let by_slug: BTreeMap<String, Spec> = rows
-        .into_iter()
-        .map(|spec| (spec.slug.clone(), spec))
-        .collect();
-
-    let mut found: Vec<(String, PathBuf, Option<u64>)> = Vec::new();
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
     let mut truncated = false;
     for entry in entries.flatten() {
         if found.len() >= MAX_MEMBERS {
@@ -391,14 +628,6 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
         }
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some(SPEC_EXTENSION) {
-            continue;
-        }
-        // `symlink_metadata`, so a link is seen as a link rather than as whatever it
-        // points at. A cloned repository can point one anywhere on the disk.
-        let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if !meta.is_file() {
             continue;
         }
         let Some(slug) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -410,43 +639,63 @@ pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
         if spec_file(root, slug).is_err() {
             continue;
         }
-        let oversized = (meta.len() > MAX_MEMBER_BYTES).then_some(meta.len());
-        found.push((slug.to_string(), path, oversized));
+        // Whether it is a regular file is `read_snapshot`'s question now, not a second
+        // answer here: a link is skipped by the listing and reported by the read, and
+        // one rule with one wording is what stops those two disagreeing.
+        found.push((slug.to_string(), path));
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
 
     let now = chrono::Utc::now();
     let mut out = Vec::with_capacity(found.len());
-    for (slug, path, oversized) in found {
-        let parsed = match oversized {
-            Some(_) => block_engine::ParsedSpec::default(),
-            None => block_engine::spec_file::parse(&path),
-        };
-        let spec = match by_slug.get(&slug) {
-            Some(existing) => existing.clone(),
-            None => {
-                let adopted = adopt(&slug, &parsed, now);
-                board
-                    .save_spec(&adopted)
-                    .map_err(|e| CommandError::new("board_unwritable", e))?;
-                adopted
-            }
-        };
+    for (slug, path) in found {
+        let snapshot = read_snapshot(&path);
+        // A link is not listed at all, which is the one place the listing is narrower
+        // than the read: a Spec drawn from outside the project would be this project
+        // claiming somebody else's document, where selecting one is a reader asking
+        // about a row that is already there.
+        if snapshot
+            .problem
+            .as_deref()
+            .is_some_and(|p| p.contains("not a regular file"))
+        {
+            continue;
+        }
+        let parsed = snapshot.parsed();
+        let spec = board
+            .adopt_spec(&adopt(&project, &slug, &parsed, now))
+            .map_err(|e| CommandError::new("board_unwritable", e))?;
+        // The one field a listing keeps in step with the file, because it decides
+        // nothing and is the input to the duplicate report. The status, the approval and
+        // the approved digest are what somebody decided, and a listing does not touch
+        // them: writing `Draft` over an approval is what made a copy of a spec file take
+        // over the original's review state.
+        let declared = parsed.frontmatter.id.clone();
+        if declared != spec.declared_id {
+            board
+                .set_declared_id(&spec.id, declared.as_ref().map(SpecId::as_str))
+                .map_err(|e| CommandError::new("board_unwritable", e))?;
+        }
         let questions = questions_for(board, &spec, &parsed, now)?;
         out.push(summarise(
-            &spec, &parsed, &path, &questions, oversized, truncated,
+            &spec, &parsed, &snapshot, &path, &questions, truncated,
         ));
     }
     Ok(out)
 }
 
 /// The row a file with no review state is adopted under.
-fn adopt(slug: &str, parsed: &block_engine::ParsedSpec, now: Timestamp) -> Spec {
+///
+/// The id is minted here and is never the one in the frontmatter, which is ruling R16:
+/// that id is the file's claim about itself, so a file a stranger wrote would otherwise
+/// name a row in this database, and a copy of a spec file keeping its frontmatter took
+/// over the original's review state on the next listing.
+fn adopt(project: &str, slug: &str, parsed: &block_engine::ParsedSpec, now: Timestamp) -> Spec {
     Spec {
-        // `unwrap_or_default` rather than a named constructor, because `SpecId`'s
-        // `Default` is `new`: a fresh prefixed uuid, not an empty string.
-        id: parsed.frontmatter.id.clone().unwrap_or_default(),
+        id: SpecId::new(),
+        project_root: project.to_string(),
         slug: slug.to_string(),
+        declared_id: parsed.frontmatter.id.clone(),
         // The slug where the file names no title, because a row drawn with no name at
         // all is a Spec the reader cannot tell from the one beside it.
         title: parsed
@@ -492,8 +741,8 @@ fn questions_for(
             None => {
                 // A question the board has never seen gets a row now, so
                 // `spec_resolve_question` has an id to name. Minted here for the same
-                // reason the Spec's row is minted in the listing: the alternative is a
-                // question the surface can draw and no command can act on.
+                // reason the Spec's row is: the alternative is a question the surface
+                // can draw and no command can act on.
                 let row = SpecQuestion {
                     id: tervin_work::mint_id("specq"),
                     spec_id: spec.id.clone(),
@@ -524,40 +773,63 @@ fn questions_for(
     Ok(out)
 }
 
-/// The row of the list, from the two halves and the file's own path.
+/// The row of the list, from the row, the snapshot and the file's own path.
 fn summarise(
     spec: &Spec,
     parsed: &block_engine::ParsedSpec,
+    snapshot: &Snapshot,
     path: &Path,
     questions: &[SpecQuestionView],
-    oversized: Option<u64>,
     listing_truncated: bool,
 ) -> SpecSummary {
-    let problem = match oversized {
-        Some(bytes) => Some(format!(
-            "This file is {bytes} bytes, which is too large to read: the bound on \
-             anything under .tervin/ is {MAX_MEMBER_BYTES} bytes per file."
-        )),
-        None => parsed
-            .read_problem
-            .clone()
-            .or_else(|| parsed.frontmatter_problem.clone()),
-    };
+    // The file first for everything the file decides. The row's copy of the title and
+    // the frontmatter is written when the Spec is adopted and when it is saved, and a
+    // listing does not refresh it, so reading it here would draw a title the file
+    // stopped having. What the row decides is the review state, and that is read from
+    // the row exactly because the file has no opinion about it.
+    let title = parsed
+        .frontmatter
+        .title
+        .clone()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| spec.title.clone());
     SpecSummary {
         id: spec.id.clone(),
+        project_root: spec.project_root.clone(),
         slug: spec.slug.clone(),
-        title: spec.title.clone(),
+        declared_id: parsed
+            .frontmatter
+            .id
+            .clone()
+            .or_else(|| spec.declared_id.clone()),
+        title,
         status: spec.status,
         path: path.display().to_string(),
-        repos: spec.repos.clone(),
-        execution_mode: spec.execution_mode,
-        skill_profile: spec.skill_profile.clone(),
+        repos: if parsed.frontmatter.repos.is_empty() {
+            spec.repos.clone()
+        } else {
+            parsed.frontmatter.repos.clone()
+        },
+        execution_mode: parsed
+            .frontmatter
+            .execution_mode
+            .unwrap_or(spec.execution_mode),
+        skill_profile: parsed
+            .frontmatter
+            .skill_profile
+            .clone()
+            .or_else(|| spec.skill_profile.clone()),
         open_questions: questions.iter().filter(|q| q.resolution.is_none()).count(),
         criteria_total: parsed.criteria.len(),
         criteria_met: parsed.criteria.iter().filter(|c| c.met).count(),
         unparsed_lines: parsed.raw.len(),
-        problem,
+        problem: snapshot
+            .problem
+            .clone()
+            .or_else(|| parsed.frontmatter_problem.clone()),
         listing_truncated,
+        hash: snapshot.hash(),
+        approved_hash: spec.spec_hash.clone(),
         updated_at: spec.updated_at,
         approved_at: spec.approved_at,
     }
@@ -576,12 +848,25 @@ fn row(board: &Board, id: &SpecId) -> Result<Spec> {
         })
 }
 
+/// A Spec's row, its one snapshot, and that snapshot parsed.
+///
+/// Every route that names a Spec goes through this, so the slug check, the directory
+/// check and the bound are asked once each rather than once per command, and the text
+/// a caller shows is the text a caller parsed.
+fn open_spec(board: &Board, root: &Path, id: &SpecId) -> Result<(Spec, Snapshot)> {
+    let spec = row(board, id)?;
+    // The directory is checked even on a read: a `.tervin/specs` that has become a link
+    // would otherwise be followed by every route but the save.
+    specs_dir(root, false)?;
+    let path = spec_file(root, &spec.slug)?;
+    Ok((spec, read_snapshot(&path)))
+}
+
 /// One Spec in full.
 pub fn read_spec(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> {
-    let spec = row(board, id)?;
+    let (spec, snapshot) = open_spec(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
-    let parsed = block_engine::spec_file::parse(&path);
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let parsed = snapshot.parsed();
     let now = chrono::Utc::now();
     let questions = questions_for(board, &spec, &parsed, now)?;
     let task_count = board
@@ -592,10 +877,13 @@ pub fn read_spec(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> 
         .map_err(|e| CommandError::new("board_unreadable", e))?
         .len();
 
-    let findings = findings_for(&spec, &parsed, &questions);
+    let clashing = clashing_slugs(board, &spec, &parsed)?;
+    let findings = findings_for(&parsed, &snapshot, &questions, &clashing);
     Ok(SpecDetail {
-        summary: summarise(&spec, &parsed, &path, &questions, None, false),
-        text,
+        summary: summarise(&spec, &parsed, &snapshot, &path, &questions, false),
+        // The snapshot's own text, never a second read: what the editor shows and what
+        // was parsed and hashed have to be one document.
+        text: snapshot.text.clone().unwrap_or_default(),
         requirements: parsed.requirements.clone(),
         criteria: parsed
             .criteria
@@ -610,60 +898,102 @@ pub fn read_spec(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> 
         constraints: parsed.constraints.clone(),
         decisions: parsed.decisions.clone(),
         raw: parsed.raw.clone(),
-        read_problem: parsed.read_problem.clone(),
+        read_problem: snapshot.problem.clone(),
         frontmatter_problem: parsed.frontmatter_problem.clone(),
         findings,
         task_count,
     })
 }
 
+/// The other files in this project whose frontmatter claims this one's id.
+fn clashing_slugs(
+    board: &Board,
+    spec: &Spec,
+    parsed: &block_engine::ParsedSpec,
+) -> Result<Vec<String>> {
+    let Some(declared) = parsed
+        .frontmatter
+        .id
+        .clone()
+        .or_else(|| spec.declared_id.clone())
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(board
+        .specs_declaring(&spec.project_root, declared.as_str(), &spec.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .into_iter()
+        .map(|other| other.slug)
+        .collect())
+}
+
 /// Write a Spec's file back, and send it for review again.
 ///
-/// Atomic, for `plan_save`'s reason: a half-written Spec is worse than an unchanged
-/// one, and this is a committed document somebody else may be reading. Unlike
-/// `plan_save` it *creates*: a Spec listed from a file that has since been deleted is
-/// restored by saving it, which is what the editor in front of the reader implies.
+/// **Ruling R18, and the order is the whole of it.** The approval comes off durably
+/// before anything replaces the file, so there is no moment where a replacement
+/// document sits on disk under a row still saying `Approved` with the previous text's
+/// digest in it. A process that dies at any point leaves a Spec that is not approved
+/// beside a file that is either the old one or the new one.
+///
+/// Atomic, for `plan_save`'s reason: a half-written Spec is worse than an unchanged one,
+/// and this is a committed document somebody else may be reading. Unlike `plan_save` it
+/// *creates*: a Spec listed from a file that has since been deleted is restored by
+/// saving it, which is what the editor in front of the reader implies.
 ///
 /// The status goes to `Clarifying` and not back to `Draft`. `SpecStatus`'s own doc
-/// comment puts `spec_save` there, and the distinction is real: `Draft` is a Spec
-/// nobody has asked anyone to look at, and an edited one has been asked about and now
-/// has a change in it.
+/// comment puts `spec_save` there, and the distinction is real: `Draft` is a Spec nobody
+/// has asked anyone to look at, and an edited one has been asked about and now has a
+/// change in it.
 pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Result<SpecDetail> {
     let spec = row(board, id)?;
     let path = spec_file(root, &spec.slug)?;
-    let Some(parent) = path.parent() else {
+    let Some(dir) = specs_dir(root, true)? else {
         return Err(CommandError::new(
             "no_such_path",
             format!("{} has no directory to write into.", path.display()),
         ));
     };
-    std::fs::create_dir_all(parent)
-        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", parent.display())))?;
-    // A path that has become a directory, or a symlink to one, is refused rather than
-    // followed: the same check the listing makes, applied where it would do damage.
-    if let Ok(meta) = std::fs::symlink_metadata(&path) {
-        if !meta.is_file() {
+
+    // Checked whether or not it is there. The first form of this was `if let Ok(meta)`,
+    // so a path that does not exist skipped the check entirely, which is exactly the
+    // case a first save is in.
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => {
             return Err(CommandError::new(
                 "not_a_file",
-                format!("{} is not a regular file.", path.display()),
-            ));
+                format!(
+                    "{} is not a regular file, so Tervin will not write through it.",
+                    path.display()
+                ),
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => {
+            return Err(CommandError::new(
+                "no_such_path",
+                format!("{}: {e}", path.display()),
+            ))
         }
     }
 
-    // Beside it, so the rename cannot cross a filesystem and fall back to a copy.
-    let temp = path.with_extension("tervin-tmp");
-    std::fs::write(&temp, text.as_bytes())
-        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
-    std::fs::rename(&temp, &path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
-        CommandError::new("write_failed", format!("{}: {e}", path.display()))
-    })?;
-
     let now = chrono::Utc::now();
-    let parsed = block_engine::spec_file::parse(&path);
+    // **First, and durably.** See the ruling above: the alternative order leaves a
+    // replacement document under an approval nobody gave it, and an error on this line
+    // neither restores the file nor invalidates the approval because neither has
+    // happened yet.
+    board
+        .invalidate_approval(id, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+
+    replace_file(&dir, &spec.slug, &path, text)?;
+
+    let snapshot = read_snapshot(&path);
+    let parsed = snapshot.parsed();
     // The header may have been edited too, so the row follows the file rather than
-    // keeping what it was adopted with. The slug does not: renaming a Spec's file is
-    // not something a text edit may do from inside the document.
+    // keeping what it was adopted with. The slug does not: renaming a Spec's file is not
+    // something a text edit may do from inside the document. Neither does the project
+    // root, which is what identifies the row.
     board
         .save_spec(&Spec {
             title: parsed
@@ -672,6 +1002,7 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
                 .clone()
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| spec.slug.clone()),
+            declared_id: parsed.frontmatter.id.clone(),
             status: SpecStatus::Clarifying,
             repos: parsed.frontmatter.repos.clone(),
             execution_mode: parsed
@@ -679,6 +1010,7 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
                 .execution_mode
                 .unwrap_or(spec.execution_mode),
             skill_profile: parsed.frontmatter.skill_profile.clone(),
+            spec_hash: None,
             updated_at: now,
             ..spec
         })
@@ -687,37 +1019,108 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     read_spec(board, root, id)
 }
 
+/// Put `text` where `path` is, without ever writing through something else.
+///
+/// `create_new` is `O_CREAT | O_EXCL`: it refuses a path that exists, and a symlink is a
+/// path that exists, so the temporary file cannot be one somebody planted. The name
+/// carries a fresh uuid rather than the slug, which closes the same hole from the other
+/// side and also closes the race two windows had on one predictable name.
+///
+/// The rename is last and replaces the destination atomically. It does not follow a
+/// symlink at the destination either: `rename` replaces the link itself, and a
+/// destination that is a link is refused one level up regardless.
+fn replace_file(dir: &Path, slug: &str, path: &Path, text: &str) -> Result<()> {
+    use std::io::Write;
+
+    let temp = dir.join(format!(
+        "{slug}.{}.{TEMP_EXTENSION}",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
+    let written = file
+        .write_all(text.as_bytes())
+        // `sync_all` before the rename, so the bytes are on the disk before the name
+        // points at them: a crash between the two would otherwise leave a spec file that
+        // is present and empty, which is worse than one that was never replaced.
+        .and_then(|()| file.sync_all());
+    drop(file);
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(CommandError::new(
+            "write_failed",
+            format!("{}: {e}", temp.display()),
+        ));
+    }
+    std::fs::rename(&temp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&temp);
+        CommandError::new("write_failed", format!("{}: {e}", path.display()))
+    })
+}
+
 /// Approve a Spec, and promote every Task filed under it.
 ///
-/// Two writes and they are deliberately in this order: the Spec's status first, then
-/// the Tasks. Decision 25 makes the promotion a consequence of the approval, so a
-/// process that died between them leaves a Spec that is approved and Tasks that are
-/// not yet promoted, which the next approval fixes. The other order would leave Tasks
-/// promoted under a Spec nobody approved.
-pub fn approve_spec(board: &Board, root: &Path, id: &SpecId) -> Result<ApprovalResult> {
-    let detail = read_spec(board, root, id)?;
-    let blocking: Vec<&Finding> = detail
-        .findings
-        .iter()
-        .filter(|finding| finding.blocks_approval)
-        .collect();
-    if !blocking.is_empty() {
-        let refused = blocking
-            .iter()
-            .map(|finding| finding.message.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        return Ok(ApprovalResult {
+/// **Ruling R17: the approval names the text that was reviewed.** `reviewed` is the
+/// digest of the snapshot the surface displayed, and this reads one bounded snapshot of
+/// its own and refuses a mismatch. Without it an edit landing between the surface
+/// drawing the Spec and the reader pressing Approve was approved unseen.
+///
+/// Two writes and they are deliberately in this order: the Spec's status first, then the
+/// Tasks. Decision 25 makes the promotion a consequence of the approval, so a process
+/// that died between them leaves a Spec that is approved and Tasks that are not yet
+/// promoted, which the next approval fixes. The other order would leave Tasks promoted
+/// under a Spec nobody approved.
+pub fn approve_spec(
+    board: &Board,
+    root: &Path,
+    id: &SpecId,
+    reviewed: String,
+) -> Result<ApprovalResult> {
+    let (spec, snapshot) = open_spec(board, root, id)?;
+    let parsed = snapshot.parsed();
+    let now = chrono::Utc::now();
+    let questions = questions_for(board, &spec, &parsed, now)?;
+    let clashing = clashing_slugs(board, &spec, &parsed)?;
+
+    let refuse = |because: String| -> Result<ApprovalResult> {
+        Ok(ApprovalResult {
             approved: false,
-            refused_because: Some(refused),
+            refused_because: Some(because),
             promoted: 0,
-            spec: detail,
-        });
+            spec: read_spec(board, root, id)?,
+        })
+    };
+
+    let Some(hash) = snapshot.hash() else {
+        return refuse(
+            snapshot
+                .problem
+                .clone()
+                .unwrap_or_else(|| "This Spec's file could not be read.".to_string()),
+        );
+    };
+    if hash != reviewed {
+        return refuse(
+            "This file changed since it was read, so nothing was approved. Read it \
+             again, and approve what it says now."
+                .to_string(),
+        );
     }
 
-    let now = chrono::Utc::now();
+    let blocking: Vec<String> = findings_for(&parsed, &snapshot, &questions, &clashing)
+        .into_iter()
+        .filter(|finding| finding.blocks_approval)
+        .map(|finding| finding.message)
+        .collect();
+    if !blocking.is_empty() {
+        return refuse(blocking.join(" "));
+    }
+
     board
-        .set_spec_status(id, SpecStatus::Approved, now)
+        .record_approval(id, &hash, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
 
     let actor = MoveActor::SpecApproval {
@@ -739,8 +1142,8 @@ pub fn approve_spec(board: &Board, root: &Path, id: &SpecId) -> Result<ApprovalR
     }
 
     // An open Spec gate is answered by the approval that answers it. A row left open
-    // beside an approved Spec would sit in the inbox for ever asking a question
-    // somebody has already answered.
+    // beside an approved Spec would sit in the inbox for ever asking a question somebody
+    // has already answered.
     for gate in board
         .open_gates()
         .map_err(|e| CommandError::new("board_unreadable", e))?
@@ -783,17 +1186,16 @@ pub fn resolve_spec_question(
              answering it with nothing.",
         ));
     }
-    let spec = row(board, id)?;
+    row(board, id)?;
     let now = chrono::Utc::now();
     board
         .resolve_question(question_id, trimmed, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
-    // Answering a question is a change to what the Spec says, so it goes back for
-    // review exactly as an edit does. `SpecStatus`'s doc comment names both.
+    // Answering a question is a change to what the Spec says, so the approval comes off
+    // exactly as an edit takes it off. `SpecStatus`'s doc comment names both.
     board
-        .set_spec_status(id, SpecStatus::Clarifying, now)
+        .invalidate_approval(id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
-    let _ = spec;
     read_spec(board, root, id)
 }
 
@@ -804,24 +1206,25 @@ pub fn validate_spec(board: &Board, root: &Path, id: &SpecId) -> Result<Vec<Find
 
 /// The findings for a Spec, from the file and the joined questions.
 ///
-/// Nothing here is inferred from the board's own state: a Spec that is already
-/// approved still reports the same list, because the list is about the document.
+/// Nothing here is inferred from the board's own state except the clash, which the
+/// board is the only thing that can see: a Spec that is already approved reports the
+/// same list as one that is not, because the list is about the document.
 fn findings_for(
-    spec: &Spec,
     parsed: &block_engine::ParsedSpec,
+    snapshot: &Snapshot,
     questions: &[SpecQuestionView],
+    clashing: &[String],
 ) -> Vec<Finding> {
     let mut out = Vec::new();
 
-    if let Some(problem) = &parsed.read_problem {
+    if let Some(problem) = &snapshot.problem {
         out.push(Finding {
             kind: "file".to_string(),
             message: format!("This Spec's file could not be read: {problem}"),
-            // It blocks nothing, and that is deliberate: a Spec whose file is missing
-            // is a Spec nobody can approve anyway, and a second sentence saying so
-            // would be the refusal repeated.
             blocks_approval: true,
         });
+        // Nothing below this line is knowable without the bytes, and reporting the
+        // absence of every section of a file nobody read would be a list of guesses.
         return out;
     }
 
@@ -833,24 +1236,28 @@ fn findings_for(
         });
     }
 
-    match &parsed.frontmatter.id {
-        None => out.push(Finding {
+    if parsed.frontmatter.id.is_none() {
+        out.push(Finding {
             kind: "frontmatter".to_string(),
-            message: "The frontmatter names no id, so this Spec is held together by \
-                      its file name alone and a rename would lose its review state."
+            message: "The frontmatter names no id, so nothing in the file says which \
+                      Spec it is; Tervin finds it by its path and its file name."
                 .to_string(),
             blocks_approval: false,
-        }),
-        Some(found) if *found != spec.id => out.push(Finding {
+        });
+    }
+    if !clashing.is_empty() {
+        // Reported and not resolved, which is ruling R16's other half: two files
+        // claiming one id is a fact about the repository, and picking a winner would
+        // hand one Spec's review state to a copy nobody has read.
+        out.push(Finding {
             kind: "identity".to_string(),
             message: format!(
-                "The frontmatter names {found} and the board holds this file as {}. \
-                 Tervin has changed neither.",
-                spec.id
+                "Another file in this project claims the same frontmatter id: {}. \
+                 Tervin keeps them apart by their file names and has changed neither.",
+                clashing.join(", ")
             ),
             blocks_approval: false,
-        }),
-        Some(_) => {}
+        });
     }
 
     if parsed.frontmatter.title.is_none() {

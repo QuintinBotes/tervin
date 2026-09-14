@@ -35,6 +35,10 @@ function reasonFor(container: HTMLElement, control: HTMLButtonElement): string {
 function summary(over: Partial<api.SpecSummary> = {}): api.SpecSummary {
   return {
     id: "spec_1",
+    project_root: "/proj",
+    declared_id: null,
+    hash: "digest-on-disk",
+    approved_hash: null,
     slug: "work-model",
     title: "The work model and the board",
     status: "draft",

@@ -554,6 +554,27 @@ impl Run {
     }
 }
 
+/// The digest of a spec file's text, as `runs.spec_hash` carries it.
+///
+/// **One function for one concept.** Task 3 put `spec_hash` inside the ledger's hash
+/// chain and nothing computed it; phase 3 task 6 needs the same digest to bind an
+/// approval to the text that was reviewed, and two hash functions for one field is the
+/// drift the one-list rule exists to prevent. So the field's own module owns it, beside
+/// the doc comment that says what the value means.
+///
+/// SHA-256 over the text's bytes, lowercase hex, which is the encoding [`Run::seal`]
+/// already publishes: the value is stored in two databases and compared as a string, so
+/// the encoding is as load-bearing as the hash.
+///
+/// The text and not the file, because the caller has already read one bounded snapshot
+/// and hashing a second read would be hashing a different document than the one it is
+/// about to show somebody.
+pub fn spec_hash(text: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(text.as_bytes());
+    hex(hasher.finalize())
+}
+
 /// The seal the first row in a ledger chains from.
 ///
 /// Sixty-four zeroes rather than an empty string, so every row's `prev_hash` is the same

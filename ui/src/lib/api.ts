@@ -4193,9 +4193,20 @@ export type ExecutionMode = "single_agent" | "supervised_multi_agent";
  * `docs/INDICATION.md` states and the reason no other count here has a total.
  */
 export interface SpecSummary {
+  /**
+   * The board's own id, minted when the row was filed.
+   *
+   * Not the id in the file's frontmatter, which is `declared_id`. Ruling R16: the board
+   * is one database for the whole machine and a Spec is identified by its project and
+   * its file name, so a file a stranger wrote cannot name a row in it.
+   */
   id: string;
+  /** The project this Spec belongs to, as the key the board is scoped by. */
+  project_root: string;
   /** The `<slug>` of `.tervin/specs/<slug>.md`, which is how the Spec is found. */
   slug: string;
+  /** The id the file's frontmatter claims, where it claims one. Reported, never a key. */
+  declared_id: string | null;
   title: string;
   status: SpecStatus;
   /** The file's absolute path, which is what a reader copies into an editor. */
@@ -4218,6 +4229,21 @@ export interface SpecSummary {
   problem: string | null;
   /** Whether the directory held more spec files than the host lists. */
   listing_truncated: boolean;
+  /**
+   * The digest of the text this summary was built from, or `null` where there was none.
+   *
+   * What `specApprove` is given back. An approval names the text that was shown, so the
+   * surface has to be able to say which text that was.
+   */
+  hash: string | null;
+  /**
+   * The digest that was approved, where an approval is current.
+   *
+   * Beside `hash` rather than instead of it, because the interesting case is the two
+   * differing: a Spec approved and then edited on disk is still `approved` and is no
+   * longer the document anybody approved.
+   */
+  approved_hash: string | null;
   updated_at: string;
   approved_at: string | null;
 }
@@ -4311,13 +4337,20 @@ export const specSave = (specId: string, text: string) =>
   invoke<SpecDetail>("spec_save", { specId, text });
 
 /**
- * Approve a Spec, and promote every Task filed under it.
+ * Approve a Spec, naming the text that was reviewed.
+ *
+ * **`reviewed` is the digest the surface was given with the Spec**, and the host refuses
+ * a mismatch: ruling R17. Without it an edit landing between the surface drawing the
+ * Spec and the reader pressing Approve is approved unseen, and every Task under the Spec
+ * is promoted on it. Approving a document you were not shown is the interface claiming a
+ * certainty the user never gave it.
  *
  * Refused rather than failed when something is open: the answer carries
  * `refused_because` and the Spec as it stands, because the reader is looking at the
  * open question and can resolve it without leaving the screen.
  */
-export const specApprove = (specId: string) => invoke<SpecApproval>("spec_approve", { specId });
+export const specApprove = (specId: string, reviewed: string) =>
+  invoke<SpecApproval>("spec_approve", { specId, reviewed });
 
 /**
  * Answer one of a Spec's open questions.

@@ -17,7 +17,7 @@
  * the question and can act on the answer.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 
@@ -85,6 +85,17 @@ export interface SpecsView {
   approve: () => void;
   resolve: (questionId: string, resolution: string) => void;
   /**
+   * Whether this Spec can be approved from here at all.
+   *
+   * False while the box holds an edit nobody saved, and that is ruling R17 reaching the
+   * interface: Approve names the digest of what the host has on disk, so approving with
+   * a dirty box would approve the *old* document and then throw the edit away. Save
+   * first, or put the box back.
+   */
+  approvable: boolean;
+  /** Why not, where `approvable` is false. `null` where it is true. */
+  notApprovable: string | null;
+  /**
    * Read the file again and report what validation finds now.
    *
    * The surface reads a Spec when it is selected and does not watch the file: a
@@ -97,6 +108,15 @@ export interface SpecsView {
 
 export function useSpecs(): SpecsView {
   const pushNotice = useWorkspace((s) => s.pushNotice);
+  /**
+   * Which read this hook is waiting for.
+   *
+   * Selecting A and then B starts two reads, and if A answers last it lands on B's
+   * selection: the surface then shows B as selected with A's document under it, and Save
+   * and Approve act on A. A counter rather than a flag, because the question is not
+   * "is one in flight" but "is *this* the one still wanted".
+   */
+  const reading = useRef(0);
   const [specs, setSpecs] = useState<api.SpecSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -132,21 +152,37 @@ export function useSpecs(): SpecsView {
   }, []);
 
   const select = useCallback((id: string) => {
+    const mine = ++reading.current;
     setSelectedId(id);
+    // Cleared rather than left standing: until the read answers there is no Spec on
+    // screen, and the previous one's document under the new one's name is the same
+    // disagreement a superseded read causes, reached a different way.
+    setDetail(null);
     setDraft(null);
     setRefusal(null);
     void api
       .specRead(id)
-      .then(setDetail)
+      .then((found) => {
+        if (reading.current !== mine) return;
+        setDetail(found);
+      })
       .catch((e: unknown) => {
+        if (reading.current !== mine) return;
         setDetail(null);
         setProblem(describeError(e));
       });
   }, []);
 
-  const adopt = useCallback((next: api.SpecDetail) => {
+  /**
+   * Take an answer from the host, and clear the draft only if it is the one submitted.
+   *
+   * `submitted` is the text the write was sent with. Clearing unconditionally threw away
+   * whatever had been typed while the write was in flight, which is the same defect as a
+   * superseded read: an answer to an older question landing on a newer state.
+   */
+  const adopt = useCallback((next: api.SpecDetail, submitted: string | null) => {
     setDetail(next);
-    setDraft(null);
+    setDraft((current) => (current === submitted ? null : current));
     // The row in the list moves with the detail, so the status chip beside the name is
     // not one write behind what the reader just did.
     setSpecs((current) =>
@@ -158,25 +194,43 @@ export function useSpecs(): SpecsView {
 
   const save = useCallback(() => {
     if (!detail || draft === null) return;
+    const submitted = draft;
     setBusy(true);
     void api
-      .specSave(detail.summary.id, draft)
+      .specSave(detail.summary.id, submitted)
       .then((next) => {
-        adopt(next);
+        adopt(next, submitted);
         pushNotice(`Saved ${next.summary.path}`);
       })
       .catch((e: unknown) => pushNotice(describeError(e)))
       .finally(() => setBusy(false));
   }, [adopt, detail, draft, pushNotice]);
 
+  /**
+   * The digest the host gave with this Spec, which is what Approve names.
+   *
+   * `null` where the file could not be read, and a Spec with no readable file is one
+   * nothing can approve.
+   */
+  const reviewed = detail?.summary.hash ?? null;
+  const approvable = detail !== null && draft === null && reviewed !== null;
+  const notApprovable =
+    detail === null
+      ? "No Spec is selected."
+      : draft !== null
+        ? "The box holds an edit nobody has saved. Approve names the text on disk, so save it first or put the box back."
+        : reviewed === null
+          ? "This Spec's file could not be read, so there is no text to approve."
+          : null;
+
   const approve = useCallback(() => {
-    if (!detail) return;
+    if (!detail || draft !== null || reviewed === null) return;
     setBusy(true);
     setRefusal(null);
     void api
-      .specApprove(detail.summary.id)
+      .specApprove(detail.summary.id, reviewed)
       .then((answer) => {
-        adopt(answer.spec);
+        adopt(answer.spec, null);
         // A refusal is an answer rather than a failure: the reader is looking at the
         // open question and can resolve it without leaving the screen.
         if (!answer.approved) setRefusal(answer.refused_because);
@@ -190,7 +244,7 @@ export function useSpecs(): SpecsView {
       })
       .catch((e: unknown) => pushNotice(describeError(e)))
       .finally(() => setBusy(false));
-  }, [adopt, detail, pushNotice]);
+  }, [adopt, detail, draft, reviewed, pushNotice]);
 
   const revalidate = useCallback(() => {
     if (!detail) return;
@@ -215,7 +269,10 @@ export function useSpecs(): SpecsView {
       setBusy(true);
       void api
         .specResolveQuestion(detail.summary.id, questionId, resolution)
-        .then(adopt)
+        // The draft is the reader's and a resolution did not touch it, so `null` here
+        // means "clear nothing": an answer to a question is not an answer about the
+        // text in the box.
+        .then((next) => adopt(next, null))
         .catch((e: unknown) => pushNotice(describeError(e)))
         .finally(() => setBusy(false));
     },
@@ -236,6 +293,8 @@ export function useSpecs(): SpecsView {
     edit,
     save,
     approve,
+    approvable,
+    notApprovable,
     resolve,
     revalidate,
   };

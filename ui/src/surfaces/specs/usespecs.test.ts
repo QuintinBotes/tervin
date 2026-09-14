@@ -102,6 +102,10 @@ describe("the Specs hook", () => {
   it("keeps_a_refused_approval_as_a_refusal_rather_than_as_a_write_that_happened", async () => {
     const row: api.SpecSummary = {
       id: "spec_1",
+      project_root: "/proj",
+      declared_id: null,
+      hash: "digest-on-disk",
+      approved_hash: null,
       slug: "s",
       title: "S",
       status: "draft",
@@ -170,5 +174,204 @@ describe("the word a spec status is drawn as", () => {
     for (const forbidden of ["changes_requested", "rejected", "implementing", "validated", "closed"]) {
       expect(Object.keys(SPEC_STATUS_WORD)).not.toContain(forbidden);
     }
+  });
+});
+
+/** A summary with everything the surface reads, overridable per case. */
+function summary(over: Partial<api.SpecSummary> = {}): api.SpecSummary {
+  return {
+    id: "spec_1",
+    project_root: "/proj",
+    declared_id: null,
+    hash: "digest-on-disk",
+    approved_hash: null,
+    slug: "one",
+    title: "One",
+    status: "draft",
+    path: "/proj/.tervin/specs/one.md",
+    repos: [],
+    execution_mode: "single_agent",
+    skill_profile: null,
+    open_questions: 0,
+    criteria_total: 0,
+    criteria_met: 0,
+    unparsed_lines: 0,
+    problem: null,
+    listing_truncated: false,
+    updated_at: "2026-09-14T09:00:00Z",
+    approved_at: null,
+    ...over,
+  };
+}
+
+function detailOf(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
+  return {
+    summary: summary(),
+    text: "## Requirements\n\nAs it is on disk.\n",
+    requirements: "As it is on disk.",
+    criteria: [],
+    questions: [],
+    constraints: "",
+    decisions: "",
+    raw: [],
+    read_problem: null,
+    frontmatter_problem: null,
+    findings: [],
+    task_count: 0,
+    ...over,
+  };
+}
+
+describe("what the Specs hook does with two answers and one reader", () => {
+  it("does_not_let_an_earlier_read_land_on_a_later_selection", async () => {
+    // Select A, select B, and A answers last. The surface then shows B as selected with
+    // A's document under it, and Save and Approve act on A: a write aimed at a Spec the
+    // reader is not looking at.
+    const a = detailOf({ summary: summary({ id: "spec_a", slug: "a", title: "A" }) });
+    const b = detailOf({ summary: summary({ id: "spec_b", slug: "b", title: "B" }) });
+    let answerA: (d: api.SpecDetail) => void = () => {};
+    vi.spyOn(api, "specList").mockResolvedValue([a.summary, b.summary]);
+    vi.spyOn(api, "specRead").mockImplementation((id: string) =>
+      id === "spec_a"
+        ? new Promise<api.SpecDetail>((resolve) => {
+            answerA = resolve;
+          })
+        : Promise.resolve(b),
+    );
+
+    const { result } = renderHook(() => useSpecs());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => {
+      result.current.select("spec_a");
+    });
+    await act(async () => {
+      result.current.select("spec_b");
+    });
+    await waitFor(() => expect(result.current.detail?.summary.id).toBe("spec_b"));
+
+    await act(async () => {
+      answerA(a);
+    });
+    expect(result.current.selectedId).toBe("spec_b");
+    expect(
+      result.current.detail?.summary.id,
+      "a superseded read replaced the Spec the reader had moved on to",
+    ).toBe("spec_b");
+  });
+
+  it("keeps_text_typed_while_a_save_was_in_flight_rather_than_discarding_it", async () => {
+    // The unconditional clear in `adopt`. A save answers, the draft is thrown away, and
+    // whatever was typed in the meantime goes with it.
+    const disk = detailOf();
+    let finish: (d: api.SpecDetail) => void = () => {};
+    vi.spyOn(api, "specList").mockResolvedValue([disk.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(disk);
+    vi.spyOn(api, "specSave").mockReturnValue(
+      new Promise<api.SpecDetail>((resolve) => {
+        finish = resolve;
+      }),
+    );
+
+    const { result } = renderHook(() => useSpecs());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => {
+      result.current.select("spec_1");
+    });
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+
+    await act(async () => {
+      result.current.edit("first revision");
+    });
+    await act(async () => {
+      result.current.save();
+    });
+    await act(async () => {
+      result.current.edit("typed while the save was in flight");
+    });
+    await act(async () => {
+      finish(detailOf({ text: "first revision" }));
+    });
+
+    expect(
+      result.current.draft,
+      "text typed during a save was discarded when the save answered",
+    ).toBe("typed while the save was in flight");
+  });
+
+  it("names_the_digest_of_the_text_it_was_shown_when_it_approves", async () => {
+    // Ruling R17 from this side. The host refuses a digest that is not what is on disk,
+    // and it can only do that if the surface says which text it drew.
+    const disk = detailOf();
+    const approve = vi.spyOn(api, "specApprove").mockResolvedValue({
+      approved: true,
+      refused_because: null,
+      promoted: 0,
+      spec: disk,
+    });
+    vi.spyOn(api, "specList").mockResolvedValue([disk.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(disk);
+
+    const { result } = renderHook(() => useSpecs());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => {
+      result.current.select("spec_1");
+    });
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    await act(async () => {
+      result.current.approve();
+    });
+
+    expect(approve).toHaveBeenCalledWith("spec_1", "digest-on-disk");
+  });
+
+  it("refuses_an_approval_of_a_spec_whose_file_could_not_be_read", async () => {
+    // A Spec with no readable file has no text to approve, and the sentence says that
+    // rather than letting the host refuse a digest that does not exist.
+    const gone = detailOf({
+      summary: summary({ hash: null, problem: "No such file or directory" }),
+      text: "",
+      read_problem: "No such file or directory",
+    });
+    vi.spyOn(api, "specList").mockResolvedValue([gone.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(gone);
+
+    const { result } = renderHook(() => useSpecs());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => {
+      result.current.select("spec_1");
+    });
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+
+    expect(result.current.approvable).toBe(false);
+    expect(result.current.notApprovable).toContain("could not be read");
+  });
+
+  it("refuses_an_approval_while_the_box_holds_an_edit_nobody_saved", async () => {
+    // Approve sends an id and the host rereads the file, so approving with a dirty box
+    // approves the disk contents and then throws the edit away. The control says no
+    // instead, and the sentence says what to do about it.
+    const disk = detailOf();
+    const approve = vi.spyOn(api, "specApprove");
+    vi.spyOn(api, "specList").mockResolvedValue([disk.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(disk);
+
+    const { result } = renderHook(() => useSpecs());
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    await act(async () => {
+      result.current.select("spec_1");
+    });
+    await waitFor(() => expect(result.current.detail).not.toBeNull());
+    await act(async () => {
+      result.current.edit("an unsaved revision");
+    });
+
+    expect(
+      result.current.approvable,
+      "a Spec with unsaved text in the box was offered for approval",
+    ).toBe(false);
+    await act(async () => {
+      result.current.approve();
+    });
+    expect(approve, "approve reached the host with an edit unsaved").not.toHaveBeenCalled();
   });
 });

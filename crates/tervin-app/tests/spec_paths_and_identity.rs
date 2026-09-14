@@ -1,0 +1,401 @@
+//! What a Spec command does with the paths beside the one it was thinking about, and
+//! what a board shared by every project on the machine is allowed to call one Spec.
+//!
+//! Fix round 1's findings, driven the way `spec_files_and_review_state.rs` drives the
+//! same bodies: real files in a real temporary project, a real symlink where a symlink
+//! is the point, and a real SQLite board.
+//!
+//! Every claim here is about something *adjacent*. The destination of a save is checked
+//! and the temporary file beside it was not; the listing declines to read an oversized
+//! file and the read path then read it; the slug cannot escape the specs directory and
+//! the specs directory itself could be a link out of the project. A rule applied to one
+//! path and not to the path next to it is not a rule.
+
+use std::path::{Path, PathBuf};
+use tervin_app::work;
+use tervin_work::{Spec, SpecId, SpecStatus, Store as Board};
+
+/// A project directory with `.tervin/specs/` in it, and the board beside it.
+struct Project {
+    dir: tempfile::TempDir,
+}
+
+impl Project {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        std::fs::create_dir_all(dir.path().join(".tervin/specs")).expect("the specs directory");
+        Self { dir }
+    }
+
+    fn root(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn specs(&self) -> PathBuf {
+        self.dir.path().join(".tervin/specs")
+    }
+
+    fn write(&self, name: &str, body: &str) -> PathBuf {
+        let path = self.specs().join(name);
+        std::fs::write(&path, body).expect("write the spec file");
+        path
+    }
+}
+
+/// The key the board scopes a project's Specs by, as `work.rs` computes it.
+fn key(root: &Path) -> String {
+    std::fs::canonicalize(root)
+        .unwrap_or_else(|_| root.to_path_buf())
+        .display()
+        .to_string()
+}
+
+fn board(at: &Path) -> Board {
+    Board::open(&at.join("board.sqlite3")).expect("a board")
+}
+
+const SPEC: &str = "---\n\
+    id: spec_shared\n\
+    title: A spec\n\
+    ---\n\
+    \n\
+    ## Requirements\n\
+    \n\
+    Do the thing.\n\
+    \n\
+    ## Acceptance criteria\n\
+    \n\
+    - [ ] The thing is done\n";
+
+// =========================================================== finding 1: the paths
+
+#[test]
+fn a_planted_temporary_file_is_never_the_file_a_save_writes_through() {
+    // A cloned repository can contain anything, including a symlink sitting at the name
+    // the save is about to use. The destination is checked and the temporary file beside
+    // it was not, and its name was derived from the slug, so the name was guessable.
+    let project = Project::new();
+    let board = board(project.root());
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+    let victim = elsewhere.path().join("victim.txt");
+    std::fs::write(&victim, "the user's own file").expect("write the victim");
+
+    // The name the old implementation derived: `demo.md` with its extension replaced.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&victim, project.specs().join("demo.tervin-tmp"))
+        .expect("plant the link");
+    project.write("demo.md", SPEC);
+
+    let listed = work::list_specs(&board, project.root()).expect("a listing");
+    let id = listed[0].id.clone();
+    let _ = work::save_spec_text(&board, project.root(), &id, "SPEC TEXT WRITTEN BY TERVIN");
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read the victim back"),
+        "the user's own file",
+        "the save followed a symlink somebody else planted and overwrote a file outside \
+         the project"
+    );
+}
+
+#[test]
+fn a_save_of_a_spec_that_is_not_on_disk_yet_still_refuses_a_planted_destination() {
+    // The destination check was an `if let Ok(meta)`, so a path that does not exist
+    // skipped it entirely, which is exactly the case a first save is in.
+    let project = Project::new();
+    let board = board(project.root());
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+    let victim = elsewhere.path().join("victim.txt");
+    std::fs::write(&victim, "the user's own file").expect("write the victim");
+
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&victim, project.specs().join("ghost.tervin-tmp"))
+        .expect("plant the link");
+
+    // A row with no file behind it, which is what a Spec whose file was deleted looks
+    // like, and what the first save of a new one would look like.
+    let now = chrono::Utc::now();
+    let id = SpecId::from("spec_ghost");
+    board
+        .save_spec(&Spec {
+            id: id.clone(),
+            project_root: key(project.root()),
+            declared_id: None,
+            slug: "ghost".to_string(),
+            title: "Ghost".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: tervin_work::ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        })
+        .expect("store the row");
+
+    let _ = work::save_spec_text(&board, project.root(), &id, "SPEC TEXT WRITTEN BY TERVIN");
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read the victim back"),
+        "the user's own file",
+        "a save of a Spec with no file on disk wrote through a planted temporary name"
+    );
+}
+
+#[test]
+fn a_specs_directory_that_is_a_link_out_of_the_project_is_refused_rather_than_followed() {
+    // The slug allowlist stops a name escaping the directory. It says nothing about the
+    // directory, and a cloned repository can make `.tervin/specs` a link to anywhere.
+    let project = Project::new();
+    let board = board(project.root());
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+
+    std::fs::remove_dir_all(project.specs()).expect("take the real directory away");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), project.specs()).expect("link it out");
+
+    let now = chrono::Utc::now();
+    let id = SpecId::from("spec_linked");
+    board
+        .save_spec(&Spec {
+            id: id.clone(),
+            project_root: key(project.root()),
+            declared_id: None,
+            slug: "escaped".to_string(),
+            title: "Escaped".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: tervin_work::ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        })
+        .expect("store the row");
+
+    let refused = work::save_spec_text(&board, project.root(), &id, "written through the link");
+    assert!(
+        refused.is_err(),
+        "a save wrote into a directory that is a symlink out of the project"
+    );
+    assert!(
+        !elsewhere.path().join("escaped.md").exists(),
+        "the file landed outside the project"
+    );
+}
+
+// ======================================================= finding 2: one board, many projects
+
+#[test]
+fn two_projects_that_each_hold_a_spec_of_the_same_name_are_two_specs() {
+    // `paths::board_db()` is one file for the whole machine. A lookup keyed on the slug
+    // alone gives the second project the first one's identity, its status and its Tasks.
+    let alpha = Project::new();
+    let beta = Project::new();
+    let shared = tempfile::tempdir().expect("one board for the machine");
+    let board = board(shared.path());
+
+    alpha.write("design.md", SPEC);
+    beta.write("design.md", SPEC);
+
+    let in_alpha = work::list_specs(&board, alpha.root()).expect("alpha's listing");
+    let in_beta = work::list_specs(&board, beta.root()).expect("beta's listing");
+
+    assert_eq!(in_alpha.len(), 1);
+    assert_eq!(in_beta.len(), 1);
+    assert_ne!(
+        in_alpha[0].id, in_beta[0].id,
+        "two projects' design.md share one board row, so reviewing one reviews the other"
+    );
+    assert!(in_alpha[0]
+        .path
+        .starts_with(&alpha.root().display().to_string()));
+    assert!(in_beta[0]
+        .path
+        .starts_with(&beta.root().display().to_string()));
+
+    // And approving one must not move the other.
+    let now = chrono::Utc::now();
+    board
+        .set_spec_status(&in_alpha[0].id, SpecStatus::Approved, now)
+        .expect("approve alpha's");
+    let beta_again = work::list_specs(&board, beta.root()).expect("beta again");
+    assert_eq!(
+        beta_again[0].status,
+        SpecStatus::Draft,
+        "approving one project's Spec approved another project's"
+    );
+}
+
+// ================================== finding 3: a second file claiming one frontmatter id
+
+#[test]
+fn a_copy_of_a_spec_file_does_not_take_over_the_original_reviewed_state() {
+    // Copy `a.md` to `b.md` keeping the frontmatter id. The adoption branch upserted by
+    // that id, so merely *listing* replaced the original's slug, status and approval with
+    // the copy's `Draft` values and retargeted its questions and Tasks.
+    let project = Project::new();
+    let board = board(project.root());
+    project.write("a.md", SPEC);
+
+    let first = work::list_specs(&board, project.root()).expect("a listing");
+    assert_eq!(first.len(), 1);
+    let original = first[0].id.clone();
+    let now = chrono::Utc::now();
+    board
+        .set_spec_status(&original, SpecStatus::Approved, now)
+        .expect("approve it");
+
+    // The copy arrives, claiming the same id in its frontmatter.
+    project.write("b.md", SPEC);
+    let second = work::list_specs(&board, project.root()).expect("a second listing");
+
+    assert_eq!(second.len(), 2, "both files should be listed");
+    let a = second
+        .iter()
+        .find(|s| s.slug == "a")
+        .expect("the original is still listed");
+    assert_eq!(
+        a.status,
+        SpecStatus::Approved,
+        "listing a copy reset the original's review state"
+    );
+    assert_eq!(a.id, original, "the original's row changed identity");
+    let b = second.iter().find(|s| s.slug == "b").expect("the copy");
+    assert_ne!(b.id, original, "the copy took the original's row");
+}
+
+#[test]
+fn listing_a_spec_again_never_writes_over_the_review_state_it_already_has() {
+    // The narrower half of the same claim, and the one an ordinary rename hit: a listing
+    // is a read of the directory, and the only write it is allowed is the row that was
+    // not there.
+    let project = Project::new();
+    let board = board(project.root());
+    project.write("steady.md", SPEC);
+
+    let first = work::list_specs(&board, project.root()).expect("a listing");
+    let id = first[0].id.clone();
+    let approved_at = chrono::Utc::now();
+    board
+        .set_spec_status(&id, SpecStatus::Approved, approved_at)
+        .expect("approve it");
+
+    for _ in 0..3 {
+        work::list_specs(&board, project.root()).expect("list it again");
+    }
+    let row = board.spec(&id).expect("read it back").expect("the row");
+    assert_eq!(row.status, SpecStatus::Approved);
+    assert!(row.approved_at.is_some(), "the approval moment was erased");
+}
+
+// ============================== finding 5: a save that could not write is not still approved
+
+#[cfg(unix)]
+#[test]
+fn a_save_that_could_not_write_the_file_has_already_taken_the_approval_off() {
+    // R18's ordering, observed rather than argued. The approval is invalidated durably
+    // first, so there is no moment where a replacement document sits on disk under a row
+    // that still says Approved. Injected by making the directory unwritable, which fails
+    // the replacement and nothing else.
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = Project::new();
+    let board = board(project.root());
+    project.write("locked.md", SPEC);
+    let listed = work::list_specs(&board, project.root()).expect("a listing");
+    let id = listed[0].id.clone();
+
+    let now = chrono::Utc::now();
+    board
+        .set_spec_status(&id, SpecStatus::Approved, now)
+        .expect("approve it");
+
+    let mode = std::fs::metadata(project.specs())
+        .expect("the directory")
+        .permissions()
+        .mode();
+    std::fs::set_permissions(project.specs(), std::fs::Permissions::from_mode(0o555))
+        .expect("make it read-only");
+    let refused = work::save_spec_text(&board, project.root(), &id, "a revision");
+    std::fs::set_permissions(project.specs(), std::fs::Permissions::from_mode(mode))
+        .expect("put it back");
+
+    assert!(
+        refused.is_err(),
+        "the write into a read-only directory succeeded"
+    );
+    let row = board.spec(&id).expect("read it back").expect("the row");
+    assert_ne!(
+        row.status,
+        SpecStatus::Approved,
+        "the save failed and the Spec is still approved, so the next one that succeeds \
+         leaves a replacement document under an approval nobody gave it"
+    );
+    assert_eq!(
+        row.spec_hash, None,
+        "the approved digest survived the invalidation"
+    );
+}
+
+// ================================= finding 6: every read path is bounded, or none of them is
+
+#[test]
+fn a_file_too_large_to_read_is_not_parsed_when_it_is_selected_either() {
+    // The listing names it without reading it, which is right, and then leaves the row
+    // selectable. The read path had no size check and no regular-file check, so a
+    // repository-controlled file was parsed in full on selection, repeatedly.
+    let project = Project::new();
+    let board = board(project.root());
+    let body = format!(
+        "## Requirements\n\nA needle in {}.\n",
+        "x".repeat(block_engine::workspace_dir::MAX_MEMBER_BYTES as usize)
+    );
+    project.write("huge.md", &body);
+
+    let listed = work::list_specs(&board, project.root()).expect("a listing");
+    let id = listed[0].id.clone();
+    let detail = work::read_spec(&board, project.root(), &id).expect("the detail");
+
+    assert!(
+        detail.summary.problem.is_some(),
+        "the read path cleared the problem the listing reported"
+    );
+    assert_eq!(
+        detail.requirements, "",
+        "a file past the bound was parsed in full on selection"
+    );
+    assert_eq!(
+        detail.text, "",
+        "a file past the bound was read into the editor"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_spec_path_that_has_become_a_link_is_reported_rather_than_read() {
+    // The listing skips a symlink. The read path resolved the slug and opened whatever
+    // was there, so a link planted after a listing was followed on selection.
+    let project = Project::new();
+    let board = board(project.root());
+    project.write("swap.md", SPEC);
+    let listed = work::list_specs(&board, project.root()).expect("a listing");
+    let id = listed[0].id.clone();
+
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+    let secret = elsewhere.path().join("secret.md");
+    std::fs::write(&secret, "## Requirements\n\nNot yours.\n").expect("write it");
+    std::fs::remove_file(project.specs().join("swap.md")).expect("take the real file away");
+    std::os::unix::fs::symlink(&secret, project.specs().join("swap.md")).expect("the link");
+
+    let detail = work::read_spec(&board, project.root(), &id).expect("the detail");
+    assert!(
+        !detail.text.contains("Not yours"),
+        "the read path followed a link out of the project"
+    );
+    assert!(
+        detail.summary.problem.is_some(),
+        "a path that is not a regular file was read with nothing said"
+    );
+}

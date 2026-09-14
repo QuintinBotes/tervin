@@ -237,6 +237,20 @@ function SpecDetailPanel({ specs, detail }: { specs: SpecsView; detail: api.Spec
   const text = specs.draft ?? detail.text;
   const unchanged = text === detail.text;
   const blocking = detail.findings.filter((finding) => finding.blocks_approval);
+  const approveRefusal =
+    specs.notApprovable ??
+    (blocking.length > 0 ? blocking.map((finding) => finding.message).join(" ") : null);
+  /**
+   * Whether the file has changed since whatever was approved.
+   *
+   * The one thing a status word on its own cannot say. `approved` names a document, so a
+   * Spec approved and then edited on disk is still `approved` and is no longer the thing
+   * anybody approved; holding both digests is what lets the surface say which.
+   */
+  const approvalIsStale =
+    detail.summary.approved_hash !== null &&
+    detail.summary.hash !== null &&
+    detail.summary.approved_hash !== detail.summary.hash;
 
   return (
     <div
@@ -341,11 +355,16 @@ function SpecDetailPanel({ specs, detail }: { specs: SpecsView; detail: api.Spec
             {specs.busy ? "Saving" : "Save to the file"}
           </Button>
         )}
-        {blocking.length === 0 ? (
+        {/* Two conditions, and they are two because they are different facts. The
+            findings are about the document; `approvable` is about the box in front of
+            the reader, and ruling R17 is why it exists: Approve names the digest of the
+            text the host has on disk, so approving with an unsaved edit in the box would
+            approve the old document and throw the edit away. */}
+        {approveRefusal === null ? (
           <Button
             variant="primary"
             onClick={() => specs.approve()}
-            title="Approves this Spec and promotes every Task already filed under it"
+            title="Approves the text above, by its digest, and promotes every Task already filed under it"
             testId="spec-approve"
           >
             {specs.busy ? "Approving" : "Approve this Spec"}
@@ -354,7 +373,7 @@ function SpecDetailPanel({ specs, detail }: { specs: SpecsView; detail: api.Spec
           <Button
             variant="primary"
             disabled
-            disabledReason={blocking.map((finding) => finding.message).join(" ")}
+            disabledReason={approveRefusal}
             onClick={() => specs.approve()}
             testId="spec-approve"
           >
@@ -376,6 +395,17 @@ function SpecDetailPanel({ specs, detail }: { specs: SpecsView; detail: api.Spec
       {specs.refusal !== null && (
         <span className="meta" data-testid="spec-refusal" style={{ textWrap: "pretty", maxWidth: "76ch" }}>
           {specs.refusal}
+        </span>
+      )}
+
+      {approvalIsStale && (
+        <span
+          className="meta"
+          data-testid="spec-approval-stale"
+          style={{ textWrap: "pretty", maxWidth: "76ch" }}
+        >
+          This Spec was approved, and the file has changed since. What is above is not
+          the text anybody approved.
         </span>
       )}
 

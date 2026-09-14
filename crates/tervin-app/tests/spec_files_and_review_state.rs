@@ -36,6 +36,14 @@ impl Fixture {
         self.dir.path()
     }
 
+    /// The key the board scopes this project's Specs by, as `work.rs` computes it.
+    fn key(&self) -> String {
+        std::fs::canonicalize(self.dir.path())
+            .unwrap_or_else(|_| self.dir.path().to_path_buf())
+            .display()
+            .to_string()
+    }
+
     fn write(&self, slug: &str, body: &str) -> PathBuf {
         let path = self.dir.path().join(".tervin/specs").join(slug);
         std::fs::write(&path, body).expect("write the spec file");
@@ -90,10 +98,18 @@ fn a_spec_file_nobody_has_reviewed_is_listed_as_a_draft_and_keeps_that_id_next_t
         SpecStatus::Draft,
         "a file nobody has reviewed is a draft, not an approved Spec"
     );
-    assert_eq!(
+    // Ruling R16: the row's id is minted here and the frontmatter's is reported beside
+    // it. That id is the file's claim about itself, so a file a stranger wrote would
+    // otherwise name a row in this database.
+    assert_ne!(
         summary.id.as_str(),
         "spec_0192abc",
-        "the frontmatter's own id is what the row is adopted under"
+        "the file's own claim about its id became the board's key for it"
+    );
+    assert_eq!(
+        summary.declared_id.as_ref().map(SpecId::as_str),
+        Some("spec_0192abc"),
+        "the id the file claims was not reported"
     );
 
     // The identity has to survive the next launch, or every command that names a Spec
@@ -218,6 +234,8 @@ fn a_slug_that_would_leave_the_specs_directory_is_refused_and_writes_nothing() {
     f.board
         .save_spec(&Spec {
             id: id.clone(),
+            project_root: f.key(),
+            declared_id: None,
             slug: "../../escaped".to_string(),
             title: "Escaped".to_string(),
             status: SpecStatus::Draft,
@@ -246,7 +264,14 @@ fn approving_a_spec_with_an_open_question_is_refused_and_names_the_question() {
     let listed = work::list_specs(&f.board, f.root()).expect("a listing");
     let id = listed[0].id.clone();
 
-    let result = work::approve_spec(&f.board, f.root(), &id).expect("an answer");
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    let result = work::approve_spec(
+        &f.board,
+        f.root(),
+        &id,
+        block_engine::run::spec_hash(&detail.text),
+    )
+    .expect("an answer");
     assert!(
         !result.approved,
         "a Spec with an unanswered question was approved"
@@ -302,7 +327,14 @@ fn approving_a_spec_promotes_its_backlog_tasks_and_records_the_approval_as_the_m
         .create_task(&task, &MoveActor::Person)
         .expect("file the task");
 
-    let result = work::approve_spec(&f.board, f.root(), &id).expect("an answer");
+    let detail = work::read_spec(&f.board, f.root(), &id).expect("the detail");
+    let result = work::approve_spec(
+        &f.board,
+        f.root(),
+        &id,
+        block_engine::run::spec_hash(&detail.text),
+    )
+    .expect("an answer");
     assert!(result.approved, "{:?}", result.refused_because);
     assert_eq!(
         result.promoted, 1,

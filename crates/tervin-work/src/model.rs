@@ -43,12 +43,40 @@ pub fn mint_id(prefix: &str) -> String {
 /// where it is in its lifecycle, and when somebody approved it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Spec {
+    /// A surrogate key, minted by whoever files the row.
+    ///
+    /// **Not the id in the file's frontmatter**, which is ruling R16 and the finding
+    /// under it: that id is the file's claim about itself, so a file a stranger wrote
+    /// would otherwise name a row in this database, and a copy of a spec file keeping its
+    /// frontmatter took over the original's review state on the next listing. What
+    /// identifies the Spec is [`Spec::project_root`] and [`Spec::slug`] together.
     pub id: SpecId,
+    /// The project this Spec's file belongs to, as its root directory in text.
+    ///
+    /// **This database is one file for the whole machine.** Without this column two
+    /// projects that each hold a `design.md` are one Spec: reviewing one gives the other
+    /// its identity and its approval, approving one promotes the other's Tasks, and
+    /// saving one writes the other's row.
+    ///
+    /// `String` rather than `PathBuf` for the reason [`Task::worktree`] gives: the field
+    /// crosses IPC as JSON, which a path that is not UTF-8 could not survive.
+    ///
+    /// A Spec cannot be shared between projects, and it already could not: its text is a
+    /// file in one repository. `repos` is about where its Tasks are *launched*, which is
+    /// a different question.
+    pub project_root: String,
     /// The `<slug>` of the file, which is how the Spec is found on disk.
     ///
     /// Kept beside the id rather than derived from the title, because a title is edited
-    /// and a file is renamed, and the id in the frontmatter is what survives both.
+    /// and a file is renamed.
     pub slug: String,
+    /// The id the file's frontmatter claims, where it claims one.
+    ///
+    /// Stored and never used as a key. What it is for is the question "does another file
+    /// in this project claim this id", which is reported rather than resolved: two files
+    /// claiming one id is a fact about the repository, and picking a winner would hand
+    /// one Spec's review state to the other.
+    pub declared_id: Option<SpecId>,
     pub title: String,
     pub status: SpecStatus,
     /// The repositories the Spec's Tasks are launched against, in the file's own order.

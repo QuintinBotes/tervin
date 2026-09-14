@@ -1071,24 +1071,79 @@ its own `//!` header; `every_command_here_is_named_in_the_path_argument_above` h
 `the_path_audit_names_every_command_that_takes_one` holds the first. None of the six takes a path
 from the webview: each names a `SpecId`, the row's stored slug decides the file, and a slug that
 is not a file name is refused by `spec_file` before anything is opened, on the read routes as
-well as on the write one. `spec_list` is the only route that discovers anything, and it reuses
-`workspace_dir`'s own two numbers rather than inventing a pair: at most `MAX_MEMBERS` files, and
-`MAX_MEMBER_BYTES` per file read from the directory entry so an enormous file is *named* without
-being read. A symlink is skipped rather than followed, because a cloned repository can link to
-`/`. `spec_save` is the one write, atomic through a rename, and it is ungated for
-`notebook_save`'s reason: consent gates a committed command line reaching a prompt, and saving a
-document is not that.
+well as on the write one. `spec_save` is the one write, and it is ungated for `notebook_save`'s
+reason: consent gates a committed command line reaching a prompt, and saving a document is not
+that.
+
+**The rule is applied to the path beside the one in question, and the first round of that module
+got it wrong three times.** Each is worth naming, because each is the same mistake in a different
+place. The save checked its *destination* for a symlink and not the temporary file next to it,
+whose name it derived from the slug, so a cloned repository could plant
+`.tervin/specs/<slug>.tervin-tmp` pointing anywhere the user can write and a save would overwrite
+the target; and because the destination check was an `if let Ok(meta)`, a path that did not exist
+skipped it entirely, which is exactly the case a first save is in. The listing skipped a symlinked
+*file* and followed a symlinked *directory*, so `.tervin/specs` itself being a link escaped the
+confinement the slug allowlist was there to provide. And the listing declined to read an oversized
+file, correctly, while the read path parsed the same file in full on selection with no size check
+and no regular-file check at all.
+
+So the checks are by path rather than by command. `specs_dir` walks `.tervin` and then
+`.tervin/specs` and requires each to be a real directory, with `create_dir` rather than
+`create_dir_all` so no level is made without being checked; missing is not a failure, because most
+repositories have no `.tervin/specs`. `read_snapshot` is ruling R19 and is the only reader:
+`symlink_metadata`, a regular-file check, `MAX_MEMBER_BYTES` read from the entry rather than from
+the bytes, and then exactly one read, from which the parsed sections, the editor's text and the
+digest are all derived, because two reads of a file somebody is editing are two documents. The
+temporary file is created with `create_new`, which is `O_CREAT | O_EXCL` and so refuses an
+existing path, a symlink included, and its name carries a fresh uuid rather than the slug, which
+closes the same hole from the other side and the race two windows had on one predictable name.
+
+**A Spec is identified by its project root and its slug, never by the id in its frontmatter**,
+which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
+alone made two projects that each hold a `design.md` into one Spec: reviewing one gave the other
+its identity and its approval, approving one promoted the other's Tasks, and saving one wrote the
+other's row. `specs` therefore carries `project_root`, `tervin-work`'s `Store::specs` takes it and
+there is no unscoped reader, and the unique key is `(project_root, slug)`. That is schema version
+2 with the crate's first real `UPGRADES` entry, which is also what gave its migration test a
+second step to run rather than a simulated one. The frontmatter id is not the key either, and that
+is the same ruling from the other side: it is the file's claim about itself, so a file a stranger
+wrote would otherwise name a row in your database. It is stored as `declared_id` and reported;
+two files in one project claiming one id is a fact about the repository, and the honest answer is
+to say so on both rows rather than to pick a winner, because picking one hands a reviewed Spec's
+state to a copy nobody has read.
 
 **A spec file the board has never seen is adopted as a `Draft`, which is a write on a read and
 is written down because it is surprising.** The alternative is a summary with no `SpecStatus` at
 all, and then every command that names a Spec carries a second arm for a Spec with no identity
 yet. `Draft` is not a guess: it is "being written, not yet asked to be reviewed", which is the
-true state of a file nobody in this database has reviewed. The id comes from the file's
-frontmatter where it names one, because that is what survives a rename of the slug; where it does
-not, one is minted and stored and is **not** written back into the file, because section 8.2 says
-the file is written only by `spec_save` on an explicit Save. A frontmatter id that disagrees with
-the stored one is reported as a finding rather than reconciled: picking one silently would either
-move the review state to a new Spec or ignore what the file says.
+true state of a file nobody in this database has reviewed. **Adoption creates and never
+overwrites**: `Store::adopt_spec` is one transaction that inserts or does nothing and then reads
+back whichever row is there, so two windows opening one project cannot both decide the row is
+absent, and a listing can never write `Draft` over an approval. The one field a listing keeps in
+step with the file is `declared_id`, which decides nothing; the status, the approval and the
+approved digest are what somebody decided. Nothing is written back into the file, because section
+8.2 says the file is written only by `spec_save` on an explicit Save.
+
+**An approval names a document rather than a row**, which is ruling R17. `spec_approve` takes the
+digest of the text the surface displayed, reads one bounded snapshot of its own, and refuses a
+mismatch with a sentence saying the file changed since it was read. Without it an edit landing
+between the surface drawing the Spec and the reader pressing Approve was approved unseen and every
+Task under the Spec was promoted on it, which is the honesty rule in its plainest form: approving
+a document you were not shown is the interface claiming a certainty the user never gave it. The
+digest is `block_engine::run::spec_hash`, the function `runs.spec_hash` is computed with, because
+two hash functions for one concept is the drift the one-list rule exists to prevent; it is stored
+in `specs.spec_hash`, so a surface holding both it and the current file's digest can say that a
+Spec is approved *and* is no longer the text anybody approved.
+
+**A save invalidates before it replaces**, which is ruling R18. The rename commits before any
+database write could, so a database error or a process killed between the two left a replacement
+document on disk under a row still reading `Approved` with the previous text's digest in it, and
+the error neither restored the file nor invalidated the approval. The order is now: take the
+approval off durably, replace the file, then record the metadata the new text implies. A process
+that dies at any point leaves a Spec that is not approved beside a file that is either the old one
+or the new one, and no combination of those is a claim about a document nobody agreed to. A retry
+tells the interrupted state from a save that never happened by the pair `status` and `spec_hash`:
+never started is `Approved` with a digest, interrupted is `Clarifying` with none.
 
 ## Compiling is not running, and one enum says which
 

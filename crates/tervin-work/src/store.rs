@@ -30,26 +30,48 @@ use tervin_core::{GateKind, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timest
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// One, and it is one rather than a continuation of `block-engine`'s numbering: this is
-/// a different file with a version of its own, and borrowing that crate's number would
-/// make two unrelated schemas move together for the rest of the product's life.
-const SCHEMA_VERSION: i64 = 1;
+/// Two since phase 3's fix round, and it is its own number rather than a continuation of
+/// `block-engine`'s: this is a different file with a version of its own, and borrowing
+/// that crate's number would make two unrelated schemas move together for the rest of
+/// the product's life.
+const SCHEMA_VERSION: i64 = 2;
 
 /// Ordered steps that bring an older database forward, oldest first.
 ///
-/// Empty, and it has to be. This commit is the one that creates every table below, so
-/// there is no database in the world at a version before [`SCHEMA_VERSION`] for a step
-/// to run on, and an entry written here now would be dead code that nobody can test.
-///
 /// A step belongs here when a change can be expressed neither by one more `CREATE TABLE
 /// IF NOT EXISTS` in the batch nor by adding a column to a table that already exists,
-/// which in practice means a table that has to be rebuilt, a column whose stored meaning
-/// changed under it, or a backfill that must run once rather than on every open. Such a
-/// change is written twice in one commit, into the batch so a fresh database is created
-/// holding it and as an entry here so an existing one is brought to it, and
-/// [`SCHEMA_VERSION`] rises to the new step's number in that same commit or the step
-/// never runs.
-const UPGRADES: &[(i64, &str)] = &[];
+/// which in practice means a table that has to be rebuilt, an index whose key changed, a
+/// column whose stored meaning changed under it, or a backfill that must run once rather
+/// than on every open. Such a change is written twice in one commit, into the batch so a
+/// fresh database is created holding it and as an entry here so an existing one is
+/// brought to it, and [`SCHEMA_VERSION`] rises to the new step's number in that same
+/// commit or the step never runs.
+///
+/// **Step 2 is ruling R16.** `paths::board_db()` is one file for the whole machine, and
+/// a Spec was looked up by its slug alone, so two projects that each held a `design.md`
+/// shared one row: reviewing one gave the other its identity and its approval, and
+/// approving one promoted the other's Tasks. A Spec's identity is now the project root
+/// and the slug together, which is a column and a different unique key, and neither can
+/// be expressed by the batch alone on a file that already exists.
+///
+/// `declared_id` arrives with it and is the same ruling from the other side: the id in a
+/// file's frontmatter is the file's claim about itself, it is not the row's identity, and
+/// two files claiming one id is a fact to report rather than a collision to resolve.
+/// Storing it is what lets any route answer "does another file in this project claim
+/// this id" with one query rather than by reading the directory again.
+///
+/// The `DEFAULT ''` on `project_root` cannot make the new unique index fail on an
+/// existing file: at schema 1 `specs_slug` already forbade two rows sharing a slug, so
+/// every row collapsing to one project root is still unique on `(project_root, slug)`.
+const UPGRADES: &[(i64, &str)] = &[(
+    2,
+    r#"
+    ALTER TABLE specs ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    ALTER TABLE specs ADD COLUMN declared_id TEXT;
+    DROP INDEX IF EXISTS specs_slug;
+    CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug ON specs(project_root, slug);
+    "#,
+)];
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkError {
@@ -273,13 +295,40 @@ impl Store {
         // the file would be stamped 2 holding a version-1 shape with nothing that would
         // ever offer it the step again.
         let tx = conn.transaction()?;
+
+        // **The steps run before the batch, and the first real step is what decided it.**
+        // The batch describes the *current* shape, so the moment a step adds a column the
+        // batch's own index over that column cannot run on a file that has not had the
+        // step: `CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug ON specs(project_root, slug)`
+        // fails with "no such column" against a version-1 `specs`, which is exactly the
+        // file the step exists for. Running the steps first makes the batch always see
+        // the shape it was written against.
+        //
+        // The order is safe in both directions because of `version_to_upgrade_from`: a
+        // fresh file reports `from == SCHEMA_VERSION`, so no step runs on it at all and
+        // the batch creates everything; a step therefore only ever runs on a file that
+        // already holds the tables. What it costs is the mirror constraint, written down
+        // so the next step does not discover it the way this one did: **a step may not
+        // depend on a table the batch creates in the same commit.** A change that adds a
+        // table and backfills into it writes the `CREATE TABLE` into the step as well as
+        // into the batch.
+        Self::apply_upgrades(&tx, from, steps)?;
+
         tx.execute_batch(
             r#"
             -- A Spec's review state. The text is a file in the repository and is not
             -- here; decision 6 put it there so it is versioned with the code.
             CREATE TABLE IF NOT EXISTS specs (
                 id             TEXT PRIMARY KEY,
+                -- The project this Spec's file belongs to, as text. This database is one
+                -- file for the whole machine, so without it two projects that each hold
+                -- a design.md are one Spec: ruling R16.
+                project_root   TEXT NOT NULL DEFAULT '',
                 slug           TEXT NOT NULL,
+                -- The id the file's frontmatter claims for itself, where it claims one.
+                -- Stored and never used as a key: a file a stranger wrote would otherwise
+                -- name a row in this database.
+                declared_id    TEXT,
                 title          TEXT NOT NULL,
                 status         TEXT NOT NULL,
                 -- JSON array, in the frontmatter's own order. A table of its own would
@@ -292,9 +341,10 @@ impl Store {
                 updated_at     TEXT NOT NULL,
                 approved_at    TEXT
             );
-            -- The slug is the filename, and two Specs claiming one file is a mistake
-            -- rather than a feature.
-            CREATE UNIQUE INDEX IF NOT EXISTS specs_slug ON specs(slug);
+            -- The file is the project root and the slug together, and two Specs claiming
+            -- one file is a mistake rather than a feature.
+            CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug
+                ON specs(project_root, slug);
 
             CREATE TABLE IF NOT EXISTS spec_questions (
                 id          TEXT PRIMARY KEY,
@@ -423,7 +473,6 @@ impl Store {
             CREATE INDEX IF NOT EXISTS gate_requests_task ON gate_requests(task_id);
             "#,
         )?;
-        Self::apply_upgrades(&tx, from, steps)?;
         // The stamp is inside the transaction with the schema it describes, so the two
         // cannot disagree in either direction: a version recorded without the step that
         // earns it is a database that will never be offered that step again, and a shape
@@ -435,11 +484,13 @@ impl Store {
 
     /// Run the steps a database at `from` has not had, in slice order.
     ///
-    /// `steps` is a parameter rather than [`UPGRADES`] read directly, so the selection
-    /// can be exercised against steps that exist. That slice is empty and will be for as
-    /// long as this schema is at version 1, and a seam nothing has ever run is a seam
-    /// whose shape nobody knows. See
-    /// `an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not`.
+    /// `steps` is a parameter rather than [`UPGRADES`] read directly, so the *selection*
+    /// can be exercised against more steps than the one that exists;
+    /// `an_ordered_step_runs_on_a_database_behind_it_and_never_on_one_that_is_not` is
+    /// that check. It was written when [`UPGRADES`] was empty and the second step was
+    /// simulated, and its own comment said so. There is a real one now, ruling R16's,
+    /// and `a_board_written_at_schema_one_is_brought_forward_by_the_step_that_earns_it`
+    /// runs it against a database actually holding the older shape.
     fn apply_upgrades(conn: &Connection, from: i64, steps: &[(i64, &str)]) -> Result<()> {
         for (version, sql) in steps {
             if *version > from {
@@ -460,10 +511,13 @@ impl Store {
         let conn = self.conn.lock();
         conn.execute(
             "INSERT INTO specs
-                (id, slug, title, status, repos, execution_mode, skill_profile,
-                 spec_hash, created_at, updated_at, approved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                (id, project_root, slug, declared_id, title, status, repos,
+                 execution_mode, skill_profile, spec_hash, created_at, updated_at,
+                 approved_at)
+             VALUES (?1, ?12, ?2, ?13, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
+                project_root = excluded.project_root,
+                declared_id = excluded.declared_id,
                 slug = excluded.slug,
                 title = excluded.title,
                 status = excluded.status,
@@ -486,14 +540,16 @@ impl Store {
                 rfc3339(&spec.created_at),
                 rfc3339(&spec.updated_at),
                 spec.approved_at.as_ref().map(rfc3339),
+                spec.project_root,
+                spec.declared_id.as_ref().map(SpecId::as_str),
             ],
         )
         .map_err(|error| {
             if is_a_duplicate(&error) {
                 WorkError::Invalid(format!(
-                    "another spec already uses the slug {:?}, which is the name of its \
-                     file and cannot be shared",
-                    spec.slug
+                    "another spec in {:?} already uses the slug {:?}, which is the name \
+                     of its file and cannot be shared",
+                    spec.project_root, spec.slug
                 ))
             } else {
                 WorkError::Sqlite(error)
@@ -513,14 +569,181 @@ impl Store {
         .transpose()
     }
 
-    /// Every Spec, newest first.
-    pub fn specs(&self) -> Result<Vec<Spec>> {
+    /// Every Spec in one project, newest first.
+    ///
+    /// Scoped, and there is deliberately no unscoped reader: this database is one file
+    /// for the whole machine, so "every Spec" is a question about somebody's laptop
+    /// rather than about the project in front of them, and a lookup that answered it
+    /// would be the one ruling R16 exists to forbid.
+    pub fn specs(&self, project_root: &str) -> Result<Vec<Spec>> {
         let conn = self.conn.lock();
-        let mut stmt = conn.prepare("SELECT * FROM specs ORDER BY created_at DESC")?;
-        let rows = stmt.query_map([], |row| Ok(spec_from_row(row)))?;
+        let mut stmt =
+            conn.prepare("SELECT * FROM specs WHERE project_root = ?1 ORDER BY created_at DESC")?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(spec_from_row(row)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()
+    }
+
+    /// The Spec one project's file is filed under, if the board has seen it.
+    pub fn spec_by_slug(&self, project_root: &str, slug: &str) -> Result<Option<Spec>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT * FROM specs WHERE project_root = ?1 AND slug = ?2",
+            params![project_root, slug],
+            |row| Ok(spec_from_row(row)),
+        )
+        .optional()?
+        .transpose()
+    }
+
+    /// The other Specs in this project whose file claims the same frontmatter id.
+    ///
+    /// A question rather than a resolution. Two files claiming one id is a fact about
+    /// the repository, and the honest answer is to say so on both rows rather than to
+    /// pick a winner: picking one would take the review state of a Spec somebody has
+    /// read and give it to a copy nobody has.
+    pub fn specs_declaring(
+        &self,
+        project_root: &str,
+        declared_id: &str,
+        except: &SpecId,
+    ) -> Result<Vec<Spec>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT * FROM specs
+              WHERE project_root = ?1 AND declared_id = ?2 AND id <> ?3
+              ORDER BY slug",
+        )?;
+        let rows = stmt.query_map(params![project_root, declared_id, except.as_str()], |row| {
+            Ok(spec_from_row(row))
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .collect()
+    }
+
+    /// File a Spec the board has never seen, and answer with whichever row is now there.
+    ///
+    /// **Creates and never overwrites**, which is the fix for the defect that made a copy
+    /// of a spec file take over the original's review state: an upsert keyed on the id in
+    /// the frontmatter replaced an approved Spec's slug, status, timestamps and approval
+    /// with the copy's `Draft` values, so merely *listing* retargeted its questions and
+    /// its Tasks.
+    ///
+    /// One statement and one transaction, so two windows opening the same project cannot
+    /// both decide the row is absent: the insert either wins or does nothing, and the
+    /// select that follows it reads the row the winner wrote.
+    pub fn adopt_spec(&self, spec: &Spec) -> Result<Spec> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO specs
+                (id, project_root, slug, declared_id, title, status, repos,
+                 execution_mode, skill_profile, spec_hash, created_at, updated_at,
+                 approved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+             ON CONFLICT(project_root, slug) DO NOTHING",
+            params![
+                spec.id.as_str(),
+                spec.project_root,
+                spec.slug,
+                spec.declared_id.as_ref().map(SpecId::as_str),
+                spec.title,
+                wire(spec.status)?,
+                serde_json::to_string(&spec.repos)?,
+                wire(spec.execution_mode)?,
+                spec.skill_profile,
+                spec.spec_hash,
+                rfc3339(&spec.created_at),
+                rfc3339(&spec.updated_at),
+                spec.approved_at.as_ref().map(rfc3339),
+            ],
+        )?;
+        let found = tx
+            .query_row(
+                "SELECT * FROM specs WHERE project_root = ?1 AND slug = ?2",
+                params![spec.project_root, spec.slug],
+                |row| Ok(spec_from_row(row)),
+            )
+            .optional()?
+            .transpose()?;
+        tx.commit()?;
+        found.ok_or_else(|| {
+            WorkError::Invalid(format!(
+                "the spec {:?} was neither found nor created in {:?}",
+                spec.slug, spec.project_root
+            ))
+        })
+    }
+
+    /// Record what a file now claims its own id to be.
+    ///
+    /// Metadata and not review state, which is the line [`Self::adopt_spec`] draws: a
+    /// listing may keep this in step with the file, because it decides nothing, and may
+    /// not touch the status or the approval, because those are what somebody decided.
+    pub fn set_declared_id(&self, id: &SpecId, declared_id: Option<&str>) -> Result<()> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE specs SET declared_id = ?2 WHERE id = ?1",
+            params![id.as_str(), declared_id],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        Ok(())
+    }
+
+    /// Approve a Spec, naming the text that was approved.
+    ///
+    /// **Ruling R17.** The digest is `block_engine::run::spec_hash` of the snapshot the
+    /// reader was shown, which is the same value `runs.spec_hash` carries, so a Run and
+    /// an approval can be said to be about one document rather than about one row. An
+    /// approval with nothing in this column names a row, and a row is edited.
+    pub fn record_approval(&self, id: &SpecId, spec_hash: &str, at: Timestamp) -> Result<()> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE specs
+                SET status = ?2, spec_hash = ?3, updated_at = ?4, approved_at = ?4
+              WHERE id = ?1",
+            params![
+                id.as_str(),
+                wire(SpecStatus::Approved)?,
+                spec_hash,
+                rfc3339(&at)
+            ],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        Ok(())
+    }
+
+    /// Take an approval off a Spec, durably, before anything replaces its file.
+    ///
+    /// **Ruling R18, and the order is the whole of it.** The rename that replaces a spec
+    /// file commits before any database write could, so a database error or a kill
+    /// between the two left a replacement document on disk under a row still reading
+    /// `Approved` with the previous text's digest in it. Invalidating first makes that
+    /// state unreachable: a process that dies at any point leaves a Spec that is not
+    /// approved, beside a file that is either the old one or the new one, and neither
+    /// combination is a claim about a document nobody agreed to.
+    ///
+    /// `approved_at` is deliberately not cleared. It is the moment somebody approved
+    /// something, which remains true; what is cleared is the claim that the approval is
+    /// *current*, which is the status and the digest together.
+    pub fn invalidate_approval(&self, id: &SpecId, at: Timestamp) -> Result<()> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE specs
+                SET status = ?2, spec_hash = NULL, updated_at = ?3
+              WHERE id = ?1",
+            params![id.as_str(), wire(SpecStatus::Clarifying)?, rfc3339(&at)],
+        )?;
+        if changed == 0 {
+            return Err(WorkError::SpecNotFound(id.clone()));
+        }
+        Ok(())
     }
 
     /// Move a Spec to a new lifecycle status.
@@ -1226,6 +1449,10 @@ fn spec_from_row(row: &Row<'_>) -> Result<Spec> {
             &row.get::<_, String>("execution_mode")?,
         )?,
         repos: serde_json::from_str(&row.get::<_, String>("repos")?)?,
+        project_root: row.get("project_root")?,
+        declared_id: row
+            .get::<_, Option<String>>("declared_id")?
+            .map(SpecId::from_external),
         slug: row.get("slug")?,
         title: row.get("title")?,
         skill_profile: row.get("skill_profile")?,
@@ -1602,12 +1829,238 @@ mod tests {
     }
 
     #[test]
+    fn a_board_written_at_schema_one_is_brought_forward_by_the_step_that_earns_it() {
+        // The real second step, ruling R16's, run against a database actually holding the
+        // shape it is for. The fixture is written here rather than by the build that
+        // shipped schema 1, which is weaker than the ledger's fixture and is said rather
+        // than glossed: what it proves is that the step runs and does what it says, not
+        // that a file some earlier Tervin wrote is byte-identical to this.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v1.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE specs (
+                    id             TEXT PRIMARY KEY,
+                    slug           TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    repos          TEXT NOT NULL,
+                    execution_mode TEXT NOT NULL,
+                    skill_profile  TEXT,
+                    spec_hash      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    approved_at    TEXT
+                );
+                CREATE UNIQUE INDEX specs_slug ON specs(slug);
+                INSERT INTO specs VALUES
+                    ('spec_old', 'design', 'Design', 'approved', '[]', 'single_agent',
+                     NULL, NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z',
+                     '2026-09-01T00:00:00Z');
+                "#,
+            )
+            .expect("the version 1 shape");
+            conn.pragma_update(None, "user_version", 1)
+                .expect("stamp 1");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // The row is where it was, under the empty project root the column defaults to.
+        // Not silently adopted into whichever project happens to open the board next:
+        // this build cannot know which project wrote it, and guessing would be the
+        // sharing R16 exists to stop, one migration later.
+        let brought = store.specs("").expect("the rows");
+        assert_eq!(brought.len(), 1);
+        assert_eq!(brought[0].slug, "design");
+        assert_eq!(
+            brought[0].status,
+            SpecStatus::Approved,
+            "the step rewrote review state"
+        );
+        assert_eq!(brought[0].project_root, "");
+        assert_eq!(brought[0].declared_id, None);
+
+        // And the key moved with it: the old index is gone and two projects may now hold
+        // one slug, which is the whole of what the step is for.
+        let conn = Connection::open(&path).expect("read it back");
+        let indexes: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'specs' ORDER BY name")
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert!(
+            indexes.contains(&"specs_project_slug".to_string()),
+            "the new unique key was not created: {indexes:?}"
+        );
+        assert!(
+            !indexes.contains(&"specs_slug".to_string()),
+            "the old slug-only unique key survived: {indexes:?}"
+        );
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn two_projects_may_each_hold_a_spec_of_the_same_name() {
+        // Ruling R16 at the level it is stored. `paths::board_db()` is one file for the
+        // whole machine, so a slug-only key made two projects' `design.md` one Spec.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let make = |root: &str| Spec {
+            id: SpecId::new(),
+            project_root: root.to_string(),
+            declared_id: None,
+            slug: "design".to_string(),
+            title: "Design".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        let alpha = make("/projects/alpha");
+        let beta = make("/projects/beta");
+        store.save_spec(&alpha).expect("alpha's");
+        store.save_spec(&beta).expect("beta's");
+
+        assert_eq!(store.specs("/projects/alpha").expect("alpha").len(), 1);
+        assert_eq!(store.specs("/projects/beta").expect("beta").len(), 1);
+        store
+            .record_approval(&alpha.id, "deadbeef", now)
+            .expect("approve alpha's");
+        assert_eq!(
+            store
+                .spec_by_slug("/projects/beta", "design")
+                .expect("beta's row")
+                .expect("a row")
+                .status,
+            SpecStatus::Draft,
+            "approving one project's Spec approved another project's"
+        );
+
+        // And one project still cannot hold two Specs of one name.
+        let mut impostor = make("/projects/alpha");
+        impostor.title = "A different Spec claiming the same file".to_string();
+        assert!(matches!(
+            store.save_spec(&impostor),
+            Err(WorkError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn adopting_a_spec_that_is_already_there_returns_it_rather_than_replacing_it() {
+        // The fix for a listing that reset review state. A second adoption of the same
+        // file answers with the row that is there, approval and all.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let make = || Spec {
+            id: SpecId::new(),
+            project_root: "/projects/alpha".to_string(),
+            declared_id: Some(SpecId::from("spec_claimed")),
+            slug: "design".to_string(),
+            title: "Design".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+
+        let first = store.adopt_spec(&make()).expect("the first adoption");
+        store
+            .record_approval(&first.id, "deadbeef", now)
+            .expect("approve it");
+
+        let again = store.adopt_spec(&make()).expect("a second adoption");
+        assert_eq!(
+            again.id, first.id,
+            "adoption minted a second row for one file"
+        );
+        assert_eq!(
+            again.status,
+            SpecStatus::Approved,
+            "adoption wrote Draft over an approval"
+        );
+        assert_eq!(again.spec_hash.as_deref(), Some("deadbeef"));
+
+        // And a second file claiming the same frontmatter id is a report, not a merge.
+        let mut copy = make();
+        copy.slug = "design-copy".to_string();
+        let copied = store.adopt_spec(&copy).expect("the copy");
+        assert_ne!(copied.id, first.id);
+        let clashing = store
+            .specs_declaring("/projects/alpha", "spec_claimed", &copied.id)
+            .expect("the others claiming it");
+        assert_eq!(
+            clashing.iter().map(|s| s.slug.as_str()).collect::<Vec<_>>(),
+            vec!["design"]
+        );
+    }
+
+    #[test]
+    fn an_invalidated_approval_keeps_the_moment_and_drops_the_claim() {
+        // Ruling R18's half of the record. `approved_at` is when somebody approved
+        // something and stays true; the status and the digest together are the claim that
+        // the approval is current, and those are what a save takes off before it writes.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/projects/alpha".to_string(),
+            declared_id: None,
+            slug: "design".to_string(),
+            title: "Design".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec");
+        store
+            .record_approval(&spec.id, "deadbeef", now)
+            .expect("approve it");
+        store
+            .invalidate_approval(&spec.id, now)
+            .expect("take it off");
+
+        let row = store
+            .spec(&spec.id)
+            .expect("read it back")
+            .expect("the row");
+        assert_eq!(row.status, SpecStatus::Clarifying);
+        assert_eq!(row.spec_hash, None, "the approved digest survived");
+        assert!(
+            row.approved_at.is_some(),
+            "the moment somebody approved something was erased, and it still happened"
+        );
+    }
+
+    #[test]
     fn a_task_round_trips_every_column_it_carries() {
         let (_dir, store) = store();
         let now = tervin_core::now();
 
         let spec = Spec {
             id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
             slug: "port-isolation".to_string(),
             title: "Port isolation".to_string(),
             status: SpecStatus::Approved,
@@ -1807,6 +2260,8 @@ mod tests {
         let now = tervin_core::now();
         let spec = Spec {
             id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
             slug: "board".to_string(),
             title: "Board".to_string(),
             status: SpecStatus::Draft,
@@ -2070,6 +2525,8 @@ mod tests {
         let now = tervin_core::now();
         let spec = Spec {
             id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
             slug: "ports".to_string(),
             title: "Ports".to_string(),
             status: SpecStatus::Clarifying,
@@ -2165,6 +2622,8 @@ mod tests {
         let now = tervin_core::now();
         let first = Spec {
             id: SpecId::new(),
+            project_root: "/proj".to_string(),
+            declared_id: None,
             slug: "board".to_string(),
             title: "Board".to_string(),
             status: SpecStatus::Draft,
@@ -2274,11 +2733,12 @@ mod tests {
     fn a_failed_migration_leaves_no_tables_behind_to_be_stamped_current_later() {
         // The state this asserts is unreachable is the one that makes
         // `version_to_upgrade_from` safe: a file holding every table at `user_version` 0.
-        // At schema 1 such a file is harmless, because its shape *is* version 1. At
-        // version 2 with a real `UPGRADES` entry it is permanent damage: the batch's IF
-        // NOT EXISTS adds nothing, the step is skipped because `from` already reads
-        // current, and the file is stamped 2 holding a version-1 shape with nothing that
-        // will ever offer it the step again.
+        // At schema 1 such a file was harmless, because its shape *was* version 1. **That
+        // stopped being true in phase 3's fix round**, which added ruling R16's step: the
+        // batch's IF NOT EXISTS would add nothing, the step would be skipped because
+        // `from` already reads current, and the file would be stamped 2 holding a
+        // version-1 shape, with no `project_root` column and nothing that would ever
+        // offer it the step again.
         //
         // So the batch, the steps and the stamp are one transaction, and a step that
         // fails takes the tables with it. A failing step stands in for the process dying
@@ -2295,7 +2755,11 @@ mod tests {
         let mut conn = Connection::open(&path).expect("a database");
         Store::configure(&conn).expect("configured");
 
-        let doomed: &[(i64, &str)] = &[(2, "THIS IS NOT SQL;")];
+        // A step above the current version, so a fresh file is behind it: `from` is
+        // `SCHEMA_VERSION` for a file at 0, and a step numbered at or below that has
+        // already been applied by definition. It was written as a literal `2` and
+        // silently stopped running the day `SCHEMA_VERSION` became 2.
+        let doomed: &[(i64, &str)] = &[(SCHEMA_VERSION + 1, "THIS IS NOT SQL;")];
         let failed = Store::migrate(&mut conn, Some(&path), doomed);
         assert!(
             failed.is_err(),
