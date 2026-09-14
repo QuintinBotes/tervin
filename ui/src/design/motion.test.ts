@@ -957,7 +957,9 @@ describe("what the stylesheet is allowed to animate", () => {
     // Twenty-four with phase 2d's, and the twenty-fourth is the Block card's chevron:
     // one path rotated for the collapsed state, timed at `--motion-fast`, which is what
     // `IconChevron`'s own comment asks a caller to do rather than draw a second glyph.
-    expect(TRANSITIONS.length).toBe(24);
+    // Phase 3's Board target adds the twenty-fifth: its fill and inset ring share the
+    // mockup's 160ms transition, pinned in board.dom.test.tsx.
+    expect(TRANSITIONS.length).toBe(25);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
     // Eleven keyframes, and the walk reaches inside every one. `@keyframes` nests, so a

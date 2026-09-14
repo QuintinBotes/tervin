@@ -273,6 +273,12 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 
 ### Missing
 
+- **Board card moves have no keyboard or screen-reader action path.** Task 9 adds a
+  pointer gesture in `ui/src/lib/boarddrag.ts`; Escape can cancel a picked-up card, but
+  there is no keyboard pickup or move action. The keyboard route is a separate task.
+- **Specs plan-step reorder is pointer-only.** `SpecsSurface.tsx` uses `reorder.ts`;
+  the step's drag handle has no tabIndex, arrow-key reorder, or chord. This is a missing
+  keyboard path, not a supported claim from the mounted pointer tests.
 - **No skip link.** There is no "skip to the terminal" and no way to jump between
   landmarks other than the rotor.
 - **The keyboard reference is a reference, not a route.** ⌘/ lists the bindings; it does

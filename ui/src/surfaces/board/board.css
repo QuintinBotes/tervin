@@ -1,0 +1,31 @@
+/* The mockup's pickup is opacity in place. It has no lift, clone or transform, and
+   never uses Card's disabled state: the tab stop and kebab still belong to the card. */
+.board-card {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.board-card[data-dragging="true"] {
+  opacity: 0.45;
+}
+
+/* The design's 160ms is local to the target, with its ring behind a live selector.
+   Glow's accent is the violet stop; reading the token keeps all three chromes coherent. */
+.board-column {
+  border-radius: var(--radius-panel);
+  transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+.board-column[data-drop-hot="true"] {
+  background-color: color-mix(in srgb, var(--tervin-accent) 6%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tervin-accent) 50%, transparent);
+}
+
+/* Header metadata, the mockup's muted 11px refusal, rather than body copy. */
+.board-drop-refusal {
+  margin: 0;
+  font-size: 11px;
+  color: var(--tervin-muted);
+}

@@ -1,7 +1,7 @@
 /**
  * Board: the stats strip, three columns of cards, and what this tree does not draw.
  *
- * JSX and nothing else. Every count, every word on a card and every absence comes from
+ * The view and its pointer reader. Every count, every word on a card and every absence comes from
  * `useBoard()`, which is the rule the surfaces phase 2c re-composed are built to. The two
  * exceptions are the empty states' own sentences, which stay literal in the markup because
  * `components/empty.dom.test.tsx` builds the product's census by reading them out of the
@@ -14,13 +14,9 @@
  *   absences  what the design draws here that this tree does not
  * ```
  *
- * **The cards are drawn with pointer targets and no HTML5 drag attributes.** `dragDropEnabled`
- * in `tauri.conf.json` hands every drag to the webview, so `dragstart`, `dragover` and
- * `drop` never reach the document in the shipped window, and jsdom, which has no drag
- * model, dispatches whatever a test asks it to. A board built on those attributes is green
- * in every test here and inert in the product. The gesture is task 9's, in
- * `ui/src/lib/boarddrag.ts`; what this file leaves for it is `data-task-id`,
- * `data-task-status` and `data-column-id` on the elements it will attach to.
+ * The pointer gesture lives in `lib/boarddrag.ts`, whose module comment explains why
+ * HTML5 dragover never reaches this window. Its readers use separate card and column
+ * attributes, because resolving both levels with one query selects the ancestor first.
  *
  * **Column widths flex between the design's two figures rather than branching on a
  * breakpoint.** The design asks for 340px at Standard and 300px at Compact, and nothing in
@@ -29,7 +25,7 @@
  * in step with the first.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar } from "../../design/glow/Bar";
 import { Button } from "../../design/glow/Button";
 import { Card } from "../../design/glow/Card";
@@ -40,7 +36,9 @@ import { Modal } from "../../design/glow/Modal";
 import { Panel } from "../../design/glow/Panel";
 import { Pill } from "../../design/glow/Pill";
 import { StatChip } from "../../design/glow/StatChip";
-import { useBoard, type BoardCardView, type BoardColumnView } from "./useBoard";
+import { beginBoardDrag, type BoardDragTarget } from "../../lib/boarddrag";
+import { useBoard, type BoardCardView, type BoardColumnView, type BoardView } from "./useBoard";
+import "./board.css";
 
 /**
  * The design's column width, as a basis and a floor rather than a breakpoint.
@@ -52,12 +50,11 @@ import { useBoard, type BoardCardView, type BoardColumnView } from "./useBoard";
 const COLUMN_BASIS = "340px";
 const COLUMN_FLOOR = "300px";
 
-function BoardTaskCard({ card }: { card: BoardCardView }) {
+function BoardTaskCard({ card, menuVersion }: { card: BoardCardView; menuVersion: number }) {
   return (
     <div
       data-testid={`board-card-${card.id}`}
-      // The three the drag reads. On the wrapper rather than on the card, because task 9
-      // attaches to the element it moves and `Card` owns its own root.
+      className="board-card"
       data-task-id={card.id}
       data-task-status={card.status}
     >
@@ -75,6 +72,7 @@ function BoardTaskCard({ card }: { card: BoardCardView }) {
               implementation of them here is what the library exists to prevent. The
               trigger's name is the mockup's. */}
           <Kebab
+            key={menuVersion}
             items={card.kebab}
             disabledReason={card.kebabReason}
             triggerLabel="Task actions"
@@ -109,10 +107,14 @@ function BoardTaskCard({ card }: { card: BoardCardView }) {
   );
 }
 
-function BoardColumn({ column }: { column: BoardColumnView }) {
+function BoardColumn({ column, reason, menuVersion }: {
+  column: BoardColumnView;
+  reason: string | null;
+  menuVersion: number;
+}) {
   return (
     <section
-      className="col"
+      className="col board-column"
       aria-label={column.title}
       data-testid={`board-column-${column.id}`}
       data-column-id={column.id}
@@ -140,8 +142,10 @@ function BoardColumn({ column }: { column: BoardColumnView }) {
         </span>
       </div>
 
+      {reason !== null && <p className="board-drop-refusal" data-drop-refusal>{reason}</p>}
+
       {column.cards.map((card) => (
-        <BoardTaskCard key={card.id} card={card} />
+        <BoardTaskCard key={card.id} card={card} menuVersion={menuVersion} />
       ))}
 
       {/* Ruling A: all three feet are refused, each for its own reason, and each is drawn
@@ -157,6 +161,80 @@ function BoardColumn({ column }: { column: BoardColumnView }) {
         {column.add.label}
       </Button>
     </section>
+  );
+}
+
+function BoardColumns({ board }: { board: BoardView }) {
+  const root = useRef<HTMLDivElement>(null);
+  const cancel = useRef<(() => void) | null>(null);
+  const [targets, setTargets] = useState<readonly BoardDragTarget[]>([]);
+  const [menuVersion, setMenuVersion] = useState(0);
+  // A removal or status refresh invalidates a held card as surely as unmount does. The
+  // signature stays stable during visual updates, which must not cancel their own drag.
+  const cards = JSON.stringify(board.columns.flatMap((column) => column.cards.map((card) => [card.id, card.status])));
+  useLayoutEffect(() => () => cancel.current?.(), [cards]);
+
+  return (
+    <div
+      ref={root}
+      className="row board-columns"
+      data-testid="board-columns"
+      style={{ flex: "none", gap: "var(--sp-7)", alignItems: "stretch" }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary || cancel.current) return;
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        // Card is focusable but its id is on its wrapper. A kebab's glyph is also a valid
+        // event target, so excluding only the button itself would still pick up cards.
+        if (target.closest("button, a, input, textarea, select, [role=menu], [contenteditable=true]")) return;
+        const handle = target.closest<HTMLElement>("[data-task-id]");
+        const container = root.current;
+        if (!handle || !container?.contains(handle)) return;
+        const card = board.columns.flatMap((column) => column.cards).find((entry) => entry.id === handle.dataset.taskId);
+        if (!card) return;
+        let hot: Element | null = null;
+        const clear = () => {
+          handle.removeAttribute("data-dragging");
+          hot?.removeAttribute("data-drop-hot");
+          hot = null;
+          cancel.current = null;
+          setTargets([]);
+        };
+        cancel.current = beginBoardDrag({
+          origin: event.nativeEvent,
+          handle, container, status: card.status,
+          refuseColumn: board.refuseColumn,
+          onStart: (answers) => {
+            handle.dataset.dragging = "true";
+            setTargets(answers);
+            // Only the menus remount, so every open sheet closes without replacing the
+            // captured wrapper or changing the picked-up card's focusability.
+            setMenuVersion((version) => version + 1);
+          },
+          onOver: (answer) => {
+            // Pointer-frequency paint stays out of React. Only accepted columns get a
+            // live selector; a refusal remains a sentence in the header.
+            hot?.removeAttribute("data-drop-hot");
+            hot = answer?.reason === null
+              ? container.querySelector(`[data-column-id="${answer.column.id}"]`)
+              : null;
+            hot?.setAttribute("data-drop-hot", "true");
+          },
+          onDrop: (column) => { clear(); board.dropCard(card.id, column); },
+          onRefuse: (answer) => { clear(); board.refuseCard(answer); },
+          onCancel: clear,
+        });
+      }}
+    >
+      {board.columns.map((column) => (
+        <BoardColumn
+          key={column.id}
+          column={column}
+          reason={targets.find((target) => target.column.id === column.id)?.reason ?? null}
+          menuVersion={menuVersion}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -322,15 +400,7 @@ export function BoardSurface() {
       )}
 
       {board.loaded && board.problem === null && !board.empty && (
-        <div
-          className="row"
-          data-testid="board-columns"
-          style={{ flex: "none", gap: "var(--sp-7)", alignItems: "flex-start" }}
-        >
-          {board.columns.map((column) => (
-            <BoardColumn key={column.id} column={column} />
-          ))}
-        </div>
+        <BoardColumns board={board} />
       )}
 
       {board.offBoard !== null && (

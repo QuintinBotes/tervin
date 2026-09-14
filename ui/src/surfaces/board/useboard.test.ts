@@ -228,6 +228,7 @@ describe("what the board will not claim", () => {
     const absent = view.result.current.absences.map((entry) => entry.what);
     expect(absent).toContain("Cost this week, where reported");
     expect(absent).toContain("Average cycle time");
+    expect(absent).not.toContain("Moving a card");
     for (const entry of view.result.current.absences) {
       expect(entry.because.trim().length, `${entry.what} has no reason`).toBeGreaterThan(0);
     }
@@ -868,5 +869,49 @@ describe("the dialog's sentence is about the board as it is", () => {
     });
 
     expect(view.result.current.pendingDelete).toBeNull();
+  });
+});
+
+describe("the drop write", () => {
+  for (const change of ["switch announcement", "root change"] as const) {
+    it(`a_stale_drag_cannot_write_after_a_${change.replaceAll(" ", "_")}`, async () => {
+      const move = vi.spyOn(api, "taskMove");
+      openProject("/repo");
+      const view = await board([card("a", "in_progress")]);
+      const drop = view.result.current.dropCard;
+      act(() => {
+        if (change === "switch announcement") switchBegins();
+        else openProject("/other");
+        drop("a", COLUMNS[0]!);
+      });
+      expect(move).not.toHaveBeenCalled();
+    });
+  }
+
+  it("a_failed_drop_keeps_the_card_where_it_was_and_says_the_hosts_error", async () => {
+    let reject!: (reason: unknown) => void;
+    vi.spyOn(api, "taskMove").mockImplementation(() => new Promise((_, no) => { reject = no; }));
+    const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
+    const view = await board([card("a", "in_progress")]);
+    act(() => view.result.current.dropCard("a", COLUMNS[0]!));
+    expect(view.result.current.columns[1]!.cards.map((entry) => entry.id)).toEqual(["a"]);
+    await act(async () => reject(new Error("the host refused this transition")));
+    expect(view.result.current.columns[1]!.cards.map((entry) => entry.id)).toEqual(["a"]);
+    expect(notice).toHaveBeenCalledWith("the host refused this transition");
+  });
+
+  it("a_drop_finishing_after_a_switch_cannot_supersede_the_new_boards_read", async () => {
+    let finish!: (value: api.TaskCard) => void;
+    vi.spyOn(api, "taskMove").mockImplementation(() => new Promise((yes) => { finish = yes; }));
+    openProject("/repo");
+    const view = await board([card("a", "in_progress")]);
+    act(() => view.result.current.dropCard("a", COLUMNS[0]!));
+    vi.mocked(api.taskList).mockResolvedValue([card("b", "backlog")]);
+    await act(async () => { switchBegins(); openProject("/other"); });
+    await waitFor(() => expect(view.result.current.columns[0]!.cards.map((entry) => entry.id)).toEqual(["b"]));
+    const reads = vi.mocked(api.taskList).mock.calls.length;
+    await act(async () => finish(card("a", "ready_for_agent")));
+    expect(api.taskList).toHaveBeenCalledTimes(reads);
+    expect(view.result.current.columns[0]!.cards.map((entry) => entry.id)).toEqual(["b"]);
   });
 });

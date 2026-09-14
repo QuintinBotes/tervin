@@ -10,12 +10,16 @@
  *   at the card rather than inside `Bar`, because `Bar` at `written={0}` draws the words
  *   "no acceptance criteria written" and a column of thirty of those is a column of
  *   apologies. So the claim is about the element, not about the props.
- * - **No HTML5 drag attribute is written anywhere in this folder.** `tauri.conf.json` sets
- *   `dragDropEnabled`, so the webview takes every drag itself and `dragstart`, `dragover`
- *   and `drop` never fire in the shipped window. jsdom has no drag model at all and
+ * - **No HTML5 drag attribute is written in the board or its gesture module.**
+ *   `dragDropEnabled` prevents HTML5 `dragover` reaching the shipped window's document.
+ *   jsdom has no drag model at all and
  *   dispatches whatever a test tells it to, so a board built on those attributes passes
  *   every mounted test in this repository and is dead in the product. A source scan is the
  *   only shape of test that can say this, which is why it is written as one.
+ *
+ * Green pointer paths here are evidence about arithmetic and the callback contract only,
+ * including the IPC requests the reader makes. They do not observe a product drag, real
+ * pointer capture, or how these styles paint in WebKit.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -175,32 +179,194 @@ describe("what the board says it cannot do", () => {
     for (const absent of [
       "Cost this week, where reported",
       "Average cycle time",
-      "Moving a card",
       "The role avatar",
       "The overlap badge",
       "The orchestration graph and timeline",
     ]) {
       expect(said, `${absent} is missing from the board's own list of absences`).toContain(absent);
     }
+    expect(said).not.toContain("Moving a card");
   });
 
-  it("writes_no_html5_drag_attribute_anywhere_in_this_folder", async () => {
+  it("writes_no_html5_drag_attribute_in_the_board_or_its_gesture_module", async () => {
     // The trap this exists for: the design mockup drags with `draggable` and `onDrop`,
     // `tauri.conf.json` sets `dragDropEnabled` so the webview swallows every drag before
     // the document sees it, and jsdom dispatches whatever a test asks it to. A board built
     // that way is green here and inert in the shipped window. The gesture is task 9's, in
     // `ui/src/lib/boarddrag.ts`, and it is built on pointer events.
     const dir = resolve(uiSrc(), "surfaces/board");
-    const shipped = readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test."));
+    const shipped = readdirSync(dir)
+      .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
+      .map((f) => resolve(dir, f));
     expect(shipped.length, "the board folder has no shipped components").toBeGreaterThan(0);
+    shipped.push(resolve(uiSrc(), "lib/boarddrag.ts"));
     const offenders: string[] = [];
     for (const file of shipped) {
-      const text = readFileSync(resolve(dir, file), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ");
-      for (const found of text.matchAll(/\b(draggable|onDrag[A-Za-z]*|onDrop)\s*=/g)) {
-        offenders.push(`${file}: ${found[1]}`);
+      const text = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
+      // Callback properties named onDrop are valid. Native attributes, listeners and
+      // dataTransfer are not; inspect the call spelling as well as JSX assignments.
+      for (const found of text.matchAll(/\b(draggable)\b|\b(onDrag[A-Za-z]*|onDrop)\s*=|\b(dataTransfer)\b|\b(?:addEventListener|setAttribute)\s*\(\s*["'](drag\w*|drop)["']/gi)) {
+        offenders.push(`${file}: ${found.slice(1).find(Boolean)}`);
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+/** Fixed boxes expose arithmetic; jsdom supplies no layout measurement of its own. */
+function dragBoxes() {
+  for (const [index, column] of screen.getAllByTestId(/^board-column-(backlog|in_progress|review)$/).entries()) {
+    column.getBoundingClientRect = () => new DOMRect(index * 100, 0, 100, 200);
+  }
+}
+
+function boardPointer(type: string, x: number, target: Element | Window = window, pointerId = 1) {
+  fireEvent(target, new PointerEvent(type, {
+    bubbles: true, cancelable: true, pointerId, button: 0, isPrimary: true, clientX: x, clientY: 50,
+  }));
+}
+
+describe("the board reads the pointer gesture", () => {
+  it("the_drag_styles_use_the_design_numbers_only_under_the_live_targets", () => {
+    const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, " ");
+    const rules = new Map([...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!]));
+    expect(rules.get(".board-card")).toContain("cursor: grab");
+    expect(rules.get(".board-card")).toContain("touch-action: none");
+    expect(rules.get('.board-card[data-dragging="true"]')?.trim()).toBe("opacity: 0.45;");
+    const hot = rules.get('.board-column[data-drop-hot="true"]');
+    expect(hot).toContain("background-color: color-mix(in srgb, var(--tervin-accent) 6%, transparent)");
+    expect(hot).toContain("box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tervin-accent) 50%, transparent)");
+    expect(rules.get(".board-column")).not.toMatch(/(?:^|;)\s*(?:background-color|box-shadow)\s*:/);
+    expect(rules.get(".board-column")).toContain("background-color 160ms var(--ease), box-shadow 160ms var(--ease)");
+    expect(rules.get(".board-drop-refusal")).toContain("font-size: 11px");
+    expect(rules.get(".board-drop-refusal")).toContain("color: var(--tervin-muted)");
+  });
+
+  it("a_drag_from_the_focusable_child_moves_into_an_empty_backlog_using_its_drop_status", async () => {
+    const moved = card("a", "ready_for_agent");
+    const move = vi.spyOn(api, "taskMove").mockImplementation(async () => {
+      vi.mocked(api.taskList).mockResolvedValue([moved]);
+      return moved;
+    });
+    await open([card("a", "in_progress")]);
+    dragBoxes();
+    const backlog = screen.getByTestId("board-column-backlog");
+    expect(backlog.querySelector("[data-task-id]"), "the target must have no card").toBeNull();
+    const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>(".glow-card")!;
+    source.focus();
+    expect(source.hasAttribute("data-task-id"), "the focused node must not own the task id").toBe(false);
+    boardPointer("pointerdown", 150, source);
+    boardPointer("pointermove", 50);
+    boardPointer("pointerup", 50);
+    await waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith("a", "ready_for_agent"));
+    await waitFor(() => expect(backlog.querySelector('[data-task-id="a"]')).not.toBeNull());
+  });
+
+  it("pickup_closes_open_menus_dims_in_place_and_keeps_the_card_interactive", async () => {
+    await open([card("a", "in_progress"), card("b", "backlog")]);
+    dragBoxes();
+    const wrapper = screen.getByTestId("board-card-a");
+    const source = wrapper.querySelector<HTMLElement>(".glow-card")!;
+    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    boardPointer("pointerdown", 150, source);
+    boardPointer("pointermove", 153);
+    expect(wrapper.hasAttribute("data-dragging")).toBe(false);
+    expect(screen.queryByRole("menu")).not.toBeNull();
+    boardPointer("pointermove", 50);
+    expect(wrapper.dataset.dragging).toBe("true");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(source.tabIndex).toBe(0);
+    expect(source.getAttribute("aria-disabled")).toBeNull();
+    expect(wrapper.querySelector(".glow-kebab-trigger")).not.toBeNull();
+    expect(wrapper.closest("[data-column-id]")!.getAttribute("data-column-id")).toBe("in_progress");
+    expect(screen.getByTestId("board-column-backlog").dataset.dropHot).toBe("true");
+    boardPointer("pointermove", 350);
+    expect(document.querySelector("[data-drop-hot]")).toBeNull();
+    boardPointer("pointerup", 350);
+    expect(wrapper.hasAttribute("data-dragging")).toBe(false);
+  });
+
+  it("an_illegal_column_says_why_without_a_hot_target_and_the_notice_names_legal_statuses", async () => {
+    const move = vi.spyOn(api, "taskMove");
+    const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
+    await open([card("a", "backlog")]);
+    dragBoxes();
+    boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointermove", 250);
+    const review = screen.getByTestId("board-column-review");
+    expect(review.querySelector("[data-drop-refusal]")?.textContent).toBe("work nobody has started has nothing to review");
+    expect(review.hasAttribute("data-drop-hot")).toBe(false);
+    boardPointer("pointerup", 250);
+    expect(move).not.toHaveBeenCalled();
+    expect(notice).toHaveBeenCalledWith(
+      "Cannot drop into Review and approval: work nobody has started has nothing to review. " +
+      "Legal statuses: held, ready for an agent, blocked, cancelled, in progress.",
+    );
+  });
+
+  for (const [id, x] of [["in_progress", 150], ["review", 250]] as const) {
+    it(`${id}_refuses_with_its_column_foot_until_its_workflow_exists`, async () => {
+      const move = vi.spyOn(api, "taskMove");
+      const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
+      await open([card("a", "in_progress")]);
+      dragBoxes();
+      const column = screen.getByTestId(`board-column-${id}`);
+      const reason = column.querySelector(".glow-reason")!.textContent;
+      expect(reason).toContain(id === "review" ? "review gate" : "launch modal");
+      boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+      boardPointer("pointermove", 50);
+      boardPointer("pointermove", x);
+      expect(column.querySelector("[data-drop-refusal]")?.textContent).toBe(reason);
+      expect(column.hasAttribute("data-drop-hot")).toBe(false);
+      boardPointer("pointerup", x);
+      expect(move).not.toHaveBeenCalled();
+      expect(notice.mock.calls.some(([said]) => said.includes(reason!))).toBe(true);
+    });
+  }
+
+  it("a_kebab_pointerdown_never_picks_up_its_card", async () => {
+    const move = vi.spyOn(api, "taskMove");
+    await open([card("a", "in_progress")]);
+    dragBoxes();
+    const wrapper = screen.getByTestId("board-card-a");
+    const glyph = wrapper.querySelector(".glow-kebab-trigger")!.firstElementChild;
+    expect(glyph, "the kebab test must press a child of the button").not.toBeNull();
+    boardPointer("pointerdown", 150, glyph!);
+    boardPointer("pointermove", 50);
+    expect(wrapper.hasAttribute("data-dragging")).toBe(false);
+    boardPointer("pointerup", 50);
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("unmount_cancels_the_drag_before_a_late_release_can_write", async () => {
+    const move = vi.spyOn(api, "taskMove");
+    const view = await open([card("a", "in_progress")]);
+    dragBoxes();
+    boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointermove", 50);
+    view.unmount();
+    boardPointer("pointerup", 50);
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("a_status_refresh_cancels_the_held_card_before_release", async () => {
+    const move = vi.spyOn(api, "taskMove");
+    await open([card("a", "in_progress"), card("b", "backlog")]);
+    dragBoxes();
+    const wrapper = screen.getByTestId("board-card-a");
+    // A second card's menu can request a refresh while this press is still a click.
+    const copy = vi.spyOn(api, "taskCreate").mockResolvedValue(card("copy", "backlog"));
+    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
+    vi.mocked(api.taskList).mockResolvedValue([card("a", "blocked"), card("b", "backlog")]);
+    boardPointer("pointerdown", 150, wrapper.querySelector(".glow-card")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
+    await waitFor(() => expect(copy).toHaveBeenCalled());
+    await waitFor(() => expect(wrapper.dataset.taskStatus).toBe("blocked"));
+    boardPointer("pointermove", 50);
+    boardPointer("pointerup", 50);
+    expect(move).not.toHaveBeenCalled();
   });
 });
 

@@ -23,16 +23,15 @@
  * the project; "the board could not be read" is a claim about Tervin. The surface draws
  * whichever is true and never the first for the second.
  *
- * **Nothing here moves a card.** The drag is task 9's, in `ui/src/lib/boarddrag.ts`, and
- * `reorder.ts` cannot express the gesture: it answers null for a pointer over no item, so
- * a drop into an empty column is unreachable. What this module leaves for it is the
- * markup, the ids on it, and `lib/board.ts`'s `dropTargets`, which already answers which
- * columns will take a card and why the others will not.
+ * The pointer gesture in `lib/boarddrag.ts` chooses a column, whose dropStatus is the
+ * write. Only Backlog performs that write today: the other columns need the launch
+ * modal and the review gate. Their refusals read the same sentences as their feet.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { COLUMNS, columnFor, type ColumnId, type TaskStatus } from "../../lib/board";
+import { COLUMNS, columnFor, type Column, type ColumnId, type TaskStatus } from "../../lib/board";
+import type { BoardDragTarget } from "../../lib/boarddrag";
 import { deckGroup } from "../../lib/threadstate";
 import { describeError, useWorkspace } from "../../lib/store";
 import type { KebabItem } from "../../design/glow/Kebab";
@@ -149,6 +148,10 @@ export type BoardFocus =
 
 /** Everything the Board surface draws. */
 export interface BoardView {
+  /** Capability refusals, in addition to the gesture's transition-table answer. */
+  refuseColumn: (column: Column) => string | null;
+  dropCard: (id: string, column: Column) => void;
+  refuseCard: (target: BoardDragTarget) => void;
   kicker: string;
   title: string;
   line: string;
@@ -235,6 +238,10 @@ const COLUMN_FEET: Record<ColumnId, { label: string; because: string }> = {
   },
 };
 
+function refuseColumn(column: Column): string | null {
+  return column.id === "backlog" ? null : COLUMN_FEET[column.id].because;
+}
+
 /**
  * Why the one refused row in a card's menu is refused.
  *
@@ -270,12 +277,6 @@ const FIXED_ABSENCES: BoardAbsence[] = [
     because:
       "The board records every move a Task makes and no command reads them back, so " +
       "nothing here can measure how long one took.",
-  },
-  {
-    what: "Moving a card",
-    because:
-      "The drag is not built, so a card stays in the column its status puts it in. The " +
-      "moves themselves are legal already; nothing here performs one.",
   },
   {
     what: "The role avatar",
@@ -495,6 +496,29 @@ export function useBoard(): BoardView {
       "The project moved while that menu was open, so nothing was done to that card.",
     );
     return false;
+  };
+
+  const dropCard = async (id: string, column: Column): Promise<void> => {
+    // Like every menu write, a drag holds the render in which it began. The switch
+    // counter changes before the host moves, even while the old root is still drawn.
+    if (!sameProject()) {
+      pushNotice("The project moved during that drag, so nothing was done to that card.");
+      return;
+    }
+    const refusal = refuseColumn(column);
+    if (refusal !== null) {
+      pushNotice(refusal);
+      return;
+    }
+    try {
+      await api.taskMove(id, column.dropStatus);
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+      return;
+    }
+    // No optimistic card: the host validates the write. A completion on a project we
+    // have since left must not start a read that supersedes the new board's own read.
+    if (sameProject()) await read();
   };
 
   /**
@@ -762,6 +786,16 @@ export function useBoard(): BoardView {
     : cards.find((entry) => entry.task.id === deletingId) ?? null;
 
   return {
+    refuseColumn,
+    dropCard: (id, column) => { void dropCard(id, column); },
+    refuseCard: (target) => {
+      const reason = target.reason ?? "no reason was recorded";
+      const punctuation = /[.!?]$/.test(reason) ? "" : ".";
+      pushNotice(
+        `Cannot drop into ${target.column.title}: ${reason}${punctuation} ` +
+        `Legal statuses: ${target.legalStatuses.map((status) => PILL[status].label).join(", ")}.`,
+      );
+    },
     kicker: "board",
     title: "Board",
     line: "Every Task in this project, in the column its status puts it in.",
