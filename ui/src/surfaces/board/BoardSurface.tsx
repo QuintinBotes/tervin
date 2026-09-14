@@ -29,7 +29,7 @@
  * in step with the first.
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bar } from "../../design/glow/Bar";
 import { Button } from "../../design/glow/Button";
 import { Card } from "../../design/glow/Card";
@@ -174,33 +174,73 @@ export function BoardSurface() {
   /**
    * The control the confirm dialog gives the keyboard back to.
    *
-   * Recorded when the dialog opens rather than passed down from the menu row, because by
-   * then `Kebab` has already closed and put focus on its own trigger, which is exactly the
-   * element a cancelled delete should return to. On a *confirmed* delete that trigger is
-   * removed with its card, and `Modal` focusing a detached element is a no-op, so the
-   * neighbour this surface focuses below keeps the keyboard.
+   * **Queried by the card it belongs to, never read off `document.activeElement`.** Reading
+   * the active element gave the dialog itself: React runs a child's effects before its
+   * parent's, so `Modal` had already focused its own card by the time this ran, and
+   * cancelling then returned the keyboard to a node that was being removed, landing it on
+   * `document.body` with the Task still there. Naming the element by the card it belongs to
+   * does not depend on that ordering at all, which is why it is the whole fix and there is
+   * no second one: a layout effect would reach the same outcome by a different route, and
+   * two mechanisms for one rule is a mechanism no test can hold on its own.
+   *
+   * Cleared whenever this surface moves the keyboard itself, below. `Modal` returns focus
+   * `MODAL_EXIT_MS` after it closes, which is long after a removal's own focus request has
+   * landed, so a stale value here would take the keyboard back off the card this surface
+   * had just put it on.
+   *
+   * State rather than a ref, and that is load-bearing: `Modal` copies `returnFocusTo` into
+   * a ref during *its* render, so a value written to a ref after that render is one it
+   * never sees. Setting state in a layout effect re-renders before paint, which is early
+   * enough for `Modal` to have the element and still before its passive focus effect runs.
    */
-  const cameFrom = useRef<HTMLElement | null>(null);
-  const asking = board.pendingDelete !== null;
+  const [cameFrom, setCameFrom] = useState<HTMLElement | null>(null);
+  const askingAbout = board.pendingDelete?.id ?? null;
   useEffect(() => {
-    if (asking) cameFrom.current = document.activeElement as HTMLElement | null;
-  }, [asking]);
+    if (askingAbout === null) return;
+    setCameFrom(
+      root.current?.querySelector<HTMLElement>(
+        `[data-testid="board-card-${askingAbout}"] .glow-kebab-trigger`,
+      ) ?? null,
+    );
+  }, [askingAbout]);
 
-  // The keyboard, put back on something that still exists after a card has gone. In an
-  // effect rather than in the action, because the neighbour is only in the tree once the
-  // read that followed the removal has rendered.
+  /**
+   * The keyboard, put back on something that still exists after a card has gone.
+   *
+   * In an effect rather than in the action, because the neighbour is only in the tree once
+   * the read that followed the removal has rendered. Two rules beyond that, and both are
+   * about a value being trusted after an await:
+   *
+   * - **Deferred while a dialog owns the keyboard.** An archive finishing behind an open
+   *   confirmation moved focus to a card *behind* the modal, where Tab containment does not
+   *   stop the other keys. The request is not consumed, so it is applied when the dialog
+   *   goes and is re-resolved against the board as it is then.
+   * - **Resolved against the cards that actually rendered.** The preferred card may itself
+   *   have been removed by a second removal already in flight; a query that returned null
+   *   and consumed the request anyway left the keyboard on `document.body` with other cards
+   *   on screen. So the fallbacks are walked in order and the request is consumed only once
+   *   something has been focused.
+   */
   useEffect(() => {
     const wanted = board.focus;
     if (!wanted) return;
+    // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
+    // request standing is the point: it is applied, and re-resolved, once the dialog goes.
+    if (board.pendingDelete !== null) return;
+    const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
-      wanted.kind === "card"
-        ? root.current?.querySelector<HTMLElement>(
-            `[data-testid="board-card-${wanted.id}"] .glow-kebab-trigger`,
-          )
-        : heading.current;
-    target?.focus();
+      (wanted.kind === "card"
+        ? find(`[data-testid="board-card-${wanted.id}"] .glow-kebab-trigger`) ??
+          find(`[data-column-id="${wanted.column}"] [data-task-id] .glow-kebab-trigger`) ??
+          find("[data-task-id] .glow-kebab-trigger")
+        : null) ?? heading.current;
+    if (!target) return;
+    target.focus();
+    // Nothing left for the dialog to return the keyboard to: this surface has just decided
+    // where it goes, and `Modal`'s own return fires later.
+    setCameFrom(null);
     board.focusDone();
-  }, [board.focus, board.focusDone, board]);
+  }, [board.focus, board.pendingDelete, board.focusDone, board]);
 
   return (
     <div
@@ -338,7 +378,7 @@ export function BoardSurface() {
         title="Delete this Task?"
         subtitle={board.pendingDelete?.key}
         onClose={board.cancelDelete}
-        returnFocusTo={cameFrom.current}
+        returnFocusTo={cameFrom}
         footer={
           <>
             {/* **The safe answer is the primary one**, which is `ApprovalSheet`'s own

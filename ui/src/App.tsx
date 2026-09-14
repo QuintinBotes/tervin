@@ -728,6 +728,10 @@ export default function App() {
           const s = store();
           try {
             if (link.kind === "project") {
+              // First, and the gap here is wider than the picker's: the payload is a
+              // report of a move the host has already made, so the window has been
+              // behind since before this event was delivered.
+              s.beginProjectSwitch();
               await s.refreshEnvironment();
               // The host's own path, already opened and already contained — the payload
               // is a report of what it did, not a request to do it.
@@ -4069,6 +4073,12 @@ export async function chooseProject(s: ReturnType<typeof useWorkspace.getState>)
       defaultPath: s.environment?.project_root ?? undefined,
     });
     if (typeof picked !== "string") return;
+    // Said before the host is asked, not after it answers. `set_project_root` moves
+    // `state.project_root` inside the call, so from here until `refreshEnvironment`
+    // returns, the host is on the new project and this window still names the old one.
+    // A surface comparing the root against its own snapshot sees two values that agree
+    // and cannot tell it is in that gap.
+    s.beginProjectSwitch();
     const accepted = await api.setProjectRoot(picked);
     // The environment first, because opening a project is one of the moments the host
     // can hand back a notice that was not there before. Then `adoptProject`, which every

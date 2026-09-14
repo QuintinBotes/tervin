@@ -2010,6 +2010,30 @@ interface WorkspaceState {
   systemAppearance: SystemAppearance | null;
   environment: api.ShellEnvironment | null;
   /**
+   * How many times a project switch has *begun* in this window.
+   *
+   * **`environment.project_root` says where the window thinks it is, and it is always the
+   * later of the two answers.** The host moves first: `set_project_root` and
+   * `follow_project_root` both write `state.project_root` inside the call, and a
+   * `tervin://project` link is a report of a move the host has already made. The window
+   * catches up afterwards, through `refreshEnvironment` or through {@link adoptProject}.
+   * Between those two moments every surface is drawing one project's rows while a command
+   * that writes would land on another's, and nothing readable from this store says so,
+   * which is precisely the gap a surface comparing the root against its own snapshot
+   * cannot see, because both values name the project being left.
+   *
+   * So this is the moment *before* the host is asked, counted rather than flagged: a
+   * counter cannot be left stuck on by a switch that throws, and two switches in a row are
+   * two changes rather than one edge a reader could miss. It is bumped by
+   * {@link beginProjectSwitch} and never cleared.
+   *
+   * A switch the host refuses still bumps it, and that is right rather than a wart: the
+   * window did not know the answer when it asked, and a surface that cleared and re-read
+   * for a refusal has done one wasted read, where a surface that trusted the question
+   * would have offered writes it could not honour.
+   */
+  projectSwitches: number;
+  /**
    * The pane directory the project root was last decided from, or null before any.
    *
    * Bookkeeping for {@link followFocusedPane} and drawn by nothing: it is what makes a
@@ -3221,6 +3245,20 @@ interface WorkspaceActions {
    * names both directories and is taken back by {@link withdrawRootMove}.
    */
   adoptProject: (root: string) => Promise<void>;
+  /**
+   * Say that a project switch is beginning, before the host is asked to move.
+   *
+   * Called by every route into a new root and called *first*, which is the whole of what
+   * it is for: {@link adoptProject} is where the window catches up, and by then the host
+   * has already been somewhere else for a round trip. See {@link projectSwitches} for what
+   * that gap costs a surface that only watches the root.
+   *
+   * Three callers, and `a_route_into_a_new_root_says_so_before_it_asks_the_host` in
+   * `lib/projectswitch.test.ts` is what holds them to it: it reads the sources and fails on
+   * a call to `setProjectRoot`, `followProjectRoot` or an adopted project link that does
+   * not say this first. A fourth route is the thing that list exists to catch.
+   */
+  beginProjectSwitch: () => void;
   /**
    * Move the project root to the project enclosing `paneId`'s directory — if `paneId`
    * is the pane with focus, and if the host agrees the window should move.
@@ -4534,6 +4572,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   layouts: null,
   systemAppearance: null,
   environment: null,
+  projectSwitches: 0,
   followedCwd: null,
   rootMoveNotice: null,
   workspaceDir: null,
@@ -6132,6 +6171,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     await get().refreshWorkspaceDir();
   },
 
+  beginProjectSwitch: () => set((s) => ({ projectSwitches: s.projectSwitches + 1 })),
+
   adoptProject: async (root) => {
     // Both read before the three round trips below rather than after them, because the
     // claim the rail ends up making is about the moment the root moved: a Thread that
@@ -6227,6 +6268,15 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // together cannot both ask, and so the answer below can tell whether it is still
     // about the directory the window is in.
     set({ followedCwd: cwd });
+    // `follow_project_root` is a question that moves the host when the answer is yes:
+    // `follow_project` calls `open_project`, which writes `state.project_root`, and only
+    // then returns the root. So the switch begins here rather than at the answer.
+    //
+    // It is said for every asked directory, including the ones that come back `null`,
+    // because the window cannot know which until the host has already moved. The cost is
+    // one wasted read on a `cd` inside the project already open; the alternative is a
+    // surface offering writes during the window where they would land elsewhere.
+    get().beginProjectSwitch();
     let root: string | null;
     try {
       root = await api.followProjectRoot(cwd);

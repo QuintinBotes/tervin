@@ -127,14 +127,25 @@ export interface PendingDelete {
 }
 
 /**
- * Where the keyboard goes once a removed card has left the board.
+ * Where the keyboard should go once a removed card has left the board.
  *
  * A request rather than a DOM call, because the hook decides *which* element and only the
  * surface knows where it is. `Kebab` closes by focusing its own trigger and a removal
  * deletes the card that trigger lives on, so without this the keyboard lands on
  * `document.body` with other cards still on screen.
+ *
+ * **A preference and not an instruction**, which is round 2's finding 3. The neighbour is
+ * chosen before the write, because afterwards the card is gone and there is nothing left
+ * to be beside; by the time the request is applied it may itself have been removed by a
+ * second removal that was already in flight. So the request carries the column it was
+ * chosen from, and the surface resolves against the cards that actually rendered: the
+ * preferred card, else any survivor in that column, else any survivor anywhere, else the
+ * heading. A request that named one element and was consumed when it was missing is the
+ * same "read before an await, trusted after it" shape as the project snapshot above.
  */
-export type BoardFocus = { kind: "card"; id: string } | { kind: "heading" };
+export type BoardFocus =
+  | { kind: "card"; id: string; column: ColumnId }
+  | { kind: "heading" };
 
 /** Everything the Board surface draws. */
 export interface BoardView {
@@ -288,18 +299,38 @@ export function useBoard(): BoardView {
   const threads = useWorkspace((s) => s.threads);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /**
-   * Which project this board is of.
+   * Which project this board is of, as far as *this window* knows.
    *
-   * Subscribed rather than read once, and that is the whole of finding 2. `task_list` is
-   * scoped by the host's *current* project and this surface is a static import that is
-   * never unmounted, so a mount-only read left the previous project's cards on screen after
-   * a switch, with their action closures live. Archive and Delete then failed the host's
-   * scope checks, which is harmless; `taskCreate` does not take a Task, so **Duplicate filed
-   * the old project's content into the newly selected one**. That is ruling R16 arriving from
-   * the interface side: a command scoped correctly on the host is still wrong if the surface
-   * hands it something from somewhere else.
+   * Subscribed rather than read once. `task_list` is scoped by the host's current project,
+   * and the palette opens over this surface without unmounting it, so a mount-only read
+   * left the previous project's cards drawn, counted and actionable after a switch, with
+   * their action closures live. Archive and Delete then failed the host's own scope check,
+   * which is harmless; `taskCreate` takes content rather than an id, so **Duplicate filed
+   * the old project's content into the newly selected one**. That is ruling R16 arriving
+   * from the interface side: a command scoped correctly on the host is still wrong if the
+   * surface hands it something from somewhere else.
+   *
+   * **This value is not enough on its own and the next one is why.** It is the window's
+   * notion of the project and the window's notion is always the later of the two.
    */
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  /**
+   * How many switches have begun, which is the only thing here that moves at the right
+   * moment.
+   *
+   * The host writes `state.project_root` inside `set_project_root` and inside
+   * `follow_project_root`, and an opened `tervin://project` link is a report of a move it
+   * has already made. Between that and `refreshEnvironment` landing, `project` above and
+   * any snapshot taken from it **both name the project being left**, so a guard comparing
+   * the two passes, the read generation is unchanged, and a write chosen in that window
+   * lands on the new project with the old project's content.
+   *
+   * That is not hypothetical and it is not what the first fix round caught: that round
+   * compared the window against itself and was right about the wrong question.
+   * `store.ts`'s `projectSwitches` is the answer, bumped before the host is asked, and
+   * `lib/projectswitch.test.ts` is what holds all three routes to bumping it.
+   */
+  const switches = useWorkspace((s) => s.projectSwitches);
 
   /**
    * Which read this hook is waiting for.
@@ -319,7 +350,7 @@ export function useBoard(): BoardView {
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [specProblem, setSpecProblem] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
 
   /**
@@ -330,6 +361,13 @@ export function useBoard(): BoardView {
    * drawn once, with their menus openable, on the surface the window opens on. Clearing
    * during render means there is no frame in which a stale card exists.
    *
+   * **Keyed on the switch as well as on the root, and the switch is the half that matters.**
+   * The root changes when the window catches up, which is a round trip after the host moved;
+   * the switch changes before the host is asked. Clearing on the root alone left the whole
+   * gap drawable, which is what round 2 found. Clearing on the switch alone would miss a
+   * root that moved without one, which is a route that forgot to say so, and
+   * `lib/projectswitch.test.ts` is what makes that a failing test rather than a silence.
+   *
    * **It clears what is drawn and deliberately does not touch the generation counter.**
    * The two are different rules: this one is "no stale card is ever on screen", which the
    * clear answers, and the other is "no stale answer ever lands", which the next read's own
@@ -337,9 +375,10 @@ export function useBoard(): BoardView {
    * nothing can reach and nothing can test, and a mutation pass is what established that
    * rather than an argument: every mutation of the redundant guard left the suite green.
    */
-  const [drawnProject, setDrawnProject] = useState(project);
-  if (project !== drawnProject) {
-    setDrawnProject(project);
+  const [drawnAt, setDrawnAt] = useState(() => `${switches}\u0000${project ?? ""}`);
+  const here = `${switches}\u0000${project ?? ""}`;
+  if (here !== drawnAt) {
+    setDrawnAt(here);
     setCards([]);
     setSpecs([]);
     setLoaded(false);
@@ -347,7 +386,7 @@ export function useBoard(): BoardView {
     setSpecProblem(null);
     // A dialog about a card in the project that has just been left has nothing to confirm,
     // and confirming it would send a delete for a Task the host no longer scopes to.
-    setPendingDelete(null);
+    setDeletingId(null);
     setFocus(null);
   }
 
@@ -408,13 +447,19 @@ export function useBoard(): BoardView {
   // somebody moves it, and a board that re-read every second would be a read nobody asked
   // for on the surface every launch opens on.
   useEffect(() => {
-    // `project` says *when* to read and never what to read: the query is scoped in the
+    // Both say *when* to read and neither says what to read: the query is scoped in the
     // host, and a project named on this side would be a second answer to a question the
     // host has already answered. Referenced here rather than only in the list below so the
-    // dependency is what it looks like.
+    // dependencies are what they look like.
+    //
+    // `switches` is not optional and leaving it out is a bug this file's own test caught:
+    // the render clear above keys on it, so without it a switch emptied the board and
+    // nothing ever read it again. A switch the host then refuses is the case that makes it
+    // visible, because the root never changes and there is no other edge to read on.
     void project;
+    void switches;
     void read();
-  }, [read, project]);
+  }, [read, project, switches]);
 
   /**
    * Whether the project is still the one this closure was built for.
@@ -424,10 +469,30 @@ export function useBoard(): BoardView {
    * Task the host no longer scopes to, and `taskCreate` in particular takes content rather
    * than an id, so it would succeed against the wrong board.
    */
+  const sameProject = (): boolean => {
+    const now = useWorkspace.getState();
+    // **The switch first, because the root is the answer that arrives late.** Comparing
+    // roots alone is what round 2 falsified: while a switch is in flight the store's root
+    // and this render's snapshot both name the project being left, so the comparison
+    // passes and the write lands on the project the host has already moved to.
+    return (
+      now.projectSwitches === switches &&
+      (now.environment?.project_root ?? null) === project
+    );
+  };
+
+  /**
+   * The same question with the sentence attached, for a control that is about to write.
+   *
+   * Split from `sameProject` because the two askers want different things from a `false`:
+   * a control that refuses owes the reader a reason, and a focus move that declines to
+   * happen owes nothing at all. Saying "nothing was done to that card" after a removal
+   * that succeeded would be the interface reporting a refusal that never occurred.
+   */
   const stillThisProject = (): boolean => {
-    if ((useWorkspace.getState().environment?.project_root ?? null) === project) return true;
+    if (sameProject()) return true;
     pushNotice(
-      "The project changed while that menu was open, so nothing was done to that card.",
+      "The project moved while that menu was open, so nothing was done to that card.",
     );
     return false;
   };
@@ -440,15 +505,13 @@ export function useBoard(): BoardView {
    * after, because afterwards the card is gone and there is nothing left to be beside.
    */
   const neighbourOf = (id: string): BoardFocus => {
-    const column = cards.find((entry) => entry.task.id === id);
-    const siblings = cards.filter(
-      (entry) =>
-        columnFor(entry.task.status)?.id ===
-        (column ? columnFor(column.task.status)?.id : undefined),
-    );
+    const going = cards.find((entry) => entry.task.id === id);
+    const column = going ? columnFor(going.task.status)?.id : undefined;
+    if (column === undefined) return { kind: "heading" };
+    const siblings = cards.filter((entry) => columnFor(entry.task.status)?.id === column);
     const at = siblings.findIndex((entry) => entry.task.id === id);
     const next = siblings[at + 1] ?? siblings[at - 1];
-    return next ? { kind: "card", id: next.task.id } : { kind: "heading" };
+    return next ? { kind: "card", id: next.task.id, column } : { kind: "heading" };
   };
 
   /**
@@ -474,6 +537,11 @@ export function useBoard(): BoardView {
     }
     pushNotice(said);
     await read();
+    // Asked again after the await rather than trusted from before it, and silently: the
+    // removal succeeded against the project that was open when it started, so there is no
+    // refusal to report. This only decides whether the keyboard is moved on a board that
+    // has since become somebody else's, where it would land on nothing.
+    if (!sameProject()) return;
     setFocus(landing);
   };
 
@@ -520,7 +588,7 @@ export function useBoard(): BoardView {
         // gating what somebody is about to do cannot put that behind one click.
         onSelect: () => {
           if (!stillThisProject()) return;
-          setPendingDelete({ id: task.id, key: task.key, criteria: entry.criteria.length });
+          setDeletingId(task.id);
         },
       },
     ];
@@ -677,6 +745,22 @@ export function useBoard(): BoardView {
         ]),
   ];
 
+  /**
+   * The card the confirmation is about, derived from the cards on screen now.
+   *
+   * **Not a snapshot taken when the row was chosen**, which was the third instance of the
+   * same shape: the dialog says how many acceptance criteria go with the Task, and a count
+   * copied at the click is a claim about the board as it was rather than as it is. Derived,
+   * the sentence is always about what is there.
+   *
+   * `null` where the id is no longer on the board, which closes the dialog. A confirmation
+   * about a card that has left is a question nobody can answer usefully, and the alternative
+   * is a Delete button standing over a Task this board no longer holds.
+   */
+  const deleting = deletingId === null
+    ? null
+    : cards.find((entry) => entry.task.id === deletingId) ?? null;
+
   return {
     kicker: "board",
     title: "Board",
@@ -696,12 +780,16 @@ export function useBoard(): BoardView {
     reload: () => {
       void read();
     },
-    pendingDelete,
-    cancelDelete: () => setPendingDelete(null),
+    pendingDelete: deleting && {
+      id: deleting.task.id,
+      key: deleting.task.key,
+      criteria: deleting.criteria.length,
+    },
+    cancelDelete: () => setDeletingId(null),
     confirmDelete: () => {
-      if (!pendingDelete) return;
-      const going = pendingDelete;
-      setPendingDelete(null);
+      if (!deleting) return;
+      const going = deleting.task;
+      setDeletingId(null);
       void removeThen(
         going.id,
         () => api.taskDelete(going.id),

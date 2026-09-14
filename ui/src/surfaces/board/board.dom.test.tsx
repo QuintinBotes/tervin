@@ -396,3 +396,193 @@ describe("where the keyboard goes when a card is removed", () => {
     expect(document.activeElement).toBe(view.getByTestId("board-heading"));
   });
 });
+
+/**
+ * A promise somebody else resolves, so an ordering can be forced rather than raced.
+ *
+ * Every test below is about what happens *between* two awaits, and a test that relied on
+ * timing would pass for the wrong reason on a slow machine and fail for no reason on a
+ * fast one. Holding the write open makes the window a place the test stands in.
+ */
+function held<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+describe("focus when a removal and a dialog overlap", () => {
+  it("does_not_move_the_keyboard_behind_an_open_confirmation", async () => {
+    // Forced, not raced: A's archive is held open, C's confirmation is opened while it is
+    // in flight, and only then is the archive allowed to finish. Without the deferral the
+    // effect focuses B, which is *behind* the modal, where Tab containment does not stop
+    // the other keys reaching it.
+    const gate = held<api.TaskCard>();
+    vi.spyOn(api, "taskArchive").mockReturnValue(gate.promise);
+    vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    vi.spyOn(api, "taskList")
+      .mockResolvedValueOnce([card("a", "backlog"), card("b", "backlog"), card("c", "backlog")])
+      .mockResolvedValue([card("b", "backlog"), card("c", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = render(<BoardSurface />);
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull(),
+    );
+
+    openMenu(view, "a");
+    pick(view, "Archive");
+    // The archive is in flight. Now open C's confirmation.
+    choose(view, "c", "Delete");
+    expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => {
+      gate.resolve(card("a", "backlog"));
+      await gate.promise;
+    });
+
+    // A is gone, the dialog is still up, and the keyboard has not been sent to a control
+    // behind it.
+    expect(view.container.querySelector('[data-testid="board-card-a"]')).toBeNull();
+    expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).not.toBe(trigger(view, "b"));
+
+    // Cancelling gives the request its turn, re-resolved against the board as it is now.
+    await act(async () => {
+      fireEvent.click(
+        [...view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+          (button) => button.textContent === "Keep it",
+        )!,
+      );
+    });
+    expect(document.activeElement).toBe(trigger(view, "b"));
+
+    // **And it still has it once the dialog has finished leaving.** `Modal` returns the
+    // keyboard to `returnFocusTo` when its exit animation ends, which is well after this
+    // surface moved focus, so a return target left standing takes the keyboard back off the
+    // card this surface had just chosen. Waiting for the dialog to leave the tree is waiting
+    // for exactly that timer rather than for a duration guessed here.
+    await waitFor(() =>
+      expect(view.container.querySelector('[role="dialog"]')).toBeNull(),
+    );
+    expect(document.activeElement).toBe(trigger(view, "b"));
+  });
+
+  it("moves_the_keyboard_nowhere_when_the_project_left_while_the_removal_was_in_flight", async () => {
+    // The last instance of the class, and the one that only shows after the write. The
+    // archive succeeded against the project that was open when it started; by the time the
+    // refresh lands the board has been cleared by a switch, so the neighbour chosen before
+    // the write names nothing and the fallbacks reach the heading of a board nobody is
+    // looking at. Forced by announcing the switch while the write is held open.
+    // **The removal's own read has to be allowed to finish**, which is the whole shape of
+    // this one: `removeThen` awaits it before it moves the keyboard, so a fixture that
+    // simply hangs the board never reaches the line under test and passes whether the guard
+    // is there or not. The switch is announced while that read is in flight and the read is
+    // then released, which is the only ordering in which the guard has anything to decide.
+    const archived = held<api.TaskCard>();
+    const afterArchive = held<api.TaskCard[]>();
+    let reads = 0;
+    vi.spyOn(api, "taskArchive").mockReturnValue(archived.promise);
+    vi.spyOn(api, "taskList").mockImplementation(() => {
+      reads += 1;
+      if (reads === 1) return Promise.resolve([card("a", "backlog"), card("b", "backlog")]);
+      if (reads === 2) return afterArchive.promise;
+      return Promise.resolve([]);
+    });
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = render(<BoardSurface />);
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull(),
+    );
+
+    openMenu(view, "a");
+    pick(view, "Archive");
+    // The write lands, and `removeThen` is now waiting on its refresh.
+    await act(async () => {
+      archived.resolve(card("a", "backlog"));
+      await archived.promise;
+    });
+    expect(reads, "the removal never got as far as reading the board again").toBe(2);
+
+    // The project leaves while that refresh is out.
+    await act(async () => {
+      useWorkspace.getState().beginProjectSwitch();
+    });
+    expect(
+      view.container.querySelector('[data-testid="board-card-b"]'),
+      "the fixture stopped clearing the board, so there is nothing for focus to miss",
+    ).toBeNull();
+
+    // And now the refresh answers, which is where the keyboard would have been moved.
+    await act(async () => {
+      afterArchive.resolve([card("b", "backlog")]);
+      await afterArchive.promise;
+    });
+
+    expect(document.activeElement).toBe(document.body);
+    expect(document.activeElement).not.toBe(view.getByTestId("board-heading"));
+  });
+
+  it("chooses_another_survivor_when_the_card_it_wanted_has_gone_too", async () => {
+    // The neighbour is chosen before the write and the board is read after it, so the
+    // request can name a card that the refresh no longer holds: a second window archived it
+    // in between, or a second removal here was already in flight. A request that named B and
+    // was consumed when B was missing left the keyboard on `document.body` with C still on
+    // screen, which is the same shape as the project snapshot: a value computed before an
+    // await and trusted after it.
+    //
+    // Forced by the refresh rather than by racing two archives, and the difference matters:
+    // two archives resolve in an order the last writer wins, so the surviving request named
+    // a card that was still there and the fallback was never reached. The first version of
+    // this test passed for exactly that wrong reason.
+    const gate = held<api.TaskCard>();
+    vi.spyOn(api, "taskArchive").mockReturnValue(gate.promise);
+    vi.spyOn(api, "taskList")
+      .mockResolvedValueOnce([card("a", "backlog"), card("b", "backlog"), card("c", "backlog")])
+      // A was archived here and B went while the write was in flight.
+      .mockResolvedValue([card("c", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = render(<BoardSurface />);
+    await waitFor(() =>
+      expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull(),
+    );
+
+    openMenu(view, "a");
+    pick(view, "Archive");
+    await act(async () => {
+      gate.resolve(card("a", "backlog"));
+      await gate.promise;
+    });
+
+    expect(
+      view.container.querySelector('[data-testid="board-card-b"]'),
+      "the fixture no longer removes the card the request names, so nothing falls back",
+    ).toBeNull();
+    // C, the survivor in the same column, rather than `document.body`.
+    expect(document.activeElement).toBe(trigger(view, "c"));
+  });
+
+  it("returns_the_keyboard_to_the_trigger_that_opened_a_cancelled_confirmation", async () => {
+    // `Modal` focuses its own card in a passive effect, and React runs a child's effects
+    // before its parent's, so reading `document.activeElement` in a parent effect recorded
+    // the dialog. Cancelling then returned focus to a node being removed and it landed on
+    // `document.body` with the Task still there.
+    vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const view = await open([card("a", "backlog"), card("b", "backlog")]);
+
+    choose(view, "a", "Delete");
+    const dialog = view.container.querySelector('[role="dialog"]')!;
+    expect(dialog.contains(document.activeElement), "the dialog never took the keyboard")
+      .toBe(true);
+
+    await act(async () => {
+      fireEvent.click(
+        [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+          (button) => button.textContent === "Keep it",
+        )!,
+      );
+    });
+    // `Modal` returns focus when the exit finishes rather than when `open` flips, so the
+    // wait is the animation it declares rather than a guess.
+    await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
+    expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull();
+  });
+});

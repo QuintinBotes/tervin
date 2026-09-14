@@ -107,6 +107,20 @@ function openProject(root: string): void {
   });
 }
 
+/**
+ * The gap between the host moving and the window learning, forced exactly.
+ *
+ * This *is* the state `App.tsx` is in between `await api.setProjectRoot(picked)` and
+ * `await s.refreshEnvironment()`: the switch has been announced, the host is elsewhere, and
+ * `environment.project_root` still names the project being left. No timing is involved and
+ * nothing is mocked into an unreachable shape, which is why this can be asserted rather
+ * than described: it is the same two store writes the real route makes, stopped between
+ * them.
+ */
+function switchBegins(): void {
+  useWorkspace.getState().beginProjectSwitch();
+}
+
 /** The hook, with both reads answered, settled. */
 async function board(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
   vi.spyOn(api, "taskList").mockResolvedValue(cards);
@@ -117,7 +131,7 @@ async function board(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
 }
 
 beforeEach(() => {
-  useWorkspace.setState({ threads: {} });
+  useWorkspace.setState({ threads: {}, projectSwitches: 0 });
   openProject("/repo");
 });
 
@@ -697,5 +711,162 @@ describe("deleting a card", () => {
 
     expect(remove).toHaveBeenCalledWith("a");
     expect(notices.join(" ")).toContain("Its Ledger rows are not.");
+  });
+});
+
+describe("the gap between the host moving and the window learning", () => {
+  it("clears_the_board_when_the_switch_begins_and_not_when_the_window_finds_out", async () => {
+    // The falsification round 2 found, asserted from the inside. `beginProjectSwitch` is
+    // everything `App.tsx` does before it awaits `setProjectRoot`; the root is deliberately
+    // left naming the old project, because that is what the window still says. A board that
+    // only watched the root would still be holding these cards here.
+    //
+    // **The second read is held open**, for the reason the sibling test in "the project the
+    // board is of" holds its own: a board that cleared nothing and simply re-read would
+    // answer with the same fixture inside the same `act`, and every assertion below would
+    // pass over a board that was never cleared. That is the fixture-blindness class, and it
+    // reappeared here the first time this test was written.
+    let release: ((cards: api.TaskCard[]) => void) | null = null;
+    vi.spyOn(api, "taskList").mockResolvedValueOnce([
+      card("a", "backlog"),
+      card("b", "blocked"),
+    ]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+    expect(view.result.current.columns[0]!.cards).toHaveLength(1);
+
+    vi.mocked(api.taskList).mockImplementation(
+      () => new Promise<api.TaskCard[]>((resolve) => (release = resolve)),
+    );
+    await act(async () => {
+      switchBegins();
+    });
+
+    expect(
+      useWorkspace.getState().environment?.project_root,
+      "the fixture stopped modelling the gap: the window already knows about the move",
+    ).toBe("/repo");
+    expect(release, "the read after the switch already answered, so nothing is being held")
+      .not.toBeNull();
+    expect(view.result.current.columns.flatMap((c) => c.cards)).toEqual([]);
+    expect(view.result.current.loaded, "the board claims to be read while it is not")
+      .toBe(false);
+    expect(
+      view.result.current.stats.find((chip) => chip.label === "Blocked")!.value,
+    ).toBe("0");
+  });
+
+  it("files_no_duplicate_from_a_card_drawn_before_the_switch_began", async () => {
+    // The harmful write, in the window where both roots agree. `taskCreate` takes content
+    // and the host scopes it to whatever it is on now, so this is one project's Task filed
+    // into another's board, which is ruling R16 from the interface side.
+    const create = vi.spyOn(api, "taskCreate");
+    const view = await board([card("a", "backlog")]);
+    const stale = view.result.current.columns[0]!.cards[0]!.kebab.find(
+      (row) => row.label === "Duplicate",
+    )!;
+
+    await act(async () => {
+      switchBegins();
+    });
+    await act(async () => {
+      stale.onSelect();
+    });
+
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("archives_nothing_from_a_card_drawn_before_the_switch_began", async () => {
+    // The harmless half, guarded anyway. The host would refuse this one on its own scope
+    // check; what the guard buys is a sentence instead of a failure the reader has to
+    // interpret, and a rule that does not depend on which commands happen to be scoped.
+    const archive = vi.spyOn(api, "taskArchive");
+    const view = await board([card("a", "backlog")]);
+    const stale = view.result.current.columns[0]!.cards[0]!.kebab.find(
+      (row) => row.label === "Archive",
+    )!;
+
+    await act(async () => {
+      switchBegins();
+    });
+    await act(async () => {
+      stale.onSelect();
+    });
+
+    expect(archive).not.toHaveBeenCalled();
+  });
+
+  it("reads_the_board_again_when_a_switch_begins_so_a_refused_one_recovers", async () => {
+    // A switch the host refuses never changes the root, so a board keyed on the root alone
+    // would stay blank for the life of the window. Keyed on the switch, it clears and reads
+    // again, and the second read is the same project because nothing moved.
+    const list = vi.spyOn(api, "taskList").mockResolvedValue([card("a", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+    expect(list).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      switchBegins();
+    });
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(view.result.current.columns[0]!.cards.map((c) => c.id)).toEqual(["a"]);
+  });
+});
+
+describe("the dialog's sentence is about the board as it is", () => {
+  it("counts_the_criteria_that_are_on_the_card_now_rather_than_when_the_row_was_chosen", async () => {
+    // The third instance of the same shape: a count copied at the click is a claim about a
+    // board that has since moved. The dialog says what goes, so the number has to be the
+    // one that is there.
+    const source = card("a", "backlog");
+    source.criteria = [criterion("a", false)];
+    const grown = card("a", "backlog");
+    grown.criteria = [criterion("a", false), criterion("a", true), criterion("a", false)];
+    grown.criteria[1]!.id = "c2";
+    grown.criteria[2]!.id = "c3";
+    const list = vi.spyOn(api, "taskList").mockResolvedValue([source]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Delete")!
+        .onSelect();
+    });
+    expect(view.result.current.pendingDelete!.criteria).toBe(1);
+
+    // Somebody else adds two criteria, and the board re-reads while the dialog is open.
+    list.mockResolvedValue([grown]);
+    await act(async () => {
+      view.result.current.reload();
+    });
+
+    expect(view.result.current.pendingDelete!.criteria).toBe(3);
+  });
+
+  it("closes_the_dialog_when_the_card_it_is_about_has_left_the_board", async () => {
+    // A confirmation standing over a Task this board no longer holds is a question nobody
+    // can answer usefully, and a Delete button under it is worse than an abrupt close.
+    const list = vi.spyOn(api, "taskList").mockResolvedValue([card("a", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Delete")!
+        .onSelect();
+    });
+    expect(view.result.current.pendingDelete).not.toBeNull();
+
+    list.mockResolvedValue([]);
+    await act(async () => {
+      view.result.current.reload();
+    });
+
+    expect(view.result.current.pendingDelete).toBeNull();
   });
 });
