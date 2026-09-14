@@ -178,7 +178,7 @@ crate below `tervin-app` knows about the UI, and no crate knows which agent is
 running except the adapter for it.
 
 ```
-crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks
+crates/tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks, work
 crates/terminal-core      PTY, OSC/CSI scanning, alternate screen, the daemon and its protocol
 crates/shell-integration  zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
 crates/block-engine       commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite

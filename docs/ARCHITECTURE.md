@@ -16,7 +16,8 @@ load-bearing and what the alternatives cost.
 [The event vocabulary is the product](#the-event-vocabulary-is-the-product) ·
 [Capability honesty is mechanical, not aspirational](#capability-honesty-is-mechanical-not-aspirational) ·
 [Tier is not a ranking](#tier-is-not-a-ranking) ·
-[A binary Tervin cannot see is not a binary that is not there](#a-binary-tervin-cannot-see-is-not-a-binary-that-is-not-there)
+[A binary Tervin cannot see is not a binary that is not there](#a-binary-tervin-cannot-see-is-not-a-binary-that-is-not-there) ·
+[A Spec has five states, and they are Tervin's own](#a-spec-has-five-states-and-they-are-tervins-own)
 
 **The terminal**
 [Terminal correctness](#terminal-correctness) ·
@@ -55,7 +56,7 @@ Ten Rust crates and one React app. The dependency direction is strictly one-way:
 it.
 
 ```
-tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks
+tervin-core        ids, the event vocabulary, capabilities, risk, paths, binaries, tasks, work
   ├── terminal-core       PTY, OSC/CSI scanning, alternate screen, the daemon and its protocol
   ├── shell-integration   zsh/bash/fish/pwsh hooks, alias expansion, injection, completion
   ├── block-engine        commands → Blocks, diagnostics, tests, triggers, .tervin/, SQLite
@@ -166,6 +167,34 @@ caller there arrives from an `async fn` behind a `#[tauri::command]`, and the pr
 seconds for a shell sourcing somebody's nvm init, so the wrapper moves the blocking call off the
 Tauri IPC worker. `a_slow_login_shell_does_not_park_the_worker_its_caller_runs_on` fails if the hop
 goes.
+
+## A Spec has five states, and they are Tervin's own
+
+`tervin-core/src/work.rs` is the vocabulary phase 3's work model compiles against: `SpecId`,
+`TaskId` and `RoleId`, prefixed ids in the shape `ids.rs` already uses; `SpecStatus`;
+`ExecutionMode`; `Isolation`; `GateKind`; `Verdict`. `TaskId` is the plain name because phase 3
+retired the terminal surface that noun used to belong to; the progress row a background walk or
+a retention prune leaves in the window kept the name `BackgroundTaskId` in `ids.rs`, and it is a
+different thing before it is a different word, durable and moved through a legal-transition
+table against a row the window draws and forgets when it closes.
+
+`SpecStatus` carries five arms, `Draft`, `Clarifying`, `Approved`, `Executing`, `Done`, and not
+Forge's eight. Forge is the second self-hosted repository the board and spec model is drawn
+from, checked out on the machines that build Tervin at `~/Projects/forge`, and its own
+`SpecStatus` enum sits one directory away from an implementer's own working tree, which is
+exactly how a state meant for a different product's review flow gets copied in by reflex. Its
+three extra arms are review decisions and a finer split between validated and closed that
+nothing downstream of a Tervin Spec asks for. The spec does ask for Forge's eight verbatim, in
+section 8.4, but that instruction is about `TaskStatus`, which belongs to the board and lives in
+`tervin-work`, not `SpecStatus`, which belongs here and answers a narrower question: whether a
+file is still being written, still being reviewed, approved, has work running under it, or is
+finished.
+
+`Isolation` carries three arms, `Worktree`, `Container`, `Gvisor`, though phase 3 launches into
+only the first. `Container` and `Gvisor` are named now and refused at the point of launch with a
+sentence naming phase 4, rather than left out of the enum: a tier a launch preview cannot even
+describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
+instead of a disabled control.
 
 ## Terminal correctness
 

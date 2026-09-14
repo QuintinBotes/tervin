@@ -32,6 +32,7 @@ pub mod platform;
 pub mod risk;
 pub mod task;
 pub mod thread;
+pub mod work;
 
 pub use capability::{Capabilities, CapabilityLevel, Tier};
 pub use events::{EventPayload, Link, RawRef, TervinEvent};
@@ -43,6 +44,7 @@ pub use platform::{Platform, PlatformCapabilities, Support as PlatformSupport};
 pub use risk::{RiskAssessment, RiskCategory, RiskLevel};
 pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
+pub use work::{ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, Verdict};
 
 /// Wall-clock instant used across every module, so timeline ordering is
 /// comparable between terminal, git, and agent sources.
