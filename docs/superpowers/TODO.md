@@ -147,6 +147,32 @@ The branch is cut from `main` once 2d merges, per decision 23. Nothing in phase 
 - [ ] Provider keys, Test connection, the Local row listing discovered endpoints. open.
 - [ ] Real-docker tests with return-early skips. open.
 
+**Choosing a CLI and a model**, researched 2026-09-14 across four fronts and written up in
+`docs/research/choosing-a-cli-and-a-model.md`. The headline refutes a comment in this tree:
+`codex debug models` renders the catalogue as JSON, offline, unauthenticated, in 31ms, eight
+models each with its own `supported_reasoning_levels`, while `codex/runtime.rs:205-213` ships an
+empty list on the written argument that no such set exists. Verified by the controller, not
+taken from the report. Two adapters declare `model_selection: Supported` while the interface
+offers nothing to select and says nothing, which is the silent disabled control arrived at from
+the other side; two report the model Tervin *asked for* as the model the session *reported*; and
+the ACP adapter never reads `config.model` at all while the top bar draws it. The seven ordered
+items are at the end of the note.
+
+- [ ] Delete the Codex empty-list premise and read `codex debug models`; efforts become
+      per-model from `supported_reasoning_levels`, which retires the `strings`-derived global
+      list that offers a `minimal` no model supports and withholds a `max` three do. open.
+- [ ] `LaunchOptions` on the local adapter returning what its own `/v1/models` probe already
+      found. It is the one runtime whose list is observed rather than written down, and today the
+      only use of that list is `.next()`. open.
+- [ ] Stop reporting a requested model as a reported one, on codex and local, so the status
+      bar's "the model this session reports using" is true wherever it is drawn. open.
+- [ ] Read `config.model` in the ACP adapter or stop drawing it for ACP profiles; and re-check
+      `docs/AGENTS.md:303` against ACP's session config options, stabilised 2026-06-24. open.
+- [ ] The composer's missing branch: an empty list at `supported` or `partial` draws the
+      runtime's own sentence where the picker would be, never nothing. open.
+- [ ] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
+      not a match on the note's text, which `binaries.rs:99-111` forbids by name. open.
+
 ## Phase 5: the live picture (spec 6)
 
 - [ ] `fleet_graph` and `fleet_events_since`; graph component with Threads and Roles views; observed edges only. open.
