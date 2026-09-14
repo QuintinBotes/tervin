@@ -70,7 +70,7 @@
  * it explains.
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconKebab } from "./icons";
 
 export interface KebabItem {
@@ -85,6 +85,8 @@ export interface KebabItem {
 
 export interface KebabProps {
   items: KebabItem[];
+  /** A new request closes the sheet without replacing its trigger or taking outside focus. */
+  dismissRequest?: number;
   /**
    * Why the disabled rows are disabled, in the words the reader sees at the foot.
    *
@@ -113,9 +115,10 @@ export interface KebabProps {
   footer?: ReactNode;
 }
 
-export function Kebab({ items, disabledReason, trigger, triggerLabel, footer }: KebabProps) {
+export function Kebab({ items, dismissRequest, disabledReason, trigger, triggerLabel, footer }: KebabProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const firstDisabled = items.findIndex((item) => item.disabled);
   // Per instance, like every other reason in this library: two kebabs open at once is not
   // a state the product reaches today, and a fixed id would put a duplicate in the
@@ -150,11 +153,18 @@ export function Kebab({ items, disabledReason, trigger, triggerLabel, footer }: 
   }, [open, active]);
 
   /** Closed, with the keyboard put back where it was rather than dropped on `<body>`. */
-  const close = () => {
+  const close = useCallback((returnFocus = true) => {
     setOpen(false);
     setActive(null);
-    triggerRef.current?.focus();
-  };
+    if (returnFocus) triggerRef.current?.focus();
+  }, []);
+
+  // A Board pickup dismisses the open sheet, not every trigger on the Board. Only
+  // focus inside that disappearing sheet needs returning; outside focus stays put.
+  useLayoutEffect(() => {
+    if (dismissRequest === undefined) return;
+    close(sheetRef.current?.contains(document.activeElement) ?? false);
+  }, [dismissRequest, close]);
 
   /** Move the keyboard `step` rows on from where it is, wrapping at both ends. */
   const walk = (step: number) => {
@@ -229,7 +239,7 @@ export function Kebab({ items, disabledReason, trigger, triggerLabel, footer }: 
         {trigger ?? <IconKebab />}
       </button>
       {open ? (
-        <div className="glow-kebab" role="menu">
+        <div ref={sheetRef} className="glow-kebab" role="menu">
           {items.map((item, index) => (
             <button
               key={item.label}

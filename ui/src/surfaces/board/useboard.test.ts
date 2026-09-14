@@ -873,6 +873,19 @@ describe("the dialog's sentence is about the board as it is", () => {
 });
 
 describe("the drop write", () => {
+  it("a_refusal_with_no_available_columns_says_so_instead_of_advertising_another_refusal", async () => {
+    const notice = vi.spyOn(useWorkspace.getState(), "pushNotice").mockClear();
+    const view = await board([card("a", "in_progress")]);
+    // Empty capability intersections are covered at the gesture seam; this public
+    // callback tests the reader's sentence for that answer, without inventing a write.
+    act(() => view.result.current.refuseCard({
+      column: COLUMNS[2]!, reason: "review is unavailable", availableColumns: [],
+    }));
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      "Cannot drop into Review and approval: review is unavailable. No destination column is available right now.",
+    );
+  });
+
   for (const change of ["switch announcement", "root change"] as const) {
     it(`a_stale_drag_cannot_write_after_a_${change.replaceAll(" ", "_")}`, async () => {
       const move = vi.spyOn(api, "taskMove");

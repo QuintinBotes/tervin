@@ -15,14 +15,14 @@
  * REORDER_THRESHOLD_PX records why 4px survived. Window listeners cover unavailable
  * capture, and capture keeps delivering outside the window where the platform allows it.
  */
-import { COLUMNS, dropTargets, legalTargets, type Column, type TaskStatus } from "./board";
+import { COLUMNS, columnFor, dropTargets, type Column, type TaskStatus } from "./board";
 import { REORDER_THRESHOLD_PX } from "./reorder";
 
-/** A column's answer, including the legal statuses a refusal must be able to name. */
+/** A column's answer and the columns with a legal drop and an available workflow. */
 export interface BoardDragTarget {
   column: Column;
   reason: string | null;
-  legalStatuses: readonly TaskStatus[];
+  availableColumns: readonly Column[];
 }
 
 interface BoardDragOptions {
@@ -42,13 +42,22 @@ interface BoardDragOptions {
 export function beginBoardDrag(options: BoardDragOptions): () => void {
   const { origin, handle, container, status } = options;
   const legality = dropTargets(status);
-  const targets: BoardDragTarget[] = COLUMNS.map((column) => ({
+  const source = columnFor(status);
+  const answers = COLUMNS.map((column) => ({
     column,
-    // Capability refusals can narrow the table's answer, never make an illegal drop legal.
     reason: legality.accepted.includes(column.id)
       ? options.refuseColumn?.(column) ?? null
       : legality.refused.find((entry) => entry.column === column.id)!.reason,
-    legalStatuses: legalTargets(status),
+  }));
+  // Ruling V's advertised destinations need both legality and capability. U's no-op
+  // exemption is applied afterwards, so a return never advertises a missing workflow.
+  const availableColumns = answers.filter((answer) => answer.reason === null)
+    .map((answer) => answer.column);
+  const targets: BoardDragTarget[] = answers.map((answer) => ({
+    ...answer,
+    // Returning is not an arrival and never requires a launch or review workflow.
+    reason: answer.column === source ? null : answer.reason,
+    availableColumns,
   }));
   let started = false;
   let live = true;
@@ -115,7 +124,8 @@ export function beginBoardDrag(options: BoardDragOptions): () => void {
   }
 
   function key(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !started) return;
+    // Escape abandons the press even before pickup, so later motion cannot revive it.
+    if (event.key !== "Escape") return;
     event.preventDefault();
     finish(null);
   }

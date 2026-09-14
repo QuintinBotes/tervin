@@ -77,6 +77,9 @@ function uiSrc(): string {
 }
 
 beforeEach(() => {
+  // Zustand copies action functions into its next snapshot, which can retain a spy
+  // after its original snapshot was restored. Count only this test's notifications.
+  vi.clearAllMocks();
   useWorkspace.setState({ threads: {} });
 });
 
@@ -220,27 +223,78 @@ function dragBoxes() {
   }
 }
 
-function boardPointer(type: string, x: number, target: Element | Window = window, pointerId = 1) {
+function boardPointer(type: string, x: number, target: Element | Window = window, pointerId = 1, options: PointerEventInit = {}) {
   fireEvent(target, new PointerEvent(type, {
-    bubbles: true, cancelable: true, pointerId, button: 0, isPrimary: true, clientX: x, clientY: 50,
+    bubbles: true, cancelable: true, pointerId, button: 0, isPrimary: true, clientX: x, clientY: 50, ...options,
   }));
 }
 
 describe("the board reads the pointer gesture", () => {
+  for (const [press, button, isPrimary] of [["middle_button", 1, true], ["right_button", 2, true], ["secondary_pointer", 0, false]] as const) {
+    it(`${press}_cannot_pick_up_a_board_card`, async () => {
+      const move = vi.spyOn(api, "taskMove");
+      await open([card("a", "in_progress")]);
+      dragBoxes();
+      const wrapper = screen.getByTestId("board-card-a");
+      boardPointer("pointerdown", 150, wrapper.querySelector(".glow-card")!, 1, { button, isPrimary });
+      boardPointer("pointermove", 50);
+      expect(wrapper.hasAttribute("data-dragging"), `${press} must not start pickup`).toBe(false);
+      boardPointer("pointerup", 50);
+      expect(move).not.toHaveBeenCalled();
+    });
+  }
+
   it("the_drag_styles_use_the_design_numbers_only_under_the_live_targets", () => {
     const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, " ");
     const rules = new Map([...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!]));
+    for (const selector of [".board-card", '.board-card[data-dragging="true"]', ".board-column", '.board-column[data-drop-hot="true"]', ".board-drop-refusal"]) {
+      expect(rules.has(selector), `Board drag stylesheet must declare ${selector}`).toBe(true);
+    }
     expect(rules.get(".board-card")).toContain("cursor: grab");
     expect(rules.get(".board-card")).toContain("touch-action: none");
-    expect(rules.get('.board-card[data-dragging="true"]')?.trim()).toBe("opacity: 0.45;");
+    expect(rules.get('.board-card[data-dragging="true"]')).toContain("opacity: 0.45;");
+    expect(rules.get('.board-card[data-dragging="true"]')).not.toMatch(/\b(transform|position)\s*:/);
     const hot = rules.get('.board-column[data-drop-hot="true"]');
     expect(hot).toContain("background-color: color-mix(in srgb, var(--tervin-accent) 6%, transparent)");
     expect(hot).toContain("box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tervin-accent) 50%, transparent)");
     expect(rules.get(".board-column")).not.toMatch(/(?:^|;)\s*(?:background-color|box-shadow)\s*:/);
     expect(rules.get(".board-column")).toContain("background-color 160ms var(--ease), box-shadow 160ms var(--ease)");
-    expect(rules.get(".board-drop-refusal")).toContain("font-size: 11px");
+    expect(rules.get(".board-drop-refusal")).toContain("font-size: var(--text-meta)");
     expect(rules.get(".board-drop-refusal")).toContain("color: var(--tervin-muted)");
+  });
+
+  it("card_text_remains_selectable_at_rest_and_selection_is_suppressed_only_during_pickup", () => {
+    const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, " ");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const suppressors = rules.filter(([, , body]) => /user-select\s*:\s*none/.test(body!));
+    expect(suppressors.map(([, selector]) => selector!.trim()), "only the picked-up card may suppress copying")
+      .toEqual(['.board-card[data-dragging="true"]']);
+    expect(suppressors[0]![2], "WebKit needs the same live selection guard").toContain("-webkit-user-select: none");
+  });
+
+  it("pickup_uses_reserved_refusal_space_so_the_new_header_text_cannot_move_cards", async () => {
+    await open([card("a", "backlog"), card("b", "in_progress"), card("c", "in_review")]);
+    dragBoxes();
+    const reservations = screen.getByTestId("board-columns").querySelectorAll(".board-drop-refusal-space > [aria-hidden]");
+    expect(reservations, "both workflow refusals need space before any pickup").toHaveLength(2);
+    const before = [...reservations].map((node) => ({ node, text: node.textContent }));
+    boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointermove", 60);
+    for (const { node, text } of before) {
+      expect(node.isConnected, "the reservation must survive pickup").toBe(true);
+      expect(node.textContent, "a shorter refusal must not shrink the reserved height").toBe(text);
+      expect(node.parentElement!.querySelector("[data-drop-refusal]"), "the refusal must use the existing reservation").not.toBeNull();
+    }
+    // jsdom has no layout. This holds the DOM/CSS contract, not a measured card position:
+    // the placeholder sizes the slot; the changing sentence cannot participate in flow.
+    const css = readFileSync(resolve(uiSrc(), "surfaces/board/board.css"), "utf8");
+    const rule = css.match(/\.board-drop-refusal-space > \[data-drop-refusal\]\s*\{([^}]*)\}/)?.[1];
+    expect(rule, "the changing refusal must have a rule that removes it from layout").toBeDefined();
+    expect(rule).toContain("position: absolute");
+    expect(rule).toContain("inset: 0");
+    boardPointer("pointerup", 350);
   });
 
   it("a_drag_from_the_focusable_child_moves_into_an_empty_backlog_using_its_drop_status", async () => {
@@ -263,13 +317,36 @@ describe("the board reads the pointer gesture", () => {
     await waitFor(() => expect(backlog.querySelector('[data-task-id="a"]')).not.toBeNull());
   });
 
+  for (const [index, column] of COLUMNS.entries()) {
+    for (const status of column.statuses) {
+      it(`${status}_returning_to_its_column_is_a_silent_noop_without_a_write_or_refusal`, async () => {
+        const move = vi.spyOn(api, "taskMove");
+        const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
+        await open([card("a", status)]);
+        dragBoxes();
+        const wrapper = screen.getByTestId("board-card-a");
+        const source = screen.getByTestId(`board-column-${column.id}`);
+        boardPointer("pointerdown", index * 100 + 50, wrapper.querySelector(".glow-card")!);
+        boardPointer("pointermove", index * 100 + 60);
+        expect(source.dataset.dropHot, "the source column must accept its own card").toBe("true");
+        expect(source.querySelector("[data-drop-refusal]")).toBeNull();
+        boardPointer("pointerup", index * 100 + 60);
+        expect(move, "a same-column drop must not rewrite even a different dropStatus").not.toHaveBeenCalled();
+        expect(notice, "a no-op owes no refusal").not.toHaveBeenCalled();
+        expect(wrapper.dataset.taskStatus).toBe(status);
+      });
+    }
+  }
+
   it("pickup_closes_open_menus_dims_in_place_and_keeps_the_card_interactive", async () => {
     await open([card("a", "in_progress"), card("b", "backlog")]);
     dragBoxes();
     const wrapper = screen.getByTestId("board-card-a");
     const source = wrapper.querySelector<HTMLElement>(".glow-card")!;
-    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
+    const trigger = screen.getByTestId("board-card-b").querySelector<HTMLElement>(".glow-kebab-trigger")!;
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(screen.getByRole("menu")).toBeTruthy();
+    expect(screen.getByRole("menu").contains(document.activeElement), "the open menu must own focus before pickup").toBe(true);
     boardPointer("pointerdown", 150, source);
     boardPointer("pointermove", 153);
     expect(wrapper.hasAttribute("data-dragging")).toBe(false);
@@ -277,6 +354,7 @@ describe("the board reads the pointer gesture", () => {
     boardPointer("pointermove", 50);
     expect(wrapper.dataset.dragging).toBe("true");
     expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement, "closing the focused menu must return focus to its surviving trigger").toBe(trigger);
     expect(source.tabIndex).toBe(0);
     expect(source.getAttribute("aria-disabled")).toBeNull();
     expect(wrapper.querySelector(".glow-kebab-trigger")).not.toBeNull();
@@ -288,7 +366,26 @@ describe("the board reads the pointer gesture", () => {
     expect(wrapper.hasAttribute("data-dragging")).toBe(false);
   });
 
-  it("an_illegal_column_says_why_without_a_hot_target_and_the_notice_names_legal_statuses", async () => {
+  for (const focusOn of ["card", "closed trigger"] as const) {
+    it(`pickup_preserves_focus_on_a_${focusOn.replace(" ", "_")}_outside_the_open_menu`, async () => {
+      await open([card("a", "in_progress"), card("b", "backlog"), card("c", "backlog")]);
+      dragBoxes();
+      fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
+      const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>(".glow-card")!;
+      const focused = focusOn === "card" ? source
+        : screen.getByTestId("board-card-c").querySelector<HTMLElement>(".glow-kebab-trigger")!;
+      boardPointer("pointerdown", 150, source);
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+      boardPointer("pointermove", 50);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(document.activeElement, "closing another menu must preserve the focus already outside it").toBe(focused);
+      expect(focused.isConnected, "pickup must not remount a closed trigger").toBe(true);
+      boardPointer("pointerup", 350);
+    });
+  }
+
+  it("an_illegal_column_says_why_and_names_only_columns_with_a_legal_drop_and_a_current_capability", async () => {
     const move = vi.spyOn(api, "taskMove");
     const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
     await open([card("a", "backlog")]);
@@ -302,7 +399,7 @@ describe("the board reads the pointer gesture", () => {
     expect(move).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(
       "Cannot drop into Review and approval: work nobody has started has nothing to review. " +
-      "Legal statuses: held, ready for an agent, blocked, cancelled, in progress.",
+      "You can drop this card into: Backlog.",
     );
   });
 
@@ -310,19 +407,22 @@ describe("the board reads the pointer gesture", () => {
     it(`${id}_refuses_with_its_column_foot_until_its_workflow_exists`, async () => {
       const move = vi.spyOn(api, "taskMove");
       const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
-      await open([card("a", "in_progress")]);
+      await open([card("a", id === "in_progress" ? "in_review" : "in_progress")]);
       dragBoxes();
       const column = screen.getByTestId(`board-column-${id}`);
       const reason = column.querySelector(".glow-reason")!.textContent;
       expect(reason).toContain(id === "review" ? "review gate" : "launch modal");
-      boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+      boardPointer("pointerdown", id === "in_progress" ? 250 : 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
       boardPointer("pointermove", 50);
       boardPointer("pointermove", x);
       expect(column.querySelector("[data-drop-refusal]")?.textContent).toBe(reason);
       expect(column.hasAttribute("data-drop-hot")).toBe(false);
       boardPointer("pointerup", x);
       expect(move).not.toHaveBeenCalled();
-      expect(notice.mock.calls.some(([said]) => said.includes(reason!))).toBe(true);
+      expect(notice).toHaveBeenCalledExactlyOnceWith(
+        `Cannot drop into ${column.querySelector("h2")!.textContent}: ${reason} ` +
+        "You can drop this card into: Backlog.",
+      );
     });
   }
 

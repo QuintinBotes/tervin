@@ -37,6 +37,7 @@ import { Panel } from "../../design/glow/Panel";
 import { Pill } from "../../design/glow/Pill";
 import { StatChip } from "../../design/glow/StatChip";
 import { beginBoardDrag, type BoardDragTarget } from "../../lib/boarddrag";
+import { COLUMNS } from "../../lib/board";
 import { useBoard, type BoardCardView, type BoardColumnView, type BoardView } from "./useBoard";
 import "./board.css";
 
@@ -50,7 +51,7 @@ import "./board.css";
 const COLUMN_BASIS = "340px";
 const COLUMN_FLOOR = "300px";
 
-function BoardTaskCard({ card, menuVersion }: { card: BoardCardView; menuVersion: number }) {
+function BoardTaskCard({ card, menuDismissal }: { card: BoardCardView; menuDismissal: number }) {
   return (
     <div
       data-testid={`board-card-${card.id}`}
@@ -72,7 +73,7 @@ function BoardTaskCard({ card, menuVersion }: { card: BoardCardView; menuVersion
               implementation of them here is what the library exists to prevent. The
               trigger's name is the mockup's. */}
           <Kebab
-            key={menuVersion}
+            dismissRequest={menuDismissal}
             items={card.kebab}
             disabledReason={card.kebabReason}
             triggerLabel="Task actions"
@@ -107,10 +108,11 @@ function BoardTaskCard({ card, menuVersion }: { card: BoardCardView; menuVersion
   );
 }
 
-function BoardColumn({ column, reason, menuVersion }: {
+function BoardColumn({ column, reason, refusalSpace, menuDismissal }: {
   column: BoardColumnView;
   reason: string | null;
-  menuVersion: number;
+  refusalSpace: string | null;
+  menuDismissal: number;
 }) {
   return (
     <section
@@ -142,10 +144,17 @@ function BoardColumn({ column, reason, menuVersion }: {
         </span>
       </div>
 
-      {reason !== null && <p className="board-drop-refusal" data-drop-refusal>{reason}</p>}
+      {refusalSpace !== null && (
+        <div className="board-drop-refusal-space">
+          {/* Reserve the workflow sentence before pickup. The shorter transition refusal
+              occupies that same space, so its arrival cannot push a column's cards. */}
+          <p className="board-drop-refusal" aria-hidden="true">{refusalSpace}</p>
+          {reason !== null && <p className="board-drop-refusal" data-drop-refusal>{reason}</p>}
+        </div>
+      )}
 
       {column.cards.map((card) => (
-        <BoardTaskCard key={card.id} card={card} menuVersion={menuVersion} />
+        <BoardTaskCard key={card.id} card={card} menuDismissal={menuDismissal} />
       ))}
 
       {/* Ruling A: all three feet are refused, each for its own reason, and each is drawn
@@ -168,7 +177,7 @@ function BoardColumns({ board }: { board: BoardView }) {
   const root = useRef<HTMLDivElement>(null);
   const cancel = useRef<(() => void) | null>(null);
   const [targets, setTargets] = useState<readonly BoardDragTarget[]>([]);
-  const [menuVersion, setMenuVersion] = useState(0);
+  const [menuDismissal, setMenuDismissal] = useState(0);
   // A removal or status refresh invalidates a held card as surely as unmount does. The
   // signature stays stable during visual updates, which must not cancel their own drag.
   const cards = JSON.stringify(board.columns.flatMap((column) => column.cards.map((card) => [card.id, card.status])));
@@ -177,7 +186,7 @@ function BoardColumns({ board }: { board: BoardView }) {
   return (
     <div
       ref={root}
-      className="row board-columns"
+      className="row"
       data-testid="board-columns"
       style={{ flex: "none", gap: "var(--sp-7)", alignItems: "stretch" }}
       onPointerDown={(event) => {
@@ -207,9 +216,9 @@ function BoardColumns({ board }: { board: BoardView }) {
           onStart: (answers) => {
             handle.dataset.dragging = "true";
             setTargets(answers);
-            // Only the menus remount, so every open sheet closes without replacing the
-            // captured wrapper or changing the picked-up card's focusability.
-            setMenuVersion((version) => version + 1);
+            // Dismiss sheets through Kebab so it can preserve outside focus and return
+            // focus from a closing sheet to its existing trigger.
+            setMenuDismissal((version) => version + 1);
           },
           onOver: (answer) => {
             // Pointer-frequency paint stays out of React. Only accepted columns get a
@@ -231,7 +240,8 @@ function BoardColumns({ board }: { board: BoardView }) {
           key={column.id}
           column={column}
           reason={targets.find((target) => target.column.id === column.id)?.reason ?? null}
-          menuVersion={menuVersion}
+          refusalSpace={board.refuseColumn(COLUMNS.find((entry) => entry.id === column.id)!)}
+          menuDismissal={menuDismissal}
         />
       ))}
     </div>

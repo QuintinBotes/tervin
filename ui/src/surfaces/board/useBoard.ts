@@ -505,6 +505,10 @@ export function useBoard(): BoardView {
       pushNotice("The project moved during that drag, so nothing was done to that card.");
       return;
     }
+    // A column can draw several statuses. Returning to it preserves the actual status,
+    // even when its dropStatus differs, and never needs an arrival workflow.
+    const held = cards.find((entry) => entry.task.id === id);
+    if (held && columnFor(held.task.status)?.id === column.id) return;
     const refusal = refuseColumn(column);
     if (refusal !== null) {
       pushNotice(refusal);
@@ -791,9 +795,12 @@ export function useBoard(): BoardView {
     refuseCard: (target) => {
       const reason = target.reason ?? "no reason was recorded";
       const punctuation = /[.!?]$/.test(reason) ? "" : ".";
+      const available = target.availableColumns.length === 0
+        ? "No destination column is available right now."
+        : `You can drop this card into: ${target.availableColumns.map((column) => column.title).join(", ")}.`;
       pushNotice(
         `Cannot drop into ${target.column.title}: ${reason}${punctuation} ` +
-        `Legal statuses: ${target.legalStatuses.map((status) => PILL[status].label).join(", ")}.`,
+        available,
       );
     },
     kicker: "board",
