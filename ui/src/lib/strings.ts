@@ -427,12 +427,22 @@ export const STRINGS = {
   // What follows from a break — every row after it fails too — is already on screen in
   // the line under the chips. A tooltip repeating it is the same fact twice.
   "ledger.seal.why.broken": "One row does not match its own seal.",
+  // Not a broken seal and not an intact one. The row holds the byte the seal separates
+  // fields with, so it can be read as more than one set of fields and its hash decides
+  // nothing either way. "Changed" would be a claim nobody observed; "intact" would be
+  // the forgery this answer exists to name.
+  "ledger.seal.state.unsealable": "seal undecidable",
+  "ledger.seal.detail.unsealable": "row {seq} cannot be sealed",
+  "ledger.seal.why.unsealable":
+    "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
   "ledger.intact.empty": "Nothing has run yet. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
   "ledger.broken":
     "Row {seq} does not agree: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
+  "ledger.unsealable":
+    "Row {seq} cannot be sealed: {detail} {n, plural, one {The # row before it verifies.} other {The # rows before it verify.}}",
 
   "ledger.row.does": "Types this into the focused pane. Nothing runs until you press Return.",
   "ledger.fill.noPane": "No pane is focused, so there is nowhere to put the command.",

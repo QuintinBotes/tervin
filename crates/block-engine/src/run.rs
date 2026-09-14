@@ -43,7 +43,7 @@
 use crate::workspace_dir::hex;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tervin_core::{BlockId, RunId, ThreadId, Timestamp};
+use tervin_core::{BlockId, RunId, TaskId, ThreadId, Timestamp};
 
 /// Who asked for a run.
 ///
@@ -276,6 +276,61 @@ pub struct Run {
     pub block_id: Option<BlockId>,
     /// What the turn cost, for a run that had a cost. JSON, as `CostSnapshot`.
     pub cost_json: Option<String>,
+    /// The board Task this run was caused by, when a Task caused it.
+    ///
+    /// Absent on every row Tervin wrote before phase 3 and on every row a person's own
+    /// command still writes, which is most of them: a Task is the card a launch came
+    /// from, and nothing about typing at a prompt has one.
+    ///
+    /// **Inside the hash chain**, per spec section 8.3, so a run cannot be re-pointed at
+    /// a different Task after the fact. A trace read back out of the ledger is then a
+    /// record rather than an annotation, which is the whole reason section 8.3 puts it
+    /// here instead of in a table beside it.
+    pub task_id: Option<TaskId>,
+    /// The Spec that Task was launched under, as a digest of the spec file's bytes at
+    /// the moment of the launch.
+    ///
+    /// A hash rather than a [`tervin_core::SpecId`] because the file keeps being edited
+    /// and the id does not move with it. What a reader of an old run needs to know is
+    /// *which text* the work was launched against, and an id would answer that with
+    /// whatever the file says today.
+    ///
+    /// Neither this nor `task_id` may be `Some("")` or carry a NUL; see
+    /// [`Run::caused_by`].
+    pub spec_hash: Option<String>,
+}
+
+/// Why the ledger will not record a row.
+///
+/// Two reasons, and they are different in kind. The empty ones are about meaning: a
+/// present-and-empty cause says something where the caller had nothing. The separator one
+/// is about the encoding: [`Run::canonical`] ends every field with a NUL, so a value
+/// holding one is a value that can be read as several, and no arrangement of names and
+/// counts can make a *preceding* uncounted field safe from it. Both name the field,
+/// because a refusal that does not say which one leaves the caller guessing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RefusedCause {
+    #[error(
+        "a run's task id was set to an empty string, which the ledger seals as a task \
+         whose id is nothing rather than as no task at all. Pass None where there is no \
+         Task."
+    )]
+    EmptyTaskId,
+    #[error(
+        "a run's spec hash was set to an empty string, which the ledger seals as a spec \
+         whose text hashes to nothing rather than as no Spec at all. Pass None where \
+         there is no Spec."
+    )]
+    EmptySpecHash,
+    /// A field entering the canonical form carries the byte that separates fields.
+    ///
+    /// The name is the struct's own, so whoever reads the message can find the field.
+    #[error(
+        "a run's {0} contains a NUL, which is the byte the ledger separates sealed \
+         fields with. A row holding one cannot be sealed unambiguously, so it is refused \
+         rather than recorded."
+    )]
+    SeparatorIn(&'static str),
 }
 
 impl Run {
@@ -317,7 +372,166 @@ impl Run {
         push(self.thread_id.as_ref().map_or("", |t| t.as_str()));
         push(self.block_id.as_ref().map_or("", |b| b.as_str()));
         push(self.cost_json.as_deref().unwrap_or(""));
+        // **Everything above this line is what a row was sealed over before phase 3, in
+        // that order, and it may not move.** This function is positional and carries no
+        // version, so two fields appended unconditionally would change the bytes of
+        // every row ever written: every ledger on every machine would verify as broken
+        // at seq 1, and a ledger that reports itself broken is worse than one that never
+        // recorded anything. So the two are pushed *only where they are present*, and a
+        // row with neither produces exactly the bytes it produced then.
+        // `a_row_carrying_neither_of_phase_threes_fields_seals_as_it_did_before_they_existed`
+        // pins that to a digest taken from the build before this line existed, and
+        // `a_ledger_written_before_these_columns_existed_still_verifies` opens a file
+        // that build wrote.
+        //
+        // **Each is pushed behind its own name and its own byte count**, which is two
+        // byte strings more than the phase plan's R1 asks for, and both are load-bearing.
+        //
+        // The *name* is there because an optional field has no fixed position: with the
+        // values alone, a row carrying only a spec hash pushes it into the slot a row
+        // carrying only a task id uses, so `(no task, spec "x")` and `(task "x", no
+        // spec)` seal identically.
+        //
+        // The *count* is there because a name separates two ordinary values and can do
+        // nothing about a separator carried inside one of them. An adversarial review
+        // found that exact forgery against the tagged form: `task_id =
+        // "task_x\0spec_hash\0abc"` with no spec hash produced the same bytes as
+        // `task_id = "task_x"` with `spec_hash = "abc"`, so one row could be substituted
+        // for the other in the database with nothing resealed and the chain still
+        // verified. A count says how many bytes the value is *before* any of them are
+        // read, so the value's extent is never inferred from its own content and the two
+        // arrangements differ at the count.
+        //
+        // Counting rather than escaping, which was the other answer: an escape moves the
+        // ambiguity instead of removing it, because the escape byte then needs its own
+        // escape and a mistake there is this same forgery again, and it makes the bytes
+        // sealed differ from the bytes stored, so every reader comparing a column to the
+        // seal has to know the transform. `no_two_states_of_the_two_new_fields_seal_alike_however_the_values_are_chosen`
+        // holds the whole family, and
+        // `a_task_id_carrying_the_separator_cannot_be_substituted_for_two_fields` drives
+        // the substitution through a real database. An optional field added after these
+        // two is named and counted for the same reasons.
+        //
+        // `push` is not used again below, so its borrow of `out` has ended.
+        fn counted(out: &mut Vec<u8>, name: &str, value: &str) {
+            out.extend_from_slice(name.as_bytes());
+            out.push(0);
+            out.extend_from_slice(value.len().to_string().as_bytes());
+            out.push(0);
+            out.extend_from_slice(value.as_bytes());
+            out.push(0);
+        }
+        if let Some(task_id) = &self.task_id {
+            counted(&mut out, "task_id", task_id.as_str());
+        }
+        if let Some(spec_hash) = &self.spec_hash {
+            counted(&mut out, "spec_hash", spec_hash);
+        }
         out
+    }
+
+    /// Attach the Task and the Spec that caused this run, or say what was wrong.
+    ///
+    /// **The construction point for both fields, and the two things it refuses.**
+    ///
+    /// `None` and `Some("")` are one sentence to a person and two different byte strings
+    /// to the seal, which is the pair an `Option` exists to keep apart. It is the same
+    /// argument [`Run::canonical`]'s `exit_code` comment makes for its own. A caller that
+    /// had nothing and said something anyway is refused here rather than stored, so no
+    /// row in the ledger carries the ambiguous form and no later reader has to decide
+    /// what an empty one meant.
+    ///
+    /// A NUL inside either value is refused for a different reason: it is the byte the
+    /// canonical form separates fields with, and a value carrying one is a value that can
+    /// be read as several. The encoding no longer depends on that being true, because
+    /// both fields are counted as well as named, but an identifier holding the ledger's
+    /// own delimiter is not a thing this product should be able to produce, and a second
+    /// line of defence that only matters when the first has failed is exactly the one
+    /// worth having here.
+    ///
+    /// Neither is the only guard, because every field on [`Run`] is public and a struct
+    /// literal can set one directly. [`crate::Store::append_run`] asks the same question
+    /// of a row on its way into the table, which is the door a row cannot avoid.
+    pub fn caused_by(
+        mut self,
+        task_id: Option<TaskId>,
+        spec_hash: Option<String>,
+    ) -> Result<Self, RefusedCause> {
+        self.task_id = task_id;
+        self.spec_hash = spec_hash;
+        match self.refused_cause() {
+            Some(refused) => Err(refused),
+            None => Ok(self),
+        }
+    }
+
+    /// Why the ledger would refuse this row, if it would.
+    ///
+    /// Separate from [`Run::caused_by`] so the rule has one implementation and several
+    /// callers rather than several implementations that could come to differ about what
+    /// counts as empty or as a delimiter.
+    pub fn refused_cause(&self) -> Option<RefusedCause> {
+        if self.task_id.as_ref().is_some_and(|t| t.as_str().is_empty()) {
+            return Some(RefusedCause::EmptyTaskId);
+        }
+        if self.spec_hash.as_deref().is_some_and(str::is_empty) {
+            return Some(RefusedCause::EmptySpecHash);
+        }
+        self.field_carrying_the_separator()
+            .map(RefusedCause::SeparatorIn)
+    }
+
+    /// The first field entering [`Run::canonical`] that holds a NUL, if any does.
+    ///
+    /// **The rule is the whole row's and not the two new fields', and this is where a
+    /// second adversarial review put it.** Counting the two fields phase 3 added makes
+    /// them unambiguous among themselves and can do nothing about the field in front of
+    /// them: `cost_json` is separated and not counted, so its own bytes can spell a
+    /// well-formed counted sequence, and a row whose cost is
+    /// `"\0task_id\06\0task_x\0spec_hash\03\0abc"` with no attribution has exactly the
+    /// bytes of a row with no cost that names that Task and that Spec. Either can be
+    /// substituted for the other in the file with nothing resealed. The same is true one
+    /// field further left, and the argument does not stop until every field is counted,
+    /// which cannot happen without changing the bytes of every row ever sealed.
+    ///
+    /// So the rule is the other direction: **no field entering the canonical form may
+    /// contain the separator.** That is checked here, and asked in three places, of which
+    /// only the third can see this attack. [`Run::caused_by`] and
+    /// [`crate::Store::append_run`] keep Tervin from writing such a row; [`verify`] asks
+    /// it of a row read back, because the edit arrives from outside the product entirely
+    /// and a check on the way in is not in its path.
+    ///
+    /// The fields not listed cannot hold one: the timestamps are RFC 3339 rendered from
+    /// a `Timestamp`, the exit code is a rendered `i32`, the actor's kind, the outcome
+    /// and the gate are `&'static str` from closed sets, and the two counted fields are
+    /// listed anyway because the rule is the row's rather than the encoding's.
+    pub fn field_carrying_the_separator(&self) -> Option<&'static str> {
+        let holds = |value: &str| value.contains('\0');
+        let fields: [(&'static str, Option<&str>); 11] = [
+            ("id", Some(self.id.as_str())),
+            ("parent_id", self.parent_id.as_ref().map(|p| p.as_str())),
+            ("actor name", Some(self.actor.name())),
+            ("intent", Some(&self.intent)),
+            ("cwd", Some(&self.cwd)),
+            ("repo_root", self.repo_root.as_deref()),
+            ("worktree", self.worktree.as_deref()),
+            ("branch", self.branch.as_deref()),
+            ("thread_id", self.thread_id.as_ref().map(|t| t.as_str())),
+            ("block_id", self.block_id.as_ref().map(|b| b.as_str())),
+            ("cost_json", self.cost_json.as_deref()),
+        ];
+        for (name, value) in fields {
+            if value.is_some_and(holds) {
+                return Some(name);
+            }
+        }
+        if self.task_id.as_ref().is_some_and(|t| holds(t.as_str())) {
+            return Some("task_id");
+        }
+        if self.spec_hash.as_deref().is_some_and(holds) {
+            return Some("spec_hash");
+        }
+        None
     }
 
     /// This row's seal, given the seal of the row before it.
@@ -380,6 +594,27 @@ pub enum Verification {
         /// What is wrong, in one sentence.
         detail: String,
     },
+    /// A row that cannot be sealed unambiguously, which is not the same as a broken one.
+    ///
+    /// **Its own arm because the two are different facts and the difference is the whole
+    /// honesty of the answer.** `Broken` says a row's contents no longer match its own
+    /// seal, so something changed it since it was written. This says a row carries the
+    /// byte the canonical form separates fields with, so its bytes can be read as more
+    /// than one arrangement of fields and the seal decides nothing about it either way:
+    /// the hash may match perfectly and prove nothing. Reporting that as `Broken` would
+    /// tell a person their history had been tampered with on the evidence of a row that
+    /// may never have been touched, and reporting it as `Intact` would be the forgery
+    /// this arm exists to name.
+    Unsealable {
+        /// How many rows verified before this one.
+        checked: usize,
+        at_seq: i64,
+        run_id: RunId,
+        /// Which field holds the separator, named as the struct names it.
+        field: String,
+        /// What is wrong, in one sentence.
+        detail: String,
+    },
 }
 
 /// Check a ledger's chain, in order.
@@ -409,6 +644,28 @@ pub fn verify(rows: &[SealedRun]) -> Verification {
                 at_seq: sealed.seq,
                 run_id: sealed.run.id.clone(),
                 detail: "this row does not follow the one before it".to_string(),
+            };
+        }
+        // **Before the hash is recomputed, because a matching hash is exactly what this
+        // row would have.** The attack is a field that carries the separator and so
+        // spells the fields after it: the substituted row seals to the digest already
+        // stored, and asking "does the hash agree" answers yes about a row whose
+        // attribution has been moved. The question that can be answered here is whether
+        // the row can be sealed unambiguously at all, and where it cannot, no reading of
+        // its hash means anything. This is the one of the rule's three sites that sees an
+        // edit made outside Tervin; the other two are in the way of Tervin's own writes
+        // and were never in this path.
+        if let Some(field) = sealed.run.field_carrying_the_separator() {
+            return Verification::Unsealable {
+                checked: index,
+                at_seq: sealed.seq,
+                run_id: sealed.run.id.clone(),
+                field: field.to_string(),
+                detail: format!(
+                    "this row's {field} contains a NUL, which is the byte the seal \
+                     separates fields with, so the row can be read as more than one set \
+                     of fields and its seal decides nothing about it"
+                ),
             };
         }
         let recomputed = sealed.run.seal(&sealed.prev_hash);
@@ -455,6 +712,8 @@ mod tests {
             thread_id: None,
             block_id: None,
             cost_json: None,
+            task_id: None,
+            spec_hash: None,
         }
     }
 
@@ -583,6 +842,234 @@ mod tests {
         b.id = a.id.clone();
         b.cwd = String::new();
         assert_ne!(a.seal(GENESIS), b.seal(GENESIS));
+    }
+
+    #[test]
+    fn a_row_carrying_neither_of_phase_threes_fields_seals_as_it_did_before_they_existed() {
+        // **The claim the whole task rests on, in one digest.** This number was taken
+        // from the build at 0b3953e, before `task_id` and `spec_hash` were declared, by
+        // sealing exactly the row below against GENESIS. Every ledger already on this
+        // machine is rows of that shape, so a canonical form that moved for them would
+        // make each of those files verify as broken at seq 1, and a ledger that reports
+        // itself broken is worse than one that never recorded anything.
+        //
+        // It is also the same row the committed fixture's seq 1 is, which is why
+        // `a_ledger_written_before_these_columns_existed_still_verifies` in `store.rs`
+        // and this test fail together: one checks the bytes, the other checks a file.
+        let mut pinned = run("cargo test --workspace");
+        pinned.id = RunId::from_external("run_fixture_01");
+        pinned.started_at = chrono::DateTime::from_timestamp(1_757_000_010, 0).unwrap();
+        pinned.ended_at = chrono::DateTime::from_timestamp(1_757_000_013, 0).unwrap();
+        assert_eq!(
+            pinned.seal(GENESIS),
+            "5b2ae10442d35c38c91b94416087baf946b0f351f11f96c43fd5c4f06fd04bde"
+        );
+    }
+
+    #[test]
+    fn a_row_naming_the_task_that_caused_it_does_not_seal_like_the_same_row_without_one() {
+        // The other half of "pushed only when present": present has to mean something.
+        // A field inside the hash chain that did not change the hash would be a field
+        // anybody could write afterwards, and section 8.3 puts these two in the chain
+        // precisely so a run cannot be re-pointed at a different Task after the fact.
+        let plain = run("pnpm build");
+        let caused = plain
+            .clone()
+            .caused_by(Some(TaskId::from_external("task_abc")), None)
+            .expect("a task id that is not empty");
+        assert_ne!(plain.seal(GENESIS), caused.seal(GENESIS));
+
+        let with_spec = plain
+            .clone()
+            .caused_by(None, Some("9f2c".to_string()))
+            .expect("a spec hash that is not empty");
+        assert_ne!(plain.seal(GENESIS), with_spec.seal(GENESIS));
+        assert_ne!(caused.seal(GENESIS), with_spec.seal(GENESIS));
+    }
+
+    #[test]
+    fn a_task_and_a_spec_holding_the_same_text_do_not_seal_alike() {
+        // **Why each optional field is pushed behind its own name.** An optional field
+        // has no fixed position: with the value alone, a row carrying only a spec hash
+        // pushes it into the slot a row carrying only a task id uses, and the two seal
+        // identically. That is the separator argument one field along, since two
+        // different rows with one hash is a chain that can be rewritten without
+        // breaking, and it is the hole the plan's R1 leaves open, closed here.
+        let base = run("pnpm build");
+        let as_task = base
+            .clone()
+            .caused_by(Some(TaskId::from_external("collide")), None)
+            .unwrap();
+        let as_spec = base.caused_by(None, Some("collide".to_string())).unwrap();
+        assert_ne!(as_task.seal(GENESIS), as_spec.seal(GENESIS));
+    }
+
+    #[test]
+    fn no_two_states_of_the_two_new_fields_seal_alike_however_the_values_are_chosen() {
+        // **The whole family, in front of whoever changes `canonical` next.** Eight
+        // arrangements of two optional fields, four of them interesting only because
+        // the encoding has structure: a value that is a tag name, a value carrying the
+        // separator, a value carrying the separator and a plausible byte count, and the
+        // absence every legacy row is made of. Each has to produce its own bytes,
+        // because two rows with one hash is a row that can be swapped for the other
+        // with nothing resealed.
+        //
+        // Built by assignment rather than through `Run::caused_by`, which refuses the
+        // NUL cases: the claim here is about the encoding standing on its own, so that
+        // the construction guard is a second line of defence rather than the only one.
+        let base = run("pnpm build");
+        let arrangements: [(Option<&str>, Option<&str>); 8] = [
+            (None, None),
+            (Some("task_x"), Some("abc")),
+            // The forgery an adversarial review found: one field impersonating two.
+            (Some("task_x\u{0}spec_hash\u{0}abc"), None),
+            // The same attempt, written against a counted encoding rather than a
+            // tagged one.
+            (Some("task_x\u{0}spec_hash\u{0}3\u{0}abc"), None),
+            (Some("task_x"), None),
+            (None, Some("task_x")),
+            (Some("spec_hash"), None),
+            (None, Some("spec_hash")),
+        ];
+        let mut seals = std::collections::BTreeMap::new();
+        for (task_id, spec_hash) in arrangements {
+            let mut row = base.clone();
+            row.task_id = task_id.map(TaskId::from_external);
+            row.spec_hash = spec_hash.map(str::to_string);
+            if let Some(other) = seals.insert(row.seal(GENESIS), (task_id, spec_hash)) {
+                panic!("{other:?} seals exactly as {:?} does", (task_id, spec_hash));
+            }
+        }
+        assert_eq!(seals.len(), arrangements.len());
+    }
+
+    #[test]
+    fn an_empty_string_is_refused_where_a_run_is_told_what_caused_it() {
+        // `None` and `Some("")` are one sentence to a person and two different byte
+        // strings to the seal, which is the pair the `Option` exists to keep apart.
+        // It is the same argument the `exit_code` comment makes one field above. A caller
+        // that had nothing and said something is refused here rather than stored, so
+        // no row in the ledger ever carries the ambiguous form.
+        let base = run("pnpm build");
+        assert_eq!(
+            base.clone()
+                .caused_by(Some(TaskId::from_external("")), None)
+                .unwrap_err(),
+            RefusedCause::EmptyTaskId
+        );
+        assert_eq!(
+            base.clone()
+                .caused_by(None, Some(String::new()))
+                .unwrap_err(),
+            RefusedCause::EmptySpecHash
+        );
+        assert!(
+            base.clone().caused_by(None, None).is_ok(),
+            "absence is legal"
+        );
+    }
+
+    #[test]
+    fn no_field_that_enters_the_seal_may_carry_the_separator() {
+        // **The rule is the row's and not the two new fields'.** Counting `task_id` and
+        // `spec_hash` makes them unambiguous among themselves and does nothing about the
+        // field in front of them, which is separated and not counted and whose bytes can
+        // spell a counted sequence. So every field that enters `canonical` is asked, and
+        // this test walks each of them by name rather than trusting the list.
+        // A named setter per field, because the claim is that `canonical`'s own list is
+        // complete and a loop over one field could not make it.
+        type Sets = fn(&mut Run);
+        let base = run("pnpm build");
+        let with_a_nul: [(&str, Sets); 11] = [
+            ("id", |r| r.id = RunId::from_external("run_\u{0}x")),
+            ("parent_id", |r| {
+                r.parent_id = Some(RunId::from_external("run_\u{0}x"))
+            }),
+            ("actor name", |r| {
+                r.actor = Actor::Agent {
+                    runtime_id: "claude\u{0}code".to_string(),
+                }
+            }),
+            ("intent", |r| r.intent = "ls\u{0}-la".to_string()),
+            ("cwd", |r| r.cwd = "/tmp\u{0}/x".to_string()),
+            ("repo_root", |r| r.repo_root = Some("/a\u{0}b".to_string())),
+            ("worktree", |r| r.worktree = Some("/a\u{0}b".to_string())),
+            ("branch", |r| r.branch = Some("ma\u{0}in".to_string())),
+            ("thread_id", |r| {
+                r.thread_id = Some(ThreadId::from_external("thr\u{0}1"))
+            }),
+            ("block_id", |r| {
+                r.block_id = Some(BlockId::from_external("blk\u{0}1"))
+            }),
+            ("cost_json", |r| {
+                r.cost_json = Some("\u{0}task_id\u{0}6\u{0}task_x".to_string())
+            }),
+        ];
+        for (name, set) in with_a_nul {
+            let mut row = base.clone();
+            set(&mut row);
+            assert_eq!(
+                row.field_carrying_the_separator(),
+                Some(name),
+                "a NUL in {name} was not found"
+            );
+            assert_eq!(row.refused_cause(), Some(RefusedCause::SeparatorIn(name)));
+        }
+        assert_eq!(base.field_carrying_the_separator(), None);
+
+        // The two counted fields answer the same way, and the construction point is
+        // where a caller meets the rule.
+        assert_eq!(
+            base.clone()
+                .caused_by(
+                    Some(TaskId::from_external("task_x\u{0}spec_hash\u{0}abc")),
+                    None
+                )
+                .unwrap_err(),
+            RefusedCause::SeparatorIn("task_id")
+        );
+        assert_eq!(
+            base.clone()
+                .caused_by(None, Some("ab\u{0}cd".to_string()))
+                .unwrap_err(),
+            RefusedCause::SeparatorIn("spec_hash")
+        );
+        // Every sentence a person may be shown, which these are: they reach the
+        // interface as a `StoreError::Invalid`.
+        for refused in [
+            RefusedCause::EmptyTaskId,
+            RefusedCause::EmptySpecHash,
+            RefusedCause::SeparatorIn("cost_json"),
+        ] {
+            assert!(!refused.to_string().contains('\u{2014}'), "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_sealed_is_named_as_that_rather_than_as_a_broken_one() {
+        // The two facts a reader is owed apart. This row's hash agrees with its own
+        // contents perfectly, which is exactly the trouble: the bytes it seals can be
+        // read as more than one set of fields, so the agreement proves nothing. Calling
+        // it `Broken` would say somebody changed it, which nothing here observed.
+        let mut sealed = chain(vec![run("ls"), run("cargo test")]);
+        sealed[1].run.cost_json = Some("\u{0}task_id\u{0}6\u{0}task_x".to_string());
+        sealed[1].hash = sealed[1].run.seal(&sealed[1].prev_hash);
+
+        let Verification::Unsealable {
+            at_seq,
+            checked,
+            field,
+            detail,
+            ..
+        } = verify(&sealed)
+        else {
+            panic!("a row carrying the separator was not named as unsealable");
+        };
+        assert_eq!(at_seq, 2);
+        assert_eq!(checked, 1, "the rows before it still verify");
+        assert_eq!(field, "cost_json");
+        assert!(detail.contains("NUL"), "{detail}");
+        assert!(!detail.contains('\u{2014}'));
     }
 
     #[test]

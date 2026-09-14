@@ -218,6 +218,21 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
                      verify. Only the first disagreement is reported, because every row \
                      after a break fails too."
                 ),
+                // Its own sentence, never folded into the one above. "Somebody changed
+                // this row" and "this row's seal cannot decide either way" are different
+                // facts, and the second is the weaker one: the row may never have been
+                // touched. An agent told the stronger fact would report a tampered
+                // history on evidence nobody has.
+                Ok(block_engine::run::Verification::Unsealable {
+                    checked,
+                    at_seq,
+                    detail,
+                    ..
+                }) => format!(
+                    "Undecidable at row {at_seq}: {detail} The {checked} row(s) before \
+                     it verify. This is not a broken seal: nothing here says the row was \
+                     changed, only that its seal cannot say it was not."
+                ),
                 Err(e) => return failure(format!("Tervin could not read its ledger: {e}")),
             };
             Answer {
@@ -286,6 +301,11 @@ fn record(store: &Store, intent: &str, cwd: &str) {
         thread_id: None,
         block_id: None,
         cost_json: None,
+        // A read over a pipe is nobody's card. An MCP client has no way to name a Task
+        // or a Spec, and would not be believed if it did, which is the same reason its
+        // actor is recorded as a self-report.
+        task_id: None,
+        spec_hash: None,
     };
     if let Err(e) = store.append_run(&run) {
         tracing::warn!("an MCP call could not be recorded in the ledger: {e}");
@@ -477,6 +497,8 @@ mod tests {
                 thread_id: None,
                 block_id: None,
                 cost_json: None,
+                task_id: None,
+                spec_hash: None,
             })
             .unwrap();
     }

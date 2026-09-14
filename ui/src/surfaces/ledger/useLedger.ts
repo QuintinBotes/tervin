@@ -237,6 +237,9 @@ export function useLedger() {
   const clear = useCallback(() => { setQuery(""); setFilter("all"); }, []);
   const now = new Date();
   const seal = sealState(checked, checking);
+  // `unsealable` takes "held" beside an unchecked seal rather than "clarifying" beside a
+  // broken one: nothing was observed to be wrong with the row, and nothing can be said
+  // about it either.
   const sealPill: PillState = checking ? "running" : checked?.result === "intact" ? "done"
     : checked?.result === "broken" ? "clarifying" : "held";
   const checkButton: ButtonProps = {
@@ -259,6 +262,9 @@ export function useLedger() {
   const result = checked === null ? null : checked.result === "intact" ? {
     testId: "ledger-intact", className: "meta tone-green",
     text: checked.checked === 0 ? t("ledger.intact.empty") : t("ledger.intact.walked", { n: checked.checked }),
+  } : checked.result === "unsealable" ? {
+    testId: "ledger-unsealable", className: "meta tone-amber",
+    text: t("ledger.unsealable", { seq: checked.at_seq, detail: checked.detail, n: checked.checked }),
   } : {
     testId: "ledger-broken", className: "meta tone-amber",
     text: t("ledger.broken", { seq: checked.at_seq, detail: checked.detail, n: checked.checked }),

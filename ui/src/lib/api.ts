@@ -1535,6 +1535,17 @@ export interface SealedRun {
   thread_id: string | null;
   block_id: string | null;
   cost_json: string | null;
+  /**
+   * The board Task this run was caused by, and the Spec that Task was launched under.
+   *
+   * Both are inside the hash chain, per spec 8.3, and both are null on every row written
+   * before phase 3 and on every row a person's own command writes. They are declared here
+   * because the window is inside the trust boundary and reads the row as the struct sends
+   * it; a reader outside the process is served by `disclosure::run_row`, which withholds
+   * both on purpose and says why.
+   */
+  task_id: string | null;
+  spec_hash: string | null;
   /** Position in the chain, from 1. */
   seq: number;
   prev_hash: string;
@@ -1550,7 +1561,23 @@ export interface SealedRun {
  */
 export type LedgerVerification =
   | { result: "intact"; checked: number }
-  | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string };
+  | { result: "broken"; checked: number; at_seq: number; run_id: string; detail: string }
+  /**
+   * A row whose seal cannot decide, which is not a row that failed its seal.
+   *
+   * It carries the byte the canonical form separates fields with, so its bytes can be
+   * read as more than one set of fields and a matching hash proves nothing about it.
+   * Drawn apart from `broken` because "somebody changed this row" is a claim nothing
+   * here observed.
+   */
+  | {
+      result: "unsealable";
+      checked: number;
+      at_seq: number;
+      run_id: string;
+      field: string;
+      detail: string;
+    };
 
 export const ledgerRecent = (limit?: number) =>
   invoke<SealedRun[]>("ledger_recent", { limit });

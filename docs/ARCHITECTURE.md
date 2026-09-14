@@ -353,7 +353,9 @@ rather than matching nothing yet.
 `PRAGMA user_version` rather than in a table of its own, so it is readable before any query runs,
 and upgrades are an ordered seam each migration is added to. A file whose version is *ahead* of this
 build is refused with both numbers named: an older binary reading a newer schema half-works on a
-user's history, which is worse than not opening it.
+user's history, which is worse than not opening it. It is at 2 since phase 3 added `runs.task_id`
+and `runs.spec_hash`, and the ledger section below says why those two columns are worth a bump when
+an unseen column usually is not.
 
 ### A trigger matches where the Block is assembled, not where the bytes arrive
 
@@ -1086,6 +1088,70 @@ not been edited by something that did not know how, and proves nothing against a
 attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
+### A field added to the seal is pushed only where it is present
+
+`Run::canonical` is positional and carries no version, so a field appended unconditionally changes
+the bytes of every row ever sealed, and every ledger on every machine then verifies as broken at seq
+1. A ledger that reports itself broken is worse than one that never recorded anything. Phase 3 put
+`task_id` and `spec_hash` inside the chain, per spec section 8.3, and the shape that let them in is
+the one any later field has to take: **pushed only where it is present, behind its own name and its
+own byte count.** A row carrying neither produces exactly the bytes it produced before the fields
+existed, which is what keeps every ledger already on disk intact.
+`a_row_carrying_neither_of_phase_threes_fields_seals_as_it_did_before_they_existed` pins that to a
+digest taken from the build before them, and
+`a_ledger_written_before_these_columns_existed_still_verifies` opens a real file that build wrote,
+committed as `crates/block-engine/tests/fixtures/ledger-schema-1.sqlite3`.
+
+**The name is not decoration, and neither is the count.** An optional field has no fixed position,
+so with the values alone a row carrying only a spec hash pushes it into the slot a row carrying only
+a task id uses, and `(no task, spec "x")` seals identically to `(task "x", no spec)`. The name fixes
+that and nothing more: it separates two ordinary values and can do nothing about a separator carried
+inside one of them. An adversarial review found that forgery against the tagged form, and confirmed
+it rather than arguing it, by substituting one representation for the other in a real database and
+watching the chain verify: `task_id = "task_x\0spec_hash\0abc"` with no spec hash produced the same
+bytes as `task_id = "task_x"` with `spec_hash = "abc"`, so a run's attribution could be rewritten
+with nothing resealed. The count is what closes it, because it says how many bytes the value is
+before any of them are read, so a value's extent is never inferred from its own content.
+
+Counting rather than escaping, which was the other answer. An escape moves the ambiguity instead of
+removing it, since the escape byte then needs its own escape and a mistake there is the same forgery
+again, and it makes the bytes sealed differ from the bytes stored, so every reader comparing a
+column against the seal has to know the transform.
+
+**Counting cannot defend a field from the one in front of it, and that is where the rule actually
+lives.** `cost_json` is separated and not counted, so its own bytes can spell a well-formed counted
+sequence: a row whose cost is `"\0task_id\06\0task_x\0spec_hash\03\0abc"` with no attribution has
+exactly the canonical bytes of a row with no cost that names that Task and that Spec, and either can
+be substituted for the other with nothing resealed. The same argument holds one field further left
+and does not stop until every field is counted, which cannot happen without changing the bytes of
+every row ever sealed. So the rule is the other direction and it is the whole row's: **no field
+entering the canonical form may contain a NUL.**
+
+It is asked in three places, and only the third is in the path of the attack. `Run::caused_by` and
+`Store::append_run` keep Tervin from writing such a row. `verify` asks it of every row it reads
+back, before recomputing the hash, because the edit arrives from outside the product entirely and a
+check on the way in never sees it. A matching hash is exactly what the substituted row has.
+
+`None` and `Some("")` are one sentence to a reader and two different byte strings to the seal, so an
+empty string is refused beside the NUL, at the two write-side sites, because every field on `Run` is
+public and `append_run` is the only door into the table.
+
+**A row that cannot be sealed is its own verification outcome.** `Verification::Unsealable` is not
+`Broken`, and the difference is the honesty of the answer: broken means a row's contents no longer
+match its own seal, so something changed it, while this means the seal decides nothing either way
+and the row may never have been touched. Both the MCP answer and the window say which, rather than
+telling somebody their history was tampered with on evidence nobody has. A ledger that already holds
+a NUL in a field stops verifying as intact, and that is correct rather than regrettable: such a row
+cannot be sealed unambiguously and its attribution is exactly what an attacker would move. The
+committed fixture is the evidence that rows Tervin writes are clean, and its test checks all six
+rather than assuming them.
+
+The schema version moved to 2 for the seal rather than for the columns. An older build can write
+NULL into a column it cannot see and read the rest positionally, but it would recompute the seal of
+a row carrying a `task_id` without that field in its canonical form, find a digest that does not
+match, and tell its user the ledger had been tampered with. Refusing to open the file names the real
+problem instead, which is that this build is older than the one that wrote it.
+
 The gate on a command Run is read back out of the `audit` table rather than kept in a second place
 that could disagree. With no audit row the Run says `Ungated`, "no rule asked", which is exactly
 true for a command a person typed and the weakest thing that can be said about anything else. A
@@ -1167,8 +1233,11 @@ consent surface*, submitting nothing.
 **A fifth `Actor` arm was declined.** `Actor` is the same four actors `rules_engine::ActionContext`
 distinguishes, because a ledger that grouped them differently from the gate that classified them
 would answer "who did this" in a vocabulary the decision was never taken in, and there is no fifth
-*kind* of asker, only a person using a tool. Recording *which* sequence beside a `human` actor has
-nowhere to go: a new field on `Run` changes the sealed canonical form of every row ever written.
+*kind* of asker, only a person using a tool. Recording *which* sequence beside a `human` actor had
+nowhere to go when this was written, because a new field on `Run` changed the sealed canonical form
+of every row ever written. Phase 3 found the shape that does not, under *A field added to the seal is
+pushed only where it is present*, so that half of the argument is spent; what still decides it is the
+first half, and that nobody has since wanted the sequence's name in a row.
 
 **What the answer cost.** Because a step asks as the user, no audit row was written for it and its Run
 carried `Gate::Ungated` beside a command Tervin held and enforceably allowed. The pair is written

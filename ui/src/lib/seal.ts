@@ -34,6 +34,19 @@ export function sealState(
       why: t("ledger.seal.why.intact"),
     };
   }
+  // Its own answer, because the tooltip under "seal broken" says one row does not match
+  // its own seal, and for this row that is false: the hash agrees and decides nothing,
+  // since the row carries the byte the seal separates fields with and can be read as
+  // more than one set of fields. Saying a person's history was tampered with on that
+  // evidence is the claim the honesty rule exists to refuse.
+  if (checked.result === "unsealable") {
+    return {
+      state: t("ledger.seal.state.unsealable"),
+      detail: t("ledger.seal.detail.unsealable", { seq: checked.at_seq }),
+      tone: "tone-amber",
+      why: t("ledger.seal.why.unsealable"),
+    };
+  }
   return {
     state: t("ledger.seal.state.broken"),
     detail: t("ledger.seal.detail.broken", { seq: checked.at_seq }),

@@ -57,6 +57,9 @@ function row(over: Partial<api.SealedRun> = {}): api.SealedRun {
     thread_id: null,
     block_id: "blk_1",
     cost_json: null,
+    // Null on every row a person's own command writes, which is what this row is.
+    task_id: null,
+    spec_hash: null,
     seq: 1,
     prev_hash: "0".repeat(64),
     hash: "a".repeat(64),

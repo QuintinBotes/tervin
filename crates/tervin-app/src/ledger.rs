@@ -237,6 +237,13 @@ pub fn record_block(
         thread_id: block.thread_id.clone(),
         block_id: Some(block.id.clone()),
         cost_json: None,
+        // A Block carries no Task and no Spec, and neither may be derived from the
+        // Thread it does carry. A launch is what knows which card it came from, so the
+        // flow that performs one writes the row that names it (phase 3, task 12);
+        // working back from a Thread to a Task here would put a causal claim in the
+        // ledger that nothing recorded, which is the one thing a trace may not do.
+        task_id: None,
+        spec_hash: None,
     };
     let sealed = store.append_run(&run)?;
     Ok(Some(sealed.run.id))
@@ -289,6 +296,11 @@ pub fn record_refusal(
         thread_id: Some(thread_id.clone()),
         block_id: None,
         cost_json: None,
+        // The arbiter is handed an action and a set of roots, not a card, for the same
+        // reason `branch` above is absent: what reaches this function is what was known
+        // at the gate.
+        task_id: None,
+        spec_hash: None,
     };
     Ok(store.append_run(&run)?.run.id)
 }

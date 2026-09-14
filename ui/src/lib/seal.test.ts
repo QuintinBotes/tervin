@@ -15,4 +15,15 @@ describe("the seal reading shared by Ledger and Settings", () => {
   it("a_break_names_only_the_first_row_that_does_not_agree", () => {
     expect(sealState({ result: "broken", checked: 1, at_seq: 2, run_id: "run_2", detail: "mismatch" }, false)).toMatchObject({ state: "seal broken", detail: "row 2 does not agree", tone: "tone-amber" });
   });
+  it("a_row_whose_seal_cannot_decide_is_never_reported_as_a_broken_one", () => {
+    // The row holds the byte the seal separates fields with, so its hash agrees and
+    // decides nothing. "One row does not match its own seal" would be a false sentence
+    // about it, and "intact" would be the forgery the answer exists to name.
+    const read = sealState(
+      { result: "unsealable", checked: 1, at_seq: 2, run_id: "run_2", field: "cost_json", detail: "a NUL" },
+      false,
+    );
+    expect(read).toMatchObject({ state: "seal undecidable", detail: "row 2 cannot be sealed", tone: "tone-amber" });
+    expect(read.why).not.toContain("does not match");
+  });
 });

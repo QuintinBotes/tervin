@@ -1372,7 +1372,8 @@ describe("the composed surfaces' Empty sites, mounted", () => {
       cwd: "/repo", repo_root: "/repo", worktree: null, branch: "main",
       started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:00:12Z",
       exit_code: 0, outcome: "ok", gate: "ungated", thread_id: null, block_id: null,
-      cost_json: null, seq: 1, prev_hash: "0".repeat(64), hash: "a".repeat(64),
+      cost_json: null, task_id: null, spec_hash: null,
+      seq: 1, prev_hash: "0".repeat(64), hash: "a".repeat(64),
     }]);
     const { container } = render(<LedgerSurface />);
     await waitFor(() => expect(container.querySelectorAll(".glow-row")).toHaveLength(1));

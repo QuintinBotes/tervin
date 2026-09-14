@@ -24,17 +24,25 @@ const PREVIEW_CHARS: usize = 2000;
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// One rather than a number counted back through the schema's history. Nothing this
-/// project has ever written to disk records a `user_version` at all, so there is no
-/// earlier number for this one to be distinct from: every database in existence is
-/// either this shape or empty, and numbering from here makes the first version the one
-/// a running build can actually name.
-const SCHEMA_VERSION: i64 = 1;
+/// One was the first number, and it was one rather than a count back through the
+/// schema's history: nothing this project had written to disk recorded a `user_version`
+/// at all, so there was no earlier number for it to be distinct from.
+///
+/// **Two is phase 3's `runs.task_id` and `runs.spec_hash`, and the bump is about the
+/// seal rather than about the columns.** A column an older build cannot see is usually
+/// harmless, since it writes NULL into it and reads the rest positionally. These two are
+/// inside the hash chain. An older binary opening a file this one has written would
+/// recompute the seal of a row carrying a `task_id` without that field in the canonical
+/// form, find a digest that does not match, and tell its user the ledger has been
+/// tampered with. Refusing the file says the true thing instead, which is that this
+/// build is older than the one that wrote it.
+const SCHEMA_VERSION: i64 = 2;
 
 /// The version a database written before versioning existed is taken to be at.
 ///
-/// Also one, and it stops tracking [`SCHEMA_VERSION`] the moment a second version
-/// exists, which is why it is a separate name rather than a reuse of that one.
+/// Still one now that [`SCHEMA_VERSION`] is two, which is the moment this was a separate
+/// name for: a file nothing ever stamped was written by a build at schema 1, whatever
+/// the current build is at, and an ordered step numbered 2 would have to run on it.
 ///
 /// **Adopting such a file is safe rather than optimistic, and the reason is in the
 /// schema's history.** By the time this number is used, the batch in
@@ -511,7 +519,16 @@ impl Store {
                 block_id    TEXT,
                 cost        TEXT,
                 prev_hash   TEXT NOT NULL,
-                hash        TEXT NOT NULL
+                hash        TEXT NOT NULL,
+                -- Appended at the end, and appended to `ADDED` in the same commit so a
+                -- database that already exists gains them too. Spec section 8.3 puts
+                -- both inside the hash chain: `run.rs` pushes each only where it is
+                -- present, so a row written before they existed seals to the bytes it
+                -- sealed to then. NULL is no Task and no Spec; an empty string is
+                -- refused by `append_run` rather than stored, because the seal can tell
+                -- the two apart and a reader cannot.
+                task_id     TEXT,
+                spec_hash   TEXT
             );
             -- The ledger is read newest-first and walked oldest-first to verify, so the
             -- one index serves both: SQLite reads an index backwards as happily as
@@ -623,7 +640,15 @@ impl Store {
     /// for a change this loop cannot express.
     fn add_missing_columns(conn: &Connection) -> Result<()> {
         // (table, column, definition)
-        const ADDED: &[(&str, &str, &str)] = &[("threads", "resume_id", "TEXT")];
+        const ADDED: &[(&str, &str, &str)] = &[
+            ("threads", "resume_id", "TEXT"),
+            // Phase 3, spec 8.3. `ALTER TABLE ADD COLUMN` puts each at the end, which is
+            // where the batch above puts them too, so an adopted database and a fresh
+            // one hold the same column order and the positional reader below is reading
+            // the same shape in both.
+            ("runs", "task_id", "TEXT"),
+            ("runs", "spec_hash", "TEXT"),
+        ];
 
         // Both statements in this loop are built with `format!`, and the only thing
         // that makes them safe is `ADDED` being string literals in this file. A name
@@ -1816,6 +1841,17 @@ impl Store {
     /// Returns the sealed row, so a caller can show the position and the seal without
     /// reading back what it just wrote.
     pub fn append_run(&self, run: &crate::run::Run) -> Result<crate::run::SealedRun> {
+        // Before the lock and before the seal, because the row must not exist. `None`
+        // and `Some("")` are the same sentence to a reader and different bytes to the
+        // seal, and `Run::caused_by` refuses the pair for a caller that goes through
+        // it. Every field on `Run` is public, though, a struct literal can set one
+        // directly, and this is the only door into the table. A stored empty string
+        // would be a sealed field whose whole content is absence, and the first code that
+        // normalised it to NULL on its way in or out would break that row's seal and
+        // report the file tampered with.
+        if let Some(refused) = run.refused_cause() {
+            return Err(StoreError::Invalid(refused.to_string()));
+        }
         let conn = self.conn.lock();
         // `ORDER BY seq DESC LIMIT 1` rather than `MAX(seq)`, so the hash comes from the
         // same row as the number and the two cannot describe different rows.
@@ -1836,9 +1872,9 @@ impl Store {
             r#"INSERT INTO runs (id, seq, parent_id, actor_kind, actor_name, intent, cwd,
                                  repo_root, worktree, branch, started_at, ended_at,
                                  exit_code, outcome, gate, thread_id, block_id, cost,
-                                 prev_hash, hash)
+                                 prev_hash, hash, task_id, spec_hash)
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                       ?16, ?17, ?18, ?19, ?20)"#,
+                       ?16, ?17, ?18, ?19, ?20, ?21, ?22)"#,
             params![
                 run.id.as_str(),
                 seq,
@@ -1860,6 +1896,8 @@ impl Store {
                 run.cost_json,
                 prev_hash,
                 hash,
+                run.task_id.as_ref().map(|t| t.as_str()),
+                run.spec_hash,
             ],
         )?;
 
@@ -2429,7 +2467,7 @@ pub struct AuditRecord {
 /// be believed about.
 const RUN_COLUMNS: &str = "SELECT id, seq, parent_id, actor_kind, actor_name, intent, cwd, \
      repo_root, worktree, branch, started_at, ended_at, exit_code, outcome, gate, \
-     thread_id, block_id, cost, prev_hash, hash FROM runs";
+     thread_id, block_id, cost, prev_hash, hash, task_id, spec_hash FROM runs";
 
 /// One ledger row, as [`RUN_COLUMNS`] selects it.
 ///
@@ -2447,6 +2485,7 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
     let parent: Option<String> = r.get(2)?;
     let thread: Option<String> = r.get(15)?;
     let block: Option<String> = r.get(16)?;
+    let task: Option<String> = r.get(20)?;
     let actor_kind: String = r.get(3)?;
     let actor_name: String = r.get(4)?;
     let started: String = r.get(10)?;
@@ -2474,6 +2513,13 @@ fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<crate::run::SealedRun
             thread_id: thread.map(tervin_core::ThreadId::from_external),
             block_id: block.map(tervin_core::BlockId::from_external),
             cost_json: r.get(17)?,
+            // Verbatim, and an empty string is never folded into `None` here. The row
+            // was sealed over whatever is stored, so a reader that tidied one value on
+            // the way out would recompute a different seal and report the file tampered
+            // with. `append_run` is where an empty one is refused, which is before it
+            // can be stored rather than after.
+            task_id: task.map(tervin_core::TaskId::from_external),
+            spec_hash: r.get(21)?,
         },
         seq: r.get(1)?,
         prev_hash: r.get(18)?,
@@ -2828,6 +2874,8 @@ mod ledger_tests {
             thread_id: None,
             block_id: None,
             cost_json: None,
+            task_id: None,
+            spec_hash: None,
         }
     }
 
@@ -3000,6 +3048,295 @@ mod ledger_tests {
         assert_eq!(
             store.verify_ledger().unwrap(),
             Verification::Intact { checked: 0 }
+        );
+    }
+
+    /// A workspace database as a build that had never heard of `task_id` or `spec_hash`
+    /// left it, committed as the bytes that build wrote.
+    ///
+    /// **Made before the canonical form was touched, and by the code that predates it.**
+    /// It was written at 0b3953e by a throwaway `tests/` binary that opened a `Store`,
+    /// appended six runs through `Store::append_run` and copied the file here: a person
+    /// at a prompt with nothing gating them, an agent's turn with a Thread, a Block, a
+    /// cost and an enforceable allow, a refusal that never ran, a trigger in a worktree
+    /// whose end nobody saw, a self-reported external tool under a parent run with a
+    /// newline and a curly quote in its intent, and a sparse row with every optional
+    /// field absent. The ids and the timestamps are fixed, so the same code at that
+    /// commit produces the same seals again.
+    ///
+    /// A fixture generated by the code it is meant to test is worth nothing, and this
+    /// file says on its own face that it is not one:
+    /// `a_ledger_written_before_these_columns_existed_still_verifies` reads its
+    /// `user_version` and its `runs` columns before opening it, and a database written
+    /// after this commit carries a 2 and two more columns. It is binary, which no
+    /// reviewer can read in a diff, so it is `sqlite3 <path> .dump` that shows what is in
+    /// it; `CLAUDE.md`'s NUL sweep walks `*.rs`, `*.ts` and `*.tsx` and does not reach
+    /// here.
+    const LEDGER_SCHEMA_1: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/ledger-schema-1.sqlite3"
+    );
+
+    /// The fixture copied somewhere writable, because opening one migrates it.
+    ///
+    /// `Store::open` sets the journal mode, adds the two columns and stamps the version,
+    /// so a test that opened the committed file would rewrite the evidence it exists to
+    /// hold and would pass a second time for the wrong reason.
+    fn schema_1_ledger() -> (PathBuf, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace.sqlite3");
+        std::fs::copy(LEDGER_SCHEMA_1, &path).unwrap();
+        (path, dir)
+    }
+
+    #[test]
+    fn a_ledger_written_before_these_columns_existed_still_verifies() {
+        // **The test this whole change exists for.** `Run::canonical` is positional and
+        // carries no version, so two fields appended unconditionally would change the
+        // bytes of every row ever sealed and every ledger on every machine would report
+        // itself broken at seq 1, which reads as tampering in the one record the product
+        // asks to be believed about, caused by an upgrade. The fields are pushed only
+        // where they are present, and this is a real file written before they existed,
+        // opened and migrated by the build that has them.
+        let (path, _dir) = schema_1_ledger();
+
+        // Read first, so the claim about the fixture's provenance is made against the
+        // file as committed rather than against what the open below turns it into.
+        {
+            let conn = Connection::open(&path).unwrap();
+            let version: i64 = conn
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 1, "the fixture was not written at schema 1");
+            let columns = conn
+                .prepare("SELECT name FROM pragma_table_info('runs')")
+                .unwrap()
+                .query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(columns.len(), 20);
+            for absent in ["task_id", "spec_hash"] {
+                assert!(
+                    !columns.contains(&absent.to_string()),
+                    "the fixture already has {absent}, so it was written after this change"
+                );
+            }
+        }
+
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 6 },
+            "a ledger written before these columns existed no longer verifies"
+        );
+
+        // The rows are the old ones rather than a table the migration recreated, and
+        // the two new columns are absent on every one of them, which is what makes them
+        // seal to the bytes they sealed to then.
+        let rows = store.all_runs().unwrap();
+        assert_eq!(rows[0].run.id.as_str(), "run_fixture_01");
+        assert_eq!(rows[0].prev_hash, crate::run::GENESIS);
+        // Checked rather than assumed, because the rule that no sealed field carries a
+        // NUL is now asked at verification and would fail a real ledger that broke it.
+        // These six rows are the evidence available here that rows Tervin actually
+        // writes are clean; they are not evidence about anybody else's file, and a file
+        // that does hold one is meant to stop verifying, since such a row cannot be
+        // sealed unambiguously and its attribution is what an attacker would move.
+        for row in &rows {
+            assert_eq!(
+                row.run.field_carrying_the_separator(),
+                None,
+                "the fixture's own row {} carries the separator",
+                row.seq
+            );
+        }
+        assert!(rows.iter().all(|r| r.run.task_id.is_none()));
+        assert!(rows.iter().all(|r| r.run.spec_hash.is_none()));
+        assert_eq!(
+            rows[4].run.intent,
+            "deploy \u{201c}staging\u{201d}\nmake release"
+        );
+
+        // The upgrade is the whole of what an existing file gets, and it has to be able
+        // to take a new row beside the old ones without the chain noticing a seam.
+        let mut caused = run("cargo build");
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_seven"));
+        caused.spec_hash = Some("a".repeat(64));
+        store.append_run(&caused).unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 7 }
+        );
+    }
+
+    #[test]
+    fn the_two_new_columns_agree_across_the_three_places_that_are_positional() {
+        // `RUN_COLUMNS`, `run_from_row`'s hand-indexed read and `append_run`'s INSERT
+        // agree by position and by nothing else, so a column added to one and not the
+        // others mis-assigns a field silently, and the fields either side of these two
+        // are the seal itself. A row written and read back carrying what it was given is
+        // what says the three agree.
+        let (store, _dir) = store();
+        let mut caused = run("cargo test -p tervin-work");
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_0c3f"));
+        caused.spec_hash = Some("bd1f".repeat(16));
+        let sealed = store.append_run(&caused).unwrap();
+
+        let back = store.recent_runs(1).unwrap();
+        assert_eq!(back[0].run, caused, "a field landed in the wrong column");
+        assert_eq!(back[0].hash, sealed.hash);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 },
+            "what was read back does not reseal to what was written"
+        );
+    }
+
+    #[test]
+    fn a_task_id_carrying_the_separator_cannot_be_substituted_for_two_fields() {
+        // **The forgery an adversarial review found, and the reason the two fields are
+        // counted rather than only named.** A tag tells two ordinary values apart and
+        // can do nothing about a delimiter carried inside one of them: with the values
+        // alone, `task_id = "task_x\0spec_hash\0abc"` beside no spec hash produced the
+        // same canonical bytes as `task_id = "task_x"` beside `spec_hash = "abc"`, so
+        // one could be substituted for the other and the chain still verified. That is
+        // changed attribution with no resealing, which is the one thing this table
+        // exists to make impossible.
+        //
+        // Written as an edit made outside the store, because that is the seal's own
+        // threat model: the guards in `Run::caused_by` and `append_run` stop Tervin
+        // producing such a row, and neither is in the way of something else writing the
+        // file.
+        let (store, _dir) = store();
+        let mut caused = run("cargo build");
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_x"));
+        caused.spec_hash = Some("abc".to_string());
+        let sealed = store.append_run(&caused).unwrap();
+
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET task_id = ?1, spec_hash = NULL WHERE id = ?2",
+                params!["task_x\u{0}spec_hash\u{0}abc", sealed.run.id.as_str()],
+            )
+            .unwrap();
+        }
+
+        // The substitution has to have survived storage for the rest of this to mean
+        // anything: SQLite keeps a NUL inside a TEXT value, and so does the reader.
+        let back = store.all_runs().unwrap();
+        assert_eq!(
+            back[0].run.task_id.as_ref().map(|t| t.as_str()),
+            Some("task_x\u{0}spec_hash\u{0}abc"),
+            "the NUL did not survive the round trip, so this test proves nothing"
+        );
+        assert!(back[0].run.spec_hash.is_none());
+
+        // `Unsealable` rather than `Broken`, and the difference is the honest one: this
+        // row's hash agrees with its own bytes, because those bytes are what the other
+        // arrangement sealed. Nothing here observed a change to it. What is true is that
+        // its seal cannot decide, and that is what the answer says.
+        let Verification::Unsealable { at_seq, field, .. } = store.verify_ledger().unwrap() else {
+            panic!("a run's attribution was rewritten and the chain still verified");
+        };
+        assert_eq!(at_seq, 1);
+        assert_eq!(field, "task_id");
+    }
+
+    #[test]
+    fn a_cost_carrying_a_counted_suffix_cannot_stand_in_for_the_fields_after_it() {
+        // **The second forgery the review found, one field to the left of the first.**
+        // Counting makes the two new fields unambiguous among themselves and cannot
+        // defend them from the field in front of them, because that one is separated and
+        // not counted: its own bytes can spell a well-formed counted sequence. A row with
+        // no cost, `task_id = "task_x"` and `spec_hash = "abc"` has exactly the canonical
+        // bytes of a row whose cost is "\0task_id\06\0task_x\0spec_hash\03\0abc" and whose
+        // attribution is cleared, so an edit made outside the product erases which Task
+        // caused a run with nothing resealed.
+        //
+        // What closes it is the rule that no field entering the canonical form may carry
+        // the separator, checked at verification as well as on the way in. A check that
+        // only ran on the way in could not see this at all: the row was written clean.
+        let (store, _dir) = store();
+        let mut caused = run("cargo build");
+        caused.cost_json = None;
+        caused.task_id = Some(tervin_core::TaskId::from_external("task_x"));
+        caused.spec_hash = Some("abc".to_string());
+        let sealed = store.append_run(&caused).unwrap();
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 1 },
+            "the row this test moves was not intact to begin with"
+        );
+
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET cost = ?1, task_id = NULL, spec_hash = NULL WHERE id = ?2",
+                params![
+                    "\u{0}task_id\u{0}6\u{0}task_x\u{0}spec_hash\u{0}3\u{0}abc",
+                    sealed.run.id.as_str()
+                ],
+            )
+            .unwrap();
+        }
+
+        let back = store.all_runs().unwrap();
+        assert!(
+            back[0].run.task_id.is_none() && back[0].run.spec_hash.is_none(),
+            "the attribution was not cleared, so this test proves nothing"
+        );
+        assert!(
+            back[0]
+                .run
+                .cost_json
+                .as_deref()
+                .is_some_and(|c| c.contains('\u{0}')),
+            "the NUL did not survive the round trip, so this test proves nothing"
+        );
+
+        let outcome = store.verify_ledger().unwrap();
+        assert!(
+            !matches!(outcome, Verification::Intact { .. }),
+            "a run's attribution was erased through the field in front of it and the \
+             chain still verified: {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn the_ledger_refuses_a_row_whose_task_or_spec_is_an_empty_string() {
+        // `Run::caused_by` refuses the same pair, and this is the guard that holds when
+        // nobody went through it: every field on `Run` is public, a struct literal can
+        // set one directly, and `append_run` is the only door into the table. A stored
+        // `Some("")` would seal over a field whose whole content is absence, and the
+        // first thing that normalised it to NULL on the way in or out would break that
+        // row's seal and report the file tampered with.
+        let (store, _dir) = store();
+        let mut empty_task = run("ls");
+        empty_task.task_id = Some(tervin_core::TaskId::from_external(""));
+        let Err(StoreError::Invalid(message)) = store.append_run(&empty_task) else {
+            panic!("a row with an empty task id was written to the ledger");
+        };
+        assert!(
+            message.contains("task"),
+            "the refusal should say which: {message}"
+        );
+
+        let mut empty_spec = run("ls");
+        empty_spec.spec_hash = Some(String::new());
+        assert!(matches!(
+            store.append_run(&empty_spec),
+            Err(StoreError::Invalid(_))
+        ));
+
+        assert!(
+            store.recent_runs(10).unwrap().is_empty(),
+            "a refused row reached the table anyway"
         );
     }
 }
