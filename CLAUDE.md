@@ -66,6 +66,8 @@ tervin daemon start      # also: status, stop
 # Rust tests, including real PTYs and real subprocesses. `--no-fail-fast` because
 # without it one failing binary stops the run and understates the total.
 cargo test --workspace --no-fail-fast
+# Relinks target/debug/tervin without the e2e feature. The harness then refuses to launch
+# it, names this cause, and asks for `pnpm e2e:build`, which restores the feature and the stamp.
 
 # UI tests. `--maxWorkers=4` because an uncapped run starved on a loaded machine on
 # 2026-09-03: workers timed out at 416 to 921 seconds against a load average of 51 and 70,
@@ -189,6 +191,7 @@ crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ct
 ui/                       React 19 + xterm.js workspace
 ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
 ui/src/surfaces           one folder per surface: its components, its hook and its tests
+ui/src/terminal           the well's own modules: the Block card registry and what it draws
 ui/src/design/glow        the component library every surface is composed from
 ```
 
@@ -202,8 +205,10 @@ and a change to a surface land in different directories. Seven surfaces have a f
 since phase 2c, each holding its components, the hook every string on it is decided in, and
 its tests; the rest are still single files in `ui/src/components`, which is also where the
 overlays, the panels and the pane tree live, so a component that is not a surface belongs
-there whatever phase it was written in. `ui/src/design/glow` is the
-vocabulary all three are built out of. `docs.cratemap.test.ts` holds the crate rows against
+there whatever phase it was written in. `ui/src/terminal` is the fourth row and is neither
+of those: it is what is drawn *inside* the well, on elements xterm.js owns, so nothing in it
+is a surface and nothing in it is chrome. `ui/src/design/glow` is the
+vocabulary all four are built out of. `docs.cratemap.test.ts` holds the crate rows against
 `docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
 deliberate: they are not crates, and the two documents describe the UI at different
 resolutions.
@@ -319,7 +324,10 @@ Breaking one of these looks harmless and is not.
   one that switches to a blank rectangle is a silent disabled control.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
-  `webgl → canvas → dom` on next launch.
+  `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no
+  canvas addon: `@xterm/addon-canvas`'s last release carries the 5.5.0 git head and
+  declares `@xterm/xterm@^5.0.0`. The mechanism needs a rung below the one that died,
+  not three of them.
 - **Unhandled keys reach the terminal.** `runAction` returns a bool, and only a handled
   action calls `preventDefault`. This is what keeps `vim` and `emacs` usable, and it is
   why the keymap is data with context scoping rather than a chain of `if` statements.

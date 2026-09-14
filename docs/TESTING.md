@@ -90,6 +90,22 @@ it. That binary embeds the bundle `pnpm build` writes to `ui-dist`, so building 
 Rust half serves whichever bundle was there already and the agent then photographs and
 reports on a tree that is not this commit's.
 
+Once the window is up, it is relaunched once more with the renderer forced to dom before
+the agent takes a single picture: a WKWebView snapshot cannot read the WebGL canvas the
+default renderer draws the terminal well into, which is what left every one of a
+2026-09-07 run's nine screenshots blank and read by a model as the surface not loading.
+`--keep-renderer` skips that relaunch for a run that wants to see what webgl draws
+instead, which today is nothing. The renderer state, all four keys `renderer.ts` reads
+and not only the pin this step set, is cleared the same way once `warden agent` returns,
+whatever it reported. A stop is not a crash, but nothing reading a marker afterward can
+tell them apart, so a cleanup that removed only the pin left the other three behind for
+the next launch of anything sharing this machine's WebKit store to find, on a run
+measured at 02:06 on 2026-09-07. A run that cannot reach the window to clear the state
+says so and names where the keys still sit under the real home rather than this run's
+throwaway one,
+`~/Library/WebKit/tervin/WebsiteData/Default/<origin>/LocalStorage/localstorage.sqlite3`,
+so the next ordinary launch of Tervin does not have to discover it running on dom.
+
 The agent's endpoint is named before anything is built. `ANTHROPIC_API_KEY` is
 api.anthropic.com; `OPENAI_API_KEY` on its own is api.openai.com; the same key with
 `OPENAI_BASE_URL` is whatever that URL says, which here is usually LM Studio on the machine.
@@ -106,9 +122,10 @@ comparison of pictures belongs to this repository's own end-to-end lane, which r
 compare at all where the display conditions do not match the ones a stored picture was
 taken under. Two mechanisms photographing the same window and disagreeing about which is
 authoritative is worse than one, so the lane keeps the pictures and Warden gets the pass or
-fail. And there is nothing for it to keep yet: `tests/e2e/baselines/` holds no picture,
-because the v3 frame replaced every band the twelve stored ones showed and no run since has
-photographed the new one. Its README says so and says what to store.
+fail. What the lane keeps is twelve pictures under `tests/e2e/baselines/`, three surfaces
+under two chromes at two widths, recorded on 2026-09-13 against the v3 shell after that
+frame had replaced every band the twelve before them showed. Its README says what each was
+taken on, and what a run does on a machine whose display does not match.
 
 **No CUJ health baseline until two runs exist.** A journey's health in Warden is a
 comparison between runs. The first run of `CUJ-surfaces` has nothing to compare against,

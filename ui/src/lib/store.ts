@@ -1231,8 +1231,17 @@ export function appearanceFromStored(stored: unknown): Appearance {
   const rest: Record<string, unknown> = { ...(stored as Record<string, unknown>) };
   delete rest.lightThemeId;
   delete rest.darkThemeId;
+  // And `wellForm`, which chose between the two prototypes of the glass well while there
+  // were two. Form B was deleted on 2026-09-13 and the field went with it, so a row written
+  // before then names a setting this build has no arm for; keeping it would re-persist a key
+  // nothing reads, which is what the two deletes above exist to prevent.
+  // `drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds` holds it.
+  delete rest.wellForm;
 
-  const appearance = { ...DEFAULT_APPEARANCE, ...(rest as Partial<Appearance>) };
+  const appearance = {
+    ...DEFAULT_APPEARANCE,
+    ...(rest as Partial<Appearance>),
+  };
   if (typeof rest.chromeId === "string") return appearance;
   const drawnFor = RENAMED_PALETTES[appearance.themeId] ?? appearance.themeId;
   return {

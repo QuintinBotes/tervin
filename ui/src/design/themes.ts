@@ -216,6 +216,37 @@ export interface ChromeTokens {
   /** The state colour inside the well: an unechoed read, a session that has stopped. */
   wellAmber: string;
   /**
+   * A Block's card: the ground the well tints a command's own rows with.
+   *
+   * One step above every chrome's well and below `wellRaised`, so a card lifts off the
+   * grid and a bar drawn *on* a card still lifts off that. It is the design's own
+   * `rgba(18, 19, 26, 0.55)` written opaque, because the value reaches the screen through
+   * xterm's `IDecorationOptions.backgroundColor`, which takes `#RRGGBB` and masks the
+   * alpha byte off (`CellColorResolver` in `@xterm/addon-webgl`, `rgba >> 8 &
+   * RGB_MASK`). The glass the design draws the card in lives on the panel around the
+   * well instead; see `.glow-well`.
+   *
+   * Interior, so it is the same colour under all three chromes. The obvious alternative
+   * was each chrome's own `blockHover`, and Paper's is `#F4F4F7`: a near-white tint
+   * painted *behind* terminal glyphs that every palette draws light, which is output
+   * nobody can read.
+   */
+  wellCard: string;
+  /** A command that ended well, inside the well. The Block pill's dot, and nothing else yet. */
+  wellGreen: string;
+  /** A command that failed, inside the well. Its pair. */
+  wellRed: string;
+  /**
+   * A file path inside the well, which is the one thing here drawn in the accent's stead.
+   *
+   * Cyan rather than `wellAcc`'s violet, because `CLAUDE.md`'s list of instant rejects
+   * ends on the exception that makes this token necessary: *the one accent-as-text
+   * exception is cyan on file paths*. A separate name rather than a second reader of a
+   * role colour that happens to be the same cyan today: a role is the agent's and this is
+   * the well's, and either may move.
+   */
+  wellPath: string;
+  /**
    * Selection inside the well.
    *
    * Translucent rather than opaque, and the one value here that is not a hex colour: it
@@ -634,6 +665,20 @@ const WELL_INTERIOR = {
   wellInk2: BRAND.ink2,
   wellAcc: BRAND.accent,
   wellAmber: BRAND.amber,
+  // The design's own card fill, opaque. `Tervin.dc.html` line 216 draws a Block on
+  // `rgba(18, 19, 26, 0.55)`; 18/19/26 is `#12131A`, which is also Glow's `panel` and is
+  // a coincidence of the design's palette rather than a reference to it. The binding
+  // ordering is the same one `wellRaised` states: it has to sit above the lightest well
+  // any chrome writes, Graphite's `#0F0E13`, and below `wellRaised` so a strip drawn on
+  // a card still lifts off it.
+  wellCard: "#12131A",
+  // A Block ends one of two ways and the well had a colour for neither. `wellAmber` is
+  // already spoken for by "Tervin stopped watching", which is a third thing.
+  wellGreen: BRAND.green,
+  wellRed: BRAND.red,
+  // Glow's gradient begins on this cyan and `roleCoder` is the same value; neither is
+  // what this means. See `ChromeTokens.wellPath`.
+  wellPath: "#22D3EE",
 } as const;
 
 export const CHROMES: ChromeTheme[] = [
@@ -1585,6 +1630,10 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   wellInk2: true,
   wellAcc: true,
   wellAmber: true,
+  wellCard: true,
+  wellGreen: true,
+  wellRed: true,
+  wellPath: true,
   selection: true,
   selectionInactive: true,
   glass: true,
@@ -1861,6 +1910,14 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   set("--tervin-well-ink-2", t.wellInk2);
   set("--tervin-well-accent", t.wellAcc);
   set("--tervin-well-amber", t.wellAmber);
+  // The four the Block card added. Written here with the rest of the interior rather
+  // than in `base.css`, for the reason `WELL_INTERIOR` gives: `chrome.test.ts` measures
+  // everything this function writes against the alt-screen well, and a well colour
+  // defined outside that set could go below the floor with nothing to catch it.
+  set("--tervin-well-card", t.wellCard);
+  set("--tervin-well-green", t.wellGreen);
+  set("--tervin-well-red", t.wellRed);
+  set("--tervin-well-path", t.wellPath);
 
   // The Glow superset. Written under every chrome, not only Glow: a component reads
   // `--tervin-glow-cyan` and gets `none` under a flat chrome, which is what keeps the
@@ -1967,6 +2024,24 @@ export function toXtermTheme(
     // Without this xterm falls back to a flat grey of its own, which is the one colour
     // in the well that belongs to neither the chrome nor the palette.
     selectionInactiveBackground: c.tokens.selectionInactive,
+    // The well's own scrollbar, which is xterm's to draw since 6.0.0 and was the
+    // stylesheet's before it.
+    //
+    // 5.5 gave the viewport a native overflow and `base.css` coloured it with
+    // `::-webkit-scrollbar-thumb` and `scrollbar-color`. 6.0.0 replaced the viewport
+    // with a scrollable element that paints its own slider from these three theme
+    // colours, so a stylesheet rule naming `.xterm-viewport` now styles a bar nothing
+    // draws. The two values below are the two that rule carried, moved rather than
+    // reinvented, which is why the well's scrollbar did not change appearance with the
+    // upgrade. The third is xterm's own extra state: pressed goes one step past hover,
+    // to the well's brighter ink, because a slider held under the pointer that looked
+    // exactly like a hovered one would say nothing about being held.
+    //
+    // Well tokens and not chrome ones, for the reason the deleted rule gave: a scrollbar
+    // over terminal output is on the well whatever the chrome is doing.
+    scrollbarSliderBackground: c.tokens.wellRaised,
+    scrollbarSliderHoverBackground: c.tokens.wellInk2,
+    scrollbarSliderActiveBackground: c.tokens.wellInk,
     // xterm computes selection foreground itself when omitted, which keeps text
     // readable across palettes better than a fixed value would.
     black: p.ansi.black,

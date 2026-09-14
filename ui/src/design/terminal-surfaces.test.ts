@@ -581,3 +581,49 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
     expect(SOURCES.length).toBe(6);
   });
 });
+
+/**
+ * The Block card, which is the one thing drawn on the well that is not a bar.
+ *
+ * Every other surface in this file is an element Tervin lays over the grid and positions
+ * itself. A card's header is an element **xterm** made, for a decoration, over a row of a
+ * real terminal that the user can still select, copy and search. That is what makes the
+ * pointer-events split a claim worth holding here rather than a detail of the component:
+ * the design draws the whole header as one collapse control, and a full-width control on a
+ * live prompt row would mean a drag that began there selected nothing.
+ */
+describe("the Block card's header, over a row somebody can still select", () => {
+  it("takes_the_pointer_only_where_the_one_control_is_and_nowhere_else", () => {
+    // The element xterm hands over. `pointer-events: none` on it is what lets a press pass
+    // through to the terminal underneath, which is where a selection starts.
+    expect(rule(".block-card-header-slot").get("pointer-events")).toBe("none");
+    // And the one control turns them back on for itself. Written on the button rather than
+    // on the row, because the row is the part that has to stay transparent to a drag.
+    expect(rule(".block-card-toggle").get("pointer-events")).toBe("auto");
+
+    // Nothing else in the card does. Asserted over the sheet rather than over the two
+    // rules above, so a third `.block-card-*` rule that quietly took the pointer back is a
+    // failure here rather than a selection that stops working on the prompt row.
+    const takers: string[] = [];
+    for (const [, selector, body] of CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      const name = selector!.trim();
+      if (!name.includes(".block-card")) continue;
+      const declared = /(?:^|[;\s])pointer-events:\s*([^;]+)/.exec(body!)?.[1]?.trim();
+      if (declared === "auto") takers.push(name);
+    }
+    expect(
+      takers,
+      `A rule in the Block card takes the pointer. Exactly one element in that row may: ` +
+        `the collapse control. Everything else is drawn over a live terminal row, and a ` +
+        `drag that begins on it has to reach the grid.`,
+    ).toEqual([".block-card-toggle"]);
+  });
+
+  it("draws_the_curtain_and_the_accent_bar_where_no_pointer_can_reach_them_either", () => {
+    // The two elements that cover rows rather than sitting on one. Both are `none`, so a
+    // selection through a collapsed Block still works even though it cannot be *seen*
+    // while the curtain is up, which is the cost a collapse pays in a single terminal.
+    expect(rule(".block-card-curtain").get("pointer-events")).toBe("none");
+    expect(rule(".block-card-accent-slot").get("pointer-events")).toBe("none");
+  });
+});

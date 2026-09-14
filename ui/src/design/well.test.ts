@@ -77,6 +77,12 @@ function written(chromeId: string): Map<string, string> {
  * on the class it wears would therefore have missed the one rule on the well that draws
  * only ink and a hairline — which is precisely the shape of rule this file exists to
  * check, since ink is what goes invisible when it comes out of the chrome.
+ *
+ * `.block-card` is the fourth prefix and it joined with phase 2d's Block card. It is not a
+ * `.well-strip` either, and for a reason that is nearly the pane header's inverted: a card
+ * is not laid *over* the grid, it is the grid's own rows tinted, with a header drawn on the
+ * row the shell wrote its prompt on. Every colour in it is therefore read against the well
+ * and against the card, and both assertions below apply to it unchanged.
  */
 function wellRules(): Array<{ selector: string; body: string }> {
   const withoutComments = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -84,7 +90,7 @@ function wellRules(): Array<{ selector: string; body: string }> {
   const out: Array<{ selector: string; body: string }> = [];
   for (const [, selector, body] of withoutComments.matchAll(rules)) {
     const name = selector!.trim();
-    if (/\.well-strip|\.terminal-surface|\.pane-head/.test(name)) {
+    if (/\.well-strip|\.terminal-surface|\.pane-head|\.block-card/.test(name)) {
       out.push({ selector: name, body: body! });
     }
   }
@@ -211,15 +217,23 @@ describe("what a chrome may change about the well", () => {
     expect(new Set(wells).size).toBe(CHROMES.length);
   });
 
-  it("keeps_every_word_on_the_well_readable_on_both_of_the_surfaces_it_can_land_on", () => {
+  it("keeps_every_word_on_the_well_readable_on_all_three_of_the_surfaces_it_can_land_on", () => {
     // Ordering says a bar lifts off the well. It does not say the text on the bar can be
     // read, and the two come apart the moment somebody picks a darker grey for one of
-    // them. Every pinned interior colour is measured against both surfaces it is drawn
-    // on, the well itself and the bar on it, under every chrome, because the interior
-    // is one set of values serving two wells.
+    // them. Every pinned interior colour is measured against every surface it is drawn
+    // on, under every chrome, because the interior is one set of values serving two wells.
+    //
+    // Three grounds since phase 2d, and the third is the Block card: a card is a *third*
+    // surface a well word lands on, between the well and a bar drawn on it, and the header
+    // on it carries the command and the state word. Without it the card could be given any
+    // value between the two and nothing would measure the text on it.
     for (const chrome of CHROMES) {
       const properties = written(chrome.id);
-      const grounds = [properties.get("--tervin-well")!, properties.get("--tervin-well-raised")!];
+      const grounds = [
+        properties.get("--tervin-well")!,
+        properties.get("--tervin-well-card")!,
+        properties.get("--tervin-well-raised")!,
+      ];
       for (const ground of grounds) {
         for (const [name, floor] of [
           // Text, at AAA: the well's bars carry 11.5px mono, which is well under the
@@ -228,8 +242,16 @@ describe("what a chrome may change about the well", () => {
           ["--tervin-well-ink-2", WCAG.aaa],
           // Marks rather than words — a 6px dot, a 1px hairline, the vi cursor's
           // outline — so 1.4.11's non-text threshold, which is the `aaLarge` number.
+          // The Block card's four state dots are this tier too: the word beside each of
+          // them is `--tervin-well-ink` above, which is why a dot is a mark here rather
+          // than the statement.
           ["--tervin-well-accent", WCAG.aaLarge],
           ["--tervin-well-amber", WCAG.aaLarge],
+          ["--tervin-well-green", WCAG.aaLarge],
+          ["--tervin-well-red", WCAG.aaLarge],
+          // A path is drawn *as text*, in place of what the program printed, so it takes
+          // the enhanced criterion rather than the mark one.
+          ["--tervin-well-path", WCAG.aaa],
         ] as const) {
           const ratio = contrastRatio(properties.get(name)!, ground);
           expect(

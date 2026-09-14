@@ -1,0 +1,7 @@
+{
+  "shows": "the same screen with allowTransparency on, the theme background carrying an alpha byte, and the card's decoration elements pushed behind the canvas at z-index -1",
+  "method": "Apple Silicon, macOS 26.6.2, Darwin 25.6.0; commit d50f577; @xterm/xterm 6.0.0; webgl renderer; document.visibilityState hidden, screen locked true, 0 animation frames in an idle second, so frames are pumped by the harness; a temporary window.__tervinWell in TerminalPane.tsx, reverted after the run.",
+  "cssWidth": 1440,
+  "cssHeight": 900,
+  "devicePixelRatio": 2
+}

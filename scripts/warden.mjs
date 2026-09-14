@@ -114,6 +114,101 @@ const APP_STOP_GRACE_MS = 5_000;
  */
 const PORT_FREE_TIMEOUT_MS = 20_000;
 
+/**
+ * The key `ui/src/lib/renderer.ts`'s `chooseRenderer` reads before anything else, and the
+ * value that keeps the terminal well legible in a screenshot.
+ *
+ * `chooseRenderer` returns this value verbatim, ahead of the `webgl → canvas → dom`
+ * step-down a crash would otherwise walk. xterm's WebGL renderer paints the well into a
+ * `<canvas>` the GPU composites; `browser.takeScreenshot()` on the embedded plugin is a
+ * `WKSnapshotConfiguration` capture of the page (see `tests/e2e/visual.ts`'s note on
+ * `photograph`), and that capture does not include what the GPU composited beside it, so
+ * a picture of a `webgl` well comes back blank. `tests/e2e/renderer-comparison.e2e.ts`
+ * writes the same key for a different reason, a fair throughput figure, and this reuses
+ * it rather than teaching `chooseRenderer` a second name for the same pin.
+ */
+const RENDERER_FORCE_KEY = "tervin.renderer.force";
+
+/** The script `execute/sync` runs to write the pin above. */
+const FORCE_RENDERER_SCRIPT = `localStorage.setItem(${JSON.stringify(RENDERER_FORCE_KEY)}, "dom");`;
+
+/**
+ * Why the agent step pins the renderer, printed before it does and named in `--dry-run`.
+ *
+ * Measured on 2026-09-07: the agent's own nine screenshots showed every terminal well
+ * blank, and the model reading them called it "Terminal tab not loading properly", a
+ * finding about the camera rather than about Tervin. This sentence carries both halves,
+ * so a reader of the log is not left to rediscover the second one on their own: this is a
+ * fact about `browser.takeScreenshot()`, not a claim that the product ships this way, and
+ * a person who has changed nothing in Settings still opens Tervin on `webgl`.
+ */
+const FORCE_RENDERER_REASON =
+  `Forcing the renderer to dom before the agent's pictures. A WKWebView snapshot cannot ` +
+  `read the WebGL canvas the default renderer draws the terminal well into, so a picture ` +
+  `taken through it shows every well blank, and a model reading that blank well calls it ` +
+  `a surface that has not loaded rather than a limit of the camera. This is for the ` +
+  `pictures, not the product; the ladder still starts at webgl for a person.`;
+
+/**
+ * The four keys `ui/src/lib/renderer.ts` writes to localStorage, cleared together once
+ * `warden agent` is done.
+ *
+ * This step only ever sets the first one, `RENDERER_FORCE_KEY`. The other three used to
+ * be left alone on exactly that reasoning: this run never wrote them, so removing them
+ * would be a claim about a step down it had no evidence for. That reasoning was measured
+ * wrong on 2026-09-07 at 02:06. The WebKit store these keys live in is shared by every
+ * build carrying the `tervin` identifier, the owner's own ordinary launch included, and
+ * `chooseRenderer` cannot tell a run that was stopped before its first painted frame from
+ * one that crashed: both leave `tervin.renderer.attempt` set. Both this pipeline's window
+ * and the harness stop the app with signals, so a stop landing there is routine rather
+ * than rare, and the next launch of anything reading that store steps the renderer down
+ * and writes `tervin.renderer.fellBack` and `tervin.renderer.fellBackFrom` for a crash
+ * that never happened. Clearing only the key this step wrote left those two behind for
+ * that next launch, on this machine, to find. The exact counterpart is
+ * `tests/e2e/visual.ts`'s `clearRendererState`, which the harness calls for the same
+ * reason.
+ */
+const RENDERER_STATE_KEYS = [
+  RENDERER_FORCE_KEY,
+  "tervin.renderer.fellBack",
+  "tervin.renderer.fellBackFrom",
+  "tervin.renderer.attempt",
+];
+
+/** The script `execute/sync` runs to clear every key above. */
+const CLEAR_RENDERER_STATE_SCRIPT = RENDERER_STATE_KEYS.map(
+  (key) => `localStorage.removeItem(${JSON.stringify(key)});`,
+).join(" ");
+
+/**
+ * Why the agent step clears the renderer state once its pictures are taken, printed
+ * before it does and named in `--dry-run`.
+ *
+ * Named "clear the renderer state" rather than "unpin", because the pin this step wrote
+ * is one of four keys and naming the action after that one key is what let the other
+ * three go unnoticed. See `RENDERER_STATE_KEYS` for the run that measured the cost of
+ * that.
+ */
+const CLEAR_RENDERER_STATE_REASON =
+  `Clearing the renderer state now that the agent's pictures are taken: all four keys ` +
+  `ui/src/lib/renderer.ts reads, not only the pin this step set. A run stopped by a ` +
+  `signal before its first frame paints looks identical to a crash to anything reading ` +
+  `these keys afterward, so the next launch of anything sharing this machine's WebKit ` +
+  `store, this run's own next launch included, would otherwise step the renderer down ` +
+  `and show a switch notice for a crash that never happened.`;
+
+/**
+ * Where the state lives when it cannot be cleared, named for a person to clear by hand.
+ *
+ * `tests/e2e/wdio.conf.ts` documents the path: WKWebView keeps a page's localStorage
+ * under the developer's real home rather than under any `HOME` a launcher sets, so state
+ * left here outlives this run, this machine's throwaway profile, and the process that
+ * wrote it. `<origin>` is left as the placeholder that file uses; this script has no
+ * reason to know WebKit's own encoding of `tauri://localhost` and no business guessing.
+ */
+const RENDERER_STORE_PATH =
+  "~/Library/WebKit/tervin/WebsiteData/Default/<origin>/LocalStorage/localstorage.sqlite3";
+
 const usage = [
   "usage: node scripts/warden.mjs [options]",
   "",
@@ -134,6 +229,10 @@ const usage = [
   "  --agent-provider <n>  passed to the agent as --provider (anthropic, openai, ...)",
   "  --agent-model <id>    passed to the agent as --model",
   "  --skip-build          do not rebuild the end-to-end binary before driving it",
+  "  --keep-renderer       leave the agent's window on webgl instead of forcing dom for",
+  "                        its pictures; today that means it photographs the terminal",
+  "                        well drawing nothing, because a WKWebView snapshot cannot",
+  "                        read a WebGL canvas",
   "  --dry-run             print the plan and run nothing",
   "  --help                print this and exit",
   "",
@@ -447,10 +546,10 @@ const STEPS = {
     }
 
     if (!args.skipBuild) {
-      // `pnpm e2e:build` whole, and not the `cargo build` half of it. That script is
-      // `pnpm build && cargo build -p tervin-app --features e2e`, and the binary embeds the
-      // bundle `pnpm build` writes to `ui-dist`, which `tauri.conf.json` names as
-      // `frontendDist`. Building only the Rust half against a stale `ui-dist` launches a
+      // `pnpm e2e:build` whole: the binary embeds the bundle `pnpm build` writes to
+      // `ui-dist`, which `tauri.conf.json` names as `frontendDist`, and the final stamp
+      // lets the harness recognise a later relink without the e2e feature.
+      // Building only the Rust half against a stale `ui-dist` launches a
       // window serving a UI that is not this commit's, and the agent then photographs and
       // reports on a tree nobody asked about while the step says the build was clean.
       const built = await run("build the window", "pnpm", ["e2e:build"], {
@@ -471,32 +570,64 @@ const STEPS = {
     fs.mkdirSync(home, { recursive: true });
 
     const appLog = fs.openSync(path.join(args.out, "logs", "agent-app.log"), "w");
-    console.log(`  launching ${short(binary)} with TAURI_WEBDRIVER_PORT=${args.port}, HOME=${short(home)}`);
-    const app = spawn(binary, [], {
-      env: {
-        ...process.env,
-        HOME: home,
-        TAURI_WEBDRIVER_PORT: String(args.port),
-        WDIO_EMBEDDED_SERVER: "true",
-        // `PtyConfig::login_shell` reads $SHELL and session-manager reads it again to
-        // decide which integration to offer, so an inherited one would have a fish user
-        // and a zsh user driving different windows.
-        SHELL: "/bin/zsh",
-        // A pane takes its own $TERM from `PtyConfig::term`; every other subprocess the
-        // app spawns inherits this one, and git decides about colour from it.
-        TERM: "xterm-256color",
-      },
-      stdio: ["ignore", appLog, appLog],
-    });
+    const appLogPath = path.join(args.out, "logs", "agent-app.log");
 
-    let died = null;
-    app.on("exit", (code, signal) => {
-      died = signal ? `was killed by ${signal}` : `exited with status ${code}`;
-    });
+    /**
+     * One launch of the window under the throwaway HOME, and a way to ask whether it has
+     * since died.
+     *
+     * Pulled out of the single call it used to be, because the renderer-forcing dance
+     * below needs a second launch under the same HOME and the same env, and a copy of
+     * the spawn options beside the original is the kind of pair that goes stale silently.
+     */
+    const launch = () => {
+      console.log(`  launching ${short(binary)} with TAURI_WEBDRIVER_PORT=${args.port}, HOME=${short(home)}`);
+      const child = spawn(binary, [], {
+        env: {
+          ...process.env,
+          HOME: home,
+          TAURI_WEBDRIVER_PORT: String(args.port),
+          WDIO_EMBEDDED_SERVER: "true",
+          // `PtyConfig::login_shell` reads $SHELL and session-manager reads it again to
+          // decide which integration to offer, so an inherited one would have a fish user
+          // and a zsh user driving different windows.
+          SHELL: "/bin/zsh",
+          // A pane takes its own $TERM from `PtyConfig::term`; every other subprocess the
+          // app spawns inherits this one, and git decides about colour from it.
+          TERM: "xterm-256color",
+        },
+        stdio: ["ignore", appLog, appLog],
+      });
+      let died = null;
+      child.on("exit", (code, signal) => {
+        died = signal ? `was killed by ${signal}` : `exited with status ${code}`;
+      });
+      return { child, died: () => died };
+    };
+
+    let launched = launch();
+    let app = launched.child;
 
     try {
-      const ready = await waitForWebDriver(args.port, () => died, path.join(args.out, "logs", "agent-app.log"));
+      const ready = await waitForWebDriver(args.port, launched.died, appLogPath);
       if (ready !== null) return ready;
+
+      if (!args.keepRenderer) {
+        // Printed before the dance runs rather than after, so a run that fails inside it
+        // still leaves a log that says what it was doing when it stopped.
+        console.log(`\n${paragraph(FORCE_RENDERER_REASON)}`);
+        await withWebDriverSession(args.port, FORCE_RENDERER_SCRIPT);
+
+        // The window has to be restarted rather than merely pinned and left running:
+        // `chooseRenderer` is read once, when a pane's terminal is constructed, and by
+        // the time this line runs the journey's first pane may already have mounted
+        // onto whatever renderer was pinned before this session wrote the key.
+        await stopApp(app, args.port);
+        launched = launch();
+        app = launched.child;
+        const readyAgain = await waitForWebDriver(args.port, launched.died, appLogPath);
+        if (readyAgain !== null) return readyAgain;
+      }
 
       const argv = [
         args.warden,
@@ -515,10 +646,29 @@ const STEPS = {
       if (model.provider !== null) argv.push("--provider", model.provider);
       if (model.model !== null) argv.push("--model", model.model);
 
-      const result = await run("agent", process.execPath, argv, {
-        log: path.join(args.out, "logs", "agent.log"),
-      });
-      return result.code === 0 ? null : `warden agent exited ${result.code}`;
+      // A `finally` of its own, separate from the one around the whole step below, so a
+      // thrown error out of `run` or an agent killed mid-journey still reaches the
+      // cleanup: clearing the renderer state is not scoped to how `warden agent` ended,
+      // and a failing run left the well on dom exactly as much as a passing one did.
+      let agentFailure = null;
+      try {
+        const result = await run("agent", process.execPath, argv, {
+          log: path.join(args.out, "logs", "agent.log"),
+        });
+        agentFailure = result.code === 0 ? null : `warden agent exited ${result.code}`;
+      } finally {
+        if (!args.keepRenderer) {
+          // Printed before the call rather than after, for the same reason the pin's own
+          // reason is: a run that fails inside it still leaves a log saying what it was
+          // doing when it stopped.
+          console.log(`\n${paragraph(CLEAR_RENDERER_STATE_REASON)}`);
+          const unpinFailure = await unpinRenderer(args.port);
+          if (unpinFailure !== null) {
+            agentFailure = agentFailure === null ? unpinFailure : `${agentFailure}; and ${unpinFailure}`;
+          }
+        }
+      }
+      return agentFailure;
     } finally {
       await stopApp(app, args.port);
       fs.closeSync(appLog);
@@ -661,11 +811,31 @@ function printPlan(args, plan) {
       // Wrapped where the commands beside it are not, because it is a sentence rather than
       // something to copy, and `lay` never breaks a word so no URL in it is split.
       wrapUnder(modelSentence(args), 4),
-      args.skipBuild ? null : `pnpm e2e:build   (which is pnpm build, then cargo build -p tervin-app --features e2e)`,
+      args.skipBuild ? null : `pnpm e2e:build   (which is pnpm build, then cargo build -p tervin-app --features e2e, then node scripts/e2e-stamp.mjs)`,
       `target/debug/tervin   (TAURI_WEBDRIVER_PORT=${args.port}, WDIO_EMBEDDED_SERVER=true, HOME=${short(path.join(args.out, "home"))})`,
+      // The renderer-forcing dance, shown only when it will run: `--keep-renderer` skips
+      // it and photographs whatever webgl draws, which is nothing today.
+      args.keepRenderer ? null : wrapUnder(FORCE_RENDERER_REASON, 4),
+      args.keepRenderer ? null : `POST http://127.0.0.1:${args.port}/session   {capabilities: {alwaysMatch: {}}}`,
+      args.keepRenderer
+        ? null
+        : `POST http://127.0.0.1:${args.port}/session/<id>/execute/sync   {script: ${JSON.stringify(FORCE_RENDERER_SCRIPT)}, args: []}`,
+      args.keepRenderer ? null : `DELETE http://127.0.0.1:${args.port}/session/<id>`,
+      args.keepRenderer
+        ? null
+        : `target/debug/tervin   (relaunched under the same HOME, forced to dom for the agent's pictures)`,
       `node ${args.warden} agent --strategy exploratory --url tauri://localhost --cuj ${path.join(repoRoot, ".warden", "cuj", "surfaces.yaml")} --artifacts-dir ${args.out} --output ${path.join(args.out, "agent", "exploratory.json")}` +
         (args.agentProvider === null ? `` : ` --provider ${args.agentProvider}`) +
         (args.agentModel === null ? `` : ` --model ${args.agentModel}`),
+      // The renderer state cleared once the agent is done, whatever it reported. Shown
+      // after the agent's own command for the same reason it runs after it: nothing here
+      // was pinned to clear if `--keep-renderer` never wrote it.
+      args.keepRenderer ? null : wrapUnder(CLEAR_RENDERER_STATE_REASON, 4),
+      args.keepRenderer ? null : `POST http://127.0.0.1:${args.port}/session   {capabilities: {alwaysMatch: {}}}`,
+      args.keepRenderer
+        ? null
+        : `POST http://127.0.0.1:${args.port}/session/<id>/execute/sync   {script: ${JSON.stringify(CLEAR_RENDERER_STATE_SCRIPT)}, args: []}`,
+      args.keepRenderer ? null : `DELETE http://127.0.0.1:${args.port}/session/<id>`,
     ].filter((line) => line !== null),
     snapshot: [
       `pnpm --dir ${path.join(wardenRepo(args), "apps", "dashboard")} snapshot   (WARDEN_STORE=${short(args.db)}, WARDEN_AGENT_REPORTS=${short(path.join(args.out, "agent"))})`,
@@ -769,6 +939,75 @@ function portIsFree(port) {
       probe.close(() => resolve(true));
     });
   });
+}
+
+/**
+ * One raw W3C WebDriver session against the app's own embedded server: open, run one
+ * script, close.
+ *
+ * Not `webdriverio`, which this script has no dependency on and would be pulled in whole
+ * for a single `execute/sync`. The shapes below are the embedded plugin's own
+ * (`tauri-plugin-wdio-webdriver`'s `src/server/handlers/session.rs` and `script.rs`):
+ * `POST /session` answers `{value: {sessionId, capabilities}}`, `execute/sync` takes
+ * `{script, args}` and answers `{value: <return>}`, and `DELETE` on the session takes no
+ * body and answers `{value: null}`. The session is closed in a `finally` so a script that
+ * throws still leaves no session open for `warden agent` to find occupying the plugin's
+ * one slot.
+ */
+async function withWebDriverSession(port, script) {
+  const opened = await fetch(`http://127.0.0.1:${port}/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ capabilities: { alwaysMatch: {} } }),
+  });
+  if (!opened.ok) {
+    throw new Error(`POST /session on port ${port} answered ${opened.status}`);
+  }
+  const sessionId = (await opened.json())?.value?.sessionId;
+  if (typeof sessionId !== "string" || sessionId === "") {
+    throw new Error(`POST /session on port ${port} answered no sessionId`);
+  }
+  try {
+    const executed = await fetch(`http://127.0.0.1:${port}/session/${sessionId}/execute/sync`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ script, args: [] }),
+    });
+    if (!executed.ok) {
+      throw new Error(`execute/sync on port ${port} answered ${executed.status}`);
+    }
+  } finally {
+    await fetch(`http://127.0.0.1:${port}/session/${sessionId}`, { method: "DELETE" });
+  }
+}
+
+/**
+ * Take the renderer state back off, and say plainly when it could not be reached to do
+ * so.
+ *
+ * Returns null on success, or a sentence on failure, matching every other function in
+ * this file whose caller has to decide whether the step failed. Never throws: the caller
+ * runs this from a `finally` around `warden agent`, and an exception raised there would
+ * replace whatever that run already decided rather than add to it.
+ */
+async function unpinRenderer(port) {
+  try {
+    await withWebDriverSession(port, CLEAR_RENDERER_STATE_SCRIPT);
+    return null;
+  } catch (e) {
+    const keys = RENDERER_STATE_KEYS.map((key) => `\`${key}\``).join(", ");
+    console.error(
+      `\n${paragraph(
+        `The renderer state could not be cleared: the window did not answer on port ${port} ` +
+          `to run the script (${e?.message ?? String(e)}). ${keys} may still be set in ` +
+          `WebKit's own storage for this app, at ${RENDERER_STORE_PATH} under the real ` +
+          `home rather than this run's throwaway one, and nothing else clears them. Remove ` +
+          `those keys by hand, or the next launch of anything reading that store, this ` +
+          `run's own next launch included, opens on dom with a notice nobody asked for.`,
+      )}\n`,
+    );
+    return `the renderer state could not be cleared; see above for where it lives`;
+  }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -920,6 +1159,7 @@ function parseArgs(argv) {
   let agentProvider = null;
   let agentModel = null;
   let skipBuild = false;
+  let keepRenderer = false;
   let dryRun = false;
 
   for (let i = 0; i < argv.length; i++) {
@@ -930,6 +1170,10 @@ function parseArgs(argv) {
     if (arg === "--help" || arg === "-h") return { help: true };
     if (arg === "--skip-build") {
       skipBuild = true;
+      continue;
+    }
+    if (arg === "--keep-renderer") {
+      keepRenderer = true;
       continue;
     }
     if (arg === "--dry-run") {
@@ -1007,6 +1251,7 @@ function parseArgs(argv) {
     agentProvider,
     agentModel,
     skipBuild,
+    keepRenderer,
     dryRun,
   };
 }

@@ -1,6 +1,6 @@
 /**
  * The frame a baseline would be taken from, pinned and then photographed twice — and the
- * three claims the design system could only make about its own source files.
+ * four claims the design system could only make about its own source files.
  *
  * This spec stores no picture and reads none; `visual.e2e.ts` is the one that does, and
  * it rests on everything the first half of this file establishes. What that half proves
@@ -22,7 +22,7 @@
  * does, so the chrome is switched through the real picker and the same crop is required
  * to come back different.
  *
- * ## The second half: three claims, measured off a rendered frame
+ * ## The second half: four claims, measured off a rendered frame
  *
  * `docs/v1/specs/23-e2e-verification.md` §23.7 asks for the claim spec 02 could not make
  * to "finally become mechanical": overlays have the corners their tokens specify, the
@@ -35,7 +35,9 @@
  * the pane to — and the ordinary one is now *lighter* than the page under Graphite on
  * purpose. What the frame asserts instead is the two things the old sentence was
  * protecting: nothing the window paints reaches the alt-screen well, and no zone behind
- * the well paints the well's own colour. Each of those three is
+ * the well paints the well's own colour. Both are made on the bare frame; what the frame
+ * with a card over it can say has changed again under the v3 shell, and the scenario
+ * carries the measurement that settled it. Each of those three is
  * already asserted in `ui/src/design`, and each of those three files says in its own
  * header what it cannot reach: `overlays.test.ts` is "a text scan over the shipped
  * sources and the stylesheet … never about pixels", `type-floor.test.ts` is static
@@ -43,10 +45,16 @@
  * `base.css` as text because `vitest.config.ts` leaves CSS off. A real WebView has none
  * of those limits, and these three scenarios are what that buys.
  *
+ * **The fourth claim is not one of §23.7's**, and it is here because a frame is the only
+ * instrument that could have found it. §23.7 asks what each surface is painted, and the
+ * mode of a region is the honest answer to that; a strip too small to move the mode is
+ * invisible to it, and a strip is what the well had. So the band the grid leaves below
+ * itself is measured on its own, and the scenario says where it came from.
+ *
  * Each is run under both chromes, because a claim about what is on screen is a claim
  * about the chrome that painted it, and the well one is only interesting under two.
  *
- * **The negative controls, all three run rather than reasoned about.** A scenario that
+ * **The negative controls, all four run rather than reasoned about.** A scenario that
  * cannot fail is decoration, so each was made to fail on purpose and the message it
  * produced is recorded beside it:
  *
@@ -68,6 +76,19 @@
  *   floor half now, and nothing here has watched it fail.
  * - a `fontSize: 9` on one label: the type-floor scenario goes red naming the element,
  *   the 9 and the 10.5.
+ * - the shadow's reach dropped to zero in `coversTheSurface`, which is the way that claim
+ *   realistically goes wrong: it stops accounting for the paint outside the card's border
+ *   box and starts calling shadowed pixels readable. Run on 2026-09-07, red with `the well
+ *   shows 9px above the command palette's card, past the rgba(4, 4, 6, 0.28) 0px 24px 60px
+ *   0px it casts`. That is the whole path, the two boxes and the edge that came back into
+ *   view. A card that shrank below the well would produce the same message, and that
+ *   message is the signal to put the well back into the measured list.
+ * - the `.terminal-surface .xterm-viewport` rule taken back out of `base.css`, which is
+ *   the defect the band scenario was written for and so the only control worth running on
+ *   it: the vendored `#000` comes back and nothing else moves. Run on 2026-09-13, red with
+ *   `the part of the grid's box no row fills is #000000 and the well is #0a0a0c` against an
+ *   expected `#0a0a0c` for both, with the floor scenario beside it still green, which is
+ *   the whole reason the band is measured separately.
  *
  * **This spec runs first**, by name in `wdio.conf.ts` rather than by sorting first in the
  * directory. Every other spec leaves something on screen — `failure-modes.e2e.ts` ends
@@ -96,10 +117,12 @@ import {
   pinTheWindow,
   readOverlayCorners,
   readRenderedTypeSizes,
+  readSurfaceBoxes,
   setCssWidth,
   settle,
   type ChromeId,
   type OverlayCorners,
+  type SurfaceBox,
   type SurfaceFill,
   type SurfaceSpec,
 } from "./visual";
@@ -294,6 +317,19 @@ const WELL = '[data-testid="pane-well"]';
 
 /** The band the well sits in, whose own pixels are the gutter around it. */
 const SURFACE_AREA = '[data-testid="surface-area"]';
+
+/**
+ * The box xterm sizes to the pane, and the grid of whole rows it draws inside that box.
+ *
+ * Two selectors rather than one because the interesting region is the difference between
+ * them. A terminal is a whole number of rows and columns, so the grid is a cell multiple
+ * and the box is whatever the pane gave it: what is left over is an L along the bottom and
+ * the right, and nothing xterm draws reaches it. Scoped through `WELL` so both are read
+ * inside the pane rather than anywhere a terminal happens to be mounted, which is also
+ * what makes "one match" the right expectation for each.
+ */
+const GRID_BOX = `${WELL} .xterm-viewport`;
+const GRID_ROWS = `${WELL} .xterm-screen`;
 
 /** One overlay, and the route that opens it. */
 interface OverlayRoute {
@@ -500,7 +536,8 @@ function reachesTheFloor(
 }
 
 /**
- * Everything painting the well's own colour, named — which on a correct window is nothing.
+ * Everything painting one named surface's own colour, named, which on a correct window
+ * is nothing.
  *
  * The half of the old claim that survived intact, and the half it was really protecting.
  * A well is identified by being a bounded surface with its own ink; a zone behind it
@@ -509,26 +546,103 @@ function reachesTheFloor(
  * True under both chromes and in both directions — under Graphite the well is now lighter
  * than the page and under Paper it is far darker — because it is about *distinctness*
  * rather than about which way the step goes.
+ *
+ * Named for the property rather than for the well, because the well is no longer the only
+ * surface asked: an overlay card is the one surface in the product deliberately lighter
+ * than the panel it covers, and under the v3 shell it is the only surface in that frame
+ * whose colour the frame can still read. See the card scenario for why.
  */
-function paintsTheWell(
+function paintsAColourNothingElseDoes(
   fills: readonly SurfaceFill[],
-  wellName: string,
+  what: string,
 ): { actual: string; expected: string } {
-  const well = fills.find((fill) => fill.what === wellName);
-  if (well === undefined) {
-    return { actual: `${wellName} was not measured at all`, expected: `${wellName} was measured` };
+  const subject = fills.find((fill) => fill.what === what);
+  if (subject === undefined) {
+    return { actual: `${what} was not measured at all`, expected: `${what} was measured` };
   }
-  const expected = `nothing else paints ${named(well)}`;
+  const expected = `nothing else paints ${named(subject)}`;
   const same = fills.filter(
-    (fill) => fill !== well && fill.hex.toLowerCase() === well.hex.toLowerCase(),
+    (fill) => fill !== subject && fill.hex.toLowerCase() === subject.hex.toLowerCase(),
   );
   return {
-    actual: same.length === 0 ? expected : `also painting ${well.hex}: ${same.map(named).join(", ")}`,
+    actual:
+      same.length === 0 ? expected : `also painting ${subject.hex}: ${same.map(named).join(", ")}`,
     expected,
   };
 }
 
-describe("Three claims a token file cannot make", () => {
+/**
+ * Whether an open card leaves the surface behind it any pixel its own paint reaches.
+ *
+ * The claim that replaced measuring the well with a card over it, and the reason it had
+ * to is geometry rather than paint. At the pinned 1440x900 the v3 shell gives a single
+ * pane a well of 608x419 CSS pixels, with the Threads column and the dock taking the rest
+ * of the band; the command palette's card is 680x630 and centred, so it is wider than the
+ * well and its box swallows every row of it but the nine above its own top edge. Those
+ * nine are inside `--shadow-overlay`, which is `0 24px 60px` and so reaches thirty-six
+ * pixels above the card. Nothing of the well is left to read.
+ *
+ * The union of the card and its shadow rather than the card's border box, because the
+ * shadow is drawn outside that box and a pixel under it is not a reading of the surface
+ * underneath: `measureSurfaces` refused this frame with "44.3% #0b0a0e", which is a
+ * gradient across nine pixels and not a colour anything is painted.
+ *
+ * Read off the running document rather than restated here, the way the corner scenario
+ * reads `--radius-modal`: a design that shrinks the card or moves the well moves this
+ * with it, and the failure then says which edge came back into view. A layout that gives
+ * the well pixels of its own again turns this red, and that is the signal to put the well
+ * back in the measured list above.
+ */
+function coversTheSurface(
+  boxes: readonly SurfaceBox[],
+  coveredName: string,
+  cardName: string,
+): { actual: string; expected: string } {
+  const expected = `${cardName} leaves ${coveredName} no pixel outside its own shadow`;
+  const covered = boxes.find((box) => box.what === coveredName);
+  const card = boxes.find((box) => box.what === cardName);
+  if (covered === undefined || card === undefined) {
+    return { actual: `${coveredName} and ${cardName} were not both located`, expected };
+  }
+  if (card.shadow === null) {
+    return { actual: `${cardName} draws no shadow this could read`, expected };
+  }
+  // The card's own box unioned with where its shadow falls. `spread` is in the union
+  // because it grows the shadow's rectangle before the blur is applied to it, and `blur`
+  // because the whole of that radius is where the shadow is still being drawn; both grow
+  // the covered area rather than shrink it, so a band where the shadow's alpha has
+  // already fallen to nothing is still counted as covered. That is the cost of the
+  // over-estimate: the claim this function makes is "the well is under the card or
+  // inside the box its shadow could reach", not "the well is unreadable".
+  const { offsetX, offsetY, blur, spread } = card.shadow;
+  const grown = blur + spread;
+  const lit = {
+    left: Math.min(card.rect.x, card.rect.x + offsetX - grown),
+    top: Math.min(card.rect.y, card.rect.y + offsetY - grown),
+    right: Math.max(card.rect.x + card.rect.width, card.rect.x + card.rect.width + offsetX + grown),
+    bottom: Math.max(
+      card.rect.y + card.rect.height,
+      card.rect.y + card.rect.height + offsetY + grown,
+    ),
+  };
+  const showing = [
+    { edge: "above", px: lit.top - covered.rect.y },
+    { edge: "below", px: covered.rect.y + covered.rect.height - lit.bottom },
+    { edge: "left of", px: lit.left - covered.rect.x },
+    { edge: "right of", px: covered.rect.x + covered.rect.width - lit.right },
+  ].filter((band) => band.px > 0);
+  return {
+    actual:
+      showing.length === 0
+        ? expected
+        : `${coveredName} shows ${showing
+            .map((band) => `${Math.round(band.px)}px ${band.edge} ${cardName}`)
+            .join(" and ")}, past the ${card.shadow.raw} it casts`,
+    expected,
+  };
+}
+
+describe("Four claims a token file cannot make", () => {
   let asFound: { x: number; y: number; width: number; height: number };
 
   before(async () => {
@@ -618,7 +732,7 @@ describe("Three claims a token file cannot make", () => {
       // composited over anything.
       const bareFloor = reachesTheFloor(onABareWindow, floor);
       expect(bareFloor.actual).toBe(bareFloor.expected);
-      const bareDistinct = paintsTheWell(onABareWindow, WELL_NAME);
+      const bareDistinct = paintsAColourNothingElseDoes(onABareWindow, WELL_NAME);
       expect(bareDistinct.actual).toBe(bareDistinct.expected);
 
       // And with a card floating over it, which is the case the claim is easiest to
@@ -626,6 +740,29 @@ describe("Three claims a token file cannot make", () => {
       // the panel it covers, and under Paper `--tervin-overlay` is four levels off the
       // page. The card is subtracted from everything behind it, so each zone is measured
       // on the pixels it still owns.
+      //
+      // **The well is not one of those zones any more, and that is the v3 shell rather
+      // than a weakened claim.** Measured on this window: the well is 608x419 CSS pixels
+      // at the pinned 1440x900, because the Threads column and the dock take the rest of
+      // the band, and the palette's card is 680x630 and centred. The card is the wider of
+      // the two and its box covers every row of the well but the nine above its own top
+      // edge, which is 2.1% of the well and all of it inside the `0 24px 60px`
+      // `--shadow-overlay` the card casts thirty-six pixels upward. What that band reads
+      // is the scrim over the well graded by the shadow, and under Graphite it came back
+      // 44.3% #0b0a0e against 32.9% #0b0a0d and two more within a unit per channel, which
+      // is a gradient and not a fill: `measureSurfaces` refused it, correctly.
+      //
+      // It went green under Paper, and that is the part worth writing down. The same band
+      // there quantises to one value, #08080a at 98.9%, so the frame reported a fill and
+      // the distinctness claim was asserted on it. #08080a is not Paper's well, which is
+      // `#0A0A0C`; it is the scrim and the shadow over it. A passing assertion about the
+      // wrong pixels is the failure mode a threshold cannot catch, and raising the bound
+      // to accommodate the gradient would have kept both.
+      //
+      // So the well is located rather than measured here, and `coversTheSurface` asserts
+      // the geometry that took it out of the list. `paintsAColourNothingElseDoes` moves
+      // to the card, which is the surface this frame can still read and the one the
+      // paragraph above says the claim is hardest on.
       //
       // The wash is in this frame, and that had to be re-measured rather than reasoned
       // about: this comment used to record that it was not. `.overlay-scrim` is
@@ -647,8 +784,8 @@ describe("Three claims a token file cannot make", () => {
       const palette = OVERLAYS[0]!;
       await openOverlay(palette);
       const card = { selector: palette.selector, card: true } as const;
+      const cardName = `${palette.what}'s card`;
       const withACardOpen: SurfaceSpec[] = [
-        { what: WELL_NAME, selector: WELL, minus: [card] },
         { what: "the top bar", selector: TOP_BAR, minus: [card] },
         { what: "the status rail", selector: STATUS_RAIL, minus: [card] },
         {
@@ -656,15 +793,29 @@ describe("Three claims a token file cannot make", () => {
           selector: SURFACE_AREA,
           minus: [{ selector: WELL }, card],
         },
-        { what: `${palette.what}'s card`, ...card },
+        { what: cardName, ...card },
       ];
       const underACard = await measureSurfaces(withACardOpen);
+      // The two boxes read while the card is still up, and in one round trip, for the
+      // reason `readSurfaceBoxes` gives: a containment computed from boxes taken either
+      // side of a layout change is arithmetic about a window nobody saw.
+      const boxes = await readSurfaceBoxes([
+        { what: WELL_NAME, selector: WELL },
+        { what: cardName, ...card },
+      ]);
       await closeOverlays();
 
+      const wellBox = boxes.find((box) => box.what === WELL_NAME)!.rect;
       console.log(
         `[e2e] ${chromeId} (${pinned.appearance}), ${palette.what} open: ` +
-          underACard.map(describeFill).join("; "),
+          underACard.map(describeFill).join("; ") +
+          `; the well is ${Math.round(wellBox.width)}x${Math.round(wellBox.height)} CSS px and ` +
+          `not measured (see the comment above)`,
       );
+      // The geometry that took the well out of the list, asserted rather than assumed.
+      const covered = coversTheSurface(boxes, WELL_NAME, cardName);
+      expect(covered.actual).toBe(covered.expected);
+
       // Distinctness only under the card, and the omission is deliberate rather than an
       // oversight. Every surface in this frame is the scrim composited over a token, and
       // the scrim's ink sits *below* the alt-screen well by design — `rgb(4,4,6)` against
@@ -674,9 +825,56 @@ describe("Three claims a token file cannot make", () => {
       // for a rounding change and teach a reader nothing. The floor is asserted on the
       // bare frame above, over the token table in `ui/src/design/chrome.test.ts`, and over
       // the mounted stack in `ui/src/app.well.dom.test.tsx`; what this frame is uniquely
-      // able to say is that the well is still its own surface with a card over it.
-      const underACardDistinct = paintsTheWell(underACard, WELL_NAME);
+      // able to say is that the card is its own surface over everything it covers.
+      const underACardDistinct = paintsAColourNothingElseDoes(underACard, cardName);
       expect(underACardDistinct.actual).toBe(underACardDistinct.expected);
+    }
+  });
+
+  /**
+   * The one part of the well the scenario above cannot see, and the defect that lived in it.
+   *
+   * `measureSurfaces` answers with the most common colour across a region, which is the
+   * right instrument for "what is this surface painted" and the wrong one for a strip. On
+   * the pinned window the band below the grid is 590x20 CSS pixels against a well of
+   * 608x419: under five per cent of it, so a band painted anything at all leaves the well's
+   * mode untouched and the floor claim green. It was pure black there, under all three
+   * chromes and at both stored widths, from a `background-color: #000` in
+   * `@xterm/xterm/css/xterm.css` that nothing had overridden since xterm.js 6.0.0 stopped
+   * writing `theme.background` onto the same element. `base.css` carries the whole account
+   * beside the rule that fixes it.
+   *
+   * So the band is measured on its own rather than as part of the well, by subtracting the
+   * grid from the box xterm was given. What is left is that strip plus the column beside
+   * the slider, and the claim is that it reads the same colour the well does. Equality with
+   * the *measured* well rather than with a token, for the reason the floor scenario reads
+   * `wellAlt` off the chrome: a design system that moves the well moves this with it, and a
+   * scenario carrying its own copy would go on asserting a colour nothing paints.
+   *
+   * If the grid ever fills its box exactly there is no band to read, and `measureSurfaces`
+   * says so in those words rather than passing on an empty region. That is the honest
+   * failure for this claim: a band nobody can photograph is not a band nobody can get wrong.
+   */
+  it("the_band_the_grid_leaves_below_it_is_the_well_and_not_a_ground_of_xterms", async () => {
+    const WELL_NAME = "the well";
+    const BAND_NAME = "the part of the grid's box no row fills";
+
+    for (const chromeId of PINNED_CHROMES) {
+      const pinned = await pinChrome(chromeId);
+      const fills = await measureSurfaces([
+        { what: WELL_NAME, selector: WELL },
+        { what: BAND_NAME, selector: GRID_BOX, minus: [{ selector: GRID_ROWS }] },
+      ]);
+      console.log(`[e2e] ${chromeId} (${pinned.appearance}): ${fills.map(describeFill).join("; ")}`);
+
+      const well = fills.find((fill) => fill.what === WELL_NAME)!;
+      const band = fills.find((fill) => fill.what === BAND_NAME)!;
+      // Both halves inside the value, for the reason `reachesTheFloor` gives: `expect`
+      // takes one argument here and drops the second, so a message that names only the
+      // measured colour says a number moved and not which two were compared.
+      expect(`${BAND_NAME} is ${band.hex} and ${WELL_NAME} is ${well.hex}`).toBe(
+        `${BAND_NAME} is ${well.hex} and ${WELL_NAME} is ${well.hex}`,
+      );
     }
   });
 

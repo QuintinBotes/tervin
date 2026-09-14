@@ -11,18 +11,20 @@
  * slow renderer permanently and nothing on screen said why. A slow terminal looks the same
  * whichever renderer drew it, which is what kept it invisible.
  *
- * The claims below run against a real xterm in a real pane. What jsdom cannot do is the
- * useful part: `getContext` returns null, so `new CanvasAddon()` fails on activation
- * exactly as it would on a machine whose driver refuses. That is the fallback path itself
- * rather than something worked around here, which is why one test pins `canvas` and then
- * asserts the panel says DOM.
+ * The claims below run against a real xterm in a real pane, and the useful part is the
+ * one jsdom does for free: it has no GPU, so `term.loadAddon(new WebglAddon())` throws
+ * `WebGL2 not supported` from inside `loadAddon`, which is where the pane's `catch` is.
+ * That is the refusal a real machine with a hostile driver produces, arriving on the real
+ * path, so one test pins `webgl` and then asserts the panel says DOM.
  *
- * WebGL is deliberately never attempted. `@xterm/addon-webgl` accepts `loadAddon` in jsdom
- * and then throws from a colour-change listener several calls later — outside any `catch`
- * the pane could put around construction, which is the failure mode `lib/renderer`'s own
- * docblock exists for. Driving it here would be testing jsdom's lack of a GPU rather than
- * Tervin, so every test below either pins a renderer or arrives at one through a recorded
- * step down.
+ * **This paragraph used to say the opposite, and the version that changed it is why.**
+ * Under `@xterm/addon-webgl@0.18.0` the addon accepted `loadAddon` in jsdom and threw
+ * from a colour-change listener several calls later, outside any `catch` the pane could
+ * put around construction, so WebGL was deliberately never attempted here and the
+ * asked-for-versus-attached claim was staged with the canvas rung instead. 0.19.0, the
+ * release published from xterm.js's 6.0.0 tag, throws during activation; the canvas rung
+ * went with the same tag. Both halves of that were observed here rather than read: the
+ * throw is caught in this file and the pane goes on writing and re-theming after it.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,11 +109,11 @@ function press(dialog: HTMLElement, testId: string): void {
 }
 
 /**
- * Choose one of the renderer's four options, by the word drawn on it.
+ * Choose one of the renderer's three options, by the word drawn on it.
  *
  * The row is Glow's `Segmented` since phase 2c, and a segment carries no test id: the
  * component addresses an option by the name it announces, which is what a reader picks it
- * by. `Automatic` is the fourth, and it is a choice like the other three rather than the
+ * by. `Automatic` is the third, and it is a choice like the other two rather than the
  * absence of one.
  */
 function pin(dialog: HTMLElement, label: string): void {
@@ -149,12 +151,12 @@ afterEach(() => {
 
 describe("what Settings says about the renderer", () => {
   it("names_the_renderer_that_attached_rather_than_the_one_that_was_asked_for", async () => {
-    // The honesty rule at its narrowest. Canvas is what was chosen and what the pane
-    // asked xterm for; jsdom has no 2D context, so the addon refused and xterm's built-in
-    // DOM renderer is what is drawing. A panel that read the choice would say canvas and
-    // be wrong on exactly the machines where the answer is worth having.
-    localStorage.setItem(FORCE, "canvas");
-    expect(chooseRenderer().mode).toBe("canvas");
+    // The honesty rule at its narrowest. WebGL is what was chosen and what the pane asked
+    // xterm for; jsdom has no GPU, so the addon refused during activation and xterm's
+    // built-in DOM renderer is what is drawing. A panel that read the choice would say
+    // WebGL and be wrong on exactly the machines where the answer is worth having.
+    localStorage.setItem(FORCE, "webgl");
+    expect(chooseRenderer().mode).toBe("webgl");
 
     const { container } = await mountApp();
     await panesReady();
@@ -165,8 +167,8 @@ describe("what Settings says about the renderer", () => {
   it("says_which_renderer_a_previous_run_stopped_responding_on", async () => {
     // A run that died before painting, staged the only way it can be: the marker it left
     // behind. Naming the renderer it left is the difference between an explanation and a
-    // shrug, and it is not recoverable from the landing rung — a fallback recorded as
-    // `dom` may have come from `canvas` or from `dom` itself.
+    // shrug, and it is not recoverable from the landing rung: a fallback recorded as
+    // `dom` may have come from `webgl`, from `dom` itself, or from a retired rung.
     localStorage.removeItem(FORCE);
     localStorage.setItem(ATTEMPT, "webgl");
 
@@ -175,7 +177,7 @@ describe("what Settings says about the renderer", () => {
 
     const said = text(await openSettings(container), "renderer-fell-back");
     expect(said).toContain("stopped responding while using WebGL");
-    expect(said).toContain("stepped down to canvas");
+    expect(said).toContain("stepped down to DOM");
   });
 
   it("reports nothing rather than the choice when no pane has attached one yet", () => {
@@ -206,7 +208,7 @@ describe("the controls that were never wired", () => {
     const { container } = await mountApp();
     await panesReady();
     const dialog = await openSettings(container);
-    expect(rendererFellBack()).toEqual({ from: "webgl", to: "canvas" });
+    expect(rendererFellBack()).toEqual({ from: "webgl", to: "dom" });
 
     press(dialog, "renderer-retry-fast");
 
@@ -241,13 +243,13 @@ describe("the controls that were never wired", () => {
     await panesReady();
     const dialog = await openSettings(container);
 
-    pin(dialog, "Canvas");
+    pin(dialog, "WebGL");
 
-    expect(pinnedRenderer()).toBe("canvas");
-    expect(chooseRenderer().mode).toBe("canvas");
+    expect(pinnedRenderer()).toBe("webgl");
+    expect(chooseRenderer().mode).toBe("webgl");
     // Said rather than left to be noticed: the pane on screen does not change renderer,
     // so without this the control looks inert.
-    expect(notices(container)).toContain("Renderer pinned to canvas");
+    expect(notices(container)).toContain("Renderer pinned to WebGL");
   });
 
   it("returning_to_automatic_takes_the_pin_and_the_step_down_back_together", async () => {
@@ -324,7 +326,7 @@ describe("the attempt marker", () => {
     // decides the renderer here: jsdom has no GPU, and driving WebGL would be testing
     // its absence rather than testing Tervin.
     localStorage.removeItem(FORCE);
-    localStorage.setItem(FELL_BACK, "canvas");
+    localStorage.setItem(FELL_BACK, "dom");
     localStorage.setItem(FELL_BACK_FROM, "webgl");
     const { container } = await mountApp();
     await panesReady();
@@ -344,7 +346,7 @@ describe("the attempt marker", () => {
     expect(container.querySelectorAll("[data-pane]").length).toBe(2);
 
     // The record says what it said before the split, and nobody was told otherwise.
-    expect(rendererFellBack()).toEqual({ from: "webgl", to: "canvas" });
+    expect(rendererFellBack()).toEqual({ from: "webgl", to: "dom" });
     expect(notices(container)).not.toContain("stopped responding");
   });
 });

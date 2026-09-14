@@ -15,31 +15,28 @@
  * keystroke lands in a browser. Nothing reads a private field of the terminal: the
  * distance is read out of the strip, which is what a user reads.
  *
- * The scroll gesture is Shift-PageUp rather than a wheel event, and that is jsdom's
- * limit rather than a choice: xterm scrolls a wheel by writing `scrollTop` on its
- * viewport element, and jsdom performs no layout, so nothing there scrolls.
+ * **Both gestures are driven here, and under xterm.js 6.0.0 they share a route.**
+ * Shift-PageUp and a wheel both reach the viewport's scrollable element, which asks the
+ * buffer to move with the suppression flag off, so `onScroll` fires for either. Under
+ * 5.5 they did not share one: the keyboard reached `BufferService.scrollLines(disp)`
+ * directly while a wheel wrote `scrollTop` and the `scroll` event that followed asked
+ * for the move with `suppressScrollEvent: true`, firing nothing. The pane carried a
+ * second listener on the viewport element for that, and the last test here was a wiring
+ * claim about it because the suppressed path could not be driven in jsdom. It can be
+ * driven now, so the claim is the gesture itself and the listener is gone.
  *
- * **The two gestures do not share a route, and that is the point of the last test
- * here.** Shift-PageUp reaches `BufferService.scrollLines(disp)` with no suppression and
- * `onScroll` fires. A wheel or trackpad reaches `Viewport.handleWheel`, which writes
- * `scrollTop`; the DOM `scroll` event that follows reaches `Viewport._handleScroll`,
- * which asks for the move with `suppressScrollEvent: true`, and `scrollLines` then fires
- * nothing (`@xterm/xterm@5.5.0`, `BufferService.ts:147`). So the pane listens to the
- * viewport element's `scroll` event as well, and the last test asserts that listener is
- * attached to the element xterm actually created.
- *
- * That is a wiring claim, not a gesture claim, and the difference is written down rather
- * than glossed: the suppressed path cannot be driven here. jsdom reports `offsetParent`
- * as null, so xterm's own `_handleScroll` returns before it asks for anything, and
- * `Viewport._currentRowHeight` is 0 because nothing is measured — both were checked
- * against a real `Terminal` in this environment rather than assumed. What a trackpad
- * does in a real window is on the manual checklist.
+ * What made the difference is one line of environment rather than a change of heart:
+ * `installMeasuredCell` gives the char-measure element a size. Since 6.0.0 every scroll
+ * multiplies a line count by the measured cell height, so a zero-sized cell is a
+ * terminal that cannot scroll at all, by any gesture. What a trackpad does in a real
+ * window is still on the manual checklist; what is asserted here is that the strip and
+ * the buffer move together for both routes.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { Terminal } from "@xterm/xterm";
 import * as api from "../lib/api";
+import { installMeasuredCell } from "../app.harness";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { TerminalPane, paneObservability, serialisePane } from "./TerminalPane";
 
@@ -54,6 +51,8 @@ let feed: ((bytes: Uint8Array) => void) | null = null;
 beforeAll(() => {
   // jsdom gaps rather than product behaviour, exactly as in `terminal-select.dom.test.tsx`.
   Element.prototype.scrollIntoView = () => {};
+  // The one this file cannot do without: no measured cell, no scrolling of any kind.
+  installMeasuredCell();
   const global = globalThis as unknown as Record<string, unknown>;
   if (typeof global.ResizeObserver !== "function") {
     global.ResizeObserver = class {
@@ -230,44 +229,37 @@ describe("A pane that has been scrolled up", () => {
     expect(queryByRole("button", { name: /Jump to bottom/ })).toBeNull();
   });
 
-  it("listens_to_the_viewport_element_as_well_as_to_the_buffer", async () => {
-    // The one way the wheel fix can be a silent no-op. `.xterm-viewport` is created
-    // inside `term.open()`, so a `querySelector` that ran a moment too early would find
-    // nothing, `addEventListener` would never be reached, and wheel and trackpad scrolls
-    // would go on being invisible with nothing on screen to say so.
-    //
-    // Counted rather than matched, because every listener involved is called `scroll` and
-    // there is nothing about a function to tell them apart. A bare `Terminal` opened the
-    // same way is the control: whatever xterm registers on its own viewport it registers
-    // in a pane too, so the difference between the two counts is what the pane added —
-    // one, and only if the element was there to add it to. Calibrating against xterm
-    // rather than against a literal keeps this from failing the next time xterm changes
-    // how many of its own it wants.
-    const original = Element.prototype.addEventListener;
-    let scrollListeners = 0;
-    const spy = vi
-      .spyOn(Element.prototype, "addEventListener")
-      .mockImplementation(function (this: Element, ...args: Parameters<typeof original>) {
-        if (args[0] === "scroll" && this.classList?.contains("xterm-viewport")) {
-          scrollListeners += 1;
-        }
-        return original.apply(this, args);
-      });
+  it("a_wheel_scroll_reaches_the_strip_the_same_way_the_keyboard_does", async () => {
+    // The gesture the pane used to need a second listener for. Under 5.5 a wheel asked
+    // the buffer to move with `suppressScrollEvent: true`, so `onScroll` fired nothing
+    // and the strip stayed absent through a trackpad scroll into the scrollback; the
+    // pane read the viewport element's DOM `scroll` event to cover that, and the claim
+    // here was about the listener rather than the gesture, because jsdom could not drive
+    // the gesture. Under 6.0.0 a wheel goes through the same scrollable element the
+    // keyboard does and the flag is off, so this is the gesture itself: a real wheel
+    // event, on the element xterm built to receive one.
+    const { container } = await openPane();
+    await output(lines(1, 200), "line 200");
+    expect(behind(container)).toBeNull();
 
-    const bare = document.createElement("div");
-    document.body.appendChild(bare);
-    const control = new Terminal({ rows: ROWS, cols: 80 });
-    control.open(bare);
-    const xtermsOwn = scrollListeners;
-    control.dispose();
-    bare.remove();
+    const scrollable = container.querySelector(".xterm-scrollable-element");
+    if (!scrollable) throw new Error("xterm built no scrollable element to wheel over");
+    // Negative is up, and 150 pixels is several rows at any plausible cell height. The
+    // exact distance is not the claim: what is asserted is that the strip left zero and
+    // stayed on the buffer, which is what a silent scroll fails to do.
+    fireEvent.wheel(scrollable, { deltaY: -150, deltaMode: 0 });
 
-    scrollListeners = 0;
-    await openPane();
-    spy.mockRestore();
+    const distance = await waitFor(() => {
+      const value = behind(container);
+      expect(value).toBeGreaterThan(0);
+      return value!;
+    });
 
-    expect(xtermsOwn, "xterm stopped listening to its own viewport").toBeGreaterThan(0);
-    expect(scrollListeners).toBe(xtermsOwn + 1);
+    // And the buffer really is where the strip says it is. One page of the keyboard's
+    // own route on top of it, so a strip that had drifted from the buffer shows up here
+    // as the wrong sum rather than as one plausible number.
+    pageUp(container);
+    await waitFor(() => expect(behind(container)).toBe(distance + (ROWS - 1)));
   });
 
   it("returns_to_the_bottom_when_the_button_is_pressed", async () => {

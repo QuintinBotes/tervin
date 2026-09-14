@@ -62,13 +62,13 @@ describe("The screenshot directory", () => {
     // `every_baselined_surface_matches_the_picture_committed_beside_it` go red would have
     // been holding an artefact of that run denying the run happened.
     //
-    // The pictures are gone again, the v3 shell replaced the bands they were of, and the
-    // sentence is not the old one coming back. What a reader needs is the *place*, whether
-    // or not there is anything in it: the run that goes red now says there is nothing to
-    // compare against, and the note has to send them to the directory that explains why.
+    // The pictures went again when the v3 shell replaced the bands they were of, and came
+    // back on 2026-09-13 recorded against that shell. What a reader needs is the *place* and
+    // how much is in it, and the count is the half that has now moved in both directions, so
+    // it lives in the sentence rather than in the reason beside it.
     const text = flowed(tempDir("elsewhere"));
 
-    expect(text).toContain("There is a place for baselines and there are none in it");
+    expect(text).toContain("There is a place for baselines and there are twelve in it");
     expect(text).toContain("tests/e2e/baselines/");
     // Where the diff for a visual failure actually lands, which is the thing a reader in
     // this directory after a red run is looking for and will not find here.
@@ -81,18 +81,20 @@ describe("The screenshot directory", () => {
     expect(text).toContain("refuses to touch a picture nobody named");
   });
 
-  it("says_the_directory_is_empty_and_at_which_widths_it_would_not_be", () => {
+  it("says_how_many_pictures_are_stored_and_at_which_widths", () => {
     // Two things a reader in this directory acts on: whether there is anything to compare
-    // against, and the widths a picture would be stored at. The count was "six", then
-    // "twelve", and it is none: the v3 shell replaced both bands the pictures were of and
-    // the window minimum moved past the narrow one, so all twelve were deleted rather than
-    // left failing. A note saying "twelve committed pictures" beside an empty directory is
-    // the same species of wrong as the "there are no baselines" it replaced.
+    // against, and the widths a picture is stored at. The count was "six", then "twelve",
+    // then none when the v3 shell replaced both bands the pictures were of and the window
+    // minimum moved past the narrow one, and it is twelve again since 2026-09-13. A note
+    // saying "twelve committed pictures" beside an empty directory is the same species of
+    // wrong as one saying the directory is empty beside twelve, which is why this asserts
+    // the number and the date it stopped being none rather than either sentence's reason.
     const text = flowed(tempDir("counts"));
 
-    expect(text).toContain("It is empty");
+    expect(text).toContain("there are twelve in it");
+    expect(text).toContain("It was empty until 2026-09-13");
     expect(text).toContain("1280 and 1440 CSS pixels");
-    expect(text).toContain("says why the directory is empty");
+    expect(text).toContain("what each picture was taken on");
   });
 
   it("names_what_is_compared_and_what_beside_it_is_only_photographed", () => {

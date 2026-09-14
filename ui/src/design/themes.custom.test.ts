@@ -336,6 +336,18 @@ describe("an appearance record stored before the split", () => {
     expect("darkThemeId" in migrated).toBe(false);
   });
 
+  it("drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds", () => {
+    // `appearance.wellForm` chose between the two prototypes of the glass well and went with
+    // the losing one on 2026-09-13. A row written before then still names it, and carrying it
+    // forward would re-persist a key nothing reads, which is the same defect the two fields
+    // above were deleted for. The rest of the record is untouched: this is a setting that
+    // stopped existing, not a reset of the appearance row.
+    const migrated = appearanceFromStored({ themeId: "nocturne", wellForm: "b", fontSize: 15 });
+    expect("wellForm" in migrated).toBe(false);
+    expect(migrated.fontSize).toBe(15);
+    expect(migrated.themeId).toBe("nocturne");
+  });
+
   it("leaves_a_dark_theme_user_on_the_dark_chrome", () => {
     expect(appearanceFromStored({ themeId: "nocturne" }).chromeId).toBe(GRAPHITE_CHROME_ID);
   });

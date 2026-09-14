@@ -1,0 +1,697 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * The Block card registry, against a real terminal.
+ *
+ * Form A draws a Block as a card by asking xterm.js for decorations, and every claim
+ * below is about what the decoration service actually did with the request. So this
+ * drives a real `Terminal`, opened on a real element, fed the OSC 133 bytes a shell hook
+ * emits, and reads the registry's answers back out of `term.buffer` and out of the
+ * decoration elements xterm created. Nothing about xterm is mocked; the only thing
+ * standing in for a browser is `installMeasuredCell`, because jsdom lays nothing out and
+ * xterm measures a cell by reading `offsetWidth` off a span.
+ *
+ * **The renderer is xterm's DOM one**, which is what jsdom can construct and what the
+ * fallback ladder ends at. The decoration *element* is renderer-independent, because
+ * `BufferDecorationRenderer` creates it whatever is drawing the glyphs, so what is
+ * checked here is the half that is the same under WebGL.
+ *
+ * **What is observed and what is only recorded, said plainly, because the difference is
+ * what makes these assertions worth reading.** The layer is observed: `_createElement`
+ * toggles `xterm-decoration-top-layer` for a top-layer decoration and nothing else in the
+ * tree writes that class. The geometry is observed: the same function writes `width` and
+ * `height` in pixels from xterm's own measured cell, and `_refreshStyle` rewrites both on
+ * every refresh. **The two colours cannot be observed at all**, because a colour override
+ * is resolved per cell inside the renderer and reaches no attribute, no class and no
+ * style, and `IDecoration` reports back only `overviewRulerOptions`; so `DecorationView`
+ * carries the argument that was handed to `registerDecoration`, read off the very options
+ * object that was passed, and the assertions below say which of the two they are making.
+ *
+ * The pixel claims are written as *relations* rather than against 8 by 15, which is what
+ * `installMeasuredCell` gives jsdom. A test that asserted the header is fifteen pixels
+ * tall would be asserting the harness; asserting that the accent bar is exactly the
+ * header's height times the Block's rows is a claim about the registry that holds at any
+ * cell size.
+ *
+ * What is checked, and each is a claim form A rests on:
+ *
+ * - a Block's rows get one bottom-layer tint each, at the full width of the grid, and the
+ *   header is one top-layer decoration on the row the prompt was drawn on;
+ * - the marker is xterm's, so a Block whose row leaves the buffer takes every handle it
+ *   owns with it and leaves nothing behind in the registry;
+ * - a marker at `-1` registers nothing, which is the state a marker registered on the
+ *   alternate screen is in the moment `vim` exits;
+ * - a collapse draws one curtain over the rows below the header and takes no height;
+ * - the number of row tints is bounded, and past the bound the oldest card's rows are
+ *   dropped rather than the newest card's refused.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Terminal } from "@xterm/xterm";
+import type { IDecorationOptions } from "@xterm/xterm";
+import { installMeasuredCell } from "../app.harness";
+import { CHROMES, applyChrome } from "../design/themes";
+import {
+  MAX_CARDS,
+  MAX_ROW_TINTS,
+  cardsOn,
+  closeCard,
+  collapse,
+  disposeAll,
+  extendCard,
+  openCard,
+} from "./blockcards";
+import type { CardMeta } from "./blockcards";
+
+/**
+ * The prompt marks a shell hook writes, as `crates/shell-integration` emits them.
+ *
+ * `\x1b]133;A\x07` opens the prompt, `B` ends it and the command line begins, `C` is the
+ * command's output starting and `D` carries the exit status. Written out rather than
+ * imported because the bytes are the interface: a helper that assembled them from a
+ * constant would pass just as happily against a constant that had drifted from the hook.
+ */
+const PROMPT_START = "\x1b]133;A\x07";
+const PROMPT_END = "\x1b]133;B\x07";
+const OUTPUT_START = "\x1b]133;C\x07";
+
+/** A terminal that has been opened on a real element, with proposed API on. */
+function terminal(rows = 24, scrollback = 1_000): { term: Terminal; host: HTMLElement } {
+  // `allowProposedApi` because `registerDecoration` is proposed API and
+  // `Terminal.registerDecoration` throws without it. `TerminalPane` sets the same flag.
+  const term = new Terminal({ allowProposedApi: true, cols: 80, rows, scrollback });
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  term.open(host);
+  return { term, host };
+}
+
+/**
+ * Let xterm's own refresh run.
+ *
+ * A decoration's DOM element is not created at registration. `BufferDecorationRenderer`
+ * queues a refresh through `RenderService.addRefreshCallback` and creates the element
+ * inside it, and only for a decoration whose row is in the viewport, so an assertion
+ * about elements taken immediately after `registerDecoration` measures an empty
+ * container. Two frames rather than one, because the registration's refresh and the
+ * render that follows it are separate callbacks.
+ */
+async function frames(count = 2): Promise<void> {
+  for (let i = 0; i < count; i++) {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  }
+}
+
+/** Hand bytes to the terminal and wait for its own write queue to drain. */
+function write(term: Terminal, text: string): Promise<void> {
+  return new Promise((resolve) => term.write(text, () => resolve()));
+}
+
+/**
+ * What a card is opened with here: a command, nobody's agent, and a normal-buffer marker.
+ *
+ * The third is constant in this file because every marker in it is registered against a
+ * terminal no full-screen program has ever claimed. It is stated rather than read, because
+ * which buffer a marker lives on is a fact about the marker and only the caller that
+ * registered it knows; `TerminalPane` is the caller in the product and this is the caller
+ * here. The one case about an alternate-screen marker,
+ * `disposes_every_handle_a_card_holds_when_its_marker_goes_with_no_row_trimmed`, hands over
+ * a marker already disposed, which `openCard` refuses before it reads any of this.
+ */
+function meta(command: string): CardMeta {
+  return { command, agent: false, onNormalBuffer: true };
+}
+
+/** A marker on the row the cursor is on, the way `block://started` registers one. */
+function markHere(term: Terminal) {
+  const marker = term.registerMarker(0);
+  if (!marker) throw new Error("the terminal refused a marker on its own cursor row");
+  return marker;
+}
+
+/** Every decoration element xterm has drawn into this terminal's screen. */
+function elements(host: HTMLElement): HTMLElement[] {
+  return [...host.querySelectorAll<HTMLElement>(".xterm-decoration")];
+}
+
+beforeAll(() => {
+  installMeasuredCell();
+  // xterm's CoreBrowserService watches the device pixel ratio through a media query and
+  // jsdom implements none. The same gap `app.harness` fills for a mounted workspace.
+  (window as unknown as { matchMedia: unknown }).matchMedia = (media: string) => ({
+    media,
+    matches: false,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  });
+});
+
+beforeEach(() => {
+  // The card's fill is read off the properties `applyChrome` writes, because xterm takes
+  // a `#RRGGBB` string and a `var()` is not one. Without a chrome applied there is no
+  // colour to read and the registry declines to tint, which is a state this file also
+  // asserts on rather than one it stumbles into.
+  applyChrome(CHROMES[0]!, document.documentElement);
+});
+
+afterEach(() => {
+  disposeAll();
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("opening a Block's card", () => {
+  it("tints_every_row_of_the_block_under_the_selection_and_puts_the_header_above_it", async () => {
+    const { term, host } = terminal();
+    await write(term, `${PROMPT_START}user@host $ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
+    const start = markHere(term);
+    // The prompt row, not the row output starts on: the header overlays the row the shell
+    // drew its own prompt on, which is what `block://started` marks.
+    const startLine = start.line - 1;
+    expect(startLine).toBeGreaterThanOrEqual(0);
+
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
+    await write(term, "ok\r\nok\r\n");
+    extendCard("block-1", 3);
+    // Closed before the frames below run, and the reason is a behaviour rather than a
+    // convenience: a *running* card grows to whatever its output now covers on every
+    // frame, so a geometry claim made after a frame on an open card would be measuring
+    // the buffer's cursor rather than the three rows this test set up.
+    closeCard("block-1", "succeeded", 20, null);
+    // The elements are what every claim below is read off, and xterm makes them inside a
+    // refresh rather than at registration.
+    await frames();
+
+    const card = cardsOn(term).find((c) => c.blockId === "block-1");
+    expect(card, "the registry has no card for a Block it was asked to open").toBeDefined();
+    expect(card!.rows).toBe(3);
+    expect(card!.startLine).toBe(startLine);
+
+    // The header first, because the two pixel figures every other claim here is relative
+    // to are its own: it is registered one row tall and the full width of the grid.
+    const header = card!.header!;
+    expect(header, "the card registered no header at all").not.toBeNull();
+    // Observed, off the class `BufferDecorationRenderer` toggles: above the selection, so
+    // the header's own control takes clicks.
+    expect(header.layer).toBe("top");
+    expect(header.heightPx, "the header has no measured height yet").toBeGreaterThan(0);
+    expect(header.widthPx).toBeGreaterThan(0);
+    // The header paints no cell: it is an opaque DOM element over the prompt row, and a
+    // background override there would repaint the shell's own prompt text.
+    expect(header.backgroundColor).toBeNull();
+    expect(header.foregroundColor).toBeNull();
+
+    // One tint per row, each the full width of the grid and each under the selection.
+    expect(card!.tints).toHaveLength(3);
+    for (const tint of card!.tints) {
+      expect(tint.layer).toBe("bottom");
+      // One row tall and as wide as the header, which is `term.cols` cells. Relative
+      // rather than absolute: what matters is that a tint spans the same width the header
+      // does, because a card that stopped short of the right edge would be ragged on
+      // every line shorter than the grid.
+      expect(tint.widthPx).toBe(header.widthPx);
+      expect(tint.heightPx).toBe(header.heightPx);
+      // The argument rather than an observation, and it is the design's card fill,
+      // opaque, because `IDecorationOptions.backgroundColor` accepts `#RRGGBB` and the
+      // renderer masks any alpha off regardless.
+      expect(tint.backgroundColor).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      expect(tint.foregroundColor).toBeNull();
+    }
+
+    // The elements really exist in the screen xterm drew, which is what a portal needs.
+    expect(elements(host).length).toBeGreaterThanOrEqual(4);
+    term.dispose();
+  });
+
+  it("draws_the_accent_bar_as_one_decoration_the_height_of_the_whole_block", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\nout\r\nout\r\nout\r\nout\r\nout\r\n`);
+    openCard(term, "block-1", term.registerMarker(-6)!, meta("make"));
+    extendCard("block-1", 6);
+    // Closed for the reason the test above gives: a running card grows on every frame.
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+
+    const card = cardsOn(term)[0]!;
+    const header = card.header!;
+    const accent = card.accent!;
+    expect(accent, "the card registered no accent bar").not.toBeNull();
+
+    // Six rows tall, measured against the header's one row. xterm multiplies the row count
+    // by its own cell height, which is the whole reason the decoration is sized in rows: a
+    // pixel figure computed in this module would be stale the moment the font size moved.
+    expect(accent.heightPx).toBe(header.heightPx! * 6);
+    // And one cell wide, measured against the header's `term.cols` of them.
+    expect(accent.widthPx).toBe(header.widthPx! / term.cols);
+    expect(accent.layer).toBe("bottom");
+    // No colour argument at all, which is what "it paints no cell" means here. A
+    // `backgroundColor` would recolour column zero on every row of the Block, over glyphs
+    // the program drew. This one is the recorded argument: an override reaches no
+    // attribute, so there is nothing on the element for a test to look at.
+    expect(accent.backgroundColor).toBeNull();
+    expect(accent.foregroundColor).toBeNull();
+    term.dispose();
+  });
+
+  it("registers_nothing_for_a_marker_the_terminal_has_already_disposed", async () => {
+    const { term } = terminal();
+    await write(term, "before\r\n");
+    const marker = markHere(term);
+    marker.dispose();
+    // `-1` is what `IMarker.line` reads after disposal, and it is the state a marker
+    // registered while `vim` held the alternate screen is in the moment `vim` exits:
+    // `BufferSet.activateNormalBuffer` clears the alt buffer's markers.
+    expect(marker.line).toBe(-1);
+
+    expect(openCard(term, "block-1", marker, meta("vim"))).toBe(false);
+    expect(cardsOn(term)).toEqual([]);
+    term.dispose();
+  });
+
+  it("declines_to_tint_when_no_chrome_has_written_a_card_colour", async () => {
+    // The honest answer to "there is no colour to draw this in", and the state a card
+    // would be opened in if the registry ran before `applyChrome`. The header still
+    // draws, because it colours itself from the stylesheet rather than from a string.
+    document.documentElement.style.removeProperty("--tervin-well-card");
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\n`);
+    openCard(term, "block-1", markHere(term), meta("ls"));
+    extendCard("block-1", 3);
+
+    const card = cardsOn(term)[0]!;
+    expect(card.tints).toEqual([]);
+    expect(card.header).not.toBeNull();
+    term.dispose();
+  });
+});
+
+describe("closing and collapsing", () => {
+  it("carries_the_status_the_shell_reported_onto_the_card", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}false\r\n`);
+    openCard(term, "block-1", markHere(term), meta("false"));
+    expect(cardsOn(term)[0]!.status).toBe("running");
+
+    closeCard("block-1", "failed", 1_250, null);
+    const card = cardsOn(term)[0]!;
+    expect(card.status).toBe("failed");
+    expect(card.durationMs).toBe(1_250);
+    term.dispose();
+  });
+
+  it("draws_a_curtain_over_the_rows_below_the_header_and_takes_no_row_away", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}seq 5\r\n1\r\n2\r\n3\r\n4\r\n5\r\n`);
+    openCard(term, "block-1", term.registerMarker(-6)!, meta("seq 5"));
+    extendCard("block-1", 6);
+    closeCard("block-1", "succeeded", 12, null);
+
+    const before = term.buffer.active.length;
+    collapse("block-1");
+    await frames();
+
+    const card = cardsOn(term)[0]!;
+    expect(card.collapsed).toBe(true);
+    // One element over the five rows under the header, above the selection so it covers
+    // them, and it colours no cell: a curtain is a thing drawn over rows, not a change to
+    // what is in them. The height is measured against the header's own row, so the claim
+    // is "the whole Block less its header" rather than a pixel figure.
+    const curtain = card.curtain!;
+    expect(curtain, "the collapse registered no curtain").not.toBeNull();
+    expect(curtain.layer).toBe("top");
+    expect(curtain.heightPx).toBe(card.header!.heightPx! * 5);
+    expect(curtain.widthPx).toBe(card.header!.widthPx);
+    // The recorded argument again: no override, so nothing under it is recoloured and the
+    // rows are covered rather than changed.
+    expect(curtain.backgroundColor).toBeNull();
+    expect(curtain.foregroundColor).toBeNull();
+
+    // The rows are still in the buffer, which is the whole of what a curtain is: copy,
+    // search and `serialize` all read this and none of them is told a Block is collapsed.
+    expect(term.buffer.active.length).toBe(before);
+    expect(term.buffer.active.getLine(card.startLine + 3)?.translateToString(true)).toBe("3");
+
+    // And expanding takes it away again.
+    collapse("block-1");
+    expect(cardsOn(term)[0]!.curtain).toBeNull();
+    term.dispose();
+  });
+
+  it("draws_no_curtain_for_a_block_that_is_only_its_own_prompt_row", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}true\r\n`);
+    openCard(term, "block-1", markHere(term), meta("true"));
+    closeCard("block-1", "succeeded", 3, null);
+    collapse("block-1");
+    // There is nothing under the header to cover, and a zero-height decoration is one
+    // xterm would refuse: `_verifyPositiveIntegers` throws on it.
+    expect(cardsOn(term)[0]!.curtain).toBeNull();
+    expect(cardsOn(term)[0]!.collapsed).toBe(true);
+    term.dispose();
+  });
+});
+
+describe("what the registry gives back to the terminal", () => {
+  it("disposes_every_handle_a_card_holds_when_its_marker_goes_with_no_row_trimmed", async () => {
+    const { term, host } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\nout\r\nout\r\n`);
+    const marker = term.registerMarker(-3)!;
+    openCard(term, "block-1", marker, meta("ls"));
+    extendCard("block-1", 4);
+    collapse("block-1");
+
+    await frames();
+    const drawn = elements(host).length;
+    expect(drawn).toBeGreaterThan(4);
+
+    // A marker dying is not on its own a trimmed row: this buffer holds three lines of a
+    // thousand it may hold, so nothing has been trimmed out of it and nothing can be. The
+    // card goes whole, which is what it did for every disposal before a Block longer than
+    // the scrollback got one of its own. Everything it registered hangs off markers, so
+    // nothing may survive it.
+    marker.dispose();
+    // On the frame rather than in the same turn, because the disposal is answered in a
+    // `requestAnimationFrame`: one card is re-anchored at most once a frame however many
+    // lines were trimmed in it, and the answer to "was this a trim" is taken there.
+    await frames();
+
+    expect(cardsOn(term)).toEqual([]);
+    expect(elements(host)).toHaveLength(0);
+    term.dispose();
+  });
+
+  it("lets_go_of_every_card_on_a_terminal_that_is_being_torn_down", async () => {
+    const { term, host } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\n`);
+    openCard(term, "block-1", markHere(term), meta("ls"));
+    expect(cardsOn(term)).toHaveLength(1);
+
+    disposeAll();
+    expect(cardsOn(term)).toEqual([]);
+    expect(elements(host)).toHaveLength(0);
+    term.dispose();
+  });
+
+  it("keeps_the_row_tints_under_their_bound_by_dropping_the_oldest_cards_rows_first", async () => {
+    // Forty rows a card and two cards past the bound, so the *tint* ceiling is what binds
+    // rather than the card ceiling: at four rows a card, five hundred cards reach two
+    // thousand tints exactly, the card bound evicts first, and this would be asserting on
+    // an arithmetic coincidence instead of on the rule it is about. The scrollback is
+    // large enough to hold every line, because a trim would dispose the markers and take
+    // the cards with them, which is a different mechanism and has its own test.
+    const rows = 40;
+    const cards = Math.ceil(MAX_ROW_TINTS / rows) + 2;
+    const { term } = terminal(24, rows * cards + 100);
+    for (let i = 0; i < cards; i++) {
+      // The rows have to exist in the buffer: a tint is a decoration on a marker, and
+      // there is no marker for a line the terminal has not reached.
+      await write(term, `${PROMPT_START}$ ${PROMPT_END}cmd ${i}\r\n`);
+      const start = term.registerMarker(0)!;
+      await write(term, "out\r\n".repeat(rows - 1));
+      openCard(term, `block-${i}`, start, meta(`cmd ${i}`));
+      extendCard(`block-${i}`, rows);
+      // Closed, because a running card grows with the buffer on every frame and fifty-two
+      // of them running at once is a shape no pane produces: a shell runs one command at
+      // a time. What is under test is the ceiling, not that behaviour.
+      closeCard(`block-${i}`, "succeeded", 1, null);
+    }
+
+    const live = cardsOn(term);
+    const tints = live.reduce((sum, card) => sum + card.tints.length, 0);
+    expect(tints).toBeLessThanOrEqual(MAX_ROW_TINTS);
+
+    // The oldest cards lost their rows and kept their headers, which is the trade: a Block
+    // that has scrolled far above the viewport is still marked, and the thing that is
+    // dropped is the fill nobody is looking at. The newest card keeps its rows, because
+    // refusing the card in front of the user would be the wrong end to give up.
+    expect(live.at(-1)!.tints).toHaveLength(rows);
+    expect(live[0]!.tints).toEqual([]);
+    expect(live[0]!.header).not.toBeNull();
+    // And the card that lost its fill says so, because a Block drawn with no body under a
+    // header beside Blocks that have one is otherwise a difference with nothing behind it.
+    expect(live[0]!.fillBounded).toBe(true);
+    expect(live.at(-1)!.fillBounded).toBe(false);
+    term.dispose();
+  });
+
+  it(
+    "fills_a_card_that_asks_for_more_than_the_whole_budget_up_to_the_budget_and_no_further",
+    async () => {
+      // 2,500 rows written and 2,000 decorations registered, against a five-second default
+      // that a loaded machine reaches on the existing bound case beside this one. Thirty
+      // seconds is the bound the tripwire cases in `terminal-blockcards.dom.test.tsx` carry
+      // for the same reason, and it is a ceiling on a healthy run rather than an estimate.
+      const asked = MAX_ROW_TINTS + 500;
+      const others = 3;
+      const rows = 10;
+      const { term } = terminal(24, asked + others * rows + 200);
+      for (let i = 0; i < others; i++) {
+        await write(term, `${PROMPT_START}$ ${PROMPT_END}cmd ${i}\r\n`);
+        const start = term.registerMarker(0)!;
+        await write(term, "out\r\n".repeat(rows - 1));
+        openCard(term, `block-${i}`, start, meta(`cmd ${i}`));
+        extendCard(`block-${i}`, rows);
+        closeCard(`block-${i}`, "succeeded", 1, null);
+      }
+
+      // One Block longer than the whole ceiling, which `docs/PERFORMANCE.md`'s row 2 met at
+      // 10,001 rows. The eviction used to walk from the oldest card to this one and drop
+      // this one too, and the registry then held no row tints at all: every card on screen
+      // lost its fill to serve a card that did not get one either.
+      await write(term, `${PROMPT_START}$ ${PROMPT_END}seq ${asked}\r\n`);
+      const start = term.registerMarker(0)!;
+      await write(term, "out\r\n".repeat(asked - 1));
+      openCard(term, "block-long", start, meta(`seq ${asked}`));
+      extendCard("block-long", asked);
+      closeCard("block-long", "succeeded", 1, null);
+
+      const live = cardsOn(term);
+      const held = live.reduce((sum, card) => sum + card.tints.length, 0);
+      expect(held).toBeLessThanOrEqual(MAX_ROW_TINTS);
+
+      // The card in front of the user is filled for as much of itself as the budget holds,
+      // and it is filled from its own first row, so what the reader sees is a fill that
+      // stops rather than a card drawn somewhere it is not.
+      const long = live.find((card) => card.blockId === "block-long")!;
+      expect(long.tints).toHaveLength(MAX_ROW_TINTS);
+      expect(long.rows).toBe(asked);
+      expect(long.fillBounded).toBe(true);
+      // The whole budget is spent on it and none of it is wasted, which is the half of the
+      // defect a ceiling check alone cannot see: `0` is also under the bound.
+      expect(held).toBe(MAX_ROW_TINTS);
+      for (const card of live) expect(card.header).not.toBeNull();
+      term.dispose();
+    },
+    30_000,
+  );
+
+  it("keeps_the_card_count_itself_under_a_bound_the_module_names", async () => {
+    // The second ceiling, and it is the one `handles.marks` has carried at 500 since
+    // before this existed. A session that never scrolls cannot accumulate cards without
+    // limit, and xterm's own disposal is not enough on its own for exactly that case.
+    const count = MAX_CARDS + 5;
+    const { term } = terminal(8, count + 100);
+    // Every row written in one go and the markers registered against it afterwards. A
+    // write per card is the same terminal state and cost twenty seconds of promise
+    // round-trips for a claim about a counter.
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}cmd\r\n`.repeat(count));
+    for (let i = 0; i < count; i++) {
+      const marker = term.registerMarker(i - count);
+      if (!marker) throw new Error(`no marker ${count - i} rows above the cursor`);
+      openCard(term, `block-${i}`, marker, meta(`cmd ${i}`));
+    }
+    expect(cardsOn(term).length).toBeLessThanOrEqual(MAX_CARDS);
+    // And it is the oldest that went, so the Blocks on screen are the ones still drawn.
+    expect(cardsOn(term).at(-1)!.blockId).toBe(`block-${MAX_CARDS + 4}`);
+    term.dispose();
+  });
+
+  it("says_nothing_about_the_scrollback_for_a_block_the_buffer_still_holds_whole", async () => {
+    // The negative claim, and the one that keeps the sentence rare: an ordinary command in
+    // an ordinary pane has every one of its rows in the buffer, and a card that said
+    // anything about the scrollback there would be a note on every Block in the window.
+    const { term } = terminal(24, 1_000);
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\nout\r\n`);
+    openCard(term, "block-1", term.registerMarker(-2)!, meta("ls"));
+    extendCard("block-1", 2);
+    closeCard("block-1", "succeeded", 5, null);
+    await frames();
+
+    expect(cardsOn(term)[0]!.beganBeforeScrollback).toBe(false);
+    expect(term.buffer.active.length).toBeLessThan(term.rows + 1_000);
+    term.dispose();
+  });
+
+  it("keeps_two_terminals_cards_apart", async () => {
+    const a = terminal();
+    const b = terminal();
+    await write(a.term, `${PROMPT_START}$ ${PROMPT_END}one\r\n`);
+    await write(b.term, `${PROMPT_START}$ ${PROMPT_END}two\r\n`);
+    openCard(a.term, "block-a", markHere(a.term), meta("one"));
+    openCard(b.term, "block-b", markHere(b.term), meta("two"));
+
+    expect(cardsOn(a.term).map((c) => c.blockId)).toEqual(["block-a"]);
+    expect(cardsOn(b.term).map((c) => c.blockId)).toEqual(["block-b"]);
+    a.term.dispose();
+    b.term.dispose();
+  });
+});
+
+describe("a Block longer than the pane's scrollback", () => {
+  /**
+   * A card whose Block has outgrown the buffer it is drawn in.
+   *
+   * Eight rows and two of scrollback, so ten lines is everything this terminal can hold
+   * and the eleventh trims the first. The disposal is therefore xterm's own and by the
+   * real mechanism: `Buffer.addMarker` decrements every marker on a trim and disposes the
+   * ones that go below zero. A marker disposed by hand is a different event and is what
+   * `disposes_every_handle_a_card_holds_when_its_marker_goes_with_no_row_trimmed` above
+   * asks about.
+   */
+  async function blockPastTheBuffer(lines: number) {
+    const { term, host } = terminal(8, 2);
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm build\r\n${OUTPUT_START}`);
+    const start = term.registerMarker(-1)!;
+    openCard(term, "block-1", start, meta("pnpm build"));
+    await write(term, "out\r\n".repeat(lines));
+    await frames();
+    return { term, host, start };
+  }
+
+  /** This terminal's one card, or a failure naming what is missing. */
+  function theCard(term: Terminal) {
+    const card = cardsOn(term).find((c) => c.blockId === "block-1");
+    expect(card, "the Block lost its card when its own first row left the buffer").toBeDefined();
+    return card!;
+  }
+
+  it("keeps_a_card_anchored_to_the_buffers_first_row_when_the_blocks_own_row_is_trimmed", async () => {
+    const { term, start } = await blockPastTheBuffer(40);
+    // The row really went, and xterm is what took it.
+    expect(start.isDisposed).toBe(true);
+
+    const card = theCard(term);
+    // Anchored to absolute line 0, which is the first of this Block's rows still in the
+    // buffer: a trim takes rows off the front, and everything above the Block went first.
+    expect(card.startLine).toBe(0);
+    expect(card.beganBeforeScrollback).toBe(true);
+    // The rows that are here, counted off the buffer. Nothing states the rows that went,
+    // and nothing could: the marker that knew where they began reports no line once it is
+    // disposed, and the payload carries bytes rather than rows.
+    const buffer = term.buffer.active;
+    expect(card.rows).toBe(buffer.baseY + buffer.cursorY + 1);
+    expect(card.rows).toBeLessThanOrEqual(buffer.length);
+    // And the card is drawn rather than merely recorded. The header is registered on the
+    // very marker `startLine` is read from, so a header on any other row would be a
+    // different start line; the accent bar and the tints hang off the same one.
+    expect(card.header).not.toBeNull();
+    expect(card.accent).not.toBeNull();
+    expect(card.tints.length).toBeGreaterThan(0);
+
+    // Drawn where a person can see it, too: the header's element is made by xterm's own
+    // refresh and only for a row inside the viewport, so scrolling to the top is what asks
+    // whether row zero is really where this card now is.
+    term.scrollToTop();
+    await frames();
+    expect(theCard(term).element).not.toBeNull();
+    term.dispose();
+  });
+
+  it("re_registers_the_header_once_a_frame_however_many_rows_leave_in_it", async () => {
+    const { term } = await blockPastTheBuffer(40);
+    expect(theCard(term).beganBeforeScrollback).toBe(true);
+
+    // Counted off what the card asked xterm for rather than off what this module says it
+    // asked for. The header is the only top-layer decoration an expanded card registers,
+    // so the layer is what separates it from the accent bar and the row tints.
+    const registered: IDecorationOptions[] = [];
+    const real = term.registerDecoration.bind(term);
+    vi.spyOn(term, "registerDecoration").mockImplementation((options) => {
+      registered.push(options);
+      return real(options);
+    });
+
+    // Twenty more lines in one write, each of them trimming the row the card was just
+    // re-anchored to. A header re-created per trimmed line is twenty React portals for one
+    // frame of output, and at ten thousand lines a second it is ten thousand.
+    await write(term, "more\r\n".repeat(20));
+    await frames();
+
+    expect(registered.filter((options) => options.layer === "top")).toHaveLength(1);
+    const card = theCard(term);
+    expect(card.startLine).toBe(0);
+    expect(card.beganBeforeScrollback).toBe(true);
+    term.dispose();
+  });
+
+  it("still_carries_the_status_the_shell_reported_and_goes_on_chasing_after_it", async () => {
+    const { term } = await blockPastTheBuffer(40);
+    const buffer = term.buffer.active;
+    const rowsAtTheEnd = buffer.baseY + buffer.cursorY + 1;
+    // The marker the shell's own `133;D` would have left, on the row the Block ended on.
+    // `closeCard` takes the end from a mark in the byte stream now rather than a row count
+    // computed at the event, so a test that wants a Block's own last row states it as one.
+    closeCard("block-1", "failed", 9_000, term.registerMarker(0)!);
+    await frames();
+
+    const finished = theCard(term);
+    expect(finished.status).toBe("failed");
+    expect(finished.durationMs).toBe(9_000);
+    expect(finished.rows).toBe(rowsAtTheEnd);
+    expect(finished.beganBeforeScrollback).toBe(true);
+
+    // Five more rows leave, and the card follows them down: a finished Block whose rows
+    // keep going is the same claim as a running one's, so the count it states is the count
+    // that is still here rather than the one it ended with.
+    await write(term, "after\r\n".repeat(5));
+    await frames();
+    const later = theCard(term);
+    expect(later.startLine).toBe(0);
+    expect(later.rows).toBe(rowsAtTheEnd - 5);
+    expect(later.status).toBe("failed");
+
+    // And when the last of its rows goes, so does the card. A card over rows that are not
+    // the Block's would be the wrong answer to the same question.
+    await write(term, "later\r\n".repeat(20));
+    await frames();
+    expect(cardsOn(term).find((c) => c.blockId === "block-1")).toBeUndefined();
+    term.dispose();
+  });
+
+  it("stops_at_the_blocks_own_last_row_when_it_ends_before_the_re_anchor_frame_runs", async () => {
+    // No frame between the trim and the close, which is the window a `block://finished`
+    // arrives in: the start marker has been disposed and the re-anchor is still queued.
+    const { term } = terminal(8, 2);
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm build\r\n${OUTPUT_START}`);
+    const start = term.registerMarker(-1)!;
+    openCard(term, "block-1", start, meta("pnpm build"));
+    await write(term, "out\r\n".repeat(40));
+    expect(start.isDisposed).toBe(true);
+
+    // A marker of this test's own on the row the Block really ended on. It follows the
+    // trims exactly as the card's does, so what it reads at the end is the answer the card
+    // has to match, and it is registered before the close so it cannot be the card's.
+    const lastRow = term.registerMarker(0)!;
+    closeCard("block-1", "succeeded", 20, term.registerMarker(0)!);
+
+    // The next prompt and three rows of the next command, each of them trimming one more
+    // row off the front. This is what a card that took the cursor at re-anchor time would
+    // measure to instead.
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\n${OUTPUT_START}`);
+    await write(term, "next\r\n".repeat(3));
+    await frames();
+
+    const card = theCard(term);
+    expect(card.startLine).toBe(0);
+    expect(card.beganBeforeScrollback).toBe(true);
+    // The accent bar covers the Block's own rows and stops: row zero through its last one.
+    expect(card.rows).toBe(lastRow.line + 1);
+    const buffer = term.buffer.active;
+    expect(card.rows).toBeLessThan(buffer.baseY + buffer.cursorY + 1);
+    term.dispose();
+  });
+});

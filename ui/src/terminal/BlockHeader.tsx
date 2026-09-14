@@ -1,0 +1,201 @@
+/**
+ * The Block card's header, drawn over the row the shell put its prompt on.
+ *
+ * `Tervin.dc.html` lines 217 to 224 draw it: a collapse chevron, a role avatar and label,
+ * the command, the duration and a status pill. This is that row, at the one height it can
+ * have, which is a terminal row's. The element it renders into is xterm's, handed over by
+ * `blockcards.ts` through a portal, and every measurement in it is relative because the row
+ * is the user's font size times their line height and no constant here knows what that is.
+ *
+ * **Pointer events split, and the split is the whole reason the row is not one button.**
+ * The design makes the entire header the collapse control. Here the header is drawn *over*
+ * a real row of a real terminal, and a full-width control on it would mean a drag that
+ * began on the prompt row selected nothing. So the chevron takes the clicks and the rest of
+ * the row is `pointer-events: none`, which leaves a selection starting on the prompt row
+ * working exactly as it does with no card there at all.
+ *
+ * **Three deviations from the design file, each because of where this is drawn.**
+ *
+ * - **The state is a dot and a word, not the 20px pill.** `--h-20` does not fit inside a
+ *   terminal row, which at the appearance default is a little over eighteen pixels, so a
+ *   pill on the scale would push the row's own text out of the box it is drawn in. Glow's
+ *   `Pill` is also chrome-coloured and this row is on the well, where a chrome colour is
+ *   near-black ink under Paper. The word is the statement either way, which is the design's
+ *   own rule for a state; what is given up is the border and the fill around it.
+ * - **The role avatar and label are drawn only for a Block a Thread ran.** Nothing in the
+ *   event vocabulary carries a role yet, which is the same reason `useThreads.ts` gives
+ *   where it draws `custom` for every Thread, and a command you typed needs no badge saying
+ *   you typed it.
+ * - **The duration is absent while the command is running.** A Block that has not ended has
+ *   no duration, and a figure counting up in the corner of every row of output is motion
+ *   beside text somebody is reading.
+ *
+ * **One clause is added to the design's row**, and it is the only thing here that is not in
+ * `Tervin.dc.html`: a Block longer than the pane's scrollback has lost its own first rows
+ * before it ends, and the row says so. The sentence is decided once, here, from
+ * `beganBeforeScrollback`. What it states is the count
+ * that was observed, which is the rows still in the buffer; how many were lost is not
+ * stated anywhere, because nothing counted them.
+ */
+
+import { memo } from "react";
+import type { BlockStatus } from "../lib/api";
+import { formatDuration } from "../lib/time";
+import { IconChevron, RoleIcon } from "../design/glow/icons";
+
+/**
+ * The word each status reads as.
+ *
+ * A word per status and no fallback, so a sixth `BlockStatus` stops compiling rather than
+ * arriving on screen as a blank chip. `unknown` says exactly that: the shell reported no
+ * exit status, and inventing one would be the honesty rule's first line broken in a chip.
+ */
+const STATE_WORD: Record<BlockStatus, string> = {
+  running: "running",
+  succeeded: "done",
+  failed: "failed",
+  interrupted: "interrupted",
+  unknown: "unknown",
+};
+
+/**
+ * What the row says about a Block whose own beginning is no longer in the buffer.
+ *
+ * Only the rows that are here are counted, and the sentence says which end of the Block
+ * they are. The number that is missing is the one nobody has: a marker disposed by a trim
+ * reports no line, and `api.BlockSummary` carries `output_total` in bytes and
+ * `output_truncated` as a flag, neither of which is a row count. A card that guessed one
+ * would be the honesty rule broken in a clause.
+ */
+function trimmedNote(rows: number): string {
+  // Fewer than one: the card draws no rows at all, and a count of rows that are not under
+  // the header would be a number for rows the reader cannot see.
+  if (rows < 1) return "began before the scrollback";
+  return rows === 1
+    ? "began before the scrollback; the last row is here"
+    : `began before the scrollback; the last ${rows} rows are here`;
+}
+
+/**
+ * What the row says about a Block whose fill the row-tint ceiling decided.
+ *
+ * Form A fills a Block's rows with one decoration each, under a ceiling the whole window
+ * shares, so a card can be drawn over rows that carry no fill: the ceiling evicted this
+ * card's rows to make room for a newer Block, or the Block is longer than the whole budget
+ * and its fill stops at the budget. Either way the body does not look like its neighbours',
+ * and a difference on screen with nothing said about it is the silent disabled control
+ * `docs/DESIGN.md` refuses. Both numbers are observed: the tints the registry holds for this
+ * card, and the rows it has.
+ */
+function fillNote(filled: number, rows: number): string {
+  if (filled < 1) return "row fill dropped at the window's limit";
+  return `row fill stops at ${filled} of ${rows} rows`;
+}
+
+export interface BlockHeaderProps {
+  /** The command the shell reported, drawn as it was typed. */
+  command: string;
+  status: BlockStatus;
+  /** How long it took, or null while it is still running or if nothing reported one. */
+  durationMs: number | null;
+  collapsed: boolean;
+  /** A Thread ran this command. See the module comment. */
+  agent: boolean;
+  /**
+   * The Block's own first row was trimmed out of the buffer before it ended.
+   *
+   * The one fact that turns the clause below on. It comes from a marker xterm disposed, and
+   * nothing knows what was lost with it.
+   */
+  beganBeforeScrollback: boolean;
+  /**
+   * Rows of this Block drawn under the header, its first retained row included; zero when
+   * the card draws none.
+   *
+   * Drawn only inside the clause above, because an ordinary card's rows are under the
+   * header and counting them there would be furniture. Zero rather than the buffer's
+   * count when nothing is drawn, so the sentence never counts rows the reader cannot see.
+   */
+  rows: number;
+  /**
+   * Rows of this Block the row-tint ceiling left filled, or null when it decided nothing.
+   *
+   * Null is every ordinary card. A number is the row-tint ceiling having had to choose, and
+   * zero is a real answer inside that: the card's fill was evicted whole.
+   */
+  filledRows: number | null;
+  onToggle: () => void;
+}
+
+export const BlockHeader = memo(function BlockHeader({
+  command,
+  status,
+  durationMs,
+  collapsed,
+  agent,
+  beganBeforeScrollback,
+  rows,
+  filledRows,
+  onToggle,
+}: BlockHeaderProps) {
+  const word = STATE_WORD[status];
+  const note = beganBeforeScrollback ? trimmedNote(rows) : null;
+  const fill = filledRows === null ? null : fillNote(filledRows, rows);
+  return (
+    <div className="block-card-header" data-status={status}>
+      <button
+        type="button"
+        className="block-card-toggle"
+        data-testid="block-card-toggle"
+        // The command rather than "collapse", because a pane holds a column of these and
+        // a screen reader hearing "collapse" eleven times has been told nothing. The word
+        // for the action is in `aria-expanded`, which is what the control is for.
+        aria-label={command}
+        aria-expanded={!collapsed}
+        onClick={onToggle}
+      >
+        <IconChevron size={11} className={collapsed ? "block-card-chevron" : "block-card-chevron is-open"} />
+      </button>
+
+      {agent && (
+        <span className="block-card-avatar" aria-hidden="true">
+          <RoleIcon role="custom" size={11} />
+        </span>
+      )}
+      {agent && <span className="block-card-role">agent</span>}
+
+      <span className="block-card-command truncate" title={command}>
+        {command}
+      </span>
+
+      {/* Beside the command rather than under it: the header is one terminal row tall in
+          form A, and there is no second line to put a sentence on. The command is the one
+          thing in the row that gives way, so a long one truncates and this stays whole. */}
+      {note !== null && (
+        <span className="block-card-note" title={note}>
+          {note}
+        </span>
+      )}
+
+      {/* The same slot as the clause above and a second element rather than a joined
+          sentence: a Block can have lost its first rows to the scrollback and had its fill
+          decided by the ceiling, and the two facts are about different things. */}
+      {fill !== null && (
+        <span className="block-card-note" title={fill}>
+          {fill}
+        </span>
+      )}
+
+      {durationMs !== null && (
+        <span className="block-card-duration tabular">{formatDuration(durationMs)}</span>
+      )}
+
+      <span className="block-card-state">
+        {/* The colour on the word rather than the statement itself, which is what
+            `design/dots.test.ts` requires every dot in the product to declare. */}
+        <span className="dot block-card-dot" aria-hidden="true" />
+        {word}
+      </span>
+    </div>
+  );
+});

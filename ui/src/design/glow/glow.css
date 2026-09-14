@@ -2008,6 +2008,116 @@
 }
 
 /*
+ * Exact priority inside the cluster, without a ratio between competing label widths.
+ *
+ * At each level the earlier casualty has a zero flex basis, grows into the room left,
+ * and stops at max-content. The sibling has an auto basis and no growth, so its natural
+ * width is paid for first. When room falls below the zero-basis item's minimum, flex
+ * freezes that item at its floor and only then shrinks the auto-basis sibling. Both
+ * shrink factors are 1 because each level has just one unfrozen item to take from;
+ * unequal nonzero factors on three auto bases would still take from all three at once.
+ *
+ * The outer level spends the identity's text first. The inner level spends the runtime
+ * next, with the branch last. Intrinsic minima carry the fixed glyphs and display name
+ * through both levels; zero minima on the runtime and branch tracks let only those
+ * labels disappear. No viewport breakpoint or guessed width of a name decides the order.
+ */
+.glow-topbar-facts,
+.glow-topbar-launch {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  flex: 0 1 auto;
+  min-width: min-content;
+}
+
+.glow-topbar-agent {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 0px;
+  min-width: min-content;
+  max-width: max-content;
+}
+
+.glow-topbar-right > .glow-kebab-wrap {
+  flex: 1 1 0px;
+  min-width: min-content;
+  max-width: max-content;
+}
+
+.glow-topbar-right > .glow-kebab-wrap > .glow-kebab-trigger.is-custom > .row {
+  display: grid;
+  /* The labels column's floor is one glyph of the project name: the initial survives
+   * whatever else gives way. 1ch is that glyph's advance only in the face the initial is
+   * drawn in, which is why this row takes the meta mono face and the disc and the
+   * person's name take the interface face back below. Not min-content: every label here
+   * is `.truncate`, which is nowrap, so its min-content is the whole label, and with
+   * min-content as the floor the identity held its full 137.53px at 1280 while the
+   * runtime gave way first, measured in WebKit through tests/e2e/shell-width.e2e.ts. */
+  grid-template-columns: max-content minmax(1ch, max-content);
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+}
+
+.glow-topbar-identity-disc,
+.glow-topbar-identity-name {
+  /* The row above is mono only so that 1ch measures the initial; these two are read as
+   * words rather than as machine vocabulary and keep the interface face. */
+  font-family: var(--font-ui);
+}
+
+.glow-topbar-project {
+  display: flex;
+  /* Zero allows the suffix to elide; the initial below supplies the visible floor. */
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.glow-topbar-project > :first-child {
+  /* The actual initial stays intact while the rest of the name yields. */
+  flex: none;
+}
+
+.glow-topbar-agent > .glow-button:has(.glow-topbar-runtime),
+.glow-topbar-launch > .glow-button {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  /* The first column is a fixed glyph; only the second, the runtime or branch, can
+   * reach zero. Extra columns keep the separators, name and dirty mark whole.
+   * Unlike a nowrap flex span, this zero track contributes no text to min-content. */
+  grid-template-columns: max-content minmax(0, max-content);
+  min-width: min-content;
+}
+
+.glow-topbar-agent > .glow-button:has(.glow-topbar-model) {
+  /* Six facts or separators when a model is configured. Its text shared the runtime's
+   * shrink before this ordering rule and still does; only the display name is protected. */
+  grid-template-columns: max-content minmax(0, max-content) max-content max-content max-content minmax(0, max-content);
+}
+
+.glow-topbar-runtime {
+  /* The existing 96px cap bounds an adapter id supplied by configuration. Zero is its
+   * honest floor because the profile's display name still identifies the launch. */
+  max-width: 96px;
+  min-width: 0;
+}
+
+.glow-topbar-agent-name,
+.glow-topbar-model {
+  /* The existing 130px caps bound user-supplied names at every window width. The name's
+   * max-content track retains that capped width while runtime and model give way. */
+  max-width: 130px;
+}
+
+.glow-topbar-branch {
+  /* The existing 130px cap bounds arbitrary branch names. Zero is the last resort
+   * after the identity is at its initial and the runtime has no text left. */
+  max-width: 130px;
+  min-width: 0;
+}
+
+/*
  * The centre slot: the track the two clusters leave, with the pill centred in it.
  *
  * `justify-content: center` on a slot that fills its track, rather than `margin: 0 auto` on

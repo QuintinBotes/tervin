@@ -132,7 +132,7 @@ describe("saving a palette while the workspace follows the system", () => {
     await waitFor(() => required('[data-testid="theme-edit"]'));
     act(() => fireEvent.click(required('[data-testid="theme-edit"]')));
 
-    const viewport = await waitFor(() => required(".xterm-viewport"));
+    const viewport = await waitFor(() => required(".xterm-scrollable-element"));
 
     act(() => {
       fireEvent.change(required('[data-testid="theme-colour-foreground"]'), {
@@ -153,7 +153,7 @@ describe("saving a palette while the workspace follows the system", () => {
     expect(paneRenderedColours(paneId)!.magenta).toBe("#c2703a");
     // The same element throughout: repainted in place, not rebuilt, because rebuilding
     // it would kill the shell.
-    expect(document.querySelector(".xterm-viewport")).toBe(viewport);
+    expect(document.querySelector(".xterm-scrollable-element")).toBe(viewport);
 
     // And the chrome did not move, which since 20.4 is half of what a palette *is*. The
     // furniture is Glow's under a dark system whatever the sixteen colours do, Glow being

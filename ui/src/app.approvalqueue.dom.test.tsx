@@ -41,23 +41,24 @@ import { useWorkspace, type ThreadView } from "./lib/store";
  * Wide enough that zone 4 would fit, which is what `deferralTarget` reads.
  *
  * `inspectorForceClosed` is the gate on both arms of the hand-off, and `App` recomputes it
- * from `window.innerWidth` at mount. 1112 is the measured width at which the well still
+ * from `window.innerWidth` at mount. 1111 is the measured width at which the well still
  * holds 80 columns beside the inspector: the same number `app.layout.dom.test` walks
  * either side of, so mounting at it is mounting on the permissive side of the one
- * condition that can refuse the move for a reason the button cannot fix. It was 1048; the
- * 64 is the surface rail, which stands between the window edge and every surface.
+ * condition that can refuse the move for a reason the button cannot fix. It was 1048 plus
+ * the surface rail's collapsed 64, less the pixel xterm.js 6.0.0 gave back at the
+ * scrollbar.
  */
-const INSPECTOR_FITS = 1112;
+const INSPECTOR_FITS = 1111;
 
 /**
  * One pixel under it, which is the state the two cases at the foot of this file are about.
  *
  * `App` recomputes `inspectorForceClosed` from `window.innerWidth` at mount, so a width is
  * how a test reaches that flag through the real chain rather than by writing it into the
- * store. 1111 is the width at which the well would hold 79 columns beside the inspector,
+ * store. 1110 is the width at which the well would hold 79 columns beside the inspector,
  * which is the one condition the hand-off refuses for a reason no button can fix.
  */
-const INSPECTOR_DOES_NOT_FIT = 1111;
+const INSPECTOR_DOES_NOT_FIT = 1110;
 
 /**
  * A Thread the workspace knows about, so two of the three requests have an owner.

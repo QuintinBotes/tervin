@@ -954,7 +954,10 @@ describe("what the stylesheet is allowed to animate", () => {
     // files rather than of decisions.
     expect(SHEETS.length).toBeGreaterThanOrEqual(3);
     expect(ROOT.size).toBeGreaterThan(40);
-    expect(TRANSITIONS.length).toBe(23);
+    // Twenty-four with phase 2d's, and the twenty-fourth is the Block card's chevron:
+    // one path rotated for the collapsed state, timed at `--motion-fast`, which is what
+    // `IconChevron`'s own comment asks a caller to do rather than draw a second glyph.
+    expect(TRANSITIONS.length).toBe(24);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
     // Eleven keyframes, and the walk reaches inside every one. `@keyframes` nests, so a

@@ -74,6 +74,27 @@ marked superseded. Each entry below says what a person who used one of them does
   because it described work that is no longer being built; it is kept uncorrected as a
   record rather than deleted, and the live plan is `docs/superpowers/TODO.md`.
 
+### The terminal is on a new xterm.js, and the renderer ladder has two rungs
+
+- **The canvas renderer is gone, and Settings offers WebGL, DOM and Automatic.** It went
+  because upstream removed it: `@xterm/addon-canvas` published nothing from the 6.0.0
+  tag, and its last release declares xterm.js 5 as a peer. A crash on WebGL now steps
+  straight to the DOM renderer, which is one step instead of two and is the same
+  protection. A machine that had pinned Canvas is back on Automatic, and one carrying a
+  crash record that names it still steps down rather than being sent back to WebGL.
+- **The pane's scrollbar is drawn by xterm now, in the same two colours.** 6.0 replaced
+  the viewport's native overflow with a scrollable element that paints its own slider, so
+  the four stylesheet rules that used to colour it are gone and the colours moved to the
+  terminal theme. Nothing about the well changed on screen.
+- **A trackpad scroll no longer moves the view in silence.** Under 5.5 a wheel asked the
+  buffer to move with the scroll event suppressed, so "N lines below" stayed absent
+  through a trackpad scroll into the scrollback and the pane needed a second listener to
+  notice. 6.0 sends every gesture down one route with nothing suppressed; the workaround
+  is gone and the strip is now held by a test that drives a real wheel event.
+- **The well is one pixel wider.** The fit addon reserves a fixed 14px for the scrollbar
+  instead of measuring a viewport that no longer exists, so the width at which the
+  context inspector force-closes moved from 1048 to 1047.
+
 ## 2.2.0
 
 Shipped on 2026-09-01. A file dragged into the window used to replace the workspace with

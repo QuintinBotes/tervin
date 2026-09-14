@@ -27,6 +27,16 @@
  * second pass: on WebGL it drops the fast path outright, and on canvas it resamples the
  * grid, which is a terminal rendered blurry. `PaneTree`'s inactive-pane dim is the shape a
  * fade has to take instead: a sibling layer over the pane, composited once.
+ *
+ * **`backdrop-filter` is a fourth property and it is not here either.** Phase 2d's form A
+ * was briefed to wrap this stack in a glass panel, so that the glass the design draws on a
+ * Block could live somewhere a decoration cannot put it. It does not, and three things in
+ * this tree said so before the code was written: `app.zones.dom.test.tsx` walks this chain
+ * for `backdrop-filter` by name and for a border, because the v3 shell decided the well
+ * *is* the surface rather than a rectangle placed on a page; and `themes.ts` and
+ * `glow.css` both state that blur over a flat background is invisible, which is what sits
+ * behind this stack. A pass per frame that shows nothing is decoration claiming a
+ * material. `docs/ARCHITECTURE.md` carries the whole argument.
  */
 
 import { useRef } from "react";

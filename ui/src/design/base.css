@@ -3469,6 +3469,227 @@ kbd {
   color: var(--tervin-well-ink-2);
 }
 
+/* ------------------------------------------------------- the Block card, form A */
+
+/*
+ * The four elements xterm hands back for a Block, and what each of them may be.
+ *
+ * `ui/src/terminal/blockcards.ts` registers the decorations and adds these classes from
+ * `onRender`; every rule here is about an element the terminal owns and this stylesheet
+ * only paints. Which is also why the geometry is relative: the box is one terminal row
+ * tall, and a row is the user's font size times their line height, so a rung written here
+ * would be a control taller than the row it is drawn over.
+ *
+ * Every colour is out of the well's own family, for `design/well.test.ts`'s reason: under
+ * Paper the chrome's ink is near-black and its panels near-white, and a card drawn out of
+ * either is invisible text or a light slab in the middle of the dark rectangle. The role
+ * glyph's colour is the exception and is not one: a role colour is the role's, not the
+ * chrome's, and `themes.ts` pins the five identically under all three.
+ */
+
+/*
+ * The header's own element, which is the decoration xterm made.
+ *
+ * `pointer-events: none` is the whole reason the header is not one button the way the
+ * design draws it. This element covers a real row of a real terminal, so a control across
+ * its width would mean a drag that began on the prompt row selected nothing; the chevron
+ * below turns them back on for itself and nothing else does.
+ */
+.block-card-header-slot {
+  pointer-events: none;
+}
+
+.block-card-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 100%;
+  padding: 0 var(--sp-2);
+  background: var(--tervin-well-card);
+  border-bottom: 1px solid var(--tervin-well-hairline);
+  font-family: var(--tervin-font-mono, monospace);
+  font-size: var(--text-chip);
+  color: var(--tervin-well-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* The one control in the row, and the only thing in it a pointer can reach. */
+.block-card-toggle {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--tervin-well-ink-2);
+  cursor: pointer;
+}
+
+/*
+ * The chevron, pointing at the body when the body is there.
+ *
+ * A rotation rather than a second glyph, which is what `IconChevron`'s own comment asks
+ * for: one path, and the state is the transform. `--motion-fast` because this is the
+ * shortest rung and the thing being timed is 90 degrees of an 11px glyph.
+ */
+.block-card-chevron {
+  transform: rotate(-90deg);
+  transition: transform var(--motion-fast) ease;
+}
+
+.block-card-chevron.is-open {
+  transform: rotate(0deg);
+}
+
+/* The role avatar: a glyph in a box, drawn only for a Block a Thread ran. */
+.block-card-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--tervin-well-hairline);
+}
+
+/*
+ * The role's word, in the design's own register: mono, uppercase, tracked out.
+ *
+ * `--text-chip` is the floor `docs/DESIGN.md` publishes and this is a label rather than
+ * body text, which is the distinction that makes the floor legitimate here.
+ */
+.block-card-role {
+  flex: none;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--tervin-well-ink-2);
+}
+
+/* The command, which is the one thing in the row that gives way. */
+.block-card-command {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-control);
+  color: var(--tervin-well-ink);
+}
+
+/*
+ * The clause a Block longer than the pane's scrollback carries.
+ *
+ * `flex: none` beside a command that is `1 1 auto`, so a long command truncates and this
+ * does not. A card whose own first rows have gone is the exceptional case in the row, and
+ * the command is the half a person can still read off the prompt underneath. Ink 2 rather
+ * than an accent, because this is a fact about the Block and not a state of it.
+ */
+.block-card-note {
+  flex: none;
+  color: var(--tervin-well-ink-2);
+}
+
+.block-card-duration {
+  flex: none;
+  color: var(--tervin-well-ink-2);
+}
+
+/*
+ * The state: a dot and a word.
+ *
+ * Not Glow's `Pill`, and both halves of that are about where this is drawn. The pill is
+ * `--h-20` and a terminal row at the appearance default is a little over eighteen pixels,
+ * so the control would be taller than the box; and the pill is coloured out of the chrome,
+ * which on the well is the failure `design/well.test.ts` exists to refuse. The word is the
+ * statement either way, which is the design's own rule for a state.
+ */
+.block-card-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--tervin-well-ink);
+}
+
+.block-card-dot {
+  background: var(--tervin-well-ink-2);
+}
+
+.block-card-header[data-status="running"] .block-card-dot {
+  background: var(--tervin-well-accent);
+}
+
+.block-card-header[data-status="succeeded"] .block-card-dot {
+  background: var(--tervin-well-green);
+}
+
+.block-card-header[data-status="failed"] .block-card-dot {
+  background: var(--tervin-well-red);
+}
+
+.block-card-header[data-status="interrupted"] .block-card-dot {
+  background: var(--tervin-well-amber);
+}
+
+/*
+ * The accent bar's element: one cell wide, the Block tall, and it paints nothing itself.
+ *
+ * The bar inside it is offset three pixels to the *left* of column zero, into the padding
+ * the pane already draws around the grid. That is what keeps it out of the output: a
+ * decoration has no margin to draw in, and a 3px bar at column zero covers the left third
+ * of the first character on every row of the Block. xterm 6.0.0 removed the overflow that
+ * used to clip a decoration outside the terminal (#5099), so the bleed reaches the pane's
+ * own padding and stops at the well's edge, which is `overflow: hidden`.
+ */
+.block-card-accent-slot {
+  pointer-events: none;
+}
+
+.block-card-accent {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tervin-well-ink-2);
+}
+
+.block-card-accent-slot[data-status="running"] .block-card-accent {
+  background: var(--tervin-well-accent);
+}
+
+.block-card-accent-slot[data-status="succeeded"] .block-card-accent {
+  background: var(--tervin-well-green);
+}
+
+.block-card-accent-slot[data-status="failed"] .block-card-accent {
+  background: var(--tervin-well-red);
+}
+
+.block-card-accent-slot[data-status="interrupted"] .block-card-accent {
+  background: var(--tervin-well-amber);
+}
+
+/*
+ * The curtain over a collapsed Block's body.
+ *
+ * Opaque, because the rows are still in the buffer at their full height and covering them
+ * is the only collapse a single terminal instance has. `pointer-events: none` so a drag
+ * still selects the text underneath; what it cannot do is let that selection show, which is
+ * what a card drawn as a terminal of its own would have bought; `docs/PERFORMANCE.md`
+ * records what that cost instead.
+ *
+ * `--tervin-well` and not `--tervin-well-card`, so a collapsed Block reads as the grid
+ * closing over it rather than as a card with nothing in it.
+ */
+.block-card-curtain {
+  pointer-events: none;
+  background: var(--tervin-well);
+  border-bottom: 1px solid var(--tervin-well-hairline);
+}
+
 /*
  * A control on a bar. `.btn` is chrome — `--tervin-ink` on a `--tervin-line` border —
  * and both of those are near-black on the well under Paper, which is a button drawn
@@ -3624,33 +3845,21 @@ kbd {
 }
 
 /*
- * The thin scrollbar the well's own viewport draws.
+ * The well's own scrollbar is not written here, and this note is what used to be.
  *
- * `scrollbar-width` is the standard property and `::-webkit-scrollbar` is what WebKit
- * actually honours; both are written because the app ships in a WKWebView and the tests
- * run in a browser engine that reads the other one. Neither is required: a platform that
- * honours neither draws its own, which is the correct outcome rather than a broken one.
+ * Four rules stood at this line: `::-webkit-scrollbar` at `--sp-2` wide with a
+ * `--tervin-well-raised` thumb and a `--tervin-well-ink-2` hover, plus the standard
+ * `scrollbar-width` and `scrollbar-color` pair further down the file, both written
+ * because the app ships in a WKWebView and the tests run in an engine that reads the
+ * other one.
  *
- * Coloured out of the well, not the chrome — a scrollbar over terminal output is on the
- * well whatever the chrome is doing.
+ * xterm.js 6.0.0 replaced the viewport's native overflow with a scrollable element that
+ * paints its own slider, so `.xterm-viewport` scrolls nothing and a rule aimed at it
+ * styles a bar that is never drawn. The two colours moved to `toXtermTheme`, which is
+ * where xterm reads a slider colour from, and they are still the well's own for the same
+ * reason they were: a scrollbar over terminal output is on the well whatever the chrome
+ * is doing. The width went with the rules, because the new slider sizes itself.
  */
-.terminal-surface .xterm-viewport::-webkit-scrollbar {
-  width: var(--sp-2);
-  height: var(--sp-2);
-}
-
-.terminal-surface .xterm-viewport::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.terminal-surface .xterm-viewport::-webkit-scrollbar-thumb {
-  background: var(--tervin-well-raised);
-  border-radius: var(--radius-chip);
-}
-
-.terminal-surface .xterm-viewport::-webkit-scrollbar-thumb:hover {
-  background: var(--tervin-well-ink-2);
-}
 
 /* -------------------------------------------------------------- xterm */
 
@@ -3665,6 +3874,36 @@ kbd {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+
+/*
+ * The viewport's ground is the well's, and this rule is what stops it being xterm's.
+ *
+ * `@xterm/xterm/css/xterm.css` paints `.xterm-viewport` a literal `#000`, under a comment
+ * saying it is "required in order for the scroll bar to appear fully opaque" on OS X. That
+ * reason left with xterm.js 6.0.0, which gave the viewport no native overflow and so no
+ * scrollbar to be opaque behind; the colour stayed. Until 6.0.0 nothing showed it, because
+ * xterm's own code also wrote `theme.background` onto that element. 6.0.0 stopped writing
+ * it, and the vendored declaration became the whole of what paints the box.
+ *
+ * Where it showed is the band the grid does not fill. A terminal is a whole number of
+ * rows, so `.xterm-screen` is that many cell heights and the viewport is the pane: the
+ * remainder is a strip along the bottom, measured at 590x20 CSS pixels on a 1440x900
+ * window and 430x10 on a 1280x900 one, and pure black under all three chromes. Black is
+ * darker than `--tervin-well-alt`, which is the darkest value any chrome writes, so this
+ * was a colour from outside the vocabulary sitting inside the well's own box.
+ *
+ * `transparent` rather than the well's token, because the viewport is xterm's scroll box
+ * and not a surface of its own. The pane underneath it is already painted
+ * `var(--tervin-well)`, so the band follows the alt-screen swap and the 160ms fade above
+ * without a second copy of either.
+ *
+ * `the_band_the_grid_leaves_below_it_is_the_well_and_not_a_ground_of_xterms` in
+ * `tests/e2e/appearance.e2e.ts` is what holds it, by reading that band out of a frame of
+ * the real window rather than off this file.
+ */
+.terminal-surface .xterm-viewport {
+  background-color: transparent;
 }
 
 /*
@@ -3737,18 +3976,6 @@ kbd {
   line-height: var(--h-20);
   padding: 0 var(--sp-3);
   background: var(--tervin-raised);
-}
-
-/*
- * The standard half of the scrollbar above, which Firefox and recent Chromium honour and
- * WebKit does not. Both halves are written because neither is universal; the colours are
- * the same two the `::-webkit-` rules name, so a platform honouring either draws the same
- * bar, and a platform honouring neither draws its own — which is the right outcome and
- * not a defect to work around.
- */
-.xterm .xterm-viewport {
-  scrollbar-width: thin;
-  scrollbar-color: var(--tervin-well-raised) transparent;
 }
 
 /* ---------------------------------------------------------------- bell */

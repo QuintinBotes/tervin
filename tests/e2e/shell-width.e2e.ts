@@ -120,6 +120,12 @@ interface Reading {
   readonly surfaceArea: Box;
   readonly pill: Box;
   readonly cluster: Box;
+  /** The suffix owns the ellipsis; the project initial remains outside its clip. */
+  readonly projectSuffix: Box;
+  /** Absent when the workspace has no repository or no selected agent profile. */
+  readonly branch: Box | null;
+  readonly runtime: Box | null;
+  readonly agentName: Box | null;
   /**
    * The dock, which is the first box outside the run timeline's track.
    *
@@ -182,6 +188,10 @@ function readTheWindow(): Reading {
     surfaceArea: box('[data-testid="surface-area"]'),
     pill: box(".searchfield"),
     cluster: box(".glow-topbar-right"),
+    projectSuffix: box('.glow-topbar-project > .truncate'),
+    branch: boxOrNull('[data-testid="git-chip-branch"]'),
+    runtime: boxOrNull('[data-testid="default-agent-runtime"]'),
+    agentName: boxOrNull('[data-testid="default-agent-name"]'),
     dock: boxOrNull('[data-testid="dock"]'),
     scrubber: (document.querySelector(".glow-timeline-live") as HTMLElement | null)?.textContent ?? "",
     placeholder: { scrollWidth: placeholder.scrollWidth, clientWidth: placeholder.clientWidth },
@@ -382,6 +392,51 @@ describe("The shell, in a window it may not be wider than", () => {
       narrow.cluster.width < wide.cluster.width,
       `the cluster is still ${narrow.cluster.width}px at ${MINIMUM}, where the pill is at its ` +
         `floor: something else in the bar is giving way instead, or the bar is overflowing`,
+    );
+  });
+
+  it("gives up project text before runtime text and keeps the branch whole from 1440 to 1280", async () => {
+    const standard = await readAt(STANDARD);
+    const narrow = await readAt(MINIMUM);
+
+    for (const [where, reading] of [[STANDARD, standard], [MINIMUM, narrow]] as const) {
+      claim(
+        reading.branch !== null && reading.runtime !== null && reading.agentName !== null,
+        `at ${where} the fixture must draw a branch and a selected agent; an absent label ` +
+          `cannot prove the cluster's order`,
+      );
+      claim(
+        reading.branch!.scrollWidth <= reading.branch!.clientWidth,
+        `at ${where} the branch needs ${reading.branch!.scrollWidth}px but has ` +
+          `${reading.branch!.clientWidth}px; when the branch has no news this chip is the ` +
+          `only place naming it, and it has elided before project and runtime gave up room`,
+      );
+      claim(
+        reading.runtime!.scrollWidth <= reading.runtime!.clientWidth &&
+          reading.agentName!.scrollWidth <= reading.agentName!.clientWidth,
+        `at ${where} the runtime or display name has elided while the project should ` +
+          `be paying this fixture's shortfall`,
+      );
+      theShellIsInsideItsWindow(reading, `ordered cluster at ${where}`);
+    }
+    claim(
+      standard.projectSuffix.scrollWidth <= standard.projectSuffix.clientWidth,
+      `at ${STANDARD} the project is already elided, so this is no longer the fixture ` +
+        `whose cluster is whole before the window narrows`,
+    );
+    claim(
+      narrow.projectSuffix.scrollWidth > narrow.projectSuffix.clientWidth &&
+        narrow.projectSuffix.width < standard.projectSuffix.width,
+      `the project suffix is ${standard.projectSuffix.width}px at ${STANDARD} and ` +
+        `${narrow.projectSuffix.width}px at ${MINIMUM}, with ${narrow.projectSuffix.scrollWidth}px ` +
+        `of text in ${narrow.projectSuffix.clientWidth}px; project text must give way first`,
+    );
+    claim(
+      narrow.branch!.width === standard.branch!.width &&
+        narrow.runtime!.width === standard.runtime!.width &&
+        narrow.agentName!.width === standard.agentName!.width,
+      `narrowing from ${STANDARD} to ${MINIMUM} changed the branch, runtime or display ` +
+        `name width before the project exhausted its suffix`,
     );
   });
 

@@ -176,6 +176,22 @@ surface with its own edge, corner and interior palette, not by being the darkest
 `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it` names which surfaces are below it
 under each chrome, so any of them moving is a decision rather than a drift.
 
+**The glass panel around the terminal well is not built, and the decision is the owner's, taken on
+2026-09-13.** The v3 specification asks for one: the well sits inside a panel of the chrome's glass,
+blurring whatever is behind it. Three refusals already in the tree argued against building it, and
+none of them was written for this question. `app.zones.dom.test.tsx` walks the terminal stack's
+ancestors for `backdrop-filter` by name and asserts the stack carries no border, which is the v3
+shell's own decision that the well *is* the surface rather than a thing sitting on one. `themes.ts`
+and `glow.css` each say that blur over a flat background is invisible, which is what is behind that
+stack. So a glass panel here would buy a compositing pass on every frame for an effect nothing can
+see, and the card's edge stays what it already is: its accent bar and its header's hairline.
+
+What that costs is worth naming rather than hiding. The specification's own material for the well is
+not in the product, and the measurement written to time the blur's frame cost, row (1) of the form A
+section in `docs/PERFORMANCE.md`, has nothing to time and stays recorded as not taken with that
+reason. If the well is ever given a ground that something shows through, the three refusals above are
+where the argument restarts, and each of them is a test rather than an opinion.
+
 **The two wells are one step apart under Paper and a real step apart under Graphite.** The design makes
 Paper's ordinary well *white*; Paper here keeps a dark well and takes the same `#050506` floor,
 which is the one place the product is knowingly quieter than the design. **That is a refusal rather
@@ -201,13 +217,26 @@ one region, and reading the Graphite column as interchangeable is how a list end
 divider colour: invisible under Graphite and a grid under Paper.
 
 **What the inside of the well is drawn with does not move with the chrome**, so a screenshot of output is
-the same artefact under any chrome and on either well. Six properties, one value each:
+the same artefact under any chrome and on either well. Ten properties, one value each:
 `--tervin-well-raised` `#141418`, `--tervin-well-hairline` `#19191B`, `--tervin-well-ink` `#F4F4F6`,
-`--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`.
+`--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`,
+`--tervin-well-card` `#12131A`, `--tervin-well-green` `#4ADE80`, `--tervin-well-red` `#D77D79`,
+`--tervin-well-path` `#22D3EE`.
 They sit in the chrome table even though no chrome varies them, because that is the set
 `chrome.test.ts` measures and a well-interior colour defined outside it could go below the floor
 unnoticed. `--tervin-well-raised` moved with the two-well change, since at `#0D0D10` a bar drawn on
 the well was a step *below* the lifted well.
+
+The last four arrived with the Block card of phase 2d and each is a colour the well needed and did
+not have. `--tervin-well-card` is the ground a command's own rows are tinted with: the design's
+`rgba(18, 19, 26, 0.55)` written opaque, because it reaches the screen through xterm's
+`backgroundColor`, which takes `#RRGGBB` and masks the alpha byte off. It sits above the lightest
+well any chrome writes and below `--tervin-well-raised`, so a card lifts off the grid and a strip
+still lifts off a card. The obvious alternative, each chrome's own `blockHover`, is `#F4F4F7` under
+Paper, which is a near-white tint painted behind glyphs every palette draws light. Green and red are
+how a Block ends, and `--tervin-well-amber` was already spoken for by *Tervin stopped watching*,
+which is a third thing. `--tervin-well-path` is the cyan the instant-reject list names as the one
+accent-as-text exception; the well's accent is violet, so a path could not take it.
 
 The selection colour is the chrome's too, and it is **three** values: `rgba(139,92,246,0.35)` under
 Glow, `rgba(98,92,255,0.33)` under Graphite and `rgba(68,66,208,0.22)` under Paper, each with an
@@ -851,6 +880,28 @@ rather than restating it, and measures the bar, the rail and the well against it
   palette pill goes first, from the design's own 480 as a *cap* down to its own min-content, which is
   the width at which it still says its name and shows its chord; the right-hand cluster's labels elide
   after that; and the tab row never does, because a tab reading `Setti…` is a place nobody can find.
+  **Inside the right cluster the order is decided, on 2026-09-13:** the identity's project
+  name gives way to its initial first,
+  because that initial survives, the full root stays in the identity's title, and the
+  status bar's directory slot names the focused pane's directory inside the project.
+  That slot follows the pane's directory and falls back to the project root only when
+  the pane has none; the window title is the fixed string `Tervin`. The agent's runtime
+  id gives way to nothing second because the profile's display name stays: the name is
+  what the person chose, while the id is the adapter's vocabulary from configuration.
+  The branch gives way last because, whenever it has no news, the chip is the only place
+  in the window that names it. The status bar names it when it is ahead or behind or an
+  operation is in progress. It also names it when the focused pane has walked out of the
+  project, which is when the chip goes quiet. The person's name shares the project's
+  shrinking column. An optional model shares the runtime's stage; existing caps still
+  elide unusually long runtime, display, model and branch names even in a wide window.
+  Nested flex rows use zero bases for the identity and agent, auto bases for the facts
+  beside them, and intrinsic minima: each earlier label reaches its floor before the
+  next row shrinks. The identity's floor is one glyph of the project name, written as
+  `1ch` in the face the initial is drawn in, because a truncating label is nowrap and its
+  min-content is the whole label. Proportional shrink weights cannot promise that order.
+  Retaining the display name also raises the cluster's final floor: the worst-case
+  arithmetic at 1440 no longer funds the whole 480 pill, although it still funds the
+  pill's own minimum at 1280. The 480 remains a cap, available in wider windows.
   `.glow-topbar` is a grid and the order is its three tracks: `max-content` for the lockup and the
   tabs, `minmax(min-content, 1fr)` for the pill, `minmax(0, max-content)` for the cluster. Grid feeds
   the cluster's `max-content` limit before it expands the flexible centre, which is what makes the
@@ -888,10 +939,10 @@ rather than restating it, and measures the bar, the rail and the well against it
   chose, and the three breakpoints in the table above hide nothing, which is what let it go.
 - **The context inspector force-closes below the width at which the well would hold fewer than 80 columns,
   and that width is computed rather than chosen.** 330 of inspector, 14 of surface padding each side and
-  14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 15px scrollbar gutter; plus the
+  14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 14px scrollbar gutter; plus the
   file explorer and a vertical tab strip when either is on, because both stand between the window edge and
   the well; against a cell measured at 8.0361px at the default `fontSize: 13` and scaled from there. At
-  the defaults that is **1048px**; with the explorer open it is around 1374, and at `fontSize: 20` around
+  the defaults that is **1047px**; with the explorer open it is around 1374, and at `fontSize: 20` around
   1395. A force-close is the *layout's* answer and is
   held apart from the user's, so widening the window reopens what was asked for; and while it is in force
   `⌘B` says why rather than toggling a column that cannot be drawn.

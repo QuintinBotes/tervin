@@ -245,7 +245,7 @@ describe("a choice among alternatives", () => {
     const lists = () => [...dialog.querySelectorAll('[role="tablist"]')];
 
     // Derived rather than written, so a fifth renderer or a third `+` action is not a
-    // failure here: tab position, the `+` button, the composer's three modes and the four
+    // failure here: tab position, the `+` button, the composer's three modes, and the
     // renderers. The explorer's two sides are absent because the explorer is hidden by
     // default, which the next assertion is what proves.
     expect(lists().length, "a choice row in the Appearance section lost its control").toBe(4);

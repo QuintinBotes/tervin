@@ -418,6 +418,38 @@ export async function settle(): Promise<void> {
 }
 
 /**
+ * Remove every key `ui/src/lib/renderer.ts` writes to localStorage: the force pin, the
+ * crash-in-progress marker, and the two that record a fallback once one has happened.
+ *
+ * All four, always, rather than only the one a given caller happens to have written
+ * itself. WKWebView keeps a page's localStorage for `tauri://localhost` under the
+ * developer's own `~/Library/WebKit/tervin/...`, not under whatever HOME a harness or a
+ * pipeline sets (see `wdio.conf.ts`'s own note on that path), so this store is one thing
+ * shared by every build carrying the `tervin` identifier, the owner's own ordinary launch
+ * included.
+ *
+ * A stop before the first painted frame is why clearing less than all four is not enough.
+ * `chooseRenderer` clears `tervin.renderer.attempt` once a frame lands, so the marker
+ * survives only a run that never reached that point, which is what SIGTERM produces when
+ * it lands mid launch, and both this harness and `scripts/warden.mjs` stop the app with
+ * signals. Reading that marker later cannot tell a stop from a crash, so the ladder steps
+ * down, writes `fellBack` and `fellBackFrom`, and the next launch shows the switch notice
+ * even though nothing crashed. A cleanup that removes only the pin it set leaves those two
+ * behind for the next launch, on this suite or on a person's own Tervin, to find.
+ *
+ * So every caller uses this rather than removing keys by hand: the suite's own `before`
+ * hook, and `renderer-comparison.e2e.ts`'s pin and unpin.
+ */
+export async function clearRendererState(): Promise<void> {
+  await browser.execute(() => {
+    localStorage.removeItem("tervin.renderer.force");
+    localStorage.removeItem("tervin.renderer.fellBack");
+    localStorage.removeItem("tervin.renderer.fellBackFrom");
+    localStorage.removeItem("tervin.renderer.attempt");
+  });
+}
+
+/**
  * How many notices a pin will dismiss before it decides the stack is refilling.
  *
  * The toast host scrolls rather than growing past a quarter of the window, which is about
@@ -987,7 +1019,7 @@ async function photograph(
  * renderer injects `@keyframes blink_block_${terminalClass}` at `1s step-end infinite` for
  * the cursor, one per terminal instance, and this application had stepped down to that
  * renderer — which is what `SIGTERM` teardown does over enough runs, as `clearNoticeRail`
- * records. The WebGL and canvas renderers paint the cursor and inject nothing. So the
+ * records. The WebGL renderer paints the cursor and injects nothing. So the
  * throw was accusing Tervin's interface of a design violation belonging to a dependency,
  * on a machine state this harness produces routinely, and it took every picture in the
  * suite with it — the failure §23.7 says gets a visual suite deleted, arriving from the
@@ -1287,15 +1319,16 @@ function probeForCapture(selector: string, card: boolean, locate: string[]) {
    * Read off the document rather than out of the application's own state, which would
    * need a hook into `ui/src` that exists only for this. xterm's DOM renderer names
    * itself: it adds `xterm-dom-renderer-owner-<n>` to the terminal element and draws
-   * rows of spans. The other two paint into a canvas and put nothing else in the
-   * document, so this cannot tell WebGL from canvas and says so rather than guessing.
+   * rows of spans. WebGL paints into a canvas and puts nothing else in the document.
+   *
+   * The canvas answer used to be ambiguous, because a 2D canvas renderer sat between the
+   * two and left the same mark. xterm.js 6.0.0 published no canvas addon, so a canvas
+   * under `.xterm-screen` now has exactly one author.
    */
   function whichRendererDrewTheTerminal(): string {
     if (document.querySelector(".xterm") === null) return "no terminal on screen";
     if (document.querySelector('[class*="xterm-dom-renderer-owner-"]') !== null) return "dom";
-    if (document.querySelector(".xterm-screen canvas") !== null) {
-      return "canvas or webgl (the document cannot tell them apart)";
-    }
+    if (document.querySelector(".xterm-screen canvas") !== null) return "webgl";
     return "unrecognised: a terminal is mounted and neither renderer's mark is on it";
   }
 
@@ -1510,6 +1543,20 @@ export interface SurfaceSpec extends SurfaceRef {
   readonly minus?: readonly SurfaceRef[];
 }
 
+/**
+ * One surface to locate, named in the words a failure message should use.
+ *
+ * `SurfaceRef` plus `what` and nothing else, `readSurfaceBoxes`'s input rather than
+ * `SurfaceSpec`, because `readSurfaceBoxes` reads one box and has nowhere to subtract a
+ * `minus` list from. A caller passing `SurfaceSpec` values that carry occluders meant for
+ * `measureSurfaces` would have that field read and dropped without a sign it happened;
+ * leaving it off this type turns that omission into a compile error instead.
+ */
+export interface SurfaceLocation extends SurfaceRef {
+  /** What this surface *is*, for a message: "the well", "the palette's card". */
+  readonly what: string;
+}
+
 /** What one surface was measured to be painted, and how sure that reading is. */
 export interface SurfaceFill {
   readonly what: string;
@@ -1533,13 +1580,18 @@ export interface SurfaceFill {
  * guessed would report the wrong token with full confidence. Under it, `measureSurfaces`
  * refuses and prints the share rather than answering.
  *
- * Not tuned to what was measured, but well clear of it, which is the check worth having:
- * across both chromes the shipped surfaces come out at 92.0–92.1% (the top bar, whose
- * labels and buttons are the rest), 92.5% (the status rail), 99.1% (the page in the
- * gutter) and 99.2–99.6% (the well with one shell prompt on it). With a dialog open the
- * well drops to 92.4–97.2%, where the card's `--shadow-overlay` falls on it outside the
- * rect subtracted for the card itself. The lowest of the lot is the card, 89.3%, being
- * mostly rows of text. Every one is nearly twice the bound.
+ * Not tuned to what was measured, but well clear of it, which is the check worth having.
+ * On the bare frame, across both chromes, the well reads 93.1–93.8% of its 1,019,008
+ * pixels, the top bar 76.1%, the status rail 88.0–88.1% and the page in the gutter 81.5%.
+ * With the command palette open, the well is no longer one of the surfaces this bound is
+ * checked against: its box is entirely under the card or the shadow the card casts, so
+ * that frame has `readSurfaceBoxes` locate it and `coversTheSurface` assert the geometry,
+ * instead of asking `measureSurfaces` for a colour that would be a gradient graded by the
+ * shadow rather than a fill. What is measured there instead is the card, at 88.7–88.8% of
+ * its 1,713,600 pixels, and the same top bar, status rail and gutter with the card
+ * subtracted, at 76.1–76.2%, 88.0–88.1% and 72.7–82.2%. The lowest of all of it, 72.7%
+ * (the gutter, under Paper, with the card open), is still comfortably over the bound, so
+ * 0.5 holds for every surface this file still asks `measureSurfaces` to answer for.
  */
 const MIN_FILL_SHARE = 0.5;
 
@@ -1628,6 +1680,126 @@ export async function measureSurfaces(specs: readonly SurfaceSpec[]): Promise<Su
       share: fill.share,
       counted: fill.counted,
       rect,
+    };
+  });
+}
+
+/** A box in CSS pixels, as `getBoundingClientRect` reports it. */
+export interface CssBox {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The one `box-shadow` an element draws, in the four lengths the computed value gives. */
+export interface CastShadow {
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly blur: number;
+  readonly spread: number;
+  /** The computed string, so a failure can print what the WebView actually resolved. */
+  readonly raw: string;
+}
+
+/** Where one named surface is, and what it casts onto whatever is behind it. */
+export interface SurfaceBox {
+  readonly what: string;
+  readonly rect: CssBox;
+  /** `null` when the element draws no shadow, or when its value cannot be parsed. */
+  readonly shadow: CastShadow | null;
+}
+
+/**
+ * Where each named surface is, without photographing anything.
+ *
+ * The companion to `measureSurfaces` for the questions that are about geometry rather
+ * than about paint, and it exists because there is now one of those: an overlay card
+ * under the v3 shell is larger than a pane's well, so "what colour is the well with a
+ * card over it" has no answer, and "does the card cover the well" is the question that
+ * replaced it. Asking that of a photograph would be asking it of the pixels the card
+ * left, which is the reading that stopped meaning anything.
+ *
+ * One round trip for every surface, for the reason `measureSurfaces` takes one frame for
+ * all of them: two boxes read across a resize describe two layouts, and a containment
+ * computed across that gap is arithmetic about a window that never existed.
+ *
+ * The shadow comes back with the box because an occluder's reach is the union of the two.
+ * `--shadow-overlay` is drawn outside the card's border box, so a card that covered a
+ * surface exactly would still leave no pixel of it unlit, and a claim that looked only at
+ * the border box would call those pixels readable.
+ */
+export async function readSurfaceBoxes(specs: readonly SurfaceLocation[]): Promise<SurfaceBox[]> {
+  const reading = await browser.execute(
+    probeForSurfaceBoxes,
+    specs.map((spec) => ({
+      what: spec.what,
+      selector: spec.selector,
+      card: spec.card === true,
+    })),
+  );
+  return reading.map((surface) => {
+    if (surface.rect === null) {
+      throw new Error(
+        `${surface.what} was asked for as ${surface.selector}${surface.card ? " (its card)" : ""} ` +
+          `and ${surface.matches === 0 ? "nothing matches it" : "the match wraps nothing"}, so ` +
+          `there is no surface to locate.`,
+      );
+    }
+    if (surface.matches > 1) {
+      throw new Error(
+        `${surface.matches} elements match ${surface.selector}, and ${surface.what} is one ` +
+          `surface. Locating the first would be a reading about whichever one the document ` +
+          `happens to order first, which is not something a failure could be acted on.`,
+      );
+    }
+    return { what: surface.what, rect: surface.rect, shadow: parseShadow(surface.shadow) };
+  });
+}
+
+/**
+ * The four lengths of a computed `box-shadow`, or `null` for an element that casts none.
+ *
+ * The colour is stripped before the lengths are matched, and that is not tidiness: the
+ * computed form leads with `rgba(4, 4, 6, 0.28)`, whose four numbers would otherwise be
+ * taken for the offsets. An unparseable value comes back as `null` rather than as zeros,
+ * because a caller growing a box by a shadow it could not read should be told the reach
+ * is unknown instead of being handed a reach of nothing.
+ *
+ * Only the first shadow of a list, which is what the one caller needs and all the product
+ * writes; a second layer would be a wider claim than this is able to make.
+ */
+function parseShadow(raw: string): CastShadow | null {
+  if (raw === "" || raw === "none") return null;
+  const lengths = raw
+    .replace(/rgba?\([^)]*\)/g, "")
+    .split(",")[0]!
+    .match(/-?\d*\.?\d+px/g);
+  if (lengths === null || lengths.length < 3) return null;
+  const px = lengths.map((value) => Number.parseFloat(value));
+  return { offsetX: px[0]!, offsetY: px[1]!, blur: px[2]!, spread: px[3] ?? 0, raw };
+}
+
+/**
+ * Locate every named surface and read the shadow it casts, in one pass over the page.
+ *
+ * A top-level function for the reason `probeForSurfaceRegions` gives: `browser.execute`
+ * serialises it, so it closes over nothing and its helpers are nested rather than shared
+ * with the other probes in this file.
+ */
+function probeForSurfaceBoxes(specs: Array<{ what: string; selector: string; card: boolean }>) {
+  return specs.map((spec) => {
+    const hosts = document.querySelectorAll(spec.selector);
+    const host = hosts[0] ?? null;
+    const el = host === null ? null : spec.card ? host.firstElementChild : host;
+    const rect = el === null ? null : el.getBoundingClientRect();
+    return {
+      what: spec.what,
+      selector: spec.selector,
+      card: spec.card,
+      matches: hosts.length,
+      rect: rect === null ? null : { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      shadow: el === null ? "" : window.getComputedStyle(el).boxShadow,
     };
   });
 }
@@ -2101,7 +2273,7 @@ export interface BaselineRecord {
   readonly crop: DeviceRect;
   /**
    * Which renderer was drawing the terminal, in the words `probeForCapture` reads off
-   * the document — `dom`, `canvas or webgl (…)`, or that no terminal was on screen.
+   * the document: `dom`, `webgl`, or that no terminal was on screen.
    *
    * **Recorded and deliberately not compared**, which is the opposite of every field in
    * `CaptureConditions` and needs the argument stated. The renderer is exactly the kind
@@ -2128,8 +2300,8 @@ export interface BaselineRecord {
  *
  * Zero rather than `image.ts`'s `DEFAULT_COLOUR_THRESHOLD` of 0.02, and the difference
  * between the two is the difference between the questions they answer. That default is
- * sized for a *renderer generation changing under the same string* — the WebGL to canvas
- * to DOM step-down after a GPU crash — which repaints the terminal. Nothing in this
+ * sized for a *renderer generation changing under the same string*, the WebGL to DOM
+ * step-down after a GPU crash, which repaints the terminal. Nothing in this
  * lane photographs the terminal (see `NEVER_IN_A_BASELINE`), and the chrome around it is
  * drawn by the webview's own compositor, which two runs of the same build on the same
  * display do identically.

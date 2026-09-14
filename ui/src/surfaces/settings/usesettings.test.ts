@@ -290,11 +290,12 @@ describe("the sentences the appearance section reads back", () => {
   });
 
   it("names_the_rung_a_fallback_stepped_down_from_only_when_one_was_recorded", () => {
-    expect(rendererFellBackNote("webgl", "canvas")).toBe(
-      "A previous run stopped responding while using WebGL, so Tervin stepped down to canvas and has stayed there since.",
+    expect(rendererFellBackNote("webgl", "dom")).toBe(
+      "A previous run stopped responding while using WebGL, so Tervin stepped down to DOM and has stayed there since.",
     );
-    // An install that carried the record across an update has no origin, and guessing the
-    // rung would be the honesty rule failing in the one row it exists to keep.
+    // An install that carried the record across an update has no origin, and neither has
+    // one naming the canvas rung xterm.js 6.0.0 took away. Guessing the rung would be the
+    // honesty rule failing in the one row it exists to keep.
     const noOrigin = rendererFellBackNote(null, "dom");
     expect(noOrigin).toContain("was not recorded");
     expect(noOrigin).not.toContain("while using");
@@ -302,8 +303,11 @@ describe("the sentences the appearance section reads back", () => {
 
   it("writes_a_renderer_in_prose_because_webgl_is_a_key_and_not_a_name", () => {
     expect(RENDERER_NAMES.webgl).toBe("WebGL");
-    expect(RENDERER_NAMES.canvas).toBe("canvas");
     expect(RENDERER_NAMES.dom).toBe("DOM");
+    // Two rungs, and the table is the one place a third would have to be written down to
+    // be drawn anywhere. `Object.keys` rather than an absence of `canvas`, so a rung
+    // added without a name fails here as well as a rung removed without one.
+    expect(Object.keys(RENDERER_NAMES).sort()).toEqual(["dom", "webgl"]);
   });
 });
 

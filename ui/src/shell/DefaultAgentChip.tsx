@@ -57,12 +57,12 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
   }, [open]);
 
   return (
-    <div style={{ position: "relative", display: "inline-flex" }} onClick={(e) => e.stopPropagation()}>
+    <div className="glow-topbar-agent" onClick={(e) => e.stopPropagation()}>
       <Button
         variant="ghost"
         size="band"
-        // It gives way: what it holds is a runtime id and a model name, and an ellipsis on
-        // those is better than a bar drawn past the window's right edge.
+        // The runtime and optional model yield the room; the name retains its own cap.
+        // glow.css supplies the intrinsic floor so the branch cannot take this room first.
         shrink
         testId="default-agent-chip"
         pressed={open}
@@ -83,17 +83,17 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
             />
             {/* The adapter's id, in the chrome's mono at the chip rung: machine
                 vocabulary, and `base.css` already argues that it should look like it. */}
-            <span className="mono dim truncate" style={{ maxWidth: 96 }}>
+            <span className="mono dim truncate glow-topbar-runtime" data-testid="default-agent-runtime">
               {profile.runtime_id}
             </span>
             <span className="ctl-split" aria-hidden="true" />
-            <span className="truncate" style={{ maxWidth: 130 }}>
+            <span className="truncate glow-topbar-agent-name" data-testid="default-agent-name">
               {profile.name}
             </span>
             {profile.model && (
               <>
                 <span className="ctl-split" aria-hidden="true" />
-                <span className="mono dim truncate" style={{ maxWidth: 130 }}>
+                <span className="mono dim truncate glow-topbar-model" data-testid="default-agent-model">
                   {profile.model}
                 </span>
               </>

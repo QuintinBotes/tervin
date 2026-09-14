@@ -54,7 +54,7 @@ export function GitChip() {
       onClick={() => s.setSurface("review")}
     >
       <IconBranch size={12} />
-      <span className="mono truncate" style={{ maxWidth: 130 }}>
+      <span className="mono truncate glow-topbar-branch" data-testid="git-chip-branch">
         {branch}
       </span>
       {git.dirty && (

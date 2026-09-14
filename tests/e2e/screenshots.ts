@@ -46,6 +46,14 @@
  * halves — what is compared, and what is only photographed — and says what a committed
  * picture is worth off the machine it was taken on, because "there are baselines" reads as
  * "this is checked everywhere, on any machine" and neither clause of that is true.
+ *
+ * A sixth time, and it is the count swinging back. Twelve pictures were recorded against the
+ * v3 shell on 2026-09-13, so "there are none in it", "It is empty" and "until the pictures
+ * are recorded again it goes red saying there is nothing to compare against" are all false
+ * together, and the last of them is the one that would mislead worst: a reader holding a red
+ * visual run would be told by that run's own artefacts that the failure cannot be a picture
+ * having stopped matching. The count is in the note rather than the reason, because this
+ * sentence has now been wrong in both directions and a number is the part that moves.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -97,19 +105,19 @@ fails, and the only record of what the window held at a commit. Most of what a d
 change moves — spacing, a label's wording, a border — turns no run red, and no file in
 this directory will tell you about it unless you open it and look.
 
-There is a place for baselines and there are none in it. tests/e2e/baselines/ stores the
+There is a place for baselines and there are twelve in it. tests/e2e/baselines/ stores the
 top bar, the status bar and one overlay card, under both chromes, at 1280 and 1440 CSS
-pixels, the window minimum and the width the window opens at. It is empty: the v3 shell
-replaced both bands and moved the minimum, so all twelve committed pictures were pictures
-of something the product no longer draws, and they were deleted rather than left failing.
+pixels, the window minimum and the width the window opens at. It was empty until 2026-09-13:
+the v3 shell replaced both bands and moved the minimum, so the twelve pictures stored before
+that were pictures of something the product no longer draws, and they were deleted rather
+than left failing. The twelve in it now were recorded against the v3 shell.
 tests/e2e/visual.e2e.ts photographs those three surfaces at both widths and requires each to
-match the picture beside it, so a run does go red for what a window looked like, and until
-the pictures are recorded again it goes red saying there is nothing to compare against.
+match the picture beside it, so a run does go red for what a window looked like.
 A failure writes its diff to artifacts/e2e/visual/, not to this directory, and names the
 surface, the chrome and the width in the filename. pnpm e2e:baseline is what accepts one: it
 prints every diff it found, with how many pixels are marked in each, and refuses to touch a
-picture nobody named. tests/e2e/baselines/README.md is why it works that way, and it also
-says why the directory is empty.
+picture nobody named. tests/e2e/baselines/README.md is why it works that way, and it says
+what each picture was taken on.
 
 Three surfaces are compared. Everything else in these frames is only photographed.
 

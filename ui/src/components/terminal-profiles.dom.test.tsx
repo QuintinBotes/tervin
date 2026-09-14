@@ -197,7 +197,8 @@ describe("a profile's theme", () => {
     await waitFor(() => expect(paneObservability("pane_plain")).toEqual({ kind: "observed" }));
 
     const viewportOf = (view: ReturnType<typeof render>) =>
-      (view.container.querySelector(".xterm-viewport") as HTMLElement).style.backgroundColor;
+      (view.container.querySelector(".xterm-scrollable-element") as HTMLElement).style
+        .backgroundColor;
 
     expect(paneRenderedColours(withProfile)!.foreground).toBe(
       findPalette("parchment").foreground,

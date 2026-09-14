@@ -20,14 +20,17 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Shell } from "./Shell";
+import { TopBar } from "./TopBar";
+import * as api from "../lib/api";
 import { SURFACES, TAB_SURFACES, runAction } from "../App";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { keymapFor } from "../lib/keymap";
 import { installBrowserGaps } from "../app.harness";
+import { leaf } from "../lib/panes";
 
 /**
  * The Glow stylesheet, as text.
@@ -95,6 +98,86 @@ function mountShell() {
 }
 
 describe("the shell's grid", () => {
+  it.each([null, "claude-opus-4-5"])(
+    "keeps_the_ordered_label_groups_and_project_initial_in_a_narrow_bar_with_model_%s",
+    async (model) => {
+      // jsdom does not lay out grid or flex, even inside a fixed-width mount. Asserting
+      // clientWidth or a DOMRect here would compare zeros and prove nothing. This checks
+      // the real bar's nesting and labels; columns.test.ts holds their stylesheet rules,
+      // and shell-width.e2e.ts measures the actual 1440 to 1280 loss in WebKit.
+      vi.spyOn(api, "gitIdentity").mockResolvedValue({ name: "Quintin Botes", email: null });
+      const root = "/Users/dev/Projects/tervin";
+      useWorkspace.setState({
+        environment: { project_root: root } as api.ShellEnvironment,
+        agents: {
+          profiles: [{
+            id: "work", name: "Work account", runtime_id: "claude-code", binary: "claude",
+            args: [], env: {}, model, permission_mode: null, badge: null, sensitive: false,
+          }],
+          profiles_path: "/Users/dev/.tervin/agents.toml", tiers: {},
+          default_profile: "work", launch_options: {}, mcp_path: "/Users/dev/.tervin/mcp.json",
+        },
+        activeProfileId: "work",
+        profileMenuOpen: false,
+        gitStatus: {
+          root, branch: "main", head_sha: "3f2ad19", detached: false, upstream: null,
+          ahead: 0, behind: 0, files: [], dirty: true, operation_in_progress: null,
+        },
+        panes: {
+          pane_1: {
+            id: "pane_1", title: "Shell", cwd: root, threadId: null,
+            exited: false, exitCode: null, bell: false,
+          },
+        },
+        tabs: [{
+          id: "tab_1", title: "Tab", titlePinned: false, root: leaf("pane_1"),
+          activePaneId: "pane_1", zoomedPaneId: null,
+        }],
+        activeTabId: "tab_1",
+      });
+
+      // 1280 is the configured minimum, the window where the reported loss occurred.
+      const view = render(
+        <div style={{ width: 1280 }}>
+          <TopBar keymap={keymapFor({}, [])} waitingCount={0} />
+        </div>,
+      );
+      await waitFor(() => expect(screen.getByTestId("identity-user").textContent).toContain("Quintin Botes"));
+      const cluster = view.container.querySelector(".glow-topbar-right")!;
+      const facts = cluster.querySelector(".glow-topbar-facts")!;
+      const launch = facts.querySelector(".glow-topbar-launch")!;
+      const agent = launch.querySelector(".glow-topbar-agent")!;
+      const identity = screen.getByTestId("identity-user").closest(".glow-kebab-wrap")!;
+      expect(facts.parentElement).toBe(cluster);
+      expect(launch.parentElement).toBe(facts);
+      expect(identity.parentElement).toBe(cluster);
+      expect(cluster.lastElementChild).toBe(identity);
+      expect([...launch.children]).toEqual([agent, screen.getByTestId("git-chip")]);
+      expect(screen.getByTestId("default-agent-chip").parentElement).toBe(agent);
+      expect(screen.getByTestId("default-agent-runtime").textContent).toBe("claude-code");
+      expect(screen.getByTestId("default-agent-name").textContent).toBe("Work account");
+      expect(screen.queryByTestId("default-agent-model")?.textContent ?? null).toBe(model);
+      expect(screen.getByTestId("git-chip-branch").textContent).toBe("main");
+      // Tests locate facts by id; these classes connect the rendered facts to the
+      // stylesheet's ordering rules without making test ids part of the design API.
+      for (const [id, className] of [
+        ["default-agent-runtime", "glow-topbar-runtime"],
+        ["default-agent-name", "glow-topbar-agent-name"],
+        ["git-chip-branch", "glow-topbar-branch"],
+      ] as const) {
+        expect(screen.getByTestId(id).classList.contains(className)).toBe(true);
+      }
+      if (model !== null) {
+        expect(screen.getByTestId("default-agent-model").classList.contains("glow-topbar-model")).toBe(true);
+      }
+      const project = screen.getByTestId("identity-project");
+      expect(project.textContent).toBe("tervin");
+      expect(project.title).toBe(root);
+      expect(project.firstElementChild?.textContent).toBe("t");
+      expect(project.querySelector(".truncate")?.textContent).toBe("ervin");
+    },
+  );
+
   it("is_a_fifty_six_pixel_bar_over_a_rail_and_the_surface_beside_it", () => {
     mountShell();
 
