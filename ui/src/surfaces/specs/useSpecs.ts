@@ -61,6 +61,26 @@ export function specsHeader(
   return { title: thread?.title ?? "Specs", line: provenance };
 }
 
+/**
+ * The Tasks a proposed plan would file, from the steps as the reader left them.
+ *
+ * A skipped step is not filed, because skipping one is the reader saying it should not
+ * happen and a card for it would be work somebody has already declined. Nothing else is
+ * dropped: a step whose description is blank is sent as it is and refused by the host,
+ * which puts the refusal in front of the reader rather than filing a shorter list than
+ * they approved and saying nothing.
+ *
+ * The files a step expects to touch become the Task's body, verbatim and one per line.
+ * They are the agent's own claim about the step and belong on the card it becomes.
+ */
+export function proposedTasks(
+  steps: { description: string; touches: string[]; skipped: boolean }[],
+): api.ProposedTask[] {
+  return steps
+    .filter((step) => !step.skipped)
+    .map((step) => ({ title: step.description, body: step.touches.join("\n") }));
+}
+
 /** What the surface reads and what it can do about it. */
 export interface SpecsView {
   /** Every Spec in the project, or the empty list once the read has answered. */
@@ -84,6 +104,16 @@ export interface SpecsView {
   save: () => void;
   approve: () => void;
   resolve: (questionId: string, resolution: string) => void;
+  /**
+   * File a proposed plan's Tasks under the selected Spec.
+   *
+   * **Where they land is the host's answer and not this surface's.** Ruling R5 read with
+   * decision 25: ready for an agent under a Spec somebody approved, in Backlog under one
+   * nobody has. The sentence beside the control says the rule and the notice afterwards
+   * says what happened, rather than this module predicting it and being the fourth copy
+   * of a rule that already exists in two places.
+   */
+  fileProposedTasks: (tasks: api.ProposedTask[]) => void;
   /**
    * Whether this Spec can be approved from here at all.
    *
@@ -246,6 +276,34 @@ export function useSpecs(): SpecsView {
       .finally(() => setBusy(false));
   }, [adopt, detail, draft, reviewed, pushNotice]);
 
+  const fileProposedTasks = useCallback(
+    (tasks: api.ProposedTask[]) => {
+      if (!detail || tasks.length === 0) return;
+      const id = detail.summary.id;
+      setBusy(true);
+      void api
+        .planGateApprove(id, tasks)
+        .then(async (filed) => {
+          const where =
+            filed.status === "ready_for_agent"
+              ? "ready for an agent"
+              : "in Backlog until this Spec is approved";
+          pushNotice(
+            filed.created.length === 1
+              ? `One Task filed under this Spec, ${where}.`
+              : `${filed.created.length} Tasks filed under this Spec, ${where}.`,
+          );
+          // The Spec is read again rather than the count being incremented here, because
+          // the count is the host's answer about the board and this surface has just
+          // changed what that answer is.
+          adopt(await api.specRead(id), null);
+        })
+        .catch((e: unknown) => pushNotice(describeError(e)))
+        .finally(() => setBusy(false));
+    },
+    [adopt, detail, pushNotice],
+  );
+
   const revalidate = useCallback(() => {
     if (!detail) return;
     const id = detail.summary.id;
@@ -297,5 +355,6 @@ export function useSpecs(): SpecsView {
     notApprovable,
     resolve,
     revalidate,
+    fileProposedTasks,
   };
 }

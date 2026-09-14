@@ -231,10 +231,21 @@ adding it is a decision somebody has to make on purpose rather than a line that 
 draws with every column's drop status and pins the complete set of refused drops, with the reason
 each one is right, failing when that set changes in either direction. Nothing bound the two
 before it, which is how a column could offer a drop the table refused while thirty tests passed.
-The list is also what task 8 draws from: R9 requires a refused drop to be *shown* as refused, and
-a board with no list of refusals has nothing to show. Four drops stay refused and all four are
-correct, three of them because work nobody has started or that is currently blocked has no result
-to review.
+The list is `REFUSED_DROPS` and it is exported rather than living in that module's test block,
+where it was written: R9 requires a refused drop to be *shown* as refused, so shipping code needs
+the reason, and the interface's own mirror reads this file as text and would otherwise be reading
+a private fixture. Four drops stay refused and all four are correct, three of them because work
+nobody has started or that is currently blocked has no result to review.
+
+**The table exists twice, and `ui/src/lib/board.ts` is the copy.** A drag has to know which
+columns will take the card under the pointer while the pointer is still moving, and asking the
+host is a round trip per frame, so the edges, the columns and the refusals are mirrored in
+TypeScript. `board.transitions.test.ts` reads `status.rs` as text and imports the mirror as code,
+and compares all three: the edges, each column's title, statuses and single drop status, and
+`REFUSED_DROPS` with the reason on each entry. Three things can drift and the test that checked
+only the edges would have caught one of them. The mirror is the first line of the defence and
+`task_move` is the second, which is the only arrangement where a mirror that is wrong is a
+gesture that does not work rather than a card landing in a status nobody chose.
 
 A column names **one** drop status, and that is a ruling rather than a reading. Section 7 makes
 the drop targets `legalTargets(src)` intersected with the column's statuses, and section 8.4
@@ -1065,7 +1076,8 @@ lying about what the file says. `no_route_here_writes_or_runs_anything` in `work
 scans this module's source too, for the reason the paragraph above gives about the other three.
 
 **`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
-do.** The six `spec_*` commands of spec section 8.5 live there rather than in `commands.rs`,
+do.** The six `spec_*` commands of spec section 8.5 live there, and so do the seven `task_*`
+commands and `plan_gate_approve`, rather than in `commands.rs`,
 which is a second file of `#[tauri::command]`s and therefore carries a second path argument in
 its own `//!` header; `every_command_here_is_named_in_the_path_argument_above` holds it the way
 `the_path_audit_names_every_command_that_takes_one` holds the first. None of the six takes a path
@@ -1116,6 +1128,29 @@ wrote would otherwise name a row in your database. It is stored as `declared_id`
 two files in one project claiming one id is a fact about the repository, and the honest answer is
 to say so on both rows rather than to pick a winner, because picking one hands a reviewed Spec's
 state to a copy nobody has read.
+
+**A Task carries the same column, and its Spec cannot stand in for it.** That is schema version 3
+and it is the ruling extended rather than repeated, because the obvious cheaper answer does not
+work: scoping a Task through `spec_id` loses exactly the two kinds of Task that have none, the one
+a person files directly, which decision 25 gives a status of its own, and the one a deleted Spec
+leaves behind, since that foreign key is `ON DELETE SET NULL` precisely so the work done under a
+Spec survives it. A board scoped through the Spec draws neither, which is rows kept and
+unreachable, and the comment on that foreign key promises the opposite. The column also makes the
+key usable: the accepted default mints `<PREFIX>-<n>` from the first four letters of the
+repository name, so two checkouts whose directories start alike both want `TERV-1`, and the unique
+index is `(project_root, key)`. `task_row` is the one door on the command side; it answers "there
+is no Task <id> on this project's board" for a row belonging to another project as well as for one
+that does not exist, because both are true of this board and the difference is a fact about
+somebody else's.
+
+**What decides a new Task's status is the Spec, never the caller**, which is ruling R5 read with
+decision 25. `status_for` is the one place it is answered: `ready_for_agent` under a Spec somebody
+approved, `backlog` under one nobody has, and `ready_for_agent` for a Task with no Spec at all,
+which is a card nobody is waiting on a review for. `TaskDraft` therefore has no `status` field and
+no `key` field: a caller that could choose either could file a card straight into `in_progress`
+under a Spec nobody approved, which is the thing the gate exists to stop. `plan_gate_approve`
+files a whole proposed list through the same function, so the gate decides that the cards exist
+and the Spec decides where they land.
 
 **A spec file the board has never seen is adopted as a `Draft`, which is a write on a read and
 is written down because it is surprising.** The alternative is a summary with no `SpecStatus` at

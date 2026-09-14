@@ -50,14 +50,14 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
 }
 
 /** A walk Tervin is doing itself — not an agent, and the surface has to say so. */
-function walk(): api.Task {
+function walk(): api.BackgroundTask {
   return {
     id: "tsk_walk",
     kind: "project_index",
     title: "Index /Users/dev/Projects/tervin",
     state: "running",
     started_at: new Date().toISOString(),
-  } as unknown as api.Task;
+  } as unknown as api.BackgroundTask;
 }
 
 beforeAll(() => {

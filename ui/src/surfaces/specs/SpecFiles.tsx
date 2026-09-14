@@ -17,11 +17,16 @@
  * person and counted as written, which is the only denominator this product accepts. No
  * other number in this region has a total, and none of them is drawn as a bar.
  *
- * **The board is absent rather than disabled.** Nothing in this phase creates a Task, so
- * the row that would say "these Tasks were filed under this Spec" says how many there are
- * and names `plan_gate_approve` as what files them. Ruling R10: what reaches into a later
- * task is drawn as an absence with the sentence naming it, never as a control that does
- * nothing.
+ * **The plan gate is a control when there is a plan, and a sentence when there is not.**
+ * The row that says "these Tasks were filed under this Spec" carries the count and, where
+ * a Planner Thread has proposed one, the control that files that plan's steps as Tasks.
+ * With no plan on screen there is nothing to file, so the sentence says that rather than a
+ * dim button implying a plan is waiting somewhere. Ruling R10 is the same rule read the
+ * other way: an absence is drawn with the sentence naming what fills it.
+ *
+ * **Where the filed Tasks land is the host's answer.** Ruling R5 with decision 25, and
+ * this region does not predict it: the sentence states the rule, and the notice afterwards
+ * says which of the two happened.
  */
 
 import { useState } from "react";
@@ -61,7 +66,18 @@ const DOCUMENT: React.CSSProperties = {
   wordBreak: "break-word",
 };
 
-export function SpecFiles({ specs }: { specs: SpecsView }) {
+export function SpecFiles({
+  specs,
+  proposed = [],
+}: {
+  specs: SpecsView;
+  /**
+   * The Tasks the plan beside this region would file, already filtered by
+   * `proposedTasks`. Empty where no Thread has proposed a plan, which is the ordinary
+   * case and is drawn as a sentence rather than as a dim control.
+   */
+  proposed?: api.ProposedTask[];
+}) {
   return (
     <section
       className="col"
@@ -126,7 +142,9 @@ export function SpecFiles({ specs }: { specs: SpecsView }) {
         </div>
       )}
 
-      {specs.detail && <SpecDetailPanel specs={specs} detail={specs.detail} />}
+      {specs.detail && (
+        <SpecDetailPanel specs={specs} detail={specs.detail} proposed={proposed} />
+      )}
     </section>
   );
 }
@@ -233,7 +251,15 @@ function SpecRow({
 }
 
 /** The selected Spec in full: what it says, what is open, and what may be done to it. */
-function SpecDetailPanel({ specs, detail }: { specs: SpecsView; detail: api.SpecDetail }) {
+function SpecDetailPanel({
+  specs,
+  detail,
+  proposed,
+}: {
+  specs: SpecsView;
+  detail: api.SpecDetail;
+  proposed: api.ProposedTask[];
+}) {
   const text = specs.draft ?? detail.text;
   const unchanged = text === detail.text;
   const blocking = detail.findings.filter((finding) => finding.blocks_approval);
@@ -409,13 +435,31 @@ function SpecDetailPanel({ specs, detail }: { specs: SpecsView; detail: api.Spec
         </span>
       )}
 
-      {/* Ruling R10: what a later task fills is drawn as an absence naming it. Nothing in
-          this phase turns a proposed plan into Tasks, so the sentence says so rather than
-          a dim button implying it could. */}
+      {/* The plan gate. A control where there is a plan to file and a sentence where
+          there is not, which is ruling R10 read the way round it is usually read: what
+          fills an absence is named, and nothing is drawn as a control that does nothing. */}
+      {proposed.length > 0 && (
+        <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+          <Button
+            variant="ghost"
+            onClick={() => specs.fileProposedTasks(proposed)}
+            title="Files every step of the plan below as a Task under this Spec"
+            testId="spec-file-plan"
+          >
+            {specs.busy
+              ? "Filing"
+              : proposed.length === 1
+                ? "File the 1 proposed Task"
+                : `File the ${proposed.length} proposed Tasks`}
+          </Button>
+        </div>
+      )}
       <span className="meta dim" data-testid="spec-tasks-absent" style={{ textWrap: "pretty", maxWidth: "76ch" }}>
-        {detail.task_count === 0
-          ? "No Tasks are filed under this Spec. Approving a plan below is what files them, and plan_gate_approve is not built in this tree."
-          : "The cards themselves are on the Board."}
+        {detail.task_count > 0
+          ? "The cards themselves are on the Board."
+          : proposed.length > 0
+            ? "No Tasks are filed under this Spec. Approving the plan below files them: ready for an agent under an approved Spec, in Backlog under one nobody has approved."
+            : "No Tasks are filed under this Spec. Approving a proposed plan is what files them, and no Thread on screen has proposed one."}
       </span>
     </div>
   );

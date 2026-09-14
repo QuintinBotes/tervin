@@ -120,7 +120,7 @@ function threeRuntimes(): Record<string, ThreadView> {
 }
 
 /** One background task, so the surface's background section is on screen with them. */
-function walkTask(state: api.TaskState = "running"): api.Task {
+function walkTask(state: api.TaskState = "running"): api.BackgroundTask {
   return {
     id: "tsk_index",
     kind: "project_index",

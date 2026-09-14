@@ -50,7 +50,7 @@ pub use model::{
 };
 pub use status::{
     can_transition, column_for, legal_targets, Column, ColumnId, TaskStatus, COLUMNS,
-    TASK_STATUS_TRANSITIONS,
+    REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
 pub use store::{Store, TaskFilter, WorkError};
 

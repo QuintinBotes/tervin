@@ -30,11 +30,11 @@ use tervin_core::{GateKind, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timest
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Two since phase 3's fix round, and it is its own number rather than a continuation of
+/// Three since phase 3's task 7, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 /// Ordered steps that bring an older database forward, oldest first.
 ///
@@ -63,15 +63,61 @@ const SCHEMA_VERSION: i64 = 2;
 /// The `DEFAULT ''` on `project_root` cannot make the new unique index fail on an
 /// existing file: at schema 1 `specs_slug` already forbade two rows sharing a slug, so
 /// every row collapsing to one project root is still unique on `(project_root, slug)`.
-const UPGRADES: &[(i64, &str)] = &[(
-    2,
-    r#"
+///
+/// **Step 3 is the same ruling reaching `tasks`, and it is not a tidy-up.** Two things
+/// were wrong at schema 2 and each is a defect somebody would have met. A Task carried no
+/// project, so the only scope available to a listing was its Spec, and the two Tasks that
+/// have no Spec are the ones a person files directly and the ones a deleted Spec leaves
+/// behind under `ON DELETE SET NULL`: a board scoped through the Spec draws neither, which
+/// is work the schema promised to keep and nothing could show. And `tasks_key` was unique
+/// over `key` alone, while the accepted default mints `<PREFIX>-<n>` from the first four
+/// letters of the repository name, so the second checkout whose directory starts alike
+/// could not file its first card at all.
+///
+/// `CREATE TABLE IF NOT EXISTS tasks` is repeated here at the *schema 2* shape, which the
+/// note above [`Store::migrate`]'s batch requires of any step touching a table: a
+/// database stamped 1 predates `tasks` entirely, and `ALTER TABLE` on a table that is not
+/// there fails with "no such table" before the batch below has had a chance to create it.
+/// A file that already holds the table keeps the one it has, so the `ALTER` is what
+/// carries every existing row.
+const UPGRADES: &[(i64, &str)] = &[
+    (
+        2,
+        r#"
     ALTER TABLE specs ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
     ALTER TABLE specs ADD COLUMN declared_id TEXT;
     DROP INDEX IF EXISTS specs_slug;
     CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug ON specs(project_root, slug);
     "#,
-)];
+    ),
+    (
+        3,
+        r#"
+    CREATE TABLE IF NOT EXISTS tasks (
+        id             TEXT PRIMARY KEY,
+        spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+        key            TEXT NOT NULL,
+        title          TEXT NOT NULL,
+        body           TEXT NOT NULL,
+        status         TEXT NOT NULL,
+        role_id        TEXT REFERENCES roles(id) ON DELETE SET NULL,
+        execution_mode TEXT NOT NULL,
+        isolation      TEXT NOT NULL,
+        branch         TEXT,
+        worktree       TEXT,
+        port           INTEGER,
+        thread_id      TEXT,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL,
+        archived_at    TEXT
+    );
+    ALTER TABLE tasks ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    DROP INDEX IF EXISTS tasks_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
+    CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_root);
+    "#,
+    ),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkError {
@@ -131,6 +177,14 @@ type Result<T> = std::result::Result<T, WorkError>;
 /// empty filter is every live Task, which is what the board opens on.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskFilter {
+    /// Only Tasks on this project's board.
+    ///
+    /// **`None` is every project and is not what a board ever asks for.** It is here for
+    /// the one caller that is genuinely machine-wide, which is a test counting rows, and
+    /// the command layer never constructs it: `paths::board_db()` is one file, so a
+    /// listing with no scope draws somebody else's cards. Ruling R16 named that defect
+    /// for Specs and the shape of it is identical here.
+    pub project_root: Option<String>,
     /// Only Tasks filed under this Spec.
     pub spec_id: Option<SpecId>,
     /// Only Tasks in one of these statuses. Empty means every status.
@@ -358,6 +412,12 @@ impl Store {
 
             CREATE TABLE IF NOT EXISTS tasks (
                 id             TEXT PRIMARY KEY,
+                -- The project this card is on. Ruling R16 reaching the second board
+                -- noun: one file for the whole machine, and the Spec cannot stand in
+                -- for it, because the two kinds of Task that have no Spec are the one
+                -- somebody filed directly and the one the foreign key below just
+                -- orphaned.
+                project_root   TEXT NOT NULL DEFAULT '',
                 -- SET NULL rather than CASCADE: deleting a Spec must not delete work
                 -- that was done under it. The Task keeps its transitions, its verdicts
                 -- and its worktree, and loses only the parent.
@@ -385,9 +445,15 @@ impl Store {
             -- "which Task is this Thread working on" is asked from the Threads side on
             -- every agent event.
             CREATE INDEX IF NOT EXISTS tasks_thread   ON tasks(thread_id);
-            -- The key is what a person reads and quotes. Two cards called T-14 is a
-            -- board nobody can talk about.
-            CREATE UNIQUE INDEX IF NOT EXISTS tasks_key ON tasks(key);
+            -- Every listing is scoped by project, so the scope is the first thing the
+            -- board's own query filters on.
+            CREATE INDEX IF NOT EXISTS tasks_project  ON tasks(project_root);
+            -- The key is what a person reads and quotes. Two cards called T-14 on one
+            -- board is a board nobody can talk about, and two on different boards is the
+            -- ordinary case: the accepted default mints the prefix from the first four
+            -- letters of the repository name, so two checkouts that start alike both
+            -- want T-1 and neither is wrong.
+            CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
 
             -- What a Task is judged by, and the only denominator in this crate.
             CREATE TABLE IF NOT EXISTS task_criteria (
@@ -834,12 +900,14 @@ impl Store {
         let tx = conn.transaction()?;
         tx.execute(
             "INSERT INTO tasks
-                (id, spec_id, key, title, body, status, role_id, execution_mode,
-                 isolation, branch, worktree, port, thread_id, created_at, updated_at,
-                 archived_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                (id, project_root, spec_id, key, title, body, status, role_id,
+                 execution_mode, isolation, branch, worktree, port, thread_id,
+                 created_at, updated_at, archived_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                     ?16, ?17)",
             params![
                 task.id.as_str(),
+                task.project_root,
                 task.spec_id.as_ref().map(SpecId::as_str),
                 task.key,
                 task.title,
@@ -892,6 +960,10 @@ impl Store {
         // Every value this query binds is text, so one `Vec<String>` carries them all and
         // the statement never interpolates one.
         let mut args: Vec<String> = Vec::new();
+        if let Some(project_root) = &filter.project_root {
+            args.push(project_root.clone());
+            sql.push_str(&format!(" AND project_root = ?{}", args.len()));
+        }
         if let Some(spec_id) = &filter.spec_id {
             args.push(spec_id.as_str().to_string());
             sql.push_str(&format!(" AND spec_id = ?{}", args.len()));
@@ -921,12 +993,17 @@ impl Store {
             .collect()
     }
 
-    /// Write everything about a Task except where it is.
+    /// Write everything about a Task except where it is and whose board it is on.
     ///
     /// **`status` is the one column this does not touch**, and that is the invariant
     /// [`Store::move_task`] exists for: a status written here would skip the transition
     /// table and leave no row saying who moved the card. An `update_task` that also
     /// moved things would be the obvious convenience and would make the table advisory.
+    ///
+    /// **`project_root` is the other, and it is not touched for the reason a Spec's is
+    /// not**: it is half of what identifies the row, so an edit that carried it would
+    /// move a card to another project's board by writing a field, with the card's key
+    /// possibly already taken there and its Spec left behind.
     pub fn update_task(&self, task: &Task) -> Result<()> {
         let conn = self.conn.lock();
         let changed = conn.execute(
@@ -1517,6 +1594,7 @@ fn task_from_row(row: &Row<'_>) -> Result<Task> {
         })
         .transpose()?;
     Ok(Task {
+        project_root: row.get("project_root")?,
         spec_id: row
             .get::<_, Option<String>>("spec_id")?
             .map(SpecId::from_external),
@@ -1723,9 +1801,19 @@ mod tests {
     }
 
     fn a_task(key: &str, status: TaskStatus) -> Task {
+        a_task_in("/proj", key, status)
+    }
+
+    /// The same Task, on a named project's board.
+    ///
+    /// Separate from [`a_task`] rather than a parameter on it, because every existing
+    /// test in this module is about one board and reading `"/proj"` at each of their call
+    /// sites would say something they are not about.
+    fn a_task_in(project_root: &str, key: &str, status: TaskStatus) -> Task {
         let now = tervin_core::now();
         Task {
             id: TaskId::new(),
+            project_root: project_root.to_string(),
             spec_id: None,
             key: key.to_string(),
             title: "Port allocation".to_string(),
@@ -2102,6 +2190,7 @@ mod tests {
         let read = store.task(&task.id).expect("a read").expect("the task");
         // Field by field rather than one equality, so a failure names the column.
         assert_eq!(read.id, task.id);
+        assert_eq!(read.project_root, task.project_root);
         assert_eq!(read.spec_id, task.spec_id);
         assert_eq!(read.key, task.key);
         assert_eq!(read.title, task.title);
@@ -2314,6 +2403,216 @@ mod tests {
             .expect("a list");
         assert_eq!(in_progress.len(), 1);
         assert_eq!(in_progress[0].key, "T-11");
+    }
+
+    #[test]
+    fn a_board_scoped_to_one_project_never_draws_another_projects_cards() {
+        // Ruling R16 at the level a Task is stored. One database for the whole machine,
+        // so the scope is a column: without it the board of every project is the board
+        // of all of them.
+        let (_dir, store) = store();
+        let mine = a_task_in("/work/tervin", "TERV-1", TaskStatus::Backlog);
+        let theirs = a_task_in("/work/forge", "FORG-1", TaskStatus::InProgress);
+        for task in [&mine, &theirs] {
+            store.create_task(task, &MoveActor::Person).expect("filed");
+        }
+
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(
+            board.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+            ["TERV-1"],
+            "a scoped board drew a card from another project"
+        );
+        assert_eq!(board[0].project_root, "/work/tervin");
+
+        // And the scope is asked before the status filter rather than after it, which a
+        // listing that fetched everything and filtered in the caller would get wrong the
+        // moment a status matched on both boards.
+        let in_progress_here = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                statuses: vec![TaskStatus::InProgress],
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert!(
+            in_progress_here.is_empty(),
+            "the other project's in-progress card was drawn here: {in_progress_here:?}"
+        );
+    }
+
+    #[test]
+    fn two_projects_may_each_hold_a_task_with_the_same_key() {
+        // The accepted default mints `<PREFIX>-<n>` from the first four letters of the
+        // repository name, so two checkouts called `tervin` both want `TERV-1`. Under a
+        // unique index on the key alone the second project could not file its first card
+        // at all, and the error would have named a card the person had never seen.
+        let (_dir, store) = store();
+        store
+            .create_task(
+                &a_task_in("/one/tervin", "TERV-1", TaskStatus::Backlog),
+                &MoveActor::Person,
+            )
+            .expect("the first project's first card");
+        store
+            .create_task(
+                &a_task_in("/two/tervin", "TERV-1", TaskStatus::Backlog),
+                &MoveActor::Person,
+            )
+            .expect("the second project's first card");
+
+        // And one board still cannot hold two cards nobody could tell apart.
+        let clash = store.create_task(
+            &a_task_in("/one/tervin", "TERV-1", TaskStatus::Backlog),
+            &MoveActor::Person,
+        );
+        assert!(clash.is_err(), "one board took a second card called TERV-1");
+    }
+
+    #[test]
+    fn a_task_whose_spec_was_deleted_is_still_on_its_own_projects_board() {
+        // This is the case that decides the column rather than a join. `tasks.spec_id`
+        // is ON DELETE SET NULL so that deleting a Spec keeps the work done under it,
+        // and a board scoped through the Spec would then draw none of that work: the
+        // rows would be kept and unreachable, which is the honesty rule failing quietly
+        // rather than the schema keeping its promise.
+        let (_dir, store) = store();
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: "/work/tervin".to_string(),
+            declared_id: None,
+            slug: "board".to_string(),
+            title: "Board".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec");
+
+        let mut task = a_task_in("/work/tervin", "TERV-4", TaskStatus::InProgress);
+        task.spec_id = Some(spec.id.clone());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+
+        store
+            .conn
+            .lock()
+            .execute("DELETE FROM specs WHERE id = ?1", params![spec.id.as_str()])
+            .expect("the Spec goes");
+
+        let orphaned = store
+            .task(&task.id)
+            .expect("a read")
+            .expect("the Task survived its Spec");
+        assert_eq!(orphaned.spec_id, None, "the foreign key cleared the parent");
+
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a list");
+        assert_eq!(
+            board.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+            ["TERV-4"],
+            "a Task that outlived its Spec fell off its own board"
+        );
+    }
+
+    #[test]
+    fn a_board_written_at_schema_two_keeps_its_tasks_and_gets_the_project_scoped_key() {
+        // The third step against a database actually holding the shape it is for, in the
+        // same spirit as the schema-1 test above and with the same caveat: the fixture is
+        // written here rather than by the build that shipped schema 2.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v2.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    spec_id        TEXT,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT
+                );
+                CREATE UNIQUE INDEX tasks_key ON tasks(key);
+                INSERT INTO tasks VALUES
+                    ('task_old', NULL, 'T-1', 'Port allocation', 'Allocate a port.',
+                     'in_progress', NULL, 'single_agent', 'worktree', NULL, NULL, NULL,
+                     NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
+                "#,
+            )
+            .expect("the version 2 shape");
+            conn.pragma_update(None, "user_version", 2)
+                .expect("stamp 2");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // The row is where it was, under the empty project root the column defaults to,
+        // and not adopted into whichever project opens the board next: this build cannot
+        // know which one wrote it, and guessing is the sharing R16 exists to stop.
+        let brought = store
+            .tasks(&TaskFilter {
+                project_root: Some(String::new()),
+                ..TaskFilter::default()
+            })
+            .expect("the rows");
+        assert_eq!(brought.len(), 1);
+        assert_eq!(brought[0].key, "T-1");
+        assert_eq!(
+            brought[0].status,
+            TaskStatus::InProgress,
+            "the step moved somebody's card"
+        );
+        assert_eq!(brought[0].project_root, "");
+
+        let conn = Connection::open(&path).expect("read it back");
+        let indexes: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks' \
+                 ORDER BY name",
+            )
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert!(
+            indexes.contains(&"tasks_project_key".to_string()),
+            "the new unique key was not created: {indexes:?}"
+        );
+        assert!(
+            !indexes.contains(&"tasks_key".to_string()),
+            "the old key-only unique index survived: {indexes:?}"
+        );
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]

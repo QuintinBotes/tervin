@@ -117,9 +117,31 @@ pub struct SpecQuestion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Task {
     pub id: TaskId,
+    /// The project this card belongs to, as its root directory in text.
+    ///
+    /// **Ruling R16, applied to the second board noun.** The ruling gave [`Spec`] this
+    /// column because `paths::board_db()` is one file for the whole machine, and every
+    /// word of that argument is true of a Task. [`Task::spec_id`] cannot carry the scope
+    /// in its place for two reasons that are not opinions: a Task created directly has
+    /// no Spec at all, and the `tasks` table's own foreign key is `ON DELETE SET NULL`,
+    /// so deleting a Spec turns every Task under it into one. A board scoped through the
+    /// Spec would draw neither, which is worse than deleting them: the comment on that
+    /// foreign key says the work is kept, and work nothing can list is not kept.
+    ///
+    /// It is also what makes [`Task::key`] usable. The accepted default is
+    /// `<PREFIX>-<n>` with the prefix per project, defaulting to the first four letters
+    /// of the repository name, so two checkouts whose directories start alike both mint
+    /// `TERV-1`; the unique key is `(project_root, key)` for that reason.
+    ///
+    /// `String` rather than `PathBuf` for [`Task::worktree`]'s reason: the field crosses
+    /// IPC as JSON, which a path that is not UTF-8 could not survive.
+    pub project_root: String,
     /// The Spec this Task was filed under, or `None` for a Task somebody created
     /// directly. Decision 25 turns on this field: a Task with no Spec starts in
     /// `ready_for_agent`, and a Task with an unapproved one starts in `backlog`.
+    ///
+    /// A Spec in another project is never a legal parent, and the command layer refuses
+    /// one: the two roots would then disagree about which board the card is on.
     pub spec_id: Option<SpecId>,
     /// The short human key on the card, such as `T-14`. Not the id, which is a uuid
     /// nobody reads aloud.

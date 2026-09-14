@@ -316,6 +316,47 @@ pub const COLUMNS: &[Column] = &[
     },
 ];
 
+/// Every drop the board can offer and refuse, with the reason it is refused.
+///
+/// **The complete set, pinned in both directions.** A drop that becomes legal and a drop
+/// that stops being legal are the same defect from opposite sides: the first is a gesture
+/// the interface refuses for no stated reason, the second is a card landing somewhere
+/// nobody argued for. `the_drops_a_board_refuses_are_pinned_with_the_reason_for_each` is
+/// what holds this list to [`COLUMNS`] and [`TASK_STATUS_TRANSITIONS`], which nothing else
+/// binds together, and finding this list one entry short is what found R3's third edge.
+///
+/// Each entry is a status the board draws, the column whose `drop_status` it cannot reach,
+/// and why that is right.
+///
+/// **Out here rather than in this module's test block, which is where it was written.**
+/// Two readers need it and neither is a test: R9 requires the board to *draw* a refused
+/// drop as refused, which means shipping code needs the reason, and
+/// `ui/src/lib/board.transitions.test.ts` reads this file as text and would otherwise be
+/// reading a private fixture that any tidy-up of the test module could move. A list of
+/// statements about what the product does belongs beside the other two.
+pub const REFUSED_DROPS: &[(TaskStatus, ColumnId, &str)] = &[
+    (
+        TaskStatus::Backlog,
+        ColumnId::Review,
+        "work nobody has started has nothing to review",
+    ),
+    (
+        TaskStatus::Ready,
+        ColumnId::Review,
+        "a held card has not been worked on, so there is no result to judge",
+    ),
+    (
+        TaskStatus::ReadyForAgent,
+        ColumnId::Review,
+        "queued for an agent is not the same as done by one",
+    ),
+    (
+        TaskStatus::Blocked,
+        ColumnId::Review,
+        "a blocked card is unblocked before it is reviewed, not reviewed while stuck",
+    ),
+];
+
 /// The column drawing `status`, or `None` for a status no column draws.
 ///
 /// `None` is an answer rather than a gap: `done` and `cancelled` are deliberately drawn
@@ -546,40 +587,6 @@ mod tests {
             );
         }
     }
-
-    /// Every drop the board can offer and refuse, with the reason it is refused.
-    ///
-    /// **The complete set, pinned in both directions.** A drop that becomes legal and a
-    /// drop that stops being legal are the same defect from opposite sides: the first is
-    /// a gesture the interface refuses for no stated reason, the second is a card landing
-    /// somewhere nobody argued for. Task 8 needs this list rather than a count, because
-    /// R9 requires the board to *draw* a refused drop as refused, and a board with no
-    /// list of refusals has nothing to draw.
-    ///
-    /// Each entry is a status the board draws, the column whose `drop_status` it cannot
-    /// reach, and why that is right.
-    const REFUSED_DROPS: &[(TaskStatus, ColumnId, &str)] = &[
-        (
-            TaskStatus::Backlog,
-            ColumnId::Review,
-            "work nobody has started has nothing to review",
-        ),
-        (
-            TaskStatus::Ready,
-            ColumnId::Review,
-            "a held card has not been worked on, so there is no result to judge",
-        ),
-        (
-            TaskStatus::ReadyForAgent,
-            ColumnId::Review,
-            "queued for an agent is not the same as done by one",
-        ),
-        (
-            TaskStatus::Blocked,
-            ColumnId::Review,
-            "a blocked card is unblocked before it is reviewed, not reviewed while stuck",
-        ),
-    ];
 
     #[test]
     fn the_drops_a_board_refuses_are_pinned_with_the_reason_for_each() {

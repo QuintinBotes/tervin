@@ -29,7 +29,7 @@ import { useWorkspace } from "../../lib/store";
 import { AgentsSurface } from "./AgentsSurface";
 
 /** A task as the host reports one, with every field overridable. */
-function task(over: Partial<api.Task> = {}): api.Task {
+function task(over: Partial<api.BackgroundTask> = {}): api.BackgroundTask {
   return {
     id: `tsk_${Math.random().toString(36).slice(2)}`,
     kind: "project_index",
@@ -395,7 +395,7 @@ describe("where the workspace gets its tasks from", () => {
    * subscribe. Announced work arrives on the feed; work that already happened arrives
    * only here.
    */
-  function backend(startup: api.Task[]): void {
+  function backend(startup: api.BackgroundTask[]): void {
     listeners = new Map();
     vi.spyOn(api, "on").mockImplementation((event, handler) => {
       const set = listeners.get(event) ?? new Set();

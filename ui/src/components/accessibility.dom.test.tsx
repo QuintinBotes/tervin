@@ -207,7 +207,7 @@ function waitingThread(over: Partial<ThreadView> = {}): ThreadView {
 }
 
 /** A running task, so the Deck's background group is on screen too. */
-function task(over: Partial<api.Task> = {}): api.Task {
+function task(over: Partial<api.BackgroundTask> = {}): api.BackgroundTask {
   return {
     id: "tsk_1",
     kind: "project_index",

@@ -205,7 +205,7 @@ function seed(surface: Surface): void {
         title: "Index /Users/dev/Projects/tervin",
         state: "running",
         started_at: new Date().toISOString(),
-      } as unknown as api.Task,
+      } as unknown as api.BackgroundTask,
     ],
     environment: {
       shell: "zsh",

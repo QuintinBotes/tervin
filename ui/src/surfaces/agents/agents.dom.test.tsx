@@ -272,7 +272,7 @@ function seed(): void {
         started_at: "2026-01-01T09:40:00.000Z",
         detail: "812 files",
         progress: null,
-      } as unknown as api.Task,
+      } as unknown as api.BackgroundTask,
     ],
     gitStatus: {
       files: [{ path: "crates/rules-engine/src/lib.rs", worktree_change: "modified", index_change: null }],

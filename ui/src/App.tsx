@@ -783,7 +783,7 @@ export default function App() {
       // Background work starting, and the same task again when it ends. Beside the
       // Thread feed because the Deck draws both: a task is the third thing the
       // workspace has in flight, and the only one with no pane and no conversation.
-      api.on<api.Task>(api.TASK_EVENT, (task) => store().noteTaskChanged(task)),
+      api.on<api.BackgroundTask>(api.TASK_EVENT, (task) => store().noteTaskChanged(task)),
       // `agents.toml` or `mcp.json` changed under the running app. The host has already
       // decided what to keep — a file that does not parse leaves the configuration in
       // force and arrives here with `applied: false` — so this refetches only when

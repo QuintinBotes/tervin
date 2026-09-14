@@ -307,6 +307,9 @@ fn approving_a_spec_promotes_its_backlog_tasks_and_records_the_approval_as_the_m
     let now = chrono::Utc::now();
     let task = Task {
         id: tervin_core::TaskId::new(),
+        // The same key `spec_approve` scopes its promotion by, which is R16 reaching the
+        // Task: a card on another project's board is not one this approval may move.
+        project_root: f.key(),
         spec_id: Some(id.clone()),
         key: "T-1".to_string(),
         title: "Do the thing".to_string(),

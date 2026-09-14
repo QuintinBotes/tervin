@@ -2180,7 +2180,7 @@ interface WorkspaceState {
    * bounded, and never longer than it: a row past that is one the host has already
    * dropped, so nothing could ever correct it again.
    */
-  tasks: api.Task[];
+  tasks: api.BackgroundTask[];
 
   // threads
   threads: Record<string, ThreadView>;
@@ -3345,7 +3345,7 @@ interface WorkspaceActions {
    * task on every change: a finish that appended would leave the started copy on the
    * Deck for ever, saying the work is still running.
    */
-  noteTaskChanged: (task: api.Task) => void;
+  noteTaskChanged: (task: api.BackgroundTask) => void;
 
   /**
    * A program asked to write the system clipboard.
@@ -7860,7 +7860,7 @@ export function runningInPanes(
  * Deck keeps the finished ones — a failed index walk is the row worth reading when
  * path completion has gone quiet — which is why this narrows and the Deck does not.
  */
-export function runningTasks(state: WorkspaceState): api.Task[] {
+export function runningTasks(state: WorkspaceState): api.BackgroundTask[] {
   return state.tasks.filter((t) => t.state === "running");
 }
 

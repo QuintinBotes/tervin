@@ -24,6 +24,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { installBrowserGaps, resetWorkspace } from "../../app.harness";
 import * as api from "../../lib/api";
 import { SpecsSurface, forgetPlanRevisions } from "./SpecsSurface";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 
 /** What a disabled Glow `Button` says, which is an element on screen and not a tooltip. */
 function reasonFor(container: HTMLElement, control: HTMLButtonElement): string {
@@ -79,6 +80,44 @@ function detail(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
     task_count: 0,
     ...over,
   };
+}
+
+/**
+ * A Thread whose plan arrived as two numbered steps.
+ *
+ * The same shape `specs.document.dom.test.tsx` builds one file over: the plan is
+ * reconstructed from the Thread's own `plan.proposed` event rather than stored, so a
+ * fixture of the plan is a fixture of the event.
+ */
+function threadWithPlan(): ThreadView {
+  return {
+    id: "thr_plan",
+    profileId: "p1",
+    runtimeId: "claude",
+    title: "Fix the tax rounding",
+    state: "executing",
+    events: [
+      {
+        id: "e1",
+        thread_id: "thr_plan",
+        ts: "2026-09-14T09:00:00Z",
+        summary: "Plan proposed",
+        payload: {
+          type: "plan.proposed",
+          steps: [
+            { description: "Read the failing test", touches: [] },
+            { description: "Fix the tax rounding", touches: ["src/inventory.py"] },
+          ],
+          raw_text: null,
+        },
+        links: [],
+      },
+    ] as never,
+    capabilities: null,
+    permissions: null,
+    paneId: null,
+    info: { running: true, thread_id: "thr_plan" } as never,
+  } as unknown as ThreadView;
 }
 
 /** Mount the surface with the six commands answered, and wait for the list. */
@@ -281,9 +320,10 @@ describe("the spec files a project holds", () => {
     expect(resolve).toHaveBeenCalledWith("spec_1", "specq_1", "No, section 6 keeps them apart.");
   });
 
-  it("draws_the_board_as_an_absence_rather_than_a_control_that_files_nothing", async () => {
-    // Ruling R10. Nothing in this task turns a plan into Tasks, so the sentence names
-    // what does rather than a dim button implying this screen could.
+  it("draws_no_control_to_file_a_plan_when_no_thread_has_proposed_one", async () => {
+    // Ruling R10 read the way round it is usually read. The gate is built now, so the
+    // sentence names what fills the absence rather than saying the command is missing,
+    // and there is still no dim button implying a plan is waiting somewhere.
     vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
     const { container } = await mount([summary()]);
     await act(async () => {
@@ -294,7 +334,52 @@ describe("the spec files a project holds", () => {
     );
     const said = container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent ?? "";
     expect(said).toContain("No Tasks are filed under this Spec");
-    expect(said).toContain("plan_gate_approve is not built in this tree");
+    expect(said).toContain("no Thread on screen has proposed one");
+    expect(container.querySelector('[data-testid="spec-file-plan"]')).toBeNull();
+  });
+
+  it("files_the_steps_of_a_proposed_plan_as_tasks_under_the_selected_spec", async () => {
+    // The plan gate. Every step the reader did not skip becomes a Task, the files it
+    // expects to touch become that Task's body, and where they land is the host's answer
+    // rather than a prediction this surface makes.
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+    } as unknown as api.PlanGateResult);
+    const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-file-plan"]')).not.toBeNull(),
+    );
+
+    const button = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
+    expect(button.textContent).toContain("File the 2 proposed Tasks");
+    // The sentence beside it states the rule and does not predict which arm applies.
+    const said = container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent ?? "";
+    expect(said).toContain("ready for an agent under an approved Spec");
+    expect(said).toContain("in Backlog under one nobody has approved");
+
+    read.mockResolvedValue(detail({ task_count: 2 }));
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalled());
+    expect(gate).toHaveBeenCalledWith("spec_1", [
+      { title: "Read the failing test", body: "" },
+      { title: "Fix the tax rounding", body: "src/inventory.py" },
+    ]);
+    // And the count is read back from the host rather than incremented here, because the
+    // count is the host's answer about the board.
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent,
+      ).toContain("The cards themselves are on the Board"),
+    );
   });
 
   it("counts_criteria_as_a_fraction_of_what_somebody_wrote_and_draws_no_bar_from_it", async () => {

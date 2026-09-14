@@ -1160,6 +1160,15 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_approve,
             work::spec_resolve_question,
             work::spec_validate,
+            // the work model: a Task is a card on one project's board
+            work::task_list,
+            work::task_create,
+            work::task_update,
+            work::task_move,
+            work::task_archive,
+            work::task_delete,
+            work::task_criteria_set,
+            work::plan_gate_approve,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,

@@ -45,7 +45,7 @@ import { beginReorderDrag } from "../../lib/reorder";
 import { Shortcut } from "../../components/Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
 import { SpecFiles } from "./SpecFiles";
-import { specsHeader, useSpecs } from "./useSpecs";
+import { proposedTasks, specsHeader, useSpecs } from "./useSpecs";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../../lib/plansteps";
 import { containsPane } from "../../lib/panes";
 import { t } from "../../lib/strings";
@@ -688,7 +688,7 @@ export function SpecsSurface() {
   const head = (
     <>
       <SurfaceHeader kicker="specs" title={header.title} line={header.line} />
-      <SpecFiles specs={specs} />
+      <SpecFiles specs={specs} proposed={proposedTasks(steps)} />
     </>
   );
 

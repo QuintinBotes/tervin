@@ -16,6 +16,13 @@
 
 import { invoke, Channel } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+// The board's transition table lives in `lib/board.ts`, which mirrors
+// `crates/tervin-work/src/status.rs`. `TaskStatus` is re-exported from here so a caller
+// that already imports `api` does not import the same union from two modules, and so
+// there is still only one list of the eight words.
+import type { TaskStatus } from "./board";
+
+export type { TaskStatus };
 
 // ------------------------------------------------------------------ types
 
@@ -4130,8 +4137,16 @@ export interface TaskProgress {
   unit: string;
 }
 
-/** One unit of background work. `tervin_core::task::Task`. */
-export interface Task {
+/**
+ * One unit of background work. `tervin_core::task::Task`.
+ *
+ * **Named `BackgroundTask` and not `Task`**, for the reason `tervin-core`'s
+ * `BackgroundTaskId` carries the same prefix: phase 3 gives the board's own Task the plain
+ * name, and Rust can hold two structs called `Task` in two crates where this module cannot
+ * hold two interfaces. The two are unrelated: this one is an index walk or a retention
+ * prune, and the board's is a card somebody filed.
+ */
+export interface BackgroundTask {
   id: string;
   kind: TaskKind;
   /** One line naming this work: which project was indexed, not "Indexing". */
@@ -4159,7 +4174,7 @@ export interface Task {
  * before there is a window to announce to: the startup index walk and the retention
  * prune are finished and in this list before `task://changed` can carry anything.
  */
-export const tasksList = () => invoke<Task[]>("tasks_list");
+export const tasksList = () => invoke<BackgroundTask[]>("tasks_list");
 
 /**
  * Where a task change arrives, carrying the whole task each time.
@@ -4364,6 +4379,217 @@ export const specResolveQuestion = (specId: string, questionId: string, resoluti
 
 /** What is missing from a Spec, and which of it stops an approval. */
 export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });
+
+// ------------------------------------------------------------- the board
+
+/**
+ * How a Task is isolated when it is launched.
+ *
+ * `container` and `gvisor` are stored and are refused at the launch until phase 4, which
+ * is ruling R10: a tier that cannot run yet is drawn as an absence naming the phase that
+ * fills it, never as a control that appears to work.
+ */
+export type Isolation = "worktree" | "container" | "gvisor";
+
+/**
+ * A card on one project's board.
+ *
+ * `project_root` is what scopes it, and it is a column rather than something read off the
+ * Spec: ruling R16 reaching the Task. The board's database is one file for the whole
+ * machine, and the two kinds of Task that have no Spec are the one somebody filed directly
+ * and the one a deleted Spec left behind.
+ */
+export interface Task {
+  id: string;
+  project_root: string;
+  /** The Spec this Task was filed under, or `null` for one somebody filed directly. */
+  spec_id: string | null;
+  /** The short human key on the card, such as `TERV-14`. Not the id. */
+  key: string;
+  title: string;
+  /** What the Task asks for, in full. The launch prompt is composed from it. */
+  body: string;
+  status: TaskStatus;
+  role_id: string | null;
+  execution_mode: ExecutionMode;
+  isolation: Isolation;
+  /** The branch a launch cut, or `null` before one has. */
+  branch: string | null;
+  worktree: string | null;
+  /** The loopback port allocated to this Task's launch, where one has been. */
+  port: number | null;
+  thread_id: string | null;
+  created_at: string;
+  updated_at: string;
+  /** When the Task was archived. An archived Task keeps its rows and leaves the board. */
+  archived_at: string | null;
+}
+
+/**
+ * One acceptance criterion of a Task, and when it was met.
+ *
+ * `met_at` is a moment rather than a flag, so "when was this met" is answerable. The
+ * criteria somebody wrote are the only denominator this product accepts, which is why a
+ * card with none of them draws no bar at all.
+ */
+export interface Criterion {
+  id: string;
+  task_id: string;
+  text: string;
+  /** The test that proves it, where the checklist item named one. */
+  test_name: string | null;
+  met_at: string | null;
+}
+
+/**
+ * A card: the Task and what it is judged by.
+ *
+ * The criteria come with the card rather than being fetched per card, because decision 8
+ * draws the bar as criteria met over criteria written and a board of a hundred cards would
+ * otherwise make a hundred calls on every open.
+ *
+ * Nothing here says which moves are legal. That is `lib/board.ts`, which mirrors the
+ * transition table so a drag can decide without a round trip.
+ */
+export interface TaskCard {
+  task: Task;
+  criteria: Criterion[];
+}
+
+/**
+ * Which cards a listing is asking for.
+ *
+ * There is no project field. The board is the open project's, and a caller that could name
+ * another one could read another project's cards.
+ */
+export interface TaskQuery {
+  specId?: string;
+  statuses?: TaskStatus[];
+  includeArchived?: boolean;
+}
+
+/**
+ * What a new card is filed with.
+ *
+ * **No status and no key.** The status is decided by the host from the Spec, which is
+ * ruling R5 with decision 25, and the key is minted per project. A caller that could choose
+ * either could file a card into `in_progress` under a Spec nobody approved.
+ */
+export interface TaskDraft {
+  specId?: string;
+  title: string;
+  body?: string;
+  roleId?: string;
+  executionMode?: ExecutionMode;
+  isolation?: Isolation;
+}
+
+/**
+ * What an edit may change about a card.
+ *
+ * An absent field is left alone. `status` is absent because `taskMove` is what writes a
+ * transition row, and the launch's own fields are absent because they are a record of what
+ * happened rather than a setting.
+ */
+export interface TaskPatch {
+  title?: string;
+  body?: string;
+  roleId?: string;
+  executionMode?: ExecutionMode;
+  isolation?: Isolation;
+}
+
+/**
+ * One acceptance criterion as the caller states it.
+ *
+ * `id` is carried so a re-parse of the Spec's checklist keeps what has already been met:
+ * the list is replaced wholesale, and a criterion whose id comes back keeps the moment it
+ * was met rather than being met again now. `met` is a boolean because the moment is the
+ * host's.
+ */
+export interface CriterionDraft {
+  id?: string;
+  text: string;
+  testName?: string;
+  met?: boolean;
+}
+
+/** One Task a plan proposed. A role and criteria are set after the card exists. */
+export interface ProposedTask {
+  title: string;
+  body?: string;
+}
+
+/** What approving a plan filed. */
+export interface PlanGateResult {
+  created: TaskCard[];
+  /**
+   * The status every card was created in.
+   *
+   * An answer about the Spec rather than something read off the first card:
+   * `ready_for_agent` under one somebody approved, `backlog` under one nobody has.
+   */
+  status: TaskStatus;
+}
+
+/**
+ * Every card on the open project's board, oldest first.
+ *
+ * Scoped by the project in the host, never here. The board's database is one file for the
+ * whole machine, so a listing that was not scoped would draw every project's cards.
+ */
+export const taskList = (filter?: TaskQuery) => invoke<TaskCard[]>("task_list", { filter });
+
+/**
+ * File a new card.
+ *
+ * The status it lands in is the host's answer and not the caller's: `ready_for_agent` under
+ * an approved Spec or under no Spec at all, `backlog` under a Spec nobody has approved.
+ */
+export const taskCreate = (draft: TaskDraft) => invoke<TaskCard>("task_create", { draft });
+
+/** Edit a card, without moving it. */
+export const taskUpdate = (taskId: string, patch: TaskPatch) =>
+  invoke<TaskCard>("task_update", { taskId, patch });
+
+/**
+ * Move a card, or be refused.
+ *
+ * **Ask `lib/board.ts` first.** The transition table is mirrored there so a drag knows
+ * which columns will take the card without a round trip; this is the host re-validating
+ * the write, and a move it refuses is one the interface should never have offered.
+ *
+ * No actor: every mover that reaches this is a person. The actors that are not, a Spec
+ * approval and a verdict, are written inside the host.
+ */
+export const taskMove = (taskId: string, status: TaskStatus, note?: string) =>
+  invoke<TaskCard>("task_move", { taskId, status, note });
+
+/** Take a card off the board, keeping everything it recorded. */
+export const taskArchive = (taskId: string) => invoke<TaskCard>("task_archive", { taskId });
+
+/**
+ * Remove a card and everything that hangs off it.
+ *
+ * Refused while this window is running a Thread on it, with "Stop the agent first". The
+ * worktree a launch cut is on disk and is not removed here; the Ledger rows it caused are
+ * sealed and cannot be removed at all.
+ */
+export const taskDelete = (taskId: string) => invoke<void>("task_delete", { taskId });
+
+/** Replace a card's acceptance criteria with the list given. */
+export const taskCriteriaSet = (taskId: string, criteria: CriterionDraft[]) =>
+  invoke<TaskCard>("task_criteria_set", { taskId, criteria });
+
+/**
+ * Approve a proposed plan, filing every Task in it.
+ *
+ * The gate decides that the cards exist and the Spec decides where they land, which is
+ * ruling R5 read with decision 25. A plan with nothing in it, or with a card nobody named,
+ * is refused whole rather than filing the ones above it.
+ */
+export const planGateApprove = (specId: string | null, tasks: ProposedTask[]) =>
+  invoke<PlanGateResult>("plan_gate_approve", { specId, tasks });
 
 // ------------------------------------------------------- external control
 
