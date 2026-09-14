@@ -1,7 +1,7 @@
 # Tervin v3: the live list
 
 **This list is updated in the same commit as the work it describes, every time, with no
-exceptions.** A session that ends without updating it has not finished. States: `open`,
+exceptions.** A check that reads `git diff` is blind to the files a task creates, so stage before you check: that recipe was in every brief of 2026-09-13 and passed a new module carrying two em-dashes, which the implementer caught and the recipe did not. A session that ends without updating it has not finished. States: `open`,
 `in progress`, `done <commit>`, `blocked <why>`. Numbers refer to sections of
 `specs/2026-09-01-tervin-v3-glow-design.md`.
 

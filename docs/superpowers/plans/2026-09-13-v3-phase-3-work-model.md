@@ -23,7 +23,10 @@ the Worktree arm of 9, with the decision log in section 2.
 ## Global Constraints
 
 - No em-dash (U+2014) on any added or rewritten line, in code, comments, tests, documents or
-  a commit message. No bare " : " or " - " as a dash substitute in prose.
+  a commit message. No bare " : " or " - " as a dash substitute in prose. **Check it with
+  `git add -A` first**, because `git diff` alone never shows an untracked file, so the usual
+  `git diff | grep '^+' | grep -c` is blind to every file a task creates. Task 2 found two
+  em-dashes in a new module that the recipe in this plan would have passed.
 - Every commit ends with a `Verified:` paragraph naming each command run and its last line,
   then the trailers `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>` and
   `Claude-Session: https://claude.ai/code/session_015sLQQJTUfXwGkmoyb93E8q`.
