@@ -125,20 +125,22 @@ Three surfaces are compared. Everything else in these frames is only photographe
   reference's card together with the shadow it casts.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well
-  and the pane drawn in it, the bodies of the eight surfaces this tree has built
-  (Terminal, Agents, Specs, Review, Ledger, History, Debug, Settings), the file explorer,
-  the tab strip, the keyboard hint bar, the notice rail, the inspector, the permission
-  sheet, and eighteen of the nineteen dialogs in the product. For those, a frame in this
-  directory is the whole of the evidence, and reading it is the whole of the check.
+  and the pane drawn in it, the bodies of the nine surfaces this tree has built
+  (Terminal, Board, Agents, Specs, Review, Ledger, History, Debug, Settings), the file
+  explorer, the tab strip, the keyboard hint bar, the notice rail, the inspector, the
+  permission sheet, and eighteen of the nineteen dialogs in the product. For those, a frame
+  in this directory is the whole of the evidence, and reading it is the whole of the check.
 
-  SURFACES in ui/src/App.tsx is twelve, and the four this list omits are omitted because
-  nothing is built behind them: Overview, Board, Runs and Insights each draw an Empty
+  SURFACES in ui/src/App.tsx is twelve, and the three this list omits are omitted because
+  nothing is built behind them: Overview, Runs and Insights each draw an Empty
   naming the specification they are waiting on. Photographing one of those photographs
   the absence, which is worth doing once and is not worth a row here.
 
   This paragraph has now fallen behind twice, which is worth saying plainly. It named
   Tasks and omitted Ledger until 2026-08-31; it named seven surfaces and called Specs
   "Plan" until 2026-09-14, by which time the v3 shell had been drawing twelve for a week.
+  Board joined the built list on 2026-09-14 with phase 3's task 8, in the same commit that
+  built it, which is the only way this paragraph stays true.
   Both times the defect was the same one CLAUDE.md's one-list rule exists to prevent, and
   both times it turned up in the notice that describes the list rather than in the list
   itself, where a test would have caught it. Nothing asserts this text against SURFACES.

@@ -108,10 +108,15 @@ import { KeyReference } from "./components/KeyReference";
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-// Static, and the one surface component below that is: it draws the four surfaces nobody
-// has written, so it is the first chunk's home surface and a chunk of its own would be a
-// fetch to say a place does not exist yet.
+// Static: it draws the three surfaces nobody has written, and a chunk of its own would be
+// a fetch to say a place does not exist yet. It was the first chunk's home surface until
+// phase 3 built the Board, which is the import below.
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
+// Board is the first chunk's home surface: `store.ts` opens every launch here, so a lazy
+// Board would put a fetch in front of the first frame of every launch: the fetch would be
+// moved rather than avoided, which is the same argument the Terminal's import below makes
+// from the other direction.
+import { BoardSurface } from "./surfaces/board/BoardSurface";
 // Terminal is `surfaces/terminal/`, and the three columns are its composition rather
 // than this file's: the well keeps every rule it had, and Threads and the dock arrive
 // beside it. `ExplorerColumn` and `FrameHint` below are exported for it, because both
@@ -153,8 +158,8 @@ import { GitPanel } from "./components/GitPanel";
  * opened" in that document is the measurement either side.
  *
  * Two are deliberately not here and each says so at its import: `TerminalSurface`, which is
- * never unmounted and so would be fetched on every launch anyway, and the Agents
- * components, which have no `surfaces/` folder until phase 2c's Agents task lands.
+ * never unmounted and so would be fetched on every launch anyway, and `BoardSurface`, which
+ * is the surface every launch opens on and so would put a fetch in front of the first frame.
  * `app.codesplit.test.ts` holds all three lists, and the reason beside each exception.
  *
  * `.then` per module because these are named exports and `lazy` wants a default. Written
@@ -309,9 +314,10 @@ const triggerFirePorts: TriggerFirePorts = {
  * `shell/shell.dom.test.tsx` walks every surface through both renderings, so they cannot
  * disagree about where you are.
  *
- * **Four of these are not built in this tree yet**, Overview, Board, Runs and Insights,
+ * **Three of these are not built in this tree yet**, Overview, Runs and Insights,
  * and each draws an `Empty` naming the specification. Specs is not among them: it draws
- * the plan review it took over from `PlanSurface` in phase 3. All four are
+ * the plan review it took over from `PlanSurface` in phase 3, and Board left the list when
+ * phase 3 built it. All three are
  * in the switcher rather than absent from it, because a surface reachable by a chord and
  * named nowhere is precisely the defect this one-list rule exists to prevent.
  */
@@ -1163,6 +1169,11 @@ export default function App() {
               proposed tasks. The component keeps its name and its empty state's route;
               what moved is the place, because deleting it here and writing it again there
               would be the same surface built twice. */}
+          {/* The home surface, and the one in this switch that is not lazy. It is inside
+              the boundary rather than beside it because it is conditional like the rest:
+              what the Terminal's exception is about is a surface that is never unmounted,
+              and Board is unmounted the moment somebody leaves it. */}
+          {s.surface === "board" && <BoardSurface />}
           {s.surface === "specs" && <SpecsSurface />}
           {s.surface === "agents" && <AgentsSurface />}
           {s.surface === "review" && <ReviewWithRepository />}
@@ -1177,12 +1188,12 @@ export default function App() {
               the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
               and the close button, none of which a place has. */}
           {s.surface === "settings" && <SettingsSurface />}
-          {/* The four the v3 build has not written yet. Each says so and names the
+          {/* The three the v3 build has not written yet. Each says so and names the
               specification section that describes it, because a rail item that switched to
               a blank rectangle is a silent disabled control and one that was simply missing
               is the defect the one-list rule exists to prevent. It draws nothing on the
-              eight surfaces above, which is why there is no condition here: the list of
-              which four is the component's, and a copy of it in this switch would be the
+              nine surfaces above, which is why there is no condition here: the list of
+              which three is the component's, and a copy of it in this switch would be the
               second list. */}
           <UnbuiltSurface surface={s.surface} />
         </Suspense>

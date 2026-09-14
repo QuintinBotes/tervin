@@ -75,17 +75,27 @@ const LAZY_MARKERS: Record<string, string> = {
 /**
  * The same, for the one surface that has to be *in* the entry chunk.
  *
- * `unbuilt-` is the prefix of the `data-testid` `UnbuiltSurface` builds per surface, and
- * Board is one of the four it draws. Board is the home surface a fresh workspace opens on,
- * so this is the claim that the first chunk can draw the first frame on its own.
+ * `board-surface` is the `data-testid` on `BoardSurface`'s root. Board is the home surface
+ * a fresh workspace opens on, so this is the claim that the first chunk can draw the first
+ * frame on its own.
+ *
+ * It was `unbuilt-`, the prefix `UnbuiltSurface` builds per surface, for as long as Board
+ * was one of the four that component drew. Phase 3's task 8 built the Board, which made
+ * that marker a claim about the wrong module: the entry chunk would still have contained
+ * it, and the surface a launch opens on would have been in a chunk of its own with nothing
+ * failing.
  */
-const HOME_MARKER = "unbuilt-";
+const HOME_MARKER = "board-surface";
 
 /** What stays in the first chunk, and the sentence in `App.tsx` that says why. */
 const STATIC: { module: string; because: string }[] = [
   {
-    module: "./components/UnbuiltSurface",
+    module: "./surfaces/board/BoardSurface",
     because: "the first chunk's home surface",
+  },
+  {
+    module: "./components/UnbuiltSurface",
+    because: "a fetch to say a place does not exist yet",
   },
   {
     module: "./surfaces/terminal/TerminalSurface",
@@ -157,7 +167,7 @@ describe("the surfaces load when opened", () => {
     }
   });
 
-  it("the_first_chunk_keeps_the_terminal_and_the_unbuilt_surfaces_and_says_why", () => {
+  it("the_first_chunk_keeps_the_home_surface_the_terminal_and_the_absences_and_says_why", () => {
     for (const { module, because } of [...STATIC, ...PENDING]) {
       expect(
         staticImport(module).test(APP),
@@ -240,8 +250,8 @@ describe("the surfaces load when opened", () => {
 
     expect(
       text.includes(HOME_MARKER),
-      `The entry chunk does not contain UnbuiltSurface, which draws Board, the surface a ` +
-        `fresh workspace opens on. The first chunk cannot draw the first frame.`,
+      `The entry chunk does not contain BoardSurface, the surface a fresh workspace opens ` +
+        `on. The first chunk cannot draw the first frame.`,
     ).toBe(true);
 
     for (const module of LAZY) {

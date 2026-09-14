@@ -360,8 +360,8 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   // objecting to: a surface with nothing to collapse is a surface this table stops
   // checking at 1280, and four of eight would mean the claim is about the exception.
   { id: "debug", label: "Debug", present: "No log lines yet.", keeps: null },
-  // The four the v3 build has not written yet, and Settings, which became a surface in
-  // phase 2b. The four draw one `Empty` naming the specification, and what they have to
+  // The three the v3 build has not written yet, and Settings, which became a surface in
+  // phase 2b. The three draw one `Empty` naming the specification, and what they have to
   // prove at 1280 is that the sentence is still there and still fits, which is the same
   // claim every row above makes and the only one they can make. Specs is not among them: it
   // draws the plan review and has its own row above.
@@ -371,10 +371,18 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
     present: "The Overview surface is not built in this tree yet",
     keeps: null,
   },
+  // Board, the home surface, built by phase 3's task 8. The string is its own surface line
+  // rather than anything on a card: `app.harness` leaves the backend absent, so the two
+  // reads this surface makes both reject and what is on screen at 1280 is the header over
+  // the sentence saying the board could not be read. The line is drawn in every one of the
+  // surface's states, which is what makes it the claim this row can honestly make.
   {
     id: "board",
     label: "Board",
-    present: "The Board surface is not built in this tree yet",
+    present: "Every Task in this project, in the column its status puts it in.",
+    // The three columns are one row that wraps rather than a supporting column that
+    // collapses: each has a 340px basis and a 300px floor, which is the design's Standard
+    // and Compact pair reached without a breakpoint for anything to branch on.
     keeps: null,
   },
   {

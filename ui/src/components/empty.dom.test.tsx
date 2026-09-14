@@ -51,7 +51,7 @@
  * `COMPOSED_SITES` held the literal `Empty` calls under `surfaces/` and gave none of them
  * a kind; `SELF_CENSUSED` excused the files a per-surface census covered instead; and
  * Review, History and Debug each enumerated their own. Nine `Empty` calls were in none of
- * the four, including the bell's, the four unbuilt surfaces' and Settings' two, and the
+ * the four, including the bell's, the unbuilt surfaces' and Settings' two, and the
  * second matcher had stopped finding a Glow site at all, which handed every route
  * assertion an empty string to pass against.
  *
@@ -78,7 +78,7 @@
  *
  * **The DOM half proves the routes are real.** A `<Shortcut>` in the source is a claim;
  * mounting the surface with nothing in it and reading `keysFor` back out of the rendered
- * key cap is the check. All thirteen `chord` routes are mounted, across the eleven
+ * key cap is the check. All fourteen `chord` routes are mounted, across the twelve
  * surfaces that carry one.
  * Four of the ten `control` ones are — Save a command, New notebook and Rescan twice —
  * and the other six are not, because they live inside the Settings dialog or a notebook
@@ -124,6 +124,7 @@ import { SavedCommands } from "./SavedCommands";
 import { ThreadPanel } from "./ThreadPanel";
 import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { UNBUILT, UnbuiltSurface } from "./UnbuiltSurface";
+import { BoardSurface } from "../surfaces/board/BoardSurface";
 import { useDebug } from "../surfaces/debug/useDebug";
 // Aliased, because this file already has a `SURFACES` of its own: the accounting table
 // below, which is a component census rather than the shell's list of places.
@@ -181,7 +182,7 @@ function read(rel: string): string {
  * calls, a second table found literal `Empty` calls under `surfaces/` by testid, a third
  * excused the files a per-surface census covered instead, and each per-surface census
  * enumerated its own. Four lists cannot agree, and they did not: nine `Empty` calls were in
- * none of them, including the bell's, the four unbuilt surfaces' and Settings' own two.
+ * none of them, including the bell's, the unbuilt surfaces' and Settings' own two.
  *
  * A block is depth-counted rather than matched with a regular expression, because two of
  * them contain a nested `<div>` and every one contains a `{…}` expression that a lazy match
@@ -508,7 +509,24 @@ const SITES: Site[] = [
     file: "shell/Bell.tsx", says: "Nothing is waiting on you.",
     kind: "list", routes: [{ chord: "surface.ledger" }],
   },
-  // The four surfaces the v3 build has not written. `UNBUILT` in the component is the
+  // Board, the home surface, and the two nothings it can be. The first is a claim about
+  // the project and the second is a claim about Tervin, and drawing the first for the
+  // second is exactly the failure this pair exists to keep apart.
+  {
+    file: "surfaces/board/BoardSurface.tsx", says: "Nothing on the board yet",
+    testId: "board-empty",
+    kind: "list", routes: [{ chord: "surface.specs" }],
+  },
+  {
+    file: "surfaces/board/BoardSurface.tsx", says: "The board could not be read",
+    testId: "board-unreadable",
+    kind: "unavailable", routes: [{ control: "Read the board again" }],
+    because:
+      "A failed read is the one absence on this surface a reader can act on, so the route " +
+      "is a control that re-reads rather than a path. The host's own words for the failure " +
+      "are drawn under the sentence.",
+  },
+  // The three surfaces the v3 build has not written. `UNBUILT` in the component is the
   // table of them and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
   // `_specification` below is the mounted half; here it is one site, because the component
   // draws one `Empty` whatever `surface` it is handed.
@@ -1228,6 +1246,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "beside it, and it is not an empty state either, because the graph is not empty.",
   },
   "surfaces/agents/AgentsSurface.tsx": { sites: true },
+  // Board's two, above: the empty project and the read that failed. `useBoard.ts` decides
+  // every other word on the surface, and these two stay literal in the markup because that
+  // is what the scan above reads.
+  "surfaces/board/BoardSurface.tsx": { sites: true },
   "surfaces/terminal/TerminalSurface.tsx": { sites: true },
   "surfaces/terminal/ThreadsColumn.tsx": { sites: true },
   "components/KeyReference.tsx": { sites: true },
@@ -1275,7 +1297,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
-  // The four surfaces the v3 build has not written yet, drawing one Glow `Empty` between
+  // The three surfaces the v3 build has not written yet, drawing one Glow `Empty` between
   // them: `UNBUILT` is the table of absences and the component draws whichever the shell
   // hands it. It was excused here until 2c's retirement task, on the argument that the
   // sentence is a prop rather than prose the scan could read, and that stopped being a
@@ -1363,6 +1385,49 @@ describe("every empty state in the product is enumerated", () => {
 });
 
 describe("the composed surfaces' Empty sites, mounted", () => {
+  it("the_boards_empty_state_names_the_chord_for_the_surface_that_files_its_cards", async () => {
+    // The home surface's empty state, and the route is the one way in this tree has: cards
+    // reach this board when somebody approves a plan on Specs. The cap is read back out of
+    // the rendered element rather than asserted as a literal, so a rebound ⌘4 is what a
+    // reader is shown and what this compares against.
+    vi.spyOn(api, "taskList").mockResolvedValue([]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const { container } = render(<BoardSurface />);
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="board-empty"] .empty')).not.toBeNull(),
+    );
+    const site = SITES.find((entry) => entry.testId === "board-empty")!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    expect(empty.textContent).toContain("Nothing on the board yet");
+    expect(empty.querySelectorAll("kbd")).toHaveLength(1);
+    const route = site.routes![0]!;
+    expect("chord" in route, "the board's empty state stopped offering a chord").toBe(true);
+    expect(empty.querySelector("kbd")?.textContent).toBe(
+      chordFor((route as { chord: string }).chord),
+    );
+  });
+
+  it("the_boards_unreadable_state_offers_a_control_that_reads_the_board_again", async () => {
+    // The other half of the pair, and the claim worth making twice: a read that failed is
+    // not an empty board. The control is the route, and pressing it re-reads rather than
+    // clearing the sentence.
+    const list = vi.spyOn(api, "taskList").mockRejectedValue(new Error("board.db is locked"));
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const { container } = render(<BoardSurface />);
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="board-unreadable"] .empty')).not.toBeNull(),
+    );
+    expect(container.querySelector('[data-testid="board-empty"]')).toBeNull();
+    const site = SITES.find((entry) => entry.testId === "board-unreadable")!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    const control = empty.querySelector("button")!;
+    const route = site.routes![0]!;
+    expect("control" in route, "the board's unreadable state stopped naming a control").toBe(true);
+    expect(control.textContent).toBe((route as { control: string }).control);
+    fireEvent.click(control);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
   it("the_composed_ledger_empty_names_the_shell_chord_that_fills_it", async () => {
     vi.spyOn(api, "ledgerRecent").mockResolvedValue([]);
     const { container } = render(<LedgerSurface />);
@@ -1613,7 +1678,7 @@ describe("an empty state names one action and the route to it", () => {
     // carries, and its triggers group, whose route was a chord already drawn two lines
     // above it. Both of those went with the surface rather than being argued away.
     //
-    // The four surfaces the build has not written yet are deliberately not in this
+    // The three surfaces the build has not written yet are deliberately not in this
     // count. They route by `path` too, at the Glow `Empty` rather than at a site of
     // their own, and the reason is the same refusal one level up: nothing a reader can
     // press builds a surface, so the sentence names the specification. They are counted
@@ -2241,7 +2306,7 @@ describe("a surface the v3 build has not written yet", () => {
 
     // And the four are still four, in rail order, so the set moving is a decision made
     // here rather than a line that drifted.
-    expect(absent).toEqual(["overview", "board", "runs", "insights"]);
+    expect(absent).toEqual(["overview", "runs", "insights"]);
   });
 
   /**

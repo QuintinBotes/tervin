@@ -1,7 +1,7 @@
 /**
  * What a surface in the switcher says while it has not been written yet.
  *
- * The v3 shell draws twelve surfaces and four of them are built by later phases. There
+ * The v3 shell draws twelve surfaces and three of them are built by later phases. There
  * were two other ways to spend the interval and both are worse. Leaving them out of the
  * switcher re-creates the defect CLAUDE.md records, a surface bound to a chord and named
  * nowhere, which is the one a search cannot find; and drawing a switcher item that goes
@@ -18,7 +18,7 @@
  * picture of a feature the tree does not have.
  *
  * **The list below holds ids and nothing else, and the label comes from `SURFACES`.** It
- * carried its own copy of the four labels for one commit, which is the two-lists defect
+ * carried its own copy of the labels for one commit, which is the two-lists defect
  * in miniature: a surface renamed in `SURFACES` would have gone on being called by its
  * old name in the one sentence drawn on its face. `components/empty.dom.test.tsx` holds
  * the other half, that no id here is one `App.tsx` renders a built component for: this
@@ -44,14 +44,15 @@ interface Unbuilt {
 }
 
 /**
- * The four, in `SURFACES` order.
+ * The three, in `SURFACES` order.
  *
  * Specs is deliberately not among them: `surfaces/specs/SpecsSurface.tsx` draws the plan
- * review, so it has content rather than an absence.
+ * review, so it has content rather than an absence. Board was the fourth and left with
+ * phase 3's task 8, which is what an entry leaving looks like: the row goes in the same
+ * commit as the surface arrives, or the absence is painted over what was built.
  */
 export const UNBUILT: Unbuilt[] = [
   { surface: "overview", phase: "phase 5" },
-  { surface: "board", phase: "phase 3" },
   { surface: "runs", phase: "phase 3" },
   { surface: "insights", phase: "phase 5" },
 ];

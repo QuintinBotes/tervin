@@ -1732,18 +1732,22 @@ exported and the rail, the tab row, the palette and the surface dispatch read it
 literal of their own, which is how History came to be the one surface a search could not find.
 Five carry a `tab` flag, which `shell/TopBar.tsx`'s tab row reads and which is a second
 *rendering* rather than a second list: the rail down the left draws all twelve and the row in the
-bar draws those five. Four of the twelve, Overview, Board, Runs and Insights, are not written in
-this tree and say so on their own faces. Plan's component draws Specs until phase 3 folds the
+bar draws those five. Three of the twelve, Overview, Runs and Insights, are not written in
+this tree and say so on their own faces; Board was a fourth until phase 3 built it. Plan's component draws Specs until phase 3 folds the
 plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Agents
 surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task deleted that file.
 
-**A surface is fetched when it is opened, and the Terminal is not.** The switch is
+**A surface is fetched when it is opened, and two are not.** The switch is
 `React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
-stated as one. One of the twelve is deliberately still in the first chunk, the Terminal, and
-`app.codesplit.test.ts` holds it there with the reason written beside it, along with
-`UnbuiltSurface`, which is not a surface but is what the four unwritten ones are drawn with
-and so has to be in the chunk that draws the first frame. Agents was the second exception
+stated as one. Two of the twelve are deliberately still in the first chunk, the Terminal and
+the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
+along with `UnbuiltSurface`, which is not a surface but is what the three unwritten ones are
+drawn with and so would be a fetch to say a place does not exist yet. Board is the surface
+`store.ts` opens every launch on, so a lazy Board would put a fetch in front of the first
+frame of every launch; it is still *inside* the boundary and still conditional, because what
+the Terminal's second exception buys is a pane that is never unmounted and Board is unmounted
+the moment somebody leaves it. Agents was a third exception
 until phase 2c gave it a `ui/src/surfaces/` folder; it is behind an `import()` now. The Terminal
 is never unmounted, so a dynamic import would move its fetch to every launch rather than
 avoid it, and an unconditional child of the boundary suspends the whole switch, which would

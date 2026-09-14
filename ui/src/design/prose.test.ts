@@ -351,6 +351,11 @@ const CLAUSE_BUDGET = 204;
  * component it draws and not about where its sentence lives.
  */
 const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
+  "surfaces/board/BoardSurface.tsx": {
+    in: "surfaces/board/useBoard.ts",
+    from: /\n {4}line: "[^"]*",/,
+    why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it, and it is about what the board holds rather than about how many cards are on it.",
+  },
   "surfaces/specs/SpecsSurface.tsx": {
     in: "surfaces/specs/useSpecs.ts",
     from: /const provenance = \[[\s\S]*?\]\.join/,
@@ -505,6 +510,9 @@ describe("what a surface may say under its title", () => {
       // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx`;
       // 2c's retirement task deleted all four, and the surfaces that replaced them are here.
       "surfaces/agents/AgentsSurface.tsx",
+      // Board, since phase 3's task 8. It draws its own header markup over a line
+      // `useBoard` returns, like the six 2c re-composed.
+      "surfaces/board/BoardSurface.tsx",
       "surfaces/debug/DebugSurface.tsx",
       "surfaces/history/HistorySurface.tsx",
       "surfaces/ledger/LedgerSurface.tsx",

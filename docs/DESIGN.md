@@ -849,12 +849,14 @@ which is worth writing down rather than implying:
 
 | Breakpoint | Width | What the design asks for | What this tree does |
 |---|---|---|---|
-| Compact | 1280 to 1439 | the right dock behind a toggle; Board columns 300 | the inspector force-closes on the computed width below, which is a measurement rather than a breakpoint; the Board is not built |
-| Standard | 1440 to 1919 | the full three-column Terminal; Board columns 340 | the arrangement the window opens at, and the width `columns.test.ts` measures the 480 pill against |
+| Compact | 1280 to 1439 | the right dock behind a toggle; Board columns 300 | the inspector force-closes on the computed width below, which is a measurement rather than a breakpoint; the Board's columns flex between a 340px basis and a 300px floor, which lands on both figures without either width being read; the right dock is phase 5 and the Board says so on its own face |
+| Standard | 1440 to 1919 | the full three-column Terminal; Board columns 340 | the arrangement the window opens at, and the width `columns.test.ts` measures the 480 pill against; the Board's columns sit at their 340px basis here |
 | Wide | 1920 and up | content capped at 1800 and centred | nothing branches on it |
 
-Nothing in `ui/src` reads any of the three, and phase 2c is where the Board's columns and
-the 1920 cap arrive. The one width the tree does hold to is the minimum, which is not a
+Nothing in `ui/src` reads any of the three, and that is still true of the Board: phase 3
+built it with a flexible column rather than a breakpoint, so the two figures above are a
+basis and a floor on one layout instead of two layouts to keep in step. The 1920 cap has
+not arrived. The one width the tree does hold to is the minimum, which is not a
 breakpoint but a floor: `columns.test.ts` reads it out of `crates/tervin-app/tauri.conf.json`
 rather than restating it, and measures the bar, the rail and the well against it.
 

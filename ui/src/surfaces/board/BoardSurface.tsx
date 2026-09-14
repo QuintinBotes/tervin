@@ -1,0 +1,283 @@
+/**
+ * Board: the stats strip, three columns of cards, and what this tree does not draw.
+ *
+ * JSX and nothing else. Every count, every word on a card and every absence comes from
+ * `useBoard()`, which is the rule the surfaces phase 2c re-composed are built to. The two
+ * exceptions are the empty states' own sentences, which stay literal in the markup because
+ * `components/empty.dom.test.tsx` builds the product's census by reading them out of the
+ * sources: a sentence behind a hook property is one that census cannot see.
+ *
+ * ```
+ *   header    board · Board · one line
+ *   strip     three stat chips, flex-wrapped
+ *   columns   Backlog · In progress · Review and approval, each with its refused foot
+ *   absences  what the design draws here that this tree does not
+ * ```
+ *
+ * **The cards are drawn with pointer targets and no HTML5 drag attributes.** `dragDropEnabled`
+ * in `tauri.conf.json` hands every drag to the webview, so `dragstart`, `dragover` and
+ * `drop` never reach the document in the shipped window, and jsdom, which has no drag
+ * model, dispatches whatever a test asks it to. A board built on those attributes is green
+ * in every test here and inert in the product. The gesture is task 9's, in
+ * `ui/src/lib/boarddrag.ts`; what this file leaves for it is `data-task-id`,
+ * `data-task-status` and `data-column-id` on the elements it will attach to.
+ *
+ * **Column widths flex between the design's two figures rather than branching on a
+ * breakpoint.** The design asks for 340px at Standard and 300px at Compact, and nothing in
+ * `ui/src` reads a breakpoint, and `docs/DESIGN.md` says so where the table is. A basis of 340
+ * with a floor of 300 lands on both numbers at both widths without a second layout to keep
+ * in step with the first.
+ */
+
+import { Bar } from "../../design/glow/Bar";
+import { Button } from "../../design/glow/Button";
+import { Card } from "../../design/glow/Card";
+import { Chip } from "../../design/glow/Chip";
+import { Empty } from "../../design/glow/Empty";
+import { Kebab } from "../../design/glow/Kebab";
+import { Panel } from "../../design/glow/Panel";
+import { Pill } from "../../design/glow/Pill";
+import { StatChip } from "../../design/glow/StatChip";
+import { useBoard, type BoardCardView, type BoardColumnView } from "./useBoard";
+
+/**
+ * The design's column width, as a basis and a floor rather than a breakpoint.
+ *
+ * 340 is Standard and 300 is Compact, and both are the design's own numbers. Written here
+ * rather than in a stylesheet because they are this surface's only two dimensions and the
+ * argument for them is the paragraph above; `--sp-*` carries everything else.
+ */
+const COLUMN_BASIS = "340px";
+const COLUMN_FLOOR = "300px";
+
+function BoardTaskCard({ card }: { card: BoardCardView }) {
+  return (
+    <div
+      data-testid={`board-card-${card.id}`}
+      // The three the drag reads. On the wrapper rather than on the card, because task 9
+      // attaches to the element it moves and `Card` owns its own root.
+      data-task-id={card.id}
+      data-task-status={card.status}
+    >
+      <Card>
+        <div className="row" style={{ gap: "var(--sp-3)", minWidth: 0 }}>
+          {/* The key, in the chrome's mono at the tag rung. `kind="key"` is the design's
+              own `AUTH-101` pill, which update 3 puts beside the title. */}
+          <Chip kind="key" label={card.key} />
+          <span className="truncate grow" style={{ fontWeight: 600 }}>
+            {card.title}
+          </span>
+          {/* The card's actions. `Card.onKebab` draws a trigger and nothing to open, so the
+              menu is the Glow `Kebab` inside the card: Escape, the roving tabindex, the
+              `role="menu"` promise and the refused row's reason are all its, and a second
+              implementation of them here is what the library exists to prevent. The
+              trigger's name is the mockup's. */}
+          <Kebab
+            items={card.kebab}
+            disabledReason={card.kebabReason}
+            triggerLabel="Task actions"
+          />
+        </div>
+
+        <p className="meta" style={{ margin: 0 }}>
+          {card.description}
+        </p>
+
+        {/* Decision 8: no criteria, no bar. Guarded here rather than inside `Bar`, which
+            draws "no acceptance criteria written" at a zero denominator, which is true and not
+            worth repeating under every card on the board. */}
+        {card.criteria.written > 0 && (
+          <div className="col" style={{ gap: "var(--sp-0)" }}>
+            <Bar met={card.criteria.met} written={card.criteria.written} />
+          </div>
+        )}
+
+        <div className="row" style={{ gap: "var(--sp-3)", flexWrap: "wrap" }}>
+          <Pill state={card.pill.state} label={card.pill.label} live={card.pill.live} />
+          {/* Dropped entirely where there is nothing to put in it: an empty metadata row
+              still takes its gap, and a row of blanks reads as data that failed to load. */}
+          {card.meta.length > 0 && (
+            <span className="meta tabular" style={{ marginLeft: "auto" }}>
+              {card.meta.join("  ")}
+            </span>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function BoardColumn({ column }: { column: BoardColumnView }) {
+  return (
+    <section
+      className="col"
+      aria-label={column.title}
+      data-testid={`board-column-${column.id}`}
+      data-column-id={column.id}
+      style={{
+        flex: `1 1 ${COLUMN_BASIS}`,
+        minWidth: COLUMN_FLOOR,
+        maxWidth: COLUMN_BASIS,
+        gap: "var(--sp-5)",
+      }}
+    >
+      <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
+        <h2
+          className="truncate"
+          data-testid="board-column-title"
+          style={{ margin: 0, fontSize: "var(--text-section)", fontWeight: 600 }}
+        >
+          {column.title}
+        </h2>
+        {/* The count, as a label rather than a control. `kind="key"` is the one chip in
+            the library that is a span in the mono face, which is what the design draws
+            here; the two chips that are buttons would put a focus stop in the tab order
+            on a number nobody can press. */}
+        <span data-testid="board-column-count">
+          <Chip kind="key" label={column.count} />
+        </span>
+      </div>
+
+      {column.cards.map((card) => (
+        <BoardTaskCard key={card.id} card={card} />
+      ))}
+
+      {/* Ruling A: all three feet are refused, each for its own reason, and each is drawn
+          rather than left out. `Button` renders the reason as text beside the control and
+          joins the two with `aria-describedby`, which is the rule a `title` would break. */}
+      <Button
+        variant="ghost"
+        onClick={() => {}}
+        disabled
+        disabledReason={column.add.because}
+        testId="board-column-add"
+      >
+        {column.add.label}
+      </Button>
+    </section>
+  );
+}
+
+export function BoardSurface() {
+  const board = useBoard();
+
+  return (
+    <div
+      className="col grow"
+      data-testid="board-surface"
+      style={{
+        gap: "var(--sp-7)",
+        padding: "var(--sp-4)",
+        minWidth: 0,
+        minHeight: 0,
+        overflow: "auto",
+      }}
+    >
+      <header className="col" style={{ flex: "none", gap: "var(--sp-2)", minWidth: 0 }}>
+        <span className="label">{board.kicker}</span>
+        <h1 className="surface-title">{board.title}</h1>
+        <p className="surface-line">{board.line}</p>
+      </header>
+
+      {/* The strip, drawn whenever the read has answered: three chips of the design's five,
+          and the two that are not here are in the list at the foot rather than missing. */}
+      {board.loaded && board.problem === null && (
+        <div
+          className="row"
+          data-testid="board-stats"
+          style={{ flex: "none", gap: "var(--sp-5)", flexWrap: "wrap" }}
+        >
+          {board.stats.map((chip) =>
+            chip.tone === "cyan" || chip.tone === "amber" ? (
+              <StatChip
+                key={chip.label}
+                tone={chip.tone}
+                value={chip.value}
+                label={chip.label}
+                live={chip.live}
+              />
+            ) : (
+              <StatChip key={chip.label} tone={chip.tone} value={chip.value} label={chip.label} />
+            ),
+          )}
+        </div>
+      )}
+
+      {board.problem !== null && (
+        <div data-testid="board-unreadable" style={{ flex: "none" }}>
+          <Empty
+            absent="The board could not be read"
+            route={{ kind: "control", label: "Read the board again", onPress: board.reload }}
+          >
+            {/* The host's own words. A sentence of this surface's would be a second
+                account of one failure, and the useful half is the part Tervin did not
+                write. */}
+            <p className="meta">{board.problem}</p>
+          </Empty>
+        </div>
+      )}
+
+      {board.empty && (
+        <div data-testid="board-empty" style={{ flex: "none" }}>
+          <Empty
+            absent="Nothing on the board yet"
+            route={{
+              kind: "chord",
+              action: "surface.specs",
+              otherwise: "The Specs surface",
+              does: "is where approving a plan files its Tasks here",
+            }}
+          >
+            <p className="meta">
+              A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
+              branch it runs on. Specs are the files under .tervin/specs/ in this project,
+              and Tervin reads them rather than writing them.
+            </p>
+          </Empty>
+        </div>
+      )}
+
+      {board.loaded && board.problem === null && !board.empty && (
+        <div
+          className="row"
+          data-testid="board-columns"
+          style={{ flex: "none", gap: "var(--sp-7)", alignItems: "flex-start" }}
+        >
+          {board.columns.map((column) => (
+            <BoardColumn key={column.id} column={column} />
+          ))}
+        </div>
+      )}
+
+      {board.offBoard !== null && (
+        <p className="meta" data-testid="board-offboard" style={{ flex: "none", margin: 0 }}>
+          {board.offBoard}
+        </p>
+      )}
+
+      {/* Last, and stated rather than omitted. Every row here is something the design draws
+          on this surface that the tree cannot: a feature simply missing looks like one
+          nobody thought of, and a dim control that will never work is worse than either. */}
+      <section
+        className="col"
+        aria-label="What this board does not draw yet"
+        data-testid="board-absences"
+        style={{ flex: "none" }}
+      >
+        <Panel className="col">
+          <div
+            className="col"
+            style={{ gap: "var(--sp-3)", padding: "var(--sp-7)", minWidth: 0 }}
+          >
+            <span className="label">not built in this tree yet</span>
+            {board.absences.map((absence) => (
+              <p key={absence.what} className="meta" style={{ margin: 0 }}>
+                <span className="dim">{absence.what}</span> {absence.because}
+              </p>
+            ))}
+          </div>
+        </Panel>
+      </section>
+    </div>
+  );
+}
