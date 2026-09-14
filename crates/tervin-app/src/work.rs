@@ -64,13 +64,18 @@
 //! parsed sections and the editor's text alike, because two reads of a file somebody is
 //! editing are two documents and an approval bound to one of them is bound to nothing.
 //!
-//! *The temporary file* a save writes through is created with `create_new`, which is
-//! `O_CREAT | O_EXCL`: it refuses an existing path, and a symlink is an existing path,
-//! so it cannot be followed. Its name carries a fresh uuid rather than the slug, which
-//! closes the same hole from the other side and also closes the race two windows had on
-//! one predictable name. The destination is checked whether or not it exists, which the
-//! first round did not: the check was an `if let Ok(meta)`, so a missing path skipped it
-//! entirely, and a missing path is exactly what a first save is aimed at.
+//! *The temporary file* a save writes through has two defences and they are separated
+//! so that each can be exercised. [`temp_path`] mints a name carrying a fresh uuid, so a
+//! planted link is never the path a save touches and two windows never race on one name;
+//! [`replace_file`] opens it with `create_new`, which is `O_CREAT | O_EXCL` and refuses
+//! an existing path, a symlink included, whatever chose that path. The second is the
+//! guarantee and the first is a convenience, because a property of a *name* holds only
+//! while the name stays unguessable. They were one function until fix round 2, and the
+//! cost of that was measured: `create_new` could be replaced with `create` and the whole
+//! crate stayed green, because the only test aimed at the hole aims at a name the uuid
+//! means the save never touches. The destination is checked whether or not it exists,
+//! which the first round did not: the check was an `if let Ok(meta)`, so a missing path
+//! skipped it entirely, and a missing path is exactly what a first save is aimed at.
 //!
 //! *Bounds on a directory somebody else wrote.* `.tervin/` arrives with `git clone`, so
 //! the specs directory is untrusted input in exactly the sense ARCHITECTURE.md's
@@ -986,7 +991,7 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
         .invalidate_approval(id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
 
-    replace_file(&dir, &spec.slug, &path, text)?;
+    replace_file(&temp_path(&dir, &spec.slug), &path, text)?;
 
     let snapshot = read_snapshot(&path);
     let parsed = snapshot.parsed();
@@ -1019,27 +1024,51 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
     read_spec(board, root, id)
 }
 
-/// Put `text` where `path` is, without ever writing through something else.
+/// Where one save's temporary file goes: the slug, a fresh uuid, and the extension.
 ///
-/// `create_new` is `O_CREAT | O_EXCL`: it refuses a path that exists, and a symlink is a
-/// path that exists, so the temporary file cannot be one somebody planted. The name
-/// carries a fresh uuid rather than the slug, which closes the same hole from the other
-/// side and also closes the race two windows had on one predictable name.
+/// **The first of the two defences the write path carries, and it is the weaker one.**
+/// An unguessable name means a planted link is never the path a save touches. What makes
+/// that a convenience rather than the guarantee is that it is a property of a *name*: it
+/// holds only for as long as the name stays unguessable, and a later reason to make it
+/// predictable again would be a reason that sounded good at the time. The guarantee is
+/// the exclusive create in [`replace_file`], which does not care how the path was
+/// chosen.
+///
+/// Separated from the write for exactly that reason. With the path minted inside the
+/// write there was no way to hand the write a path somebody had already planted, so the
+/// exclusive create could be deleted and every test still passed: the planted-link test
+/// aims at a name the uuid means the save never touches, and it passes whether or not
+/// the second defence is there. One test each is what stops one claiming the other's
+/// coverage.
+///
+/// `pub` for the same reason the bodies below are: a rule only a private function could
+/// reach is a rule no test can drive.
+pub fn temp_path(dir: &Path, slug: &str) -> PathBuf {
+    dir.join(format!(
+        "{slug}.{}.{TEMP_EXTENSION}",
+        uuid::Uuid::new_v4().simple()
+    ))
+}
+
+/// Put `text` where `path` is, by way of `temp`, without ever writing through something
+/// else.
+///
+/// **`create_new` is the guarantee.** It is `O_CREAT | O_EXCL`: it refuses a path that
+/// already exists, and a symlink is a path that exists, so whatever `temp` names, this
+/// cannot be made to write through a link somebody planted. It holds for a caller that
+/// hands over a predictable path, a guessed one, or the exact path an attacker chose,
+/// which is what [`temp_path`]'s uuid alone could never promise.
 ///
 /// The rename is last and replaces the destination atomically. It does not follow a
 /// symlink at the destination either: `rename` replaces the link itself, and a
 /// destination that is a link is refused one level up regardless.
-fn replace_file(dir: &Path, slug: &str, path: &Path, text: &str) -> Result<()> {
+pub fn replace_file(temp: &Path, path: &Path, text: &str) -> Result<()> {
     use std::io::Write;
 
-    let temp = dir.join(format!(
-        "{slug}.{}.{TEMP_EXTENSION}",
-        uuid::Uuid::new_v4().simple()
-    ));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&temp)
+        .open(temp)
         .map_err(|e| CommandError::new("write_failed", format!("{}: {e}", temp.display())))?;
     let written = file
         .write_all(text.as_bytes())
@@ -1049,14 +1078,14 @@ fn replace_file(dir: &Path, slug: &str, path: &Path, text: &str) -> Result<()> {
         .and_then(|()| file.sync_all());
     drop(file);
     if let Err(e) = written {
-        let _ = std::fs::remove_file(&temp);
+        let _ = std::fs::remove_file(temp);
         return Err(CommandError::new(
             "write_failed",
             format!("{}: {e}", temp.display()),
         ));
     }
-    std::fs::rename(&temp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&temp);
+    std::fs::rename(temp, path).map_err(|e| {
+        let _ = std::fs::remove_file(temp);
         CommandError::new("write_failed", format!("{}: {e}", path.display()))
     })
 }

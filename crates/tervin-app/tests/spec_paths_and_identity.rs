@@ -70,10 +70,14 @@ const SPEC: &str = "---\n\
 // =========================================================== finding 1: the paths
 
 #[test]
-fn a_planted_temporary_file_is_never_the_file_a_save_writes_through() {
-    // A cloned repository can contain anything, including a symlink sitting at the name
-    // the save is about to use. The destination is checked and the temporary file beside
-    // it was not, and its name was derived from the slug, so the name was guessable.
+fn a_save_never_writes_through_a_temporary_name_a_repository_could_have_guessed() {
+    // **The first of the write path's two defences: the name.** A cloned repository can
+    // contain anything, including a symlink sitting at the name the save is about to
+    // use, and the name used to be derived from the slug, so it was guessable. This is
+    // the claim that it no longer is; the claim that a planted path would be refused
+    // even if it *were* guessed is the exclusive create's, and it has its own test below
+    // because a test aimed at a name the save never touches passes whether or not the
+    // second defence is there.
     let project = Project::new();
     let board = board(project.root());
     let elsewhere = tempfile::tempdir().expect("somewhere else");
@@ -96,12 +100,106 @@ fn a_planted_temporary_file_is_never_the_file_a_save_writes_through() {
         "the save followed a symlink somebody else planted and overwrote a file outside \
          the project"
     );
+
+    // And the name itself, said rather than implied: it is not the one a repository
+    // could write down, and two saves of one Spec do not share it, which is also what
+    // stops two windows racing on a single temporary path.
+    let dir = project.specs();
+    let first = work::temp_path(&dir, "demo");
+    let second = work::temp_path(&dir, "demo");
+    assert_ne!(first, dir.join("demo.tervin-tmp"));
+    assert_ne!(
+        first, second,
+        "two saves of one Spec shared a temporary name"
+    );
 }
 
 #[test]
-fn a_save_of_a_spec_that_is_not_on_disk_yet_still_refuses_a_planted_destination() {
-    // The destination check was an `if let Ok(meta)`, so a path that does not exist
-    // skipped it entirely, which is exactly the case a first save is in.
+fn a_temporary_file_that_is_already_a_planted_link_is_refused_rather_than_written_through() {
+    // **The second of the two defences, and the one that is the guarantee.** The name
+    // above is a property of a name and holds only while the name stays unguessable;
+    // `create_new` is `O_CREAT | O_EXCL` and refuses a path that already exists whatever
+    // chose it. So this hands the write the exact path an attacker would have planted,
+    // which is the only way to exercise the check at all: with the path minted inside
+    // the write, `create_new` could be deleted and nothing in this crate failed.
+    let project = Project::new();
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+    let victim = elsewhere.path().join("victim.txt");
+    std::fs::write(&victim, "the user's own file").expect("write the victim");
+
+    let temp = project.specs().join("planted.tervin-tmp");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&victim, &temp).expect("plant the link");
+    let destination = project.specs().join("demo.md");
+
+    let refused = work::replace_file(&temp, &destination, "SPEC TEXT WRITTEN BY TERVIN");
+    assert!(
+        refused.is_err(),
+        "a temporary path that was already a planted link was opened and written through"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read the victim back"),
+        "the user's own file",
+        "the write followed a link at the temporary path it was handed"
+    );
+    assert!(
+        !destination.exists(),
+        "the refused write still produced a spec file"
+    );
+}
+
+#[test]
+fn a_destination_that_is_a_link_is_refused_rather_than_replaced_through() {
+    // The other end of the same rule. A rename replaces a link rather than following it,
+    // so this is the narrower case: the check is here so a reader is told the file they
+    // are looking at is not a file, rather than silently losing the link.
+    let project = Project::new();
+    let board = board(project.root());
+    let elsewhere = tempfile::tempdir().expect("somewhere else");
+    let victim = elsewhere.path().join("victim.txt");
+    std::fs::write(&victim, "the user's own file").expect("write the victim");
+
+    project.write("real.md", SPEC);
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&victim, project.specs().join("linked.md")).expect("plant it");
+
+    let now = chrono::Utc::now();
+    let id = SpecId::from("spec_linked_destination");
+    board
+        .save_spec(&Spec {
+            id: id.clone(),
+            project_root: key(project.root()),
+            declared_id: None,
+            slug: "linked".to_string(),
+            title: "Linked".to_string(),
+            status: SpecStatus::Draft,
+            repos: Vec::new(),
+            execution_mode: tervin_work::ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        })
+        .expect("store the row");
+
+    let refused = work::save_spec_text(&board, project.root(), &id, "written through the link");
+    assert!(
+        refused.is_err(),
+        "a save replaced a link at its destination"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read the victim back"),
+        "the user's own file"
+    );
+}
+
+#[test]
+fn a_first_save_of_a_spec_with_no_file_yet_writes_through_no_planted_name_either() {
+    // The case the destination check used to skip entirely, because it was an
+    // `if let Ok(meta)` on a path that does not exist, which is exactly the case a first
+    // save is in. What a missing destination must not do is let the *temporary* path go
+    // unguarded, so the claim is about the same two defences one row up.
     let project = Project::new();
     let board = board(project.root());
     let elsewhere = tempfile::tempdir().expect("somewhere else");

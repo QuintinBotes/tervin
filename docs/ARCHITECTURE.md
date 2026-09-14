@@ -1094,9 +1094,14 @@ repositories have no `.tervin/specs`. `read_snapshot` is ruling R19 and is the o
 `symlink_metadata`, a regular-file check, `MAX_MEMBER_BYTES` read from the entry rather than from
 the bytes, and then exactly one read, from which the parsed sections, the editor's text and the
 digest are all derived, because two reads of a file somebody is editing are two documents. The
-temporary file is created with `create_new`, which is `O_CREAT | O_EXCL` and so refuses an
-existing path, a symlink included, and its name carries a fresh uuid rather than the slug, which
-closes the same hole from the other side and the race two windows had on one predictable name.
+temporary file has two defences and they are separate functions so that each can be exercised:
+`temp_path` mints a name carrying a fresh uuid, so a planted link is never the path a save
+touches and two windows never race on one name, and `replace_file` opens it with `create_new`,
+which is `O_CREAT | O_EXCL` and refuses an existing path, a symlink included, whatever chose that
+path. The second is the guarantee; the first is a convenience, because a property of a name holds
+only while the name stays unguessable. They were one function until a review measured what that
+cost: `create_new` could be deleted and the whole crate stayed green, since the only test aimed at
+the hole aims at a name the uuid means the save never touches.
 
 **A Spec is identified by its project root and its slug, never by the id in its frontmatter**,
 which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
