@@ -14,6 +14,7 @@
 //! TypeScript is the copy, which is why the reasoning is written here.
 
 use serde::{Deserialize, Serialize};
+use tervin_core::SpecStatus;
 
 /// Where a Task is.
 ///
@@ -315,6 +316,38 @@ pub const COLUMNS: &[Column] = &[
         drop_status: TaskStatus::InReview,
     },
 ];
+
+/// The status a Task filed under `spec` is created in.
+///
+/// **Ruling R5 and decision 25, in one place, and it lives here rather than in the
+/// command layer because the transaction that files a card has to ask it.** Section 7
+/// says approving a plan creates Tasks "in Backlog" and decision 25 says approving a Spec
+/// moves every Task under it to `ready_for_agent`; read together, the gate decides that
+/// the cards exist and the Spec decides where they land.
+///
+/// The argument is `Option<SpecStatus>` rather than a Spec, because the answer depends on
+/// nothing else about the Spec and because [`crate::Store::file`] reads that one column
+/// *inside* the write transaction: a status read before the transaction opened is a status
+/// `spec_approve` or `spec_save` can change underneath it, and the direction that matters
+/// is the revocation, which would promote work on the strength of an approval that had
+/// been withdrawn.
+///
+/// `Executing` and `Done` count as approved, and they have to: neither is reachable
+/// without an approval, and a Task filed under a Spec whose other Tasks are already
+/// running would otherwise arrive in `backlog` waiting for an approval that has happened.
+/// `spec_save` and `spec_resolve_question` both put a Spec back to `Clarifying`, so a Spec
+/// whose approval was taken off is correctly not approved here.
+pub const fn status_for(spec: Option<SpecStatus>) -> TaskStatus {
+    match spec {
+        Some(SpecStatus::Approved | SpecStatus::Executing | SpecStatus::Done) => {
+            TaskStatus::ReadyForAgent
+        }
+        Some(SpecStatus::Draft | SpecStatus::Clarifying) => TaskStatus::Backlog,
+        // No Spec is not an unapproved Spec. Nobody is waiting on a review that was never
+        // asked for, so the card is ready for an agent: decision 25's own wording.
+        None => TaskStatus::ReadyForAgent,
+    }
+}
 
 /// Every drop the board can offer and refuse, with the reason it is refused.
 ///

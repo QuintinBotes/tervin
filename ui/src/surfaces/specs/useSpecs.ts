@@ -62,7 +62,27 @@ export function specsHeader(
 }
 
 /**
- * The Tasks a proposed plan would file, from the steps as the reader left them.
+ * One proposed plan: what it is, and the Tasks it would file.
+ *
+ * **`id` is the plan's identity and it is what makes approving twice file once.** The host
+ * records it and a second approval hands back the first one's cards rather than filing a
+ * second set, so a double click cannot duplicate a plan and a retry after a failure cannot
+ * duplicate the part that committed.
+ */
+export interface ProposedPlan {
+  id: string;
+  tasks: api.ProposedTask[];
+}
+
+/**
+ * The plan a Thread has proposed, from the steps as the reader left them.
+ *
+ * **The identity is the Thread and the moment of the proposal**, and neither is derived
+ * from the text. `plan.proposed` events are append-only, so a plan cannot be rewritten
+ * under this id; a revision is a new event with a new moment and is a new plan, which is
+ * right, because a reader approving a revised list is approving a different list. Two
+ * Threads proposing word-for-word the same plan are also two plans, which a digest of the
+ * text would have made one.
  *
  * A skipped step is not filed, because skipping one is the reader saying it should not
  * happen and a card for it would be work somebody has already declined. Nothing else is
@@ -73,12 +93,17 @@ export function specsHeader(
  * The files a step expects to touch become the Task's body, verbatim and one per line.
  * They are the agent's own claim about the step and belong on the card it becomes.
  */
-export function proposedTasks(
+export function proposedPlan(
+  threadId: string,
+  proposedAt: string,
   steps: { description: string; touches: string[]; skipped: boolean }[],
-): api.ProposedTask[] {
-  return steps
-    .filter((step) => !step.skipped)
-    .map((step) => ({ title: step.description, body: step.touches.join("\n") }));
+): ProposedPlan {
+  return {
+    id: `${threadId}@${proposedAt}`,
+    tasks: steps
+      .filter((step) => !step.skipped)
+      .map((step) => ({ title: step.description, body: step.touches.join("\n") })),
+  };
 }
 
 /** What the surface reads and what it can do about it. */
@@ -113,7 +138,15 @@ export interface SpecsView {
    * says what happened, rather than this module predicting it and being the fourth copy
    * of a rule that already exists in two places.
    */
-  fileProposedTasks: (tasks: api.ProposedTask[]) => void;
+  fileProposedTasks: (plan: ProposedPlan) => void;
+  /**
+   * Whether this plan has already been filed under the Spec on screen.
+   *
+   * The courtesy half of the idempotency, and only the courtesy: this set lives in one
+   * window's memory and two windows do not share it. What actually stops a plan being
+   * filed twice is the identity the host records.
+   */
+  planWasFiled: (plan: ProposedPlan) => boolean;
   /**
    * Whether this Spec can be approved from here at all.
    *
@@ -155,6 +188,13 @@ export function useSpecs(): SpecsView {
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  /**
+   * The plans this window has filed, as `<spec id>:<plan id>`.
+   *
+   * A courtesy so the control does not invite a second press, and never the guarantee: it
+   * is one window's memory, and the host's own record is what refuses the second filing.
+   */
+  const [filed, setFiled] = useState<ReadonlySet<string>>(() => new Set());
 
   // Read once on mount. Not a poll: a spec file changes when somebody edits it, and a
   // directory walk every second would be a walk nobody asked for on a surface that is
@@ -204,20 +244,34 @@ export function useSpecs(): SpecsView {
   }, []);
 
   /**
-   * Take an answer from the host, and clear the draft only if it is the one submitted.
+   * Take an answer from the host, and land it only if it is still the answer wanted.
    *
-   * `submitted` is the text the write was sent with. Clearing unconditionally threw away
-   * whatever had been typed while the write was in flight, which is the same defect as a
-   * superseded read: an answer to an older question landing on a newer state.
+   * **Two guards, and the second is round 1's finding.** `submitted` is the text the write
+   * was sent with: clearing the draft unconditionally threw away whatever had been typed
+   * while the write was in flight. `mine` is the generation captured when the operation
+   * started: without it an answer about Spec A lands on Spec B, because the reader selected
+   * B while A's write was still going. `selectedId` is then B, `detail` is A, B's draft
+   * survives, and **the next Save sends B's text to A's file**.
+   *
+   * That second one is the same class the selection path was fixed for in task 6, arriving
+   * through the one route that did not get the guard. A guard covering one entry point
+   * reads as complete, so the rule is stated here rather than at each call: *every* route
+   * that can write `detail` captures `reading.current` before it starts and passes it here,
+   * and there are five of them, `save`, `approve`, `resolve`, `fileProposedTasks` and
+   * `revalidate`. `select` is the sixth and is what *bumps* the generation, which is why it
+   * compares inline rather than calling this.
+   *
+   * **The list row still moves.** A summary for a Spec nobody is looking at is news about
+   * that Spec and the row beside its name should carry it; what a superseded answer may not
+   * do is move the editor the reader is now typing in.
    */
-  const adopt = useCallback((next: api.SpecDetail, submitted: string | null) => {
-    setDetail(next);
-    setDraft((current) => (current === submitted ? null : current));
-    // The row in the list moves with the detail, so the status chip beside the name is
-    // not one write behind what the reader just did.
+  const adopt = useCallback((next: api.SpecDetail, submitted: string | null, mine: number) => {
     setSpecs((current) =>
       current.map((row) => (row.id === next.summary.id ? next.summary : row)),
     );
+    if (reading.current !== mine) return;
+    setDetail(next);
+    setDraft((current) => (current === submitted ? null : current));
   }, []);
 
   const edit = useCallback((text: string) => setDraft(text), []);
@@ -225,11 +279,12 @@ export function useSpecs(): SpecsView {
   const save = useCallback(() => {
     if (!detail || draft === null) return;
     const submitted = draft;
+    const mine = reading.current;
     setBusy(true);
     void api
       .specSave(detail.summary.id, submitted)
       .then((next) => {
-        adopt(next, submitted);
+        adopt(next, submitted, mine);
         pushNotice(`Saved ${next.summary.path}`);
       })
       .catch((e: unknown) => pushNotice(describeError(e)))
@@ -255,14 +310,18 @@ export function useSpecs(): SpecsView {
 
   const approve = useCallback(() => {
     if (!detail || draft !== null || reviewed === null) return;
+    const mine = reading.current;
     setBusy(true);
     setRefusal(null);
     void api
       .specApprove(detail.summary.id, reviewed)
       .then((answer) => {
-        adopt(answer.spec, null);
+        adopt(answer.spec, null, mine);
         // A refusal is an answer rather than a failure: the reader is looking at the
-        // open question and can resolve it without leaving the screen.
+        // open question and can resolve it without leaving the screen. Guarded like the
+        // detail is, because a refusal about A drawn under B is a sentence about the wrong
+        // document.
+        if (reading.current !== mine) return;
         if (!answer.approved) setRefusal(answer.refused_because);
         else if (answer.promoted > 0) {
           pushNotice(
@@ -277,26 +336,34 @@ export function useSpecs(): SpecsView {
   }, [adopt, detail, draft, reviewed, pushNotice]);
 
   const fileProposedTasks = useCallback(
-    (tasks: api.ProposedTask[]) => {
-      if (!detail || tasks.length === 0) return;
+    (plan: ProposedPlan) => {
+      if (!detail || plan.tasks.length === 0) return;
       const id = detail.summary.id;
+      const mine = reading.current;
       setBusy(true);
       void api
-        .planGateApprove(id, tasks)
+        .planGateApprove(plan.id, id, plan.tasks)
         .then(async (filed) => {
+          // Marked before the notice, so a second press has nothing to do even if the
+          // reader is quick. The host is what *enforces* it: `plan_gate_approve` records
+          // the plan's identity and a second approval files nothing, which is the answer
+          // when the two presses are in two windows and this set is in neither of them.
+          setFiled((current) => new Set(current).add(`${id}:${plan.id}`));
           const where =
             filed.status === "ready_for_agent"
               ? "ready for an agent"
               : "in Backlog until this Spec is approved";
           pushNotice(
-            filed.created.length === 1
-              ? `One Task filed under this Spec, ${where}.`
-              : `${filed.created.length} Tasks filed under this Spec, ${where}.`,
+            filed.replayed
+              ? "This plan was already filed. Its Tasks are on the Board."
+              : filed.created.length === 1
+                ? `One Task filed under this Spec, ${where}.`
+                : `${filed.created.length} Tasks filed under this Spec, ${where}.`,
           );
           // The Spec is read again rather than the count being incremented here, because
           // the count is the host's answer about the board and this surface has just
           // changed what that answer is.
-          adopt(await api.specRead(id), null);
+          adopt(await api.specRead(id), null, mine);
         })
         .catch((e: unknown) => pushNotice(describeError(e)))
         .finally(() => setBusy(false));
@@ -307,12 +374,18 @@ export function useSpecs(): SpecsView {
   const revalidate = useCallback(() => {
     if (!detail) return;
     const id = detail.summary.id;
+    const mine = reading.current;
     setBusy(true);
     void api
       .specValidate(id)
       .then((findings) => {
         // Only the findings. `specValidate` re-reads the file and answers about it; the
         // reader's unsaved edit is theirs and is not overwritten by a check.
+        //
+        // The generation and not the id, which is the same rule as `adopt`'s: A, then B,
+        // then A again is three selections and two of them are the same Spec, so an id
+        // comparison lands a superseded answer on a Spec that has since been re-read.
+        if (reading.current !== mine) return;
         setDetail((current) =>
           current && current.summary.id === id ? { ...current, findings } : current,
         );
@@ -324,13 +397,14 @@ export function useSpecs(): SpecsView {
   const resolve = useCallback(
     (questionId: string, resolution: string) => {
       if (!detail) return;
+      const mine = reading.current;
       setBusy(true);
       void api
         .specResolveQuestion(detail.summary.id, questionId, resolution)
         // The draft is the reader's and a resolution did not touch it, so `null` here
         // means "clear nothing": an answer to a question is not an answer about the
         // text in the box.
-        .then((next) => adopt(next, null))
+        .then((next) => adopt(next, null, mine))
         .catch((e: unknown) => pushNotice(describeError(e)))
         .finally(() => setBusy(false));
     },
@@ -356,5 +430,7 @@ export function useSpecs(): SpecsView {
     resolve,
     revalidate,
     fileProposedTasks,
+    planWasFiled: (plan: ProposedPlan) =>
+      detail !== null && filed.has(`${detail.summary.id}:${plan.id}`),
   };
 }

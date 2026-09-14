@@ -45,7 +45,7 @@ import { beginReorderDrag } from "../../lib/reorder";
 import { Shortcut } from "../../components/Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
 import { SpecFiles } from "./SpecFiles";
-import { proposedTasks, specsHeader, useSpecs } from "./useSpecs";
+import { proposedPlan, specsHeader, useSpecs } from "./useSpecs";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../../lib/plansteps";
 import { containsPane } from "../../lib/panes";
 import { t } from "../../lib/strings";
@@ -688,7 +688,15 @@ export function SpecsSurface() {
   const head = (
     <>
       <SurfaceHeader kicker="specs" title={header.title} line={header.line} />
-      <SpecFiles specs={specs} proposed={proposedTasks(steps)} />
+      <SpecFiles
+        specs={specs}
+        // The Thread and the moment of the proposal, which is what identifies this plan
+        // to the host: `plan.proposed` is append-only, so a revision is a new event and a
+        // new plan rather than an edit of this one.
+        proposed={
+          thread && proposed ? proposedPlan(thread.id, proposed.at, steps) : null
+        }
+      />
     </>
   );
 

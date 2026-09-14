@@ -4524,6 +4524,13 @@ export interface ProposedTask {
 export interface PlanGateResult {
   created: TaskCard[];
   /**
+   * Whether this plan had already been approved and these are the cards it filed.
+   *
+   * An answer rather than an error, which is the honest reading of a double click: the
+   * plan is filed, these are its cards, and nothing was filed twice.
+   */
+  replayed: boolean;
+  /**
    * The status every card was created in.
    *
    * An answer about the Spec rather than something read off the first card:
@@ -4586,10 +4593,20 @@ export const taskCriteriaSet = (taskId: string, criteria: CriterionDraft[]) =>
  *
  * The gate decides that the cards exist and the Spec decides where they land, which is
  * ruling R5 read with decision 25. A plan with nothing in it, or with a card nobody named,
- * is refused whole rather than filing the ones above it.
+ * is refused whole rather than filing the ones above it, and every card commits together.
+ *
+ * **`planId` names the plan being approved, and it is what makes a second approval file
+ * nothing.** The host records it; approving the same plan again hands back the cards the
+ * first approval filed with `replayed` set. Without it a double click files the plan twice
+ * and a retry after a failure files whatever had already committed a second time. Two
+ * Threads proposing the same list are two plans, so the identity is the proposal and never
+ * a digest of its text.
  */
-export const planGateApprove = (specId: string | null, tasks: ProposedTask[]) =>
-  invoke<PlanGateResult>("plan_gate_approve", { specId, tasks });
+export const planGateApprove = (
+  planId: string,
+  specId: string | null,
+  tasks: ProposedTask[],
+) => invoke<PlanGateResult>("plan_gate_approve", { planId, specId, tasks });
 
 // ------------------------------------------------------- external control
 

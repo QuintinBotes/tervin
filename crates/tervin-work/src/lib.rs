@@ -49,10 +49,10 @@ pub use model::{
     Task, TaskTransition, VerdictRecord,
 };
 pub use status::{
-    can_transition, column_for, legal_targets, Column, ColumnId, TaskStatus, COLUMNS,
+    can_transition, column_for, legal_targets, status_for, Column, ColumnId, TaskStatus, COLUMNS,
     REFUSED_DROPS, TASK_STATUS_TRANSITIONS,
 };
-pub use store::{Store, TaskFilter, WorkError};
+pub use store::{Filed, Filing, NewCard, Store, TaskEdit, TaskFilter, WorkError};
 
 // Re-exported rather than re-declared: a caller of this crate needs the whole
 // vocabulary, and a second `SpecStatus` defined here would be the drift the one-list

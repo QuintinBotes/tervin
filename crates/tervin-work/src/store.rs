@@ -22,11 +22,14 @@ use crate::model::{
     mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, MoveActor, Role, Spec, SpecQuestion,
     Task, TaskTransition, VerdictRecord,
 };
-use crate::status::{can_transition, TaskStatus};
+use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use std::path::Path;
-use tervin_core::{GateKind, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp, Verdict};
+use tervin_core::{
+    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
+    Verdict,
+};
 
 /// The schema this build writes, and the highest one it will open.
 ///
@@ -74,12 +77,25 @@ const SCHEMA_VERSION: i64 = 3;
 /// letters of the repository name, so the second checkout whose directory starts alike
 /// could not file its first card at all.
 ///
+/// **The backfill is the third thing, and it is the one a review had to find.** A step
+/// that gave every existing Task `project_root = ''` would have hidden the Tasks whose
+/// owner was already recorded: step 2 put a real project root on every `specs` row, and a
+/// Task's `spec_id` points straight at one, so the answer was available and the step was
+/// throwing it away. Those Tasks would have vanished from their own project's listings,
+/// counts and promotion. Only a Task with no Spec is genuinely unattributable, and only
+/// those are left blank. Every board database in existence is a day old and belongs to
+/// this repository; the step is the mechanism that has to be right before it matters.
+///
 /// `CREATE TABLE IF NOT EXISTS tasks` is repeated here at the *schema 2* shape, which the
 /// note above [`Store::migrate`]'s batch requires of any step touching a table: a
 /// database stamped 1 predates `tasks` entirely, and `ALTER TABLE` on a table that is not
 /// there fails with "no such table" before the batch below has had a chance to create it.
 /// A file that already holds the table keeps the one it has, so the `ALTER` is what
 /// carries every existing row.
+///
+/// `plan_approvals` is not here and is in the batch alone, because a new table is exactly
+/// what `CREATE TABLE IF NOT EXISTS` expresses: the version rising is what makes the batch
+/// run again on a file that already exists.
 const UPGRADES: &[(i64, &str)] = &[
     (
         2,
@@ -112,9 +128,22 @@ const UPGRADES: &[(i64, &str)] = &[
         archived_at    TEXT
     );
     ALTER TABLE tasks ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    ALTER TABLE tasks ADD COLUMN plan_id TEXT;
+    -- The owner of a Task under a Spec was known the whole time, and leaving it blank
+    -- would hide that Task from its own project's listings, counts and promotion. Step 2
+    -- has already given `specs` its `project_root`, so this reads the answer rather than
+    -- guessing at one; a Task with no Spec is genuinely unattributable and stays blank.
+    UPDATE tasks
+       SET project_root = COALESCE(
+               (SELECT s.project_root FROM specs s WHERE s.id = tasks.spec_id), '')
+     WHERE spec_id IS NOT NULL;
     DROP INDEX IF EXISTS tasks_key;
+    -- After the backfill, and it cannot collide: `tasks_key` was unique over the key
+    -- alone at schema 2, so every key on the file is already distinct and every
+    -- (project_root, key) pair therefore is too, whichever project a row was moved into.
     CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
     CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_root);
+    CREATE INDEX IF NOT EXISTS tasks_plan ON tasks(project_root, plan_id);
     "#,
     ),
 ];
@@ -191,6 +220,76 @@ pub struct TaskFilter {
     pub statuses: Vec<TaskStatus>,
     /// Whether archived Tasks are included. `false` is what the board wants.
     pub include_archived: bool,
+}
+
+/// One card a filing asks for, before it has a key or a status.
+///
+/// Neither of those is a field, and that is the point: the key is minted and the status is
+/// decided **inside** the transaction that writes the row, so no caller can choose either.
+#[derive(Debug, Clone)]
+pub struct NewCard {
+    pub title: String,
+    pub body: String,
+    pub role_id: Option<RoleId>,
+    /// `None` takes the Spec's own mode, read inside the transaction.
+    pub execution_mode: Option<ExecutionMode>,
+    pub isolation: Isolation,
+}
+
+/// What a filing is: whose board, under which Spec, from which plan, and the cards.
+#[derive(Debug, Clone)]
+pub struct Filing<'a> {
+    pub project_root: &'a str,
+    /// The Spec these cards are filed under. Only its *status* and its execution mode are
+    /// read, and both are read inside the transaction.
+    pub spec_id: Option<&'a SpecId>,
+    /// The plan these cards came from, where they came from one.
+    ///
+    /// **The identity is the caller's and it is what makes a second approval file
+    /// nothing.** A plan proposed twice is two plans and files two sets of cards; the same
+    /// plan approved twice is one plan, and the second call hands back the first call's
+    /// cards. `None` is a card somebody filed by hand, which has no identity to replay.
+    pub plan_id: Option<&'a str>,
+    /// The prefix this project's keys carry, such as `TERV`.
+    pub key_prefix: &'a str,
+    pub actor: &'a MoveActor,
+    pub at: Timestamp,
+    pub cards: &'a [NewCard],
+}
+
+/// What a filing wrote, or what the filing it repeats had written.
+#[derive(Debug, Clone)]
+pub struct Filed {
+    pub tasks: Vec<Task>,
+    /// The status every one of them was created in.
+    pub status: TaskStatus,
+    /// Whether this plan had already been approved and these are the cards it made.
+    ///
+    /// A fact the caller may want to say out loud rather than an error: approving twice is
+    /// a double click, and the honest answer is the cards, not a failure.
+    pub replayed: bool,
+}
+
+/// What an edit changes about a card. Every `None` is "leave it alone".
+///
+/// **A patch and not a row**, which is finding 5 of task 7's review: writing a whole Task
+/// back meant reading it in one statement and writing every column in another, so a body
+/// edit or an archive that committed in between was silently overwritten by a title-only
+/// change, and an archived card came back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskEdit {
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub role_id: Option<RoleId>,
+    pub execution_mode: Option<ExecutionMode>,
+    pub isolation: Option<Isolation>,
+}
+
+impl TaskEdit {
+    /// Whether this edit asks for anything at all.
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// The board's database.
@@ -410,6 +509,29 @@ impl Store {
             );
             CREATE INDEX IF NOT EXISTS spec_questions_spec ON spec_questions(spec_id);
 
+            -- One plan somebody approved, and what it decided.
+            --
+            -- **The row is the identity, and the identity is what makes approving a plan
+            -- twice file it once.** The caller names the plan it is approving; the
+            -- primary key is what refuses the second insert, and the transaction that
+            -- would have filed the cards reads this row first and hands back the cards
+            -- the first approval made. Without it a double click files the whole plan
+            -- twice, and a retry after a partial failure files the prefix that committed
+            -- a second time while the error said nothing had.
+            --
+            -- `status` is stored rather than read back off the first card, because a
+            -- caller asking again after those cards were deleted still asked a question
+            -- with an answer.
+            CREATE TABLE IF NOT EXISTS plan_approvals (
+                id           TEXT PRIMARY KEY,
+                project_root TEXT NOT NULL,
+                -- SET NULL for the reason `tasks.spec_id` is: deleting a Spec must not
+                -- delete the record of what was approved under it.
+                spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                status       TEXT NOT NULL,
+                approved_at  TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS tasks (
                 id             TEXT PRIMARY KEY,
                 -- The project this card is on. Ruling R16 reaching the second board
@@ -435,7 +557,16 @@ impl Store {
                 thread_id      TEXT,
                 created_at     TEXT NOT NULL,
                 updated_at     TEXT NOT NULL,
-                archived_at    TEXT
+                archived_at    TEXT,
+                -- The approved plan that filed this card, where one did. What makes
+                -- approving a plan twice file it once: see `plan_approvals` below.
+                --
+                -- Plain text and not a REFERENCES, deliberately. SQLite cannot add a
+                -- foreign key to a column an `ALTER TABLE` created, so a database
+                -- migrated from schema 2 could only carry the constraint by rebuilding
+                -- the table, and a schema that differs between a fresh file and a
+                -- migrated one is a worse thing to have than one constraint fewer.
+                plan_id        TEXT
             );
             -- The board's own query is "every live Task, by status", so status earns an
             -- index and archived_at is what the same query filters on.
@@ -448,6 +579,9 @@ impl Store {
             -- Every listing is scoped by project, so the scope is the first thing the
             -- board's own query filters on.
             CREATE INDEX IF NOT EXISTS tasks_project  ON tasks(project_root);
+            -- "Has this plan already been filed on this board" is asked once per
+            -- approval, inside the transaction that would otherwise file it twice.
+            CREATE INDEX IF NOT EXISTS tasks_plan     ON tasks(project_root, plan_id);
             -- The key is what a person reads and quotes. Two cards called T-14 on one
             -- board is a board nobody can talk about, and two on different boards is the
             -- ordinary case: the accepted default mints the prefix from the first four
@@ -898,44 +1032,192 @@ impl Store {
     pub fn create_task(&self, task: &Task, actor: &MoveActor) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO tasks
-                (id, project_root, spec_id, key, title, body, status, role_id,
-                 execution_mode, isolation, branch, worktree, port, thread_id,
-                 created_at, updated_at, archived_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                     ?16, ?17)",
-            params![
-                task.id.as_str(),
-                task.project_root,
-                task.spec_id.as_ref().map(SpecId::as_str),
-                task.key,
-                task.title,
-                task.body,
-                task.status.as_str(),
-                task.role_id.as_ref().map(RoleId::as_str),
-                wire(task.execution_mode)?,
-                wire(task.isolation)?,
-                task.branch,
-                task.worktree,
-                task.port,
-                task.thread_id.as_ref().map(ThreadId::as_str),
-                rfc3339(&task.created_at),
-                rfc3339(&task.updated_at),
-                task.archived_at.as_ref().map(rfc3339),
-            ],
-        )?;
-        insert_transition(
-            &tx,
-            &task.id,
-            None,
-            task.status,
-            actor,
-            None,
-            task.created_at,
-        )?;
+        insert_task(&tx, task, None, actor)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// File one or more cards, deciding their status and their keys inside the write.
+    ///
+    /// **Three things are inside this transaction that used to be outside it, and each was
+    /// a defect of its own.**
+    ///
+    /// *The Spec's status.* Decision 25 decides where a card lands from whether its Spec is
+    /// approved, and reading that before the insert left a window: `spec_approve` landing
+    /// in it files ready work into `backlog`, and `spec_save` landing in it files work as
+    /// `ready_for_agent` under an approval that has been withdrawn. The second is the one
+    /// that matters, and it is the same class as approving text nobody read. The
+    /// transaction is [`TransactionBehavior::Immediate`] for exactly that: a deferred one
+    /// takes its read snapshot without a write lock, which is the window.
+    ///
+    /// *The key.* `<PREFIX>-<n>` is derived from the keys already on this board, so
+    /// deriving it outside the write meant two filings could compute the same number and
+    /// the second would be refused by the unique index after the first committed. Minted
+    /// here, the answer is read and used under one lock.
+    ///
+    /// *The whole plan.* A plan's cards commit together or not at all, so a failure partway
+    /// is a board with none of them rather than a board with the prefix that got through.
+    ///
+    /// **And the plan is idempotent.** `plan_id` is the caller's identity for the plan it
+    /// is approving; the first filing records it in `plan_approvals` and every later one
+    /// hands back the cards that filing made, with [`Filed::replayed`] set. A double click
+    /// therefore files a plan once, and a retry after a failure that did commit does not
+    /// file its cards twice.
+    pub fn file(&self, filing: &Filing<'_>) -> Result<Filed> {
+        if filing.cards.is_empty() {
+            return Err(WorkError::Invalid(
+                "a filing with no cards in it would write nothing and say it had".to_string(),
+            ));
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        // The replay, read under the write lock so two filings of one plan cannot both
+        // decide the plan is new.
+        if let Some(plan_id) = filing.plan_id {
+            let existing: Option<String> = tx
+                .query_row(
+                    "SELECT status FROM plan_approvals WHERE id = ?1 AND project_root = ?2",
+                    params![plan_id, filing.project_root],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(word) = existing {
+                let status = TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
+                    table: "plan_approvals",
+                    column: "status",
+                    id: plan_id.to_string(),
+                    value: word,
+                })?;
+                let mut stmt = tx.prepare(
+                    "SELECT * FROM tasks WHERE project_root = ?1 AND plan_id = ?2 \
+                     ORDER BY created_at, rowid",
+                )?;
+                let tasks = stmt
+                    .query_map(params![filing.project_root, plan_id], |row| {
+                        Ok(task_from_row(row))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .collect::<Result<Vec<Task>>>()?;
+                drop(stmt);
+                tx.commit()?;
+                return Ok(Filed {
+                    tasks,
+                    status,
+                    replayed: true,
+                });
+            }
+        }
+
+        // The Spec, read here and nowhere earlier. Both columns: the status decides where
+        // the cards land and the mode is what a card with no mode of its own inherits.
+        let spec: Option<(String, String)> = match filing.spec_id {
+            Some(id) => tx
+                .query_row(
+                    "SELECT status, execution_mode FROM specs WHERE id = ?1 AND project_root = ?2",
+                    params![id.as_str(), filing.project_root],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .map(Some)
+                .unwrap_or(None),
+            None => None,
+        };
+        if filing.spec_id.is_some() && spec.is_none() {
+            return Err(WorkError::SpecNotFound(
+                filing.spec_id.cloned().unwrap_or_else(SpecId::new),
+            ));
+        }
+        let spec_status = spec
+            .as_ref()
+            .map(|(status, _)| {
+                unwire::<SpecStatus>(
+                    "specs",
+                    "status",
+                    filing.spec_id.map_or("", SpecId::as_str),
+                    status,
+                )
+            })
+            .transpose()?;
+        let spec_mode = spec
+            .as_ref()
+            .map(|(_, mode)| {
+                unwire::<ExecutionMode>(
+                    "specs",
+                    "execution_mode",
+                    filing.spec_id.map_or("", SpecId::as_str),
+                    mode,
+                )
+            })
+            .transpose()?;
+        let status = status_for(spec_status);
+
+        let first = next_number(&tx, filing.project_root, filing.key_prefix)?;
+        let mut filed = Vec::with_capacity(filing.cards.len());
+        for (next, card) in (first..).zip(filing.cards.iter()) {
+            let task = Task {
+                id: TaskId::new(),
+                project_root: filing.project_root.to_string(),
+                spec_id: filing.spec_id.cloned(),
+                key: format!("{}-{next}", filing.key_prefix),
+                title: card.title.clone(),
+                body: card.body.clone(),
+                status,
+                role_id: card.role_id.clone(),
+                execution_mode: card
+                    .execution_mode
+                    .or(spec_mode)
+                    .unwrap_or(ExecutionMode::SingleAgent),
+                isolation: card.isolation,
+                branch: None,
+                worktree: None,
+                port: None,
+                thread_id: None,
+                created_at: filing.at,
+                updated_at: filing.at,
+                archived_at: None,
+            };
+            insert_task(&tx, &task, filing.plan_id, filing.actor)?;
+            filed.push(task);
+        }
+
+        if let Some(plan_id) = filing.plan_id {
+            tx.execute(
+                "INSERT INTO plan_approvals (id, project_root, spec_id, status, approved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    plan_id,
+                    filing.project_root,
+                    filing.spec_id.map(SpecId::as_str),
+                    status.as_str(),
+                    rfc3339(&filing.at),
+                ],
+            )?;
+            // The gate the plan was waiting on, answered by the approval that answers it
+            // and in the same transaction as the cards it created. A row left open beside
+            // a filed plan asks a question somebody has already answered.
+            if let Some(id) = filing.spec_id {
+                tx.execute(
+                    "UPDATE gate_requests
+                        SET answer = ?3, answered_at = ?4
+                      WHERE spec_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+                    params![
+                        id.as_str(),
+                        wire(GateKind::Plan)?,
+                        GateAnswer::Approved.as_str(),
+                        rfc3339(&filing.at),
+                    ],
+                )?;
+            }
+        }
+
+        tx.commit()?;
+        Ok(Filed {
+            tasks: filed,
+            status,
+            replayed: false,
+        })
     }
 
     pub fn task(&self, id: &TaskId) -> Result<Option<Task>> {
@@ -1033,6 +1315,73 @@ impl Store {
             return Err(WorkError::TaskNotFound(task.id.clone()));
         }
         Ok(())
+    }
+
+    /// Change only the fields an edit names, atomically.
+    ///
+    /// **The whole of finding 5**, and the difference from [`Store::update_task`] is not
+    /// convenience. That one takes a whole row, so a caller has to read the Task, change a
+    /// field and write every column back; a body edit or an archive committing between the
+    /// read and the write is then silently reverted, and an archived card comes back on the
+    /// board. This reads nothing first: the `UPDATE` names the columns the edit named and
+    /// no others, and the row that comes back is read inside the same transaction, so what
+    /// the caller is handed is the row as it now stands rather than the snapshot they
+    /// started from.
+    ///
+    /// `status`, `project_root` and the launch's own fields are not expressible here for
+    /// the reasons [`Store::update_task`] gives.
+    ///
+    /// An edit that names nothing writes nothing, `updated_at` included: a no-op that
+    /// moved the timestamp would be a record of an edit that did not happen.
+    pub fn patch_task(&self, id: &TaskId, edit: &TaskEdit, at: Timestamp) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        if !edit.is_empty() {
+            let mut sets = vec!["updated_at = ?1".to_string()];
+            let mut args: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(rfc3339(&at))];
+            let mut push = |column: &str, value: Box<dyn rusqlite::ToSql>| {
+                args.push(value);
+                sets.push(format!("{column} = ?{}", args.len()));
+            };
+            if let Some(title) = &edit.title {
+                push("title", Box::new(title.clone()));
+            }
+            if let Some(body) = &edit.body {
+                push("body", Box::new(body.clone()));
+            }
+            if let Some(role) = &edit.role_id {
+                push("role_id", Box::new(role.as_str().to_string()));
+            }
+            if let Some(mode) = edit.execution_mode {
+                push("execution_mode", Box::new(wire(mode)?));
+            }
+            if let Some(isolation) = edit.isolation {
+                push("isolation", Box::new(wire(isolation)?));
+            }
+            args.push(Box::new(id.as_str().to_string()));
+            let sql = format!(
+                "UPDATE tasks SET {} WHERE id = ?{}",
+                sets.join(", "),
+                args.len()
+            );
+            let changed = tx.execute(&sql, rusqlite::params_from_iter(args.iter()))?;
+            if changed == 0 {
+                return Err(WorkError::TaskNotFound(id.clone()));
+            }
+        }
+
+        let task = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                params![id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        tx.commit()?;
+        Ok(task)
     }
 
     /// Move a Task, or refuse.
@@ -1395,6 +1744,86 @@ impl Store {
 /// Free rather than a method, because every caller already holds the transaction the row
 /// has to be written inside: a transition committed apart from the move it records is a
 /// history that can disagree with the board.
+/// Write one Task row and the transition that records its arrival.
+///
+/// One function for both doors, [`Store::create_task`] and [`Store::file`], because the
+/// creation row in `task_transitions` is what distinguishes "this Task arrived in
+/// `ready_for_agent`" from "somebody moved it there" and a second insert path is a second
+/// chance to forget it.
+fn insert_task(
+    conn: &Connection,
+    task: &Task,
+    plan_id: Option<&str>,
+    actor: &MoveActor,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO tasks
+            (id, project_root, spec_id, key, title, body, status, role_id,
+             execution_mode, isolation, branch, worktree, port, thread_id,
+             created_at, updated_at, archived_at, plan_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                 ?16, ?17, ?18)",
+        params![
+            task.id.as_str(),
+            task.project_root,
+            task.spec_id.as_ref().map(SpecId::as_str),
+            task.key,
+            task.title,
+            task.body,
+            task.status.as_str(),
+            task.role_id.as_ref().map(RoleId::as_str),
+            wire(task.execution_mode)?,
+            wire(task.isolation)?,
+            task.branch,
+            task.worktree,
+            task.port,
+            task.thread_id.as_ref().map(ThreadId::as_str),
+            rfc3339(&task.created_at),
+            rfc3339(&task.updated_at),
+            task.archived_at.as_ref().map(rfc3339),
+            plan_id,
+        ],
+    )?;
+    insert_transition(
+        conn,
+        &task.id,
+        None,
+        task.status,
+        actor,
+        None,
+        task.created_at,
+    )
+}
+
+/// The next number a `<PREFIX>-<n>` key takes on this board.
+///
+/// Read inside the caller's transaction, which is the whole reason it takes a `&Connection`
+/// rather than being a method: a number derived outside the write is a number a second
+/// filing derives too.
+///
+/// Archived cards are counted, because an archived card is still on somebody's screen in a
+/// filter and two of them called `TERV-3` is the confusion the key exists to prevent. A
+/// *deleted* card's number is reused, and that is worth knowing rather than hiding: nothing
+/// here is a sequence, so a key quoted in a commit message before its card was deleted
+/// names a different card afterwards. The alternative is a counter per project that only
+/// rises, which is a table this phase has no other reason to add.
+fn next_number(conn: &Connection, project_root: &str, prefix: &str) -> Result<u32> {
+    let mut stmt = conn.prepare("SELECT key FROM tasks WHERE project_root = ?1")?;
+    let keys = stmt
+        .query_map(params![project_root], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(keys
+        .iter()
+        .filter_map(|key| {
+            key.strip_prefix(prefix)
+                .and_then(|rest| rest.strip_prefix('-'))
+                .and_then(|number| number.parse::<u32>().ok())
+        })
+        .max()
+        .unwrap_or(0)
+        + 1)
+}
+
 fn insert_transition(
     conn: &Connection,
     task_id: &TaskId,
@@ -2529,6 +2958,263 @@ mod tests {
         );
     }
 
+    /// The plainest card a filing can ask for.
+    fn a_card(title: &str) -> NewCard {
+        NewCard {
+            title: title.to_string(),
+            body: String::new(),
+            role_id: None,
+            execution_mode: None,
+            isolation: Isolation::Worktree,
+        }
+    }
+
+    /// A Spec row for a project, in the status given.
+    fn a_spec(store: &Store, project_root: &str, slug: &str, status: SpecStatus) -> SpecId {
+        let now = tervin_core::now();
+        let spec = Spec {
+            id: SpecId::new(),
+            project_root: project_root.to_string(),
+            slug: slug.to_string(),
+            declared_id: None,
+            title: slug.to_string(),
+            status,
+            repos: Vec::new(),
+            execution_mode: ExecutionMode::SingleAgent,
+            skill_profile: None,
+            spec_hash: None,
+            created_at: now,
+            updated_at: now,
+            approved_at: None,
+        };
+        store.save_spec(&spec).expect("a spec row");
+        spec.id
+    }
+
+    #[test]
+    fn a_plan_approved_twice_files_its_cards_once_and_hands_back_the_first_filings_cards() {
+        // A double click is the case, and a retry after a failure that did commit is the
+        // other one. Without an identity the second approval files the whole plan again
+        // and the board holds two of everything.
+        let (_dir, store) = store();
+        let cards = [a_card("Mirror the table"), a_card("Write the drag")];
+        let filing = |at| Filing {
+            project_root: "/work/tervin",
+            spec_id: None,
+            plan_id: Some("thr_1@2026-09-14T09:00:00Z"),
+            key_prefix: "TERV",
+            actor: &MoveActor::Person,
+            at,
+            cards: &cards,
+        };
+
+        let first = store
+            .file(&filing(tervin_core::now()))
+            .expect("the plan is filed");
+        assert!(!first.replayed);
+        assert_eq!(first.tasks.len(), 2);
+
+        let again = store
+            .file(&filing(tervin_core::now()))
+            .expect("the same plan again");
+        assert!(
+            again.replayed,
+            "the second approval filed the plan instead of replaying it"
+        );
+        assert_eq!(
+            again.tasks.iter().map(|t| &t.id).collect::<Vec<_>>(),
+            first.tasks.iter().map(|t| &t.id).collect::<Vec<_>>(),
+            "the replay handed back different cards"
+        );
+        assert_eq!(again.status, first.status);
+        assert_eq!(
+            store
+                .tasks(&TaskFilter {
+                    project_root: Some("/work/tervin".to_string()),
+                    ..TaskFilter::default()
+                })
+                .expect("a listing")
+                .len(),
+            2,
+            "the board holds two of everything"
+        );
+
+        // And a *different* plan with the same cards is a different plan: two proposals
+        // that happen to say the same thing are two proposals.
+        let other = store
+            .file(&Filing {
+                plan_id: Some("thr_1@2026-09-14T10:00:00Z"),
+                ..filing(tervin_core::now())
+            })
+            .expect("another plan");
+        assert!(!other.replayed);
+        assert_eq!(other.tasks[0].key, "TERV-3");
+    }
+
+    #[test]
+    fn a_filing_that_fails_partway_leaves_the_board_exactly_as_it_was() {
+        // Forced rather than waited for: a `plan_approvals` row is planted under the same
+        // id and a *different* project, so the scoped replay lookup misses it and the
+        // insert at the end of the filing hits the primary key. Every card has been
+        // written by then, which is exactly the interleaving a retry after a partial
+        // failure produces, and the assertion is that none of them survives.
+        let (_dir, store) = store();
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO plan_approvals (id, project_root, spec_id, status, approved_at)
+                 VALUES (?1, ?2, NULL, ?3, ?4)",
+                params![
+                    "thr_1@2026-09-14T09:00:00Z",
+                    "/somewhere/else",
+                    TaskStatus::Backlog.as_str(),
+                    "2026-09-14T09:00:00Z"
+                ],
+            )
+            .expect("plant the clash");
+
+        let cards = [a_card("Mirror the table"), a_card("Write the drag")];
+        let refused = store.file(&Filing {
+            project_root: "/work/tervin",
+            spec_id: None,
+            plan_id: Some("thr_1@2026-09-14T09:00:00Z"),
+            key_prefix: "TERV",
+            actor: &MoveActor::Person,
+            at: tervin_core::now(),
+            cards: &cards,
+        });
+        assert!(refused.is_err(), "the clashing filing was accepted");
+
+        assert!(
+            store
+                .tasks(&TaskFilter {
+                    project_root: Some("/work/tervin".to_string()),
+                    ..TaskFilter::default()
+                })
+                .expect("a listing")
+                .is_empty(),
+            "the cards written before the failure survived it"
+        );
+        let transitions: i64 = store
+            .conn
+            .lock()
+            .query_row("SELECT count(*) FROM task_transitions", [], |row| {
+                row.get(0)
+            })
+            .expect("count the history");
+        assert_eq!(
+            transitions, 0,
+            "a transition row outlived the card it names"
+        );
+    }
+
+    #[test]
+    fn the_status_a_card_is_filed_in_is_read_from_the_spec_at_the_moment_it_is_filed() {
+        // **What this forces and what it does not.** `Filing` carries no status and no
+        // Spec status, so a caller cannot hand over one it read earlier; this drives the
+        // Spec through approval and revocation and asserts each filing answers from the
+        // row as it stands. That closes the window that existed, which was a read in the
+        // command layer and a write under a later lock.
+        //
+        // It does **not** force an interleaving between the read and the insert. Those are
+        // now one `BEGIN IMMEDIATE` transaction on one connection, so an intra-process
+        // interleaving is impossible rather than unlikely, and a cross-process one is
+        // refused by WAL rather than committed. A test that spawned a thread and slept
+        // would pass whether or not the interleaving happened, which is worse than saying
+        // this plainly.
+        let (_dir, store) = store();
+        let spec = a_spec(&store, "/work/tervin", "work-model", SpecStatus::Clarifying);
+        let cards = [a_card("Mirror the table")];
+        let filing = || Filing {
+            project_root: "/work/tervin",
+            spec_id: Some(&spec),
+            plan_id: None,
+            key_prefix: "TERV",
+            actor: &MoveActor::Person,
+            at: tervin_core::now(),
+            cards: &cards,
+        };
+
+        assert_eq!(
+            store.file(&filing()).expect("filed").status,
+            TaskStatus::Backlog
+        );
+        store
+            .record_approval(&spec, "digest", tervin_core::now())
+            .expect("approved");
+        assert_eq!(
+            store.file(&filing()).expect("filed").status,
+            TaskStatus::ReadyForAgent
+        );
+        store
+            .invalidate_approval(&spec, tervin_core::now())
+            .expect("the approval comes off");
+        assert_eq!(
+            store.file(&filing()).expect("filed").status,
+            TaskStatus::Backlog,
+            "a card was filed ready for an agent under an approval that had been withdrawn"
+        );
+    }
+
+    #[test]
+    fn an_edit_writes_only_the_columns_it_names_and_never_the_ones_it_does_not() {
+        // The interleaving, forced by taking the snapshot before the other write rather
+        // than by racing for it: a caller reads the Task, something else archives it, and
+        // the caller then edits the title. Writing the whole row back restores the card to
+        // the board, which is what a review reproduced against the real `UPDATE`.
+        let (_dir, store) = store();
+        let task = a_task("TERV-1", TaskStatus::Backlog);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let snapshot = store.task(&task.id).expect("a read").expect("the task");
+
+        let archived_at = tervin_core::now();
+        store
+            .archive_task(&task.id, archived_at)
+            .expect("taken off the board");
+        store
+            .patch_task(
+                &task.id,
+                &TaskEdit {
+                    body: Some("Expanded while it was being archived".to_string()),
+                    ..TaskEdit::default()
+                },
+                tervin_core::now(),
+            )
+            .expect("a concurrent body edit");
+
+        let after = store
+            .patch_task(
+                &task.id,
+                &TaskEdit {
+                    title: Some("Renamed".to_string()),
+                    ..TaskEdit::default()
+                },
+                tervin_core::now(),
+            )
+            .expect("the title edit, made from the stale snapshot");
+
+        assert_eq!(after.title, "Renamed");
+        assert!(
+            after.archived_at.is_some(),
+            "a title edit put an archived card back on the board"
+        );
+        assert_eq!(
+            after.body, "Expanded while it was being archived",
+            "a title edit reverted somebody else's body edit"
+        );
+        // And what comes back is the row as it now stands rather than the snapshot the
+        // caller started from, which is the other half of the same finding.
+        assert_ne!(after.body, snapshot.body);
+        assert_eq!(after.status, TaskStatus::Backlog, "an edit moved a card");
+
+        // An edit that names nothing writes nothing, the timestamp included.
+        let untouched = store
+            .patch_task(&task.id, &TaskEdit::default(), tervin_core::now())
+            .expect("a no-op edit");
+        assert_eq!(untouched.updated_at, after.updated_at);
+    }
+
     #[test]
     fn a_board_written_at_schema_two_keeps_its_tasks_and_gets_the_project_scoped_key() {
         // The third step against a database actually holding the shape it is for, in the
@@ -2540,6 +3226,27 @@ mod tests {
             let conn = Connection::open(&path).expect("a database");
             conn.execute_batch(
                 r#"
+                CREATE TABLE specs (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    slug           TEXT NOT NULL,
+                    declared_id    TEXT,
+                    title          TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    repos          TEXT NOT NULL,
+                    execution_mode TEXT NOT NULL,
+                    skill_profile  TEXT,
+                    spec_hash      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    approved_at    TEXT
+                );
+                CREATE UNIQUE INDEX specs_project_slug ON specs(project_root, slug);
+                INSERT INTO specs VALUES
+                    ('spec_old', '/work/tervin', 'work-model', NULL, 'The work model',
+                     'approved', '[]', 'single_agent', NULL, NULL,
+                     '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
+
                 CREATE TABLE tasks (
                     id             TEXT PRIMARY KEY,
                     spec_id        TEXT,
@@ -2562,6 +3269,9 @@ mod tests {
                 INSERT INTO tasks VALUES
                     ('task_old', NULL, 'T-1', 'Port allocation', 'Allocate a port.',
                      'in_progress', NULL, 'single_agent', 'worktree', NULL, NULL, NULL,
+                     NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL),
+                    ('task_owned', 'spec_old', 'T-2', 'Mirror the table', 'Both sides.',
+                     'backlog', NULL, 'single_agent', 'worktree', NULL, NULL, NULL,
                      NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
                 "#,
             )
@@ -2572,9 +3282,31 @@ mod tests {
 
         let store = Store::open(&path).expect("bring it forward");
 
-        // The row is where it was, under the empty project root the column defaults to,
-        // and not adopted into whichever project opens the board next: this build cannot
-        // know which one wrote it, and guessing is the sharing R16 exists to stop.
+        // **The Task whose owner was known is on its owner's board.** Step 2 put a real
+        // project root on every `specs` row, and this Task names one, so leaving it blank
+        // would have hidden it from its own project's listings, counts and promotion while
+        // the answer sat one join away.
+        let owned = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("the rows");
+        assert_eq!(
+            owned.iter().map(|t| t.key.as_str()).collect::<Vec<_>>(),
+            ["T-2"],
+            "a Task whose Spec named its project was left unscoped"
+        );
+        assert_eq!(
+            owned[0].status,
+            TaskStatus::Backlog,
+            "the step moved a card"
+        );
+
+        // The Task with no Spec stays where it was, under the empty project root the
+        // column defaults to, and is not adopted into whichever project opens the board
+        // next: this build cannot know which one wrote it, and guessing is the sharing R16
+        // exists to stop.
         let brought = store
             .tasks(&TaskFilter {
                 project_root: Some(String::new()),

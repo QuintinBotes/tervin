@@ -49,9 +49,83 @@ import {
 const LIB = new URL("./", import.meta.url).pathname;
 const STATUS_RS = join(LIB, "..", "..", "..", "crates", "tervin-work", "src", "status.rs");
 
-/** `status.rs` with its line comments removed, so a `//` never looks like data. */
+/** `status.rs` exactly as it is on disk. */
+function raw(): string {
+  return readFileSync(STATUS_RS, "utf8");
+}
+
+/**
+ * Rust with its comments removed, so a comment can never look like data.
+ *
+ * **A character walk rather than two regexes, and a review is why.** The first version of
+ * this stripped `//` only, and a target commented out as `/* TaskStatus::Ready, *\/` was
+ * still read as an edge: the Rust table lost the move, the mirror kept it, and all eight
+ * comparisons passed. That is the one failure this file exists to prevent, arriving
+ * through the one door the guards do not cover, so it has a regression of its own below.
+ *
+ * Three things the walk has to get right and a regex cannot:
+ *
+ * - **Block comments nest in Rust.** `/* /* *\/ *\/` is one comment, and a non-greedy
+ *   match ends it at the first `*\/` and leaves the rest of it looking like code. Depth
+ *   counted.
+ * - **A `//` inside a block comment is not a line comment**, and a `/*` inside a line
+ *   comment does not open one.
+ * - **A comment marker inside a string literal is text.** Every reason in `REFUSED_DROPS`
+ *   is a string, and stripping one would change what this compares.
+ *
+ * What it does **not** lex is a raw string, `r#"…"#`, because `status.rs` holds none; the
+ * guard below fails if one ever arrives rather than letting this quietly mis-read it.
+ */
+function stripped(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "//") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      continue;
+    }
+    if (two === "/*") {
+      let depth = 0;
+      while (i < text.length) {
+        const pair = text.slice(i, i + 2);
+        if (pair === "/*") {
+          depth += 1;
+          i += 2;
+        } else if (pair === "*/") {
+          depth -= 1;
+          i += 2;
+          if (depth === 0) break;
+        } else {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if (text[i] === '"') {
+      out += text[i];
+      i += 1;
+      while (i < text.length) {
+        if (text[i] === "\\") {
+          out += text.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        out += text[i];
+        i += 1;
+        if (text[i - 1] === '"') break;
+      }
+      continue;
+    }
+    out += text[i];
+    i += 1;
+  }
+  return out;
+}
+
+/** `status.rs` with its comments removed. */
 function source(): string {
-  return readFileSync(STATUS_RS, "utf8").replace(/\/\/[^\n]*/g, "");
+  return stripped(raw());
 }
 
 /**
@@ -123,6 +197,48 @@ function wireWords(text: string): Map<string, TaskStatus> {
 }
 
 /**
+ * The transition table as `status.rs` states it, keyed by wire word.
+ *
+ * Takes the *raw* source and strips it here rather than taking stripped text, so the
+ * mutation regression below can hand it a mutated file and exercise the stripper as well
+ * as the parser.
+ */
+function rustEdges(text: string): Map<TaskStatus, TaskStatus[]> {
+  const clean = stripped(text);
+  const words = wireWords(clean);
+  const rust = new Map<TaskStatus, TaskStatus[]>();
+  for (const entry of entries(constBody(clean, "TASK_STATUS_TRANSITIONS"))) {
+    const variants = [...entry.matchAll(/TaskStatus::(\w+)/g)].map((m) => {
+      const word = words.get(m[1]!);
+      expect(word, `${m[1]} has no word in as_str`).toBeDefined();
+      return word!;
+    });
+    const [src, ...targets] = variants;
+    expect(src, `an entry of TASK_STATUS_TRANSITIONS named no status: ${entry}`).toBeDefined();
+    rust.set(src!, targets);
+  }
+  return rust;
+}
+
+/**
+ * Every edge the two tables disagree about, as sentences.
+ *
+ * The comparison the first test makes, pulled out so the mutation regression can ask it of
+ * a source file it has changed. Empty means the two tables agree.
+ */
+function edgeDisagreements(text: string): string[] {
+  const rust = rustEdges(text);
+  const out: string[] = [];
+  for (const src of TASK_STATUSES) {
+    for (const dst of TASK_STATUSES) {
+      const inRust = src === dst || (rust.get(src) ?? []).includes(dst);
+      if (canTransition(src, dst) !== inRust) out.push(`${src} to ${dst}`);
+    }
+  }
+  return out;
+}
+
+/**
  * `ColumnId::InProgress` to `in_progress`.
  *
  * Converted rather than read, because `ColumnId` states its mapping as
@@ -150,9 +266,14 @@ describe("the board's transition table, read from both sides", () => {
     }
     expect(entries(constBody(text, "TASK_STATUS_TRANSITIONS")).length).toBe(8);
     expect(entries(constBody(text, "COLUMNS")).length).toBe(3);
-    // The one comment-stripped read the guard has to make: `//` inside a string literal
-    // would be removed with the comment around it and would corrupt a reason.
+    // Both comment forms are gone, which is what makes a token in either of them
+    // invisible to the parser. A `//` or a `/*` surviving here is a comment the stripper
+    // walked past.
     expect(text).not.toContain("//");
+    expect(text).not.toContain("/*");
+    // And the stripper does not lex a raw string, so this fails the day one arrives
+    // rather than quietly mis-reading the file around it.
+    expect(raw()).not.toContain('r#"');
   });
 
   it("the_snake_case_converter_agrees_with_the_words_rust_writes_out", () => {
@@ -174,19 +295,7 @@ describe("the board's transition table, read from both sides", () => {
   });
 
   it("every_edge_in_one_table_is_an_edge_in_the_other", () => {
-    const text = source();
-    const words = wireWords(text);
-    const rust = new Map<TaskStatus, TaskStatus[]>();
-    for (const entry of entries(constBody(text, "TASK_STATUS_TRANSITIONS"))) {
-      const variants = [...entry.matchAll(/TaskStatus::(\w+)/g)].map((m) => {
-        const word = words.get(m[1]!);
-        expect(word, `${m[1]} has no word in as_str`).toBeDefined();
-        return word!;
-      });
-      const [src, ...targets] = variants;
-      expect(src, `an entry of TASK_STATUS_TRANSITIONS named no status: ${entry}`).toBeDefined();
-      rust.set(src!, targets);
-    }
+    const rust = rustEdges(raw());
 
     expect(rust.size, "the Rust table was not read").toBe(8);
 
@@ -210,6 +319,53 @@ describe("the board's transition table, read from both sides", () => {
         const inRust = src === dst || (rust.get(src) ?? []).includes(dst);
         expect(canTransition(src, dst), `${src} to ${dst} disagrees`).toBe(inRust);
       }
+    }
+  });
+
+  it("an_edge_removed_by_deletion_by_a_line_comment_or_by_a_block_comment_is_seen_as_removed", () => {
+    // **The guarantee, and it is this test rather than the scanner.** The comparison above
+    // is only worth what the scanner is worth, and a scanner that silently degrades reads
+    // exactly like two tables that agree. The first version of this file stripped `//` and
+    // not `/* */`, so a review commented one target out and the Rust table lost an edge
+    // while all eight comparisons passed.
+    //
+    // So the removal is made three ways, against the real file, and each has to be seen.
+    // The fourth is the nesting case: Rust block comments nest, so `/* /* *\/ *\/` is one
+    // comment and a non-greedy match would end it early and leave the token visible.
+    const text = raw();
+    const body = constBody(text, "TASK_STATUS_TRANSITIONS");
+    const at = text.indexOf(body);
+    expect(at, "the transition table was not found in the raw source").toBeGreaterThan(-1);
+
+    // `in_review` to `ready_for_agent` is R3's first added edge and it is written once.
+    const target = "TaskStatus::ReadyForAgent,";
+    const within = body.lastIndexOf(target);
+    expect(within, `${target} is no longer in the table`).toBeGreaterThan(-1);
+    const start = at + within;
+    const rest = text.slice(start + target.length);
+
+    const removals: [string, string][] = [
+      ["deleted outright", ""],
+      ["commented out with a line comment", `// ${target}`],
+      ["commented out with a block comment", `/* ${target} */`],
+      ["commented out with a nested block comment", `/* /* */ ${target} */`],
+    ];
+
+    // The unmutated file first, so a comparison that had stopped comparing would fail
+    // here instead of passing every case below for the wrong reason.
+    expect(edgeDisagreements(text), "the two tables disagree before any mutation").toEqual([]);
+
+    for (const [how, replacement] of removals) {
+      const mutated = text.slice(0, start) + replacement + rest;
+      expect(
+        mutated.length,
+        `the ${how} mutation changed nothing`,
+      ).not.toBe(text.length);
+      expect(
+        edgeDisagreements(mutated),
+        `an edge ${how} was not seen as removed. The scanner read the Rust table as still ` +
+          `carrying it, which is the failure this file exists to prevent.`,
+      ).not.toEqual([]);
     }
   });
 

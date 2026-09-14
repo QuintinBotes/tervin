@@ -566,8 +566,14 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
         },
     ];
 
-    let filed = work::approve_plan_gate(&f.board, &project, Some(&unapproved), &proposed)
-        .expect("the plan is filed");
+    let filed = work::approve_plan_gate(
+        &f.board,
+        &project,
+        "thr_1@one",
+        Some(&unapproved),
+        &proposed,
+    )
+    .expect("the plan is filed");
     assert_eq!(filed.status, TaskStatus::Backlog);
     assert_eq!(
         filed
@@ -593,6 +599,7 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
     let ready = work::approve_plan_gate(
         &f.board,
         &project,
+        "thr_1@two",
         Some(&approved),
         &[ProposedTask {
             title: "Compose the launch".to_string(),
@@ -607,6 +614,7 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
     let loose = work::approve_plan_gate(
         &f.board,
         &project,
+        "thr_1@three",
         None,
         &[ProposedTask {
             title: "Allocate the port".to_string(),
@@ -619,6 +627,112 @@ fn approving_a_plan_files_every_task_in_it_in_the_status_the_spec_decides() {
 }
 
 #[test]
+fn approving_one_plan_twice_files_it_once_and_hands_back_the_cards_it_filed() {
+    // The double click, which is the case this is actually for: the control is enabled
+    // until the answer comes back, and every press before then is the same approval.
+    // Sequential rather than raced, because that is what the defect needs and because a
+    // spawned thread with a sleep would pass whether or not the second call overlapped.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let proposed = vec![
+        ProposedTask {
+            title: "Mirror the transition table".to_string(),
+            body: String::new(),
+        },
+        ProposedTask {
+            title: "Write the drag".to_string(),
+            body: String::new(),
+        },
+    ];
+
+    let first = work::approve_plan_gate(&f.board, &project, "thr_1@09:00", None, &proposed)
+        .expect("the plan is filed");
+    assert!(!first.replayed);
+    let again = work::approve_plan_gate(&f.board, &project, "thr_1@09:00", None, &proposed)
+        .expect("the same plan again");
+    assert!(
+        again.replayed,
+        "the second approval filed the plan again instead of replaying it"
+    );
+    assert_eq!(
+        again.created.iter().map(|c| &c.task.id).collect::<Vec<_>>(),
+        first.created.iter().map(|c| &c.task.id).collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        work::list_tasks(&f.board, &project, &TaskQuery::default())
+            .expect("a listing")
+            .len(),
+        2,
+        "the board holds the plan twice"
+    );
+
+    // A plan with no identity is refused rather than filed, because filing it would be
+    // filing something that cannot be recognised on the way back.
+    let nameless = work::approve_plan_gate(&f.board, &project, "  ", None, &proposed);
+    assert!(nameless.is_err(), "a plan with no identity was filed");
+    assert_eq!(
+        work::list_tasks(&f.board, &project, &TaskQuery::default())
+            .expect("a listing")
+            .len(),
+        2,
+        "the refused plan was filed anyway"
+    );
+}
+
+#[test]
+fn an_edit_does_not_revert_what_happened_between_the_reading_and_the_write() {
+    // The interleaving, forced by ordering rather than by racing for it: the caller's
+    // reading of the card is taken, something else archives it and rewrites its body, and
+    // the caller's title edit then lands. Writing a whole row back from that reading
+    // restores the card to the board and reverts the body, which is what a review
+    // reproduced against the real `UPDATE`.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+    let card = work::create_task(&f.board, &project, &draft("A")).expect("filed");
+    let id = card.task.id.clone();
+
+    // The reading the editor is working from.
+    let stale = work::task_row(&f.board, &project, &id).expect("a reading");
+    assert_eq!(stale.archived_at, None);
+
+    work::archive_task(&f.board, &project, &id).expect("archived under them");
+    work::update_task(
+        &f.board,
+        &project,
+        &id,
+        &TaskPatch {
+            body: Some("Expanded by somebody else".to_string()),
+            ..TaskPatch::default()
+        },
+    )
+    .expect("a body edit under them");
+
+    let after = work::update_task(
+        &f.board,
+        &project,
+        &id,
+        &TaskPatch {
+            title: Some("Renamed".to_string()),
+            ..TaskPatch::default()
+        },
+    )
+    .expect("the title edit")
+    .task;
+
+    assert_eq!(after.title, "Renamed");
+    assert!(
+        after.archived_at.is_some(),
+        "a title edit put an archived card back on the board"
+    );
+    assert_eq!(
+        after.body, "Expanded by somebody else",
+        "a title edit reverted somebody else's body edit"
+    );
+    // And what comes back is the row as it now stands rather than the caller's reading.
+    assert_ne!(after.body, stale.body);
+}
+
+#[test]
 fn a_plan_with_nothing_in_it_or_a_blank_title_in_it_files_no_cards_at_all() {
     // Refused whole rather than partway, because a plan that filed the three cards above
     // the blank line and stopped is a list somebody approved and a board that holds half
@@ -626,13 +740,14 @@ fn a_plan_with_nothing_in_it_or_a_blank_title_in_it_files_no_cards_at_all() {
     let f = Fixture::new();
     let (_, project) = f.project("tervin");
 
-    let empty = work::approve_plan_gate(&f.board, &project, None, &[])
+    let empty = work::approve_plan_gate(&f.board, &project, "thr_1@empty", None, &[])
         .expect_err("an empty plan is not an approval");
     assert_eq!(empty.code, "empty_plan");
 
     let blank = work::approve_plan_gate(
         &f.board,
         &project,
+        "thr_1@blank",
         None,
         &[
             ProposedTask {
@@ -689,6 +804,7 @@ fn approving_a_plan_answers_the_plan_gate_that_was_waiting_on_it() {
     work::approve_plan_gate(
         &f.board,
         &project,
+        "thr_1@gate",
         Some(&spec),
         &[ProposedTask {
             title: "Mirror the transition table".to_string(),

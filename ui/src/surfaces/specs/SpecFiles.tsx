@@ -32,7 +32,7 @@
 import { useState } from "react";
 import type * as api from "../../lib/api";
 import { Button, Chip, Empty } from "../../design/glow";
-import { SPEC_STATUS_WORD, type SpecsView } from "./useSpecs";
+import { SPEC_STATUS_WORD, type ProposedPlan, type SpecsView } from "./useSpecs";
 
 /**
  * How far in a line under a row has to start to line up with the row's own text.
@@ -68,15 +68,15 @@ const DOCUMENT: React.CSSProperties = {
 
 export function SpecFiles({
   specs,
-  proposed = [],
+  proposed = null,
 }: {
   specs: SpecsView;
   /**
-   * The Tasks the plan beside this region would file, already filtered by
-   * `proposedTasks`. Empty where no Thread has proposed a plan, which is the ordinary
-   * case and is drawn as a sentence rather than as a dim control.
+   * The plan beside this region, with the Tasks it would file, from `proposedPlan`.
+   * `null` where no Thread has proposed one, which is the ordinary case and is drawn as a
+   * sentence rather than as a dim control.
    */
-  proposed?: api.ProposedTask[];
+  proposed?: ProposedPlan | null;
 }) {
   return (
     <section
@@ -258,7 +258,7 @@ function SpecDetailPanel({
 }: {
   specs: SpecsView;
   detail: api.SpecDetail;
-  proposed: api.ProposedTask[];
+  proposed: ProposedPlan | null;
 }) {
   const text = specs.draft ?? detail.text;
   const unchanged = text === detail.text;
@@ -438,26 +438,38 @@ function SpecDetailPanel({
       {/* The plan gate. A control where there is a plan to file and a sentence where
           there is not, which is ruling R10 read the way round it is usually read: what
           fills an absence is named, and nothing is drawn as a control that does nothing. */}
-      {proposed.length > 0 && (
+      {proposed !== null && proposed.tasks.length > 0 && (
         <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
-          <Button
-            variant="ghost"
-            onClick={() => specs.fileProposedTasks(proposed)}
-            title="Files every step of the plan below as a Task under this Spec"
-            testId="spec-file-plan"
-          >
-            {specs.busy
-              ? "Filing"
-              : proposed.length === 1
-                ? "File the 1 proposed Task"
-                : `File the ${proposed.length} proposed Tasks`}
-          </Button>
+          {specs.planWasFiled(proposed) ? (
+            <Button
+              variant="ghost"
+              disabled
+              disabledReason="This plan has already been filed. Its Tasks are on the Board, and approving it again would file nothing."
+              onClick={() => specs.fileProposedTasks(proposed)}
+              testId="spec-file-plan"
+            >
+              Plan filed
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              onClick={() => specs.fileProposedTasks(proposed)}
+              title="Files every step of the plan below as a Task under this Spec"
+              testId="spec-file-plan"
+            >
+              {specs.busy
+                ? "Filing"
+                : proposed.tasks.length === 1
+                  ? "File the 1 proposed Task"
+                  : `File the ${proposed.tasks.length} proposed Tasks`}
+            </Button>
+          )}
         </div>
       )}
       <span className="meta dim" data-testid="spec-tasks-absent" style={{ textWrap: "pretty", maxWidth: "76ch" }}>
         {detail.task_count > 0
           ? "The cards themselves are on the Board."
-          : proposed.length > 0
+          : proposed !== null && proposed.tasks.length > 0
             ? "No Tasks are filed under this Spec. Approving the plan below files them: ready for an agent under an approved Spec, in Backlog under one nobody has approved."
             : "No Tasks are filed under this Spec. Approving a proposed plan is what files them, and no Thread on screen has proposed one."}
       </span>

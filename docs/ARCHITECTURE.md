@@ -247,6 +247,17 @@ only the edges would have caught one of them. The mirror is the first line of th
 `task_move` is the second, which is the only arrangement where a mirror that is wrong is a
 gesture that does not work rather than a card landing in a status nobody chose.
 
+**A scanner that silently degrades reads exactly like two tables that agree, and that is what
+the mutation regression in that file is for rather than the scanner being clever.** The first
+version stripped `//` and not `/* */`, so commenting a target out removed an edge from the Rust
+table while all eight comparisons passed; Rust block comments also nest, so a non-greedy match
+ends one early and leaves the rest looking like code. The stripper is now a character walk that
+counts block-comment depth and steps over string literals, and
+`an_edge_removed_by_deletion_by_a_line_comment_or_by_a_block_comment_is_seen_as_removed` takes the
+real file, removes one edge four ways and requires each removal to be seen. The guarantee is that
+test, not the scanner: a parser was considered and refused, because it is a dependency for one
+test, and so was comparing compiled data, because it couples the two suites' run order.
+
 A column names **one** drop status, and that is a ruling rather than a reading. Section 7 makes
 the drop targets `legalTargets(src)` intersected with the column's statuses, and section 8.4
 puts three statuses in Backlog and two in In progress, so that intersection has two or three
@@ -1141,16 +1152,49 @@ repository name, so two checkouts whose directories start alike both want `TERV-
 index is `(project_root, key)`. `task_row` is the one door on the command side; it answers "there
 is no Task <id> on this project's board" for a row belonging to another project as well as for one
 that does not exist, because both are true of this board and the difference is a fact about
-somebody else's.
+somebody else's. It is the one read this module still makes outside the transaction that acts, and
+it is safe there for a reason that does not generalise: `project_root` is half of what identifies
+a row and nothing writes it after the insert, so there is no window for it to change in.
+
+**The upgrade backfills a Task's project from its Spec.** The step that adds the column would
+otherwise have left every existing Task blank, including the ones whose owner was already
+recorded: step 2 put a real project root on every `specs` row and a Task's `spec_id` points
+straight at one, so those Tasks would have vanished from their own project's listings, counts and
+promotion with the answer one join away. Only a Task with no Spec is genuinely unattributable and
+only those are left blank.
 
 **What decides a new Task's status is the Spec, never the caller**, which is ruling R5 read with
 decision 25. `status_for` is the one place it is answered: `ready_for_agent` under a Spec somebody
 approved, `backlog` under one nobody has, and `ready_for_agent` for a Task with no Spec at all,
 which is a card nobody is waiting on a review for. `TaskDraft` therefore has no `status` field and
 no `key` field: a caller that could choose either could file a card straight into `in_progress`
-under a Spec nobody approved, which is the thing the gate exists to stop. `plan_gate_approve`
-files a whole proposed list through the same function, so the gate decides that the cards exist
-and the Spec decides where they land.
+under a Spec nobody approved, which is the thing the gate exists to stop.
+
+**And the Spec's status is read inside the transaction that writes the cards.** `status_for`
+lives in `tervin-work` rather than in the command layer for exactly that reason: a read in the
+command and a write under a later lock is a window, and the direction that matters is
+`spec_save` revoking an approval in it, because the cards are then filed `ready_for_agent` under
+an approval that has been withdrawn, which is the same class as approving text nobody read.
+`Store::file` is one `BEGIN IMMEDIATE` transaction that reads the Spec, mints the keys, writes
+every card with its transition row and answers the plan's gate, so a filing that fails partway
+leaves a board with none of the cards rather than with the prefix that got through. The key's
+*number* is minted in there too: derived outside the write, two filings compute the same one.
+
+**A plan is filed once however many times it is approved.** `plan_gate_approve` takes the plan's
+identity from the caller, `Store::file` records it in `plan_approvals` under a primary key, and
+every later approval of that plan hands back the cards the first one made with `replayed` set. A
+double click therefore files a plan once, and a retry after a failure that did commit does not
+file its cards a second time. The identity is the proposal rather than a digest of its text: the
+UI builds it from the Thread and the moment of the `plan.proposed` event, which is append-only,
+so a revised plan is a new plan and two Threads proposing identical lists are two plans. The
+control also stops inviting a second press once it has been used, but that is the courtesy and
+the recorded identity is the enforcement, because two windows do not share one set.
+
+**An edit writes the columns it names and no others.** `Store::patch_task` builds its `UPDATE`
+from the fields a patch carries and reads the row back inside the same transaction, which
+replaces a read in the command and a whole-row write after it: under that shape a body edit or an
+archive committing in between was silently reverted by a title-only change, and an archived card
+came back onto the board.
 
 **A spec file the board has never seen is adopted as a `Draft`, which is a write on a read and
 is written down because it is surprising.** The alternative is a summary with no `SpecStatus` at

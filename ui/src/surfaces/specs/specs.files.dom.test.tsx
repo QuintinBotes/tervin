@@ -347,6 +347,7 @@ describe("the spec files a project holds", () => {
     const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({
       created: [],
       status: "backlog",
+      replayed: false,
     } as unknown as api.PlanGateResult);
     const read = vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
     const { container } = await mount([summary()]);
@@ -369,10 +370,16 @@ describe("the spec files a project holds", () => {
       fireEvent.click(button);
     });
     await waitFor(() => expect(gate).toHaveBeenCalled());
-    expect(gate).toHaveBeenCalledWith("spec_1", [
-      { title: "Read the failing test", body: "" },
-      { title: "Fix the tax rounding", body: "src/inventory.py" },
-    ]);
+    // The plan's identity travels with it: the Thread and the moment it proposed. Without
+    // it the host cannot tell a second approval of one plan from a second plan.
+    expect(gate).toHaveBeenCalledWith(
+      "thr_plan@2026-09-14T09:00:00Z",
+      "spec_1",
+      [
+        { title: "Read the failing test", body: "" },
+        { title: "Fix the tax rounding", body: "src/inventory.py" },
+      ],
+    );
     // And the count is read back from the host rather than incremented here, because the
     // count is the host's answer about the board.
     await waitFor(() =>
@@ -380,6 +387,125 @@ describe("the spec files a project holds", () => {
         container.querySelector('[data-testid="spec-tasks-absent"]')!.textContent,
       ).toContain("The cards themselves are on the Board"),
     );
+  });
+
+  it("does_not_invite_a_second_press_once_a_plan_has_been_filed", async () => {
+    // The courtesy half of the idempotency. The guarantee is the host's: it records the
+    // plan's identity and a second approval files nothing, which is the answer when the
+    // two presses are in two windows. This is what stops the control asking for one.
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    const gate = vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+      replayed: false,
+    } as unknown as api.PlanGateResult);
+    vi.spyOn(api, "specRead").mockResolvedValue(detail({ task_count: 0 }));
+    const { container } = await mount([summary()]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-file-plan"]')).not.toBeNull(),
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-file-plan"]')!);
+    });
+    await waitFor(() => expect(gate).toHaveBeenCalledTimes(1));
+
+    const after = container.querySelector('[data-testid="spec-file-plan"]') as HTMLButtonElement;
+    expect(after.disabled).toBe(true);
+    expect(reasonFor(container, after)).toContain("already been filed");
+    // And pressing it again sends nothing, rather than a second approval the host would
+    // have to recognise and refuse.
+    await act(async () => {
+      fireEvent.click(after);
+    });
+    expect(gate).toHaveBeenCalledTimes(1);
+  });
+
+  it("a_refresh_that_answers_after_another_spec_was_selected_does_not_move_the_editor", async () => {
+    // **The second appearance of a class task 6 fixed on the selection path.** File a plan
+    // under A, select B, edit B, then let A's refresh land. Unguarded, `selectedId` is B
+    // and `detail` is A while B's draft survives, so the next Save sends B's text to A's
+    // file.
+    //
+    // The interleaving is forced rather than raced: A's `specRead` is a promise this test
+    // resolves by hand, so the order is fixed by the test and not by timing.
+    const plan = threadWithPlan();
+    useWorkspace.setState({ activeThreadId: plan.id, threads: { [plan.id]: plan } });
+    vi.spyOn(api, "planGateApprove").mockResolvedValue({
+      created: [],
+      status: "backlog",
+      replayed: false,
+    } as unknown as api.PlanGateResult);
+
+    const a = detail({ text: "A's document\n" });
+    const b = detail({
+      summary: summary({ id: "spec_2", slug: "the-board", title: "The board" }),
+      text: "B's document\n",
+    });
+    let releaseA: (value: api.SpecDetail) => void = () => {};
+    let refresh = false;
+    vi.spyOn(api, "specRead").mockImplementation((id: string) => {
+      if (id === "spec_2") return Promise.resolve(b);
+      // The first read of A answers at once; the refresh after the filing is the one held
+      // open, because that is the call the finding is about.
+      if (!refresh) {
+        refresh = true;
+        return Promise.resolve(a);
+      }
+      return new Promise<api.SpecDetail>((resolve) => {
+        releaseA = resolve;
+      });
+    });
+    const save = vi.spyOn(api, "specSave").mockResolvedValue(b);
+
+    const { container } = await mount([summary(), b.summary]);
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-work-model"]')!);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="spec-file-plan"]')).not.toBeNull(),
+    );
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-file-plan"]')!);
+    });
+
+    // B is selected and edited while A's refresh is still open.
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-row-the-board"]')!);
+    });
+    await waitFor(() =>
+      expect((container.querySelector("textarea") as HTMLTextAreaElement).value).toContain(
+        "B's document",
+      ),
+    );
+    const box = container.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      fireEvent.change(box, { target: { value: "B's document, edited\n" } });
+    });
+
+    // Now let A answer.
+    await act(async () => {
+      releaseA(a);
+      await Promise.resolve();
+    });
+
+    const shown = (container.querySelector("textarea") as HTMLTextAreaElement).value;
+    expect(shown, "A's refresh replaced the document the reader is typing in").toContain(
+      "B's document, edited",
+    );
+
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-testid="spec-save"]')!);
+    });
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(
+      save,
+      "the reader's edit of B was written to A's file",
+    ).toHaveBeenCalledWith("spec_2", "B's document, edited\n");
   });
 
   it("counts_criteria_as_a_fraction_of_what_somebody_wrote_and_draws_no_bar_from_it", async () => {

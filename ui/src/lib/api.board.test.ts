@@ -120,7 +120,7 @@ describe("the board's wrappers", () => {
     await api.taskArchive("task_1");
     await api.taskDelete("task_1");
     await api.taskCriteriaSet("task_1", [{ text: "It is done" }]);
-    await api.planGateApprove("spec_1", [{ title: "Write the drag" }]);
+    await api.planGateApprove("thr_1@09:00", "spec_1", [{ title: "Write the drag" }]);
 
     expect(calls.map((c) => c.command)).toEqual([
       "task_list",
@@ -193,13 +193,18 @@ describe("the board's wrappers", () => {
     expect(Object.keys(criteria[0]!).sort()).toEqual(wireFields("CriterionDraft").sort());
 
     calls.length = 0;
-    await api.planGateApprove(null, [{ title: "Write the drag", body: "pointer events" }]);
+    await api.planGateApprove("thr_1@09:00", null, [
+      { title: "Write the drag", body: "pointer events" },
+    ]);
     const proposed = calls[0]!.args.tasks as object[];
     expect(Object.keys(proposed[0]!).sort()).toEqual(wireFields("ProposedTask").sort());
     // A plan with no Spec sends `null` rather than omitting the key, because the host's
     // parameter is an `Option` and a missing key is the same value: this is the arm where
     // decision 25 files the cards ready for an agent.
     expect(calls[0]!.args.specId).toBeNull();
+    // And the plan's own identity travels with it. Without it the host cannot tell a
+    // second approval of one plan from a second plan, and a double click files twice.
+    expect(calls[0]!.args.planId).toBe("thr_1@09:00");
   });
 
   it("a_move_names_a_status_in_the_words_both_sides_store", async () => {

@@ -209,8 +209,9 @@ use std::sync::Arc;
 use tauri::State;
 use tervin_core::{ThreadId, Timestamp};
 use tervin_work::{
-    Criterion, ExecutionMode, GateAnswer, GateKind, Isolation, MoveActor, RoleId, Spec, SpecId,
-    SpecQuestion, SpecStatus, Store as Board, Task, TaskFilter, TaskId, TaskStatus,
+    Criterion, ExecutionMode, Filing, GateAnswer, Isolation, MoveActor, NewCard, RoleId, Spec,
+    SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId,
+    TaskStatus,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -530,6 +531,12 @@ pub struct PlanGateResult {
     /// the surface says out loud and it is an answer about the Spec: `ready_for_agent`
     /// under one somebody approved, `backlog` under one nobody has.
     pub status: TaskStatus,
+    /// Whether this plan had already been approved, and these are the cards it filed.
+    ///
+    /// **An answer rather than an error**, which is the honest reading of a double click:
+    /// the plan is filed, these are its cards, and nothing was filed twice. The surface
+    /// says so rather than reporting a failure for an action that had already succeeded.
+    pub replayed: bool,
 }
 
 // ===================================================================== commands
@@ -693,9 +700,13 @@ pub async fn task_criteria_set(
 }
 
 /// Approve a proposed plan, filing every Task in it.
+///
+/// `plan_id` names the plan being approved and is what makes a second approval file
+/// nothing: see [`approve_plan_gate`].
 #[tauri::command]
 pub async fn plan_gate_approve(
     state: State<'_, Arc<AppState>>,
+    plan_id: String,
     spec_id: Option<String>,
     tasks: Vec<ProposedTask>,
 ) -> Result<PlanGateResult> {
@@ -703,7 +714,7 @@ pub async fn plan_gate_approve(
     let root = state.project_root();
     let project = project_key(&root);
     let id = spec_id.map(SpecId::from_external);
-    blocking(move || approve_plan_gate(&board, &project, id.as_ref(), &tasks)).await
+    blocking(move || approve_plan_gate(&board, &project, &plan_id, id.as_ref(), &tasks)).await
 }
 
 // ======================================================================= bodies
@@ -1523,20 +1534,18 @@ pub fn validate_spec(board: &Board, root: &Path, id: &SpecId) -> Result<Vec<Find
 
 // ========================================================================= tasks
 
-/// How many times filing a card retries after losing a race for its key.
-///
-/// Two windows filing at once compute the same next number and the unique index on
-/// `(project_root, key)` refuses the second. The loser recomputes and wins unless it
-/// loses again, so a small number is enough; a number at all, rather than a loop without
-/// one, so a fault that made every insert fail cannot spin.
-const KEY_ATTEMPTS: usize = 3;
-
 /// One Task on this project's board, or the error naming it.
 ///
 /// **The one door, and the scope is checked here rather than in each command.** The
 /// sentence is the same for a Task that does not exist and for one on another project's
 /// board, because both are true of this board and the difference is a fact about somebody
 /// else's.
+///
+/// Reading the scope outside the transaction that then acts is safe here and only here:
+/// `project_root` is half of what identifies a row and nothing in the product writes it
+/// after the insert, so there is no window for it to change in. Every *other* field this
+/// module used to read and write across two locks now moves inside one, which is
+/// `Store::patch_task` and `Store::file`.
 pub fn task_row(board: &Board, project: &str, id: &TaskId) -> Result<Task> {
     let found = board
         .task(id)
@@ -1551,6 +1560,10 @@ pub fn task_row(board: &Board, project: &str, id: &TaskId) -> Result<Task> {
 }
 
 /// A Spec of this project, or the error naming it. `None` for a caller that named none.
+///
+/// Used where a *reader* needs to tell "this Spec has no Tasks" from "that Spec is not in
+/// this project". It is deliberately **not** what a filing uses to decide a status: the
+/// status is read from the Spec inside `Store::file`'s own transaction.
 fn spec_in_project(board: &Board, project: &str, spec_id: Option<&str>) -> Result<Option<Spec>> {
     let Some(spec_id) = spec_id else {
         return Ok(None);
@@ -1576,32 +1589,6 @@ fn card(board: &Board, task: Task) -> Result<TaskCard> {
     Ok(TaskCard { task, criteria })
 }
 
-/// The status a Task filed under `spec` is created in.
-///
-/// **Ruling R5 and decision 25, in one place.** Section 7 says approving a plan creates
-/// Tasks "in Backlog" and decision 25 says approving a Spec moves every Task under it to
-/// `ready_for_agent`; read together, the gate decides that the cards exist and the Spec
-/// decides where they land.
-///
-/// `Executing` and `Done` count as approved, and they have to: neither is reachable
-/// without an approval, and a Task filed under a Spec whose other Tasks are already
-/// running would otherwise arrive in `backlog` waiting for an approval that has happened.
-/// `spec_save` and `spec_resolve_question` both put a Spec back to `Clarifying`, so a
-/// Spec whose approval was taken off is correctly not approved here.
-pub fn status_for(spec: Option<&Spec>) -> TaskStatus {
-    match spec {
-        Some(spec) => match spec.status {
-            SpecStatus::Approved | SpecStatus::Executing | SpecStatus::Done => {
-                TaskStatus::ReadyForAgent
-            }
-            SpecStatus::Draft | SpecStatus::Clarifying => TaskStatus::Backlog,
-        },
-        // No Spec is not an unapproved Spec. Nobody is waiting on a review that was never
-        // asked for, so the card is ready for an agent: decision 25's own wording.
-        None => TaskStatus::ReadyForAgent,
-    }
-}
-
 /// The prefix this project's Task keys carry.
 ///
 /// The accepted default: `<PREFIX>-<n>` with the prefix per project, defaulting to the
@@ -1610,6 +1597,9 @@ pub fn status_for(spec: Option<&Spec>) -> TaskStatus {
 ///
 /// `TASK` where the directory's name offers none, which is a directory named `.` or one
 /// made entirely of punctuation. A prefix is better than an empty one: `-1` is not a name.
+///
+/// This is the one half of the key that is the command layer's, because it is derived from
+/// a path. The *number* is `tervin-work`'s and is minted inside the write.
 pub fn key_prefix(project: &str) -> String {
     let name = Path::new(project)
         .file_name()
@@ -1627,38 +1617,6 @@ pub fn key_prefix(project: &str) -> String {
     }
 }
 
-/// The next key on this project's board.
-///
-/// The highest number already carried by a key with this prefix, plus one. Archived cards
-/// are counted, because an archived card is still on somebody's screen in a filter and
-/// two of them called `TERV-3` is the confusion the key exists to prevent.
-///
-/// **A deleted card's number is reused, and that is worth knowing rather than hiding.**
-/// Nothing here is a sequence: the number is derived from the rows that are there. A key
-/// quoted in a commit message before the card was deleted therefore names a different
-/// card afterwards. The alternative is a counter per project that only ever rises, and
-/// that is a table this phase has no other reason to add.
-fn next_key(board: &Board, project: &str, prefix: &str) -> Result<String> {
-    let existing = board
-        .tasks(&TaskFilter {
-            project_root: Some(project.to_string()),
-            include_archived: true,
-            ..TaskFilter::default()
-        })
-        .map_err(|e| CommandError::new("board_unreadable", e))?;
-    let highest = existing
-        .iter()
-        .filter_map(|task| {
-            task.key
-                .strip_prefix(prefix)
-                .and_then(|rest| rest.strip_prefix('-'))
-                .and_then(|number| number.parse::<u32>().ok())
-        })
-        .max()
-        .unwrap_or(0);
-    Ok(format!("{prefix}-{}", highest + 1))
-}
-
 /// The title a draft names, or the refusal.
 fn checked_title(title: &str) -> Result<String> {
     let trimmed = title.trim();
@@ -1671,69 +1629,32 @@ fn checked_title(title: &str) -> Result<String> {
     Ok(trimmed.to_string())
 }
 
-/// File one card, with its key minted here and its status decided by [`status_for`].
+/// The card a draft describes, before it has a key or a status.
 ///
-/// Takes the Spec already resolved rather than reading it per card, so a plan filing
-/// twenty Tasks asks the question once and every one of them lands in the same status.
-fn file_task(
-    board: &Board,
-    project: &str,
-    spec: Option<&Spec>,
-    draft: &TaskDraft,
-    now: Timestamp,
-) -> Result<Task> {
-    let title = checked_title(&draft.title)?;
-    let prefix = key_prefix(project);
-    let mut last = None;
-    for _ in 0..KEY_ATTEMPTS {
-        let task = Task {
-            id: TaskId::new(),
-            project_root: project.to_string(),
-            spec_id: spec.map(|spec| spec.id.clone()),
-            key: next_key(board, project, &prefix)?,
-            title: title.clone(),
-            body: draft.body.trim().to_string(),
-            status: status_for(spec),
-            role_id: draft.role_id.clone().map(RoleId::from_external),
-            // The Spec's own mode where the draft names none, because a Task launched
-            // under a Spec is launched the way that Spec says.
-            execution_mode: draft
-                .execution_mode
-                .or_else(|| spec.map(|spec| spec.execution_mode))
-                .unwrap_or(ExecutionMode::SingleAgent),
-            // The worktree tier is the default the morning brief names, and it is the
-            // only tier task 12 cuts. `Container` and `Gvisor` are refused at the launch,
-            // per R10, and not here.
-            isolation: draft.isolation.unwrap_or(Isolation::Worktree),
-            branch: None,
-            worktree: None,
-            port: None,
-            thread_id: None,
-            created_at: now,
-            updated_at: now,
-            archived_at: None,
-        };
-        match board.create_task(&task, &MoveActor::Person) {
-            Ok(()) => return Ok(task),
-            // A second window filed its own card between the count and the insert, so the
-            // key this one computed is taken. Recomputing is the whole of the fix; every
-            // other failure is reported as it is rather than retried.
-            Err(tervin_work::WorkError::Sqlite(e))
-                if e.to_string().contains("UNIQUE constraint failed") =>
-            {
-                last = Some(e.to_string());
-            }
-            Err(e) => return Err(CommandError::new("board_unwritable", e)),
-        }
+/// Neither is here and neither is on [`TaskDraft`]: `Store::file` mints the key and
+/// `status_for` decides the status, both inside the transaction that writes the row.
+fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
+    NewCard {
+        title,
+        body: body.trim().to_string(),
+        role_id: draft.role_id.clone().map(RoleId::from_external),
+        execution_mode: draft.execution_mode,
+        // The worktree tier is the default the morning brief names, and it is the only
+        // tier task 12 cuts. `Container` and `Gvisor` are refused at the launch, per R10,
+        // and not here.
+        isolation: draft.isolation.unwrap_or(Isolation::Worktree),
     }
-    Err(CommandError::new(
-        "key_taken",
-        format!(
-            "Tervin could not find a free key for this Task after {KEY_ATTEMPTS} attempts, \
-             which means another window filed one each time. Nothing was written. {}",
-            last.unwrap_or_default()
+}
+
+/// Turn a filing's `WorkError` into the sentence and the code the surface reads.
+fn filing_failed(e: tervin_work::WorkError) -> CommandError {
+    match e {
+        tervin_work::WorkError::SpecNotFound(id) => CommandError::new(
+            "no_such_spec",
+            format!("There is no Spec {id} in this project's board."),
         ),
-    ))
+        other => CommandError::new("board_unwritable", other),
+    }
 }
 
 /// Every card on this project's board, oldest first.
@@ -1762,47 +1683,63 @@ pub fn list_tasks(board: &Board, project: &str, query: &TaskQuery) -> Result<Vec
 }
 
 /// File a new card on this project's board.
+///
+/// The Spec is named and never read here: `Store::file` reads its status inside the write,
+/// so no approval can be granted or withdrawn between the decision and the row.
 pub fn create_task(board: &Board, project: &str, draft: &TaskDraft) -> Result<TaskCard> {
-    let spec = spec_in_project(board, project, draft.spec_id.as_deref())?;
-    let task = file_task(board, project, spec.as_ref(), draft, chrono::Utc::now())?;
+    let title = checked_title(&draft.title)?;
+    let spec = draft.spec_id.as_deref().map(SpecId::from_external);
+    let cards = [new_card(title, &draft.body, draft)];
+    let filed = board
+        .file(&Filing {
+            project_root: project,
+            spec_id: spec.as_ref(),
+            // A card filed by hand has no plan to be idempotent about: two presses of New
+            // task are two cards, which is what the person asked for both times.
+            plan_id: None,
+            key_prefix: &key_prefix(project),
+            actor: &MoveActor::Person,
+            at: chrono::Utc::now(),
+            cards: &cards,
+        })
+        .map_err(filing_failed)?;
+    let task = filed
+        .tasks
+        .into_iter()
+        .next()
+        .ok_or_else(|| CommandError::new("board_unwritable", "the filing wrote no card"))?;
     card(board, task)
 }
 
 /// Edit a card, without moving it.
 ///
-/// Every absent field is left as it is, which is what makes this safe to call from a form
-/// that only knows about the field it changed.
+/// Every absent field is left as it is, and that is now enforced by the `UPDATE` rather
+/// than reconstructed from a snapshot: `Store::patch_task` names the columns the patch
+/// named and no others, so a body edit or an archive that commits while somebody is
+/// renaming a card is not quietly reverted, and the row that comes back is the row as it
+/// now stands.
 pub fn update_task(
     board: &Board,
     project: &str,
     id: &TaskId,
     patch: &TaskPatch,
 ) -> Result<TaskCard> {
-    let task = task_row(board, project, id)?;
-    let title = match &patch.title {
-        Some(title) => checked_title(title)?,
-        None => task.title.clone(),
-    };
-    let next = Task {
-        title,
-        body: patch
-            .body
-            .as_ref()
-            .map_or_else(|| task.body.clone(), |body| body.trim().to_string()),
-        role_id: patch
-            .role_id
-            .clone()
-            .map(RoleId::from_external)
-            .or_else(|| task.role_id.clone()),
-        execution_mode: patch.execution_mode.unwrap_or(task.execution_mode),
-        isolation: patch.isolation.unwrap_or(task.isolation),
-        updated_at: chrono::Utc::now(),
-        ..task
-    };
-    board
-        .update_task(&next)
+    task_row(board, project, id)?;
+    let title = patch.title.as_deref().map(checked_title).transpose()?;
+    let edited = board
+        .patch_task(
+            id,
+            &TaskEdit {
+                title,
+                body: patch.body.as_ref().map(|body| body.trim().to_string()),
+                role_id: patch.role_id.clone().map(RoleId::from_external),
+                execution_mode: patch.execution_mode,
+                isolation: patch.isolation,
+            },
+            chrono::Utc::now(),
+        )
         .map_err(|e| CommandError::new("board_unwritable", e))?;
-    card(board, next)
+    card(board, edited)
 }
 
 /// Move a card, or refuse the move.
@@ -1938,20 +1875,35 @@ pub fn set_task_criteria(
 /// Approve a proposed plan, filing every Task in it.
 ///
 /// **The gate decides that the cards exist and the Spec decides where they land**, which
-/// is ruling R5 read together with decision 25. [`status_for`] is the whole of that
-/// decision and the caller has no say in it.
+/// is ruling R5 read together with decision 25. `status_for` is the whole of that decision,
+/// it lives in `tervin-work`, and it is asked inside the transaction that writes the rows.
 ///
-/// Every title is checked before anything is written, so a plan with a blank line in it
-/// is refused whole rather than filing the cards above it and stopping. The cards
-/// themselves are filed one at a time and not in one transaction, which is the store's
-/// shape rather than a choice here: a failure partway leaves the cards already filed, and
-/// they are cards somebody proposed rather than rows nobody asked for.
+/// Every title is checked before anything is written, so a plan with a blank line in it is
+/// refused whole rather than filing the cards above it and stopping.
+///
+/// **`plan_id` is what makes approving twice file once.** The caller names the plan it is
+/// approving, the first approval records that name, and every later one hands back the
+/// cards the first made with [`PlanGateResult::replayed`] set. Without it a double click
+/// files the whole plan twice and a retry after a partial failure files the prefix that
+/// committed a second time. It is a parameter rather than something derived here because
+/// the identity is a fact about the proposal, not about its text: the same plan proposed
+/// again after an edit is a new plan, and two Threads proposing identical lists are two
+/// plans. `ui/src/surfaces/specs` builds it from the Thread and the moment of the
+/// `plan.proposed` event, which is append-only and so cannot be rewritten under it.
 pub fn approve_plan_gate(
     board: &Board,
     project: &str,
+    plan_id: &str,
     spec_id: Option<&SpecId>,
     tasks: &[ProposedTask],
 ) -> Result<PlanGateResult> {
+    if plan_id.trim().is_empty() {
+        return Err(CommandError::new(
+            "no_plan_id",
+            "This plan has no identity, so approving it twice would file it twice. The \
+             caller names the plan it is approving.",
+        ));
+    }
     if tasks.is_empty() {
         return Err(CommandError::new(
             "empty_plan",
@@ -1959,49 +1911,43 @@ pub fn approve_plan_gate(
              no Tasks and say it had.",
         ));
     }
-    let spec = spec_in_project(board, project, spec_id.map(SpecId::as_str))?;
-    let status = status_for(spec.as_ref());
-    let now = chrono::Utc::now();
 
-    let drafts = tasks
+    let blank = TaskDraft {
+        spec_id: None,
+        title: String::new(),
+        body: String::new(),
+        role_id: None,
+        execution_mode: None,
+        isolation: None,
+    };
+    let cards = tasks
         .iter()
         .map(|proposed| {
-            checked_title(&proposed.title).map(|title| TaskDraft {
-                spec_id: None,
-                title,
-                body: proposed.body.clone(),
-                role_id: None,
-                execution_mode: None,
-                isolation: None,
-            })
+            checked_title(&proposed.title).map(|title| new_card(title, &proposed.body, &blank))
         })
         .collect::<Result<Vec<_>>>()?;
 
-    let mut created = Vec::with_capacity(drafts.len());
-    for draft in &drafts {
-        let task = file_task(board, project, spec.as_ref(), draft, now)?;
+    let filed = board
+        .file(&Filing {
+            project_root: project,
+            spec_id,
+            plan_id: Some(plan_id),
+            key_prefix: &key_prefix(project),
+            actor: &MoveActor::Person,
+            at: chrono::Utc::now(),
+            cards: &cards,
+        })
+        .map_err(filing_failed)?;
+
+    let mut created = Vec::with_capacity(filed.tasks.len());
+    for task in filed.tasks {
         created.push(card(board, task)?);
     }
-
-    // An open Plan gate is answered by the approval that answers it, exactly as
-    // `approve_spec` closes an open Spec gate. A row left open beside a plan somebody has
-    // already approved would sit in the inbox asking a question that has been answered.
-    if let Some(spec) = &spec {
-        for gate in board
-            .open_gates()
-            .map_err(|e| CommandError::new("board_unreadable", e))?
-            .into_iter()
-            .filter(|gate| {
-                matches!(gate.kind, GateKind::Plan) && gate.spec_id.as_ref() == Some(&spec.id)
-            })
-        {
-            board
-                .answer_gate(&gate.id, GateAnswer::Approved, now)
-                .map_err(|e| CommandError::new("board_unwritable", e))?;
-        }
-    }
-
-    Ok(PlanGateResult { created, status })
+    Ok(PlanGateResult {
+        created,
+        status: filed.status,
+        replayed: filed.replayed,
+    })
 }
 
 /// The findings for a Spec, from the file and the joined questions.
