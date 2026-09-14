@@ -112,6 +112,30 @@ export interface BoardColumnView {
   add: { label: string; because: string };
 }
 
+/**
+ * A delete somebody has asked for and not yet confirmed.
+ *
+ * The dialog names the Task and what goes with it, so the count of criteria travels here:
+ * "and its criteria" is a different sentence when there are none.
+ */
+export interface PendingDelete {
+  id: string;
+  /** The short human key, which is what the dialog names. Never the id. */
+  key: string;
+  /** How many acceptance criteria go with it. */
+  criteria: number;
+}
+
+/**
+ * Where the keyboard goes once a removed card has left the board.
+ *
+ * A request rather than a DOM call, because the hook decides *which* element and only the
+ * surface knows where it is. `Kebab` closes by focusing its own trigger and a removal
+ * deletes the card that trigger lives on, so without this the keyboard lands on
+ * `document.body` with other cards still on screen.
+ */
+export type BoardFocus = { kind: "card"; id: string } | { kind: "heading" };
+
 /** Everything the Board surface draws. */
 export interface BoardView {
   kicker: string;
@@ -130,6 +154,16 @@ export interface BoardView {
   absences: BoardAbsence[];
   /** Read the board again. The one way out of a failed read. */
   reload: () => void;
+  /** The delete waiting on a confirmation, or null where none is. */
+  pendingDelete: PendingDelete | null;
+  /** Put the dialog away, writing nothing at all. */
+  cancelDelete: () => void;
+  /** Perform the delete the dialog is about. */
+  confirmDelete: () => void;
+  /** Where the keyboard should go now, or null where nothing has asked. */
+  focus: BoardFocus | null;
+  /** Said by the surface once it has moved the keyboard, so the request fires once. */
+  focusDone: () => void;
 }
 
 /**
@@ -253,6 +287,19 @@ const FIXED_ABSENCES: BoardAbsence[] = [
 export function useBoard(): BoardView {
   const threads = useWorkspace((s) => s.threads);
   const pushNotice = useWorkspace((s) => s.pushNotice);
+  /**
+   * Which project this board is of.
+   *
+   * Subscribed rather than read once, and that is the whole of finding 2. `task_list` is
+   * scoped by the host's *current* project and this surface is a static import that is
+   * never unmounted, so a mount-only read left the previous project's cards on screen after
+   * a switch, with their action closures live. Archive and Delete then failed the host's
+   * scope checks, which is harmless; `taskCreate` does not take a Task, so **Duplicate filed
+   * the old project's content into the newly selected one**. That is ruling R16 arriving from
+   * the interface side: a command scoped correctly on the host is still wrong if the surface
+   * hands it something from somewhere else.
+   */
+  const project = useWorkspace((s) => s.environment?.project_root ?? null);
 
   /**
    * Which read this hook is waiting for.
@@ -261,6 +308,10 @@ export function useBoard(): BoardView {
    * the first read is still out has two answers coming, and the older one must not land on
    * top of the newer. A generation rather than a flag, because the question is not "is one
    * in flight" but "is *this* the one still wanted".
+   *
+   * It covers the project switch as well, because a switch starts a read and a read bumps
+   * this. That is asserted rather than assumed: see the note at `wanted` below for what a
+   * second guard against it cost and why it is not here.
    */
   const reading = useRef(0);
   const [cards, setCards] = useState<api.TaskCard[]>([]);
@@ -268,47 +319,163 @@ export function useBoard(): BoardView {
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [specProblem, setSpecProblem] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [focus, setFocus] = useState<BoardFocus | null>(null);
 
-  const read = useCallback(() => {
+  /**
+   * The project the cards on screen are of, compared during render.
+   *
+   * React's own "adjust state when a value changes" pattern, and it is here rather than in
+   * an effect because an effect runs *after* a frame: the previous project's cards would be
+   * drawn once, with their menus openable, on the surface the window opens on. Clearing
+   * during render means there is no frame in which a stale card exists.
+   *
+   * **It clears what is drawn and deliberately does not touch the generation counter.**
+   * The two are different rules: this one is "no stale card is ever on screen", which the
+   * clear answers, and the other is "no stale answer ever lands", which the next read's own
+   * bump already answers. Invalidating here as well would give the second rule a defence
+   * nothing can reach and nothing can test, and a mutation pass is what established that
+   * rather than an argument: every mutation of the redundant guard left the suite green.
+   */
+  const [drawnProject, setDrawnProject] = useState(project);
+  if (project !== drawnProject) {
+    setDrawnProject(project);
+    setCards([]);
+    setSpecs([]);
+    setLoaded(false);
+    setProblem(null);
+    setSpecProblem(null);
+    // A dialog about a card in the project that has just been left has nothing to confirm,
+    // and confirming it would send a delete for a Task the host no longer scopes to.
+    setPendingDelete(null);
+    setFocus(null);
+  }
+
+  /**
+   * Read the board, and resolve once the answer has landed or been discarded.
+   *
+   * It returns a promise because the removal paths need it: focus may only be moved to a
+   * neighbouring card *after* the card that went has left the tree, and "after the read"
+   * is the moment that is true.
+   */
+  const read = useCallback(async (): Promise<void> => {
     const mine = ++reading.current;
-    void api
-      .taskList()
-      .then((found) => {
-        if (reading.current !== mine) return;
-        setCards(found);
-        setProblem(null);
-      })
-      .catch((e: unknown) => {
-        if (reading.current !== mine) return;
-        // Kept rather than swallowed, and the cards are left as they were: an empty board
-        // drawn over a read that failed says this project has nothing in it, which is a
-        // different fact from not knowing.
-        setProblem(describeError(e));
-      })
-      .finally(() => {
-        if (reading.current !== mine) return;
-        setLoaded(true);
-      });
+    /**
+     * Whether this answer is still the one wanted.
+     *
+     * **One guard, and it covers the project switch too**, which took a mutation run to
+     * establish rather than an argument. A project change re-runs the effect below, the new
+     * read bumps this counter, and an answer about the old project therefore arrives
+     * already superseded. A second comparison against the project was written here first
+     * and every mutation of it left the suite green, because no reachable state exists in
+     * which the generation matches and the project has moved. A guard nothing can reach is
+     * a guard nothing can test, which is entry 1 of `recurring-defects.md` in the code
+     * rather than in a test, so it is gone and this sentence is what it left behind.
+     */
+    const wanted = () => reading.current === mine;
     // The Spec list is a second read and a second failure: it feeds one chip, and a
-    // project whose Specs cannot be listed still has a board worth drawing.
+    // project whose Specs cannot be listed still has a board worth drawing. Started here
+    // and deliberately not awaited below, so a slow spec walk cannot hold up the cards.
     void api
       .specList()
       .then((found) => {
-        if (reading.current !== mine) return;
+        if (!wanted()) return;
         setSpecs(found);
         setSpecProblem(null);
       })
       .catch((e: unknown) => {
-        if (reading.current !== mine) return;
+        if (!wanted()) return;
         setSpecs([]);
         setSpecProblem(describeError(e));
       });
+    try {
+      const found = await api.taskList();
+      if (!wanted()) return;
+      setCards(found);
+      setProblem(null);
+    } catch (e: unknown) {
+      if (!wanted()) return;
+      // Kept rather than swallowed, and the cards are left as they were: an empty board
+      // drawn over a read that failed says this project has nothing in it, which is a
+      // different fact from not knowing.
+      setProblem(describeError(e));
+    }
+    if (!wanted()) return;
+    setLoaded(true);
   }, []);
 
-  // Read once on mount. Not a poll: a card changes when somebody moves it, and a board
-  // that re-read every second would be a read nobody asked for on the surface every
-  // launch opens on.
-  useEffect(() => read(), [read]);
+  // Read on mount, and again whenever the project changes. Not a poll: a card changes when
+  // somebody moves it, and a board that re-read every second would be a read nobody asked
+  // for on the surface every launch opens on.
+  useEffect(() => {
+    // `project` says *when* to read and never what to read: the query is scoped in the
+    // host, and a project named on this side would be a second answer to a question the
+    // host has already answered. Referenced here rather than only in the list below so the
+    // dependency is what it looks like.
+    void project;
+    void read();
+  }, [read, project]);
+
+  /**
+   * Whether the project is still the one this closure was built for.
+   *
+   * The guard on every write. Clearing during render closes almost all of the window, and
+   * this closes the rest: a menu row chosen in the same tick as a project change carries a
+   * Task the host no longer scopes to, and `taskCreate` in particular takes content rather
+   * than an id, so it would succeed against the wrong board.
+   */
+  const stillThisProject = (): boolean => {
+    if ((useWorkspace.getState().environment?.project_root ?? null) === project) return true;
+    pushNotice(
+      "The project changed while that menu was open, so nothing was done to that card.",
+    );
+    return false;
+  };
+
+  /**
+   * Where the keyboard goes once `id` has left the board.
+   *
+   * The card after it in the same column, the one before it where it was last, and the
+   * board's own heading where it was the only one. Computed before the write rather than
+   * after, because afterwards the card is gone and there is nothing left to be beside.
+   */
+  const neighbourOf = (id: string): BoardFocus => {
+    const column = cards.find((entry) => entry.task.id === id);
+    const siblings = cards.filter(
+      (entry) =>
+        columnFor(entry.task.status)?.id ===
+        (column ? columnFor(column.task.status)?.id : undefined),
+    );
+    const at = siblings.findIndex((entry) => entry.task.id === id);
+    const next = siblings[at + 1] ?? siblings[at - 1];
+    return next ? { kind: "card", id: next.task.id } : { kind: "heading" };
+  };
+
+  /**
+   * Take a card off the board, then put the keyboard somewhere that still exists.
+   *
+   * `Kebab` closes by focusing its own trigger, and a successful removal deletes the card
+   * that trigger lives on, so focus landed on `document.body` even with other cards beside
+   * it. The order matters: the write, then the read, then the focus, because the neighbour
+   * is only reachable once the removal has rendered.
+   */
+  const removeThen = async (
+    id: string,
+    write: () => Promise<unknown>,
+    said: string,
+  ): Promise<void> => {
+    if (!stillThisProject()) return;
+    const landing = neighbourOf(id);
+    try {
+      await write();
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+      return;
+    }
+    pushNotice(said);
+    await read();
+    setFocus(landing);
+  };
 
   /**
    * One card's own actions, and every one of them either runs or says why it will not.
@@ -319,64 +486,118 @@ export function useBoard(): BoardView {
    * would land on Specs with nothing selected, because the selection is that surface's own
    * state, and View trail would land on Runs, which is not built, so both are named in
    * the surface's absences instead of drawn as rows that appear to do something.
+   *
+   * A plain function rather than a `useCallback`, and that is finding 2's lesson rather
+   * than a tidy-up: every closure below holds *this* render's project and cards, so there
+   * is no dependency list for one of them to go stale behind.
    */
-  const menuFor = useCallback(
-    (task: api.Task): KebabItem[] => [
+  const menuFor = (entry: api.TaskCard): KebabItem[] => {
+    const task = entry.task;
+    return [
       { label: "Start agent run", disabled: true, onSelect: () => {} },
       {
         label: "Duplicate",
         onSelect: () => {
-          // The host decides where a new card lands, which is ruling R5 with decision 25:
-          // a draft carries no status and no key. So a duplicate of a card in review is
-          // filed wherever a new Task under that Spec belongs, and this does not pretend
-          // otherwise by copying the status across.
-          void api
-            .taskCreate({
-              specId: task.spec_id ?? undefined,
-              title: task.title,
-              body: task.body,
-              roleId: task.role_id ?? undefined,
-              executionMode: task.execution_mode,
-              isolation: task.isolation,
-            })
-            .then(() => {
-              pushNotice(`Filed a copy of ${task.key}.`);
-              read();
-            })
-            .catch((e: unknown) => pushNotice(describeError(e)));
+          void duplicate(entry);
         },
       },
       {
         label: "Archive",
         onSelect: () => {
-          void api
-            .taskArchive(task.id)
-            .then(() => {
-              pushNotice(`${task.key} is archived. Everything it recorded is kept.`);
-              read();
-            })
-            .catch((e: unknown) => pushNotice(describeError(e)));
+          void removeThen(
+            task.id,
+            () => api.taskArchive(task.id),
+            `${task.key} is archived. Everything it recorded is kept.`,
+          );
         },
       },
       {
         label: "Delete",
         danger: true,
+        // Asks rather than deletes. The host cascades to the criteria, the transitions,
+        // the verdicts and the gate requests, there is no undo, and Archive is the
+        // reversible path one row above. A product whose premise is classifying risk and
+        // gating what somebody is about to do cannot put that behind one click.
         onSelect: () => {
-          void api
-            .taskDelete(task.id)
-            .then(() => {
-              // The worktree a launch cut stays on disk and the Ledger rows this Task
-              // caused are sealed and cannot be removed at all, which is why the notice
-              // says what went rather than "deleted".
-              pushNotice(`${task.key} and its criteria are gone. Its Ledger rows are not.`);
-              read();
-            })
-            .catch((e: unknown) => pushNotice(describeError(e)));
+          if (!stillThisProject()) return;
+          setPendingDelete({ id: task.id, key: task.key, criteria: entry.criteria.length });
         },
       },
-    ],
-    [pushNotice, read],
-  );
+    ];
+  };
+
+  /**
+   * File a copy of a card, with the acceptance criteria somebody wrote.
+   *
+   * **The criteria travel with it and the Task is not filed without them.** Copying the
+   * Task alone produced a card with no meter, and a card with no meter is how this product
+   * says *nobody wrote criteria for this*, which would be a false statement about a copy of
+   * a Task that has three. There is no host command that files both in one transaction, so
+   * the compensation is here: a criteria write that fails takes the new card with it, and
+   * the notice says the copy was not filed rather than reporting a success that is half a
+   * card. Where even the removal fails, the sentence says so, because a half-copy left on
+   * the board is a fact the reader has to know about.
+   *
+   * Fresh ids and nothing met: a `CriterionDraft` with no `id` is minted anew by the host
+   * and `met` left absent is `met_at IS NULL`, so the copy starts at zero of however many
+   * were written. A duplicate that inherited the moments somebody met the originals would
+   * be claiming work that was done on a different Task.
+   */
+  const duplicate = async (entry: api.TaskCard): Promise<void> => {
+    if (!stillThisProject()) return;
+    const task = entry.task;
+    let copy: api.TaskCard;
+    try {
+      // The host decides where a new card lands, which is ruling R5 with decision 25: a
+      // draft carries no status and no key. So a duplicate of a card in review is filed
+      // wherever a new Task under that Spec belongs, and this does not pretend otherwise
+      // by copying the status across.
+      copy = await api.taskCreate({
+        specId: task.spec_id ?? undefined,
+        title: task.title,
+        body: task.body,
+        roleId: task.role_id ?? undefined,
+        executionMode: task.execution_mode,
+        isolation: task.isolation,
+      });
+    } catch (e: unknown) {
+      pushNotice(describeError(e));
+      return;
+    }
+    if (entry.criteria.length > 0) {
+      try {
+        await api.taskCriteriaSet(
+          copy.task.id,
+          entry.criteria.map((criterion) => ({
+            text: criterion.text,
+            testName: criterion.test_name ?? undefined,
+          })),
+        );
+      } catch (e: unknown) {
+        try {
+          await api.taskDelete(copy.task.id);
+          pushNotice(
+            `${task.key} was not copied: its acceptance criteria could not be written, ` +
+              `and the half-made card was removed. ${describeError(e)}`,
+          );
+        } catch (removal: unknown) {
+          pushNotice(
+            `${copy.task.key} is on the board without ${task.key}'s acceptance criteria ` +
+              `and could not be removed. ${describeError(removal)}`,
+          );
+        }
+        await read();
+        return;
+      }
+    }
+    pushNotice(
+      entry.criteria.length === 0
+        ? `Filed ${copy.task.key}, a copy of ${task.key}.`
+        : `Filed ${copy.task.key}, a copy of ${task.key} with its ` +
+          `${entry.criteria.length} acceptance criteria, none met.`,
+    );
+    await read();
+  };
 
   const view = (entry: api.TaskCard, column: ColumnId): BoardCardView => {
     const task = entry.task;
@@ -405,7 +626,7 @@ export function useBoard(): BoardView {
       // that has a source in this tree. The other four are dropped rather than drawn
       // empty, which is what the pixel authority does with an absent metadata item.
       meta: task.port === null ? [] : [`Port ${task.port}`],
-      kebab: menuFor(task),
+      kebab: menuFor(entry),
       kebabReason: NO_LAUNCH,
     };
   };
@@ -472,6 +693,25 @@ export function useBoard(): BoardView {
           : `${offBoardCount} cards are done or cancelled and are drawn in no column: a finished card leaves the board when its branch merges.`,
     empty: loaded && problem === null && cards.length === 0,
     absences,
-    reload: read,
+    reload: () => {
+      void read();
+    },
+    pendingDelete,
+    cancelDelete: () => setPendingDelete(null),
+    confirmDelete: () => {
+      if (!pendingDelete) return;
+      const going = pendingDelete;
+      setPendingDelete(null);
+      void removeThen(
+        going.id,
+        () => api.taskDelete(going.id),
+        // The worktree a launch cut stays on disk and the Ledger rows this Task caused are
+        // sealed and cannot be removed at all, which is why the notice says what went
+        // rather than "deleted".
+        `${going.key} and its criteria are gone. Its Ledger rows are not.`,
+      );
+    },
+    focus,
+    focusDone: () => setFocus(null),
   };
 }

@@ -100,6 +100,13 @@ function thread(id: string, state: api.ThreadState): ThreadView {
   };
 }
 
+/** The project the board is of, as the host would have reported it. */
+function openProject(root: string): void {
+  useWorkspace.setState({
+    environment: { project_root: root } as unknown as api.ShellEnvironment,
+  });
+}
+
 /** The hook, with both reads answered, settled. */
 async function board(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
   vi.spyOn(api, "taskList").mockResolvedValue(cards);
@@ -111,6 +118,7 @@ async function board(cards: api.TaskCard[], specs: api.SpecSummary[] = []) {
 
 beforeEach(() => {
   useWorkspace.setState({ threads: {} });
+  openProject("/repo");
 });
 
 afterEach(() => {
@@ -369,5 +377,325 @@ describe("reading the board again", () => {
     await waitFor(() => expect(view.result.current.problem).toBeNull());
     expect(view.result.current.columns[0]!.cards.map((c) => c.id)).toEqual(["a"]);
     expect(list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the project the board is of", () => {
+  it("clears_the_previous_projects_cards_before_the_new_projects_read_answers", async () => {
+    // Board is a static import and the surface every launch opens on, so it is never
+    // unmounted: a mount-only read left the previous project's cards drawn, counted and
+    // actionable after a switch.
+    //
+    // **The second read is held open on purpose**, and without that this test asserts
+    // nothing: a hook that cleared nothing and simply re-read would answer with the same
+    // fixture inside the same `act`, and the assertion below would pass over a board that
+    // had never been cleared at all. That is entry 1 of `recurring-defects.md`, and the
+    // `pending` guard under the change is what keeps the fixture able to pose the question.
+    let release: ((cards: api.TaskCard[]) => void) | null = null;
+    const list = vi
+      .spyOn(api, "taskList")
+      .mockResolvedValueOnce([card("a", "backlog"), card("b", "blocked")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+    expect(view.result.current.columns[0]!.cards).toHaveLength(1);
+
+    list.mockImplementation(
+      () => new Promise<api.TaskCard[]>((resolve) => (release = resolve)),
+    );
+    await act(async () => {
+      openProject("/other");
+    });
+
+    expect(release, "the new project's read already answered, so nothing is being held")
+      .not.toBeNull();
+    expect(view.result.current.columns.flatMap((c) => c.cards)).toEqual([]);
+    expect(view.result.current.loaded, "the board claims to be read while it is not").toBe(
+      false,
+    );
+    expect(
+      view.result.current.stats.find((chip) => chip.label === "Blocked")!.value,
+      "the previous project's blocked count survived the switch",
+    ).toBe("0");
+  });
+
+  it("reads_the_board_again_when_the_project_changes", async () => {
+    const list = vi.spyOn(api, "taskList").mockResolvedValue([card("a", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+    expect(list).toHaveBeenCalledTimes(1);
+
+    list.mockResolvedValue([card("z", "backlog")]);
+    await act(async () => {
+      openProject("/other");
+    });
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(view.result.current.columns[0]!.cards.map((c) => c.id)).toEqual(["z"]);
+  });
+
+  it("discards_an_answer_about_the_project_that_was_open_when_the_read_started", async () => {
+    // The half the render-phase clear cannot do: a read that was already in flight answers
+    // *after* the switch, with a generation that is still perfectly current, and its cards
+    // are the previous project's. Two guards for two failures, and this one is the reason
+    // the clear deliberately leaves the generation alone: a bump there would catch this
+    // case too and leave the project comparison passing on the generation's evidence.
+    let answer: ((cards: api.TaskCard[]) => void) | null = null;
+    vi.spyOn(api, "taskList").mockImplementationOnce(
+      () => new Promise<api.TaskCard[]>((resolve) => (answer = resolve)),
+    );
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    expect(view.result.current.loaded).toBe(false);
+
+    // Switched while the first read is still out, and the second read answers with the new
+    // project's board, which is empty.
+    vi.mocked(api.taskList).mockResolvedValue([]);
+    await act(async () => {
+      openProject("/other");
+    });
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+
+    // Now the first project's read comes back.
+    expect(answer, "the first read was never held, so nothing is being tested").not.toBeNull();
+    await act(async () => {
+      answer!([card("a", "backlog"), card("b", "blocked")]);
+    });
+
+    expect(view.result.current.columns.flatMap((c) => c.cards)).toEqual([]);
+    expect(view.result.current.stats.find((chip) => chip.label === "Blocked")!.value).toBe("0");
+  });
+
+  it("cannot_let_a_slow_read_land_on_top_of_a_newer_one_in_the_same_project", async () => {
+    // The generation guard's own case, with the project standing still, so it is asserted
+    // on its own evidence rather than on the project comparison's. Nothing else in this
+    // hook would stop the first answer arriving after the second.
+    let first: ((cards: api.TaskCard[]) => void) | null = null;
+    vi.spyOn(api, "taskList").mockImplementationOnce(
+      () => new Promise<api.TaskCard[]>((resolve) => (first = resolve)),
+    );
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = renderHook(() => useBoard());
+    expect(view.result.current.loaded).toBe(false);
+
+    vi.mocked(api.taskList).mockResolvedValue([card("new", "backlog")]);
+    await act(async () => {
+      view.result.current.reload();
+    });
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+
+    expect(first, "the first read was never held, so nothing is being tested").not.toBeNull();
+    await act(async () => {
+      first!([card("stale", "backlog")]);
+    });
+
+    expect(view.result.current.columns[0]!.cards.map((c) => c.id)).toEqual(["new"]);
+  });
+
+  it("files_no_duplicate_from_a_card_the_project_has_since_moved_away_from", async () => {
+    // The harmful half of the same defect, and the reason the guard is on the write as
+    // well as on the render. `taskCreate` takes *content*, not an id, and the host scopes
+    // it to whatever project is open now, so a Duplicate chosen from a stale card files
+    // one project's Task into another. Archive and Delete fail the host's own scope check
+    // and are the harmless half; this one succeeds against the wrong board.
+    const create = vi.spyOn(api, "taskCreate");
+    const view = await board([card("a", "backlog")]);
+    // Captured while the card is still the open project's, which is the menu a reader has
+    // on screen at the moment the project moves under them.
+    const stale = view.result.current.columns[0]!.cards[0]!.kebab.find(
+      (row) => row.label === "Duplicate",
+    )!;
+
+    await act(async () => {
+      openProject("/other");
+    });
+    await act(async () => {
+      stale.onSelect();
+    });
+
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("deletes_nothing_from_a_card_the_project_has_since_moved_away_from", async () => {
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const view = await board([card("a", "backlog")]);
+    const stale = view.result.current.columns[0]!.cards[0]!.kebab.find(
+      (row) => row.label === "Delete",
+    )!;
+
+    await act(async () => {
+      openProject("/other");
+    });
+    await act(async () => {
+      stale.onSelect();
+    });
+
+    // Not even the question: a dialog about a card in a project nobody is looking at is a
+    // confirmation somebody could answer yes to.
+    expect(view.result.current.pendingDelete).toBeNull();
+    expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("duplicating a card", () => {
+  /** What `taskCreate` answers with, so the copy has an id and a key of its own. */
+  function copyOf(id: string): api.TaskCard {
+    const made = card(id, "backlog");
+    made.task.key = `TERV-${id}`;
+    return made;
+  }
+
+  it("copies_the_acceptance_criteria_with_it_with_fresh_ids_and_none_met", async () => {
+    // The criteria meter is the one fraction this product allows on a card, on the grounds
+    // that a person wrote the denominator. A copy that quietly lost them would draw no bar,
+    // and a card with no bar is how this board says nobody wrote criteria for this one.
+    const create = vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
+    const setCriteria = vi.spyOn(api, "taskCriteriaSet").mockResolvedValue(copyOf("copy"));
+    const source = card("a", "backlog");
+    source.criteria = [criterion("a", true), criterion("a", false)];
+    source.criteria[0]!.text = "The scanner is off its per-read buffer";
+    source.criteria[0]!.test_name = "a_marker_split_across_reads_is_still_read";
+    const view = await board([source]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
+        .onSelect();
+    });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(setCriteria).toHaveBeenCalledTimes(1);
+    const [taskId, drafts] = setCriteria.mock.calls[0]!;
+    expect(taskId).toBe("copy");
+    expect(drafts).toEqual([
+      {
+        text: "The scanner is off its per-read buffer",
+        testName: "a_marker_split_across_reads_is_still_read",
+      },
+      { text: "It works", testName: undefined },
+    ]);
+    // Fresh ids and nothing met, both by omission: the host mints an id for a draft that
+    // carries none and leaves `met_at` null for one that does not say it was met. A copy
+    // inheriting the moment somebody met the original would claim work done on another Task.
+    for (const draft of drafts) {
+      expect(draft).not.toHaveProperty("id");
+      expect(draft.met).toBeUndefined();
+    }
+  });
+
+  it("files_no_half_copy_when_the_criteria_cannot_be_written", async () => {
+    // No host command files a Task and its criteria in one transaction, so the
+    // compensation is here: the new card goes back, and the notice says the copy was not
+    // filed rather than reporting a success that is half a card.
+    vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
+    vi.spyOn(api, "taskCriteriaSet").mockRejectedValue(new Error("board.db is locked"));
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const source = card("a", "backlog");
+    source.criteria = [criterion("a", false)];
+    const view = await board([source]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
+        .onSelect();
+    });
+
+    expect(remove).toHaveBeenCalledWith("copy");
+    expect(notices.join(" ")).toContain("was not copied");
+    expect(notices.join(" ")).toContain("board.db is locked");
+  });
+
+  it("says_the_half_copy_is_on_the_board_when_it_could_not_be_taken_back", async () => {
+    // The one case where the compensation itself fails. A card on the board without the
+    // criteria it was supposed to carry is a fact the reader has to know, so the sentence
+    // names it rather than reporting the first failure and going quiet about the second.
+    vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
+    vi.spyOn(api, "taskCriteriaSet").mockRejectedValue(new Error("criteria refused"));
+    vi.spyOn(api, "taskDelete").mockRejectedValue(new Error("and the removal too"));
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const source = card("a", "backlog");
+    source.criteria = [criterion("a", false)];
+    const view = await board([source]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
+        .onSelect();
+    });
+
+    expect(notices.join(" ")).toContain("is on the board without");
+    expect(notices.join(" ")).toContain("and the removal too");
+  });
+
+  it("writes_no_criteria_call_at_all_for_a_card_that_has_none", async () => {
+    const create = vi.spyOn(api, "taskCreate").mockResolvedValue(copyOf("copy"));
+    const setCriteria = vi.spyOn(api, "taskCriteriaSet");
+    const view = await board([card("a", "backlog")]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Duplicate")!
+        .onSelect();
+    });
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(setCriteria).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleting a card", () => {
+  it("asks_before_it_deletes_and_names_the_task_and_how_much_goes_with_it", async () => {
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const source = card("a", "backlog");
+    source.criteria = [criterion("a", true), criterion("a", false)];
+    const view = await board([source]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Delete")!
+        .onSelect();
+    });
+
+    expect(remove, "the menu row deleted without asking").not.toHaveBeenCalled();
+    expect(view.result.current.pendingDelete).toEqual({
+      id: "a",
+      key: "TERV-a",
+      criteria: 2,
+    });
+  });
+
+  it("writes_nothing_at_all_when_the_confirmation_is_cancelled", async () => {
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const view = await board([card("a", "backlog")]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Delete")!
+        .onSelect();
+    });
+    await act(async () => {
+      view.result.current.cancelDelete();
+    });
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(view.result.current.pendingDelete).toBeNull();
+    expect(view.result.current.columns[0]!.cards).toHaveLength(1);
+  });
+
+  it("deletes_once_the_confirmation_is_answered_and_says_what_did_not_go", async () => {
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const notices: string[] = [];
+    useWorkspace.setState({ pushNotice: (text: string) => void notices.push(text) });
+    const view = await board([card("a", "backlog")]);
+
+    await act(async () => {
+      view.result.current.columns[0]!.cards[0]!.kebab.find((r) => r.label === "Delete")!
+        .onSelect();
+    });
+    await act(async () => {
+      view.result.current.confirmDelete();
+    });
+
+    expect(remove).toHaveBeenCalledWith("a");
+    expect(notices.join(" ")).toContain("Its Ledger rows are not.");
   });
 });

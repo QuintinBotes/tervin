@@ -19,7 +19,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
@@ -230,5 +230,169 @@ describe("the two nothings a board can be", () => {
     // The way out is a control that actually re-reads, because a failed read is the one
     // absence on this surface a reader can do something about.
     expect(empty.querySelector("button")!.textContent).toBe("Read the board again");
+  });
+});
+
+/** Open one card's menu. Separate from `pick` so a row can be chosen inside an `act`. */
+function openMenu(view: ReturnType<typeof render>, cardId: string): void {
+  fireEvent.click(
+    view.container.querySelector<HTMLButtonElement>(
+      `[data-testid="board-card-${cardId}"] .glow-kebab-trigger`,
+    )!,
+  );
+}
+
+/** Choose a row in the open menu by the words on it. */
+function pick(view: ReturnType<typeof render>, label: string): void {
+  const row = [...view.container.querySelectorAll<HTMLButtonElement>('[role="menu"] button')]
+    .find((button) => button.textContent === label);
+  expect(row, `no menu row reads "${label}"`).toBeDefined();
+  fireEvent.click(row!);
+}
+
+/** Open the card's menu and choose a row by its label. */
+function choose(view: ReturnType<typeof render>, cardId: string, label: string): void {
+  openMenu(view, cardId);
+  pick(view, label);
+}
+
+/** The kebab trigger on one card, which is where the keyboard belongs after a removal. */
+function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
+  return view.container.querySelector<HTMLElement>(
+    `[data-testid="board-card-${cardId}"] .glow-kebab-trigger`,
+  )!;
+}
+
+describe("deleting a card asks first", () => {
+  it("names_the_task_and_what_goes_with_it_and_writes_nothing_until_it_is_answered", async () => {
+    // The design says "destructive, confirm" and this product's premise is classifying
+    // risk and gating what somebody is about to do, so an unconfirmed one-click cascade is
+    // off-message here in a way it would not be elsewhere. The host cascades to the
+    // criteria, the transitions, the verdicts and the gate requests, and there is no undo.
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const measured = card("a", "backlog");
+    measured.criteria = [
+      { id: "c1", task_id: "a", text: "x", test_name: null, met_at: null },
+      { id: "c2", task_id: "a", text: "y", test_name: null, met_at: null },
+    ];
+    const view = await open([measured]);
+
+    choose(view, "a", "Delete");
+
+    const dialog = view.container.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("TERV-a");
+    expect(dialog.textContent).toContain("2 acceptance criteria");
+    expect(dialog.textContent).toContain("Its Ledger rows are sealed and stay.");
+    // Archive is named, because a reversible path one row above the irreversible one is
+    // the most useful thing this dialog can say.
+    expect(dialog.textContent).toContain("Archive keeps the card");
+    expect(remove, "the row deleted before anybody answered").not.toHaveBeenCalled();
+  });
+
+  it("performs_no_write_at_all_when_the_confirmation_is_declined", async () => {
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const view = await open([card("a", "backlog")]);
+
+    choose(view, "a", "Delete");
+    fireEvent.click(
+      [...view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+        (button) => button.textContent === "Keep it",
+      )!,
+    );
+
+    expect(remove).not.toHaveBeenCalled();
+    expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull();
+  });
+
+  it("puts_the_accent_on_keeping_the_card_rather_than_on_destroying_it", async () => {
+    // `ApprovalSheet`'s rule, and its argument: that sheet used to draw the destructive
+    // treatment on the control that *stops* an action rather than on the one that lets it
+    // through, and the accent now sits on the refusal. Exactly one primary per view, so
+    // the primary here is the answer that writes nothing.
+    const view = await open([card("a", "backlog")]);
+    choose(view, "a", "Delete");
+
+    const footer = [
+      ...view.container.querySelectorAll<HTMLButtonElement>(".glow-modal-footer button"),
+    ];
+    const primary = footer.filter((button) => button.className.includes("is-primary"));
+    expect(primary.map((button) => button.textContent)).toEqual(["Keep it"]);
+    expect(view.getByTestId("board-delete-confirm").className).toContain("is-ghost");
+  });
+
+  it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
+    const remove = vi.spyOn(api, "taskDelete").mockResolvedValue(undefined);
+    const view = await open([card("a", "backlog")]);
+
+    choose(view, "a", "Delete");
+    await act(async () => {
+      fireEvent.click(view.getByTestId("board-delete-confirm"));
+    });
+
+    expect(remove).toHaveBeenCalledWith("a");
+  });
+});
+
+describe("where the keyboard goes when a card is removed", () => {
+  it("lands_on_the_next_cards_actions_rather_than_on_the_document_body", async () => {
+    // `Kebab` closes by focusing its own trigger, and a successful removal deletes the card
+    // that trigger lives on, so focus was landing on `document.body` with two other cards
+    // still on screen. `document.body` is the far end of the tab order from where the
+    // reader was.
+    vi.spyOn(api, "taskArchive").mockResolvedValue(card("a", "backlog"));
+    const list = vi
+      .spyOn(api, "taskList")
+      .mockResolvedValueOnce([card("a", "backlog"), card("b", "backlog"), card("c", "backlog")])
+      .mockResolvedValue([card("b", "backlog"), card("c", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = render(<BoardSurface />);
+    await waitFor(() => expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull());
+
+    openMenu(view, "a");
+    await act(async () => {
+      pick(view, "Archive");
+    });
+
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(view.container.querySelector('[data-testid="board-card-a"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger(view, "b"));
+  });
+
+  it("lands_on_the_card_before_it_when_the_one_that_went_was_last", async () => {
+    vi.spyOn(api, "taskArchive").mockResolvedValue(card("b", "backlog"));
+    vi.spyOn(api, "taskList")
+      .mockResolvedValueOnce([card("a", "backlog"), card("b", "backlog")])
+      .mockResolvedValue([card("a", "backlog")]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = render(<BoardSurface />);
+    await waitFor(() => expect(view.container.querySelector('[data-testid="board-card-b"]')).not.toBeNull());
+
+    openMenu(view, "b");
+    await act(async () => {
+      pick(view, "Archive");
+    });
+
+    expect(document.activeElement).toBe(trigger(view, "a"));
+  });
+
+  it("lands_on_the_boards_own_heading_when_the_card_that_went_was_the_only_one", async () => {
+    // The empty-board fallback. There is no neighbour and no menu to return to, and the
+    // heading is focusable for exactly this: a holder rather than a stop, so Tab still
+    // walks from it into the first real control.
+    vi.spyOn(api, "taskArchive").mockResolvedValue(card("a", "backlog"));
+    vi.spyOn(api, "taskList")
+      .mockResolvedValueOnce([card("a", "backlog")])
+      .mockResolvedValue([]);
+    vi.spyOn(api, "specList").mockResolvedValue([]);
+    const view = render(<BoardSurface />);
+    await waitFor(() => expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull());
+
+    openMenu(view, "a");
+    await act(async () => {
+      pick(view, "Archive");
+    });
+
+    expect(view.container.querySelector('[data-testid="board-empty"]')).not.toBeNull();
+    expect(document.activeElement).toBe(view.getByTestId("board-heading"));
   });
 });

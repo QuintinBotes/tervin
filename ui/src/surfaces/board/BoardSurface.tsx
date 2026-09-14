@@ -29,12 +29,14 @@
  * in step with the first.
  */
 
+import { useEffect, useRef } from "react";
 import { Bar } from "../../design/glow/Bar";
 import { Button } from "../../design/glow/Button";
 import { Card } from "../../design/glow/Card";
 import { Chip } from "../../design/glow/Chip";
 import { Empty } from "../../design/glow/Empty";
 import { Kebab } from "../../design/glow/Kebab";
+import { Modal } from "../../design/glow/Modal";
 import { Panel } from "../../design/glow/Panel";
 import { Pill } from "../../design/glow/Pill";
 import { StatChip } from "../../design/glow/StatChip";
@@ -160,9 +162,49 @@ function BoardColumn({ column }: { column: BoardColumnView }) {
 
 export function BoardSurface() {
   const board = useBoard();
+  const root = useRef<HTMLDivElement>(null);
+  /**
+   * The board's own heading, which is where the keyboard lands when the last card goes.
+   *
+   * `tabIndex={-1}` below is what makes a heading focusable at all. It is a holder rather
+   * than a stop, the same arrangement `Modal` gives its card: Tab still walks from here
+   * into the first real control rather than stopping on a title.
+   */
+  const heading = useRef<HTMLHeadingElement>(null);
+  /**
+   * The control the confirm dialog gives the keyboard back to.
+   *
+   * Recorded when the dialog opens rather than passed down from the menu row, because by
+   * then `Kebab` has already closed and put focus on its own trigger, which is exactly the
+   * element a cancelled delete should return to. On a *confirmed* delete that trigger is
+   * removed with its card, and `Modal` focusing a detached element is a no-op, so the
+   * neighbour this surface focuses below keeps the keyboard.
+   */
+  const cameFrom = useRef<HTMLElement | null>(null);
+  const asking = board.pendingDelete !== null;
+  useEffect(() => {
+    if (asking) cameFrom.current = document.activeElement as HTMLElement | null;
+  }, [asking]);
+
+  // The keyboard, put back on something that still exists after a card has gone. In an
+  // effect rather than in the action, because the neighbour is only in the tree once the
+  // read that followed the removal has rendered.
+  useEffect(() => {
+    const wanted = board.focus;
+    if (!wanted) return;
+    const target =
+      wanted.kind === "card"
+        ? root.current?.querySelector<HTMLElement>(
+            `[data-testid="board-card-${wanted.id}"] .glow-kebab-trigger`,
+          )
+        : heading.current;
+    target?.focus();
+    board.focusDone();
+  }, [board.focus, board.focusDone, board]);
 
   return (
     <div
+      ref={root}
       className="col grow"
       data-testid="board-surface"
       style={{
@@ -175,7 +217,9 @@ export function BoardSurface() {
     >
       <header className="col" style={{ flex: "none", gap: "var(--sp-2)", minWidth: 0 }}>
         <span className="label">{board.kicker}</span>
-        <h1 className="surface-title">{board.title}</h1>
+        <h1 className="surface-title" ref={heading} tabIndex={-1} data-testid="board-heading">
+          {board.title}
+        </h1>
         <p className="surface-line">{board.line}</p>
       </header>
 
@@ -278,6 +322,56 @@ export function BoardSurface() {
           </div>
         </Panel>
       </section>
+
+      {/* The confirmation, and the one dialog this surface opens. A delete cascades to the
+          criteria, the transitions, the verdicts and the gate requests, there is no undo,
+          and Archive is the reversible path one row above it in the same menu. The sentence
+          is the one the notice afterwards says, in the future tense: what goes, and what
+          the product cannot take back for you either way.
+
+          Deliberately not in `overlayOpen`, and for the reason Settings is not: that guard
+          exists so a keystroke cannot fall through a layer into a pane, and Board is a
+          surface, so the terminal is already off screen when this is on. `Modal` contains
+          Tab and stops Escape itself, so nothing here reaches the workspace behind. */}
+      <Modal
+        open={board.pendingDelete !== null}
+        title="Delete this Task?"
+        subtitle={board.pendingDelete?.key}
+        onClose={board.cancelDelete}
+        returnFocusTo={cameFrom.current}
+        footer={
+          <>
+            {/* **The safe answer is the primary one**, which is `ApprovalSheet`'s own
+                arrangement and its argument: that sheet used to draw the destructive red
+                on the control that stops an action rather than on the one that lets it
+                through, and the accent now sits on the refusal. Exactly one primary per
+                view, so Delete beside it is a plain ghost. The word on it is the whole of
+                what it says it does. */}
+            <Button variant="primary" size="modal" onClick={board.cancelDelete}>
+              Keep it
+            </Button>
+            <Button
+              variant="ghost"
+              size="modal"
+              onClick={board.confirmDelete}
+              testId="board-delete-confirm"
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="meta" style={{ margin: 0 }}>
+          {board.pendingDelete === null
+            ? ""
+            : board.pendingDelete.criteria === 0
+              ? `${board.pendingDelete.key} goes, with its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`
+              : `${board.pendingDelete.key} goes, with its ${board.pendingDelete.criteria} acceptance criteria, its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`}
+        </p>
+        <p className="meta" style={{ margin: 0 }}>
+          Archive keeps the card and everything it recorded, and takes it off the board.
+        </p>
+      </Modal>
     </div>
   );
 }
