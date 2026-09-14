@@ -41,7 +41,7 @@ pub use model::{
 
 use model::{change_kind_from_code, is_null_oid};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
@@ -49,8 +49,14 @@ pub enum GitError {
     GitMissing,
     #[error("not a git repository: {0}")]
     NotARepository(String),
-    #[error("git {args:?} failed: {stderr}")]
-    CommandFailed { args: Vec<String>, stderr: String },
+    #[error("git {args:?} failed: {stderr}{stdout}")]
+    CommandFailed {
+        args: Vec<String>,
+        stderr: String,
+        /// Write commands can explain a failure on stdout, notably a conflicted
+        /// merge. Kept separately so stderr stays git's own text.
+        stdout: String,
+    },
     /// A path that cannot be spelled as UTF-8 cannot be handed to `git` through
     /// this crate's `&str` argument lists. Refusing is the only honest option:
     /// lossy conversion would send git a *different* path and report success for
@@ -135,6 +141,34 @@ fn path_arg(path: &Path) -> Result<&str> {
 
 type Result<T> = std::result::Result<T, GitError>;
 
+/// A remote-free repository is an ordinary launch, with nothing to fetch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fetched {
+    Fetched,
+    Skipped { reason: String },
+}
+
+/// Attribution that remains meaningful when the commit is read in a clone.
+///
+/// The task key is scoped by that repository; the Spec is its versioned file's
+/// slug, never the local database id. A directly filed Task may have no Spec.
+/// `runtime_id` is the runtime's configured id, not a vendor or display name.
+/// Callers supply single-line metadata from the Task they approved.
+#[derive(Debug, Clone, Copy)]
+pub struct SquashMessage<'a> {
+    pub task_key: &'a str,
+    pub task_title: &'a str,
+    pub spec_slug: Option<&'a str>,
+    pub runtime_id: &'a str,
+}
+
+/// The commit git wrote, read back after a successful squash and commit.
+/// This is a git result, not a member of the board's TaskStatus vocabulary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Merged {
+    pub commit_sha: String,
+}
+
 /// Runs git commands against a repository.
 ///
 /// Every method is blocking. Callers on a UI path must move these onto a
@@ -157,6 +191,9 @@ impl GitService {
             .unwrap_or(false)
     }
 
+    // Read callers only consume successful stdout. Keep that contract here;
+    // launch writes use `run_write` because a merge reports conflicts on stdout
+    // even when it fails, and must not inherit this runner's lock suppression.
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String> {
         let output = Command::new("git")
             // Never prompt: a hung credential prompt inside a background status
@@ -182,10 +219,30 @@ impl GitService {
             return Err(GitError::CommandFailed {
                 args: args.iter().map(|s| s.to_string()).collect(),
                 stderr,
+                stdout: String::new(),
             });
         }
 
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    }
+
+    /// Unlike `run`, writes retain both streams and the exit status: git merge
+    /// reports conflicts on stdout with an empty stderr. There is no optional
+    /// lock suppression here because these commands are supposed to write.
+    fn run_write(&self, cwd: &Path, args: &[&str]) -> Result<Output> {
+        Command::new("git")
+            // Credential prompts must fail instead of wedging a background launch.
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    GitError::GitMissing
+                } else {
+                    GitError::Io(e)
+                }
+            })
     }
 
     /// The repository root containing `path`, if any.
@@ -537,6 +594,86 @@ impl GitService {
             })
     }
 
+    /// Create a new branch and worktree from the named base's current tip.
+    ///
+    /// An explicit base must resolve to a commit: an unborn or missing base is
+    /// git's refusal, unlike `add_worktree`'s inferred orphan at an unborn HEAD.
+    /// The result is re-read from git so the caller gets the observed checkout.
+    pub fn add_worktree_from(
+        &self,
+        root: &Path,
+        path: &Path,
+        branch: &str,
+        base: &str,
+    ) -> Result<Worktree> {
+        let args = ["worktree", "add", "-b", branch, "--", path_arg(path)?, base];
+        check_write(&args, self.run_write(root, &args)?)?;
+
+        // git resolves symlinks in paths, including macOS's /var. The new branch
+        // identifies the listing regardless of how the caller spelled its path.
+        self.worktrees(root)?
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some(branch))
+            .ok_or_else(|| GitError::WorktreeNotListed {
+                branch: branch.to_string(),
+            })
+    }
+
+    /// Fetch configured remotes, or explain that the repository has none.
+    ///
+    /// `--all` honours git's fetch configuration, including remote skip settings;
+    /// it does not require a remote called `origin` and never pulls into HEAD.
+    /// This blocks without a timeout. Terminal credential prompts are disabled,
+    /// but a transport or credential helper can still hang; callers must keep it
+    /// off the UI thread, as with the rest of this service.
+    pub fn fetch_if_remote(&self, root: &Path) -> Result<Fetched> {
+        if self.run(root, &["remote"])?.trim().is_empty() {
+            return Ok(Fetched::Skipped {
+                reason: "This repository has no remote to fetch.".to_string(),
+            });
+        }
+        let args = ["fetch", "--all"];
+        check_write(&args, self.run_write(root, &args)?)?;
+        Ok(Fetched::Fetched)
+    }
+
+    /// Squash `branch` into the current checkout, then commit the staged result.
+    ///
+    /// The caller owns the choice of checkout and its readiness for a merge;
+    /// git's hooks, identity and signing configuration remain in force. This is
+    /// two commands, not a transaction: a conflict stays unresolved, and a commit
+    /// refusal leaves the staged result available for repair. Retrying does not
+    /// promise success or create empty commits; git decides whether work remains.
+    ///
+    /// The message names the Task and versioned Spec file. No trace link is
+    /// emitted until the external URL allowlist has an approved trace verb.
+    /// The runtime id is the coauthor name and uses RFC 2606's reserved `.invalid`
+    /// domain, so it cannot fabricate a person's mailbox. `log` does not expose
+    /// this body today; the attribution is for readers of the repository.
+    pub fn merge_squash(
+        &self,
+        root: &Path,
+        branch: &str,
+        message: &SquashMessage<'_>,
+    ) -> Result<Merged> {
+        let mut text = format!("{}: {}\n\n", message.task_key, message.task_title);
+        if let Some(slug) = message.spec_slug {
+            text.push_str(&format!("Spec: .tervin/specs/{slug}.md\n\n"));
+        }
+        text.push_str(&format!(
+            "Co-Authored-By: {0} <{0}@tervin.invalid>\n",
+            message.runtime_id
+        ));
+
+        let merge = ["merge", "--squash", "--", branch];
+        check_write(&merge, self.run_write(root, &merge)?)?;
+        let commit = ["commit", "-m", &text];
+        check_write(&commit, self.run_write(root, &commit)?)?;
+        Ok(Merged {
+            commit_sha: self.run(root, &["rev-parse", "HEAD"])?.trim().to_string(),
+        })
+    }
+
     /// Remove a worktree and delete its directory.
     ///
     /// `force` is a parameter and is never defaulted true. Without it git refuses
@@ -561,12 +698,24 @@ impl GitService {
     /// `git branch -d`, never `-D`. git refuses a branch whose commits are not
     /// merged anywhere ("the branch 'x' is not fully merged") and refuses one that
     /// a worktree still has checked out, and both refusals are returned. There is
-    /// deliberately no force variant: discarding unmerged commits is a decision
-    /// with a consequence the user can see, and it belongs with the code that
-    /// makes that decision rather than behind a `bool` here.
+    /// no implicit force: discarding unmerged commits is a decision with a
+    /// consequence the user can see. The explicit `delete_branch_force` exists
+    /// for an approved squash, whose original commits are not ancestors of the
+    /// result, and the caller making that decision must choose it by name.
     pub fn delete_branch(&self, root: &Path, name: &str) -> Result<()> {
         self.run(root, &["branch", "-d", name])?;
         Ok(())
+    }
+
+    /// Delete even a branch whose commits are not ancestors of HEAD.
+    ///
+    /// A squash copies changes into a new commit, so `branch -d` cannot recognise
+    /// that integration. This explicit force operation is for a caller that has
+    /// decided to discard those original commits; it does not prove a squash
+    /// happened. git still refuses a branch checked out in any worktree.
+    pub fn delete_branch_force(&self, root: &Path, name: &str) -> Result<()> {
+        let args = ["branch", "-D", "--", name];
+        check_write(&args, self.run_write(root, &args)?)
     }
 
     /// Recent commits. `tervin_marker` identifies commits Tervin made itself, so
@@ -676,6 +825,7 @@ impl GitService {
             return Err(GitError::CommandFailed {
                 args: args.iter().map(|s| s.to_string()).collect(),
                 stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+                stdout: String::new(),
             });
         }
         Ok(())
@@ -685,6 +835,20 @@ impl GitService {
     pub fn remote_web_url(&self, root: &Path) -> Option<String> {
         let raw = self.run(root, &["remote", "get-url", "origin"]).ok()?;
         normalise_remote_url(raw.trim())
+    }
+}
+
+fn check_write(args: &[&str], output: Output) -> Result<()> {
+    if output.status.success() {
+        Ok(())
+    } else {
+        // Neither stream is trimmed or paraphrased. In particular, an empty
+        // stderr must not hide a merge conflict that git explained on stdout.
+        Err(GitError::CommandFailed {
+            args: args.iter().map(|s| s.to_string()).collect(),
+            stderr: String::from_utf8_lossy(&output.stderr).to_string(),
+            stdout: String::from_utf8_lossy(&output.stdout).to_string(),
+        })
     }
 }
 
@@ -809,6 +973,10 @@ mod tests {
             repo.git(&["config", "user.email", "test@tervin.local"]);
             repo.git(&["config", "user.name", "Tervin Test"]);
             repo.git(&["config", "commit.gpgsign", "false"]);
+            // The service inherits configuration on purpose. These local settings
+            // keep a contributor's hooks and rerere from deciding the fixture's result.
+            repo.git(&["config", "core.hooksPath", ".git/hooks"]);
+            repo.git(&["config", "rerere.enabled", "false"]);
             repo
         }
 
@@ -825,18 +993,28 @@ mod tests {
         }
 
         fn git(&self, args: &[&str]) {
-            let out = Command::new("git")
-                .current_dir(self.path())
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_SYSTEM", "/dev/null")
-                .args(args)
-                .output()
-                .unwrap();
+            let out = self.git_output(args);
             assert!(
                 out.status.success(),
                 "git {args:?} failed: {}",
                 String::from_utf8_lossy(&out.stderr)
             );
+        }
+
+        fn git_output(&self, args: &[&str]) -> std::process::Output {
+            Command::new("git")
+                .current_dir(self.path())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .args(args)
+                .output()
+                .unwrap()
+        }
+
+        fn read_git(&self, args: &[&str]) -> String {
+            let out = self.git_output(args);
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
         }
 
         /// Run a command that is expected to fail, such as a conflicting merge.
@@ -861,8 +1039,16 @@ mod tests {
         GitService::new()
     }
 
+    /// A contributor without git installed should not see a red suite.
+    fn have_git() -> bool {
+        svc().is_available()
+    }
+
     #[test]
     fn reports_branch_and_clean_state() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
 
@@ -875,6 +1061,9 @@ mod tests {
 
     #[test]
     fn distinguishes_staged_from_unstaged_changes() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.write("a.txt", "one\n");
         repo.write("b.txt", "one\n");
@@ -893,6 +1082,9 @@ mod tests {
 
     #[test]
     fn untracked_files_alone_do_not_mark_the_repo_dirty() {
+        if !have_git() {
+            return;
+        }
         // Build output lying around must not make the dirty indicator useless.
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
@@ -908,6 +1100,9 @@ mod tests {
 
     #[test]
     fn an_untracked_file_has_a_diff_of_its_own_contents() {
+        if !have_git() {
+            return;
+        }
         // `git diff` in every mode compares things git is tracking, so without this an
         // untracked file is in the changed-file list the inspector draws and in none of
         // the diffs Review can show — and clicking it opened some other file.
@@ -938,6 +1133,9 @@ mod tests {
 
     #[test]
     fn every_untracked_file_is_listed_and_ignored_ones_are_not() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file(".gitignore", "build/\n", "initial");
         repo.write("newfile.rs", "x\n");
@@ -957,6 +1155,9 @@ mod tests {
 
     #[test]
     fn the_untracked_bound_stops_the_listing_and_leaves_the_files_reachable() {
+        if !have_git() {
+            return;
+        }
         // The bound is on subprocess spawns, so what matters is that stopping early does
         // not make a file unreachable: asking for one path still answers.
         let repo = TempRepo::new();
@@ -978,6 +1179,9 @@ mod tests {
 
     #[test]
     fn handles_paths_with_spaces() {
+        if !have_git() {
+            return;
+        }
         // The reason for `-z`: a naive split would break this path in two.
         let repo = TempRepo::new();
         repo.commit_file("my dir/a file.txt", "one\n", "initial");
@@ -993,6 +1197,9 @@ mod tests {
 
     #[test]
     fn produces_diffs_with_hunks() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\ntwo\nthree\n", "initial");
         repo.write("a.txt", "one\nTWO\nthree\n");
@@ -1007,6 +1214,9 @@ mod tests {
 
     #[test]
     fn diffs_a_repository_with_no_commits() {
+        if !have_git() {
+            return;
+        }
         // `HEAD` does not resolve before the first commit; this must not error.
         let repo = TempRepo::new();
         repo.write("a.txt", "one\n");
@@ -1018,6 +1228,9 @@ mod tests {
 
     #[test]
     fn detects_renames() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         let content = "content long enough for rename detection\n".repeat(5);
         repo.commit_file("old.txt", &content, "initial");
@@ -1034,6 +1247,9 @@ mod tests {
 
     #[test]
     fn applies_a_single_hunk_patch() {
+        if !have_git() {
+            return;
+        }
         // The hunk-level accept path, end to end through real git.
         let repo = TempRepo::new();
         let original: String = (1..=20).map(|i| format!("line {i}\n")).collect();
@@ -1065,6 +1281,9 @@ mod tests {
 
     #[test]
     fn lists_branches_and_marks_head() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
         repo.git(&["branch", "feature/x"]);
@@ -1078,6 +1297,9 @@ mod tests {
 
     #[test]
     fn lists_the_main_worktree() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
 
@@ -1111,6 +1333,9 @@ mod tests {
 
     #[test]
     fn a_new_worktree_is_listed_on_its_own_branch() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
         let scratch = scratch();
@@ -1137,6 +1362,9 @@ mod tests {
 
     #[test]
     fn a_new_worktree_does_not_carry_the_main_trees_uncommitted_changes() {
+        if !have_git() {
+            return;
+        }
         // The isolation property two Threads depend on, and the surprise that
         // comes with it: a worktree starts at HEAD, so work in progress in the
         // main tree is not in it.
@@ -1163,6 +1391,9 @@ mod tests {
 
     #[test]
     fn a_dirty_worktree_is_not_removed_without_force() {
+        if !have_git() {
+            return;
+        }
         // 16.2's cleanup policy is built on top of this refusal rather than
         // around it: an agent's uncommitted work is not deleted by a Thread
         // simply ending.
@@ -1192,6 +1423,9 @@ mod tests {
 
     #[test]
     fn forcing_removal_deletes_a_dirty_worktree() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
         let scratch = scratch();
@@ -1210,6 +1444,9 @@ mod tests {
 
     #[test]
     fn a_worktree_created_before_the_first_commit_is_reported_as_unborn() {
+        if !have_git() {
+            return;
+        }
         // `worktree add -b` does not fail here. git infers `--orphan` and hands
         // back an empty directory, which must not be presented as a checkout of
         // the project.
@@ -1249,6 +1486,9 @@ mod tests {
 
     #[test]
     fn deleting_a_branch_with_unmerged_commits_is_refused() {
+        if !have_git() {
+            return;
+        }
         // The end of a Thread: remove the worktree, then try to delete its
         // branch. Commits that exist nowhere else keep the branch alive.
         let repo = TempRepo::new();
@@ -1282,6 +1522,9 @@ mod tests {
 
     #[test]
     fn a_merged_thread_branch_is_deleted() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "initial");
         let scratch = scratch();
@@ -1302,6 +1545,9 @@ mod tests {
 
     #[test]
     fn a_thread_branch_name_is_one_git_will_accept() {
+        if !have_git() {
+            return;
+        }
         // Checked by git itself, because the rules for a ref name are git's and
         // a hand-written approximation of them is what would drift.
         let repo = TempRepo::new();
@@ -1341,6 +1587,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_worktree_path_that_is_not_utf8_is_refused_rather_than_mangled() {
+        if !have_git() {
+            return;
+        }
         // Lossy conversion would hand git a different path and then report
         // success for a worktree created somewhere else.
         use std::os::unix::ffi::OsStrExt as _;
@@ -1352,6 +1601,10 @@ mod tests {
             .add_worktree(repo.path(), &bad, "tervin/thread-1")
             .expect_err("a non-UTF-8 path was accepted");
         assert!(matches!(err, GitError::NonUtf8Path(_)), "got {err:?}");
+        let err = svc()
+            .add_worktree_from(repo.path(), &bad, "tervin/thread-1", "main")
+            .expect_err("a non-UTF-8 path was accepted for a named base");
+        assert!(matches!(err, GitError::NonUtf8Path(_)), "got {err:?}");
         assert!(
             svc().branches(repo.path()).unwrap().len() == 1,
             "the branch was created before the path was checked"
@@ -1360,6 +1613,9 @@ mod tests {
 
     #[test]
     fn flags_commits_not_made_through_tervin() {
+        if !have_git() {
+            return;
+        }
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "one\n", "outside commit");
 
@@ -1374,6 +1630,9 @@ mod tests {
 
     #[test]
     fn reports_a_merge_in_progress_with_conflicts() {
+        if !have_git() {
+            return;
+        }
         // A commit means something different mid-merge, so the state must surface.
         let repo = TempRepo::new();
         repo.commit_file("a.txt", "base\n", "base");
@@ -1395,6 +1654,9 @@ mod tests {
 
     #[test]
     fn returns_none_outside_a_repository() {
+        if !have_git() {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         assert!(svc().repo_root(dir.path()).is_none());
     }
@@ -1410,5 +1672,752 @@ mod tests {
             Some("https://gitlab.com/owner/repo")
         );
         assert_eq!(normalise_remote_url("").as_deref(), None);
+    }
+
+    #[test]
+    fn a_worktree_from_a_named_base_checks_out_its_tip_and_returns_gits_listing() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        repo.commit_file("a.txt", "initial\n", "initial");
+        repo.git(&["checkout", "-b", "release"]);
+        repo.commit_file("a.txt", "release tip\n", "release work");
+        let tip = repo.read_git(&["rev-parse", "HEAD"]);
+        repo.git(&["checkout", "main"]);
+        assert_ne!(
+            tip,
+            repo.read_git(&["rev-parse", "HEAD"]),
+            "fixture needs a base ahead of HEAD"
+        );
+        repo.write("a.txt", "uncommitted\n");
+        let scratch = scratch();
+        let path = scratch.path().join("launch with spaces");
+        assert!(
+            !path.starts_with(repo.path()),
+            "fixture worktree must be outside the repository"
+        );
+
+        let created = svc()
+            .add_worktree_from(repo.path(), &path, "tervin/launch", "release")
+            .unwrap();
+
+        assert_eq!(
+            created.head_sha.as_deref(),
+            Some(tip.as_str()),
+            "checkout did not use the named base's tip"
+        );
+        assert_eq!(
+            std::fs::read_to_string(path.join("a.txt")).unwrap(),
+            "release tip\n"
+        );
+        let listed = svc()
+            .worktrees(repo.path())
+            .unwrap()
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some("tervin/launch"))
+            .unwrap();
+        assert_eq!(
+            created, listed,
+            "returned worktree differs from git's own listing"
+        );
+        assert!(!created.unborn);
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("a.txt")).unwrap(),
+            "uncommitted\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_from_a_base_is_found_when_git_resolves_the_supplied_path() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let scratch = scratch();
+        let actual = scratch.path().join("actual");
+        std::fs::create_dir(&actual).unwrap();
+        let alias = scratch.path().join("alias");
+        std::os::unix::fs::symlink(&actual, &alias).unwrap();
+        assert_ne!(
+            alias,
+            alias.canonicalize().unwrap(),
+            "fixture must exercise two path spellings"
+        );
+        let path = alias.join("launch");
+
+        let created = svc()
+            .add_worktree_from(repo.path(), &path, "tervin/launch", "feature")
+            .unwrap();
+
+        assert_eq!(
+            PathBuf::from(&created.path),
+            path.canonicalize().unwrap(),
+            "return git's resolved path"
+        );
+        assert_eq!(created.branch.as_deref(), Some("tervin/launch"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_worktree_from_a_base_returns_the_lock_git_observed_after_checkout() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        install_hook(
+            &repo,
+            "post-checkout",
+            "#!/bin/sh\ngit worktree lock --reason 'fixture lock' \"$PWD\"\n",
+        );
+        let scratch = scratch();
+        let path = scratch.path().join("launch");
+
+        let created = svc()
+            .add_worktree_from(repo.path(), &path, "tervin/launch", "feature")
+            .unwrap();
+
+        let listed = svc()
+            .worktrees(repo.path())
+            .unwrap()
+            .into_iter()
+            .find(|w| w.branch.as_deref() == Some("tervin/launch"))
+            .unwrap();
+        assert!(
+            listed.locked,
+            "fixture hook must lock the new checkout before the service lists it"
+        );
+        assert!(
+            created.locked,
+            "return the lock from git's listing, not a reconstructed request"
+        );
+    }
+
+    #[test]
+    fn a_missing_worktree_base_returns_gits_argv_and_stderr_without_creating_a_branch() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let scratch = scratch();
+        let path = scratch.path().join("launch");
+        let args = [
+            "worktree",
+            "add",
+            "-b",
+            "tervin/launch",
+            "--",
+            path.to_str().unwrap(),
+            "missing-base",
+        ];
+        let expected = repo.git_output(&args);
+        assert!(
+            !expected.status.success(),
+            "fixture's missing base unexpectedly resolved"
+        );
+        assert!(String::from_utf8_lossy(&expected.stderr).contains("invalid reference"));
+
+        let err = svc()
+            .add_worktree_from(repo.path(), &path, "tervin/launch", "missing-base")
+            .unwrap_err();
+
+        assert_write_failure(&err, &args, &expected);
+        assert!(!path.exists());
+        assert!(!svc()
+            .branches(repo.path())
+            .unwrap()
+            .iter()
+            .any(|b| b.name == "tervin/launch"));
+    }
+
+    #[test]
+    fn an_unborn_named_base_is_refused_instead_of_becoming_an_empty_checkout() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        let scratch = scratch();
+        let path = scratch.path().join("launch");
+        assert!(
+            svc().worktrees(repo.path()).unwrap()[0].unborn,
+            "fixture must have no commits"
+        );
+
+        let err = svc()
+            .add_worktree_from(repo.path(), &path, "tervin/launch", "main")
+            .unwrap_err();
+
+        let GitError::CommandFailed { stderr, .. } = err else {
+            panic!("expected git's refusal")
+        };
+        assert!(
+            stderr.contains("invalid reference"),
+            "git's refusal was lost: {stderr:?}"
+        );
+        assert!(
+            !path.exists(),
+            "an empty orphan was handed out for a named base"
+        );
+    }
+
+    #[test]
+    fn a_fetch_without_remotes_is_skipped_with_a_reason_and_remains_skipped_on_retry() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        assert!(
+            repo.read_git(&["remote"]).is_empty(),
+            "fixture must have no remotes"
+        );
+
+        for _ in 0..2 {
+            let fetched = svc().fetch_if_remote(repo.path()).unwrap();
+            let Fetched::Skipped { reason } = fetched else {
+                panic!("no remote was reported as fetched")
+            };
+            assert!(
+                reason.contains("no remote"),
+                "skip must explain the absent remote: {reason:?}"
+            );
+            assert!(
+                !repo.path().join(".git/FETCH_HEAD").exists(),
+                "a skipped fetch wrote FETCH_HEAD"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fetch_updates_real_remote_refs_even_without_an_origin_and_keeps_the_checkout() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let upstream = TempRepo::new();
+        upstream.commit_file("upstream.txt", "new tip\n", "upstream tip");
+        let second = TempRepo::new();
+        second.commit_file("second.txt", "second tip\n", "second tip");
+        repo.git(&[
+            "remote",
+            "add",
+            "upstream",
+            upstream.path().to_str().unwrap(),
+        ]);
+        repo.git(&["remote", "add", "second", second.path().to_str().unwrap()]);
+        let before = repo.read_git(&["rev-parse", "HEAD"]);
+        assert_eq!(
+            repo.read_git(&["remote"]),
+            "second\nupstream",
+            "fixture must have two remotes and no origin"
+        );
+        assert!(!repo
+            .git_output(&["rev-parse", "--verify", "refs/remotes/upstream/main"])
+            .status
+            .success());
+
+        assert_eq!(
+            svc().fetch_if_remote(repo.path()).unwrap(),
+            Fetched::Fetched
+        );
+
+        assert_eq!(
+            repo.read_git(&["rev-parse", "refs/remotes/upstream/main"]),
+            upstream.read_git(&["rev-parse", "HEAD"]),
+            "upstream ref was not fetched"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "refs/remotes/second/main"]),
+            second.read_git(&["rev-parse", "HEAD"]),
+            "second ref was not fetched"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "HEAD"]),
+            before,
+            "fetch changed the local checkout"
+        );
+        upstream.commit_file("upstream.txt", "later tip\n", "later tip");
+        assert_eq!(
+            svc().fetch_if_remote(repo.path()).unwrap(),
+            Fetched::Fetched
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "refs/remotes/upstream/main"]),
+            upstream.read_git(&["rev-parse", "HEAD"]),
+            "a second fetch missed the new tip"
+        );
+    }
+
+    #[test]
+    fn a_failed_fetch_returns_gits_failure_instead_of_claiming_a_skip_or_success() {
+        if !have_git() {
+            return;
+        }
+        let repo = TempRepo::new();
+        let scratch = scratch();
+        let missing = scratch.path().join("missing.git");
+        repo.git(&["remote", "add", "upstream", missing.to_str().unwrap()]);
+        let args = ["fetch", "--all"];
+        let expected = repo.git_output(&args);
+        assert!(!expected.status.success());
+        assert!(String::from_utf8_lossy(&expected.stderr)
+            .contains("does not appear to be a git repository"));
+
+        let err = svc().fetch_if_remote(repo.path()).unwrap_err();
+
+        assert_write_failure(&err, &args, &expected);
+    }
+
+    // Two commits, so the squash cannot happen to be byte-identical to the branch
+    // tip. Their identity and ancestry are what makes a later `branch -d` refuse.
+    fn squash_repo() -> TempRepo {
+        let repo = TempRepo::new();
+        repo.write(
+            ".tervin/specs/launch-work-model.md",
+            "# Launch work model\n",
+        );
+        repo.write(".tervin/specs/checkout-fix.md", "# Checkout fix\n");
+        repo.commit_file("a.txt", "base\n", "initial");
+        repo.git(&["checkout", "-b", "feature"]);
+        repo.commit_file("a.txt", "first\n", "first change");
+        repo.commit_file("b.txt", "second\n", "second change");
+        assert_eq!(
+            repo.read_git(&["rev-list", "--count", "main..feature"]),
+            "2",
+            "fixture must have two commits to squash"
+        );
+        repo.git(&["checkout", "main"]);
+        repo
+    }
+
+    fn squash_message() -> SquashMessage<'static> {
+        SquashMessage {
+            task_key: "TERV-42",
+            task_title: "Ship the launch",
+            spec_slug: Some("launch-work-model"),
+            runtime_id: "local-8080",
+        }
+    }
+
+    fn assert_write_failure(err: &GitError, args: &[&str], expected: &std::process::Output) {
+        let GitError::CommandFailed {
+            args: actual_args,
+            stdout,
+            stderr,
+        } = err
+        else {
+            panic!("expected git's command failure, got {err:?}");
+        };
+        assert_eq!(actual_args, args, "failure must name the argv git received");
+        assert_eq!(
+            stderr.as_bytes(),
+            expected.stderr,
+            "git's stderr must survive verbatim"
+        );
+        assert_eq!(
+            stdout.as_bytes(),
+            expected.stdout,
+            "git's stdout must survive verbatim"
+        );
+    }
+
+    #[test]
+    fn a_squash_creates_one_commit_with_the_branch_tree_and_only_the_old_head_as_parent() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let before = repo.read_git(&["rev-parse", "HEAD"]);
+        let branch = repo.read_git(&["rev-parse", "feature"]);
+
+        let merged = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap();
+
+        assert_eq!(
+            merged.commit_sha,
+            repo.read_git(&["rev-parse", "HEAD"]),
+            "return the commit git actually wrote"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-list", "--count", "HEAD"]),
+            "2",
+            "the two branch commits were not squashed into one"
+        );
+        assert_eq!(
+            repo.read_git(&["show", "-s", "--format=%P", "HEAD"]),
+            before,
+            "a squash has only the previous HEAD as parent"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "HEAD^{tree}"]),
+            repo.read_git(&["rev-parse", "feature^{tree}"]),
+            "squash lost the branch's content"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "feature"]),
+            branch,
+            "merge changed the source branch"
+        );
+        assert!(svc().status(repo.path()).unwrap().files.is_empty());
+    }
+
+    #[test]
+    fn a_squash_commit_is_titled_with_the_task_key_and_title() {
+        if !have_git() {
+            return;
+        }
+        for (key, title, expected) in [
+            ("TERV-42", "Ship the launch", "TERV-42: Ship the launch"),
+            ("DEMO-7", "Fix the checkout", "DEMO-7: Fix the checkout"),
+        ] {
+            let repo = squash_repo();
+            let message = SquashMessage {
+                task_key: key,
+                task_title: title,
+                ..squash_message()
+            };
+            svc()
+                .merge_squash(repo.path(), "feature", &message)
+                .unwrap();
+            assert_eq!(
+                repo.read_git(&["show", "-s", "--format=%s", "HEAD"]),
+                expected,
+                "commit subject must name the task"
+            );
+        }
+    }
+
+    #[test]
+    fn a_squash_commit_names_the_versioned_spec_slug() {
+        if !have_git() {
+            return;
+        }
+        for (slug, expected) in [
+            (
+                "launch-work-model",
+                "Spec: .tervin/specs/launch-work-model.md",
+            ),
+            ("checkout-fix", "Spec: .tervin/specs/checkout-fix.md"),
+        ] {
+            let repo = squash_repo();
+            assert!(
+                !repo
+                    .read_git(&["show", &format!("HEAD:.tervin/specs/{slug}.md")])
+                    .is_empty(),
+                "fixture's spec must be versioned and readable in a clone"
+            );
+            let message = SquashMessage {
+                spec_slug: Some(slug),
+                ..squash_message()
+            };
+            svc()
+                .merge_squash(repo.path(), "feature", &message)
+                .unwrap();
+            let body = repo.read_git(&["show", "-s", "--format=%b", "HEAD"]);
+            assert!(
+                body.lines().any(|line| line == expected),
+                "commit must name the clone's spec file: {body:?}"
+            );
+            assert!(
+                !body.contains("SpecId") && !body.contains("spec_"),
+                "local ids have no meaning in a clone: {body:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_squash_commit_has_no_trace_link_or_placeholder() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap();
+        let body = repo.read_git(&["show", "-s", "--format=%b", "HEAD"]);
+        assert!(
+            !body.contains("://") && !body.to_lowercase().contains("trace"),
+            "no resolving trace verb exists: {body:?}"
+        );
+    }
+
+    #[test]
+    fn a_squash_commit_coauthor_is_the_runtime_id_at_a_reserved_invalid_address() {
+        if !have_git() {
+            return;
+        }
+        for (runtime_id, expected) in [
+            ("local-8080", "local-8080 <local-8080@tervin.invalid>"),
+            ("acp-team", "acp-team <acp-team@tervin.invalid>"),
+        ] {
+            let repo = squash_repo();
+            let message = SquashMessage {
+                runtime_id,
+                ..squash_message()
+            };
+            svc()
+                .merge_squash(repo.path(), "feature", &message)
+                .unwrap();
+            let trailers = repo.read_git(&[
+                "show",
+                "-s",
+                "--format=%(trailers:key=Co-Authored-By,valueonly)",
+                "HEAD",
+            ]);
+            assert_eq!(
+                trailers, expected,
+                "coauthor must be the runtime, with no routable mailbox or vendor identity"
+            );
+        }
+    }
+
+    #[test]
+    fn a_task_without_a_spec_writes_no_invented_spec_reference() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let message = SquashMessage {
+            spec_slug: None,
+            ..squash_message()
+        };
+        svc()
+            .merge_squash(repo.path(), "feature", &message)
+            .unwrap();
+        assert_eq!(
+            repo.read_git(&["show", "-s", "--format=%b", "HEAD"]),
+            "Co-Authored-By: local-8080 <local-8080@tervin.invalid>",
+            "a task without a spec must not invent one"
+        );
+    }
+
+    #[test]
+    fn a_conflicted_squash_returns_gits_stdout_and_stderr_and_does_not_commit() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        repo.commit_file("a.txt", "main conflict\n", "diverge on main");
+        let before = repo.read_git(&["rev-parse", "HEAD"]);
+        let args = ["merge", "--squash", "--", "feature"];
+        let expected = repo.git_output(&args);
+        assert_eq!(
+            expected.status.code(),
+            Some(1),
+            "fixture must produce a real merge conflict"
+        );
+        assert!(
+            String::from_utf8_lossy(&expected.stdout).contains("CONFLICT"),
+            "fixture no longer exercises git's stdout conflict report"
+        );
+        assert!(
+            expected.stderr.is_empty(),
+            "fixture no longer exercises failure with empty stderr"
+        );
+        // Only the disposable fixture is reset, to reproduce the same conflict
+        // through the public method and compare both streams byte for byte.
+        repo.git(&["reset", "--hard", &before]);
+
+        let err = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap_err();
+
+        assert_write_failure(&err, &args, &expected);
+        assert!(
+            err.to_string().contains("CONFLICT"),
+            "displayed error dropped the conflict report: {err}"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "HEAD"]),
+            before,
+            "a failed squash committed anyway"
+        );
+        assert!(
+            svc().status(repo.path()).unwrap().conflicted_count() > 0,
+            "conflict state must remain available for resolution"
+        );
+    }
+
+    #[cfg(unix)]
+    fn install_hook(repo: &TempRepo, name: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let hooks = repo.path().join(".git/hooks");
+        repo.git(&["config", "core.hooksPath", hooks.to_str().unwrap()]);
+        let hook = hooks.join(name);
+        std::fs::write(&hook, script).unwrap();
+        std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_squash_commit_keeps_both_output_streams_and_the_staged_result() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let before = repo.read_git(&["rev-parse", "HEAD"]);
+        install_hook(
+            &repo,
+            "pre-commit",
+            "#!/bin/sh\nprintf 'hook stdout\\n'\nprintf 'hook stderr\\n' >&2\nexit 1\n",
+        );
+
+        let err = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap_err();
+
+        let GitError::CommandFailed {
+            args,
+            stdout,
+            stderr,
+        } = &err
+        else {
+            panic!("expected commit failure: {err:?}")
+        };
+        assert_eq!(
+            args[0], "commit",
+            "failure must name the failed commit, not the preceding merge"
+        );
+        // Git itself redirects hook stdout to stderr.
+        assert!(stdout.is_empty());
+        assert_eq!(
+            stderr, "hook stdout\nhook stderr\n",
+            "commit stderr must remain verbatim"
+        );
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), before);
+        assert!(
+            svc().status(repo.path()).unwrap().staged_count() > 0,
+            "commit refusal must leave the staged result for the user"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn squash_writes_disable_terminal_prompts_and_do_not_disable_optional_locks() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        install_hook(&repo, "pre-commit", "#!/bin/sh\nprintf '%s\\n' \"${GIT_TERMINAL_PROMPT-unset}\" \"${GIT_OPTIONAL_LOCKS-unset}\" > .git/write-env\n");
+
+        svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap();
+
+        let observed = std::fs::read_to_string(repo.path().join(".git/write-env")).unwrap();
+        let values: Vec<_> = observed.lines().collect();
+        assert_eq!(values.len(), 2, "hook fixture must observe both variables");
+        assert_eq!(
+            values[0], "0",
+            "write subprocess allowed a credential prompt"
+        );
+        assert_ne!(
+            values[1], "0",
+            "write subprocess inherited the read runner's lock suppression"
+        );
+    }
+
+    #[test]
+    fn a_squashed_branch_requires_explicit_force_deletion_and_its_commit_survives() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let merged = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap();
+        let ancestor = repo.git_output(&["merge-base", "--is-ancestor", "feature", "HEAD"]);
+        assert_eq!(
+            ancestor.status.code(),
+            Some(1),
+            "fixture branch commits must not be ancestors of the squash"
+        );
+        let err = svc().delete_branch(repo.path(), "feature").unwrap_err();
+        let GitError::CommandFailed { stderr, .. } = err else {
+            panic!("expected safe deletion's refusal")
+        };
+        assert!(
+            stderr.contains("not fully merged"),
+            "safe deletion must preserve git's own refusal: {stderr}"
+        );
+
+        svc()
+            .delete_branch_force(repo.path(), "feature")
+            .expect("explicit force must delete a squash-merged branch");
+
+        assert!(
+            !svc()
+                .branches(repo.path())
+                .unwrap()
+                .iter()
+                .any(|b| b.name == "feature"),
+            "force reported deletion but kept the branch"
+        );
+        assert_eq!(repo.read_git(&["rev-parse", "HEAD"]), merged.commit_sha);
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("b.txt")).unwrap(),
+            "second\n"
+        );
+    }
+
+    #[test]
+    fn retrying_a_completed_squash_returns_gits_no_change_failure_without_an_empty_commit() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let merged = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap();
+        let count = repo.read_git(&["rev-list", "--count", "HEAD"]);
+
+        let err = svc()
+            .merge_squash(repo.path(), "feature", &squash_message())
+            .unwrap_err();
+
+        let GitError::CommandFailed { args, stdout, .. } = &err else {
+            panic!("expected git's no-change failure: {err:?}")
+        };
+        assert_eq!(args[0], "commit");
+        assert!(
+            stdout.contains("nothing to commit"),
+            "git's no-change explanation was lost: {err}"
+        );
+        assert_eq!(
+            repo.read_git(&["rev-parse", "HEAD"]),
+            merged.commit_sha,
+            "retry wrote another commit"
+        );
+        assert_eq!(repo.read_git(&["rev-list", "--count", "HEAD"]), count);
+    }
+
+    #[test]
+    fn force_deletion_still_refuses_a_branch_checked_out_in_a_worktree() {
+        if !have_git() {
+            return;
+        }
+        let repo = squash_repo();
+        let scratch = scratch();
+        let path = scratch.path().join("launch");
+        svc()
+            .add_worktree_from(repo.path(), &path, "tervin/launch", "feature")
+            .unwrap();
+        let args = ["branch", "-D", "--", "tervin/launch"];
+        let expected = repo.git_output(&args);
+        assert!(
+            !expected.status.success(),
+            "fixture's checked-out branch must resist even -D"
+        );
+
+        let err = svc()
+            .delete_branch_force(repo.path(), "tervin/launch")
+            .unwrap_err();
+
+        assert_write_failure(&err, &args, &expected);
+        assert!(
+            path.join("a.txt").exists(),
+            "force branch deletion removed the worktree"
+        );
     }
 }

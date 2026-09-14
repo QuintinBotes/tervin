@@ -146,6 +146,9 @@ mod tests {
 
     #[test]
     fn a_repository_with_an_identity_reports_the_name_and_the_email_it_would_commit_with() {
+        if !crate::GitService::new().is_available() {
+            return;
+        }
         let repo = Repo::new();
         repo.git(&["config", "user.name", "Tervin Test"]);
         repo.git(&["config", "user.email", "test@tervin.local"]);
@@ -161,6 +164,9 @@ mod tests {
 
     #[test]
     fn a_repository_with_no_identity_reports_neither_rather_than_an_empty_name() {
+        if !crate::GitService::new().is_available() {
+            return;
+        }
         let repo = Repo::new();
 
         // Told where git may look, because otherwise this asserts something about the
