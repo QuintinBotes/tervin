@@ -13,6 +13,11 @@ thiserror.workspace = true
 parking_lot.workspace = true
 chrono.workspace = true
 uuid = { workspace = true, features = ["v4"] }
+# The same version and the same function `block-engine` seals the ledger and hashes a spec
+# file with. A plan's approval records the digest of the list it filed, so a second
+# approval presented with a different list is refused rather than quietly replaying the
+# first one's cards.
+sha2 = "0.11.0"
 # The same version `block-engine` pins, bundled for the same reason: the board's rows
 # and the Blocks live in one application whose SQLite has to be one library.
 rusqlite = { version = "0.40.1", features = ["bundled"] }

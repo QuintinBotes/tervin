@@ -670,6 +670,33 @@ fn approving_one_plan_twice_files_it_once_and_hands_back_the_cards_it_filed() {
     // filing something that cannot be recognised on the way back.
     let nameless = work::approve_plan_gate(&f.board, &project, "  ", None, &proposed);
     assert!(nameless.is_err(), "a plan with no identity was filed");
+
+    // **A revised list under the same identity is refused, not replayed.** Replaying it
+    // would hand back the two original cards and drop the third without a word, which is
+    // the failure the digest on the approval exists for.
+    let revised = [
+        proposed[0].clone(),
+        proposed[1].clone(),
+        ProposedTask {
+            title: "Re-run the suite".to_string(),
+            body: String::new(),
+        },
+    ];
+    let conflict = work::approve_plan_gate(&f.board, &project, "thr_1@09:00", None, &revised)
+        .expect_err("a revised list under the original identity");
+    assert_eq!(conflict.code, "plan_conflict");
+    assert!(
+        conflict.message.contains("different list"),
+        "{}",
+        conflict.message
+    );
+    assert_eq!(
+        work::list_tasks(&f.board, &project, &TaskQuery::default())
+            .expect("a listing")
+            .len(),
+        2,
+        "the refused revision filed something"
+    );
     assert_eq!(
         work::list_tasks(&f.board, &project, &TaskQuery::default())
             .expect("a listing")

@@ -73,8 +73,10 @@ function raw(): string {
  * - **A comment marker inside a string literal is text.** Every reason in `REFUSED_DROPS`
  *   is a string, and stripping one would change what this compares.
  *
- * What it does **not** lex is a raw string, `r#"…"#`, because `status.rs` holds none; the
- * guard below fails if one ever arrives rather than letting this quietly mis-read it.
+ * - **A raw string is a string.** `r"…"` and `r##"…"##` take no escapes and end only at a
+ *   quote followed by the same number of hashes, and a review planted a complete decoy
+ *   table inside one to see whether it could stand in for the real constant. It cannot, and
+ *   the case below pins that.
  */
 function stripped(text: string): string {
   let out = "";
@@ -100,6 +102,15 @@ function stripped(text: string): string {
           i += 1;
         }
       }
+      continue;
+    }
+    // A raw string: `r`, some number of hashes, a quote. It ends at a quote followed by
+    // the same number of hashes, and nothing inside it escapes anything.
+    const rawOpen = /^r(#*)"/.exec(text.slice(i, i + 34));
+    if (rawOpen) {
+      const close = `"${rawOpen[1]!}`;
+      const end = text.indexOf(close, i + rawOpen[0].length);
+      i = end < 0 ? text.length : end + close.length;
       continue;
     }
     if (text[i] === '"') {
@@ -271,9 +282,6 @@ describe("the board's transition table, read from both sides", () => {
     // walked past.
     expect(text).not.toContain("//");
     expect(text).not.toContain("/*");
-    // And the stripper does not lex a raw string, so this fails the day one arrives
-    // rather than quietly mis-reading the file around it.
-    expect(raw()).not.toContain('r#"');
   });
 
   it("the_snake_case_converter_agrees_with_the_words_rust_writes_out", () => {
@@ -367,6 +375,73 @@ describe("the board's transition table, read from both sides", () => {
           `carrying it, which is the failure this file exists to prevent.`,
       ).not.toEqual([]);
     }
+  });
+
+  it("a_table_that_is_not_the_table_cannot_stand_in_for_it", () => {
+    // **A decoy, and the one place it could hide.** A review asked whether a complete
+    // eight-row copy of the transition table, planted inside a raw string immediately
+    // before the real constant, could be read as the real one while an edge was removed
+    // from the real `in_review` row. Raw strings take no escapes and end only at a quote
+    // followed by the same number of hashes, so a stripper that did not lex them left the
+    // decoy looking like code, and `constBody` takes the first match.
+    //
+    // **Against the stripper as it was, this construction hid the removal**, which is
+    // worth writing down because the argument that a decoy cannot matter is only true of
+    // some decoys: the regression above mutates the real file and demands the comparison
+    // notice, and a decoy that makes the comparison read a *different* table defeats it
+    // exactly as it defeats the comparison. So the answer is not "the regression bites
+    // anyway", it is that a raw string is now lexed like every other string and the decoy
+    // is not there to be read at all. Both halves are asserted: the decoy alone changes
+    // nothing, and the decoy plus a removal is still a removal.
+    const text = raw();
+    const at = text.indexOf("pub const TASK_STATUS_TRANSITIONS");
+    expect(at, "the transition table was not found in the raw source").toBeGreaterThan(-1);
+
+    // A complete and internally consistent copy, so nothing but its position marks it out.
+    const decoy = [
+      'const DECOY: &str = r##"',
+      "pub const TASK_STATUS_TRANSITIONS: &[(TaskStatus, &[TaskStatus])] = &[",
+      "    (TaskStatus::Backlog, &[TaskStatus::Ready, TaskStatus::ReadyForAgent,",
+      "        TaskStatus::Blocked, TaskStatus::Cancelled, TaskStatus::InProgress]),",
+      "    (TaskStatus::Ready, &[TaskStatus::ReadyForAgent, TaskStatus::InProgress,",
+      "        TaskStatus::Backlog, TaskStatus::Blocked, TaskStatus::Cancelled]),",
+      "    (TaskStatus::ReadyForAgent, &[TaskStatus::InProgress, TaskStatus::Ready,",
+      "        TaskStatus::Blocked, TaskStatus::Cancelled]),",
+      "    (TaskStatus::InProgress, &[TaskStatus::InReview, TaskStatus::Blocked,",
+      "        TaskStatus::Ready, TaskStatus::Done, TaskStatus::Cancelled,",
+      "        TaskStatus::ReadyForAgent]),",
+      "    (TaskStatus::InReview, &[TaskStatus::Done, TaskStatus::InProgress,",
+      "        TaskStatus::Blocked, TaskStatus::Cancelled, TaskStatus::ReadyForAgent]),",
+      "    (TaskStatus::Blocked, &[TaskStatus::Ready, TaskStatus::ReadyForAgent,",
+      "        TaskStatus::InProgress, TaskStatus::Backlog, TaskStatus::Cancelled]),",
+      "    (TaskStatus::Done, &[TaskStatus::InProgress]),",
+      "    (TaskStatus::Cancelled, &[TaskStatus::Backlog]),",
+      "];",
+      '"##;',
+      "",
+    ].join("\n");
+
+    // The decoy alone changes nothing: the real table is still the table.
+    const planted = text.slice(0, at) + decoy + text.slice(at);
+    expect(
+      edgeDisagreements(planted),
+      "a decoy inside a raw string was read as the transition table",
+    ).toEqual([]);
+
+    // And with an edge removed from the *real* `in_review` row, the removal is still seen
+    // even though a complete and correct copy of the table is sitting in front of it.
+    const body = constBody(text, "TASK_STATUS_TRANSITIONS");
+    const target = "TaskStatus::ReadyForAgent,";
+    const within = body.lastIndexOf(target);
+    expect(within, `${target} is no longer in the table`).toBeGreaterThan(-1);
+    const start = text.indexOf(body) + within;
+    const removed = text.slice(0, start) + text.slice(start + target.length);
+    const both = removed.slice(0, at) + decoy + removed.slice(at);
+    expect(
+      edgeDisagreements(both),
+      "a decoy hid an edge removed from the real table, which is the whole of what a " +
+        "decoy would be for",
+    ).not.toEqual([]);
   });
 
   it("every_column_draws_the_same_statuses_and_accepts_the_same_single_drop", () => {

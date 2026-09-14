@@ -33,11 +33,40 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Three since phase 3's task 7, and it is its own number rather than a continuation of
+/// Four since phase 3's task 7, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
-const SCHEMA_VERSION: i64 = 3;
+///
+/// **Why there is a 4 when 3 never shipped: a version number written by any commit
+/// anyone could have run is spent.** Step 3 was revised in place once, on the argument
+/// that version 3 had not landed on the integration branch. That argument is wrong, and
+/// the failure it would have caused is worse than the one it was weighed against.
+/// `paths::board_db()` lives in the user's data directory, which every worktree shares,
+/// so anyone who launched the app from *any* build of this branch has a file stamped 3;
+/// and [`Store::migrate`] returns early on a file already stamped current, so such a file
+/// would run neither the revised step nor the `CREATE` batch. It would hold no
+/// `plan_approvals` and no `tasks.plan_id`, and every task creation on it would fail for
+/// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
+/// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
+/// shipped and step 4 repairs both of the shapes that carry the number 3.
+const SCHEMA_VERSION: i64 = 4;
+
+/// What one numbered step does.
+///
+/// **Almost every step is a batch of SQL, and step 4 cannot be**, which is the whole
+/// reason this is a type rather than a `&str`. Two different shapes were stamped version
+/// 3, one of them holding `tasks.plan_id` and one not, and SQLite has no `ADD COLUMN IF
+/// NOT EXISTS`: a step that added the column would fail on the shape that has it and a
+/// step that skipped it would leave the shape that does not. So the repair has to read
+/// `PRAGMA table_info` before it can know which file it is looking at, and the type
+/// records that this was needed rather than leaving it as a surprise in one arm.
+enum Upgrade {
+    /// A batch of SQL, which is what a step normally is.
+    Sql(&'static str),
+    /// A step that has to look at the shape in front of it before it can write.
+    Shaped(fn(&Connection) -> Result<()>),
+}
 
 /// Ordered steps that bring an older database forward, oldest first.
 ///
@@ -49,6 +78,11 @@ const SCHEMA_VERSION: i64 = 3;
 /// fresh database is created holding it and as an entry here so an existing one is
 /// brought to it, and [`SCHEMA_VERSION`] rises to the new step's number in that same
 /// commit or the step never runs.
+///
+/// **A step that has shipped is never edited again.** [`SCHEMA_VERSION`]'s own comment
+/// says what that cost when it was learned; the rule it leaves is that a number any
+/// build could have written is spent, and a correction is a new step rather than a
+/// rewrite of an old one.
 ///
 /// **Step 2 is ruling R16.** `paths::board_db()` is one file for the whole machine, and
 /// a Spec was looked up by its slug alone, so two projects that each held a `design.md`
@@ -67,48 +101,39 @@ const SCHEMA_VERSION: i64 = 3;
 /// existing file: at schema 1 `specs_slug` already forbade two rows sharing a slug, so
 /// every row collapsing to one project root is still unique on `(project_root, slug)`.
 ///
-/// **Step 3 is the same ruling reaching `tasks`, and it is not a tidy-up.** Two things
-/// were wrong at schema 2 and each is a defect somebody would have met. A Task carried no
-/// project, so the only scope available to a listing was its Spec, and the two Tasks that
-/// have no Spec are the ones a person files directly and the ones a deleted Spec leaves
-/// behind under `ON DELETE SET NULL`: a board scoped through the Spec draws neither, which
-/// is work the schema promised to keep and nothing could show. And `tasks_key` was unique
-/// over `key` alone, while the accepted default mints `<PREFIX>-<n>` from the first four
-/// letters of the repository name, so the second checkout whose directory starts alike
-/// could not file its first card at all.
+/// **Step 3 is R16 reaching `tasks`**, and it is written here exactly as it shipped. Two
+/// things were wrong at schema 2 and each is a defect somebody would have met. A Task
+/// carried no project, so the only scope available to a listing was its Spec, and the two
+/// Tasks that have no Spec are the one a person files directly and the one a deleted Spec
+/// leaves behind under `ON DELETE SET NULL`: a board scoped through the Spec draws
+/// neither, which is work the schema promised to keep and nothing could show. And
+/// `tasks_key` was unique over `key` alone, while the accepted default mints
+/// `<PREFIX>-<n>` from the first four letters of the repository name, so the second
+/// checkout whose directory starts alike could not file its first card at all.
 ///
-/// **The backfill is the third thing, and it is the one a review had to find.** A step
-/// that gave every existing Task `project_root = ''` would have hidden the Tasks whose
-/// owner was already recorded: step 2 put a real project root on every `specs` row, and a
-/// Task's `spec_id` points straight at one, so the answer was available and the step was
-/// throwing it away. Those Tasks would have vanished from their own project's listings,
-/// counts and promotion. Only a Task with no Spec is genuinely unattributable, and only
-/// those are left blank. Every board database in existence is a day old and belongs to
-/// this repository; the step is the mechanism that has to be right before it matters.
-///
-/// `CREATE TABLE IF NOT EXISTS tasks` is repeated here at the *schema 2* shape, which the
+/// `CREATE TABLE IF NOT EXISTS tasks` is repeated in it at the *schema 2* shape, which the
 /// note above [`Store::migrate`]'s batch requires of any step touching a table: a
 /// database stamped 1 predates `tasks` entirely, and `ALTER TABLE` on a table that is not
 /// there fails with "no such table" before the batch below has had a chance to create it.
-/// A file that already holds the table keeps the one it has, so the `ALTER` is what
-/// carries every existing row.
 ///
-/// `plan_approvals` is not here and is in the batch alone, because a new table is exactly
-/// what `CREATE TABLE IF NOT EXISTS` expresses: the version rising is what makes the batch
-/// run again on a file that already exists.
-const UPGRADES: &[(i64, &str)] = &[
+/// **Step 4 is the repair, and it has to be right against two different files that both
+/// say 3.** [`repair_after_version_three`] says what each of them is missing.
+const UPGRADES: &[(i64, Upgrade)] = &[
     (
         2,
-        r#"
+        Upgrade::Sql(
+            r#"
     ALTER TABLE specs ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
     ALTER TABLE specs ADD COLUMN declared_id TEXT;
     DROP INDEX IF EXISTS specs_slug;
     CREATE UNIQUE INDEX IF NOT EXISTS specs_project_slug ON specs(project_root, slug);
     "#,
+        ),
     ),
     (
         3,
-        r#"
+        Upgrade::Sql(
+            r#"
     CREATE TABLE IF NOT EXISTS tasks (
         id             TEXT PRIMARY KEY,
         spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
@@ -128,25 +153,140 @@ const UPGRADES: &[(i64, &str)] = &[
         archived_at    TEXT
     );
     ALTER TABLE tasks ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
-    ALTER TABLE tasks ADD COLUMN plan_id TEXT;
+    DROP INDEX IF EXISTS tasks_key;
+    CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
+    CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_root);
+    "#,
+        ),
+    ),
+    (4, Upgrade::Shaped(repair_after_version_three)),
+];
+
+/// Bring either version-3 shape to version 4.
+///
+/// **Two files carry the number 3 and they are not the same file.** The first is what
+/// `4ab8bd1` wrote: `tasks` has `project_root`, nothing backfilled it from the Spec, there
+/// is no `plan_id` column, and there is no `plan_approvals` table. The second is what the
+/// revised step 3 wrote before the rule above was learned: all four of those are present.
+/// This has to end at the same shape from either, and from a version-2 file that has just
+/// run step 3 and is missing exactly what the first is missing.
+///
+/// Every statement is therefore written to be true of a file that already has the thing it
+/// installs. `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` say so on their
+/// face; [`add_column_if_missing`] is what says it for a column, because SQLite has no
+/// spelling of its own for that; and the two backfills recompute a value that is already
+/// there rather than changing it.
+///
+/// `plan_approvals` is created here as well as in the batch, which is the mirror
+/// constraint the note above the batch states: the steps run first, so a step that reads
+/// or writes a table cannot wait for the batch to make it.
+fn repair_after_version_three(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        r#"
+    CREATE TABLE IF NOT EXISTS plan_approvals (
+        id           TEXT PRIMARY KEY,
+        project_root TEXT NOT NULL,
+        spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
+        status       TEXT NOT NULL,
+        task_digest  TEXT,
+        approved_at  TEXT NOT NULL
+    );
+    "#,
+    )?;
+    // The column the first version-3 shape has never heard of.
+    add_column_if_missing(conn, "tasks", "plan_id", "TEXT")?;
+    // The column the second version-3 shape's `plan_approvals` has never heard of. It is
+    // nullable rather than `NOT NULL DEFAULT ''` because an empty digest would compare
+    // unequal to every real one and turn a legitimate retry into a refusal; the backfill
+    // below fills it from the rows the filing wrote.
+    add_column_if_missing(conn, "plan_approvals", "task_digest", "TEXT")?;
+    conn.execute_batch(
+        r#"
+    CREATE INDEX IF NOT EXISTS tasks_plan ON tasks(project_root, plan_id);
     -- The owner of a Task under a Spec was known the whole time, and leaving it blank
     -- would hide that Task from its own project's listings, counts and promotion. Step 2
     -- has already given `specs` its `project_root`, so this reads the answer rather than
     -- guessing at one; a Task with no Spec is genuinely unattributable and stays blank.
+    --
+    -- It cannot collide with `tasks_project_key`: at schema 2 the unique index was over
+    -- the key alone, so every key on the file is already distinct and every
+    -- (project_root, key) pair therefore is too, whichever project a row moves into. On a
+    -- file created at version 3 it changes nothing at all, because a card filed by the
+    -- application already carries its Spec's project.
     UPDATE tasks
        SET project_root = COALESCE(
                (SELECT s.project_root FROM specs s WHERE s.id = tasks.spec_id), '')
      WHERE spec_id IS NOT NULL;
-    DROP INDEX IF EXISTS tasks_key;
-    -- After the backfill, and it cannot collide: `tasks_key` was unique over the key
-    -- alone at schema 2, so every key on the file is already distinct and every
-    -- (project_root, key) pair therefore is too, whichever project a row was moved into.
-    CREATE UNIQUE INDEX IF NOT EXISTS tasks_project_key ON tasks(project_root, key);
-    CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_root);
-    CREATE INDEX IF NOT EXISTS tasks_plan ON tasks(project_root, plan_id);
     "#,
-    ),
-];
+    )?;
+    backfill_task_digests(conn)
+}
+
+/// Add `column` to `table` unless it is already there.
+///
+/// SQLite has no `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`, and a migration must never
+/// reach for the shape that does exist by catching the error from the one that does not:
+/// "duplicate column name" and a genuine failure arrive the same way. So the question is
+/// asked first, of `pragma_table_info`, and the write happens only on the answer.
+fn add_column_if_missing(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    declaration: &str,
+) -> Result<()> {
+    let present: bool = conn.query_row(
+        "SELECT count(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+        params![table, column],
+        |row| row.get(0),
+    )?;
+    if !present {
+        // The names are this module's own literals and never a caller's, which is why
+        // formatting them into the statement is safe here and nowhere else: SQLite takes
+        // no parameter in a DDL position.
+        conn.execute_batch(&format!(
+            "ALTER TABLE {table} ADD COLUMN {column} {declaration}"
+        ))?;
+    }
+    Ok(())
+}
+
+/// Give every recorded plan approval the digest of the list it filed.
+///
+/// A row written before `task_digest` existed has none, and without one the check that
+/// refuses an identity presented with a *different* list cannot run on it. The list is not
+/// lost, though: the cards the filing wrote carry their own title and body, and those are
+/// the exact strings the digest was taken over, so it is recomputed from them rather than
+/// left absent or guessed at.
+///
+/// A row whose cards have all been deleted gets nothing, and stays `NULL`. [`Store::file`]
+/// refuses to replay such a row rather than handing back an empty list, which is the
+/// honest answer: it cannot show what was filed and it must not file it again.
+fn backfill_task_digests(conn: &Connection) -> Result<()> {
+    let mut stmt = conn.prepare("SELECT id FROM plan_approvals WHERE task_digest IS NULL")?;
+    let ids = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for id in ids {
+        let mut stmt = conn.prepare(
+            "SELECT title, body FROM tasks WHERE plan_id = ?1 ORDER BY created_at, rowid",
+        )?;
+        let cards = stmt
+            .query_map(params![id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        if cards.is_empty() {
+            continue;
+        }
+        conn.execute(
+            "UPDATE plan_approvals SET task_digest = ?2 WHERE id = ?1",
+            params![id, digest_of_pairs(&cards)],
+        )?;
+    }
+    Ok(())
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkError {
@@ -423,7 +563,7 @@ impl Store {
     /// [`UPGRADES`] empty, a test that passed the real slice could never reach the case
     /// this function's atomicity exists for, which is a step that fails partway through a
     /// migration. Every caller outside the tests passes `UPGRADES`.
-    fn migrate(conn: &mut Connection, path: Option<&Path>, steps: &[(i64, &str)]) -> Result<()> {
+    fn migrate(conn: &mut Connection, path: Option<&Path>, steps: &[(i64, Upgrade)]) -> Result<()> {
         Self::refuse_a_future_schema(conn, path)?;
         let stamped = Self::schema_version(conn)?;
 
@@ -526,9 +666,21 @@ impl Store {
                 id           TEXT PRIMARY KEY,
                 project_root TEXT NOT NULL,
                 -- SET NULL for the reason `tasks.spec_id` is: deleting a Spec must not
-                -- delete the record of what was approved under it.
+                -- delete the record of what was approved under it. It is also what a
+                -- replay compares: the same proposal filed under a second Spec is a
+                -- different question, and answering it with the first Spec's cards
+                -- answers a question nobody asked.
                 spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
                 status       TEXT NOT NULL,
+                -- The digest of the list this identity filed.
+                --
+                -- **What refuses an identity presented with a different list.** The id
+                -- says which approval this is; this says what was approved under it, so
+                -- an edited plan carrying an unchanged id cannot quietly replay the
+                -- original cards and drop the work that was added. Nullable only for a
+                -- row written before the column existed, which `backfill_task_digests`
+                -- fills from the cards themselves.
+                task_digest  TEXT,
                 approved_at  TEXT NOT NULL
             );
 
@@ -691,10 +843,13 @@ impl Store {
     /// simulated, and its own comment said so. There is a real one now, ruling R16's,
     /// and `a_board_written_at_schema_one_is_brought_forward_by_the_step_that_earns_it`
     /// runs it against a database actually holding the older shape.
-    fn apply_upgrades(conn: &Connection, from: i64, steps: &[(i64, &str)]) -> Result<()> {
-        for (version, sql) in steps {
+    fn apply_upgrades(conn: &Connection, from: i64, steps: &[(i64, Upgrade)]) -> Result<()> {
+        for (version, upgrade) in steps {
             if *version > from {
-                conn.execute_batch(sql)?;
+                match upgrade {
+                    Upgrade::Sql(sql) => conn.execute_batch(sql)?,
+                    Upgrade::Shaped(step) => step(conn)?,
+                }
             }
         }
         Ok(())
@@ -1074,15 +1229,55 @@ impl Store {
 
         // The replay, read under the write lock so two filings of one plan cannot both
         // decide the plan is new.
+        //
+        // **Three things have to match, not one.** The identity says which approval this
+        // is; the Spec says what it was filed under, and the same proposal approved under
+        // a second Spec is a different question that the first Spec's cards do not answer;
+        // the digest says which list it filed, and an identity reused for a different list
+        // would replay the original cards and silently drop the work that was added.
         if let Some(plan_id) = filing.plan_id {
-            let existing: Option<String> = tx
+            let existing: Option<(String, Option<String>, Option<String>)> = tx
                 .query_row(
-                    "SELECT status FROM plan_approvals WHERE id = ?1 AND project_root = ?2",
+                    "SELECT status, spec_id, task_digest FROM plan_approvals \
+                     WHERE id = ?1 AND project_root = ?2",
                     params![plan_id, filing.project_root],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?;
-            if let Some(word) = existing {
+            if let Some((word, stored_spec, stored_digest)) = existing {
+                let asked = filing.spec_id.map(|id| id.as_str().to_string());
+                if stored_spec != asked {
+                    return Err(WorkError::Invalid(format!(
+                        "plan {plan_id} was already filed under {}, and this approval names \
+                         {}. Nothing was filed: handing back the first Spec's cards would \
+                         answer a question nobody asked, and filing them again under the \
+                         second would be the same plan twice.",
+                        stored_spec.as_deref().unwrap_or("no Spec"),
+                        asked.as_deref().unwrap_or("no Spec"),
+                    )));
+                }
+                let asked_digest = digest_of(filing.cards);
+                match stored_digest.as_deref() {
+                    Some(stored) if stored == asked_digest => {}
+                    Some(_) => {
+                        return Err(WorkError::Invalid(format!(
+                            "plan {plan_id} was already filed with a different list of \
+                             Tasks. Nothing was filed: replaying the first list would drop \
+                             whatever this one adds, and filing this one under the same \
+                             identity would file the plan twice. A revised plan is a new \
+                             plan and needs an identity of its own."
+                        )));
+                    }
+                    // A row whose cards have all been deleted keeps no digest, and
+                    // `backfill_task_digests` says why this is the honest answer: this
+                    // build can neither show what was filed nor file it again safely.
+                    None => {
+                        return Err(WorkError::Invalid(format!(
+                            "plan {plan_id} was filed, and the cards it filed are gone, so \
+                             what it filed cannot be shown or compared. Nothing was filed."
+                        )));
+                    }
+                }
                 let status = TaskStatus::from_wire(&word).ok_or_else(|| WorkError::Unreadable {
                     table: "plan_approvals",
                     column: "status",
@@ -1184,13 +1379,15 @@ impl Store {
 
         if let Some(plan_id) = filing.plan_id {
             tx.execute(
-                "INSERT INTO plan_approvals (id, project_root, spec_id, status, approved_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO plan_approvals
+                    (id, project_root, spec_id, status, task_digest, approved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     plan_id,
                     filing.project_root,
                     filing.spec_id.map(SpecId::as_str),
                     status.as_str(),
+                    digest_of(filing.cards),
                     rfc3339(&filing.at),
                 ],
             )?;
@@ -1744,6 +1941,43 @@ impl Store {
 /// Free rather than a method, because every caller already holds the transaction the row
 /// has to be written inside: a transition committed apart from the move it records is a
 /// history that can disagree with the board.
+/// The digest of the list a filing is about.
+///
+/// **Over the pairs and not over a join of them**, with each field's byte count written in
+/// front of it, which is the ledger's own rule one crate over: joining `("ab", "c")` and
+/// `("a", "bc")` with a separator makes them the same string, and two different plans that
+/// digest alike are a plan whose revision is silently refused or silently replayed.
+///
+/// `Sha256`, because it is the function this product already hashes a spec file and seals
+/// a ledger row with, and two hash functions for one idea is the drift the one-list rule
+/// exists to prevent.
+fn digest_of_pairs(cards: &[(String, String)]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for (title, body) in cards {
+        for field in [title, body] {
+            hasher.update(field.len().to_string().as_bytes());
+            hasher.update(b"\0");
+            hasher.update(field.as_bytes());
+        }
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The digest of the cards a filing is asking for.
+fn digest_of(cards: &[NewCard]) -> String {
+    digest_of_pairs(
+        &cards
+            .iter()
+            .map(|card| (card.title.clone(), card.body.clone()))
+            .collect::<Vec<_>>(),
+    )
+}
+
 /// Write one Task row and the transition that records its arrival.
 ///
 /// One function for both doors, [`Store::create_task`] and [`Store::file`], because the
@@ -2329,9 +2563,9 @@ mod tests {
         // rather than left as a seam nobody has run.
         let dir = TempDir::new().expect("a temporary directory");
         let conn = Connection::open(dir.path().join("steps.sqlite3")).expect("a database");
-        let steps: &[(i64, &str)] = &[
-            (2, "CREATE TABLE two (x INTEGER);"),
-            (3, "CREATE TABLE three (x INTEGER);"),
+        let steps: &[(i64, Upgrade)] = &[
+            (2, Upgrade::Sql("CREATE TABLE two (x INTEGER);")),
+            (3, Upgrade::Sql("CREATE TABLE three (x INTEGER);")),
         ];
 
         Store::apply_upgrades(&conn, 2, steps).expect("the steps above 2 should run");
@@ -3049,6 +3283,337 @@ mod tests {
             .expect("another plan");
         assert!(!other.replayed);
         assert_eq!(other.tasks[0].key, "TERV-3");
+    }
+
+    /// The `specs` table exactly as version 3 held it, which both version-3 shapes share.
+    const V3_SPECS: &str = r#"
+        CREATE TABLE specs (
+            id             TEXT PRIMARY KEY,
+            project_root   TEXT NOT NULL DEFAULT '',
+            slug           TEXT NOT NULL,
+            declared_id    TEXT,
+            title          TEXT NOT NULL,
+            status         TEXT NOT NULL,
+            repos          TEXT NOT NULL,
+            execution_mode TEXT NOT NULL,
+            skill_profile  TEXT,
+            spec_hash      TEXT,
+            created_at     TEXT NOT NULL,
+            updated_at     TEXT NOT NULL,
+            approved_at    TEXT
+        );
+        CREATE UNIQUE INDEX specs_project_slug ON specs(project_root, slug);
+        INSERT INTO specs VALUES
+            ('spec_old', '/work/tervin', 'work-model', NULL, 'The work model',
+             'approved', '[]', 'single_agent', NULL, NULL,
+             '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z');
+    "#;
+
+    #[test]
+    fn a_board_stamped_three_by_the_build_with_no_plan_table_can_still_file_a_card() {
+        // **The first of the two shapes that say 3**, built the way the commit that
+        // introduced the number would have built it: `tasks` carries `project_root`,
+        // nothing backfilled it from the Spec, there is no `plan_id` column and there is
+        // no `plan_approvals` table at all.
+        //
+        // `migrate` returns early on a file already stamped current, so while this build
+        // also said 3 such a file ran neither the revised step nor the `CREATE` batch:
+        // the failure was not a missing backfill, it was every task creation failing for
+        // ever.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v3-first.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(V3_SPECS).expect("the version 3 specs");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT
+                );
+                CREATE UNIQUE INDEX tasks_project_key ON tasks(project_root, key);
+                CREATE INDEX tasks_project ON tasks(project_root);
+                INSERT INTO tasks VALUES
+                    ('task_old', '', 'spec_old', 'T-1', 'Mirror the table', 'Both sides.',
+                     'backlog', NULL, 'single_agent', 'worktree', NULL, NULL, NULL, NULL,
+                     '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z', NULL);
+                "#,
+            )
+            .expect("the first version 3 tasks");
+            conn.pragma_update(None, "user_version", 3)
+                .expect("stamp 3");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // **A card can be filed at all**, which is the failure this step repairs: without
+        // `plan_approvals` and `tasks.plan_id` every filing fails on a missing table and a
+        // missing column.
+        let cards = [a_card("Write the drag")];
+        let filed = store
+            .file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &cards,
+            })
+            .expect("a card can be filed");
+        assert!(!filed.replayed);
+
+        // And the plan is idempotent on this file too, which needs both of them.
+        assert!(
+            store
+                .file(&Filing {
+                    project_root: "/work/tervin",
+                    spec_id: None,
+                    plan_id: Some("thr_1@09:00"),
+                    key_prefix: "TERV",
+                    actor: &MoveActor::Person,
+                    at: tervin_core::now(),
+                    cards: &cards,
+                })
+                .expect("the same plan again")
+                .replayed
+        );
+
+        // The backfill the first shape never ran.
+        let owned = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("the rows");
+        assert!(
+            owned.iter().any(|task| task.key == "T-1"),
+            "the Task whose Spec named its project was left unscoped: {owned:?}"
+        );
+
+        let conn = Connection::open(&path).expect("read it back");
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_board_stamped_three_by_the_build_with_no_digest_keeps_what_its_plan_filed() {
+        // **The second of the two shapes that say 3**: `tasks` has `plan_id`,
+        // `plan_approvals` exists and has no `task_digest`, and a plan has already been
+        // filed on it. The repair has to give that row a digest rather than leaving it
+        // unable to answer "was this the same list", and it cannot invent one: the cards
+        // the filing wrote carry the exact strings it was taken over.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v3-second.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(V3_SPECS).expect("the version 3 specs");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE plan_approvals (
+                    id           TEXT PRIMARY KEY,
+                    project_root TEXT NOT NULL,
+                    spec_id      TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    status       TEXT NOT NULL,
+                    approved_at  TEXT NOT NULL
+                );
+                INSERT INTO plan_approvals VALUES
+                    ('thr_1@09:00', '/work/tervin', NULL, 'ready_for_agent',
+                     '2026-09-01T00:00:00Z');
+
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT,
+                    plan_id        TEXT
+                );
+                CREATE UNIQUE INDEX tasks_project_key ON tasks(project_root, key);
+                CREATE INDEX tasks_project ON tasks(project_root);
+                CREATE INDEX tasks_plan ON tasks(project_root, plan_id);
+                INSERT INTO tasks VALUES
+                    ('task_a', '/work/tervin', NULL, 'TERV-1', 'Mirror the table',
+                     'Both sides.', 'ready_for_agent', NULL, 'single_agent', 'worktree',
+                     NULL, NULL, NULL, NULL, '2026-09-01T00:00:00Z',
+                     '2026-09-01T00:00:00Z', NULL, 'thr_1@09:00');
+                "#,
+            )
+            .expect("the second version 3 shape");
+            conn.pragma_update(None, "user_version", 3)
+                .expect("stamp 3");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // The same list replays, which is only possible because the digest was recomputed
+        // from the card that filing wrote.
+        let same = [NewCard {
+            title: "Mirror the table".to_string(),
+            body: "Both sides.".to_string(),
+            role_id: None,
+            execution_mode: None,
+            isolation: Isolation::Worktree,
+        }];
+        let replay = store
+            .file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &same,
+            })
+            .expect("the same plan again");
+        assert!(replay.replayed);
+        assert_eq!(replay.tasks.len(), 1);
+        assert_eq!(replay.tasks[0].key, "TERV-1");
+
+        // And a different list under the same identity is refused rather than replayed,
+        // which is the check the missing digest could not make.
+        let different = [a_card("Mirror the table"), a_card("Write the drag")];
+        let refused = store
+            .file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &different,
+            })
+            .expect_err("a different list under one identity");
+        assert!(refused.to_string().contains("different list"), "{refused}");
+    }
+
+    #[test]
+    fn an_identity_presented_with_a_different_list_is_refused_rather_than_replayed() {
+        // **A revised plan is a new plan**, and the identity has to be able to say so. A
+        // key that has been used for one list must never quietly accept another: the
+        // replay would hand back the original cards and the work somebody added would be
+        // dropped without a word.
+        let (_dir, store) = store();
+        let under_one_identity = |cards: &[NewCard]| {
+            store.file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: None,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards,
+            })
+        };
+
+        let first = [a_card("Read the failing test"), a_card("Fix the rounding")];
+        under_one_identity(&first).expect("the plan is filed");
+
+        let revised = [
+            a_card("Read the failing test"),
+            a_card("Fix the rounding"),
+            a_card("Re-run the suite"),
+        ];
+        let refused =
+            under_one_identity(&revised).expect_err("a revised list under the original identity");
+        assert!(refused.to_string().contains("different list"), "{refused}");
+
+        // Nothing was filed, and the original cards are still the original cards.
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a listing");
+        assert_eq!(board.len(), 2, "the refused revision filed something");
+
+        // A body that differs is a different list too, which a digest over a join of the
+        // fields would have missed.
+        let reworded = [
+            NewCard {
+                body: "with the tax case".to_string(),
+                ..a_card("Read the failing test")
+            },
+            a_card("Fix the rounding"),
+        ];
+        assert!(under_one_identity(&reworded).is_err());
+    }
+
+    #[test]
+    fn a_plan_filed_under_one_spec_is_not_replayed_under_another() {
+        // The replay used to look the approval up by its identity and its project alone,
+        // so the same proposal approved under a second Spec handed back the first Spec's
+        // cards and the second got none. A replay that answers a question nobody asked is
+        // worse than an error.
+        let (_dir, store) = store();
+        let a = a_spec(&store, "/work/tervin", "work-model", SpecStatus::Approved);
+        let b = a_spec(&store, "/work/tervin", "the-board", SpecStatus::Approved);
+        let cards = [a_card("Mirror the table")];
+        let under = |spec: Option<&SpecId>| {
+            store.file(&Filing {
+                project_root: "/work/tervin",
+                spec_id: spec,
+                plan_id: Some("thr_1@09:00"),
+                key_prefix: "TERV",
+                actor: &MoveActor::Person,
+                at: tervin_core::now(),
+                cards: &cards,
+            })
+        };
+
+        under(Some(&a)).expect("filed under A");
+
+        let refused = under(Some(&b)).expect_err("the same proposal under B");
+        assert!(
+            refused.to_string().contains("already filed under"),
+            "{refused}"
+        );
+        assert!(refused.to_string().contains(a.as_str()), "{refused}");
+
+        // A Spec that is not there at all takes the same path rather than the replay's.
+        assert!(under(Some(&SpecId::from_external("spec_gone"))).is_err());
+
+        // And naming no Spec is not the same as naming the one it was filed under.
+        assert!(under(None).is_err());
+
+        // Nothing of B's exists, which is the half the refusal is for.
+        let board = store
+            .tasks(&TaskFilter {
+                project_root: Some("/work/tervin".to_string()),
+                ..TaskFilter::default()
+            })
+            .expect("a listing");
+        assert_eq!(board.len(), 1);
+        assert_eq!(board[0].spec_id.as_ref(), Some(&a));
     }
 
     #[test]
@@ -3790,7 +4355,7 @@ mod tests {
         // `SCHEMA_VERSION` for a file at 0, and a step numbered at or below that has
         // already been applied by definition. It was written as a literal `2` and
         // silently stopped running the day `SCHEMA_VERSION` became 2.
-        let doomed: &[(i64, &str)] = &[(SCHEMA_VERSION + 1, "THIS IS NOT SQL;")];
+        let doomed: &[(i64, Upgrade)] = &[(SCHEMA_VERSION + 1, Upgrade::Sql("THIS IS NOT SQL;"))];
         let failed = Store::migrate(&mut conn, Some(&path), doomed);
         assert!(
             failed.is_err(),

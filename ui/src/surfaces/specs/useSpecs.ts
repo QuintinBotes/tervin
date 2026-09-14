@@ -75,14 +75,45 @@ export interface ProposedPlan {
 }
 
 /**
+ * A short digest of a submitted task list.
+ *
+ * FNV-1a, and **not a cryptographic hash**: what it has to do is tell one finalised
+ * revision from another, and both ends of the conversation are this machine. A collision
+ * would present an identity the host has already recorded against a different list, and
+ * the host refuses that and says so, so the failure is a refusal the reader can read and
+ * never a plan silently replayed. The host keeps its own SHA-256 digest of the list and
+ * that is the check; this is only what makes a revision ask a different question.
+ */
+function listDigest(tasks: api.ProposedTask[]): string {
+  let hash = 0x811c9dc5;
+  for (const task of tasks) {
+    // The lengths are written in, for the reason the ledger writes them in: without them
+    // a title ending where a body begins digests the same as the other split.
+    for (const field of [String(task.title ?? ""), String(task.body ?? "")]) {
+      const piece = `${field.length}\u0000${field}`;
+      for (let i = 0; i < piece.length; i += 1) {
+        hash ^= piece.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+      }
+    }
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/**
  * The plan a Thread has proposed, from the steps as the reader left them.
  *
- * **The identity is the Thread and the moment of the proposal**, and neither is derived
- * from the text. `plan.proposed` events are append-only, so a plan cannot be rewritten
- * under this id; a revision is a new event with a new moment and is a new plan, which is
- * right, because a reader approving a revised list is approving a different list. Two
- * Threads proposing word-for-word the same plan are also two plans, which a digest of the
- * text would have made one.
+ * **The identity is the Thread, the moment of the proposal, and a digest of the list it
+ * would file**, and the third part is the one a review had to add. The first two do not
+ * change when the reader edits the document or skips a different step, and `plan_save`
+ * appends no proposal event, so without the digest a *revised* plan carried the original
+ * plan's identity: approving it replayed the original cards and silently dropped the work
+ * that had been added. With it, the same list retried is the same identity and replays,
+ * and a changed list is a new identity and a new plan, which is what "a revised plan is a
+ * new plan" has to mean to be true.
+ *
+ * The Thread and the moment are still in it, because two Threads proposing word-for-word
+ * the same plan are two plans and a digest alone would have made them one.
  *
  * A skipped step is not filed, because skipping one is the reader saying it should not
  * happen and a card for it would be work somebody has already declined. Nothing else is
@@ -98,12 +129,10 @@ export function proposedPlan(
   proposedAt: string,
   steps: { description: string; touches: string[]; skipped: boolean }[],
 ): ProposedPlan {
-  return {
-    id: `${threadId}@${proposedAt}`,
-    tasks: steps
-      .filter((step) => !step.skipped)
-      .map((step) => ({ title: step.description, body: step.touches.join("\n") })),
-  };
+  const tasks = steps
+    .filter((step) => !step.skipped)
+    .map((step) => ({ title: step.description, body: step.touches.join("\n") }));
+  return { id: `${threadId}@${proposedAt}#${listDigest(tasks)}`, tasks };
 }
 
 /** What the surface reads and what it can do about it. */

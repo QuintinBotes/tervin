@@ -370,10 +370,12 @@ describe("the spec files a project holds", () => {
       fireEvent.click(button);
     });
     await waitFor(() => expect(gate).toHaveBeenCalled());
-    // The plan's identity travels with it: the Thread and the moment it proposed. Without
-    // it the host cannot tell a second approval of one plan from a second plan.
+    // The plan's identity travels with it: the Thread, the moment it proposed, and a
+    // digest of the list it would file. Without the first two the host cannot tell a
+    // second approval of one plan from a second plan; without the third a *revised* plan
+    // carries the original's identity and replays its cards.
     expect(gate).toHaveBeenCalledWith(
-      "thr_plan@2026-09-14T09:00:00Z",
+      expect.stringMatching(/^thr_plan@2026-09-14T09:00:00Z#[0-9a-f]{8}$/) as unknown as string,
       "spec_1",
       [
         { title: "Read the failing test", body: "" },

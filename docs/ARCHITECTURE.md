@@ -1163,6 +1163,26 @@ straight at one, so those Tasks would have vanished from their own project's lis
 promotion with the answer one join away. Only a Task with no Spec is genuinely unattributable and
 only those are left blank.
 
+**A version number written by any commit anyone could have run is spent, and learning that cost
+a schema version.** Step 3 was revised in place once, on the argument that version 3 had not
+landed on the integration branch, so no database could carry it. `paths::board_db()` lives in the
+user's data directory, which every worktree shares, so anyone who had launched the app from any
+build of the branch had a file stamped 3; and `migrate` returns early on a file already stamped
+current, so such a file would have run neither the revised step nor the `CREATE` batch. It would
+hold no `plan_approvals` and no `tasks.plan_id`, and every task creation on it would have failed
+for ever. "Never landed on the branch" is not "never ran on a machine", and on a shared data
+directory the second cannot be proved. Step 3 is frozen exactly as it shipped, and step 4 repairs
+both of the shapes that carry the number 3.
+
+**That repair is also why a step can be Rust rather than SQL.** Two different files say 3 and one
+of them has `tasks.plan_id` while the other does not, so the step has to read `PRAGMA table_info`
+before it can know which it is looking at: SQLite has no `ADD COLUMN IF NOT EXISTS`, and a
+migration must never reach for the shape that exists by catching the error from the one that does
+not, because "duplicate column name" and a real failure arrive the same way. `Upgrade` is
+therefore `Sql` or `Shaped`, and exactly one step is the second. Everything the repair installs is
+written to be true of a file that already has it, and the digest a pre-digest `plan_approvals` row
+lacks is recomputed from the cards that filing wrote rather than invented or left absent.
+
 **What decides a new Task's status is the Spec, never the caller**, which is ruling R5 read with
 decision 25. `status_for` is the one place it is answered: `ready_for_agent` under a Spec somebody
 approved, `backlog` under one nobody has, and `ready_for_agent` for a Task with no Spec at all,
@@ -1184,11 +1204,22 @@ leaves a board with none of the cards rather than with the prefix that got throu
 identity from the caller, `Store::file` records it in `plan_approvals` under a primary key, and
 every later approval of that plan hands back the cards the first one made with `replayed` set. A
 double click therefore files a plan once, and a retry after a failure that did commit does not
-file its cards a second time. The identity is the proposal rather than a digest of its text: the
-UI builds it from the Thread and the moment of the `plan.proposed` event, which is append-only,
-so a revised plan is a new plan and two Threads proposing identical lists are two plans. The
-control also stops inviting a second press once it has been used, but that is the courtesy and
-the recorded identity is the enforcement, because two windows do not share one set.
+file its cards a second time. The control also stops inviting a second press once it has been
+used, but that is the courtesy and the recorded identity is the enforcement, because two windows
+do not share one set.
+
+**Three things have to match before a replay, and two of them were found by a review.** The
+identity says which approval this is. The *Spec* says what it was filed under: the same proposal
+approved under a second Spec is a different question, and handing back the first Spec's cards
+answers one nobody asked while the second Spec gets none. And a SHA-256 digest of the submitted
+list says what was approved under that identity, because a key that has been used for one list
+must never quietly accept another: replaying the original cards for a revised plan drops the work
+somebody added without a word. The identity itself is the Thread, the moment of the
+`plan.proposed` event, and a digest of the list the UI is about to submit, and the third part is
+what makes "a revised plan is a new plan" true rather than intended: editing the document or
+skipping a different step moves neither of the first two, and `plan_save` appends no proposal
+event. The UI's digest is FNV-1a and is not the check; the host's is, and a collision there is a
+refusal somebody reads rather than a plan silently replayed.
 
 **An edit writes the columns it names and no others.** `Store::patch_task` builds its `UPDATE`
 from the fields a patch carries and reads the row back inside the same transaction, which

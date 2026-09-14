@@ -16,7 +16,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { resetWorkspace } from "../../app.harness";
 import type { ThreadView } from "../../lib/store";
-import { SPEC_STATUS_WORD, specsHeader, useSpecs } from "./useSpecs";
+import { SPEC_STATUS_WORD, proposedPlan, specsHeader, useSpecs } from "./useSpecs";
 
 function thread(placement: unknown): ThreadView {
   return {
@@ -160,6 +160,61 @@ describe("the Specs hook", () => {
     // The Spec is where it stood. A status the hook moved on its own would be the
     // interface deciding an approval the host refused.
     expect(result.current.detail?.summary.status).toBe("draft");
+  });
+});
+
+describe("the identity a proposed plan is approved under", () => {
+  const steps = [
+    { description: "Read the failing test", touches: [], skipped: false },
+    { description: "Fix the tax rounding", touches: ["src/inventory.py"], skipped: false },
+  ];
+
+  it("is_the_same_identity_for_the_same_list_so_a_retry_is_the_same_approval", () => {
+    // What makes a retry after a failure replay rather than file a second set of cards.
+    const first = proposedPlan("thr_1", "2026-09-14T09:00:00Z", steps);
+    const again = proposedPlan("thr_1", "2026-09-14T09:00:00Z", [...steps]);
+    expect(again.id).toBe(first.id);
+    expect(first.id).toMatch(/^thr_1@2026-09-14T09:00:00Z#[0-9a-f]{8}$/);
+  });
+
+  it("changes_when_the_list_changes_so_a_revised_plan_is_a_new_plan", () => {
+    // **The half a review had to add.** The Thread and the proposal's moment do not move
+    // when the reader edits the document or skips a different step, and `plan_save`
+    // appends no proposal event, so without the list in the identity a revised plan
+    // carried the original's id: approving it replayed the original cards and dropped the
+    // work that had been added, silently.
+    const original = proposedPlan("thr_1", "2026-09-14T09:00:00Z", steps);
+
+    const added = proposedPlan("thr_1", "2026-09-14T09:00:00Z", [
+      ...steps,
+      { description: "Re-run the suite", touches: [], skipped: false },
+    ]);
+    expect(added.id).not.toBe(original.id);
+    expect(added.tasks).toHaveLength(3);
+
+    // Skipping a step is a revision too, and it is the one the moment cannot see at all.
+    const skipped = proposedPlan("thr_1", "2026-09-14T09:00:00Z", [
+      steps[0]!,
+      { ...steps[1]!, skipped: true },
+    ]);
+    expect(skipped.id).not.toBe(original.id);
+    expect(skipped.tasks).toHaveLength(1);
+
+    // And a step whose text was edited, which is a revision the list length cannot see.
+    const reworded = proposedPlan("thr_1", "2026-09-14T09:00:00Z", [
+      { ...steps[0]!, description: "Read the failing test again" },
+      steps[1]!,
+    ]);
+    expect(reworded.id).not.toBe(original.id);
+  });
+
+  it("keeps_the_thread_and_the_moment_so_two_threads_proposing_one_list_are_two_plans", () => {
+    // A digest alone would have made them one plan, and the second Thread's approval
+    // would have replayed the first Thread's cards.
+    const mine = proposedPlan("thr_1", "2026-09-14T09:00:00Z", steps);
+    const theirs = proposedPlan("thr_2", "2026-09-14T09:00:00Z", steps);
+    const later = proposedPlan("thr_1", "2026-09-14T10:00:00Z", steps);
+    expect(new Set([mine.id, theirs.id, later.id]).size).toBe(3);
   });
 });
 

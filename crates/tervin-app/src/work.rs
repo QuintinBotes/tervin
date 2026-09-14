@@ -1647,12 +1647,18 @@ fn new_card(title: String, body: &str, draft: &TaskDraft) -> NewCard {
 }
 
 /// Turn a filing's `WorkError` into the sentence and the code the surface reads.
+///
+/// `plan_conflict` is its own code because the surface has a use for the difference: it is
+/// not a write that failed, it is an identity that has already been used for a different
+/// list or under a different Spec, and the host's own sentence says which. Drawing that as
+/// "could not write to the board" would send a reader looking for a disk.
 fn filing_failed(e: tervin_work::WorkError) -> CommandError {
     match e {
         tervin_work::WorkError::SpecNotFound(id) => CommandError::new(
             "no_such_spec",
             format!("There is no Spec {id} in this project's board."),
         ),
+        tervin_work::WorkError::Invalid(message) => CommandError::new("plan_conflict", message),
         other => CommandError::new("board_unwritable", other),
     }
 }
