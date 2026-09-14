@@ -214,11 +214,13 @@ deliberate: they are not crates, and the two documents describe the UI at differ
 resolutions.
 
 `.tervin/` is the project's own committed directory of workflows, notebooks, saved
-commands and launch configurations. `block-engine` parses it and can do nothing else
-with it: `no_route_here_writes_or_runs_anything` fails the build if a write or a process
-route appears in `workspace_dir.rs`, `workflow.rs` or `notebook.rs`. It arrives with
-`git clone` from whoever wrote it, so read the `.tervin/` section of ARCHITECTURE.md
-before changing anything on that path.
+commands, launch configurations and specs. `block-engine` parses it and can do nothing
+else with it: `no_route_here_writes_or_runs_anything` fails the build if a write or a
+process route appears in `workspace_dir.rs`, `workflow.rs`, `notebook.rs` or
+`spec_file.rs`, the last of which reads `.tervin/specs/<slug>.md` on its own, outside
+`workspace_dir::Member`, because a Spec is board vocabulary and not a workflow. It
+arrives with `git clone` from whoever wrote it, so read the `.tervin/` section of
+ARCHITECTURE.md before changing anything on that path.
 
 ## The honesty rule
 

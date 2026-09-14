@@ -1793,6 +1793,10 @@ highlight = true
             // which makes the claim worth checking rather than assuming: rendering
             // returns a `String`, and writing one anywhere is somebody else's decision.
             ("notebook.rs", include_str!("notebook.rs")),
+            // `.tervin/specs/<slug>.md` is a fifth thing under `.tervin/`, read by its
+            // own module rather than by this one, and it needs the identical claim: a
+            // Spec's file arrives with the same clone and is somebody else's text.
+            ("spec_file.rs", include_str!("spec_file.rs")),
         ];
         let forbidden = [
             "fs::write",

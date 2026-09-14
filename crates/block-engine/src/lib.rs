@@ -40,6 +40,7 @@ pub mod parse;
 pub mod query;
 pub mod run;
 pub mod saved;
+pub mod spec_file;
 pub mod store;
 pub mod trigger;
 pub mod workflow;
@@ -57,6 +58,7 @@ pub use notebook::Notebook;
 pub use query::{BlockFilter, BlockSummary, SortOrder};
 pub use run::{verify, Actor, Gate, Outcome, Run, SealedRun, Verification, GENESIS};
 pub use saved::{Parameter, SavedCommand};
+pub use spec_file::{Criterion, Frontmatter, ParsedSpec, Question};
 pub use store::{
     AuditRecord, FileAttribution, PromptFilter, PromptHit, Store, StoreError, UnclassifiedRuntime,
 };

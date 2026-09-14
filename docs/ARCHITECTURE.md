@@ -955,6 +955,20 @@ because a launch configuration *is* a `SessionSnapshot` and re-encoding it would
 implementation of the pane tree; Rust reads only the identifying header, so `block-engine` never
 acquires an opinion about what a pane is.
 
+**A Spec's own file is a fifth thing under `.tervin/`, read by a fifth module under the same
+guard.** `.tervin/specs/<slug>.md` is board vocabulary (phase 3, spec section 8.2), not a
+`workspace_dir::Member`: enumerating the directory is `spec_list`'s own job, with its own bounds,
+because a Spec is not a workflow, a notebook, saved commands or a layout, and forcing it into that
+enum would be asking the wrong question about it. What reads one file is
+`block-engine/src/spec_file.rs`: frontmatter (`id`, `title`, `repos`, `execution_mode`,
+`skill_profile`) over five sections, Requirements, Acceptance criteria, Open questions,
+Constraints and Decisions. A heading this parser does not recognise, a checklist line under
+Acceptance criteria that is not a checklist item, and frontmatter that does not parse as YAML are
+all kept rather than dropped, under `ParsedSpec::raw` and `frontmatter_problem`, because a Spec
+arrives from a person and a surface that silently omitted the half it did not understand would be
+lying about what the file says. `no_route_here_writes_or_runs_anything` in `workspace_dir.rs`
+scans this module's source too, for the reason the paragraph above gives about the other three.
+
 ## Compiling is not running, and one enum says which
 
 `tervin-core/src/platform/` answers two questions that used to have two enums between them: *which
