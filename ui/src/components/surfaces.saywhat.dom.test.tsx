@@ -57,7 +57,9 @@ describe("an empty plan review, which the Specs surface draws", () => {
     // it sits where the first row would, and the panel's frame says what the region is.
     // A full-screen surface has no frame, so the same paragraph reads as a short plan.
     const { container } = render(<SpecsSurface />);
-    const empty = container.querySelector(".empty");
+    // Scoped to the plan gate: Specs draws two regions since phase 3, and the spec files
+    // beside this one carry an empty state of their own.
+    const empty = container.querySelector('[data-testid="specs-plan-gate"] .empty');
     expect(empty, "the plan review drew no empty state").not.toBeNull();
     expect(
       empty!.parentElement?.classList.contains("empty-surface"),
@@ -78,7 +80,9 @@ describe("an empty plan review, which the Specs surface draws", () => {
       useWorkspace.setState({ activeThreadId: "thr_plan", threads: { thr_plan: thread() } });
     });
     const { container } = render(<SpecsSurface />);
-    const empty = container.querySelector(".empty");
+    // Scoped to the plan gate: Specs draws two regions since phase 3, and the spec files
+    // beside this one carry an empty state of their own.
+    const empty = container.querySelector('[data-testid="specs-plan-gate"] .empty');
     expect(container.textContent).toContain("has not proposed a plan");
     expect(empty!.parentElement?.classList.contains("empty-surface")).toBe(true);
   });

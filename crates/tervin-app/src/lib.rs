@@ -41,6 +41,7 @@ pub mod tasks;
 pub mod tmux_cc;
 pub mod trigger_capture;
 pub mod window;
+pub mod work;
 
 use parking_lot::RwLock;
 use shell_integration::ShellAliases;
@@ -1152,6 +1153,13 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_forget_all,
             // background work
             commands::tasks_list,
+            // the work model: a Spec is its file and its review state
+            work::spec_list,
+            work::spec_read,
+            work::spec_save,
+            work::spec_approve,
+            work::spec_resolve_question,
+            work::spec_validate,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,

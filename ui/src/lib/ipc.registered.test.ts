@@ -39,8 +39,16 @@ const HOST_LIB_RS = join(LIB, "..", "..", "..", "crates", "tervin-app", "src", "
  */
 const INVOCATION = /\binvoke\s*(?:<[\s\S]*?>)?\s*\(\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]/g;
 
-/** `commands::name` inside `generate_handler![ ... ]`. */
-const REGISTRATION = /commands::([a-z_0-9]+)/g;
+/**
+ * `commands::name` or `work::name` inside `generate_handler![ ... ]`.
+ *
+ * Two module names and not a general `<mod>::<name>`, because the alternation is the
+ * question worth asking out loud: a third module of commands is a decision somebody
+ * makes, and a pattern that matched any path would let one arrive unnoticed.
+ * `crates/tervin-app/src/work.rs` is the second, and it holds the work model's own
+ * commands for the reason its header gives.
+ */
+const REGISTRATION = /(?:commands|work)::([a-z_0-9]+)/g;
 
 /** Every shipping source file, excluding tests: a test may name a command that never ships. */
 function shippingSources(dir: string): string[] {

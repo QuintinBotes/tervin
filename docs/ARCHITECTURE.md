@@ -1064,6 +1064,32 @@ arrives from a person and a surface that silently omitted the half it did not un
 lying about what the file says. `no_route_here_writes_or_runs_anything` in `workspace_dir.rs`
 scans this module's source too, for the reason the paragraph above gives about the other three.
 
+**`tervin-app/src/work.rs` is where the file and the row meet, and it is the only place they
+do.** The six `spec_*` commands of spec section 8.5 live there rather than in `commands.rs`,
+which is a second file of `#[tauri::command]`s and therefore carries a second path argument in
+its own `//!` header; `every_command_here_is_named_in_the_path_argument_above` holds it the way
+`the_path_audit_names_every_command_that_takes_one` holds the first. None of the six takes a path
+from the webview: each names a `SpecId`, the row's stored slug decides the file, and a slug that
+is not a file name is refused by `spec_file` before anything is opened, on the read routes as
+well as on the write one. `spec_list` is the only route that discovers anything, and it reuses
+`workspace_dir`'s own two numbers rather than inventing a pair: at most `MAX_MEMBERS` files, and
+`MAX_MEMBER_BYTES` per file read from the directory entry so an enormous file is *named* without
+being read. A symlink is skipped rather than followed, because a cloned repository can link to
+`/`. `spec_save` is the one write, atomic through a rename, and it is ungated for
+`notebook_save`'s reason: consent gates a committed command line reaching a prompt, and saving a
+document is not that.
+
+**A spec file the board has never seen is adopted as a `Draft`, which is a write on a read and
+is written down because it is surprising.** The alternative is a summary with no `SpecStatus` at
+all, and then every command that names a Spec carries a second arm for a Spec with no identity
+yet. `Draft` is not a guess: it is "being written, not yet asked to be reviewed", which is the
+true state of a file nobody in this database has reviewed. The id comes from the file's
+frontmatter where it names one, because that is what survives a rename of the slug; where it does
+not, one is minted and stored and is **not** written back into the file, because section 8.2 says
+the file is written only by `spec_save` on an explicit Save. A frontmatter id that disagrees with
+the stored one is reported as a finding rather than reconciled: picking one silently would either
+move the review state to a new Spec or ignore what the file says.
+
 ## Compiling is not running, and one enum says which
 
 `tervin-core/src/platform/` answers two questions that used to have two enums between them: *which

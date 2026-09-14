@@ -32,6 +32,18 @@ pub fn workspace_db() -> PathBuf {
     data_dir().join("workspace.sqlite3")
 }
 
+/// The board's database: Specs, Tasks, Roles, verdicts and gate requests.
+///
+/// A second file rather than a second set of tables in [`workspace_db`], and
+/// `tervin-work`'s `store.rs` opens with the argument. The mechanical half is
+/// `PRAGMA user_version`, which is one number per database: two crates migrating one
+/// file would each stamp it with their own schema version and each refuse the other's.
+/// The product half is the ledger, which lives in the file above under append-only
+/// triggers while the board's rows are edited constantly.
+pub fn board_db() -> PathBuf {
+    data_dir().join("board.sqlite3")
+}
+
 /// Generated shell-integration scripts.
 pub fn shell_dir() -> PathBuf {
     config_dir().join("shell")

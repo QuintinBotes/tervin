@@ -4913,6 +4913,7 @@ dependencies = [
  "tempfile",
  "terminal-core",
  "tervin-core",
+ "tervin-work",
  "thiserror 2.0.20",
  "tokio",
  "tracing",

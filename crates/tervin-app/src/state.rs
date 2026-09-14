@@ -934,6 +934,13 @@ pub struct AppState {
     /// nothing.
     secure_input: RwLock<HashSet<PaneId>>,
     pub store: Arc<Store>,
+    /// The board: Specs, Tasks, Roles, verdicts and gate requests.
+    ///
+    /// A second database beside `store`, and `tervin_core::paths::board_db` carries the
+    /// argument for why the two are not one file. An `Arc` for `completions`' reason: a
+    /// command takes a handle and hands it to the blocking pool without carrying the
+    /// whole of `AppState` along.
+    pub work: Arc<tervin_work::Store>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -1112,6 +1119,10 @@ impl AppState {
         tervin_core::paths::ensure_dirs()?;
 
         let store = Arc::new(Store::open(&tervin_core::paths::workspace_db())?);
+        // Opened here rather than lazily on the first Spec command, because the
+        // migration is what `open` does and a migration that ran on a keystroke would
+        // happen while somebody was waiting for a list.
+        let work = Arc::new(tervin_work::Store::open(&tervin_core::paths::board_db())?);
         let rules = Arc::new(RulesEngine::new());
         for rule in rules_engine::default_rules() {
             rules.add_rule(rule);
@@ -1241,6 +1252,7 @@ impl AppState {
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
             store,
+            work,
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),

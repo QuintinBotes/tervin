@@ -266,7 +266,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    fn new(code: &str, message: impl std::fmt::Display) -> Self {
+    pub(crate) fn new(code: &str, message: impl std::fmt::Display) -> Self {
         Self {
             code: code.to_string(),
             message: message.to_string(),
@@ -280,10 +280,14 @@ impl<E: std::fmt::Display> From<E> for CommandError {
     }
 }
 
-type Result<T> = std::result::Result<T, CommandError>;
+pub(crate) type Result<T> = std::result::Result<T, CommandError>;
 
 /// Run blocking work off the async runtime.
-async fn blocking<T, F>(f: F) -> Result<T>
+///
+/// `pub(crate)` since phase 3: `work.rs` is a second file of `#[tauri::command]`s and
+/// every one of them is database work. A second copy of this helper there would be a
+/// second answer to the question the module header above opens with.
+pub(crate) async fn blocking<T, F>(f: F) -> Result<T>
 where
     F: FnOnce() -> Result<T> + Send + 'static,
     T: Send + 'static,

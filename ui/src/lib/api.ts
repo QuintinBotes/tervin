@@ -4170,6 +4170,168 @@ export const tasksList = () => invoke<Task[]>("tasks_list");
  */
 export const TASK_EVENT = "task://changed";
 
+// ----------------------------------------------------- the work model: Specs
+
+/**
+ * Where a Spec is in its own lifecycle. `tervin_core::work::SpecStatus`, five arms.
+ *
+ * Five and not Forge's eight, and the reason is that crate's: Forge's three extra arms
+ * are review decisions a Tervin Spec does not route through. A word arriving here that
+ * this union does not name means the host is newer than the interface.
+ */
+export type SpecStatus = "draft" | "clarifying" | "approved" | "executing" | "done";
+
+/** How many agents a Task launched under a Spec runs with. */
+export type ExecutionMode = "single_agent" | "supervised_multi_agent";
+
+/**
+ * One Spec, as a row in the list.
+ *
+ * Every count is of something read from the file rather than of something the board
+ * decided. `criteria_met` over `criteria_total` is the only fraction in this group and
+ * it is a real one: the criteria somebody wrote are the denominator, which is the rule
+ * `docs/INDICATION.md` states and the reason no other count here has a total.
+ */
+export interface SpecSummary {
+  id: string;
+  /** The `<slug>` of `.tervin/specs/<slug>.md`, which is how the Spec is found. */
+  slug: string;
+  title: string;
+  status: SpecStatus;
+  /** The file's absolute path, which is what a reader copies into an editor. */
+  path: string;
+  repos: string[];
+  execution_mode: ExecutionMode;
+  skill_profile: string | null;
+  open_questions: number;
+  criteria_total: number;
+  criteria_met: number;
+  /** How many lines of the file the host could not place in a section. */
+  unparsed_lines: number;
+  /**
+   * Why the file could not be read, or its header could not be parsed.
+   *
+   * `null` is "nothing went wrong" and never "nothing was checked". A Spec too large to
+   * read is still in the list, with this saying so, because a file left out of a list
+   * looks exactly like a file that is not there.
+   */
+  problem: string | null;
+  /** Whether the directory held more spec files than the host lists. */
+  listing_truncated: boolean;
+  updated_at: string;
+  approved_at: string | null;
+}
+
+/** One acceptance criterion, as the checklist item the file holds. */
+export interface SpecCriterion {
+  text: string;
+  met: boolean;
+  /** The test the item named, where it named one. */
+  test_name: string | null;
+}
+
+/** One open question, joined to the resolution the board holds for it. */
+export interface SpecQuestion {
+  /** The board's row id. `specResolveQuestion` names one question by this. */
+  id: string;
+  text: string;
+  resolution: string | null;
+  resolved_at: string | null;
+}
+
+/**
+ * Something validation found, and whether it stands between this Spec and approval.
+ *
+ * `blocks_approval` is a field rather than a severity word with a rule attached, because
+ * the two questions have different answers: no acceptance criteria is worth saying and
+ * stops nobody, and an unresolved question stops everybody.
+ */
+export interface SpecFinding {
+  /** `frontmatter`, `section`, `question`, `file`, `identity`. */
+  kind: string;
+  message: string;
+  blocks_approval: boolean;
+}
+
+/** A Spec in full: the row, the file, and what the two say together. */
+export interface SpecDetail {
+  summary: SpecSummary;
+  /** The file exactly as it is on disk. Empty where it could not be read. */
+  text: string;
+  requirements: string;
+  criteria: SpecCriterion[];
+  questions: SpecQuestion[];
+  constraints: string;
+  decisions: string;
+  /**
+   * Every line the host could not classify, verbatim and in the file's order.
+   *
+   * Section 6's clause for this surface: unparsed lines are shown raw. A surface that
+   * dropped them would be quietly incomplete about somebody's own document.
+   */
+  raw: string[];
+  read_problem: string | null;
+  frontmatter_problem: string | null;
+  findings: SpecFinding[];
+  /** How many Tasks the board holds under this Spec. The rows are the Board's. */
+  task_count: number;
+}
+
+/** What `specApprove` did, or why it did nothing. */
+export interface SpecApproval {
+  approved: boolean;
+  /** Why not, in the words the surface shows. `null` when it was approved. */
+  refused_because: string | null;
+  /** How many Tasks moved out of `backlog` into `ready_for_agent`. */
+  promoted: number;
+  spec: SpecDetail;
+}
+
+/**
+ * Every Spec in the open project.
+ *
+ * A Spec is two halves and this reads both: the file under `.tervin/specs/`, which is
+ * committed and arrives with `git clone`, and the review state the board holds for it.
+ * A file the board has never seen is adopted as a draft, so the list is the files and
+ * the database follows them rather than the other way round.
+ */
+export const specList = () => invoke<SpecSummary[]>("spec_list");
+
+/** One Spec in full, including everything validation has to say about it. */
+export const specRead = (specId: string) => invoke<SpecDetail>("spec_read", { specId });
+
+/**
+ * Write a Spec's file back, and send it for review again.
+ *
+ * The only route in the product that writes `.tervin/specs/<slug>.md`, which is spec
+ * section 8.2's rule: the file is written on an explicit Save and at no other moment.
+ * The write is atomic, so a half-written Spec never replaces a whole one.
+ */
+export const specSave = (specId: string, text: string) =>
+  invoke<SpecDetail>("spec_save", { specId, text });
+
+/**
+ * Approve a Spec, and promote every Task filed under it.
+ *
+ * Refused rather than failed when something is open: the answer carries
+ * `refused_because` and the Spec as it stands, because the reader is looking at the
+ * open question and can resolve it without leaving the screen.
+ */
+export const specApprove = (specId: string) => invoke<SpecApproval>("spec_approve", { specId });
+
+/**
+ * Answer one of a Spec's open questions.
+ *
+ * The answer is the board's and the file is not touched. A resolution written into
+ * somebody's committed markdown would be an edit nobody asked for, and Save is the
+ * control that edits the file.
+ */
+export const specResolveQuestion = (specId: string, questionId: string, resolution: string) =>
+  invoke<SpecDetail>("spec_resolve_question", { specId, questionId, resolution });
+
+/** What is missing from a Spec, and which of it stops an approval. */
+export const specValidate = (specId: string) => invoke<SpecFinding[]>("spec_validate", { specId });
+
 // ------------------------------------------------------- external control
 
 /**

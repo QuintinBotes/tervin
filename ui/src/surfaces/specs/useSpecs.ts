@@ -1,0 +1,242 @@
+/**
+ * The Specs surface's hook: the files, their review state, and the words for both.
+ *
+ * A Spec is two halves and this reads both through one command group. The file lives at
+ * `.tervin/specs/<slug>.md`, committed and versioned with the code it describes; the
+ * review state lives in the board's database. `crates/tervin-app/src/work.rs` is where
+ * they meet, and nothing on this side re-derives either.
+ *
+ * **Every sentence the surface says is here.** That is the rule the seven surfaces phase
+ * 2c re-composed are built to, and Specs joins it for the header line: `SpecsSurface.tsx`
+ * draws `{header.line}` rather than composing a sentence in its JSX, which is what lets
+ * `design/prose.test.ts` measure the line against the budget by reading this module.
+ *
+ * **What the host could not do is drawn, not swallowed.** A read that failed leaves
+ * `problem` set and the list as it was; a refused approval leaves `refusal` set and the
+ * Spec where it stood. Neither is thrown away, because the reader is standing in front of
+ * the question and can act on the answer.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
+
+/** The word a `SpecStatus` is drawn as. A status is a word, never only a tint. */
+export const SPEC_STATUS_WORD: Record<api.SpecStatus, string> = {
+  draft: "draft",
+  clarifying: "clarifying",
+  approved: "approved",
+  executing: "executing",
+  done: "done",
+};
+
+/**
+ * The header a reader arrives at: whose plan is on screen, and where its edits land.
+ *
+ * The two arms are two different things a reader can be looking at, and the second is
+ * the one that was here before phase 3 moved this surface: a Thread's plan, with the
+ * runtime's own name for itself and the placement of its checkout.
+ *
+ * **`placement` is absent rather than assumed, and the third clause is why this is not a
+ * ternary.** `ThreadView.placement` is null for a Thread this window did not start, and
+ * "its own copy of the repo" is a claim about a checkout somebody watched being made.
+ * Guessing it is the one thing this line must not do: a reader who believes an agent is
+ * confined to a worktree, and is wrong, approves a plan on that belief.
+ */
+export function specsHeader(
+  thread: ThreadView | null,
+  proposedBy: string,
+): { title: string; line: string } {
+  const placement = thread?.placement ?? null;
+  const provenance = [
+    thread ? proposedBy : "Specs are the files under .tervin/specs in this project",
+    !thread
+      ? "Tervin reads them and writes one only when you press Save"
+      : placement?.kind === "isolated"
+        ? `${placement.worktree.branch} · its own copy of the repo; it cannot see your uncommitted work`
+        : placement?.kind === "shared"
+          ? "your project directory; it edits the files you are looking at"
+          : "where its edits land was not recorded for this Thread",
+  ].join(" · ");
+  return { title: thread?.title ?? "Specs", line: provenance };
+}
+
+/** What the surface reads and what it can do about it. */
+export interface SpecsView {
+  /** Every Spec in the project, or the empty list once the read has answered. */
+  specs: api.SpecSummary[];
+  /** False until the first read has answered either way. Nothing is claimed before. */
+  loaded: boolean;
+  /** Why the list could not be read, in the host's own words. */
+  problem: string | null;
+  /** Whether the host said it listed fewer files than the directory holds. */
+  truncated: boolean;
+  selectedId: string | null;
+  detail: api.SpecDetail | null;
+  /** The reader's edit of the file, or `null` while it is untouched. */
+  draft: string | null;
+  /** Whether a write is in flight. Every control that writes is dim while it is. */
+  busy: boolean;
+  /** Why the last approval did nothing, in the host's own words. */
+  refusal: string | null;
+  select: (id: string) => void;
+  edit: (text: string) => void;
+  save: () => void;
+  approve: () => void;
+  resolve: (questionId: string, resolution: string) => void;
+  /**
+   * Read the file again and report what validation finds now.
+   *
+   * The surface reads a Spec when it is selected and does not watch the file: a
+   * `git pull` or an edit in somebody's editor changes what is on disk under a reader
+   * who is still looking at what was there. This is the control that answers that, and
+   * the sentence beside it says the file is not watched rather than implying it is.
+   */
+  revalidate: () => void;
+}
+
+export function useSpecs(): SpecsView {
+  const pushNotice = useWorkspace((s) => s.pushNotice);
+  const [specs, setSpecs] = useState<api.SpecSummary[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<api.SpecDetail | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+
+  // Read once on mount. Not a poll: a spec file changes when somebody edits it, and a
+  // directory walk every second would be a walk nobody asked for on a surface that is
+  // usually being read rather than changed.
+  useEffect(() => {
+    let live = true;
+    void api
+      .specList()
+      .then((found) => {
+        if (!live) return;
+        setSpecs(found);
+        setProblem(null);
+        setLoaded(true);
+      })
+      .catch((e: unknown) => {
+        if (!live) return;
+        // Kept rather than swallowed. An empty list drawn over a read that failed would
+        // say this project has no Specs, which is a different fact from not knowing.
+        setProblem(describeError(e));
+        setLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const select = useCallback((id: string) => {
+    setSelectedId(id);
+    setDraft(null);
+    setRefusal(null);
+    void api
+      .specRead(id)
+      .then(setDetail)
+      .catch((e: unknown) => {
+        setDetail(null);
+        setProblem(describeError(e));
+      });
+  }, []);
+
+  const adopt = useCallback((next: api.SpecDetail) => {
+    setDetail(next);
+    setDraft(null);
+    // The row in the list moves with the detail, so the status chip beside the name is
+    // not one write behind what the reader just did.
+    setSpecs((current) =>
+      current.map((row) => (row.id === next.summary.id ? next.summary : row)),
+    );
+  }, []);
+
+  const edit = useCallback((text: string) => setDraft(text), []);
+
+  const save = useCallback(() => {
+    if (!detail || draft === null) return;
+    setBusy(true);
+    void api
+      .specSave(detail.summary.id, draft)
+      .then((next) => {
+        adopt(next);
+        pushNotice(`Saved ${next.summary.path}`);
+      })
+      .catch((e: unknown) => pushNotice(describeError(e)))
+      .finally(() => setBusy(false));
+  }, [adopt, detail, draft, pushNotice]);
+
+  const approve = useCallback(() => {
+    if (!detail) return;
+    setBusy(true);
+    setRefusal(null);
+    void api
+      .specApprove(detail.summary.id)
+      .then((answer) => {
+        adopt(answer.spec);
+        // A refusal is an answer rather than a failure: the reader is looking at the
+        // open question and can resolve it without leaving the screen.
+        if (!answer.approved) setRefusal(answer.refused_because);
+        else if (answer.promoted > 0) {
+          pushNotice(
+            answer.promoted === 1
+              ? "Approved. One Task under this Spec is now ready for an agent."
+              : `Approved. ${answer.promoted} Tasks under this Spec are now ready for an agent.`,
+          );
+        }
+      })
+      .catch((e: unknown) => pushNotice(describeError(e)))
+      .finally(() => setBusy(false));
+  }, [adopt, detail, pushNotice]);
+
+  const revalidate = useCallback(() => {
+    if (!detail) return;
+    const id = detail.summary.id;
+    setBusy(true);
+    void api
+      .specValidate(id)
+      .then((findings) => {
+        // Only the findings. `specValidate` re-reads the file and answers about it; the
+        // reader's unsaved edit is theirs and is not overwritten by a check.
+        setDetail((current) =>
+          current && current.summary.id === id ? { ...current, findings } : current,
+        );
+      })
+      .catch((e: unknown) => pushNotice(describeError(e)))
+      .finally(() => setBusy(false));
+  }, [detail, pushNotice]);
+
+  const resolve = useCallback(
+    (questionId: string, resolution: string) => {
+      if (!detail) return;
+      setBusy(true);
+      void api
+        .specResolveQuestion(detail.summary.id, questionId, resolution)
+        .then(adopt)
+        .catch((e: unknown) => pushNotice(describeError(e)))
+        .finally(() => setBusy(false));
+    },
+    [adopt, detail, pushNotice],
+  );
+
+  return {
+    specs,
+    loaded,
+    problem,
+    truncated: specs.some((row) => row.listing_truncated),
+    selectedId,
+    detail,
+    draft,
+    busy,
+    refusal,
+    select,
+    edit,
+    save,
+    approve,
+    resolve,
+    revalidate,
+  };
+}

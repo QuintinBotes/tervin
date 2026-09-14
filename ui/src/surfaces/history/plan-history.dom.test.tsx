@@ -404,6 +404,14 @@ describe("the section label, at the twelve call sites this slice owns", () => {
         "Slowest here",
         dayKicker,
         "history",
+        // The Specs surface draws two: the kicker over its title, and the label over the
+        // project's spec files. The second arrived in phase 3 with the half of that
+        // surface that reads `.tervin/specs/`, and it is a section label in the ordinary
+        // sense: a name over a region, in the same role every other word in this list is
+        // in. The other labels that region draws are behind a selection and so are not
+        // here, for the reason the note below the assertion gives about "As the agent
+        // wrote it".
+        "spec files",
         "specs",
       ].sort(),
     );

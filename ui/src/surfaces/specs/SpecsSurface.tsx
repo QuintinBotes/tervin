@@ -44,6 +44,8 @@ import { deckGroup, threadStatus } from "../../lib/threadstate";
 import { beginReorderDrag } from "../../lib/reorder";
 import { Shortcut } from "../../components/Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
+import { SpecFiles } from "./SpecFiles";
+import { specsHeader, useSpecs } from "./useSpecs";
 import { applyStepsToMarkdown, stepsFromMarkdown } from "../../lib/plansteps";
 import { containsPane } from "../../lib/panes";
 import { t } from "../../lib/strings";
@@ -230,8 +232,28 @@ export function forgetPlanRevisions(): void {
   revisions.clear();
 }
 
+/**
+ * The surface's own frame, written once because three return paths draw it.
+ *
+ * Two regions in one column, and each owns its own scroll. A single scroller over both
+ * would leave the plan region with no definite height, and the editable box inside it
+ * resolves `flex: 1` against that height: with no height to resolve against it collapses
+ * to its first two lines, which is the defect "make the edit screen full height please"
+ * was reported against.
+ */
+const SURFACE: React.CSSProperties = {
+  gap: "var(--sp-4)",
+  padding: "var(--sp-4)",
+  minWidth: 0,
+  minHeight: 0,
+};
+
 export function SpecsSurface() {
   const s = useWorkspace();
+  // The other half of this surface: the project's spec files and their review state.
+  // Read here rather than inside `SpecFiles`, because the two early returns below
+  // draw it too and a hook called after a conditional return is a different hook count.
+  const specs = useSpecs();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
 
   // The latest plan the agent proposed. Append-only history means "latest" is the
@@ -654,6 +676,22 @@ export function SpecsSurface() {
     thread?.runtimeId ??
     t("plan.proposedBy.fallback");
 
+  /**
+   * The header and the spec files, which every one of this surface's three shapes draws.
+   *
+   * Built here rather than in each return path, which is this file's own rule about
+   * `saveToFile` one screen down: one definition rendered three times cannot come apart
+   * the way three copies can. Above the early returns because `proposedBy` is, and
+   * because a reader with no Thread selected still has a project full of Specs to read.
+   */
+  const header = specsHeader(thread ?? null, proposedBy);
+  const head = (
+    <>
+      <SurfaceHeader kicker="specs" title={header.title} line={header.line} />
+      <SpecFiles specs={specs} />
+    </>
+  );
+
   // **Above every early return, because this is a hook.**
   //
   // It sat below them and crashed the workspace on the first render that took one:
@@ -750,8 +788,11 @@ export function SpecsSurface() {
 
   if (!thread) {
     return (
-      // Centred as a block, because this is the whole of the surface rather than a
-      // panel's missing rows. `.empty-surface` carries the argument.
+      <div className="col grow" style={SURFACE}>
+        {head}
+        <section className="col grow" data-testid="specs-plan-gate" style={{ minWidth: 0, minHeight: 0 }}>
+      {/* Centred as a block, because this is the whole of the plan gate rather than a
+          panel's missing rows. `.empty-surface` carries the argument. */}
       <div className="empty-surface">
         {/* What is absent and the way out, and nothing after it. The clause that used to
             follow — every step and the files it expects to touch, before anything is
@@ -763,11 +804,16 @@ export function SpecsSurface() {
           Agents, where a Thread starts and its plan appears here.
         </div>
       </div>
+        </section>
+      </div>
     );
   }
 
   if (!proposed) {
     return (
+      <div className="col grow" style={SURFACE}>
+        {head}
+        <section className="col grow" data-testid="specs-plan-gate" style={{ minWidth: 0, minHeight: 0 }}>
       <div className="empty-surface">
         <div className="empty">
         {/* Not "<title> has not proposed a plan": a title is derived from the first
@@ -829,6 +875,8 @@ export function SpecsSurface() {
           </>
         )}
       </div>
+      </div>
+        </section>
       </div>
     );
   }
@@ -1043,34 +1091,10 @@ export function SpecsSurface() {
   // to the question the surface exists to ask.
   const status = threadStatus(thread, s.pendingApprovals);
 
-  /**
-   * The one line under the title: who is working, on what branch, and where its edits go.
-   *
-   * Three facts and one sentence, which is the redesign's rule for this slot — and every
-   * one of them is read off the Thread rather than composed. The runtime's plain name
-   * comes from the plan event itself, which carries the runtime's own `display_name`, so
-   * the surface says "Claude Code" and never `claude-code`.
-   *
-   * **`placement` is absent rather than assumed, and the third arm is why this is not a
-   * ternary.** `ThreadView.placement` is null for a Thread this window did not start —
-   * one observed in a pane, or one read back after a restart — and "its own copy of the
-   * repo" is a claim about a checkout somebody watched being made. Guessing it is the
-   * one thing this line must not do: a reader who believes an agent is confined to a
-   * worktree, and is wrong, approves a plan on that belief.
-   *
-   * "at HEAD" is a fact about how the checkout is cut rather than a flourish:
-   * `git worktree add -b <branch> <path>` with no start point branches from HEAD, so the
-   * agent's tree holds the last commit and none of the working tree beside it.
-   */
-  const placement = thread.placement;
-  const provenance = [
-    proposedBy,
-    placement?.kind === "isolated"
-      ? `${placement.worktree.branch} · its own copy of the repo; it cannot see your uncommitted work`
-      : placement?.kind === "shared"
-        ? "your project directory; it edits the files you are looking at"
-        : "where its edits land was not recorded for this Thread",
-  ].join(" · ");
+  // The line under the title moved to `useSpecs.ts` with the rest of this surface's
+  // words when phase 3 gave Specs a hook: `specsHeader` is where the three facts and the
+  // absent-rather-than-assumed placement are argued now, and `design/prose.test.ts`
+  // measures it there. What stays here is `proposedBy`, which the plan region reads too.
 
   /**
    * The controls that act on the plan document, in one row for both views.
@@ -1193,16 +1217,16 @@ export function SpecsSurface() {
     // `grow` and the two `min-*: 0`, which is the shape every surface in this product is a
     // flex child of `<main>` with: without them the column sizes to its content and the
     // scroller below has nothing to clip against.
-    <div
-      className="col grow"
-      style={{ gap: "var(--sp-4)", padding: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
-    >
-      {/* "specs", not "plan": the kicker is the *surface's* name in the machine
-          vocabulary, and this component has drawn Specs since phase 2b. A kicker naming a
-          surface the switcher does not have would tell a reader they were somewhere that
-          does not exist. */}
-      <SurfaceHeader kicker="specs" title={thread.title} line={provenance} />
-
+    <div className="col grow" style={SURFACE}>
+      {head}
+      {/* The plan gate, which is the half of this surface phase 3 migrated. Its own
+          region rather than more rows under the files, because a reader scrolling the
+          project's Specs must not move the decision out from under themselves. */}
+      <section
+        className="col grow"
+        data-testid="specs-plan-gate"
+        style={{ gap: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
+      >
       {/* The control row, which is the surface's own state before it is its controls: what
           the agent is doing, and when the plan on screen was proposed. Both are drawn
           beside the buttons rather than above them because they are the two facts that
@@ -1733,6 +1757,7 @@ export function SpecsSurface() {
           {guidance}
         </span>
       </div>
+      </section>
     </div>
   );
 }

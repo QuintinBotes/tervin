@@ -344,14 +344,17 @@ const CLAUSE_BUDGET = 204;
  * the module and the pattern instead, per surface, and the first test below fails on a
  * surface that draws a line and has no entry here.
  *
- * `in` is the module the strings live in when it is not the file that draws them.
- * `surfaces/specs/SpecsSurface.tsx` is the one entry with no `in`, because Specs still
- * writes `<SurfaceHeader>` with its provenance built beside it.
+ * `in` is the module the strings live in when it is not the file that draws them, which
+ * since phase 3 is every one of them: Specs was the last entry without one, and its
+ * provenance moved into `useSpecs.ts` with the rest of that surface's words. It still
+ * writes a v2 `<SurfaceHeader>` rather than its own markup, which is a fact about the
+ * component it draws and not about where its sentence lives.
  */
 const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
   "surfaces/specs/SpecsSurface.tsx": {
+    in: "surfaces/specs/useSpecs.ts",
     from: /const provenance = \[[\s\S]*?\]\.join/,
-    why: "The agent's own name for itself, then where its edits land. Only the second half is this repository's to write, and it is the half measured.",
+    why: "The agent's own name for itself, then where its edits land, or, with no Thread selected, what a Spec is and when Tervin writes one. Only this repository's half is measured: a runtime's name for itself is data.",
   },
   "surfaces/agents/AgentsSurface.tsx": {
     in: "surfaces/agents/useAgents.ts",

@@ -823,6 +823,18 @@ const SITES: Site[] = [
   },
 
   {
+    file: "surfaces/specs/SpecFiles.tsx",
+    says: "No Specs in this project yet.",
+    kind: "list",
+    routes: [{ path: ".tervin/specs/" }],
+    because:
+      "The same refusal Workflows and the .tervin/ panel make, and one clause sharper. " +
+      "A Spec is a committed file, so the thing that fills this list is somebody writing " +
+      "one in the repository; `spec_save` writes a Spec that is already there and creates " +
+      "none, so a New Spec button here would offer a capability this task does not have.",
+  },
+
+  {
     file: "surfaces/specs/SpecsSurface.tsx",
     says: "No Thread selected.",
     kind: "list",
@@ -1231,6 +1243,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
+  "surfaces/specs/SpecFiles.tsx": { sites: true },
   "surfaces/specs/SpecsSurface.tsx": { sites: true },
   "components/ProjectInstructions.tsx": { sites: true },
   "components/PromptHistory.tsx": { sites: true },
@@ -1589,7 +1602,8 @@ describe("an empty state names one action and the route to it", () => {
     // the list, and it is also the easiest route to reach for when writing a sentence is
     // hard. Pinned by name so a new one is a decision made here rather than a drift.
     //
-    // Six since 2c's retirement task, and the two that left were the retired components'
+    // Seven since phase 3 gave Specs its own list, six before it, and the two that left
+    // in 2c were the retired components'
     // duplicates rather than refusals somebody argued away: `SettingsPanel.tsx` drew the
     // audit log's "the rules engine's own writes" that `surfaces/settings/rules.tsx` draws
     // below, and `ReviewPanel.tsx` computed the three sentences `useChanges` computes now,
@@ -1617,6 +1631,12 @@ describe("an empty state names one action and the route to it", () => {
       "surfaces/settings/SettingsSurface.tsx: (computed)",
       "surfaces/settings/SettingsSurface.tsx: The events-by-channel matrix is not built in this tree yet",
       "components/ConnectionsPanel.tsx: An arrangement is the tabs and panes you are in",
+      // Specs, since phase 3, and it is the `.tervin/` refusal one clause sharper. A Spec
+      // is a committed file that arrives with `git clone`, so what fills this list is
+      // somebody writing one in the repository; `spec_save` writes a Spec that is already
+      // there and creates none, so a New Spec button here would offer a capability the
+      // product does not have.
+      "surfaces/specs/SpecFiles.tsx: No Specs in this project yet.",
       "components/ProjectInstructions.tsx: No instruction files here.",
       // The audit log, on the surface that draws it. The rules engine writes the log and
       // Settings reads it, so there is nothing here a reader could press that would put a
@@ -1657,7 +1677,19 @@ function chordFor(action: string): string {
  * being an apology — neither is visible from the source scan, which reads branches it
  * cannot know are exclusive.
  */
-function routeOf(container: HTMLElement): { text: string; caps: string[] } {
+/**
+ * The Specs surface's plan gate, which is one of its two regions.
+ *
+ * Phase 3 folded the plan review into a surface that also lists the project's Specs, so
+ * "the first empty state on this surface" stopped being a question with one answer.
+ */
+function planGate(container: HTMLElement): ParentNode {
+  const region = container.querySelector('[data-testid="specs-plan-gate"]');
+  expect(region, "the Specs surface drew no plan gate").not.toBeNull();
+  return region!;
+}
+
+function routeOf(container: ParentNode): { text: string; caps: string[] } {
   const nodes = [...container.querySelectorAll(".empty, .empty-row")];
   expect(nodes.length, "no empty state was drawn").toBeGreaterThan(0);
   const node = nodes[0] as HTMLElement;
@@ -1754,7 +1786,11 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
 
   it("the_plan_surface_offers_the_chord_that_reaches_agents", () => {
     const { container } = render(<SpecsSurface />);
-    const { text, caps } = routeOf(container);
+    // Scoped to the plan gate, because Specs draws two regions and the other one is a
+    // list of the project's spec files with an empty state of its own. `routeOf` reads
+    // the first `.empty` it finds, and which region that is would otherwise depend on
+    // whether a backend answered.
+    const { text, caps } = routeOf(planGate(container));
     expect(text).toContain("No Thread selected");
     expect(caps).toEqual([chordFor("surface.agents")]);
   });
@@ -1809,7 +1845,11 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // offer at all, which the source scan records and this proves is not a chord.
     planThread({ level: "supported" }, "claude-code", [PLAN_MODE]);
     const { container } = render(<SpecsSurface />);
-    const { text, caps } = routeOf(container);
+    // Scoped to the plan gate, because Specs draws two regions and the other one is a
+    // list of the project's spec files with an empty state of its own. `routeOf` reads
+    // the first `.empty` it finds, and which region that is would otherwise depend on
+    // whether a backend answered.
+    const { text, caps } = routeOf(planGate(container));
     expect(text).toContain("has not proposed a plan");
     expect(caps).toEqual([chordFor("thread.new")]);
   });
@@ -1825,7 +1865,11 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "started in plan mode; otherwise a file written into the plans directory is the plan.";
     planThread({ level: "partial", note }, "claude-code", [PLAN_MODE]);
     const { container } = render(<SpecsSurface />);
-    const { text, caps } = routeOf(container);
+    // Scoped to the plan gate, because Specs draws two regions and the other one is a
+    // list of the project's spec files with an empty state of its own. `routeOf` reads
+    // the first `.empty` it finds, and which region that is would otherwise depend on
+    // whether a backend answered.
+    const { text, caps } = routeOf(planGate(container));
     expect(text).toContain(note);
     expect(text).not.toContain("does not report plans");
     expect(caps).toEqual([chordFor("thread.new")]);
@@ -1844,7 +1888,11 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "plan mode.";
     planThread({ level: "partial", note }, "codex", []);
     const { container } = render(<SpecsSurface />);
-    const { text, caps } = routeOf(container);
+    // Scoped to the plan gate, because Specs draws two regions and the other one is a
+    // list of the project's spec files with an empty state of its own. `routeOf` reads
+    // the first `.empty` it finds, and which region that is would otherwise depend on
+    // whether a backend answered.
+    const { text, caps } = routeOf(planGate(container));
     expect(text).toContain(note);
     expect(text).not.toContain("Start mode");
     // And no route offered either: `New Thread` is only an answer because of the mode

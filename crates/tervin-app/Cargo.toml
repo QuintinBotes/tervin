@@ -24,6 +24,7 @@ session-manager.workspace = true
 file-index.workspace = true
 agent-runtime.workspace = true
 rules-engine.workspace = true
+tervin-work.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
