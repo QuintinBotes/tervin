@@ -1,0 +1,62 @@
+//! The work model: what a Spec and a Task are, where a Task may go next, and the rows
+//! that hold both.
+//!
+//! Three modules and one rule about which is which.
+//!
+//! - [`status`] is where a Task can be and where it may go: `TaskStatus`, the transition
+//!   table, and the three columns the board draws. It decides moves and stores nothing.
+//! - [`model`] is the rows: a Spec, a Task, what a Task is judged by, who moved it, and
+//!   what is waiting on a person. It holds no SQL.
+//! - [`store`] is the SQLite file, its migration and every query.
+//!
+//! **What is here and what is `tervin-core`'s.** The ids, `SpecStatus`, `ExecutionMode`,
+//! `Isolation`, `GateKind` and `Verdict` live in `tervin_core::work`, because a name
+//! other crates compile against belongs in the crate that depends on nothing.
+//! `TaskStatus` does not, and the reason is the transition table: a status with a table
+//! of legal moves and a persistence layer beneath it is not vocabulary, and
+//! `tervin-core` may not depend on anything to provide either. The two are re-exported
+//! together below so a caller writes one `use`.
+//!
+//! **Nothing here reaches the ledger, git, or a runtime.** A verdict writes a row in
+//! `verdicts` and the Ledger row decision 28 requires is written by the flow in
+//! `tervin-app`, which can see both. Keeping this crate unable to reach the ledger is
+//! what stops the board from ever being the thing that breaks a seal.
+
+// `panic = "abort"` in the release profile means a panic on any thread ends the
+// whole window, so a production panic costs the session rather than one feature.
+// Each one that remains carries an `#[allow]` whose `reason` is the argument for
+// why it cannot fire; a new one has to make that argument or fail the build. What
+// this list covers, and the one route it cannot, is written down in tervin-app's
+// `tests/production_panics.rs`.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::allow_attributes_without_reason
+    )
+)]
+
+pub mod model;
+pub mod status;
+pub mod store;
+
+pub use model::{
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, MoveActor, Role, Spec, SpecQuestion,
+    Task, TaskTransition, VerdictRecord,
+};
+pub use status::{
+    can_transition, column_for, legal_targets, Column, ColumnId, TaskStatus, COLUMNS,
+    TASK_STATUS_TRANSITIONS,
+};
+pub use store::{Store, TaskFilter, WorkError};
+
+// Re-exported rather than re-declared: a caller of this crate needs the whole
+// vocabulary, and a second `SpecStatus` defined here would be the drift the one-list
+// rule exists to prevent.
+pub use tervin_core::{
+    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, Verdict,
+};

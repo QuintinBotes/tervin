@@ -1,0 +1,24 @@
+[package]
+name = "tervin-work"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Tervin's work model: Specs, Tasks, the transition table, roles, gates, and verdicts."
+
+[dependencies]
+tervin-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+parking_lot.workspace = true
+chrono.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+# The same version `block-engine` pins, bundled for the same reason: the board's rows
+# and the Blocks live in one application whose SQLite has to be one library.
+rusqlite = { version = "0.40.1", features = ["bundled"] }
+
+[dev-dependencies]
+# A real file on disk. The migration is half of what these tests check, and an
+# in-memory database is created empty every time, so it can never be the file that
+# already existed.
+tempfile = "3.27.0"

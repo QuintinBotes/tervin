@@ -1,0 +1,562 @@
+//! The rows: a Spec, a Task, what a Task is judged by, who moved it, and what is
+//! waiting on a person.
+//!
+//! Field names come from spec sections 8.1 and 8.3 rather than from convenience, because
+//! the same names are the SQLite columns in [`crate::store`] and the TypeScript in
+//! `ui/src/lib/board.ts`, and a field renamed on the way through is a rename nothing
+//! catches.
+//!
+//! What is **not** here is as deliberate as what is. The `notifications`,
+//! `knowledge_chunks`, `knowledge_vectors`, `memory_notes`, `identity` and
+//! `integrations` tables of section 8.3 belong to phase 8 and are not modelled in this
+//! commit: a table with no reader is a claim about a feature that does not exist, and
+//! the honesty rule does not stop at the interface.
+
+use crate::status::TaskStatus;
+use serde::{Deserialize, Serialize};
+use tervin_core::{
+    ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, ThreadId, Timestamp,
+    Verdict,
+};
+
+/// A fresh identifier for a row this crate owns outright.
+///
+/// A plain `String` rather than a newtype per table, and the line is drawn where
+/// `tervin-core` already drew it. A newtype exists to stop two ids being passed for one
+/// another, and the three that can be are newtypes there: a caller holds a `SpecId`, a
+/// `TaskId` and a `RoleId` at the same moment and could hand over the wrong one. A
+/// criterion, a transition, a verdict and a gate request are each reached *through* the
+/// Task or Spec they belong to, so nothing ever has two of them in hand to confuse.
+///
+/// The prefix is for the same reason `tervin-core`'s ids carry one: a log line or a
+/// database row says what kind of thing it names without a lookup.
+pub fn mint_id(prefix: &str) -> String {
+    format!("{prefix}_{}", uuid::Uuid::new_v4().simple())
+}
+
+/// A Spec: the review state SQLite holds for `.tervin/specs/<slug>.md`.
+///
+/// The text is not here and never will be. Decision 6 puts it in the repository, where
+/// it is versioned with the code it describes and arrives with `git clone`;
+/// `block-engine`'s `spec_file.rs` reads it, under the guard that says nothing on that
+/// path may write. What this row holds is the part of a Spec that is not the file:
+/// where it is in its lifecycle, and when somebody approved it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spec {
+    pub id: SpecId,
+    /// The `<slug>` of the file, which is how the Spec is found on disk.
+    ///
+    /// Kept beside the id rather than derived from the title, because a title is edited
+    /// and a file is renamed, and the id in the frontmatter is what survives both.
+    pub slug: String,
+    pub title: String,
+    pub status: SpecStatus,
+    /// The repositories the Spec's Tasks are launched against, in the file's own order.
+    pub repos: Vec<String>,
+    pub execution_mode: ExecutionMode,
+    /// The skill profile named in the frontmatter, if it names one.
+    pub skill_profile: Option<String>,
+    /// A digest of the file as it was read, or `None` where nothing has hashed it.
+    ///
+    /// The same value the ledger's `runs.spec_hash` carries, so a Run can be tied to the
+    /// text of the Spec that caused it rather than to the Spec's id alone. `None` rather
+    /// than an empty string: the ledger refuses `Some("")` for exactly this field, and
+    /// absence and emptiness are different facts on both sides of that boundary.
+    pub spec_hash: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    /// When `spec_approve` last moved this Spec to `Approved`.
+    pub approved_at: Option<Timestamp>,
+}
+
+/// One of a Spec's Open questions, and its resolution if it has one.
+///
+/// A row rather than a field on [`Spec`] because a question is answered one at a time
+/// and `spec_resolve_question` names one, and because the parser reads the file's
+/// questions in order and this is where that order is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecQuestion {
+    pub id: String,
+    pub spec_id: SpecId,
+    pub text: String,
+    /// The `resolution:` line under the question, where one has been written.
+    pub resolution: Option<String>,
+    pub created_at: Timestamp,
+    pub resolved_at: Option<Timestamp>,
+}
+
+/// A card on the board.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    pub id: TaskId,
+    /// The Spec this Task was filed under, or `None` for a Task somebody created
+    /// directly. Decision 25 turns on this field: a Task with no Spec starts in
+    /// `ready_for_agent`, and a Task with an unapproved one starts in `backlog`.
+    pub spec_id: Option<SpecId>,
+    /// The short human key on the card, such as `T-14`. Not the id, which is a uuid
+    /// nobody reads aloud.
+    pub key: String,
+    pub title: String,
+    /// What the Task asks for, in full. The launch prompt is composed from it.
+    pub body: String,
+    pub status: TaskStatus,
+    pub role_id: Option<RoleId>,
+    pub execution_mode: ExecutionMode,
+    pub isolation: Isolation,
+    /// The branch a launch cut, or `None` before one has. Not the base branch, which is
+    /// the project's and is read at launch time.
+    pub branch: Option<String>,
+    /// The worktree's path as text.
+    ///
+    /// `String` rather than `PathBuf` because the field crosses IPC as JSON, which a
+    /// path that is not UTF-8 could not survive in either direction. `task_launch`
+    /// creates the directory itself, under `tervin_core::paths`, so the case does not
+    /// arise from a path Tervin did not choose.
+    pub worktree: Option<String>,
+    /// The loopback port allocated to this Task's launch, per the morning brief's port
+    /// isolation. `None` until one is allocated, which is phase 3 task 11.
+    pub port: Option<u16>,
+    /// The Thread doing the work, where one is running.
+    pub thread_id: Option<ThreadId>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    /// When the Task was archived. An archived Task keeps its rows and leaves the board;
+    /// decision 28 keeps a rejected Task's worktree until this is set.
+    pub archived_at: Option<Timestamp>,
+}
+
+/// One acceptance criterion of a Task, and whether it has been met.
+///
+/// Decision 8 draws the card's progress bar as criteria met over criteria written, and
+/// **no criteria means no bar**: the count here is the denominator, and it is the only
+/// denominator in this crate. That is why `met_at` is a timestamp rather than a boolean.
+/// A criterion met is an observation with a moment, and a bar drawn from anything else
+/// would be a progress bar whose denominator is not the criteria somebody wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Criterion {
+    pub id: String,
+    pub task_id: TaskId,
+    pub text: String,
+    /// The test that proves it, where the checklist item named one.
+    pub test_name: Option<String>,
+    pub met_at: Option<Timestamp>,
+}
+
+/// Who moved a Task.
+///
+/// **A field rather than an assumption**, because decision 25 makes `spec_approve` a
+/// writer of transition rows: approving a Spec promotes every Task under it, and a row
+/// that recorded those as a person's own drags would put an action in the user's name
+/// that the user did not take.
+///
+/// Stored as the two columns `actor_kind` and `actor_name`, which is the shape
+/// `block-engine`'s ledger already uses for `Actor`. Reading them back is
+/// [`MoveActor::from_columns`], and an unrecognised kind becomes [`MoveActor::Unknown`]
+/// rather than a person: do not drop what you cannot classify, and do not guess at it
+/// either.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MoveActor {
+    /// A person: a drag on the board, or the command that does the same thing.
+    Person,
+    /// `spec_approve`, promoting every Task under the Spec it names (decision 25).
+    SpecApproval { spec_id: SpecId },
+    /// The verdict bar answering a Pr gate (decisions 27 and 28).
+    Verdict { verdict: Verdict },
+    /// A named agent runtime. The name is the runtime's id, never a vendor's brand.
+    Agent { runtime_id: String },
+    /// A kind this build has never heard of, kept as it was found.
+    ///
+    /// A row written by a later build names an actor this one cannot classify. Reading
+    /// it as a person would be the quiet wrong answer, and dropping the row would make
+    /// the Task's history quietly incomplete.
+    ///
+    /// The fields are `stored_kind` and `stored_name` rather than `kind` and `name`
+    /// because the enum is tagged on `kind`, and a variant field of that name would be
+    /// the tag. The prefix also says the true thing: these are the two columns exactly as
+    /// they were found, and this build has not interpreted either.
+    Unknown {
+        stored_kind: String,
+        stored_name: String,
+    },
+}
+
+impl MoveActor {
+    /// The stable word this actor is filed under. Never shown on its own.
+    pub fn kind(&self) -> &str {
+        match self {
+            Self::Person => "person",
+            Self::SpecApproval { .. } => "spec_approval",
+            Self::Verdict { .. } => "verdict",
+            Self::Agent { .. } => "agent",
+            Self::Unknown { stored_kind, .. } => stored_kind,
+        }
+    }
+
+    /// The name within that kind, which for a person is their own absence of one.
+    ///
+    /// Empty for [`MoveActor::Person`] for the reason the ledger gives: the board is
+    /// read on the machine it was written on, a person is the default actor, and a login
+    /// name in every row would be personal data in a file with no need of it.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Person => "",
+            Self::SpecApproval { spec_id } => spec_id.as_str(),
+            Self::Verdict { verdict } => match verdict {
+                Verdict::Approve => "approve",
+                Verdict::SendBack => "send_back",
+                Verdict::Reject => "reject",
+            },
+            Self::Agent { runtime_id } => runtime_id,
+            Self::Unknown { stored_name, .. } => stored_name,
+        }
+    }
+
+    /// Rebuild an actor from the two columns it is stored as.
+    pub fn from_columns(kind: &str, name: &str) -> Self {
+        match kind {
+            "person" => Self::Person,
+            "spec_approval" => Self::SpecApproval {
+                spec_id: SpecId::from_external(name),
+            },
+            "verdict" => match name {
+                "approve" => Self::Verdict {
+                    verdict: Verdict::Approve,
+                },
+                "send_back" => Self::Verdict {
+                    verdict: Verdict::SendBack,
+                },
+                "reject" => Self::Verdict {
+                    verdict: Verdict::Reject,
+                },
+                // A verdict word this build does not know is not one of the three it
+                // does, and picking the nearest would rewrite what happened.
+                other => Self::Unknown {
+                    stored_kind: kind.to_string(),
+                    stored_name: other.to_string(),
+                },
+            },
+            "agent" => Self::Agent {
+                runtime_id: name.to_string(),
+            },
+            other => Self::Unknown {
+                stored_kind: other.to_string(),
+                stored_name: name.to_string(),
+            },
+        }
+    }
+}
+
+/// One move of one Task, recorded when it happened.
+///
+/// Append-only by convention here rather than by trigger, which is the difference
+/// between this table and the ledger: nothing is sealed, so this is a history and not
+/// evidence. The ledger is what a verdict and a launch also write to, and it is the one
+/// that can say whether a row has been changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTransition {
+    pub id: String,
+    pub task_id: TaskId,
+    /// Where the Task was, or `None` for the row a Task's creation writes.
+    pub from_status: Option<TaskStatus>,
+    pub to_status: TaskStatus,
+    pub actor: MoveActor,
+    /// Why, where the mover said. A Send back's note lands here and in the verdict.
+    pub note: Option<String>,
+    pub at: Timestamp,
+}
+
+/// A Role: what a Task is launched as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Role {
+    pub id: RoleId,
+    pub name: String,
+    /// The accent the board draws this Role's cards with, as a CSS colour.
+    ///
+    /// A string rather than a token name, because a Role is created by the user and the
+    /// chrome tokens are the design system's. Colour is never the only statement of a
+    /// state, so nothing depends on this value being readable: the card names the Role
+    /// in words beside it.
+    pub colour: String,
+    pub default_mode: ExecutionMode,
+    /// What the Role is told at launch, verbatim, as part of the composed prompt.
+    pub instructions: String,
+    /// When this Role hands off, and to whom.
+    ///
+    /// Stored and not interpreted in phase 3. The coordinator that acts on these is
+    /// phase 6, and nothing in this crate reads them: a rule kept is not a rule
+    /// enforced, and the Roles screen says so rather than implying a handoff will
+    /// happen.
+    pub handoff_rules: Vec<String>,
+    /// What this Role's Thread may spawn beneath it.
+    ///
+    /// Text, because nothing in phase 3 decides anything from it and an enum invented
+    /// here would be a vocabulary the coordinator has to fit rather than choose.
+    pub subagent_policy: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// A verdict that was given, as opposed to `tervin_core::Verdict`, which is the answer
+/// it gave.
+///
+/// Two names for two things. The enum is one of three words; this is the row recording
+/// that somebody said one of them about one Task at one moment, with the note they
+/// wrote. Every verdict also writes a Ledger row, per decision 28, and that is where the
+/// tamper-evident copy lives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerdictRecord {
+    pub id: String,
+    pub task_id: TaskId,
+    pub verdict: Verdict,
+    /// The note the verdict bar carried. A Send back's note becomes the next prompt when
+    /// the Thread is alive and is attached to the Task when it is not.
+    pub note: Option<String>,
+    pub actor: MoveActor,
+    pub created_at: Timestamp,
+}
+
+/// What is waiting on a person, and what happens while it waits.
+///
+/// **Unequal deadlines are never averaged**, which is why [`DeadlineKind`] is a column
+/// on every row rather than a property of the inbox. A row that implied a decision which
+/// fails open in about three and a half seconds could sit unanswered is the honesty rule
+/// broken, and the only way to say that per row is to store it per row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeadlineKind {
+    /// Nothing is blocked while this waits.
+    ///
+    /// A Spec gate and a Plan gate are decisions with no process on the other end of
+    /// them: no agent is stopped, and an unanswered one costs nothing but time.
+    NothingWaiting,
+    /// An agent is blocked until this is answered, for as long as that takes.
+    ///
+    /// An ACP agent waits indefinitely on a permission request. The cost of leaving this
+    /// one is a Thread that does nothing until somebody comes back to it.
+    AgentWaits,
+    /// The wait has a timeout and the timeout is not a refusal.
+    ///
+    /// A Claude Code hook waits about three and a half seconds and then **fails open**,
+    /// so an unanswered request of this kind is not a denial: the action proceeds. The
+    /// figure is Claude Code's own and is written here in prose rather than stored as a
+    /// number, because Tervin has not measured it and a number in a column would read as
+    /// one it had.
+    FailsOpen,
+}
+
+/// How a gate request was answered.
+///
+/// Five words rather than `Verdict` plus two, because a gate's answer is one column and
+/// a Spec gate is not answered by a verdict. `tervin-core`'s `GateKind` doc comment
+/// makes the same distinction from the other side: a `Spec` or `Plan` gate is answered
+/// by approving or not, and only a `Pr` gate gets a [`Verdict`].
+///
+/// [`GateAnswer::from_verdict`] is the bridge, and it is an exhaustive match so that a
+/// fourth verdict would fail to compile here rather than becoming an answer this enum
+/// cannot express.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateAnswer {
+    /// A Spec or Plan gate: approved.
+    Approved,
+    /// A Spec or Plan gate: not approved. Not a rejection of the work, which is what
+    /// `Reject` is; this is a list or a Spec that was not signed off.
+    Declined,
+    /// A Pr gate, answered Approve and merge.
+    Approve,
+    /// A Pr gate, answered Send back.
+    SendBack,
+    /// A Pr gate, answered Reject.
+    Reject,
+}
+
+impl GateAnswer {
+    /// The answer a [`Verdict`] gives a Pr gate.
+    pub const fn from_verdict(verdict: Verdict) -> Self {
+        match verdict {
+            Verdict::Approve => Self::Approve,
+            Verdict::SendBack => Self::SendBack,
+            Verdict::Reject => Self::Reject,
+        }
+    }
+
+    /// The verdict this answer carries, or `None` where it is not one.
+    pub const fn verdict(self) -> Option<Verdict> {
+        match self {
+            Self::Approved | Self::Declined => None,
+            Self::Approve => Some(Verdict::Approve),
+            Self::SendBack => Some(Verdict::SendBack),
+            Self::Reject => Some(Verdict::Reject),
+        }
+    }
+
+    /// The word this answer is stored as.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "approved",
+            Self::Declined => "declined",
+            Self::Approve => "approve",
+            Self::SendBack => "send_back",
+            Self::Reject => "reject",
+        }
+    }
+
+    /// Read an answer back out of a stored row, or `None` for a word this build does not
+    /// know.
+    pub fn from_wire(word: &str) -> Option<Self> {
+        [
+            Self::Approved,
+            Self::Declined,
+            Self::Approve,
+            Self::SendBack,
+            Self::Reject,
+        ]
+        .into_iter()
+        .find(|answer| answer.as_str() == word)
+    }
+}
+
+/// A decision waiting on a person, or one that has been answered.
+///
+/// Persisted, and not the rules engine's approvals, which is ruling R12: those live in
+/// an in-memory map that is lost on restart and their `ApprovalOutcome` has no arm for
+/// Send back, which is not Deny. The verbs here are modelled on that engine without
+/// sharing its storage, so a gate request survives the window closing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GateRequest {
+    pub id: String,
+    pub kind: GateKind,
+    /// The Task this gate is about, for a `Pr` gate and for a `Plan` gate that has
+    /// already produced one.
+    pub task_id: Option<TaskId>,
+    /// The Spec this gate is about, for a `Spec` or `Plan` gate.
+    pub spec_id: Option<SpecId>,
+    /// The Thread blocked on the answer, where one is.
+    pub thread_id: Option<ThreadId>,
+    /// What the row says it is asking for, in the words the asker used.
+    pub summary: String,
+    pub deadline_kind: DeadlineKind,
+    pub requested_at: Timestamp,
+    /// `None` while the request is open.
+    pub answered_at: Option<Timestamp>,
+    /// `None` while the request is open.
+    pub answer: Option<GateAnswer>,
+}
+
+impl GateRequest {
+    /// Whether this request is still waiting on somebody.
+    ///
+    /// Read from `answered_at` rather than from `answer`, so a row whose answer word
+    /// this build cannot read is still correctly counted as closed rather than drawn in
+    /// the inbox forever.
+    pub const fn is_open(&self) -> bool {
+        self.answered_at.is_none()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_actor_round_trips_through_the_two_columns_it_is_stored_as() {
+        for actor in [
+            MoveActor::Person,
+            MoveActor::SpecApproval {
+                spec_id: SpecId::from_external("spec_abc"),
+            },
+            MoveActor::Verdict {
+                verdict: Verdict::SendBack,
+            },
+            MoveActor::Agent {
+                runtime_id: "claude-code".to_string(),
+            },
+        ] {
+            let restored = MoveActor::from_columns(actor.kind(), actor.name());
+            assert_eq!(restored, actor);
+        }
+    }
+
+    #[test]
+    fn an_actor_kind_this_build_does_not_know_is_kept_rather_than_read_as_a_person() {
+        // The failure this prevents is specific: a row written by a later build would
+        // otherwise say a person moved a card that a person never touched.
+        let actor = MoveActor::from_columns("coordinator", "fleet");
+        assert_eq!(
+            actor,
+            MoveActor::Unknown {
+                stored_kind: "coordinator".to_string(),
+                stored_name: "fleet".to_string()
+            }
+        );
+        assert_ne!(actor, MoveActor::Person);
+        // And it survives another trip, so nothing is lost by passing through this build.
+        assert_eq!(MoveActor::from_columns(actor.kind(), actor.name()), actor);
+    }
+
+    #[test]
+    fn a_verdict_word_outside_the_three_is_not_read_as_the_nearest_one() {
+        let actor = MoveActor::from_columns("verdict", "approve_with_changes");
+        assert!(
+            !matches!(actor, MoveActor::Verdict { .. }),
+            "a word outside the three should not be read as one of them"
+        );
+        assert_eq!(
+            actor,
+            MoveActor::Unknown {
+                stored_kind: "verdict".to_string(),
+                stored_name: "approve_with_changes".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn every_verdict_has_a_gate_answer_and_only_those_three_carry_one() {
+        for verdict in [Verdict::Approve, Verdict::SendBack, Verdict::Reject] {
+            assert_eq!(GateAnswer::from_verdict(verdict).verdict(), Some(verdict));
+        }
+        assert_eq!(GateAnswer::Approved.verdict(), None);
+        assert_eq!(GateAnswer::Declined.verdict(), None);
+    }
+
+    #[test]
+    fn a_gate_answer_round_trips_and_an_unknown_word_is_not_guessed_at() {
+        for answer in [
+            GateAnswer::Approved,
+            GateAnswer::Declined,
+            GateAnswer::Approve,
+            GateAnswer::SendBack,
+            GateAnswer::Reject,
+        ] {
+            assert_eq!(GateAnswer::from_wire(answer.as_str()), Some(answer));
+        }
+        assert_eq!(GateAnswer::from_wire("allow"), None);
+    }
+
+    #[test]
+    fn the_three_deadline_kinds_are_distinct_words_on_the_wire() {
+        let words: Vec<String> = [
+            DeadlineKind::NothingWaiting,
+            DeadlineKind::AgentWaits,
+            DeadlineKind::FailsOpen,
+        ]
+        .into_iter()
+        .map(|kind| {
+            serde_json::to_value(kind)
+                .expect("a deadline kind should serialise")
+                .as_str()
+                .expect("as a string")
+                .to_string()
+        })
+        .collect();
+        assert_eq!(words, ["nothing_waiting", "agent_waits", "fails_open"]);
+    }
+
+    #[test]
+    fn a_minted_id_carries_its_prefix_and_is_not_the_next_one() {
+        let first = mint_id("crit");
+        assert!(first.starts_with("crit_"), "got {first}");
+        assert_ne!(first, mint_id("crit"));
+    }
+}

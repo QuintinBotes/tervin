@@ -173,7 +173,7 @@ prove the destination is refused.
 
 ## Layout
 
-Ten Rust crates and one React app. The dependency direction is strictly one-way: no
+Eleven Rust crates and one React app. The dependency direction is strictly one-way: no
 crate below `tervin-app` knows about the UI, and no crate knows which agent is
 running except the adapter for it.
 
@@ -186,6 +186,7 @@ crates/git-service        porcelain v2, hunk-level diffs and apply, Thread workt
 crates/file-index         gitignore-aware walk, fzf-style fuzzy matching
 crates/session-manager    shells, terminal profiles, SSH, tmux
 crates/rules-engine       risk classification, policy, approvals, audit, the Guided sentence
+crates/tervin-work        specs, tasks, the transition table, the board's columns, roles, gates, verdicts
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace

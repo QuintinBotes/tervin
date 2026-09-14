@@ -51,7 +51,7 @@ load-bearing and what the alternatives cost.
 
 ## The shape
 
-Ten Rust crates and one React app. The dependency direction is strictly one-way: no crate below
+Eleven Rust crates and one React app. The dependency direction is strictly one-way: no crate below
 `tervin-app` knows about the UI, and no crate knows which agent is running except the adapter for
 it.
 
@@ -64,6 +64,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
   ├── file-index          gitignore-aware walk, fzf-style fuzzy matching
   ├── session-manager     shells, terminal profiles, SSH, tmux
   ├── rules-engine        risk classification, policy, approvals, audit, the Guided sentence
+  ├── tervin-work         specs, tasks, the transition table, the board's columns, roles, gates, verdicts
   └── agent-runtime       the AgentRuntime interface and every adapter
         └── tervin-app    Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
               └── ui/     React workspace
@@ -195,6 +196,98 @@ only the first. `Container` and `Gvisor` are named now and refused at the point 
 sentence naming phase 4, rather than left out of the enum: a tier a launch preview cannot even
 describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
 instead of a disabled control.
+
+## The board's table is Forge's plus three edges, and a column drops into one status
+
+`tervin-work` is the eleventh crate and the board's own: `status.rs` is where a Task may go
+next, `model.rs` is the rows, `store.rs` is the SQLite file with its migration and every query,
+and `lib.rs` re-exports both those and the `tervin-core` vocabulary so a caller writes one
+`use`. It depends on `tervin-core` and on nothing else in this tree, which is deliberate:
+nothing here can reach the ledger, git, or a runtime, so the board can never be the thing that
+breaks a seal. A verdict writes a `verdicts` row; the Ledger row decision 28 requires is written
+by the flow in `tervin-app`, which can see both.
+
+`TaskStatus` is Forge's eight verbatim, which is what spec section 8.4 asks for, and
+`TASK_STATUS_TRANSITIONS` is **not** Forge's table verbatim, which is what the same sentence
+asks for and cannot have. Verbatim refuses three moves the specification's own flows require.
+Decision 28's Send back reopens a Task as `in_progress` when its Thread is still alive and as
+`ready_for_agent` when it is not, and Forge's `in_review` row carries the first and not the
+second, so the case where nobody is listening was the one the table would have refused.
+Decision 25 files every Task under an unapproved Spec in `backlog`, and the board lets a card be
+dragged straight into In progress, so without a `backlog` to `in_progress` edge that drag is
+refused for most cards on a new board. The third is the board's leftward drag, `in_progress` to
+`ready_for_agent`, and it is the one that had to be found rather than read: Backlog's drop status
+is `ready_for_agent` precisely so that a card dragged back out of In progress is handed to an
+agent again, and the table forbade the single gesture that choice exists for. Forge sends a card
+leaving `IN_PROGRESS` to `READY` instead, which would also make the drag legal and was rejected,
+because `ready` is drawn as "Held" and reachable only by hand on purpose: a drop that parked the
+card where no agent collects it is a control that looks like it worked. Those three edges are
+added, each written beside the flow that demands it, and no others:
+`the_three_edges_ruling_r3_adds_are_legal_and_are_the_only_additions` fails on any fourth one, so
+adding it is a decision somebody has to make on purpose rather than a line that slips through.
+
+**A drop status is a claim on the transition table, and one test holds the two together.**
+`the_drops_a_board_refuses_are_pinned_with_the_reason_for_each` crosses every status a column
+draws with every column's drop status and pins the complete set of refused drops, with the reason
+each one is right, failing when that set changes in either direction. Nothing bound the two
+before it, which is how a column could offer a drop the table refused while thirty tests passed.
+The list is also what task 8 draws from: R9 requires a refused drop to be *shown* as refused, and
+a board with no list of refusals has nothing to show. Four drops stay refused and all four are
+correct, three of them because work nobody has started or that is currently blocked has no result
+to review.
+
+A column names **one** drop status, and that is a ruling rather than a reading. Section 7 makes
+the drop targets `legalTargets(src)` intersected with the column's statuses, and section 8.4
+puts three statuses in Backlog and two in In progress, so that intersection has two or three
+members in half the directions the board allows and nothing says which one a drop picks. Backlog
+drops into `ready_for_agent`, In progress into `in_progress`, Review and approval into
+`in_review`. The other statuses in a column are drawn and never dropped into, which is also what
+makes decision 25's "`ready` is reached only by hand and shows as Held" true: `ready` is drawn
+in Backlog and is not its drop status, so nothing but an explicit move puts a Task there. `done`
+and `cancelled` are drawn in no column at all, because decision 7 takes a finished card off the
+board on merge.
+
+The database is its own file and not `block-engine`'s. `PRAGMA user_version` is one number per
+database, so two crates migrating one file would each stamp it with their own schema version and
+each refuse the other's; and `block-engine`'s file carries `runs`, which is append-only under
+triggers, while the board's rows are edited constantly. The migration mechanism is that crate's,
+one `CREATE TABLE IF NOT EXISTS` batch and a numbered step only for a change the batch cannot
+express, with two departures. There is no `ADOPTED_VERSION`, the constant `block-engine` uses to
+tell a pre-versioning file apart from a fresh one at `user_version` 0; and the batch, the steps
+and the stamp are **one transaction**, which is what earns the first departure. A file therefore
+holds this schema and a version, or neither, so there is no third state for an adoption branch to
+handle. With the batch outside the transaction, as it first was, a process killed between the two
+left a file holding every table at `user_version` 0. That is harmless at schema 1, where the
+shape really is version 1, and it is permanent damage at schema 2: the batch would add nothing,
+the step would be skipped because the version already read current, and the file would be stamped
+2 holding a version-1 shape with nothing that would ever offer it the step again. The earlier
+argument for having no adoption branch was true at version 1 and would have stopped being true at
+the first real upgrade step, which is the distinction the fix turns on. Because a stamped file
+now certainly holds the tables, a launch that finds the current version returns before the batch
+rather than after it.
+
+**No write in this crate uses `INSERT OR REPLACE`.** That form is a delete followed by an
+insert, and `foreign_keys` is ON, so the delete fires every cascade and every `ON DELETE SET
+NULL` pointing at the row. Saving a Spec that had not changed at all destroyed its questions and
+detached its Tasks; saving a Role unassigned it from every Task holding it; and re-sending a gate
+request cleared an answer somebody had already given, reopened the item, and let a contradictory
+answer through the check that reads the column the retry had just cleared. None of the three
+failed and none said anything. Every write is now either `ON CONFLICT(id) DO UPDATE`, which
+updates in place and fires nothing, or a plain `INSERT` where a second row under one id is a
+mistake rather than an edit. `gate_requests` takes the second form on purpose: a recorded human
+decision is never rewritten, and a duplicate id is refused rather than ignored, because the id is
+the caller's to mint and reusing one is a defect rather than a retry. The narrowing also restores
+what the unique indexes on `specs.slug` and `roles.name` always said, which `INSERT OR REPLACE`
+had been overriding by deleting whichever row a new one collided with.
+
+Six tables of section 8.3 are absent, and the absence is the point. `notifications`,
+`knowledge_chunks`, `knowledge_vectors`, `memory_notes`, `identity` and `integrations` belong to
+phase 8; a table with no reader looks like a feature that exists. What is present beyond the
+eight columns the plan names is the pair `actor_kind` and `actor_name` on `task_transitions`,
+the same shape the ledger's `runs` uses, because decision 25 makes `spec_approve` a writer of
+transition rows and a row recording those as a person's own drag would put an action in the
+user's name that the user did not take. An actor kind this build cannot classify is kept as
+`MoveActor::Unknown` with both columns as they were found, rather than read as a person.
 
 ## Terminal correctness
 
