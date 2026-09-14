@@ -398,8 +398,7 @@ describe("the board's transition table, read from both sides", () => {
     expect(at, "the transition table was not found in the raw source").toBeGreaterThan(-1);
 
     // A complete and internally consistent copy, so nothing but its position marks it out.
-    const decoy = [
-      'const DECOY: &str = r##"',
+    const decoyTable = [
       "pub const TASK_STATUS_TRANSITIONS: &[(TaskStatus, &[TaskStatus])] = &[",
       "    (TaskStatus::Backlog, &[TaskStatus::Ready, TaskStatus::ReadyForAgent,",
       "        TaskStatus::Blocked, TaskStatus::Cancelled, TaskStatus::InProgress]),",
@@ -417,9 +416,45 @@ describe("the board's transition table, read from both sides", () => {
       "    (TaskStatus::Done, &[TaskStatus::InProgress]),",
       "    (TaskStatus::Cancelled, &[TaskStatus::Backlog]),",
       "];",
-      '"##;',
-      "",
     ].join("\n");
+    const decoy = `const DECOY: &str = r##"\n${decoyTable}\n"##;\n`;
+
+    // **The decoy has to be able to pose the question, and the two checks below are what
+    // say it still can.** A decoy of the wrong size is caught by
+    // `a_broken_scan_of_the_rust_cannot_report_success` on the row count, and one whose
+    // edges have drifted is caught by the comparison on its own content; either way the
+    // suite goes red for a reason that has nothing to do with redirection, this test goes
+    // on passing, and it has quietly stopped exercising the thing it is named for. That is
+    // not hypothetical: a review reported this defence holding against a decoy that parsed
+    // to *nine* rows, read "three tests failed" as the defence working, and never saw that
+    // the message said `expected 9 to be 8`.
+    //
+    // Read as though it were the table: the file's own `as_str` block is appended because
+    // a fragment states nowhere which variant means which wire word, and `constBody` takes
+    // the first match, which is the decoy's.
+    const asIfItWereTheTable = `${decoyTable}\n${text}`;
+    const decoyRows = entries(
+      constBody(stripped(asIfItWereTheTable), "TASK_STATUS_TRANSITIONS"),
+    );
+    expect(
+      decoyRows.length,
+      `The decoy written above parses to ${decoyRows.length} rows and the real table has ` +
+        `${TASK_STATUSES.length}. It has to be the same size to be a decoy at all: a table ` +
+        `of the wrong size is caught by a_broken_scan_of_the_rust_cannot_report_success on ` +
+        `the row count, so this test would keep passing while testing nothing it is named ` +
+        `for. Fix the decoy above, not this assertion.`,
+    ).toBe(TASK_STATUSES.length);
+
+    const drifted = edgeDisagreements(asIfItWereTheTable);
+    expect(
+      drifted,
+      `The decoy written above is no longer a faithful copy of the real table: read as the ` +
+        `table it disagrees about ${drifted.join(", ") || "nothing"}. A copy the comparison ` +
+        `would reject on its own content is not testing whether it can be read *instead of* ` +
+        `the table, which is what this test is named for. Either an edge was changed in the ` +
+        `decoy, or the real table gained or lost one and the decoy was not moved with it. ` +
+        `Fix the decoy above, not this assertion.`,
+    ).toEqual([]);
 
     // The decoy alone changes nothing: the real table is still the table.
     const planted = text.slice(0, at) + decoy + text.slice(at);
