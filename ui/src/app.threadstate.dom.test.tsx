@@ -38,7 +38,7 @@ import { useWorkspace, type ThreadView } from "./lib/store";
 import { StatusBar } from "./shell/StatusBar";
 import { ThreadsColumn } from "./surfaces/terminal/ThreadsColumn";
 import { ContextInspector } from "./components/ContextInspector";
-import { PlanSurface } from "./components/PlanSurface";
+import { SpecsSurface } from "./surfaces/specs/SpecsSurface";
 import { ThreadPanel } from "./components/ThreadPanel";
 
 const THREAD_ID = "thr_migration";
@@ -117,7 +117,7 @@ function AllFive() {
   return (
     <>
       <ThreadsColumn />
-      <PlanSurface />
+      <SpecsSurface />
       <ThreadPanel />
       <ContextInspector />
       <StatusBar />

@@ -162,8 +162,8 @@ import { GitPanel } from "./components/GitPanel";
  * dynamic specifier, and the bundler answers it by putting *every* module the pattern could
  * match into the graph, which is the opposite of the thing being asked for here.
  */
-const PlanSurface = lazy(() =>
-  import("./components/PlanSurface").then((m) => ({ default: m.PlanSurface })),
+const SpecsSurface = lazy(() =>
+  import("./surfaces/specs/SpecsSurface").then((m) => ({ default: m.SpecsSurface })),
 );
 const ReviewSurface = lazy(() =>
   import("./surfaces/review/ReviewSurface").then((m) => ({ default: m.ReviewSurface })),
@@ -311,7 +311,7 @@ const triggerFirePorts: TriggerFirePorts = {
  *
  * **Four of these are not built in this tree yet**, Overview, Board, Runs and Insights,
  * and each draws an `Empty` naming the specification. Specs is not among them: it draws
- * the plan review `PlanSurface` has always drawn, until phase 3 folds it in. All four are
+ * the plan review it took over from `PlanSurface` in phase 3. All four are
  * in the switcher rather than absent from it, because a surface reachable by a chord and
  * named nowhere is precisely the defect this one-list rule exists to prevent.
  */
@@ -327,8 +327,9 @@ export const SURFACES: { id: Surface; label: string; tab: boolean }[] = [
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits
   // about three and a half seconds.
   { id: "agents", label: "Agents", tab: true },
-  // Specs, drawn by `PlanSurface` until phase 3. The label is the surface the switcher
-  // names, because a row reading "Plan" would name a component rather than a place.
+  // Specs, drawn by `surfaces/specs/SpecsSurface.tsx`, which is `PlanSurface` after
+  // phase 3 moved it. The label is the surface the switcher names, because a row reading
+  // "Plan" would name a component rather than a place.
   { id: "specs", label: "Specs", tab: true },
   { id: "runs", label: "Runs", tab: false },
   { id: "insights", label: "Insights", tab: false },
@@ -1162,7 +1163,7 @@ export default function App() {
               proposed tasks. The component keeps its name and its empty state's route;
               what moved is the place, because deleting it here and writing it again there
               would be the same surface built twice. */}
-          {s.surface === "specs" && <PlanSurface />}
+          {s.surface === "specs" && <SpecsSurface />}
           {s.surface === "agents" && <AgentsSurface />}
           {s.surface === "review" && <ReviewWithRepository />}
           {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does

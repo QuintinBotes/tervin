@@ -985,8 +985,8 @@ describe("the section label, in the mono face that draws it", () => {
 
 describe("the plan's step ordinal", () => {
   it("holds three digits in the interface face, in the column reserved for it", () => {
-    const column = constant("components/PlanSurface.tsx", "STEP_COLUMN");
-    const source = readFileSync(join(SRC, "components/PlanSurface.tsx"), "utf8");
+    const column = constant("surfaces/specs/SpecsSurface.tsx", "STEP_COLUMN");
+    const source = readFileSync(join(SRC, "surfaces/specs/SpecsSurface.tsx"), "utf8");
 
     // Sans and not mono, which is the half of this that is a claim about the product
     // rather than about a number: the ordinal used to be a `.mono` span, drawn in the

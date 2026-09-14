@@ -62,7 +62,7 @@
  * the wire, a parser's message with its line and column: those are data, and a catalogue
  * entry standing in for one would be this repository writing words it did not observe.
  *
- * **Text sent to an agent.** `PlanSurface` puts "Approved. Go ahead with this plan." on
+ * **Text sent to an agent.** `SpecsSurface` puts "Approved. Go ahead with this plan." on
  * the wire as a turn, and "Revised plan. Please follow this order:" in front of a list.
  * Those are read by a runtime rather than by the person at the keyboard, and the
  * runtime's language is not the reader's — so translating one would change what an agent

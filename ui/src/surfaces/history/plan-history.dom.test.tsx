@@ -36,7 +36,7 @@ import { CHROMES, applyChrome } from "../../design/themes";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
 import { dayLabel } from "../../lib/time";
 import { HistorySurface } from "./HistorySurface";
-import { PlanSurface, forgetPlanRevisions } from "../../components/PlanSurface";
+import { SpecsSurface, forgetPlanRevisions } from "../specs/SpecsSurface";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
 
 /** A source file, from either working directory vitest may be started in. */
@@ -240,7 +240,7 @@ afterEach(() => {
 
 /** The four renderings this slice restyles. History is two surfaces behind one tab. */
 const SURFACES: Array<[name: string, element: React.ReactNode]> = [
-  ["plan", <PlanSurface key="p" />],
+  ["plan", <SpecsSurface key="p" />],
   ["history", <HistorySurface key="h" />],
   ["instructions", <ProjectInstructions key="i" />],
 ];
@@ -413,7 +413,7 @@ describe("the section label, at the twelve call sites this slice owns", () => {
     // costs a click, and a label behind an interaction is exactly the one a sweep walks
     // past, which is the argument `renders_history_prompts_view_under_every_chrome_as_well`
     // makes for History's second tab.
-    const plan = await settled(<PlanSurface />, "graphite");
+    const plan = await settled(<SpecsSurface />, "graphite");
     act(() => {
       (plan.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -445,7 +445,7 @@ describe("the meta numerals these surfaces redraw in place", () => {
   });
 
   it("sets_the_plans_clock_and_its_step_ordinals_in_tabular_figures", async () => {
-    const view = await settled(<PlanSurface />, "graphite");
+    const view = await settled(<SpecsSurface />, "graphite");
 
     const clock = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find(
       (el) => (el.textContent ?? "").startsWith("proposed "),
@@ -575,7 +575,7 @@ describe("the plan as the agent wrote it", () => {
     // and the box is under the list, so the route to it is the control that produces the
     // list. The fixture's plan numbers its own work, which is what makes that control
     // appear at all.
-    const withSteps = await settled(<PlanSurface />, "graphite");
+    const withSteps = await settled(<SpecsSurface />, "graphite");
     act(() => {
       (withSteps.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
@@ -612,7 +612,7 @@ describe("the plan as the agent wrote it", () => {
         }),
       },
     });
-    const withoutSteps = await settled(<PlanSurface />, "graphite");
+    const withoutSteps = await settled(<SpecsSurface />, "graphite");
     // A `<textarea>` rather than a `<pre>`: a plan written as a document is edited on
     // this surface, so the box holding it has to accept typing. The treatment asserted
     // below is unchanged, which is what this test is about; the element carrying it is
@@ -640,7 +640,7 @@ describe("the plan as the agent wrote it", () => {
     // render. `--font-mono-size` is right for captured output and for a command echoed
     // back; none of these three surfaces draws either.
     for (const file of [
-      "components/PlanSurface.tsx",
+      "surfaces/specs/SpecsSurface.tsx",
       "surfaces/history/HistorySurface.tsx",
       "components/ProjectInstructions.tsx",
     ]) {
@@ -726,7 +726,7 @@ describe("what the Plan surface says the agent is doing", () => {
     useWorkspace.setState({
       threads: { [THREAD_ID]: thread({ state: state as ThreadView["state"] }) },
     });
-    const view = await settled(<PlanSurface />, "graphite");
+    const view = await settled(<SpecsSurface />, "graphite");
     const line = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find((el) =>
       (el.textContent ?? "").startsWith("The agent"),
     );

@@ -6,7 +6,7 @@
  * the panel widened, any other readable file in the project: `FileView` draws those as
  * their own text and everything below this line is about the markdown half.
  *
- * The module is still called `MarkdownView` because `App.tsx` mounts it, `PlanSurface`
+ * The module is still called `MarkdownView` because `App.tsx` mounts it, `SpecsSurface`
  * and `Notebook` reach it, and renaming a component across four files is a second
  * concern in a diff about opening files. What it is, is the panel; what it renders
  * depends on the path it was given.

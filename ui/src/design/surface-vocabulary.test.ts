@@ -40,7 +40,7 @@ import { cleanup, render } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RunRow, SurfaceHeader } from "../components/Surface";
+import { RunRow, SurfaceHeader } from "../surfaces/specs/Surface";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -233,8 +233,11 @@ describe("the two rungs inside an empty state", () => {
     // against a recorded fragment. A component taking the sentence as a prop would leave
     // one site where there are sixty and nothing would fail to say so. So the empty state
     // is two class names and the sentences stay literal at their call sites.
-    expect(existsSync(resolve(HERE, "..", "components", "Surface.tsx"))).toBe(true);
-    const surface = readFileSync(resolve(HERE, "..", "components", "Surface.tsx"), "utf8");
+    expect(existsSync(resolve(HERE, "..", "surfaces", "specs", "Surface.tsx"))).toBe(true);
+    const surface = readFileSync(
+      resolve(HERE, "..", "surfaces", "specs", "Surface.tsx"),
+      "utf8",
+    );
     expect(surface).not.toMatch(/className="empty/);
   });
 });

@@ -11,9 +11,10 @@ vocabulary from phase 2 on is the Glow library under `ui/src/design/glow/`, and 
 built: twenty-four components, twelve primitives and twelve composites, each with a dom test
 of every state the design draws for it, documented in the section below before the vocabulary
 they replace. The surface vocabulary of
-[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), the header, the filter
-chip, the data table and the rows below it, is retired as phase 2c re-composes each of its
-readers. Nothing here is stale on that account: every number below is one the stylesheet holds
+[`ui/src/surfaces/specs/Surface.tsx`](../ui/src/surfaces/specs/Surface.tsx), the header, the
+filter chip, the data table and the rows below it, is retired as phase 2c re-composes each of
+its readers, and what is left of it moved into the Specs folder in phase 3 because Specs is
+its only reader. Nothing here is stale on that account: every number below is one the stylesheet holds
 and a test reads back today, and the legacy set is what the product draws right now, because
 no Glow component is mounted anywhere until phase 2b puts the first one on a surface. What the
 notice buys is the thing a reader would otherwise have to guess, which is whether to build a
@@ -1742,9 +1743,10 @@ before the Glow library, and phase 2c re-composed seven surfaces onto Glow inste
 retirement task deleted the four that lost their last reader along with their stylesheet
 rules, and this section is the record of where each rule went. What survives is the surface
 header and the run row, both still drawn by
-[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), because
-`components/PlanSurface.tsx` reads them and Specs is phase 3's to re-compose. When it moves,
-this section goes with it.
+[`ui/src/surfaces/specs/Surface.tsx`](../ui/src/surfaces/specs/Surface.tsx), which phase 3
+moved out of `components/` into the one surface that reads it: `surfaces/specs/SpecsSurface.tsx`
+is the whole of its readership, so the file is that surface's rather than shared. When Specs is
+drawn from Glow, this section goes with it.
 
 | Went | To | What carries the rule now |
 |---|---|---|

@@ -1,5 +1,10 @@
 /**
- * The Plan surface.
+ * The Specs surface: the plan gate.
+ *
+ * `components/PlanSurface.tsx` until phase 3 moved it here under ruling R8, which is a
+ * migration and not a rewrite: what changed is the file's home, the name of its export,
+ * and the two components it draws coming with it. Every behaviour below is the one the
+ * Plan surface had, including the ones the comments argue for at length.
  *
  * A plan is the one moment where a user can change what an agent is about to do
  * while it is still cheap — before any file is written. So it is a real surface
@@ -33,15 +38,15 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as api from "../lib/api";
-import { describeError, useWorkspace } from "../lib/store";
-import { deckGroup, threadStatus } from "../lib/threadstate";
-import { beginReorderDrag } from "../lib/reorder";
-import { Shortcut } from "./Shortcut";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+import { deckGroup, threadStatus } from "../../lib/threadstate";
+import { beginReorderDrag } from "../../lib/reorder";
+import { Shortcut } from "../../components/Shortcut";
 import { RunRow, SurfaceHeader } from "./Surface";
-import { applyStepsToMarkdown, stepsFromMarkdown } from "../lib/plansteps";
-import { containsPane } from "../lib/panes";
-import { t } from "../lib/strings";
+import { applyStepsToMarkdown, stepsFromMarkdown } from "../../lib/plansteps";
+import { containsPane } from "../../lib/panes";
+import { t } from "../../lib/strings";
 
 interface Step {
   /** Index in the plan as the agent stated it. */
@@ -225,7 +230,7 @@ export function forgetPlanRevisions(): void {
   revisions.clear();
 }
 
-export function PlanSurface() {
+export function SpecsSurface() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
 
@@ -1193,10 +1198,9 @@ export function PlanSurface() {
       style={{ gap: "var(--sp-4)", padding: "var(--sp-4)", minWidth: 0, minHeight: 0 }}
     >
       {/* "specs", not "plan": the kicker is the *surface's* name in the machine
-          vocabulary, and this component draws Specs from phase 2b on. The component keeps
-          its own name because phase 3 folds it into Specs' proposed tasks rather than
-          renaming it here, but a kicker naming a surface the switcher does not have would
-          tell a reader they were somewhere that does not exist. */}
+          vocabulary, and this component has drawn Specs since phase 2b. A kicker naming a
+          surface the switcher does not have would tell a reader they were somewhere that
+          does not exist. */}
       <SurfaceHeader kicker="specs" title={thread.title} line={provenance} />
 
       {/* The control row, which is the surface's own state before it is its controls: what

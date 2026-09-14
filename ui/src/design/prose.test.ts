@@ -345,11 +345,11 @@ const CLAUSE_BUDGET = 204;
  * surface that draws a line and has no entry here.
  *
  * `in` is the module the strings live in when it is not the file that draws them.
- * `components/PlanSurface.tsx` is the one entry with no `in`, because Specs is phase 3's to
- * re-compose and still writes `<SurfaceHeader>` with its provenance built beside it.
+ * `surfaces/specs/SpecsSurface.tsx` is the one entry with no `in`, because Specs still
+ * writes `<SurfaceHeader>` with its provenance built beside it.
  */
 const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
-  "components/PlanSurface.tsx": {
+  "surfaces/specs/SpecsSurface.tsx": {
     from: /const provenance = \[[\s\S]*?\]\.join/,
     why: "The agent's own name for itself, then where its edits land. Only the second half is this repository's to write, and it is the half measured.",
   },
@@ -455,7 +455,7 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
     // sentence under the one title a reader arrives at, so it is budgeted with the rest;
     // measuring it against `.surface-line`'s 76ch is an approximation in Review's favour,
     // because `.review-line` caps no measure at all and its column is narrower than that.
-    if (file === "components/Surface.tsx") continue;
+    if (file === "surfaces/specs/Surface.tsx") continue;
     for (const opening of text.matchAll(/<p className="(?:surface|review)-line">/g)) {
       fromTable(file, at(file, text, opening.index));
     }
@@ -494,8 +494,6 @@ describe("what a surface may say under its title", () => {
         "on the list has stopped drawing one. Two lists cannot disagree if there is one, " +
         "and this is the second copy of a set the components hold.",
     ).toEqual([
-      // Specs, which still draws the v2 `<SurfaceHeader>` because phase 3 re-composes it.
-      "components/PlanSurface.tsx",
       // Six of the seven phase 2c re-composed, each drawing its own header markup over a
       // line its hook returns. Terminal is the seventh and is absent on purpose: it is a
       // pane canvas rather than a titled surface and draws no line at all, which is the same
@@ -509,6 +507,9 @@ describe("what a surface may say under its title", () => {
       "surfaces/ledger/LedgerSurface.tsx",
       "surfaces/review/ReviewSurface.tsx",
       "surfaces/settings/SettingsSurface.tsx",
+      // Specs, which still draws the v2 `<SurfaceHeader>`: phase 3 moved that component
+      // into this surface's own folder rather than re-composing it out of Glow.
+      "surfaces/specs/SpecsSurface.tsx",
     ]);
   });
 
@@ -874,12 +875,12 @@ const NOT_TO_BE_TRIMMED: { file: string; find: RegExp; why: string }[] = [
     why: "'It reaches' when nothing measured one. An absence nothing measured, said as an absence rather than rounded off to 'nothing' — which is the summary this arm exists to refuse.",
   },
   {
-    file: "components/PlanSurface.tsx",
+    file: "surfaces/specs/SpecsSurface.tsx",
     find: /The agent was told, and a refusal travels in the briefing if this work\s+moves to another runtime\./,
     why: "The Plan surface's refusal record: what follows from a refusal, said once for the group. Both halves are shown to be true rather than intended, and the Ledger is deliberately not claimed because a refusal answered at the sheet writes an audit row and no ledger run.",
   },
   {
-    file: "components/PlanSurface.tsx",
+    file: "surfaces/specs/SpecsSurface.tsx",
     find: /the runtime stopped it; Tervin only observed/,
     why: "A refusal's authority, and the one arm that must never shorten to 'stopped'. Saying it without saying by whom would present an observation as a gate.",
   },

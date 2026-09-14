@@ -803,7 +803,7 @@ number and the two behavioural rules that are part of the components rather than
 redesign's own six, the surface header, the filter chip, the data table, the run row, the notice
 strip and the two rungs inside an empty state, are that document's **The surface vocabulary**
 section; five are drawn by
-[`ui/src/components/Surface.tsx`](../ui/src/components/Surface.tsx), because four carry a rule about
+[`ui/src/surfaces/specs/Surface.tsx`](../ui/src/surfaces/specs/Surface.tsx), because four carry a rule about
 behaviour rather than about pixels and a stylesheet cannot hold one.
 
 Two rules from that document are repeated here because they are the ones violated from outside a

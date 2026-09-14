@@ -46,8 +46,8 @@ interface Unbuilt {
 /**
  * The four, in `SURFACES` order.
  *
- * Specs is deliberately not among them: it is drawn by `PlanSurface` until phase 3 folds
- * the plan review into it, so it has content rather than an absence.
+ * Specs is deliberately not among them: `surfaces/specs/SpecsSurface.tsx` draws the plan
+ * review, so it has content rather than an absence.
  */
 export const UNBUILT: Unbuilt[] = [
   { surface: "overview", phase: "phase 5" },

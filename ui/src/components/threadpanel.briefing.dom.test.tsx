@@ -269,7 +269,7 @@ describe("the briefing waiting in the composer", () => {
   });
 
   it("a_plan_pushed_to_a_new_thread_is_not_described_as_a_briefing", async () => {
-    // `PlanSurface` reaches the composer through the same door and carries no record —
+    // `SpecsSurface` reaches the composer through the same door and carries no record:
     // there is no previous runtime and no refusal. An empty strip over it would be a
     // heading with nothing under it.
     await mountApp();

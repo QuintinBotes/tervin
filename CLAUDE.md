@@ -470,9 +470,10 @@ own and no chrome writes one of them.
 
 **The component vocabulary is `ui/src/design/glow/`**, twelve primitives and twelve
 composites, each with a dom test asserting every state the design draws for it. That is what
-a new surface is built out of. The surface vocabulary in `ui/src/components/Surface.tsx` is
+a new surface is built out of. The surface vocabulary in `ui/src/surfaces/specs/Surface.tsx` is
 what it replaces, and it is retired one reader at a time as phase 2c re-composes them, which
-is why both sets are in the tree and why `docs/COMPONENTS.md` documents both.
+is why both sets are in the tree and why `docs/COMPONENTS.md` documents both. Phase 3 moved
+the two that are left out of `components/` and into the one surface that draws them.
 
 Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
 machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the

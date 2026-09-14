@@ -1851,7 +1851,7 @@ interface WorkspaceState {
    *
    * Any readable file in the project, not only a document: `MarkdownView` renders the
    * markdown ones and draws the rest as their own text. The field kept the older name
-   * when the panel widened because `App.tsx` mounts on it and `PlanSurface` and
+   * when the panel widened because `App.tsx` mounts on it and `SpecsSurface` and
    * `Notebook` write it — renaming a field across four components is a second concern
    * in a diff about opening files, and a name is cheaper to explain than a rename is to
    * review. What it holds is a path.
@@ -3769,7 +3769,7 @@ interface WorkspaceActions {
    * no observed session, and the composer that starts a Thread is drawn.
    *
    * `prepared` is the record the briefing was built from, and is optional because not
-   * every text that takes this route is one: `PlanSurface` sends a plan to a new Thread
+   * every text that takes this route is one: `SpecsSurface` sends a plan to a new Thread
    * through the same door, and a plan carries no previous runtime's refusals. Absent
    * means the composer draws no strip, which is the honest reading — there is no record
    * to describe rather than an empty one.

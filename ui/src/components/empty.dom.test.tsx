@@ -118,7 +118,7 @@ import { FileExplorer } from "./FileExplorer";
 import { HistorySurface } from "../surfaces/history/HistorySurface";
 import { Notebook } from "./Notebook";
 import { PasteHistory } from "./PasteHistory";
-import { PlanSurface } from "./PlanSurface";
+import { SpecsSurface } from "../surfaces/specs/SpecsSurface";
 import { PromptHistory } from "./PromptHistory";
 import { SavedCommands } from "./SavedCommands";
 import { ThreadPanel } from "./ThreadPanel";
@@ -823,13 +823,13 @@ const SITES: Site[] = [
   },
 
   {
-    file: "components/PlanSurface.tsx",
+    file: "surfaces/specs/SpecsSurface.tsx",
     says: "No Thread selected.",
     kind: "list",
     routes: [{ chord: "surface.agents" }],
   },
   {
-    file: "components/PlanSurface.tsx",
+    file: "surfaces/specs/SpecsSurface.tsx",
     says: "This Thread has not proposed a plan.",
     kind: "list",
     // Two of the three arms offer a route, and they are the two where doing something
@@ -1231,7 +1231,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/PasteHistory.tsx": { sites: true },
   "components/PathComplete.tsx": { sites: true },
-  "components/PlanSurface.tsx": { sites: true },
+  "surfaces/specs/SpecsSurface.tsx": { sites: true },
   "components/ProjectInstructions.tsx": { sites: true },
   "components/PromptHistory.tsx": { sites: true },
   "surfaces/review/ReviewSurface.tsx": { sites: true },
@@ -1243,7 +1243,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "xterm, and the overlay carries a query field and a two-word readout of whether " +
       "the query matched. A sentence in a 62-pixel status column is not an empty state.",
   },
-  "components/Surface.tsx": {
+  "surfaces/specs/Surface.tsx": {
     sites: false,
     because:
       "What is left of the v2 shared vocabulary: the surface header and the run row, " +
@@ -1753,7 +1753,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
   });
 
   it("the_plan_surface_offers_the_chord_that_reaches_agents", () => {
-    const { container } = render(<PlanSurface />);
+    const { container } = render(<SpecsSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("No Thread selected");
     expect(caps).toEqual([chordFor("surface.agents")]);
@@ -1808,7 +1808,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // else would produce a plan; a runtime that reports none is `unavailable` and gets no
     // offer at all, which the source scan records and this proves is not a chord.
     planThread({ level: "supported" }, "claude-code", [PLAN_MODE]);
-    const { container } = render(<PlanSurface />);
+    const { container } = render(<SpecsSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain("has not proposed a plan");
     expect(caps).toEqual([chordFor("thread.new")]);
@@ -1824,7 +1824,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "Two routes, each with a condition. `ExitPlanMode` is only offered to a session " +
       "started in plan mode; otherwise a file written into the plans directory is the plan.";
     planThread({ level: "partial", note }, "claude-code", [PLAN_MODE]);
-    const { container } = render(<PlanSurface />);
+    const { container } = render(<SpecsSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain(note);
     expect(text).not.toContain("does not report plans");
@@ -1843,7 +1843,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
       "Codex reports a plan when it makes one, but `codex exec` has no way to ask for " +
       "plan mode.";
     planThread({ level: "partial", note }, "codex", []);
-    const { container } = render(<PlanSurface />);
+    const { container } = render(<SpecsSurface />);
     const { text, caps } = routeOf(container);
     expect(text).toContain(note);
     expect(text).not.toContain("Start mode");

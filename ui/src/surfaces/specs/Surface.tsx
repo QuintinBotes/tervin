@@ -1,5 +1,5 @@
 /**
- * What is left of the v2 surface vocabulary: the two components Specs still reads.
+ * What is left of the v2 surface vocabulary: the two components Specs draws.
  *
  * This file held six. Phase 2c re-composed seven surfaces out of `ui/src/design/glow/`,
  * and each of the other four lost its last reader with the component that drew it:
@@ -9,8 +9,13 @@
  * their stylesheet rules in 2c's retirement task, and `docs/COMPONENTS.md` records where
  * each rule went.
  *
- * The two below stay because `PlanSurface.tsx` draws them and Specs is phase 3's to
- * re-compose. When it moves to Glow this file goes with it.
+ * The two below have one reader between them, `SpecsSurface.tsx`, so phase 3's migration
+ * moved this file into that surface's own folder rather than deleting it. Deleting it
+ * would mean re-composing a header and a run row out of Glow, which is new markup under
+ * every assertion the Specs tests make about the markup that is there, and a rewrite is
+ * not what ruling R8 asks for. What has gone is the word *shared*: nothing outside this
+ * directory reads either component, so neither is vocabulary any more. When Specs is
+ * drawn from Glow, this file goes with it.
  *
  * The geometry is in `design/base.css`, next to the argument for each number, and
  * `docs/COMPONENTS.md` prints the table. What is here is the markup and the two rules that

@@ -329,8 +329,8 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   {
     id: "specs",
     label: "Specs",
-    // Drawn by `PlanSurface` until phase 3 folds the plan review into Specs, which is why
-    // the string this looks for is a plan's.
+    // The plan review is what Specs draws, which is why the string this looks for is a
+    // plan's.
     present: "Move the OSC scanner off its per-read buffer",
     // Nothing to collapse any more. It was a `TwoColumn` whose supporting column held the
     // selected agent's list of steps; the redesign made the steps the surface itself,

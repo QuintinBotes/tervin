@@ -44,7 +44,7 @@ const MANIFEST = join(DIST, ".vite", "manifest.json");
  * and the dynamic one contain and the only thing a reader has to keep in step.
  */
 const LAZY = [
-  "./components/PlanSurface",
+  "./surfaces/specs/SpecsSurface",
   "./surfaces/review/ReviewSurface",
   "./surfaces/ledger/LedgerSurface",
   "./surfaces/history/HistorySurface",
@@ -63,7 +63,7 @@ const LAZY = [
  * claims: a module can be duplicated into two chunks and the manifest still names one.
  */
 const LAZY_MARKERS: Record<string, string> = {
-  "./components/PlanSurface": "plan-save-file",
+  "./surfaces/specs/SpecsSurface": "plan-save-file",
   "./surfaces/review/ReviewSurface": "review-leftovers",
   "./surfaces/ledger/LedgerSurface": "ledger-unread",
   "./surfaces/history/HistorySurface": "history-count",
