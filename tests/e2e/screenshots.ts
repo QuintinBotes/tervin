@@ -125,16 +125,24 @@ Three surfaces are compared. Everything else in these frames is only photographe
   reference's card together with the shadow it casts.
 
   Only photographed, with nothing deciding whether any of it is right: the terminal well
-  and the pane drawn in it, the bodies of all seven surfaces (Terminal, Agents, Ledger,
-  Review, Plan, Debug, History), the file explorer, the tab strip, the keyboard hint
-  bar, the notice rail, the inspector, the permission sheet, and eighteen of the nineteen
-  dialogs in the product. For those, a frame in this directory is the whole of the evidence, and reading
-  it is the whole of the check.
+  and the pane drawn in it, the bodies of the eight surfaces this tree has built
+  (Terminal, Agents, Specs, Review, Ledger, History, Debug, Settings), the file explorer,
+  the tab strip, the keyboard hint bar, the notice rail, the inspector, the permission
+  sheet, and eighteen of the nineteen dialogs in the product. For those, a frame in this
+  directory is the whole of the evidence, and reading it is the whole of the check.
 
-  That list named Tasks and omitted Ledger until 2026-08-31, which is the defect
-  CLAUDE.md's one-list rule exists to prevent, turning up in the notice that describes the
-  list rather than in the list itself. SURFACES in ui/src/App.tsx is the seven, and Tasks
-  is out of the dock with its chord unbound.
+  SURFACES in ui/src/App.tsx is twelve, and the four this list omits are omitted because
+  nothing is built behind them: Overview, Board, Runs and Insights each draw an Empty
+  naming the specification they are waiting on. Photographing one of those photographs
+  the absence, which is worth doing once and is not worth a row here.
+
+  This paragraph has now fallen behind twice, which is worth saying plainly. It named
+  Tasks and omitted Ledger until 2026-08-31; it named seven surfaces and called Specs
+  "Plan" until 2026-09-14, by which time the v3 shell had been drawing twelve for a week.
+  Both times the defect was the same one CLAUDE.md's one-list rule exists to prevent, and
+  both times it turned up in the notice that describes the list rather than in the list
+  itself, where a test would have caught it. Nothing asserts this text against SURFACES.
+  Read it as prose that was true when somebody last checked, and check it.
 
 A committed picture holds for one display and one operating system, which is another
 reason none of them is kept here. Each carries the chrome, the CSS viewport, the scale
