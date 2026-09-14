@@ -37,7 +37,7 @@ Four adapters. Two override `launch_options`; only one returns a model list.
 | Claude Code | five hardcoded aliases | `Supported` | the runtime's own init message |
 | Codex | empty | `Supported` | the string Tervin asked for |
 | ACP | none | declared | `config.model` is never read at all |
-| Local endpoint | none | `Supported` | element zero of `/v1/models` |
+| Local endpoint | none | `Supported` | the profile's `model` if set, else element zero of `/v1/models` |
 
 Three of those rows are a problem, and they are three different problems.
 
