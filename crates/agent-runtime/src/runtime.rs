@@ -214,6 +214,22 @@ impl LaunchConfig {
         self
     }
 
+    /// Deliver an allocated Task number under both server conventions. Call after
+    /// composing the profile's environment so the allocation wins over its defaults.
+    ///
+    /// `None` adds nothing and leaves inherited or explicitly configured values alone.
+    /// An empty value would REMOVE the variable through `apply_env`, not express an
+    /// absent allocation. `session-manager/src/terminal_profile.rs` has the opposite
+    /// rule for its pairs: an empty terminal-profile value sets an empty string.
+    pub fn with_port(mut self, port: Option<u16>) -> Self {
+        if let Some(port) = port {
+            for name in ["PORT", "TERVIN_PORT"] {
+                self.env.push((name.into(), port.to_string()));
+            }
+        }
+        self
+    }
+
     /// The project every event from this Thread is recorded under.
     ///
     /// The caller's answer where there is one, and the working directory's last
@@ -624,6 +640,58 @@ pub trait AgentSession: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_allocated_port_overrides_both_profile_names_in_the_child() {
+        let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+        config.env = vec![
+            ("PORT".into(), "old-port".into()),
+            ("TERVIN_PORT".into(), String::new()),
+            ("KEEP".into(), "profile".into()),
+            ("REMOVE".into(), String::new()),
+        ];
+        let config = config.with_port(Some(54321));
+        let output = port_environment(&config).await;
+        assert_eq!(
+            output, "54321\n54321\nprofile\nabsent\n",
+            "both port names must reach the child, preserving other profile edits"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_allocation_adds_no_pairs_and_leaves_inherited_ports_alone() {
+        let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+        config.env = vec![
+            ("KEEP".into(), "profile".into()),
+            ("REMOVE".into(), String::new()),
+        ];
+        let original = config.env.clone();
+        let config = config.with_port(None);
+        assert_eq!(config.env, original, "no allocation must add no pairs");
+        assert_eq!(
+            port_environment(&config).await,
+            "inherited-port\ninherited-tervin-port\nprofile\nabsent\n",
+            "no allocation must not remove inherited ports"
+        );
+    }
+
+    async fn port_environment(config: &LaunchConfig) -> String {
+        let mut command = tokio::process::Command::new("/bin/sh");
+        // Seed only this child, never the test runner's process-global environment.
+        command
+            .env_clear()
+            .env("PORT", "inherited-port")
+            .env("TERVIN_PORT", "inherited-tervin-port")
+            .env("REMOVE", "inherited")
+            .args([
+                "-c",
+                "printf '%s\\n' \"$PORT\" \"$TERVIN_PORT\" \"${KEEP-absent}\" \"${REMOVE-absent}\"",
+            ]);
+        apply_env(&mut command, &config.env);
+        let output = command.output().await.unwrap();
+        assert!(output.status.success(), "environment fixture must run");
+        String::from_utf8(output.stdout).unwrap()
+    }
 
     #[test]
     fn an_empty_value_removes_a_variable_rather_than_emptying_it() {

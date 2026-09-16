@@ -298,6 +298,8 @@ pub enum WorkError {
     Io(#[from] std::io::Error),
     #[error("no task {0}")]
     TaskNotFound(TaskId),
+    #[error("every port number in {start}..={end} is allocated to a Task (including archived Tasks); delete a Task to release its number")]
+    PortRangeExhausted { start: u16, end: u16 },
     #[error("no spec {0}")]
     SpecNotFound(SpecId),
     #[error("no {kind} {id}")]
@@ -1470,6 +1472,63 @@ impl Store {
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()
+    }
+
+    /// Allocate and record a number, across all projects and archived Tasks.
+    ///
+    /// The host chooses the range; this store owns the read and write together. An
+    /// immediate transaction excludes other allocating connections before reading what
+    /// is taken. The connection mutex alone would protect only this Store instance.
+    /// Query the column directly: the board's TaskFilter hides archived owners.
+    ///
+    /// Only `port` and its edit timestamp are written, so an allocation cannot restore
+    /// a stale body or undo an archive through `update_task`. This is a number recorded
+    /// in this database, never an observation about another process on the machine.
+    /// A retry keeps its recorded number and timestamp, even if the host's range has
+    /// since changed. No uniqueness constraint protects the column: callers using
+    /// `create_task` or whole-row `update_task` can still write conflicting numbers.
+    pub fn allocate_task_port(
+        &self,
+        id: &TaskId,
+        range: std::ops::RangeInclusive<u16>,
+        at: Timestamp,
+    ) -> Result<u16> {
+        let start = *range.start();
+        let end = *range.end();
+        // Zero asks a server to choose its own port, so it cannot name an allocation.
+        if start == 0 || range.is_empty() {
+            return Err(WorkError::Invalid(format!(
+                "port range {start}..={end} must be nonempty and exclude zero"
+            )));
+        }
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx
+            .query_row(
+                "SELECT port FROM tasks WHERE id = ?1",
+                [id.as_str()],
+                |row| row.get::<_, Option<u16>>(0),
+            )
+            .optional()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        if let Some(port) = current {
+            return Ok(port);
+        }
+        let taken = {
+            let mut stmt = tx.prepare("SELECT port FROM tasks WHERE port IS NOT NULL")?;
+            let rows = stmt.query_map([], |row| row.get::<_, u16>(0))?;
+            rows.collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()?
+        };
+        let port = range
+            .into_iter()
+            .find(|port| !taken.contains(port))
+            .ok_or(WorkError::PortRangeExhausted { start, end })?;
+        tx.execute(
+            "UPDATE tasks SET port = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.as_str(), port, rfc3339(&at)],
+        )?;
+        tx.commit()?;
+        Ok(port)
     }
 
     /// Write everything about a Task except where it is and whose board it is on.

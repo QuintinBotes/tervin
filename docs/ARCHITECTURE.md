@@ -672,6 +672,39 @@ Passing those pairs to `Command::envs` sets them to empty strings, and `CLAUDE_C
 empty *path*, not absence, which silently selected the wrong account. `apply_env` calls `env_remove`
 for empty values and exists so no adapter can reintroduce the bug.
 
+### A Task's port is a recorded number, and archive keeps it
+
+`tervin-app/src/ports.rs` exists to give each Task's server a different number without
+opening a listening socket in Tervin. SECURITY.md's no-listener decision rules out even a
+temporary availability probe: Tervin does not know whether another process holds the number,
+will not look, and leaves a server that cannot bind to report its own failure. These are
+allocations for a launch, separate from `ParsedBlock.ports`, which `block-engine` extracts
+from command output.
+
+The range is 49152 through 65535, the full dynamic/private range. Its lower boundary avoids
+assigned service ports; its upper boundary is the largest port number. All 16384 numbers
+are eligible because archived Tasks keep their allocation. This is a bound on database
+claims, not a reservation against the operating system. Deleting a Task releases its number;
+archiving it does not, because the card can return and must not share its recorded number
+with another card. Exhaustion is a typed refusal rather than a collision.
+
+`Store::allocate_task_port` in `tervin-work` reads the port column directly across every
+project and archived Task, inside the same immediate transaction that writes the allocation.
+The board's default filter would hide archived owners. The transaction also serializes
+separate connections to the same database; a mutex on one Store would cover only that
+instance. Only the port and its edit timestamp are written, so this path cannot restore a
+stale body or undo an archive through a whole-row update. Retrying returns the stored number
+without editing the Task, even after a range policy change. There is still no uniqueness
+constraint on the column: whole-row writers and external database edits can bypass this
+allocator, and it does not repair conflicting records they already wrote.
+
+The launch composition belongs to phase 3 Task 12. Its allocation seam is `ports::allocate`,
+and `LaunchConfig::with_port` delivers the result as `PORT` and `TERVIN_PORT` after the
+profile environment. With no allocation it appends no pairs, leaving inherited and profile
+values alone. Empty strings would remove those variables through `apply_env`, which is the
+opposite of the terminal-profile rule. The delivery is exercised through a real ACP process
+by `the_allocated_number_reaches_a_real_acp_agent_under_both_names`.
+
 ### An instruction file is reported with who will read it
 
 A user arrives with `AGENTS.md`, `CLAUDE.md`, `.cursorrules` and three more already in place.

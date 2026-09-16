@@ -36,6 +36,7 @@ pub mod mcp_server;
 pub mod open_files;
 pub mod origin;
 pub mod pane_agents;
+pub mod ports;
 pub mod state;
 pub mod tasks;
 pub mod tmux_cc;

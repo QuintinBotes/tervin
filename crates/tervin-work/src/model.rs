@@ -163,8 +163,9 @@ pub struct Task {
     /// creates the directory itself, under `tervin_core::paths`, so the case does not
     /// arise from a path Tervin did not choose.
     pub worktree: Option<String>,
-    /// The loopback port allocated to this Task's launch, per the morning brief's port
-    /// isolation. `None` until one is allocated, which is phase 3 task 11.
+    /// The port number allocated to this Task's launch. `None` until one is allocated;
+    /// archive keeps it and deletion releases it. This is a recorded number, not an
+    /// observation that a server is listening or that another process does not hold it.
     pub port: Option<u16>,
     /// The Thread doing the work, where one is running.
     pub thread_id: Option<ThreadId>,
