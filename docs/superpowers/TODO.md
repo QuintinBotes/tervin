@@ -246,6 +246,6 @@ this tree is in `docs/TESTING.md`.
 ## Cross-cutting, every phase
 
 - [ ] `docs/PERFORMANCE.md` gains a row for every measurement the spec names. open.
-- [ ] `docs/ARCHITECTURE.md` names every new crate and module. open.
-- [ ] `docs/DESIGN.md` carries the Glow column, the motion table, the mark. open.
-- [ ] `CLAUDE.md` surface count, consent exceptions, status. open.
+- [x] `docs/ARCHITECTURE.md` names every new crate and module. done, 2026-09-18. `docs.cratemap.test.ts` enforced the module half all along, so each landed with its task; what this line added is the part no test holds: **phase 3 emits no events at all**, and every surface it built reads on demand rather than subscribing, which a reader arriving at a board would assume otherwise. The same section records that an event name is a bare string literal on both sides of the boundary with nothing comparing the spellings, so a typo on either side compiles, passes every suite and produces an event that silently never arrives. That is the two-lists defect in the IPC surface, recorded rather than fixed because fixing it wants its own plan and review.
+- [x] `docs/DESIGN.md` carries the Glow column, the motion table, the mark. done in phase 2, verified 2026-09-18: all three are present and machine-checked by `design-doc.test.ts` and `motion.test.ts`, which read the scales, the rungs, the motion table and every hex back out of the stylesheets and fail when either side moves.
+- [x] `CLAUDE.md` surface count, consent exceptions, status. done, 2026-09-18. The surface count moved with each surface as it was built, because `docs.claudemd.test.ts` reads it back. **The consent exceptions are unchanged and that is the finding**: phase 3 built a board that launches agents and added no new writer to a pane, because a launch composes a `LaunchConfig` and is not on that path. The status line now says what phase 3 left.

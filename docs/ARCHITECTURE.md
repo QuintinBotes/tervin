@@ -2558,3 +2558,29 @@ escape sequences leaking into Block output.
 When something cannot be verified, it is written down as unverified rather than assumed: see the
 deferred Codex adapter, which is deferred *because* its event schema could not be checked against a
 real binary.
+
+## Phase 3 added no events, and the surfaces read on demand
+
+Worth writing because a reader arriving at a board will assume otherwise. Nothing in the work
+model pushes: `tervin-work` emits nothing, `tervin-app`'s `work.rs` emits nothing, and no
+`work://` channel exists anywhere in the tree. Every surface phase 3 built reads when it has a
+reason to. The Board reads once on mount and again when the project changes, which is why
+`projectSwitches` exists at all. Specs and Runs read when they are opened.
+
+**That is a decision the phase did not make so much as decline to make**, and the cost is
+visible: a card moved by something other than this window is not on this window's board until
+something asks again. The launch path is the case that will press on it first, because a Thread
+it starts does emit, through the event vocabulary that already existed.
+
+**And an event name is a bare string on both sides of the boundary, with nothing comparing
+them.** `app.emit("block://started", ...)` is written as a literal in
+`crates/tervin-app/src/agent_blocks.rs` and again in `commands.rs`; the window listens for the
+same text written out again in TypeScript. There is no shared constant, no generated table and
+no test that the two spellings match. **A typo on either side compiles, passes every suite, and
+produces an event that silently never arrives.** The listener simply never fires, which looks
+exactly like a thing that did not happen.
+
+That is the same shape as the defects phase 3 kept finding in itself: two lists that must agree
+with nothing binding them. It is recorded here rather than fixed because fixing it is a change
+to the IPC surface and wants its own plan and review.
+
