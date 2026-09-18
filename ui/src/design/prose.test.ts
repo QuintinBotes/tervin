@@ -351,6 +351,11 @@ const CLAUSE_BUDGET = 204;
  * component it draws and not about where its sentence lives.
  */
 const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
+  "surfaces/runs/RunsSurface.tsx": {
+    in: "surfaces/runs/useRuns.ts",
+    from: /line: "[^"]*",/,
+    why: "The hook states the same read boundary in every state of the Runs surface.",
+  },
   "surfaces/board/BoardSurface.tsx": {
     in: "surfaces/board/useBoard.ts",
     from: /\n {4}line: "[^"]*",/,
@@ -517,6 +522,7 @@ describe("what a surface may say under its title", () => {
       "surfaces/history/HistorySurface.tsx",
       "surfaces/ledger/LedgerSurface.tsx",
       "surfaces/review/ReviewSurface.tsx",
+      "surfaces/runs/RunsSurface.tsx",
       "surfaces/settings/SettingsSurface.tsx",
       // Specs, which still draws the v2 `<SurfaceHeader>`: phase 3 moved that component
       // into this surface's own folder rather than re-composing it out of Glow.

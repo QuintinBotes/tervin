@@ -1559,6 +1559,42 @@ export interface SealedRun {
   hash: string;
 }
 
+/** A bounded ledger page, newest first; the cursor is the last row's sequence. */
+export interface RunFilter {
+  task_id?: string | null;
+  spec_hash?: string | null;
+  limit: number;
+  cursor?: string | null;
+}
+
+/** The stored Block, without BlockSummary's flattened presentation fields. */
+export type TraceBlock = Pick<Block,
+  | "id" | "pane_id" | "thread_id" | "command" | "cwd" | "host" | "shell" | "project"
+  | "started_at" | "ended_at" | "duration_ms" | "exit_code" | "status" | "output"
+  | "git" | "tags" | "note" | "bookmarked"
+> & {
+  session_id: string;
+  artifacts: string[];
+  parsed: Omit<Block["parsed"], "paths"> & {
+    paths: { path: string; line: number | null; column: number | null; exists: boolean }[];
+  };
+};
+
+/** Read-only assembly: one sealed Run, its named Block and its Thread's events. */
+export interface Trace {
+  run: SealedRun;
+  block: TraceBlock | null;
+  events: TervinEvent[];
+  event_rows_read: number;
+  event_limit: number;
+  event_limit_reached: boolean;
+  thread_present: boolean;
+}
+
+export const runList = (filter: RunFilter) => invoke<SealedRun[]>("run_list", { filter });
+export const runTrace = (id: string) => invoke<Trace>("run_trace", { id });
+export const runTraceMarkdown = (id: string) => invoke<string>("run_trace_markdown", { id });
+
 /**
  * What a verification pass found.
  *

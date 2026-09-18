@@ -293,12 +293,13 @@ Breaking one of these looks harmless and is not.
   taken on 19.2.8 under jsdom; it fails when React changes rather than when Tervin does,
   which is precisely the event that would put this argument back in question.
   `app.codesplit.test.ts` holds the arrangement in `App.tsx` and the reason written beside
-  each exception; the other two are `UnbuiltSurface`, which is what the three unwritten
+  each exception; the other two are `UnbuiltSurface`, which is what the two unwritten
   surfaces are drawn with, and `BoardSurface`, which is the surface `store.ts` opens every
   launch on and so is what the first chunk has to be able to draw. Both are *inside* the
   boundary and conditional, which is the half the Terminal's exception is not about: what
   the Terminal buys by sitting outside is a pane that is never unmounted. Agents was a
   third exception until phase 2c gave it a `ui/src/surfaces/` folder, and it is lazy now.
+  Runs is lazy too: it is fetched when opened and does not change Board's home marker.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
   `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is
@@ -321,15 +322,15 @@ Breaking one of these looks harmless and is not.
   `design/glow/icons.tsx`'s `RAIL_ICONS` writes all twelve as the keys of the glyph table,
   and what binds it is a type rather than a test: `RailIconName` is `keyof typeof
   RAIL_ICONS`, `SurfaceRail.tsx`'s `RailGlyph` takes that parameter, and a surface with no
-  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the three that
+  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the two that
   have nothing behind them, and `empty.dom.test.tsx` fails both ways on it: on an id
   `SURFACES` does not hold, which nothing would ever reach, and on one `App.tsx` renders a
-  surface for anyway, which would draw the absence over something built. **Three are
-  not built yet**, Overview, Runs and Insights, and each says so on its own face
+  surface for anyway, which would draw the absence over something built. **Two are
+  not built yet**, Overview and Insights, and each says so on its own face
   and names the specification, because a surface missing from the rail is this defect and
-  one that switches to a blank rectangle is a silent disabled control. Board was a fourth
-  until phase 3 built it, and the entry left `UNBUILT` in the same commit the surface
-  arrived in, because the two apart are an absence painted over something built.
+  one that switches to a blank rectangle is a silent disabled control. Ten are built:
+  Board and Runs left `UNBUILT` when phase 3 built each surface, because leaving its
+  entry behind paints an absence over something built.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no

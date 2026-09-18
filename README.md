@@ -65,9 +65,10 @@ Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the fiv
 
 - **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
 - **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
+- **Runs** lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events. It loads when opened, and one trace can be copied as Markdown.
 - **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
 - **Board** is the home surface: every launch opens on it. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in.
-- **Overview, Runs and Insights are not built in this tree yet.** Each is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on them claims a capability.
+- **Overview and Insights are the two surfaces not built in this tree yet; ten are built.** Each is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on them claims a capability.
 
 The rail, the tab row, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
 

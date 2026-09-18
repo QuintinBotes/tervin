@@ -1140,6 +1140,9 @@ pub fn run() -> anyhow::Result<()> {
             // the ledger
             commands::ledger_recent,
             commands::ledger_verify,
+            work::run_list,
+            work::run_trace,
+            work::run_trace_markdown,
             // notifications
             commands::notification_settings,
             commands::notification_settings_save,

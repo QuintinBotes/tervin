@@ -568,6 +568,16 @@ impl Store {
         )?;
 
         Self::add_missing_columns(conn)?;
+        // Schema 1 has neither attribution column until the addition above. These
+        // additive indexes also run on current files, without rewriting a sealed row.
+        conn.execute_batch(
+            "-- A Task's runs are read by exclusive sequence cursor, newest first.
+             CREATE INDEX IF NOT EXISTS runs_task_seq ON runs(task_id, seq);
+             -- A Spec-only filter must seek without scanning Tasks it did not name.
+             CREATE INDEX IF NOT EXISTS runs_spec_seq ON runs(spec_hash, seq);
+             -- Both filters together must not scan one attribution to find the other.
+             CREATE INDEX IF NOT EXISTS runs_task_spec_seq ON runs(task_id, spec_hash, seq);",
+        )?;
         Self::reindex_annotations(conn)?;
 
         // Nothing left to do once the file already says it is current. `from` equals
@@ -1448,6 +1458,19 @@ impl Store {
         thread_id: &ThreadId,
         limit: usize,
     ) -> Result<Vec<tervin_core::TervinEvent>> {
+        self.thread_events_read(thread_id, limit)
+            .map(|(events, _)| events)
+    }
+
+    /// A bounded Thread timeline and the number of stored rows inspected.
+    ///
+    /// An unreadable row still consumes the SQL limit. Counting only decoded events
+    /// would let a caller report a partial page as the Thread's complete history.
+    pub fn thread_events_read(
+        &self,
+        thread_id: &ThreadId,
+        limit: usize,
+    ) -> Result<(Vec<tervin_core::TervinEvent>, usize)> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
             r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
@@ -1457,12 +1480,14 @@ impl Store {
             Ok(row_to_event(row))
         })?;
         let mut out = Vec::new();
+        let mut rows_read = 0;
         for r in rows {
+            rows_read += 1;
             if let Some(ev) = r? {
                 out.push(ev);
             }
         }
-        Ok(out)
+        Ok((out, rows_read))
     }
 
     /// Which Thread changed which file, newest first.
@@ -1617,6 +1642,19 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    /// Whether the Thread row exists, independently of whether its JSON is readable.
+    ///
+    /// A trace's missing-history notice must not turn malformed JSON into a claim
+    /// that the Thread row is gone.
+    pub fn thread_exists(&self, id: &ThreadId) -> Result<bool> {
+        let conn = self.conn.lock();
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE id = ?1)",
+            params![id.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// Find a Thread by the handle its runtime uses to resume it.
@@ -1978,6 +2016,37 @@ impl Store {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(&format!("{RUN_COLUMNS} ORDER BY seq DESC LIMIT ?1"))?;
         let rows = stmt.query_map(params![limit as i64], run_from_row)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Into::into)
+    }
+
+    /// One named sealed row, read with the same field preservation as the ledger.
+    pub fn get_run(&self, id: &tervin_core::RunId) -> Result<Option<crate::run::SealedRun>> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            &format!("{RUN_COLUMNS} WHERE id = ?1"),
+            params![id.as_str()],
+            run_from_row,
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    /// A bounded newest-first page, optionally restricted to a Task and Spec hash.
+    ///
+    /// The exclusive sequence cursor is stable when newer rows arrive. An offset
+    /// would move under an append and repeat rows on the next page.
+    pub fn list_runs(
+        &self,
+        task_id: Option<&tervin_core::TaskId>,
+        spec_hash: Option<&str>,
+        limit: u32,
+        before_seq: Option<i64>,
+    ) -> Result<Vec<crate::run::SealedRun>> {
+        let (sql, binds) = run_list_query(task_id, spec_hash, limit, before_seq)?;
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(binds.iter()), run_from_row)?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
     }
@@ -2468,6 +2537,51 @@ pub struct AuditRecord {
 const RUN_COLUMNS: &str = "SELECT id, seq, parent_id, actor_kind, actor_name, intent, cwd, \
      repo_root, worktree, branch, started_at, ended_at, exit_code, outcome, gate, \
      thread_id, block_id, cost, prev_hash, hash, task_id, spec_hash FROM runs";
+
+/// The actual listing query is also what the planner tests inspect, so an index
+/// existing is not mistaken for SQLite using it. Optional predicates are omitted,
+/// rather than written as nullable OR clauses that prevent an attribution seek.
+fn run_list_query(
+    task_id: Option<&tervin_core::TaskId>,
+    spec_hash: Option<&str>,
+    limit: u32,
+    before_seq: Option<i64>,
+) -> Result<(String, Vec<rusqlite::types::Value>)> {
+    // A page holds at most 200 sealed rows so opening Runs stays bounded as the
+    // append-only ledger grows. This bounds rows, not each recorded intent's size.
+    if !(1..=200).contains(&limit) {
+        return Err(StoreError::Invalid(
+            "A run page limit must be between 1 and 200.".into(),
+        ));
+    }
+    if before_seq.is_some_and(|seq| seq <= 0) {
+        return Err(StoreError::Invalid(
+            "A run cursor must be a positive ledger sequence.".into(),
+        ));
+    }
+    let mut predicates = Vec::new();
+    let mut binds = Vec::new();
+    if let Some(task_id) = task_id {
+        predicates.push("task_id = ?");
+        binds.push(rusqlite::types::Value::Text(task_id.as_str().to_string()));
+    }
+    if let Some(spec_hash) = spec_hash {
+        predicates.push("spec_hash = ?");
+        binds.push(rusqlite::types::Value::Text(spec_hash.to_string()));
+    }
+    if let Some(before_seq) = before_seq {
+        predicates.push("seq < ?");
+        binds.push(rusqlite::types::Value::Integer(before_seq));
+    }
+    let mut sql = RUN_COLUMNS.to_string();
+    if !predicates.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&predicates.join(" AND "));
+    }
+    sql.push_str(" ORDER BY seq DESC LIMIT ?");
+    binds.push(rusqlite::types::Value::Integer(i64::from(limit)));
+    Ok((sql, binds))
+}
 
 /// One ledger row, as [`RUN_COLUMNS`] selects it.
 ///
@@ -3339,6 +3453,261 @@ mod ledger_tests {
             "a refused row reached the table anyway"
         );
     }
+
+    #[test]
+    fn a_run_lookup_returns_only_the_named_sealed_row_and_preserves_every_field() {
+        let (store, _dir) = store();
+        let mut selected = run("selected");
+        selected.parent_id = Some(tervin_core::RunId::from_external(""));
+        selected.thread_id = Some(ThreadId::from_external(""));
+        selected.block_id = Some(BlockId::from_external(""));
+        selected.repo_root = Some(String::new());
+        selected.worktree = Some(String::new());
+        selected.branch = Some(String::new());
+        selected.cost_json = Some(" { \"tokens\" : 2 } \n".to_string());
+        let mut sealed = store.append_run(&selected).unwrap();
+        let other = store.append_run(&run("unrelated")).unwrap();
+        assert_ne!(
+            sealed.run.id, other.run.id,
+            "the fixture needs two distinct runs"
+        );
+
+        // A pre-existing row may carry values today's writer refuses. Reading it must
+        // preserve the bytes its seal covers, even if another program wrote the row.
+        selected.task_id = Some(tervin_core::TaskId::from_external(""));
+        selected.spec_hash = Some(String::new());
+        sealed.run = selected;
+        sealed.hash = sealed.run.seal(&sealed.prev_hash);
+        {
+            let conn = store.conn.lock();
+            conn.execute_batch("DROP TRIGGER runs_refuse_update;")
+                .unwrap();
+            conn.execute(
+                "UPDATE runs SET task_id = '', spec_hash = '', hash = ?1 WHERE id = ?2",
+                params![sealed.hash, sealed.run.id.as_str()],
+            )
+            .unwrap();
+        }
+
+        let back = store.get_run(&sealed.run.id).unwrap().unwrap();
+        assert_eq!(back.run, sealed.run);
+        assert_eq!(back.seq, sealed.seq);
+        assert_eq!(back.prev_hash, sealed.prev_hash);
+        assert_eq!(back.hash, sealed.hash);
+        assert_eq!(back.run.seal(&back.prev_hash), back.hash);
+        assert!(store.get_run(&tervin_core::RunId::new()).unwrap().is_none());
+        let listed = store.list_runs(None, None, 2, None).unwrap();
+        assert_eq!(
+            listed[1].run, sealed.run,
+            "listing also preserves sealed fields"
+        );
+    }
+
+    #[test]
+    fn run_filters_select_task_and_spec_separately_and_together_newest_first() {
+        let (store, _dir) = store();
+        let task_a = tervin_core::TaskId::from_external("task_a");
+        let task_b = tervin_core::TaskId::from_external("task_b");
+        let cases = [
+            (None, None),
+            (Some(task_a.clone()), Some("spec_a")),
+            (Some(task_b.clone()), Some("spec_a")),
+            (Some(task_a.clone()), Some("spec_b")),
+            (Some(task_a.clone()), Some("spec_a")),
+        ];
+        for (task_id, spec_hash) in cases {
+            let mut row = run("filtered");
+            row.task_id = task_id;
+            row.spec_hash = spec_hash.map(str::to_string);
+            store.append_run(&row).unwrap();
+        }
+        let seqs = |rows: Vec<crate::run::SealedRun>| {
+            rows.into_iter().map(|row| row.seq).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            store.all_runs().unwrap().len(),
+            5,
+            "the fixture must distinguish both filters"
+        );
+        assert_eq!(
+            seqs(store.list_runs(None, None, 200, None).unwrap()),
+            [5, 4, 3, 2, 1]
+        );
+        assert_eq!(
+            seqs(store.list_runs(Some(&task_a), None, 200, None).unwrap()),
+            [5, 4, 2]
+        );
+        assert_eq!(
+            seqs(store.list_runs(None, Some("spec_a"), 200, None).unwrap()),
+            [5, 3, 2]
+        );
+        assert_eq!(
+            seqs(
+                store
+                    .list_runs(Some(&task_a), Some("spec_a"), 200, None)
+                    .unwrap()
+            ),
+            [5, 2]
+        );
+        assert!(store
+            .list_runs(Some(&task_b), Some("spec_b"), 200, None)
+            .unwrap()
+            .is_empty());
+        assert!(store
+            .list_runs(None, Some("' OR 1=1 --"), 200, None)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn run_pages_use_an_exclusive_sequence_cursor_even_after_a_new_append() {
+        let (store, _dir) = store();
+        for intent in ["oldest", "middle", "newest"] {
+            store.append_run(&run(intent)).unwrap();
+        }
+        let first = store.list_runs(None, None, 2, None).unwrap();
+        assert_eq!(first.iter().map(|row| row.seq).collect::<Vec<_>>(), [3, 2]);
+        store
+            .append_run(&run("arrived after the first page"))
+            .unwrap();
+        let second = store.list_runs(None, None, 2, Some(first[1].seq)).unwrap();
+        assert_eq!(second.iter().map(|row| row.seq).collect::<Vec<_>>(), [1]);
+        assert!(store.list_runs(None, None, 2, Some(1)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn run_listing_refuses_a_limit_or_cursor_that_would_make_its_bound_untrue() {
+        let (store, _dir) = store();
+        for limit in [0, 201, u32::MAX] {
+            assert!(matches!(
+                store.list_runs(None, None, limit, None),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+        for cursor in [0, -1, i64::MIN] {
+            assert!(matches!(
+                store.list_runs(None, None, 1, Some(cursor)),
+                Err(StoreError::Invalid(_))
+            ));
+        }
+        for limit in [1, 200] {
+            assert!(store
+                .list_runs(None, None, limit, Some(i64::MAX))
+                .unwrap()
+                .is_empty());
+        }
+    }
+
+    fn assert_run_filter_indexes(store: &Store) {
+        let conn = store.conn.lock();
+        for (index, expected) in [
+            ("runs_task_seq", vec!["task_id", "seq"]),
+            ("runs_spec_seq", vec!["spec_hash", "seq"]),
+            ("runs_task_spec_seq", vec!["task_id", "spec_hash", "seq"]),
+        ] {
+            let columns = conn
+                .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
+                .unwrap()
+                .query_map(params![index], |row| row.get::<_, String>(0))
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap();
+            assert_eq!(
+                columns, expected,
+                "{index} must serve its filter and sequence cursor"
+            );
+        }
+    }
+
+    #[test]
+    fn run_filter_indexes_exist_on_a_fresh_database() {
+        let (store, _dir) = store();
+        assert_run_filter_indexes(&store);
+    }
+
+    #[test]
+    fn run_filter_indexes_are_added_when_a_current_database_reopens() {
+        let (store, dir) = store();
+        {
+            let conn = store.conn.lock();
+            assert_eq!(Store::schema_version(&conn).unwrap(), SCHEMA_VERSION);
+            conn.execute_batch(
+                "DROP INDEX IF EXISTS runs_task_seq;
+                DROP INDEX IF EXISTS runs_spec_seq;
+                DROP INDEX IF EXISTS runs_task_spec_seq;",
+            )
+            .unwrap();
+            let count: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name IN
+                ('runs_task_seq', 'runs_spec_seq', 'runs_task_spec_seq')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(
+                count, 0,
+                "the fixture must lack the indexes before reopening"
+            );
+        }
+        drop(store);
+        assert_run_filter_indexes(&Store::open(&dir.path().join("workspace.sqlite3")).unwrap());
+    }
+
+    #[test]
+    fn run_filter_indexes_are_created_after_schema_one_gains_their_columns() {
+        let (path, _dir) = schema_1_ledger();
+        {
+            let conn = Connection::open(&path).unwrap();
+            assert_eq!(Store::schema_version(&conn).unwrap(), 1);
+            let columns: i64 = conn.query_row(
+                "SELECT count(*) FROM pragma_table_info('runs') WHERE name IN ('task_id', 'spec_hash')",
+                [], |r| r.get(0),
+            ).unwrap();
+            assert_eq!(
+                columns, 0,
+                "the fixture already has the columns whose migration must precede indexes"
+            );
+        }
+        let store = Store::open(&path).unwrap();
+        assert_run_filter_indexes(&store);
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 6 }
+        );
+    }
+
+    #[test]
+    fn every_run_filter_seeks_its_index_instead_of_scanning_the_ledger() {
+        let (store, _dir) = store();
+        let task = tervin_core::TaskId::from_external("task_a");
+        for (task_id, spec_hash, index) in [
+            (Some(&task), None, "runs_task_seq"),
+            (None, Some("spec_a"), "runs_spec_seq"),
+            (Some(&task), Some("spec_a"), "runs_task_spec_seq"),
+        ] {
+            let (sql, binds) = run_list_query(task_id, spec_hash, 200, Some(99)).unwrap();
+            let conn = store.conn.lock();
+            let plan = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(params_from_iter(binds.iter()), |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .unwrap()
+                .join("\n");
+            assert!(
+                plan.contains(&format!("SEARCH runs USING INDEX {index}")),
+                "{plan}"
+            );
+            assert!(
+                !plan.contains("SCAN runs") && !plan.contains("TEMP B-TREE"),
+                "{plan}"
+            );
+        }
+    }
 }
 
 #[cfg(test)]
@@ -3365,6 +3734,79 @@ mod history_tests {
             },
             days_ago,
         )
+    }
+
+    #[test]
+    fn a_bounded_thread_read_counts_unreadable_rows_and_excludes_other_threads() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = ThreadId::new();
+        let other_thread = ThreadId::new();
+        assert_ne!(thread, other_thread, "the fixture needs two Threads");
+        let mut selected = prompt("selected", 0);
+        selected.thread_id = Some(thread.clone());
+        let mut unreadable = prompt("unreadable", 0);
+        unreadable.thread_id = Some(thread.clone());
+        let mut later = prompt("past the cap", 0);
+        later.thread_id = Some(thread.clone());
+        let mut other = prompt("unrelated", 0);
+        other.thread_id = Some(other_thread.clone());
+        for event in [&other, &selected, &unreadable, &later] {
+            store.append_event(event, None).unwrap();
+        }
+        {
+            let conn = store.conn.lock();
+            conn.execute(
+                "UPDATE events SET payload = 'invalid JSON' WHERE id = ?1",
+                params![unreadable.id.as_str()],
+            )
+            .unwrap();
+            let count: i64 = conn
+                .query_row("SELECT count(*) FROM events", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(
+                count, 4,
+                "the fixture must retain an unreadable event beside three readable ones"
+            );
+        }
+        let (events, rows_read) = store.thread_events_read(&thread, 2).unwrap();
+        assert_eq!(
+            rows_read, 2,
+            "an unreadable row still consumes the read cap"
+        );
+        assert_eq!(
+            events.iter().map(|event| &event.id).collect::<Vec<_>>(),
+            [&selected.id]
+        );
+        assert!(events
+            .iter()
+            .all(|event| event.id != other.id && event.id != later.id));
+        let (events, rows_read) = store.thread_events_read(&thread, 3).unwrap();
+        assert_eq!(rows_read, 3);
+        assert_eq!(
+            events.iter().map(|event| &event.id).collect::<Vec<_>>(),
+            [&selected.id, &later.id]
+        );
+        assert_eq!(store.thread_events(&thread, 2).unwrap().len(), 1);
+        assert_eq!(store.thread_events_read(&ThreadId::new(), 2).unwrap().1, 0);
+    }
+
+    #[test]
+    fn thread_presence_counts_a_stored_row_even_when_its_json_cannot_be_read() {
+        let store = Store::open_in_memory().unwrap();
+        let thread = ThreadId::new();
+        {
+            let conn = store.conn.lock();
+            conn.execute(
+                "INSERT INTO threads (id, updated_at, state, json) VALUES (?1, ?2, 'idle', 'not JSON')",
+                params![thread.as_str(), rfc3339(&tervin_core::now())],
+            ).unwrap();
+        }
+        assert!(
+            store.get_thread(&thread).unwrap().is_none(),
+            "the fixture's JSON must actually be unreadable"
+        );
+        assert!(store.thread_exists(&thread).unwrap());
+        assert!(!store.thread_exists(&ThreadId::new()).unwrap());
     }
 
     #[test]

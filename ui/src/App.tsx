@@ -108,7 +108,7 @@ import { KeyReference } from "./components/KeyReference";
 // "failed" looks like, so they read the status through the same function — and the
 // same for a program's OSC 9;4 progress, whose wording the strip must not re-derive.
 import { progressLabel, progressTitle, toneForStatus } from "./components/BlocksPanel";
-// Static: it draws the three surfaces nobody has written, and a chunk of its own would be
+// Static: it draws the two surfaces nobody has written, and a chunk of its own would be
 // a fetch to say a place does not exist yet. It was the first chunk's home surface until
 // phase 3 built the Board, which is the import below.
 import { UnbuiltSurface } from "./components/UnbuiltSurface";
@@ -175,6 +175,9 @@ const ReviewSurface = lazy(() =>
 );
 const LedgerSurface = lazy(() =>
   import("./surfaces/ledger/LedgerSurface").then((m) => ({ default: m.LedgerSurface })),
+);
+const RunsSurface = lazy(() =>
+  import("./surfaces/runs/RunsSurface").then((m) => ({ default: m.RunsSurface })),
 );
 const HistorySurface = lazy(() =>
   import("./surfaces/history/HistorySurface").then((m) => ({ default: m.HistorySurface })),
@@ -314,10 +317,10 @@ const triggerFirePorts: TriggerFirePorts = {
  * `shell/shell.dom.test.tsx` walks every surface through both renderings, so they cannot
  * disagree about where you are.
  *
- * **Three of these are not built in this tree yet**, Overview, Runs and Insights,
+ * **Two of these are not built in this tree yet**, Overview and Insights,
  * and each draws an `Empty` naming the specification. Specs is not among them: it draws
  * the plan review it took over from `PlanSurface` in phase 3, and Board left the list when
- * phase 3 built it. All three are
+ * phase 3 built it; Runs followed in Task 14. Both are
  * in the switcher rather than absent from it, because a surface reachable by a chord and
  * named nowhere is precisely the defect this one-list rule exists to prevent.
  */
@@ -1209,17 +1212,18 @@ export default function App() {
               a two-column surface that had forgotten to become one. */}
           {s.surface === "debug" && <DebugSurface />}
           {s.surface === "ledger" && <LedgerSurface />}
+          {s.surface === "runs" && <RunsSurface />}
           {s.surface === "history" && <HistorySurface />}
           {/* Settings, drawn as a surface rather than as a dialog over one. The body is
               the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
               and the close button, none of which a place has. */}
           {s.surface === "settings" && <SettingsSurface />}
-          {/* The three the v3 build has not written yet. Each says so and names the
+          {/* The two the v3 build has not written yet. Each says so and names the
               specification section that describes it, because a rail item that switched to
               a blank rectangle is a silent disabled control and one that was simply missing
               is the defect the one-list rule exists to prevent. It draws nothing on the
-              nine surfaces above, which is why there is no condition here: the list of
-              which three is the component's, and a copy of it in this switch would be the
+              ten surfaces above, which is why there is no condition here: the list of
+              which two is the component's, and a copy of it in this switch would be the
               second list. */}
           <UnbuiltSurface surface={s.surface} />
         </Suspense>

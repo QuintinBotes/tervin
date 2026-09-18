@@ -526,7 +526,24 @@ const SITES: Site[] = [
       "is a control that re-reads rather than a path. The host's own words for the failure " +
       "are drawn under the sentence.",
   },
-  // The three surfaces the v3 build has not written. `UNBUILT` in the component is the
+  {
+    file: "surfaces/runs/RunsSurface.tsx", says: "The runs could not be read",
+    testId: "runs-unreadable", kind: "unavailable",
+    routes: [{ control: "Read runs again" }],
+    because: "A failed ledger read is retried explicitly; it does not mean the ledger is empty.",
+  },
+  {
+    file: "surfaces/runs/RunsSurface.tsx", says: "No runs match this page",
+    testId: "runs-empty", kind: "list",
+    routes: [{ control: "Show newest runs" }, { chord: "pane.new" }],
+  },
+  {
+    file: "surfaces/runs/RunsSurface.tsx", says: "The trace could not be read",
+    testId: "runs-trace-unreadable", kind: "unavailable",
+    routes: [{ control: "Read trace again" }],
+    because: "A failed trace read leaves the selection named and offers a new read.",
+  },
+  // The two surfaces the v3 build has not written. `UNBUILT` in the component is the
   // table of them and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
   // `_specification` below is the mounted half; here it is one site, because the component
   // draws one `Empty` whatever `surface` it is handed.
@@ -1219,6 +1236,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false, because: "The preserved prompts disclosure contains prose and no list.",
   },
   "surfaces/ledger/LedgerSurface.tsx": { sites: true },
+  "surfaces/runs/RunsSurface.tsx": { sites: true },
+  "surfaces/runs/RunTrace.tsx": {
+    sites: false, because: "A selected trace draws recorded data and named absences; the owning surface handles unreadable or unselected traces.",
+  },
   // Two Glow Empty call sites: the unbuilt sections, and the notification matrix. Both are
   // recorded above like every other site since 2c's retirement task; the settings folder's
   // own `says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section` is the
@@ -1305,7 +1326,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
-  // The three surfaces the v3 build has not written yet, drawing one Glow `Empty` between
+  // The two surfaces the v3 build has not written yet, drawing one Glow `Empty` between
   // them: `UNBUILT` is the table of absences and the component draws whichever the shell
   // hands it. It was excused here until 2c's retirement task, on the argument that the
   // sentence is a prop rather than prose the scan could read, and that stopped being a
@@ -1686,7 +1707,7 @@ describe("an empty state names one action and the route to it", () => {
     // carries, and its triggers group, whose route was a chord already drawn two lines
     // above it. Both of those went with the surface rather than being argued away.
     //
-    // The three surfaces the build has not written yet are deliberately not in this
+    // The two surfaces the build has not written yet are deliberately not in this
     // count. They route by `path` too, at the Glow `Empty` rather than at a site of
     // their own, and the reason is the same refusal one level up: nothing a reader can
     // press builds a surface, so the sentence names the specification. They are counted
@@ -2312,9 +2333,9 @@ describe("a surface the v3 build has not written yet", () => {
         "over whatever was built. Delete the UNBUILT entry in the commit that builds it.",
     ).toEqual([]);
 
-    // And the four are still four, in rail order, so the set moving is a decision made
+    // The two remain in rail order, so the set moving is a decision made
     // here rather than a line that drifted.
-    expect(absent).toEqual(["overview", "runs", "insights"]);
+    expect(absent).toEqual(["overview", "insights"]);
   });
 
   /**

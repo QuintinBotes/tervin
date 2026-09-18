@@ -176,10 +176,11 @@ export function LedgerSection() {
       >
         {/* Dim rather than absent, and dim rather than a refusal sentence. The three
             `refused` rows in Settings are decisions, Tervin will not, and this is not
-            one: there is simply no host route that writes the ledger out, which is a gap
-            somebody may close, and a sentence where the control belongs would say the
-            product had ruled it out. The Ledger surface draws the same control the same
-            way, with the same sentence on it, because it is the same missing route.
+            one: no host route exports the ledger as a whole. Runs can copy one trace,
+            so the reason distinguishes that narrower route from this remaining gap.
+            A sentence where the control belongs would say the product had ruled it out.
+            The Ledger surface draws the same control the same way, with the same
+            sentence on it, because it is the same missing route.
 
             Written as an expression rather than as the bare attribute, which is
             `DebugSurface`'s reasoning and is recorded in `docs/INDICATION.md` §5: that

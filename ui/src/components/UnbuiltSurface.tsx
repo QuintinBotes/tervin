@@ -53,7 +53,6 @@ interface Unbuilt {
  */
 export const UNBUILT: Unbuilt[] = [
   { surface: "overview", phase: "phase 5" },
-  { surface: "runs", phase: "phase 3" },
   { surface: "insights", phase: "phase 5" },
 ];
 

@@ -1495,6 +1495,40 @@ not been edited by something that did not know how, and proves nothing against a
 attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
+### A trace joins only identities the Run records
+
+The existing `tervin-app/src/work.rs` owns `run_list`, `run_trace` and
+`run_trace_markdown`. These are pure reads of the machine's ledger. A trace contains the
+sealed Run, the one Block its optional `block_id` names, and the events its optional
+`thread_id` names. Blocks have no `run_id` column: neither the Thread's other Blocks nor
+a time window can establish that they belong to this Run. No parent chain is followed,
+because this build writes no Run parent relationships; nested timelines and role
+attribution belong to phase 5.
+
+The events are the Thread's observations, not events attributed to this Run. The read
+stops at 1000 SQL rows in insertion order, reports how many rows it read and how many
+events it decoded, and states when it reached the cap. Their difference is the number
+of unreadable event rows; those rows still consume the cap. Reaching it means more
+events may exist, not that this is a complete timeline. Retention may remove events and
+Thread rows while Runs and Blocks remain, so absent events cannot establish that nothing
+happened. Thread presence is a row-existence check, not a successful metadata decode.
+These separate reads do not promise a transactional historical snapshot.
+
+`run_list` accepts optional `task_id` and `spec_hash` filters, a limit from 1 through 200,
+and an optional exclusive sequence cursor encoded as decimal text. It reads newest
+first, using indexes on `(task_id, seq)`, `(spec_hash, seq)` and
+`(task_id, spec_hash, seq)` for the filtered paths. These indexes are installed after
+missing columns are added, including when an older database is adopted. A trace keeps
+the Run fields as the ledger reader returned them: normalising a field would change
+its canonical bytes without changing its seal. The Block and events are not covered
+by that seal, and reading a trace does not verify the ledger.
+
+Runs copies one trace as Markdown through the checked clipboard helper and reports a
+successful copy only after the clipboard accepts it. The Markdown contains these records and the
+same read limits; it follows neither raw-payload pointers nor Block spill paths. This
+is no route for exporting the ledger as a whole, and it adds no external disclosure
+route: `disclosure.rs`, MCP and `ctl` retain their existing per-field boundaries.
+
 ### A field added to the seal is pushed only where it is present
 
 `Run::canonical` is positional and carries no version, so a field appended unconditionally changes
@@ -1850,8 +1884,9 @@ exported and the rail, the tab row, the palette and the surface dispatch read it
 literal of their own, which is how History came to be the one surface a search could not find.
 Five carry a `tab` flag, which `shell/TopBar.tsx`'s tab row reads and which is a second
 *rendering* rather than a second list: the rail down the left draws all twelve and the row in the
-bar draws those five. Three of the twelve, Overview, Runs and Insights, are not written in
-this tree and say so on their own faces; Board was a fourth until phase 3 built it. Plan's component draws Specs until phase 3 folds the
+bar draws those five. Two of the twelve, Overview and Insights, are not written in
+this tree and say so on their own faces; ten are built, with Board and Runs added in
+phase 3. Plan's component draws Specs until phase 3 folds the
 plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Agents
 surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task deleted that file.
 
@@ -1860,12 +1895,13 @@ surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task dele
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
 stated as one. Two of the twelve are deliberately still in the first chunk, the Terminal and
 the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
-along with `UnbuiltSurface`, which is not a surface but is what the three unwritten ones are
+along with `UnbuiltSurface`, which is not a surface but is what the two unwritten ones are
 drawn with and so would be a fetch to say a place does not exist yet. Board is the surface
 `store.ts` opens every launch on, so a lazy Board would put a fetch in front of the first
 frame of every launch; it is still *inside* the boundary and still conditional, because what
 the Terminal's second exception buys is a pane that is never unmounted and Board is unmounted
-the moment somebody leaves it. Agents was a third exception
+the moment somebody leaves it. Runs is lazy under that same boundary and leaves Board's
+home marker unchanged. Agents was a third exception
 until phase 2c gave it a `ui/src/surfaces/` folder; it is behind an `import()` now. The Terminal
 is never unmounted, so a dynamic import would move its fetch to every launch rather than
 avoid it, and an unconditional child of the boundary suspends the whole switch, which would

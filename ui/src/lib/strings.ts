@@ -410,7 +410,7 @@ export const STRINGS = {
   "ledger.seal.checkRunning": "the walk is running",
   "ledger.seal.export": "Export the ledger",
   "ledger.seal.exportRefused":
-    "Tervin has no route that writes the ledger out, so this would produce nothing.",
+    "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
   "ledger.seal.state.checking": "seal checking",
   "ledger.seal.detail.checking": "walking every row",
   "ledger.seal.why.checking": "Nothing has been verified until the walk ends.",
@@ -1724,7 +1724,7 @@ export const STRINGS = {
   "settings.section.terminals":
     "A saved way to open a terminal: a shell, an SSH host, or tmux.",
   "settings.section.ledger":
-    "What the startup prune reaches, what a seal check can tell you, and why nothing here writes the ledger out.",
+    "What the startup prune reaches, what a seal check can tell you, and where one trace can be copied.",
   "settings.section.agents":
     "Found on this machine at launch rather than configured by hand, and anything speaking ACP can be added without a release.",
   "settings.section.bridge":
@@ -1766,7 +1766,7 @@ export const STRINGS = {
     "Walks every row from the first and names the first that does not agree. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
-    "Nothing here writes the ledger out. The recent rows and a seal check are the whole of what the host offers, and proof is the one word a tamper-evident seal may not be described with.",
+    "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",
   "settings.export.control": "Export",
 
   "settings.aboutKeyboard.hint":

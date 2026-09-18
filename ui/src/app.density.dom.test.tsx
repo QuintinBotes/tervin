@@ -388,7 +388,7 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   {
     id: "runs",
     label: "Runs",
-    present: "The Runs surface is not built in this tree yet",
+    present: "Runs record what happened; Thread events show what was observed.",
     keeps: null,
   },
   {

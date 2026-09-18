@@ -1,4 +1,4 @@
-//! The work model's IPC: Specs, board Tasks, launch previews, and verdicts.
+//! The work model's IPC: Specs, board Tasks, launch previews, verdicts, and Runs.
 //!
 //! **A Spec is a file and a row, and the split is decision 6.** The text lives at
 //! `.tervin/specs/<slug>.md`, versioned with the code it describes and arriving with
@@ -55,6 +55,13 @@
 //! Git's own listing, and cleans up only after the merge and decision have landed.
 //! They accept no filesystem path. The verdict table records the human decision;
 //! ruling AF deliberately adds nothing to the sealed command ledger.
+//!
+//! [`run_list`], [`run_trace`] and [`run_trace_markdown`] read the machine's ledger,
+//! like `ledger_recent`; their ids and optional Task/Spec filters are SQL values, never
+//! paths. Pages contain at most 200 Runs and a trace reads at most 1000 Thread event
+//! rows, stating the bound and undecodable count. No spill file, raw payload pointer,
+//! parent Run or mutable board row is followed. Markdown is returned to the window
+//! for an explicit clipboard copy, not sent to MCP or ctl.
 //!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
 //! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
@@ -552,7 +559,208 @@ pub struct PlanGateResult {
     pub replayed: bool,
 }
 
+/// The Runs list is over the machine's ledger, like `ledger_recent`, not the current
+/// project's mutable board. Task and Spec attribution are sealed values, never joins.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RunFilter {
+    pub task_id: Option<TaskId>,
+    pub spec_hash: Option<String>,
+    pub limit: u32,
+    /// Exclusive ledger sequence, encoded as decimal text so it is not a JS float.
+    pub cursor: Option<String>,
+}
+
+/// Observations assembled by identity. Neither the Block nor the Thread events are
+/// sealed by the Run's hash; only the Run row is. No parent or time-window inference.
+#[derive(Debug, Clone, Serialize)]
+pub struct Trace {
+    pub run: block_engine::run::SealedRun,
+    pub block: Option<block_engine::model::Block>,
+    pub events: Vec<tervin_core::TervinEvent>,
+    /// SQL rows inspected, including rows this build could not decode.
+    pub event_rows_read: usize,
+    pub event_limit: usize,
+    pub event_limit_reached: bool,
+    /// Row existence, not whether this build can decode the Thread's metadata.
+    pub thread_present: bool,
+}
+
+// One history-sized page bounds assembly and rendering. This is a read ceiling, never
+// a claim that the Thread ended here; both renderings state when it is reached.
+const TRACE_EVENT_LIMIT: usize = 1000;
+
+pub fn list_runs(
+    store: &block_engine::Store,
+    filter: &RunFilter,
+) -> Result<Vec<block_engine::run::SealedRun>> {
+    // The list fits one ledger-sized page. Rejecting a bad bound keeps an accidental
+    // zero or enormous value from quietly changing the caller's intended query.
+    if !(1..=200).contains(&filter.limit) {
+        return Err(CommandError::new(
+            "invalid_run_filter",
+            "A Runs page must request between 1 and 200 rows.",
+        ));
+    }
+    let before = filter
+        .cursor
+        .as_deref()
+        .map(|cursor| {
+            cursor
+                .parse::<i64>()
+                .ok()
+                .filter(|value| *value > 0 && value.to_string() == cursor)
+                .ok_or_else(|| {
+                    CommandError::new(
+                        "invalid_run_filter",
+                        "A Runs cursor must be a positive ledger sequence in decimal text.",
+                    )
+                })
+        })
+        .transpose()?;
+    store
+        .list_runs(
+            filter.task_id.as_ref(),
+            filter.spec_hash.as_deref(),
+            filter.limit,
+            before,
+        )
+        .map_err(CommandError::from)
+}
+
+pub fn read_run_trace(store: &block_engine::Store, id: &tervin_core::RunId) -> Result<Trace> {
+    let run = store.get_run(id)?.ok_or_else(|| {
+        CommandError::new("no_such_run", format!("There is no recorded Run {id}."))
+    })?;
+    // `run_from_row` is the ledger's one reader. Normalizing even an empty optional
+    // field here changes the canonical bytes while retaining the old seal.
+    let block = run
+        .run
+        .block_id
+        .as_ref()
+        .map(|id| store.get_block(id))
+        .transpose()?
+        .flatten();
+    let (events, event_rows_read, thread_present) = match run.run.thread_id.as_ref() {
+        Some(thread) => {
+            let (events, read) = store.thread_events_read(thread, TRACE_EVENT_LIMIT)?;
+            (events, read, store.thread_exists(thread)?)
+        }
+        None => (Vec::new(), 0, false),
+    };
+    Ok(Trace {
+        run,
+        block,
+        events,
+        event_rows_read,
+        event_limit: TRACE_EVENT_LIMIT,
+        event_limit_reached: event_rows_read == TRACE_EVENT_LIMIT,
+        thread_present,
+    })
+}
+
+/// A local copy of this assembly only. The JSON fence keeps untrusted command and
+/// event text as data: serde escapes line breaks, so payloads cannot close the fence.
+/// Spill files and raw payload pointers are never followed by this read.
+pub fn render_run_trace_markdown(trace: &Trace) -> Result<String> {
+    let run = &trace.run.run;
+    let mut text = format!(
+        "# Run trace\n\nGate: {}. Enforceable: {}.\nOutcome: {}.\n\n\
+         These are the Thread's events, not events attributed to this Run.\n\
+         Read {} Thread event rows (limit {}); {} events decoded.\n",
+        run.gate.as_str(),
+        run.gate.was_enforceable(),
+        run.outcome.as_str(),
+        trace.event_rows_read,
+        trace.event_limit,
+        trace.events.len(),
+    );
+    if trace.event_limit_reached {
+        text.push_str("The read reached its limit; more Thread events may exist.\n");
+    }
+    if trace.event_rows_read > trace.events.len() {
+        text.push_str("Some stored event rows could not be decoded by this build.\n");
+    }
+    for (index, event) in trace.events.iter().enumerate() {
+        let observed = match &event.payload {
+            tervin_core::EventPayload::CommandProposed { risk, .. } => !risk.enforceable,
+            tervin_core::EventPayload::PermissionRequested {
+                risk,
+                interceptable,
+                ..
+            } => !risk.enforceable || !interceptable,
+            _ => false,
+        };
+        if observed {
+            let gate = block_engine::run::Gate::Observed;
+            text.push_str(&format!(
+                "Thread event {}: {}. Enforceable: {}.\n",
+                index + 1,
+                gate.as_str(),
+                gate.was_enforceable(),
+            ));
+        }
+    }
+    match (&run.block_id, &trace.block) {
+        (None, _) => text.push_str("No Block was recorded for this Run.\n"),
+        (Some(_), None) => text.push_str("The Block this Run names is unavailable.\n"),
+        (Some(_), Some(_)) => text.push_str("The Block is the one this Run names; its inline output is base64 in the record below. Spill files were not read.\n"),
+    }
+    if run.thread_id.is_none() {
+        text.push_str("No Thread was recorded for this Run.\n");
+    } else {
+        if !trace.thread_present {
+            text.push_str("The Thread row this Run names is unavailable.\n");
+        }
+        text.push_str("Retention can remove Thread events while Runs and Blocks remain; absent events do not establish that nothing happened.\n");
+    }
+    text.push_str("\nRole attribution is absent from Run records; roles belong to phase 5.\n\
+        Nested run timelines belong to phase 5; this build records no parent relationships and this read follows none.\n");
+    if run.task_id.is_none() {
+        text.push_str("No Task attribution was recorded on this Run; phase 3 Task 12 records it for Board launch attempts.\n");
+    }
+    if run.spec_hash.is_none() {
+        text.push_str("No Spec hash was recorded on this Run; phase 3 Task 12 records the approved hash when present at launch.\n");
+    }
+    if run.cost_json.is_none() {
+        text.push_str("No cost was recorded on this Run; pricing belongs to phase 4.\n");
+    }
+    text.push_str("\nSeals are included, not verified by this read. They cover the Run row, not the attached Block or events.\n\
+        The ledger is tamper-evident, not signed; someone who can write the database can reseal it.\n\
+        This copy contains the local trace records and does not export the ledger as a whole.\n\n```json\n");
+    text.push_str(&serde_json::to_string_pretty(trace)?);
+    text.push_str("\n```\n");
+    Ok(text)
+}
+
 // ===================================================================== commands
+
+/// Read one bounded page of the machine's ledger, newest sequence first.
+#[tauri::command]
+pub async fn run_list(
+    state: State<'_, Arc<AppState>>,
+    filter: RunFilter,
+) -> Result<Vec<block_engine::run::SealedRun>> {
+    let store = state.store.clone();
+    blocking(move || list_runs(&store, &filter)).await
+}
+
+/// Read one Run, its named Block and a bounded page of its Thread's events.
+#[tauri::command]
+pub async fn run_trace(state: State<'_, Arc<AppState>>, id: String) -> Result<Trace> {
+    let store = state.store.clone();
+    blocking(move || read_run_trace(&store, &tervin_core::RunId::from_external(id))).await
+}
+
+/// Copy one trace locally; no external disclosure or filesystem route is added.
+#[tauri::command]
+pub async fn run_trace_markdown(state: State<'_, Arc<AppState>>, id: String) -> Result<String> {
+    let store = state.store.clone();
+    blocking(move || {
+        let trace = read_run_trace(&store, &tervin_core::RunId::from_external(id))?;
+        render_run_trace_markdown(&trace)
+    })
+    .await
+}
 
 /// Every Spec in the open project, newest file first.
 #[tauri::command]
@@ -3304,9 +3512,9 @@ mod tests {
         }
         assert_eq!(
             commands.len(),
-            19,
+            22,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             seven board Task commands, the plan gate, two launch commands and three verdict commands"
+             seven board Task commands, the plan gate, two launch commands, three verdict commands and three Run read commands"
         );
 
         let missing: Vec<&String> = commands

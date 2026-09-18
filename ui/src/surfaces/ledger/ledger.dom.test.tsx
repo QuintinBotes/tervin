@@ -661,14 +661,15 @@ describe("The Ledger surface", () => {
   });
 
   it("draws_the_export_route_it_does_not_have_as_disabled_with_the_reason_on_it", async () => {
-    // Never hidden and never faked. There is no host command that writes the ledger out,
-    // so the control that would is on screen, refusing, and saying why.
+    // The whole-ledger route is absent even though Runs can copy one trace, so the
+    // control stays on screen with a reason that distinguishes those two scopes.
     const container = await show([row()]);
     const button = container.querySelector<HTMLButtonElement>('[data-testid="ledger-export"]')!;
     expect(button.disabled).toBe(true);
     const reason = container.querySelector(`[id="${button.getAttribute("aria-describedby")}"]`)!;
-    expect(reason.textContent).toMatch(/no route/i);
-    expect(reason.textContent).not.toBe("");
+    expect(reason.textContent).toBe(
+      "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
+    );
     expect(button.getAttribute("title")).toBeNull();
     // And it does not call what it would write "proof": the seal is tamper-evident, and
     // a button offering proof would undo the caveat beside it.

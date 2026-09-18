@@ -16,8 +16,8 @@
  * - **An unchecked seal is not an intact one.** The reference build draws `seal unbroken`
  *   on a file nothing has read. Nothing has verified anything until the walk has run, and
  *   a walk that *failed* is not a broken seal either — those are three states, not two.
- * - **There is no export, and the word for what a seal gives is not "proof".** No host
- *   command writes the ledger out, so the control is drawn dim with the reason on it; and
+ * - **There is no whole-ledger export, and a seal is not "proof".** Runs copies one
+ *   trace, so the dim control's reason distinguishes that from exporting the ledger; and
  *   the seal is tamper-evident rather than signed, which is the one claim
  *   `LedgerSurface.tsx`'s own header says the surface may not make.
  *
@@ -165,7 +165,7 @@ describe("the seal check, which has three states and not two", () => {
   });
 });
 
-describe("the export that does not exist", () => {
+describe("the whole-ledger export that does not exist", () => {
   it("draws_it_dim_with_the_reason_rather_than_leaving_the_row_out", async () => {
     const view = await ledgerSection();
     const control = view.getByTestId("ledger-export-refused") as HTMLButtonElement;
@@ -183,14 +183,14 @@ describe("the export that does not exist", () => {
     expect(control.getAttribute("title")).toBeNull();
     const reason = view.getByTestId("ledger-export").querySelector(".glow-reason")!;
     expect(reason.textContent).toBe(
-      "Tervin has no route that writes the ledger out, so this would produce nothing.",
+      "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
     );
     expect(control.getAttribute("aria-describedby")).toBe(reason.id);
 
     // And the row says the same fact in its own clause, which is what a reader who never
     // reaches the control still gets.
     expect(view.getByTestId("ledger-export").textContent).toContain(
-      "Nothing here writes the ledger out",
+      "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
     );
   });
 
