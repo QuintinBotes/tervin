@@ -1531,6 +1531,145 @@ impl Store {
         Ok(port)
     }
 
+    /// Claim a reviewed snapshot in the same transaction that checks its approval.
+    /// A process killed after this claim leaves a thread id to reconcile; guessing
+    /// it dead on retry could start a second agent against the same card.
+    pub fn claim_task_launch(
+        &self,
+        expected: &Task,
+        criteria: &[Criterion],
+        approved_hash: Option<&str>,
+        thread: &ThreadId,
+    ) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                [expected.id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        if current.thread_id.is_some() {
+            return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
+        }
+        if current != *expected || current.archived_at.is_some() {
+            return Err(WorkError::Invalid(
+                "The Task changed after preview. Open a fresh launch preview.".into(),
+            ));
+        }
+        if !can_transition(current.status, TaskStatus::InProgress) {
+            return Err(WorkError::IllegalTransition {
+                from: current.status,
+                to: TaskStatus::InProgress,
+            });
+        }
+        let actual_criteria = {
+            let mut statement =
+                tx.prepare("SELECT * FROM task_criteria WHERE task_id = ?1 ORDER BY rowid")?;
+            let rows =
+                statement.query_map([expected.id.as_str()], |row| Ok(criterion_from_row(row)))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .collect::<Result<Vec<_>>>()?
+        };
+        if actual_criteria != criteria {
+            return Err(WorkError::Invalid(
+                "The criteria changed after preview. Open a fresh launch preview.".into(),
+            ));
+        }
+        if let Some(id) = &expected.spec_id {
+            let spec = tx
+                .query_row("SELECT * FROM specs WHERE id = ?1", [id.as_str()], |row| {
+                    Ok(spec_from_row(row))
+                })
+                .optional()?
+                .transpose()?
+                .ok_or_else(|| WorkError::SpecNotFound(id.clone()))?;
+            if spec.project_root != expected.project_root
+                || spec.approved_at.is_none()
+                || !matches!(spec.status, SpecStatus::Approved | SpecStatus::Executing)
+                || approved_hash.is_none()
+                || spec.spec_hash.as_deref() != approved_hash
+            {
+                return Err(WorkError::Invalid(
+                    "The Spec approval changed after preview. Review it before launching.".into(),
+                ));
+            }
+        }
+        tx.execute(
+            "UPDATE tasks SET thread_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![expected.id.as_str(), thread.as_str(), rfc3339(&Utc::now())],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Release only a refused attempt's own claim. Never used after an agent started.
+    pub fn release_task_launch(&self, id: &TaskId, thread: &ThreadId) -> Result<()> {
+        self.conn.lock().execute(
+            "UPDATE tasks SET thread_id = NULL WHERE id = ?1 AND thread_id = ?2",
+            params![id.as_str(), thread.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// Record launch facts without writing a stale body, criteria or archive back.
+    /// The transition and these fields commit together; the durable claim remains
+    /// when this fails, so a running agent cannot be duplicated by retrying.
+    pub fn finish_task_launch(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        branch: &str,
+        worktree: &str,
+        role: Option<&RoleId>,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx
+            .query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+                Ok(task_from_row(row))
+            })
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        if current.thread_id.as_ref() != Some(thread) {
+            return Err(WorkError::Invalid(
+                "The launch claim changed while the agent started.".into(),
+            ));
+        }
+        if current.status != TaskStatus::InProgress
+            && !can_transition(current.status, TaskStatus::InProgress)
+        {
+            return Err(WorkError::IllegalTransition {
+                from: current.status,
+                to: TaskStatus::InProgress,
+            });
+        }
+        let at = Utc::now();
+        tx.execute("UPDATE tasks SET branch = ?2, worktree = ?3, role_id = ?4, isolation = ?5, status = ?6, updated_at = ?7 WHERE id = ?1",
+            params![id.as_str(), branch, worktree, role.map(RoleId::as_str), wire(Isolation::Worktree)?, TaskStatus::InProgress.as_str(), rfc3339(&at)])?;
+        if current.status != TaskStatus::InProgress {
+            insert_transition(
+                &tx,
+                id,
+                Some(current.status),
+                TaskStatus::InProgress,
+                &MoveActor::Person,
+                Some("Agent launch returned successfully."),
+                at,
+            )?;
+        }
+        let task = tx.query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+            Ok(task_from_row(row))
+        })??;
+        tx.commit()?;
+        Ok(task)
+    }
+
     /// Write everything about a Task except where it is and whose board it is on.
     ///
     /// **`status` is the one column this does not touch**, and that is the invariant

@@ -273,9 +273,12 @@ the DOM, with no pseudo-class involved. It is an observation rather than a readi
 
 ### Missing
 
-- **Board card moves have no keyboard or screen-reader action path.** Task 9 adds a
-  pointer gesture in `ui/src/lib/boarddrag.ts`; Escape can cancel a picked-up card, but
-  there is no keyboard pickup or move action. The keyboard route is a separate task.
+- **General Board card moves still have no keyboard pickup or move action.** Task 9 adds
+  a pointer gesture in `ui/src/lib/boarddrag.ts`; Escape can cancel a picked-up card.
+  Task 12 adds Command/Ctrl+Enter on a focused card and the keyboard-reachable Start agent
+  run menu item as launch-only routes, both opening the consent modal. Mounted tests
+  in `board.dom.test.tsx`, under “launch consent from the Board”, check those routes;
+  they do not establish a keyboard path for other status moves or a screen-reader observation.
 - **Specs plan-step reorder is pointer-only.** `SpecsSurface.tsx` uses `reorder.ts`;
   the step's drag handle has no tabIndex, arrow-key reorder, or chord. This is a missing
   keyboard path, not a supported claim from the mounted pointer tests.

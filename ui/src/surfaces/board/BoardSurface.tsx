@@ -25,6 +25,7 @@
  * in step with the first.
  */
 
+import { LaunchModal } from "../../components/LaunchModal";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bar } from "../../design/glow/Bar";
 import { Button } from "../../design/glow/Button";
@@ -51,13 +52,21 @@ import "./board.css";
 const COLUMN_BASIS = "340px";
 const COLUMN_FLOOR = "300px";
 
-function BoardTaskCard({ card, menuDismissal }: { card: BoardCardView; menuDismissal: number }) {
+function BoardTaskCard({ card, menuDismissal, onLaunch }: { card: BoardCardView; menuDismissal: number; onLaunch: () => void }) {
   return (
     <div
       data-testid={`board-card-${card.id}`}
       className="board-card"
       data-task-id={card.id}
       data-task-status={card.status}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+        // A focused card owns this chord; an input or a menu within it does not.
+        if (!(event.target instanceof Element) || !event.target.classList.contains("glow-card")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onLaunch();
+      }}
     >
       <Card>
         <div className="row" style={{ gap: "var(--sp-3)", minWidth: 0 }}>
@@ -75,7 +84,6 @@ function BoardTaskCard({ card, menuDismissal }: { card: BoardCardView; menuDismi
           <Kebab
             dismissRequest={menuDismissal}
             items={card.kebab}
-            disabledReason={card.kebabReason}
             triggerLabel="Task actions"
           />
         </div>
@@ -108,11 +116,12 @@ function BoardTaskCard({ card, menuDismissal }: { card: BoardCardView; menuDismi
   );
 }
 
-function BoardColumn({ column, reason, refusalSpace, menuDismissal }: {
+function BoardColumn({ column, reason, refusalSpace, menuDismissal, launchCard }: {
   column: BoardColumnView;
   reason: string | null;
   refusalSpace: string | null;
   menuDismissal: number;
+  launchCard: BoardView["launchCard"];
 }) {
   return (
     <section
@@ -154,7 +163,7 @@ function BoardColumn({ column, reason, refusalSpace, menuDismissal }: {
       )}
 
       {column.cards.map((card) => (
-        <BoardTaskCard key={card.id} card={card} menuDismissal={menuDismissal} />
+        <BoardTaskCard key={card.id} card={card} menuDismissal={menuDismissal} onLaunch={() => launchCard(card.id, "card")} />
       ))}
 
       {/* Ruling A: all three feet are refused, each for its own reason, and each is drawn
@@ -212,7 +221,7 @@ function BoardColumns({ board }: { board: BoardView }) {
         cancel.current = beginBoardDrag({
           origin: event.nativeEvent,
           handle, container, status: card.status,
-          refuseColumn: board.refuseColumn,
+          refuseColumn: (column) => board.refuseColumn(column, card.status),
           onStart: (answers) => {
             handle.dataset.dragging = "true";
             setTargets(answers);
@@ -240,8 +249,9 @@ function BoardColumns({ board }: { board: BoardView }) {
           key={column.id}
           column={column}
           reason={targets.find((target) => target.column.id === column.id)?.reason ?? null}
-          refusalSpace={board.refuseColumn(COLUMNS.find((entry) => entry.id === column.id)!)}
+          refusalSpace={board.refuseColumn(COLUMNS.find((entry) => entry.id === column.id)!, "in_review")}
           menuDismissal={menuDismissal}
+          launchCard={board.launchCard}
         />
       ))}
     </div>
@@ -282,6 +292,18 @@ export function BoardSurface() {
    * enough for `Modal` to have the element and still before its passive focus effect runs.
    */
   const [cameFrom, setCameFrom] = useState<HTMLElement | null>(null);
+  const [launchFrom, setLaunchFrom] = useState<HTMLElement | null>(null);
+  const launchId = board.pendingLaunch?.id;
+  const launchSource = board.pendingLaunch?.source;
+  useEffect(() => {
+    if (!launchId) return;
+    // A drag returns to its own focusable card: no pointer element owns the gesture.
+    // The chord returns there too; the menu returns to its surviving kebab trigger.
+    // A partial-start failure can move the card while this dialog remains open, so a
+    // refreshed column set also resolves the target against the card's new DOM node.
+    const selector = launchSource === "menu" ? ".glow-kebab-trigger" : ".glow-card";
+    setLaunchFrom(root.current?.querySelector<HTMLElement>(`[data-testid="board-card-${launchId}"] ${selector}`) ?? null);
+  }, [launchId, launchSource, board.columns]);
   const askingAbout = board.pendingDelete?.id ?? null;
   useEffect(() => {
     if (askingAbout === null) return;
@@ -314,7 +336,7 @@ export function BoardSurface() {
     if (!wanted) return;
     // The dialog has the keyboard and is going to give it back to `cameFrom`. Leaving the
     // request standing is the point: it is applied, and re-resolved, once the dialog goes.
-    if (board.pendingDelete !== null) return;
+    if (board.pendingDelete !== null || board.pendingLaunch !== null) return;
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
@@ -327,6 +349,7 @@ export function BoardSurface() {
     // Nothing left for the dialog to return the keyboard to: this surface has just decided
     // where it goes, and `Modal`'s own return fires later.
     setCameFrom(null);
+    setLaunchFrom(null);
     board.focusDone();
   }, [board.focus, board.pendingDelete, board.focusDone, board]);
 
@@ -349,6 +372,7 @@ export function BoardSurface() {
           {board.title}
         </h1>
         <p className="surface-line">{board.line}</p>
+        <p className="meta">Start agent run, Command/Ctrl+Enter on a card, or a drop into In progress opens a preview and fetches the configured remote.</p>
       </header>
 
       {/* The strip, drawn whenever the read has answered: three chips of the design's five,
@@ -419,6 +443,11 @@ export function BoardSurface() {
         </p>
       )}
 
+      {/* Like the delete dialog, Glow owns Tab containment and Escape here; this is
+          a local surface dialog, so overlayOpen does not gain a workspace flag. */}
+      <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
+        onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
+
       {/* Last, and stated rather than omitted. Every row here is something the design draws
           on this surface that the tree cannot: a feature simply missing looks like one
           nobody thought of, and a dim control that will never work is worse than either. */}
@@ -443,7 +472,7 @@ export function BoardSurface() {
         </Panel>
       </section>
 
-      {/* The confirmation, and the one dialog this surface opens. A delete cascades to the
+      {/* The delete confirmation. A delete cascades to the
           criteria, the transitions, the verdicts and the gate requests, there is no undo,
           and Archive is the reversible path one row above it in the same menu. The sentence
           is the one the notice afterwards says, in the future tense: what goes, and what

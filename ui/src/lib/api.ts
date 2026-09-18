@@ -2280,6 +2280,12 @@ export interface ThreadStartResponse {
   attachment_notices: string[];
 }
 
+/** A managed runtime the host started, including launches whose IPC returns a Task. */
+export interface ThreadLaunched extends ThreadStartResponse {
+  task_title: string;
+  cwd: string;
+}
+
 export const threadStart = (request: ThreadStartRequest) =>
   invoke<ThreadStartResponse>("thread_start", { request });
 
@@ -4812,3 +4818,69 @@ export function on<T>(event: string, handler: (payload: T) => void): Promise<Unl
     },
   );
 }
+
+/** User choices only. The opaque preview id binds launch to the snapshot just drawn. */
+export interface LaunchDraft {
+  taskId: string;
+  profileId?: string;
+  model?: string;
+  roleId?: string;
+  isolation?: Isolation;
+  branch?: string;
+  baseBranch?: string;
+  previewId?: string;
+}
+
+/** Unlike Discovery.available, this preserves an unanswered PATH probe as unknown. */
+export type Located =
+  | { kind: "on_path" | "on_login_path"; value: string }
+  | { kind: "not_installed" }
+  | { kind: "unproven"; value: { reason: string } };
+
+export interface LaunchProfile {
+  id: string;
+  name: string;
+  runtime_id: string;
+  models: LaunchChoice[];
+  default_model: string | null;
+  located: Located | null;
+  note: string | null;
+  conversational: boolean;
+}
+
+export interface LaunchRole {
+  id: string;
+  name: string;
+  colour: string;
+  default_mode: ExecutionMode;
+}
+
+/** All observations and all unavailable-option wording come from the host. */
+export interface LaunchPreview {
+  preview_id: string;
+  task_id: string;
+  task_title: string;
+  task_key: string;
+  profiles: LaunchProfile[];
+  roles: LaunchRole[];
+  profile_id: string | null;
+  model: string | null;
+  role_id: string | null;
+  isolation: Isolation;
+  branch: string;
+  base_branch: string;
+  base_sha: string;
+  base_choices: string[];
+  fetch_note: string;
+  worktree: string;
+  mounts: string[];
+  cost_basis: string;
+  isolation_options: { value: Isolation; label: string; unmet: string | null }[];
+  prompt: string;
+  launch_unmet: string | null;
+  approval_note: string;
+}
+
+/** Opening the modal fetches before resolving the commit; its trigger says so. */
+export const launchPreview = (draft: LaunchDraft) => invoke<LaunchPreview>("launch_preview", { draft });
+export const taskLaunch = (draft: LaunchDraft) => invoke<Task>("task_launch", { draft });

@@ -146,7 +146,7 @@ describe("the card", () => {
     expect(only.querySelector(".glow-pill")!.textContent).toContain("held");
   });
 
-  it("offers_the_cards_actions_behind_one_trigger_with_the_refused_row_explained_in_the_sheet", async () => {
+  it("offers_the_cards_actions_with_start_agent_run_available", async () => {
     const view = await open([card("a", "backlog")]);
     const trigger = view.container.querySelector<HTMLButtonElement>(
       '[data-testid="board-card-a"] .glow-kebab-trigger',
@@ -155,8 +155,8 @@ describe("the card", () => {
     fireEvent.click(trigger);
     const sheet = view.container.querySelector('[role="menu"]')!;
     const refused = [...sheet.querySelectorAll("button")].filter((b) => b.disabled);
-    expect(refused.map((b) => b.textContent)).toEqual(["Start agent run"]);
-    expect(sheet.querySelector(".glow-kebab-reason")!.textContent).toContain("launch modal");
+    expect(refused).toEqual([]);
+    expect(sheet.textContent).toContain("Start agent run");
   });
 });
 
@@ -278,14 +278,16 @@ describe("the board reads the pointer gesture", () => {
     await open([card("a", "backlog"), card("b", "in_progress"), card("c", "in_review")]);
     dragBoxes();
     const reservations = screen.getByTestId("board-columns").querySelectorAll(".board-drop-refusal-space > [aria-hidden]");
-    expect(reservations, "both workflow refusals need space before any pickup").toHaveLength(2);
+    expect(reservations, "review and Send back refusals need space before any pickup").toHaveLength(2);
     const before = [...reservations].map((node) => ({ node, text: node.textContent }));
     boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
     boardPointer("pointermove", 60);
     for (const { node, text } of before) {
       expect(node.isConnected, "the reservation must survive pickup").toBe(true);
       expect(node.textContent, "a shorter refusal must not shrink the reserved height").toBe(text);
-      expect(node.parentElement!.querySelector("[data-drop-refusal]"), "the refusal must use the existing reservation").not.toBeNull();
+      if (node.closest("[data-column-id]")?.getAttribute("data-column-id") === "review") {
+        expect(node.parentElement!.querySelector("[data-drop-refusal]"), "the refusal must use the existing reservation").not.toBeNull();
+      }
     }
     // jsdom has no layout. This holds the DOM/CSS contract, not a measured card position:
     // the placeholder sizes the slot; the changing sentence cannot participate in flow.
@@ -399,20 +401,20 @@ describe("the board reads the pointer gesture", () => {
     expect(move).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(
       "Cannot drop into Review and approval: work nobody has started has nothing to review. " +
-      "You can drop this card into: Backlog.",
+      "You can drop this card into: Backlog, In progress.",
     );
   });
 
-  for (const [id, x] of [["in_progress", 150], ["review", 250]] as const) {
+  for (const [id, x] of [["review", 250]] as const) {
     it(`${id}_refuses_with_its_column_foot_until_its_workflow_exists`, async () => {
       const move = vi.spyOn(api, "taskMove");
       const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
-      await open([card("a", id === "in_progress" ? "in_review" : "in_progress")]);
+      await open([card("a", "in_progress")]);
       dragBoxes();
       const column = screen.getByTestId(`board-column-${id}`);
       const reason = column.querySelector(".glow-reason")!.textContent;
-      expect(reason).toContain(id === "review" ? "review gate" : "launch modal");
-      boardPointer("pointerdown", id === "in_progress" ? 250 : 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+      expect(reason).toContain("review gate");
+      boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
       boardPointer("pointermove", 50);
       boardPointer("pointermove", x);
       expect(column.querySelector("[data-drop-refusal]")?.textContent).toBe(reason);
@@ -421,7 +423,7 @@ describe("the board reads the pointer gesture", () => {
       expect(move).not.toHaveBeenCalled();
       expect(notice).toHaveBeenCalledExactlyOnceWith(
         `Cannot drop into ${column.querySelector("h2")!.textContent}: ${reason} ` +
-        "You can drop this card into: Backlog.",
+        "You can drop this card into: Backlog, In progress.",
       );
     });
   }
@@ -851,4 +853,88 @@ describe("focus when a removal and a dialog overlap", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
     expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull();
   });
+});
+
+
+describe("launch consent from the Board", () => {
+  for (const triggerKind of ["menu", "chord", "ctrl-chord", "drag"] as const) {
+    it(`${triggerKind}_opens_launch_and_cancel_keeps_the_status_and_returns_focus`, async () => {
+      const move = vi.spyOn(api, "taskMove");
+      const launch = vi.spyOn(api, "taskLaunch");
+      vi.spyOn(api, "launchPreview").mockReturnValue(new Promise(() => {}));
+      const view = await open([card("a", "backlog")]);
+      const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>(".glow-card")!;
+      const kebab = trigger(view, "a");
+      if (triggerKind === "menu") choose(view, "a", "Start agent run");
+      else if (triggerKind === "chord" || triggerKind === "ctrl-chord") { source.focus(); fireEvent.keyDown(source, {key: "Enter", metaKey: triggerKind === "chord", ctrlKey: triggerKind === "ctrl-chord"}); }
+      else { dragBoxes(); boardPointer("pointerdown", 50, source); boardPointer("pointermove", 150); boardPointer("pointerup", 150); }
+      expect(screen.getByRole("dialog", {name:"Start agent run"})).toBeTruthy();
+      expect(screen.getByTestId("board-surface").textContent).toContain("fetch");
+      expect(move).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", {name:"Cancel"}));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(screen.getByTestId("board-card-a").dataset.taskStatus).toBe("backlog");
+      await waitFor(() => expect(document.activeElement).toBe(triggerKind === "menu" ? kebab : source));
+    });
+  }
+});
+
+it("a_successful_launch_reads_the_moved_card_and_focuses_its_new_position", async () => {
+  const moved = card("a", "in_progress", { thread_id: "thread-new" });
+  vi.spyOn(api, "launchPreview").mockResolvedValue({
+    preview_id: "preview-a", task_id: "a", task_title: "Task a", task_key: "TERV-a",
+    profiles: [], roles: [], profile_id: "profile-a", model: "model-a", role_id: null,
+    isolation: "worktree", branch: "task/a", base_branch: "main", base_sha: "abc123",
+    base_choices: ["main"], fetch_note: "No remote configured.", worktree: "/repo/.worktrees/a",
+    mounts: [], cost_basis: "Phase 4 supplies pricing.", isolation_options: [],
+    prompt: "Implement Task a.", launch_unmet: null, approval_note: "Merge approval required.",
+  });
+  vi.spyOn(api, "taskLaunch").mockImplementation(async () => {
+    vi.mocked(api.taskList).mockResolvedValue([moved]);
+    return moved.task;
+  });
+  const view = await open([card("a", "backlog")]);
+  choose(view, "a", "Start agent run");
+  await waitFor(() => expect((screen.getByRole("button", {name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button", {name:"Launch agent"}));
+  await waitFor(() => expect(screen.getByTestId("board-card-a").dataset.taskStatus).toBe("in_progress"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
+  expect(screen.getByTestId("board-card-a").querySelector(".glow-pill")?.className).not.toContain("is-live");
+});
+
+it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {
+  const launch = vi.spyOn(api, "taskLaunch");
+  const preview = vi.spyOn(api, "launchPreview");
+  const move = vi.spyOn(api, "taskMove");
+  await open([card("a", "in_review")]); dragBoxes();
+  boardPointer("pointerdown", 250, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+  boardPointer("pointermove", 150);
+  expect(screen.getByTestId("board-column-in_progress").querySelector("[data-drop-refusal]")?.textContent).toContain("Send back");
+  boardPointer("pointerup", 150);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(preview).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled(); expect(move).not.toHaveBeenCalled();
+});
+
+it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_returns_to_the_new_card", async () => {
+  const moved = card("a", "in_progress", {thread_id:"thread-partial"});
+  vi.spyOn(api,"launchPreview").mockResolvedValue({
+    preview_id:"partial",task_id:"a",task_key:"TERV-a",task_title:"Task a",
+    profiles:[],roles:[],profile_id:"agent",model:"model",role_id:null,isolation:"worktree",
+    branch:"task/a",base_branch:"main",base_sha:"abc123",base_choices:["main"],fetch_note:"No remote configured.",
+    worktree:"/repo/.worktrees/a",mounts:[],cost_basis:"Pricing is phase 4.",isolation_options:[],
+    prompt:"Implement Task a.",launch_unmet:null,approval_note:"Merge approval required.",
+  });
+  vi.spyOn(api,"taskLaunch").mockImplementation(async()=>{
+    vi.mocked(api.taskList).mockResolvedValue([moved]);
+    throw new Error("Agent started; recording the attempt failed.");
+  });
+  const view=await open([card("a","backlog")]); choose(view,"a","Start agent run");
+  await waitFor(()=>expect((screen.getByRole("button",{name:"Launch agent"}) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole("button",{name:"Launch agent"}));
+  await waitFor(()=>expect(screen.getByTestId("board-card-a").dataset.taskStatus).toBe("in_progress"));
+  expect(screen.getByRole("alert").textContent).toBe("Agent started; recording the attempt failed.");
+  expect(screen.getByRole("dialog",{name:"Start agent run"})).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+  await waitFor(()=>expect(document.activeElement).toBe(trigger(view,"a")));
 });

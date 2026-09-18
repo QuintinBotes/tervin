@@ -4580,6 +4580,42 @@ pub async fn thread_start(
         }
     };
 
+    let mut response = register_launched_thread(
+        state.inner(),
+        &app,
+        profile,
+        runtime.identity(),
+        thread_id,
+        request
+            .task_title
+            .unwrap_or_else(|| first_line(&request.prompt)),
+        placement,
+        launched,
+        false,
+    )
+    .await?;
+    response.attachment_notices = attachment_notices;
+    Ok(response)
+}
+
+/// The common owner of a launched session: confinement, persistence, raw bodies,
+/// Block bridging and UI events must stay identical for composer and Board launches.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "The two launch paths hand the same observed runtime facts to one registration owner."
+)]
+pub(crate) async fn register_launched_thread(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    profile: agent_runtime::profile::AgentProfile,
+    identity: tervin_core::AgentIdentity,
+    thread_id: ThreadId,
+    title: String,
+    placement: ThreadPlacement,
+    launched: agent_runtime::runtime::LaunchedSession,
+    announce: bool,
+) -> Result<ThreadStartResponse> {
+    let cwd = placement.cwd().display().to_string();
     // Registered only once the agent is running, and before the first event can
     // arrive. This is what widens the project confinement, so an entry that stands
     // for no live Thread would be a standing grant to a directory nothing is using.
@@ -4591,20 +4627,20 @@ pub async fn thread_start(
     }
 
     // Persist the Thread so it survives a restart.
-    let mut thread = tervin_core::thread::Thread::new(
-        runtime.identity(),
-        cwd.clone(),
-        request
-            .task_title
-            .unwrap_or_else(|| first_line(&request.prompt)),
-    );
+    let mut thread = tervin_core::thread::Thread::new(identity, cwd.clone(), title.clone());
     thread.id = thread_id.clone();
     thread.state = tervin_core::ThreadState::Starting;
     // Recorded on the Thread itself, so a restart can still say where a kept
     // worktree came from. Both fields already existed and were never filled.
     thread.worktree = placement.worktree().map(|w| w.path.display().to_string());
     thread.git_branch = placement.worktree().map(|w| w.branch.clone());
-    let _ = state.store.upsert_thread(&thread);
+    let persistence_problem = {
+        let store = state.store.clone();
+        let saved = thread.clone();
+        blocking(move || store.upsert_thread(&saved).map_err(CommandError::from))
+            .await
+            .err()
+    };
 
     let capabilities = launched.session.capabilities();
     let permissions = launched.session.permissions();
@@ -4613,13 +4649,43 @@ pub async fn thread_start(
     // handed to the registry, because it can only be taken once.
     let mut raw_rx = launched.session.take_raw_stream();
 
+    // A window can ask for runtime metadata as soon as the launch announcement
+    // arrives. Own the session before publishing it or draining its first event.
+    state.threads.write().insert(
+        thread_id.clone(),
+        ThreadRuntime {
+            // Box to Arc so handles can be taken without holding the lock.
+            session: Arc::from(launched.session),
+            profile_id: profile.id.clone(),
+            runtime_id: profile.runtime_id.clone(),
+            // The placed directory, not the requested one: for an isolated Thread these
+            // differ, and the one the agent is confined to is the one its edits land in.
+            cwd: PathBuf::from(&cwd),
+        },
+    );
+
+    if announce || persistence_problem.is_some() {
+        // Even a composer launch must be announced when its response will be an
+        // error: otherwise the running session would have no control in the UI.
+        // Registration reaches every window before events. The payload is the same
+        // observed runtime metadata a normal thread_start response carries.
+        let _ = app.emit(
+            "thread://launched",
+            serde_json::json!({
+                "thread_id":thread_id, "profile_id":profile.id, "runtime_id":profile.runtime_id,
+                "capabilities":capabilities, "permissions":permissions, "placement":placement,
+                "attachment_notices":[], "task_title":title, "cwd":cwd,
+            }),
+        );
+    }
+
     // Drain the event stream into the store and on to the UI.
     {
         let store = state.store.clone();
         // The whole state, not just the store: the Block bridge holds the command
         // currently open for this Thread. `State<'_, _>` cannot cross into the task, so
         // the inner `Arc` is cloned out first.
-        let app_state = state.inner().clone();
+        let app_state = state.clone();
         let app = app.clone();
         let thread_id = thread_id.clone();
         // What a notification about this Thread calls it. Taken here, where it is
@@ -4711,19 +4777,9 @@ pub async fn thread_start(
         });
     }
 
-    state.threads.write().insert(
-        thread_id.clone(),
-        ThreadRuntime {
-            // Box to Arc so handles can be taken without holding the lock.
-            session: Arc::from(launched.session),
-            profile_id: profile.id.clone(),
-            runtime_id: profile.runtime_id.clone(),
-            // The placed directory, not the requested one: for an isolated Thread these
-            // differ, and the one the agent is confined to is the one its edits land in.
-            cwd: PathBuf::from(&cwd),
-        },
-    );
-
+    if let Some(error) = persistence_problem {
+        return Err(CommandError::new("launch_persistence", format!("Agent started and is tracked in this window, but its Thread record could not be saved: {}", error.message)));
+    }
     Ok(ThreadStartResponse {
         thread_id: thread_id.to_string(),
         profile_id: profile.id,
@@ -4731,7 +4787,7 @@ pub async fn thread_start(
         capabilities,
         permissions,
         placement,
-        attachment_notices,
+        attachment_notices: Vec::new(),
     })
 }
 

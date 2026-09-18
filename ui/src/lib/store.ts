@@ -6943,6 +6943,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         [thread.id]: {
           ...s.threads[thread.id],
           ...thread,
+          // The host announcement and the composer's response both register a
+          // launch. Any live state already observed is newer than their `starting`;
+          // a duplicate registration must not restart a completed Thread. A disk
+          // snapshot has no such authority over a newly announced live session.
+          state:
+            thread.state === "starting" &&
+            !s.threads[thread.id]?.storedOnly &&
+            !s.threads[thread.id]?.interruptedByRestart
+              ? (s.threads[thread.id]?.state ?? thread.state)
+              : thread.state,
           // Held first, because held is the *earliest* — these are the events that
           // arrived while the call registering the Thread was still returning. And
           // spelled out rather than left to the spread, which is what made this the

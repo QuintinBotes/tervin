@@ -341,18 +341,15 @@ describe("what one card says", () => {
     expect(cards.find((c) => c.id === "b")!.criteria).toEqual({ met: 0, written: 0 });
   });
 
-  it("offers_no_menu_row_that_would_do_nothing_and_says_at_the_foot_why_the_one_refused_row_is", async () => {
-    // Every row in the menu either runs or is refused with the reason on screen. The
-    // design's six rows are not six here: Start agent run is refused because the launch
-    // modal is not built, and the two that would open a place rather than act are named
-    // in the surface's own list of absences instead of drawn as rows that go somewhere
-    // and show nothing.
+  it("offers_actions_and_opens_launch_consent_before_starting_a_run", async () => {
+    // Opening launch is a request for consent and writes no status.
     const view = await board([card("a", "backlog")]);
     const only = view.result.current.columns.find((c) => c.id === "backlog")!.cards[0]!;
 
     const refused = only.kebab.filter((row) => row.disabled);
-    expect(refused.map((row) => row.label)).toEqual(["Start agent run"]);
-    expect(only.kebabReason).toContain("launch modal");
+    expect(refused).toEqual([]);
+    act(() => only.kebab.find((row) => row.label === "Start agent run")!.onSelect());
+    expect(view.result.current.pendingLaunch).toEqual({ id: "a", source: "menu" });
     for (const row of only.kebab.filter((r) => !r.disabled)) {
       expect(typeof row.onSelect, `${row.label} has nothing to run`).toBe("function");
     }

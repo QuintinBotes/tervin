@@ -1184,6 +1184,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Drawn only for a request that exists. Its three lists — reasons, categories, side " +
       "effects — are parts of that request, and each is already guarded by its own length.",
   },
+  "components/LaunchModal.tsx": {
+    sites: false,
+    because: "A launch consent for an existing Task, with host refusals beside the primary and placeholders for unchosen profile, model and role; no independent list empty state.",
+  },
   "components/BlocksPanel.tsx": { sites: true },
   "components/CommandHistory.tsx": { sites: true },
   "components/CommandPalette.tsx": { sites: true },

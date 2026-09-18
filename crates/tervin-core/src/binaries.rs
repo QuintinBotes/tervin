@@ -82,7 +82,8 @@ const NUSHELL_PATH_PROBE: &str =
 ///
 /// The three failure shapes are separate because they need different things from
 /// the reader: install it, nothing, or "Tervin could not check".
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Located {
     /// Found on the PATH this process inherited — the ordinary case.
     OnPath(PathBuf),

@@ -24,8 +24,8 @@
  * whichever is true and never the first for the second.
  *
  * The pointer gesture in `lib/boarddrag.ts` chooses a column, whose dropStatus is the
- * write. Only Backlog performs that write today: the other columns need the launch
- * modal and the review gate. Their refusals read the same sentences as their feet.
+ * write. In progress asks for launch consent before changing any card; Review awaits
+ * its review gate. Backlog can perform its move directly.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -96,8 +96,6 @@ export interface BoardCardView {
    */
   meta: string[];
   kebab: KebabItem[];
-  /** The one reason the menu's refused rows share, drawn at the foot of the sheet. */
-  kebabReason: string;
 }
 
 /** One column: what it is called, how many cards it holds, and what its foot offers. */
@@ -149,7 +147,7 @@ export type BoardFocus =
 /** Everything the Board surface draws. */
 export interface BoardView {
   /** Capability refusals, in addition to the gesture's transition-table answer. */
-  refuseColumn: (column: Column) => string | null;
+  refuseColumn: (column: Column, source?: TaskStatus) => string | null;
   dropCard: (id: string, column: Column) => void;
   refuseCard: (target: BoardDragTarget) => void;
   kicker: string;
@@ -170,6 +168,10 @@ export interface BoardView {
   reload: () => void;
   /** The delete waiting on a confirmation, or null where none is. */
   pendingDelete: PendingDelete | null;
+  pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
+  launchCard: (id: string, source: "menu" | "card" | "drag") => void;
+  cancelLaunch: () => void;
+  launched: (task: api.Task) => void;
   /** Put the dialog away, writing nothing at all. */
   cancelDelete: () => void;
   /** Perform the delete the dialog is about. */
@@ -227,8 +229,7 @@ const COLUMN_FEET: Record<ColumnId, { label: string; because: string }> = {
   in_progress: {
     label: "Add task",
     because:
-      "A card arriving here starts an agent, which needs the launch modal. Phase 3 of the " +
-      "v3 build adds it.",
+      "This control does not create Tasks. Approve a plan in Specs, then launch its card.",
   },
   review: {
     label: "Add task",
@@ -238,20 +239,13 @@ const COLUMN_FEET: Record<ColumnId, { label: string; because: string }> = {
   },
 };
 
-function refuseColumn(column: Column): string | null {
-  return column.id === "backlog" ? null : COLUMN_FEET[column.id].because;
+function refuseColumn(column: Column, source?: TaskStatus): string | null {
+  // Task 8 ruling B: a reviewed Thread needs Send back, never a second launch.
+  if (column.id === "in_progress" && source === "in_review") {
+    return "Send back resumes a reviewed Thread; the review gate arrives in Task 13 of phase 3.";
+  }
+  return column.id === "review" ? COLUMN_FEET.review.because : null;
 }
-
-/**
- * Why the one refused row in a card's menu is refused.
- *
- * One sentence rather than one per row, because the menu has exactly one refused row: the
- * two the design draws that would only open a place, Edit spec and View trail, are named
- * in the surface's own list of absences instead, since a row that goes somewhere and shows
- * nothing is worse than a row that is not there.
- */
-const NO_LAUNCH =
-  "Starting a Task needs the launch modal, which phase 3 of the v3 build adds.";
 
 /**
  * Everything the design puts on this board that the tree does not draw.
@@ -281,8 +275,8 @@ const FIXED_ABSENCES: BoardAbsence[] = [
   {
     what: "The role avatar",
     because:
-      "A card records the Role it was filed under and no command reads this board's " +
-      "Roles, so the id on the card has no name and no glyph to draw.",
+      "The launch preview names the available Roles; cards do not yet draw their " +
+      "names or avatars.",
   },
   {
     what: "The overlap badge",
@@ -352,6 +346,7 @@ export function useBoard(): BoardView {
   const [problem, setProblem] = useState<string | null>(null);
   const [specProblem, setSpecProblem] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
 
   /**
@@ -388,6 +383,7 @@ export function useBoard(): BoardView {
     // A dialog about a card in the project that has just been left has nothing to confirm,
     // and confirming it would send a delete for a Task the host no longer scopes to.
     setDeletingId(null);
+    setLaunching(null);
     setFocus(null);
   }
 
@@ -498,6 +494,11 @@ export function useBoard(): BoardView {
     return false;
   };
 
+  const launchCard: BoardView["launchCard"] = (id, source) => {
+    if (!stillThisProject()) return;
+    setLaunching({ id, source });
+  };
+
   const dropCard = async (id: string, column: Column): Promise<void> => {
     // Like every menu write, a drag holds the render in which it began. The switch
     // counter changes before the host moves, even while the old root is still drawn.
@@ -509,9 +510,13 @@ export function useBoard(): BoardView {
     // even when its dropStatus differs, and never needs an arrival workflow.
     const held = cards.find((entry) => entry.task.id === id);
     if (held && columnFor(held.task.status)?.id === column.id) return;
-    const refusal = refuseColumn(column);
+    const refusal = refuseColumn(column, held?.task.status);
     if (refusal !== null) {
       pushNotice(refusal);
+      return;
+    }
+    if (column.id === "in_progress") {
+      launchCard(id, "drag");
       return;
     }
     try {
@@ -576,8 +581,8 @@ export function useBoard(): BoardView {
   /**
    * One card's own actions, and every one of them either runs or says why it will not.
    *
-   * The design's menu is six rows. Four of them exist here: Start agent run, refused with
-   * the reason at the foot of the sheet, and Duplicate, Archive and Delete, which the
+   * The design's menu is six rows. Four of them exist here: Start agent run opens its
+   * consent dialog, and Duplicate, Archive and Delete, which the
    * `task_*` commands perform. The other two open a place rather than act: Edit spec
    * would land on Specs with nothing selected, because the selection is that surface's own
    * state, and View trail would land on Runs, which is not built, so both are named in
@@ -590,7 +595,7 @@ export function useBoard(): BoardView {
   const menuFor = (entry: api.TaskCard): KebabItem[] => {
     const task = entry.task;
     return [
-      { label: "Start agent run", disabled: true, onSelect: () => {} },
+      { label: "Start agent run", onSelect: () => launchCard(task.id, "menu") },
       {
         label: "Duplicate",
         onSelect: () => {
@@ -723,7 +728,6 @@ export function useBoard(): BoardView {
       // empty, which is what the pixel authority does with an absent metadata item.
       meta: task.port === null ? [] : [`Port ${task.port}`],
       kebab: menuFor(entry),
-      kebabReason: NO_LAUNCH,
     };
   };
 
@@ -820,6 +824,19 @@ export function useBoard(): BoardView {
     absences,
     reload: () => {
       void read();
+    },
+    pendingLaunch: launching && cards.some((entry) => entry.task.id === launching.id) ? launching : null,
+    launchCard,
+    cancelLaunch: () => setLaunching(null),
+    launched: (task) => {
+      if (!sameProject()) return;
+      void read().then(() => {
+        if (!sameProject()) return;
+        // Moving columns remounts the card, so the modal's old element cannot receive
+        // focus. Resolve the surviving card after the host's refreshed status renders.
+        const column = columnFor(task.status)?.id;
+        setFocus(column ? { kind: "card", id: task.id, column } : { kind: "heading" });
+      });
     },
     pendingDelete: deleting && {
       id: deleting.task.id,

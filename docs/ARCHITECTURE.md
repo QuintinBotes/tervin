@@ -269,6 +269,45 @@ in Backlog and is not its drop status, so nothing but an explicit move puts a Ta
 and `cancelled` are drawn in no column at all, because decision 7 takes a finished card off the
 board on merge.
 
+### A launch is a reviewed snapshot, and an attempt has its own outcome
+
+`tervin-app/src/work.rs` composes the Board launch. Opening the modal fetches configured
+remotes, with that network operation disclosed at the triggers. A base with an upstream uses
+that tracking ref after the fetch; otherwise it uses the local base. Git's remote skip
+configuration still applies, so the preview names the source without claiming every remote
+was refreshed. The full commit id is retained behind an opaque ticket and passed to
+`add_worktree_from`, never replaced by a branch read at submit time. Worktree creation must
+succeed: the older Thread launch's shared-directory fallback would break this preview's promise.
+A project below the repository root keeps its corresponding directory inside the checkout.
+If the selected base lacks that directory, or resolves it through a symlink outside the
+checkout, the attempt fails before starting a runtime and cleanup never forces removal.
+
+The ticket holds the Task, criteria, approval digest, profile environment and adapter as well
+as the selected fields. It is single-use and project-scoped; a bounded cache retains tickets in completion order without expiring the newer preview
+when an older request finishes late. `Store::claim_task_launch` compares the Task, criteria and Spec approval in one transaction
+before it records a Thread claim. Completion updates only launch metadata and the legal status
+transition, preserving an editor's body and a concurrent archive. No whole-row `update_task`
+writes those facts back. A crash after the claim leaves it for explicit reconciliation; this
+build refuses to guess that an unobserved Thread is dead and start a second one.
+
+The sealed Run records the **launch attempt** after it returns, success or failure, using
+`Run::caused_by` and the Spec row's approved hash. It never rereads an edited Spec file to
+invent a new cause. A process killed during the attempt leaves no row: the cost of an
+append-only seal. After a runtime starts, a failed ledger or board write is partial success;
+the Thread stays registered and its checkout is retained. The claim remains when the Task
+still exists; a concurrent direct deletion can leave a live agent without a card. The error
+says that the agent started. Registration is shared with composer launches, including raw event bodies,
+Block bridging and confinement. The `thread://launched` event introduces managed Threads to
+the window before their events drain; agent Blocks still claim no Task of their own.
+
+Cost pricing and Container/gVisor isolation remain named phase 4 absences. The preview carries
+`Located` itself and its own note, preserving an unproven installation as distinct from an
+observed absence. Prompt composition keeps the accepted default's field whitelist, never the
+Task body or implicit file attachments. Role rows currently have no role-file path, which the
+preview says explicitly; choosing a role records metadata without pretending its instructions
+were delivered. The notes path is the documented `.tervin/memory/<project>.md`, not a claim
+that this file exists or has been attached.
+
 The database is its own file and not `block-engine`'s. `PRAGMA user_version` is one number per
 database, so two crates migrating one file would each stamp it with their own schema version and
 each refuse the other's; and `block-engine`'s file carries `runs`, which is append-only under
@@ -1397,8 +1436,8 @@ in-flight view.
 
 **A row is written once, at the moment the outcome is known, and never updated**, because a row written
 at the start and updated at the end would break every seal after it. The cost is that work in flight
-is not in the ledger, which is the honest shape: the fleet view owns live state. There are exactly
-two moments where an outcome becomes known, a Block finishing and a gate refusing, and a refusal is
+is not in the ledger, which is the honest shape: the fleet view owns live state. The original two moments are a Block finishing and a gate refusing; the Board launch also
+records its own completed attempt, as described above. A refusal is
 *in* the ledger, because a record only of what executed is one with the refusals edited out.
 
 **Append-only is a mechanism, not a promise.** Two SQLite triggers abort any `UPDATE` or `DELETE` on

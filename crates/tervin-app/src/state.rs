@@ -941,6 +941,8 @@ pub struct AppState {
     /// command takes a handle and hands it to the blocking pool without carrying the
     /// whole of `AppState` along.
     pub work: Arc<tervin_work::Store>,
+    /// Host-owned launch snapshots; only their opaque tickets cross IPC.
+    pub launches: crate::work::Launches,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -1253,6 +1255,7 @@ impl AppState {
             secure_input: RwLock::new(HashSet::new()),
             store,
             work,
+            launches: crate::work::Launches::default(),
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),

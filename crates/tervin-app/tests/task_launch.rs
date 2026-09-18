@@ -1,0 +1,746 @@
+//! Real Git checkouts and SQLite stores around the launch composition. The runtime
+//! refusal is an ACP process speaking JSON-RPC over a real pipe.
+use agent_runtime::{
+    profile::AgentProfile,
+    runtime::{AgentRuntime, LaunchChoice, LaunchOptions},
+};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use tervin_app::work::{attempt_launch, create_task, preview_launch, LaunchDraft, TaskDraft};
+
+use tervin_work::TaskEdit;
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    board: tervin_work::Store,
+    ledger: block_engine::Store,
+}
+impl Fixture {
+    fn new() -> Self {
+        let f = Self {
+            dir: tempfile::tempdir().unwrap(),
+            board: tervin_work::Store::open_in_memory().unwrap(),
+            ledger: block_engine::Store::open_in_memory().unwrap(),
+        };
+        f.git(&["init", "-b", "main"]);
+        f.git(&["config", "user.name", "Fixture"]);
+        f.git(&["config", "user.email", "fixture@localhost"]);
+        f.git(&["config", "commit.gpgsign", "false"]);
+        f.commit("first");
+        f
+    }
+    fn root(&self) -> PathBuf {
+        self.dir.path().canonicalize().unwrap()
+    }
+    fn git(&self, args: &[&str]) -> String {
+        git(&self.root(), args)
+    }
+    fn commit(&self, text: &str) {
+        std::fs::write(self.root().join("file"), text).unwrap();
+        self.git(&["add", "file"]);
+        self.git(&["commit", "-m", text]);
+    }
+    fn draft(&self) -> LaunchDraft {
+        self.draft_in(&self.root())
+    }
+    fn draft_in(&self, root: &Path) -> LaunchDraft {
+        let task = create_task(
+            &self.board,
+            root.to_str().unwrap(),
+            &TaskDraft {
+                spec_id: None,
+                title: "Implement launch".into(),
+                body: "BODY MUST NOT BE SENT".into(),
+                role_id: None,
+                execution_mode: None,
+                isolation: None,
+            },
+        )
+        .unwrap()
+        .task;
+        LaunchDraft {
+            task_id: task.id.to_string(),
+            profile_id: Some("fixture".into()),
+            model: Some("fixture-model".into()),
+            ..Default::default()
+        }
+    }
+    fn preview(&self, draft: &LaunchDraft) -> tervin_app::work::PreparedLaunch {
+        self.preview_in(&self.root(), draft)
+    }
+    fn preview_in(&self, root: &Path, draft: &LaunchDraft) -> tervin_app::work::PreparedLaunch {
+        let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh","model":"fixture-model"})).unwrap();
+        let options = HashMap::from([(
+            "fixture".into(),
+            LaunchOptions {
+                models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
+                ..Default::default()
+            },
+        )]);
+        preview_launch(
+            &self.board,
+            &git_service::GitService::new(),
+            root,
+            &self.root().join("trees"),
+            &[profile],
+            &options,
+            draft,
+        )
+        .unwrap()
+    }
+}
+fn git(root: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .current_dir(root)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().into()
+}
+
+#[test]
+fn preview_fetches_before_naming_the_tip_and_launch_checks_out_that_exact_commit() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let upstream = Fixture::new();
+    let f = Fixture::new();
+    f.git(&[
+        "remote",
+        "add",
+        "upstream",
+        upstream.root().to_str().unwrap(),
+    ]);
+    f.git(&["fetch", "upstream"]);
+    f.git(&["branch", "--set-upstream-to=upstream/main", "main"]);
+    let old = f.git(&["rev-parse", "upstream/main"]);
+    upstream.commit("fetched");
+    let tip = upstream.git(&["rev-parse", "HEAD"]);
+    assert_ne!(old, tip, "fixture must need a fetch");
+    let draft = f.draft();
+    let preview = f.preview(&draft);
+    assert_eq!(preview.view.base_sha, tip, "preview read before fetching");
+    upstream.commit("later");
+    f.git(&["fetch", "upstream"]);
+    assert_ne!(
+        f.git(&["rev-parse", "upstream/main"]),
+        tip,
+        "fixture must move after preview"
+    );
+    let started = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        |config| {
+            assert_eq!(
+                git(Path::new(&config.cwd), &["rev-parse", "HEAD"]),
+                tip,
+                "checkout did not use the reviewed SHA"
+            );
+            assert!(config.attachments.is_empty());
+            assert!(!config
+                .prompt
+                .as_ref()
+                .unwrap()
+                .contains("BODY MUST NOT BE SENT"));
+            let port = f
+                .board
+                .task(&tervin_core::TaskId::from_external(&draft.task_id))
+                .unwrap()
+                .unwrap()
+                .port
+                .unwrap()
+                .to_string();
+            assert!(config.env.contains(&("PORT".into(), port.clone())));
+            assert!(config.env.contains(&("TERVIN_PORT".into(), port)));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(started.task.status, tervin_work::TaskStatus::InProgress);
+    assert!(started.problem.is_none());
+    assert_eq!(f.ledger.all_runs().unwrap().len(), 1);
+    let twice = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        |_| -> Result<(), tervin_app::commands::CommandError> { panic!("duplicate started") },
+    );
+    assert!(
+        twice.is_err(),
+        "a repeated launch must not start another Thread"
+    );
+}
+
+#[test]
+fn a_runtime_refusal_is_a_sealed_failed_attempt_in_the_runtimes_own_words() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let mut preview = f.preview(&draft);
+    let script = f.root().join("refuse.py");
+    std::fs::write(&script, "import sys,json\nfor line in sys.stdin:\n r=json.loads(line)\n if 'id' in r:\n  print(json.dumps({'jsonrpc':'2.0','id':r['id'],'error':{'code':-32001,'message':'fixture runtime refuses this launch'}}),flush=True)\n").unwrap();
+    let Some(python) = tervin_core::binaries::locate("python3")
+        .path()
+        .map(Path::to_path_buf)
+    else {
+        return;
+    };
+    // The profile override is explicit, as on a real launch; never invoke a shell
+    // string that could make the failure belong to quoting instead of the runtime.
+    preview.profile.binary = python.display().to_string();
+    preview.view.profiles[0].located = Some(tervin_core::binaries::locate(&preview.profile.binary));
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "fixture",
+        "Fixture",
+        python.display().to_string(),
+        vec![script.display().to_string()],
+    );
+    let executor = tokio::runtime::Runtime::new().unwrap();
+    let err = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        |config| {
+            executor.block_on(runtime.launch(config)).map_err(|e| {
+                tervin_app::commands::CommandError {
+                    code: "launch".into(),
+                    message: e.to_string(),
+                }
+            })
+        },
+    )
+    .err()
+    .expect("runtime should refuse");
+    assert!(
+        err.message.contains("fixture runtime refuses this launch"),
+        "{}",
+        err.message
+    );
+    let rows = f.ledger.all_runs().unwrap();
+    assert_eq!(rows.len(), 1, "failed attempt disappeared");
+    assert_eq!(rows[0].run.outcome, block_engine::run::Outcome::Failed);
+    assert!(rows[0]
+        .run
+        .intent
+        .contains("fixture runtime refuses this launch"));
+    assert_eq!(
+        rows[0].run.task_id.as_ref().unwrap().as_str(),
+        draft.task_id
+    );
+    assert!(matches!(
+        f.ledger.verify_ledger().unwrap(),
+        block_engine::run::Verification::Intact { .. }
+    ));
+    assert!(f
+        .board
+        .task(&tervin_core::TaskId::from_external(&draft.task_id))
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+}
+
+#[test]
+fn launch_completion_keeps_a_body_edit_and_archive_that_arrive_during_start() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let preview = f.preview(&draft);
+    let id = tervin_core::TaskId::from_external(&draft.task_id);
+    let started = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        |_| {
+            f.board
+                .patch_task(
+                    &id,
+                    &TaskEdit {
+                        body: Some("concurrent edit".into()),
+                        ..Default::default()
+                    },
+                    chrono::Utc::now(),
+                )
+                .unwrap();
+            f.board.archive_task(&id, chrono::Utc::now()).unwrap();
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        started.task.body, "concurrent edit",
+        "launch overwrote an editor"
+    );
+    assert!(started.task.archived_at.is_some(), "launch undid archive");
+}
+
+#[test]
+fn a_stale_task_cannot_start_and_phase_four_absences_do_not_claim_machine_observations() {
+    let f = Fixture::new();
+    let draft = f.draft();
+    let preview = f.preview(&draft);
+    assert!(preview.view.cost_basis.contains("Phase 4"));
+    assert!(!preview.view.cost_basis.contains("history"));
+    for option in preview.view.isolation_options.iter().skip(1) {
+        assert!(option.unmet.as_ref().unwrap().contains("Phase 4"));
+    }
+    let id = tervin_core::TaskId::from_external(&draft.task_id);
+    f.board
+        .patch_task(
+            &id,
+            &TaskEdit {
+                body: Some("edited after preview".into()),
+                ..Default::default()
+            },
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    let result = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        |_| -> Result<(), tervin_app::commands::CommandError> { panic!("stale task started") },
+    );
+    assert!(result.is_err());
+}
+
+fn approved_spec(f: &Fixture, draft: &LaunchDraft) -> tervin_core::SpecId {
+    let hash = block_engine::run::spec_hash("the document the user approved");
+    let now = chrono::Utc::now();
+    let spec = tervin_work::Spec {
+        id: tervin_core::SpecId::new(),
+        project_root: f.root().display().to_string(),
+        slug: "approved".into(),
+        declared_id: None,
+        title: "Approved".into(),
+        status: tervin_work::SpecStatus::Approved,
+        repos: vec![],
+        execution_mode: tervin_work::ExecutionMode::SingleAgent,
+        skill_profile: None,
+        spec_hash: Some(hash),
+        created_at: now,
+        updated_at: now,
+        approved_at: Some(now),
+    };
+    f.board.save_spec(&spec).unwrap();
+    let mut task = f
+        .board
+        .task(&tervin_core::TaskId::from_external(&draft.task_id))
+        .unwrap()
+        .unwrap();
+    task.spec_id = Some(spec.id.clone());
+    f.board.update_task(&task).unwrap();
+    spec.id
+}
+
+#[test]
+fn the_launch_seals_the_approved_snapshot_hash_without_rereading_an_edited_spec_file() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    approved_spec(&f, &draft);
+    let prepared = f.preview(&draft);
+    std::fs::create_dir_all(f.root().join(".tervin/specs")).unwrap();
+    std::fs::write(
+        f.root().join(".tervin/specs/approved.md"),
+        "different document",
+    )
+    .unwrap();
+    let started = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert!(started.problem.is_none());
+    let rows = f.ledger.all_runs().unwrap();
+    assert_eq!(
+        rows[0].run.spec_hash.as_deref(),
+        Some(block_engine::run::spec_hash("the document the user approved").as_str()),
+        "ledger hashed a document nobody approved"
+    );
+}
+
+#[test]
+fn an_approval_withdrawn_after_preview_prevents_the_runtime_from_starting() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let spec = approved_spec(&f, &draft);
+    let prepared = f.preview(&draft);
+    f.board
+        .invalidate_approval(&spec, chrono::Utc::now())
+        .unwrap();
+    let result = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("withdrawn approval started the runtime")
+        },
+    );
+    assert!(result.is_err());
+    assert!(result.err().unwrap().message.contains("approval changed"));
+    assert!(
+        f.ledger.all_runs().unwrap().is_empty(),
+        "no attempt was authorized"
+    );
+}
+
+#[test]
+fn a_duplicate_launch_never_calls_the_runtime_twice() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let prepared = f.preview(&draft);
+    attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| Ok(()),
+    )
+    .unwrap();
+    f.board
+        .move_task(
+            &tervin_core::TaskId::from_external(&draft.task_id),
+            tervin_work::TaskStatus::ReadyForAgent,
+            &tervin_work::MoveActor::Person,
+            None,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    assert!(
+        tervin_work::status::can_transition(
+            tervin_work::TaskStatus::ReadyForAgent,
+            tervin_work::TaskStatus::InProgress
+        ),
+        "fixture must not rely on a status refusal"
+    );
+    // Give the retry a different unused branch so Git cannot accidentally be the
+    // duplicate guard this test claims to exercise.
+    let mut retry = f.preview(&draft);
+    retry.view.branch = "task/second".into();
+    retry.view.launch_unmet = None;
+    let result = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &retry,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("duplicate called the runtime twice")
+        },
+    );
+    assert!(result.is_err());
+    assert!(result.err().unwrap().message.contains("launch claim"));
+}
+
+#[test]
+fn a_started_agent_survives_a_ledger_write_failure_and_retains_its_launch_claim() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let Some(sqlite) = tervin_core::binaries::locate("sqlite3")
+        .path()
+        .map(Path::to_path_buf)
+    else {
+        return;
+    };
+    let f = Fixture::new();
+    let draft = f.draft();
+    let prepared = f.preview(&draft);
+    let path = f.root().join("ledger.sqlite3");
+    let ledger = block_engine::Store::open(&path).unwrap();
+    let out = Command::new(sqlite).arg(&path).arg("CREATE TRIGGER fixture_refusal BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT, 'fixture refuses launch row'); END;").output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let started = attempt_launch(
+        &f.board,
+        &ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| Ok("session still owned"),
+    )
+    .unwrap();
+    assert_eq!(
+        started.launched, "session still owned",
+        "started session was discarded on ledger failure"
+    );
+    assert!(started
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("Agent started"));
+    assert!(started
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("fixture refuses launch row"));
+    assert!(started.worktree.path.is_dir(), "live worktree was retired");
+    assert!(
+        f.board
+            .task(&started.task.id)
+            .unwrap()
+            .unwrap()
+            .thread_id
+            .is_some(),
+        "retry could duplicate the live agent"
+    );
+}
+
+#[test]
+fn deletion_during_start_is_reported_without_dropping_the_started_session() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let prepared = f.preview(&draft);
+    let started = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| {
+            f.board
+                .delete_task(&tervin_core::TaskId::from_external(&draft.task_id))
+                .unwrap();
+            Ok("still tracked")
+        },
+    )
+    .unwrap();
+    assert_eq!(started.launched, "still tracked");
+    assert!(started
+        .problem
+        .as_deref()
+        .unwrap()
+        .contains("Agent started"));
+    assert!(started.worktree.path.is_dir());
+}
+
+#[test]
+fn located_keeps_unproven_distinct_from_not_installed_on_the_preview_wire() {
+    let unproven = tervin_core::binaries::Located::Unproven {
+        reason: "login shell did not answer".into(),
+    };
+    assert_eq!(serde_json::to_value(&unproven).unwrap()["kind"], "unproven");
+    assert_eq!(
+        serde_json::to_value(tervin_core::binaries::Located::NotInstalled).unwrap()["kind"],
+        "not_installed"
+    );
+    assert!(unproven
+        .note("fixture")
+        .unwrap()
+        .contains(tervin_core::binaries::ABSENCE_NOT_ESTABLISHED));
+}
+
+#[test]
+fn a_tag_named_like_the_base_cannot_redirect_the_launch_away_from_that_branch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    f.git(&["tag", "main"]);
+    f.commit("branch advanced beyond tag");
+    let branch_tip = f.git(&["rev-parse", "refs/heads/main"]);
+    let tag_tip = f.git(&["rev-parse", "refs/tags/main"]);
+    assert_ne!(
+        branch_tip, tag_tip,
+        "fixture must make the short ref ambiguous"
+    );
+    let prepared = f.preview(&f.draft());
+    assert_eq!(
+        prepared.view.base_sha, branch_tip,
+        "a tag redirected the selected base branch"
+    );
+}
+
+#[test]
+fn a_late_preview_cannot_expire_the_newer_preview_the_person_is_reading() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let draft = f.draft();
+    let first = f.preview(&draft);
+    let mut newer_draft = draft.clone();
+    newer_draft.branch = Some("task/newer".into());
+    let newer = f.preview(&newer_draft);
+    newer_draft.preview_id = Some(newer.view.preview_id.clone());
+    let tickets = tervin_app::work::Launches::default();
+    tickets.remember(newer);
+    tickets.remember(first);
+    let selected = tickets
+        .take(&newer_draft, &f.root())
+        .expect("a late response expired the displayed preview");
+    assert_eq!(selected.view.branch, "task/newer");
+    assert!(
+        tickets.take(&newer_draft, &f.root()).is_err(),
+        "a consumed token was usable twice"
+    );
+}
+
+#[test]
+fn a_project_opened_inside_the_repo_stays_inside_its_own_directory_after_launch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let project = f.root().join("nested app");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("source"), "project source").unwrap();
+    f.git(&["add", "nested app"]);
+    f.git(&["commit", "-m", "nested project"]);
+    let draft = f.draft_in(&project);
+    let prepared = f.preview_in(&project, &draft);
+    let expected_cwd = Path::new(&prepared.view.worktree).join("nested app");
+    let started = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |config| {
+            assert_eq!(
+                Path::new(&config.cwd),
+                expected_cwd,
+                "launch moved the agent above the selected project"
+            );
+            assert_eq!(
+                std::fs::read_to_string(Path::new(&config.cwd).join("source")).unwrap(),
+                "project source"
+            );
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(started.problem.is_none());
+    assert_eq!(started.worktree.cwd, expected_cwd);
+    assert_eq!(started.worktree.repo, f.root());
+    let rows = f.ledger.all_runs().unwrap();
+    assert_eq!(Path::new(&rows[0].run.cwd), expected_cwd);
+    assert_eq!(rows[0].run.repo_root.as_deref(), f.root().to_str());
+}
+
+#[test]
+fn a_project_directory_missing_from_the_reviewed_base_never_starts_at_the_repo_root() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let project = f.root().join("untracked project");
+    std::fs::create_dir(&project).unwrap();
+    let draft = f.draft_in(&project);
+    let prepared = f.preview_in(&project, &draft);
+    let result = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("missing project started the runtime at a different directory")
+        },
+    );
+    let error = result
+        .err()
+        .expect("the reviewed base has no project directory");
+    assert_eq!(error.code, "missing_project_directory");
+    assert!(error.message.contains("reviewed base"));
+    let rows = f.ledger.all_runs().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run.outcome, block_engine::run::Outcome::Failed);
+    assert!(
+        !Path::new(&prepared.view.worktree).exists(),
+        "clean refused checkout was not removed"
+    );
+    assert!(f
+        .board
+        .task(&tervin_core::TaskId::from_external(&draft.task_id))
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+}
+
+#[test]
+fn a_base_that_symlinks_the_project_outside_its_checkout_never_starts_a_runtime_there() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let project = f.root().join("nested");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("source"), "project source").unwrap();
+    f.git(&["add", "nested"]);
+    f.git(&["commit", "-m", "nested project"]);
+    let outside = tempfile::tempdir().unwrap();
+    let sentinel = outside.path().join("keep");
+    std::fs::write(&sentinel, "outside work").unwrap();
+    f.git(&["checkout", "-b", "outside-base"]);
+    std::fs::remove_file(project.join("source")).unwrap();
+    std::fs::remove_dir(&project).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &project).unwrap();
+    f.git(&["add", "nested"]);
+    f.git(&["commit", "-m", "replace project with outside symlink"]);
+    f.git(&["checkout", "main"]);
+    let mut draft = f.draft_in(&project);
+    draft.base_branch = Some("outside-base".into());
+    let prepared = f.preview_in(&project, &draft);
+    let result = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an escaping base started the runtime")
+        },
+    );
+    let error = result.err().expect("the project symlink must be refused");
+    assert_eq!(error.code, "project_escape");
+    assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "outside work");
+    let rows = f.ledger.all_runs().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].run.outcome, block_engine::run::Outcome::Failed);
+    assert!(
+        !Path::new(&prepared.view.worktree).exists(),
+        "refused checkout was not removed"
+    );
+    assert!(f
+        .board
+        .task(&tervin_core::TaskId::from_external(&draft.task_id))
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+}

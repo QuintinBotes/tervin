@@ -462,12 +462,38 @@ impl GitService {
             .collect()
     }
 
+    /// The full upstream ref, so a tag or local branch with the same short name
+    /// cannot redirect a launch. The caller has already selected a listed branch.
+    pub fn upstream_ref(&self, root: &Path, branch: &str) -> Result<Option<String>> {
+        let reference = format!("refs/heads/{branch}");
+        let answer = self.run(
+            root,
+            &["for-each-ref", "--format=%(upstream)", "--", &reference],
+        )?;
+        Ok(none_if_empty(answer.trim()))
+    }
+
+    /// Resolve a ref after fetch, retaining git's full commit id rather than a
+    /// display abbreviation. `--end-of-options` keeps an editable base a value.
+    pub fn resolve_commit(&self, root: &Path, reference: &str) -> Result<String> {
+        self.run(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{reference}^{{commit}}"),
+            ],
+        )
+        .map(|sha| sha.trim().to_string())
+    }
+
     pub fn branches(&self, root: &Path) -> Result<Vec<Branch>> {
         let raw = self.run(
             root,
             &[
                 "for-each-ref",
-                "--format=%(refname:short)%09%(HEAD)%09%(upstream:short)%09%(objectname)%09%(committerdate:iso8601)%09%(contents:subject)",
+                "--format=%(refname:strip=2)%09%(HEAD)%09%(upstream:short)%09%(objectname)%09%(committerdate:iso8601)%09%(contents:subject)",
                 "refs/heads",
             ],
         )?;

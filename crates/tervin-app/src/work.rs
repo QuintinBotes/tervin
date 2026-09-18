@@ -11,7 +11,7 @@
 //! either crate: `block-engine` does not know the board exists and `tervin-work`
 //! cannot reach a file.
 //!
-//! **Nothing here classifies a risk or runs anything.** These are six reads and three
+//! **Spec editing classifies no risk and runs nothing.** Its six reads and three
 //! writes over a directory and a database. The one write that leaves the database is
 //! [`save_spec_text`], and it is the user editing a document in front of them and
 //! pressing Save, which is the same argument `plan_save` makes for not going through
@@ -45,7 +45,12 @@
 //!   take an id, look the row up in the board, and read the file its stored slug names.
 //! - [`spec_save`] takes an id and the text.
 //!
-//! *The `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
+//! [`launch_preview`] fetches Git remotes and records a host-owned preview.
+//! [`task_launch`] consumes it, checks out its pinned SHA below the host worktrees
+//! directory, and starts the selected runtime. Neither takes a filesystem path
+//! from the webview; both scope the Task through [`task_row`].
+//!
+//! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
 //! [`task_list`], [`task_create`], [`task_update`], [`task_move`], [`task_archive`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
 //! over the board's database and nothing else, which is why they are one line here rather
@@ -2071,6 +2076,687 @@ fn findings_for(
     out
 }
 
+// ------------------------------------------------------ the composed launch
+
+/// Phase 3 deliberately makes no Docker or runsc observation. This is the sole
+/// refusal sentence, shared by the preview and the submit path (ruling AC).
+const ISOLATION_UNMET: &str =
+    "Phase 4 adds Container and gVisor isolation; this build launches only in a worktree.";
+const COST_BASIS: &str =
+    "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchDraft {
+    pub task_id: String,
+    pub profile_id: Option<String>,
+    pub model: Option<String>,
+    pub role_id: Option<String>,
+    pub isolation: Option<Isolation>,
+    pub branch: Option<String>,
+    pub base_branch: Option<String>,
+    pub preview_id: Option<String>,
+}
+
+/// Sanitized profile metadata: env and secret values never cross this command.
+#[derive(Debug, Clone, Serialize)]
+pub struct LaunchProfile {
+    pub id: String,
+    pub name: String,
+    pub runtime_id: String,
+    pub models: Vec<agent_runtime::runtime::LaunchChoice>,
+    pub default_model: Option<String>,
+    pub located: Option<tervin_core::binaries::Located>,
+    pub note: Option<String>,
+    pub conversational: bool,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct LaunchRole {
+    pub id: RoleId,
+    pub name: String,
+    pub colour: String,
+    pub default_mode: ExecutionMode,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct IsolationOption {
+    pub value: Isolation,
+    pub label: String,
+    pub unmet: Option<String>,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct LaunchPreview {
+    pub preview_id: String,
+    pub task_id: TaskId,
+    pub task_title: String,
+    pub task_key: String,
+    pub profiles: Vec<LaunchProfile>,
+    pub roles: Vec<LaunchRole>,
+    pub profile_id: Option<String>,
+    pub model: Option<String>,
+    pub role_id: Option<RoleId>,
+    pub isolation: Isolation,
+    pub branch: String,
+    pub base_branch: String,
+    pub base_sha: String,
+    pub base_choices: Vec<String>,
+    pub fetch_note: String,
+    pub worktree: String,
+    pub mounts: Vec<String>,
+    pub cost_basis: String,
+    pub isolation_options: Vec<IsolationOption>,
+    pub prompt: String,
+    pub launch_unmet: Option<String>,
+    pub approval_note: String,
+}
+
+/// The opaque ticket retains what was reviewed, including the effective profile.
+/// It is never serialized: profile env may contain secrets. Only `view` crosses IPC.
+#[derive(Clone)]
+pub struct PreparedLaunch {
+    pub view: LaunchPreview,
+    pub profile: agent_runtime::profile::AgentProfile,
+    draft: LaunchDraft,
+    task: Task,
+    criteria: Vec<Criterion>,
+    approved_hash: Option<String>,
+    spec_path: Option<String>,
+    notes_path: String,
+    repo: PathBuf,
+    project_subdir: PathBuf,
+    thread_id: ThreadId,
+    env: Vec<(String, String)>,
+    runtime: Option<Arc<dyn agent_runtime::runtime::AgentRuntime>>,
+}
+
+/// Tickets survive out-of-order completion of previews for the same Task. The
+/// bound prevents abandoned requests retaining profile snapshots forever. Thirty-two exceeds simultaneous visible
+/// dialogs (one), allowing independent in-flight previews without unbounded growth.
+#[derive(Default)]
+pub struct Launches(parking_lot::Mutex<Vec<PreparedLaunch>>);
+impl Launches {
+    pub fn remember(&self, prepared: PreparedLaunch) {
+        const MAX_PREVIEWS: usize = 32;
+        let mut held = self.0.lock();
+        if held.len() >= MAX_PREVIEWS {
+            held.remove(0);
+        }
+        held.push(prepared);
+    }
+    pub fn take(&self, draft: &LaunchDraft, root: &Path) -> Result<PreparedLaunch> {
+        let mut held = self.0.lock();
+        let at = held
+            .iter()
+            .position(|entry| Some(&entry.view.preview_id) == draft.preview_id.as_ref())
+            .ok_or_else(|| {
+                CommandError::new(
+                    "stale_preview",
+                    "This launch preview expired or was already submitted. Preview again.",
+                )
+            })?;
+        let mut asked = draft.clone();
+        asked.preview_id = None;
+        if held[at].draft != asked || held[at].task.project_root != project_key(root) {
+            return Err(CommandError::new(
+                "stale_preview",
+                "The project or launch fields changed. Preview again.",
+            ));
+        }
+        Ok(held.remove(at))
+    }
+}
+
+/// Fetch first, then name the exact commit that the launch will check out. The
+/// tracking ref is named explicitly: fetch does not advance the local branch.
+/// Nothing here reads Spec contents; the approval's snapshot digest is the cause.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Explicit stores and roots let tests use real temporary Git and SQLite without opening the user's application state."
+)]
+pub fn preview_launch(
+    board: &Board,
+    git: &git_service::GitService,
+    root: &Path,
+    worktrees: &Path,
+    profiles: &[agent_runtime::profile::AgentProfile],
+    options: &std::collections::HashMap<String, agent_runtime::runtime::LaunchOptions>,
+    draft: &LaunchDraft,
+) -> Result<PreparedLaunch> {
+    let task = task_row(
+        board,
+        &project_key(root),
+        &TaskId::from_external(&draft.task_id),
+    )?;
+    let spec = spec_in_project(
+        board,
+        &task.project_root,
+        task.spec_id.as_ref().map(SpecId::as_str),
+    )?;
+    let criteria = board.criteria(&task.id)?;
+    let project = root.canonicalize()?;
+    let repo = git
+        .repo_root(&project)
+        .ok_or_else(|| {
+            CommandError::new(
+                "not_a_repository",
+                "This project has no Git repository to launch from.",
+            )
+        })?
+        .canonicalize()?;
+    let project_subdir = project
+        .strip_prefix(&repo)
+        .map_err(|_| {
+            CommandError::new(
+                "project_escape",
+                "The selected project is not inside its Git repository.",
+            )
+        })?
+        .to_path_buf();
+    let fetched = git.fetch_if_remote(root)?;
+    let branches = git.branches(root)?;
+    let chosen_base = draft
+        .base_branch
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            ["main", "master"]
+                .into_iter()
+                .find(|name| branches.iter().any(|b| b.name == *name))
+        })
+        .ok_or_else(|| {
+            CommandError::new(
+                "base_required",
+                "No main or master base exists. Choose a base branch before launching.",
+            )
+        })?;
+    let base = branches
+        .iter()
+        .find(|b| b.name == chosen_base)
+        .ok_or_else(|| {
+            CommandError::new("base_required", "Choose an existing local base branch.")
+        })?;
+    let reference = git
+        .upstream_ref(root, &base.name)?
+        .unwrap_or_else(|| format!("refs/heads/{}", base.name));
+    let base_sha = git.resolve_commit(root, &reference)?;
+    let fetch_note = match fetched {
+        git_service::Fetched::Fetched => format!("Fetch completed using Git's remote configuration. Using {reference}; remotes configured to skip fetching may not have refreshed."),
+        git_service::Fetched::Skipped {reason} => format!("{reason} Using {reference}."),
+    };
+    let profile = profiles
+        .iter()
+        .find(|p| draft.profile_id.as_ref().is_some_and(|id| id == &p.id))
+        .or_else(|| {
+            if draft.profile_id.is_none() {
+                profiles.first()
+            } else {
+                None
+            }
+        })
+        .cloned()
+        .ok_or_else(|| {
+            CommandError::new(
+                "no_profile",
+                "Choose an agent profile in Settings before launching.",
+            )
+        })?;
+    let profile_views: Vec<_> = profiles
+        .iter()
+        .map(|p| {
+            let conversational = p.endpoint.is_some();
+            let located = (!conversational).then(|| tervin_core::binaries::locate(&p.binary));
+            let note = located.as_ref().and_then(|found| found.note(&p.binary));
+            let mut models = options
+                .get(&p.runtime_id)
+                .map(|o| o.models.clone())
+                .unwrap_or_default();
+            // A configured model is a real profile value even when an adapter has no
+            // catalogue. Naming it adds no claim that a provider reported a model list.
+            if let Some(model) = p.model.as_ref().filter(|s| !s.trim().is_empty()) {
+                if !models.iter().any(|m| &m.value == model) {
+                    models.push(
+                        agent_runtime::runtime::LaunchChoice::new(model, model)
+                            .with_note("Configured in this profile"),
+                    );
+                }
+            }
+            LaunchProfile {
+                id: p.id.clone(),
+                name: p.name.clone(),
+                runtime_id: p.runtime_id.clone(),
+                models,
+                default_model: p.model.clone(),
+                located,
+                note,
+                conversational,
+            }
+        })
+        .collect();
+    let selected = profile_views
+        .iter()
+        .find(|p| p.id == profile.id)
+        .ok_or_else(|| CommandError::new("no_profile", "The selected profile disappeared."))?;
+    let model = draft
+        .model
+        .clone()
+        .or_else(|| profile.model.clone())
+        .filter(|s| !s.trim().is_empty());
+    let isolation = draft.isolation.unwrap_or(task.isolation);
+    let role_id = draft
+        .role_id
+        .as_deref()
+        .map(RoleId::from_external)
+        .or_else(|| task.role_id.clone());
+    let roles: Vec<_> = board
+        .roles()?
+        .into_iter()
+        .map(|role| LaunchRole {
+            id: role.id,
+            name: role.name,
+            colour: role.colour,
+            default_mode: role.default_mode,
+        })
+        .collect();
+    let mut unmet = None;
+    if task.archived_at.is_some() {
+        unmet = Some("Restore this archived Task before launching.".into());
+    } else if task.thread_id.is_some() {
+        unmet = Some("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into());
+    } else if !tervin_work::status::can_transition(task.status, TaskStatus::InProgress) {
+        unmet = Some("This Task cannot move to In progress from its current status.".into());
+    } else if spec.as_ref().is_some_and(|s| {
+        s.approved_at.is_none()
+            || s.spec_hash.is_none()
+            || !matches!(s.status, SpecStatus::Approved | SpecStatus::Executing)
+    }) {
+        unmet = Some("Approve the Spec before launching this Task.".into());
+    } else if isolation != Isolation::Worktree {
+        unmet = Some(ISOLATION_UNMET.into());
+    } else if !options.contains_key(&profile.runtime_id) {
+        unmet = Some(
+            "This profile has no structured adapter. Run it in a managed pane instead.".into(),
+        );
+    } else if selected
+        .located
+        .as_ref()
+        .is_some_and(|l| l.path().is_none())
+    {
+        unmet = selected.note.clone();
+    } else if model.is_none() {
+        unmet = Some("Pick a model to launch.".into());
+    } else if !selected
+        .models
+        .iter()
+        .any(|m| Some(&m.value) == model.as_ref())
+    {
+        unmet = Some("Choose a model offered by this profile.".into());
+    } else if role_id
+        .as_ref()
+        .is_some_and(|id| !roles.iter().any(|r| &r.id == id))
+    {
+        unmet = Some("The selected role no longer exists.".into());
+    } else if !profile.missing_secrets().is_empty() {
+        unmet = Some(format!(
+            "Profile {} needs environment variables: {}.",
+            profile.name,
+            profile.missing_secrets().join(", ")
+        ));
+    }
+    let thread_id = ThreadId::new();
+    let branch = draft
+        .branch
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("task/{}", task.key.to_lowercase()));
+    let worktree = worktrees.join(thread_id.as_str()).display().to_string();
+    let working_directory = if project_subdir.as_os_str().is_empty() {
+        PathBuf::from(&worktree)
+    } else {
+        Path::new(&worktree).join(&project_subdir)
+    };
+    let spec_path = spec
+        .as_ref()
+        .map(|s| format!(".tervin/specs/{}.md", s.slug));
+    let notes_path = format!(
+        ".tervin/memory/{}.md",
+        root.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let prompt = launch_prompt(
+        &task,
+        &criteria,
+        spec_path.as_deref(),
+        &notes_path,
+        &branch,
+        task.port,
+    );
+    let mut normalized_draft = draft.clone();
+    normalized_draft.preview_id = None;
+    let env = profile.resolved_env();
+    Ok(PreparedLaunch { view: LaunchPreview {
+        preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
+        profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, role_id, isolation, branch,
+        base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
+        mounts:vec![format!("Worktree: {worktree}. Working directory: {}. Direct host access; no container mounts or container sandbox.", working_directory.display())], worktree,
+        cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_UNMET.into()) }).collect(),
+        prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, repo, project_subdir, thread_id, env, runtime: None })
+}
+
+fn launch_prompt(
+    task: &Task,
+    criteria: &[Criterion],
+    spec_path: Option<&str>,
+    notes: &str,
+    branch: &str,
+    port: Option<u16>,
+) -> String {
+    // The accepted default is a whitelist, not the Task body or a Spec attachment.
+    // Roles are SQLite rows today, so a role-file path would be an invented file.
+    format!("Task: {}: {}\nSpec path: {}\nRole path: unavailable (roles are stored in the board database)\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
+        criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch,
+        port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()))
+}
+
+pub struct LaunchAttempt<T> {
+    pub task: Task,
+    pub worktree: crate::state::ThreadWorktree,
+    pub launched: T,
+    /// A process did start. Keep it registered even if persistence then failed.
+    pub problem: Option<String>,
+}
+
+/// Blocking composition, independent of Tauri, with only the external runtime as
+/// a seam. The command runs the ENTIRE function on `blocking`, including SQLite,
+/// Git and the callback's async runtime bridge.
+///
+/// The row describes the launch attempt, not the future agent turn. A process killed
+/// during the attempt itself leaves no row: the honest cost of an append-only seal.
+/// The approved digest is carried from the Spec row, never from a second file read.
+pub fn attempt_launch<T>(
+    board: &Board,
+    ledger: &block_engine::Store,
+    git: &git_service::GitService,
+    prepared: &PreparedLaunch,
+    start: impl FnOnce(agent_runtime::runtime::LaunchConfig) -> Result<T>,
+) -> Result<LaunchAttempt<T>> {
+    use block_engine::run::{Actor, Gate, Outcome, Run};
+    if let Some(reason) = &prepared.view.launch_unmet {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
+    let view = &prepared.view;
+    if view.isolation != Isolation::Worktree {
+        return Err(CommandError::new("launch_unmet", ISOLATION_UNMET));
+    }
+    let now = chrono::Utc::now();
+    let intent = |error: Option<&str>| {
+        serde_json::json!({"kind":"task_launch", "prompt":view.prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error}).to_string()
+    };
+    let mut run = Run {
+        id: tervin_core::RunId::new(),
+        parent_id: None,
+        actor: Actor::Human,
+        intent: intent(None),
+        cwd: if prepared.project_subdir.as_os_str().is_empty() {
+            view.worktree.clone()
+        } else {
+            Path::new(&view.worktree)
+                .join(&prepared.project_subdir)
+                .display()
+                .to_string()
+        },
+        repo_root: Some(prepared.repo.display().to_string()),
+        worktree: Some(view.worktree.clone()),
+        branch: Some(view.branch.clone()),
+        started_at: now,
+        ended_at: now,
+        exit_code: None,
+        outcome: Outcome::Failed,
+        gate: Gate::Ungated,
+        thread_id: Some(prepared.thread_id.clone()),
+        block_id: None,
+        cost_json: None,
+        task_id: None,
+        spec_hash: None,
+    }
+    .caused_by(
+        Some(prepared.task.id.clone()),
+        prepared.approved_hash.clone(),
+    )
+    .map_err(|refused| CommandError::new("refused_cause", refused))?;
+    board.claim_task_launch(
+        &prepared.task,
+        &prepared.criteria,
+        prepared.approved_hash.as_deref(),
+        &prepared.thread_id,
+    )?;
+    let mut created = None;
+    let mut submitted_prompt = view.prompt.clone();
+    let attempt = (|| {
+        let path = Path::new(&view.worktree);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        // No shared fallback: the preview promised an isolated checkout. The SHA is
+        // immutable even if a ref moves or another fetch finishes after the preview.
+        let checkout = git.add_worktree_from(&prepared.repo, path, &view.branch, &view.base_sha)?;
+        let mut worktree = crate::state::ThreadWorktree {
+            path: PathBuf::from(&checkout.path),
+            cwd: if prepared.project_subdir.as_os_str().is_empty() {
+                PathBuf::from(&checkout.path)
+            } else {
+                Path::new(&checkout.path).join(&prepared.project_subdir)
+            },
+            repo: prepared.repo.clone(),
+            branch: view.branch.clone(),
+        };
+        // Retain ownership before validation: a base missing the project directory
+        // must retire this checkout as well as refusing to start at the repo root.
+        created = Some(worktree.clone());
+        let checkout_root = worktree.path.canonicalize()?;
+        let cwd = worktree.cwd.canonicalize().map_err(|error| {
+            CommandError::new(
+                "missing_project_directory",
+                format!(
+                    "The project directory {} could not be resolved in the reviewed base: {error}",
+                    worktree.cwd.display()
+                ),
+            )
+        })?;
+        // A different base can replace a real project directory with a symlink.
+        // Existence is not confinement; only a directory within this checkout is.
+        if !cwd.starts_with(&checkout_root) {
+            return Err(CommandError::new("project_escape", "The project directory in the reviewed base resolves outside its checkout. Nothing was started."));
+        }
+        if !cwd.metadata()?.is_dir() {
+            return Err(CommandError::new(
+                "missing_project_directory",
+                "The project path in the reviewed base is not a directory. Nothing was started.",
+            ));
+        }
+        worktree.path = checkout_root;
+        worktree.cwd = cwd;
+        run.cwd = worktree.cwd.display().to_string();
+        run.worktree = Some(worktree.path.display().to_string());
+        let port = crate::ports::allocate(board, &prepared.task.id)?;
+        let mut config = agent_runtime::runtime::LaunchConfig::new(
+            prepared.thread_id.clone(),
+            worktree.cwd.display().to_string(),
+        );
+        config.project = crate::commands::thread_project(Path::new(&prepared.task.project_root));
+        config.prompt = Some(launch_prompt(
+            &prepared.task,
+            &prepared.criteria,
+            prepared.spec_path.as_deref(),
+            &prepared.notes_path,
+            &view.branch,
+            Some(port),
+        ));
+        submitted_prompt = config.prompt.clone().unwrap_or_default();
+        config.task_title = Some(prepared.task.title.clone());
+        config.model = view.model.clone();
+        config.permission_mode = prepared.profile.permission_mode.clone();
+        config.env = prepared.env.clone();
+        config.binary = view
+            .profiles
+            .iter()
+            .find(|p| p.id == prepared.profile.id)
+            .and_then(|p| p.located.as_ref())
+            .and_then(|l| l.path())
+            .map(|p| p.display().to_string())
+            .or_else(|| Some(prepared.profile.binary.clone()).filter(|p| !p.is_empty()));
+        config.extra_args = prepared.profile.args.clone();
+        let launched = start(config.with_port(Some(port)))?;
+        Ok((worktree, launched))
+    })();
+    run.ended_at = chrono::Utc::now();
+    run.intent = serde_json::json!({"kind":"task_launch", "prompt":submitted_prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":null}).to_string();
+    match attempt {
+        Ok((worktree, launched)) => {
+            run.outcome = Outcome::Ok;
+            let mut problems = Vec::new();
+            if let Err(e) = ledger.append_run(&run) {
+                problems.push(format!("launch ledger row could not be written: {e}"));
+            }
+            let task = match board.finish_task_launch(
+                &prepared.task.id,
+                &prepared.thread_id,
+                &worktree.branch,
+                &worktree.path.display().to_string(),
+                view.role_id.as_ref(),
+            ) {
+                Ok(task) => task,
+                Err(e) => {
+                    problems.push(format!("Task launch metadata could not be completed: {e}"));
+                    board
+                        .task(&prepared.task.id)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| prepared.task.clone())
+                }
+            };
+            Ok(LaunchAttempt {task, worktree, launched, problem:(!problems.is_empty()).then(|| format!("Agent started, but {}. Do not retry it as a new launch; the started agent still needs to be stopped or completed.", problems.join("; ")))})
+        }
+        Err(error) => {
+            let error: CommandError = error;
+            run.intent = serde_json::json!({"kind":"task_launch", "prompt":submitted_prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error.message}).to_string();
+            let mut message = error.message;
+            if let Err(e) = ledger.append_run(&run) {
+                message.push_str(&format!(" Launch ledger row could not be written: {e}"));
+            }
+            if let Some(worktree) = created {
+                // Git owns the dirty-work refusal. A failed runtime may have written
+                // before refusing, so never force-delete this checkout or its branch.
+                if let Err(e) = git.remove_worktree(&worktree.repo, &worktree.path, false) {
+                    message.push_str(&format!(
+                        " Worktree kept at {}: {e}",
+                        worktree.path.display()
+                    ));
+                } else if let Err(e) = git.delete_branch(&worktree.repo, &worktree.branch) {
+                    message.push_str(&format!(" Branch kept: {e}"));
+                }
+            }
+            if let Err(e) = board.release_task_launch(&prepared.task.id, &prepared.thread_id) {
+                message.push_str(&format!(" Launch claim could not be released: {e}"));
+            }
+            Err(CommandError::new(&error.code, message))
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn launch_preview(
+    state: State<'_, Arc<AppState>>,
+    draft: LaunchDraft,
+) -> Result<LaunchPreview> {
+    let state = state.inner().clone();
+    let root = state.project_root();
+    blocking(move || {
+        let profiles = state.profiles.read().profiles.clone();
+        let runtimes: std::collections::HashMap<_, _> = profiles
+            .iter()
+            .filter_map(|p| {
+                state
+                    .agents
+                    .read()
+                    .get(&p.runtime_id)
+                    .map(|r| (p.runtime_id.clone(), r))
+            })
+            .collect();
+        let options = runtimes
+            .iter()
+            .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
+            .collect();
+        let mut prepared = preview_launch(
+            &state.work,
+            &state.git,
+            &root,
+            &tervin_core::paths::worktrees_dir(),
+            &profiles,
+            &options,
+            &draft,
+        )?;
+        prepared.runtime = runtimes.get(&prepared.profile.runtime_id).cloned();
+        let view = prepared.view.clone();
+        state.launches.remember(prepared);
+        Ok(view)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn task_launch(
+    state: State<'_, Arc<AppState>>,
+    app: tauri::AppHandle,
+    draft: LaunchDraft,
+) -> Result<Task> {
+    let state = state.inner().clone();
+    let prepared = state.launches.take(&draft, &state.project_root())?;
+    let runtime = prepared.runtime.clone().ok_or_else(|| {
+        CommandError::new(
+            "no_adapter",
+            "The selected runtime is no longer registered.",
+        )
+    })?;
+    let host = state.clone();
+    let bridge = tokio::runtime::Handle::current();
+    let identity = runtime.identity();
+    let profile = prepared.profile.clone();
+    let thread_id = prepared.thread_id.clone();
+    let title = prepared.task.title.clone();
+    let attempt = blocking(move || {
+        attempt_launch(&host.work, &host.store, &host.git, &prepared, |config| {
+            bridge
+                .block_on(runtime.launch(config))
+                .map_err(|e| CommandError::new("launch", e))
+        })
+    })
+    .await?;
+    let problem = attempt.problem.clone();
+    let placement = crate::commands::ThreadPlacement::Isolated {
+        worktree: attempt.worktree,
+    };
+    let registration = crate::commands::register_launched_thread(
+        &state,
+        &app,
+        profile,
+        identity,
+        thread_id,
+        title,
+        placement,
+        attempt.launched,
+        true,
+    )
+    .await;
+    if let Some(problem) = problem {
+        let problem = match registration {
+            Ok(_) => problem,
+            Err(error) => format!("{problem} {}", error.message),
+        };
+        return Err(CommandError::new("launch_persistence", problem));
+    }
+    registration?;
+    Ok(attempt.task)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2104,7 +2790,7 @@ mod tests {
         // literal, and a search that ignored the line start found itself.
         let opening = "\npub async fn ";
         let mut commands = Vec::new();
-        for (index, _) in source.match_indices("#[tauri::command]") {
+        for (index, _) in source.match_indices("\n#[tauri::command]\n") {
             let rest = &source[index..];
             let Some(at) = rest.find(opening) else {
                 continue;
@@ -2117,9 +2803,9 @@ mod tests {
         }
         assert_eq!(
             commands.len(),
-            14,
+            16,
             "the command scan found {commands:?}, which is not the six spec commands, the \
-             seven task commands and the plan gate"
+             seven task commands, the plan gate and two launch commands"
         );
 
         let missing: Vec<&String> = commands

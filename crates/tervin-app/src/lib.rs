@@ -1163,6 +1163,8 @@ pub fn run() -> anyhow::Result<()> {
             work::spec_validate,
             // the work model: a Task is a card on one project's board
             work::task_list,
+            work::launch_preview,
+            work::task_launch,
             work::task_create,
             work::task_update,
             work::task_move,

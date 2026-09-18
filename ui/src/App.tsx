@@ -676,6 +676,28 @@ export default function App() {
     // and tearing it down on unmount would leave a remount holding a dead one.
     void watchFinishedBlocks({ onBlockFinished });
     const subs = [
+      // Task launch returns a board row, so the host announces its managed Thread
+      // separately. Register from the running session's facts; loading disk history
+      // here would mark this live runtime as interrupted by a restart.
+      api.on<api.ThreadLaunched>("thread://launched", (thread) => {
+        store().upsertThread({
+          id: thread.thread_id,
+          profileId: thread.profile_id,
+          runtimeId: thread.runtime_id,
+          title: thread.task_title,
+          state: "starting",
+          events: [],
+          capabilities: thread.capabilities,
+          permissions: thread.permissions,
+          info: null,
+          paneId: null,
+          storedOnly: false,
+          interruptedByRestart: undefined,
+          placement: thread.placement,
+        });
+        for (const notice of thread.attachment_notices) store().pushNotice(notice);
+        void store().refreshThreadInfo(thread.thread_id);
+      }),
       api.on<api.TervinEvent>("thread://event", (event) => {
         store().appendThreadEvent(event);
         // Not subject to the check inside `appendThreadEvent`, which holds an event for
