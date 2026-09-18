@@ -161,11 +161,14 @@ describe("the card", () => {
 });
 
 describe("what the board says it cannot do", () => {
-  it("refuses_each_column_foot_in_words_beside_it_rather_than_drawing_a_control_that_does_nothing", async () => {
+  it("opens_the_verdict_bar_and_explains_the_two_unbuilt_creation_controls", async () => {
     const view = await open([card("a", "backlog")]);
     const feet = [...view.container.querySelectorAll<HTMLButtonElement>('[data-testid="board-column-add"]')];
-    expect(feet.map((b) => b.textContent)).toEqual(["Add spec", "Add task", "Add task"]);
-    for (const foot of feet) {
+    expect(feet.map((b) => b.textContent)).toEqual(["Add spec", "Add task", "Open verdict bar"]);
+    expect(feet[2]!.disabled).toBe(false);
+    fireEvent.click(feet[2]!);
+    expect(useWorkspace.getState().surface).toBe("review");
+    for (const foot of feet.slice(0, 2)) {
       expect(foot.disabled, `${foot.textContent} is offered and cannot work`).toBe(true);
       // The reason is text beside the control and joined to it, never a `title`: a tooltip
       // is invisible without a pointer and absent on a touch device.
@@ -278,7 +281,7 @@ describe("the board reads the pointer gesture", () => {
     await open([card("a", "backlog"), card("b", "in_progress"), card("c", "in_review")]);
     dragBoxes();
     const reservations = screen.getByTestId("board-columns").querySelectorAll(".board-drop-refusal-space > [aria-hidden]");
-    expect(reservations, "review and Send back refusals need space before any pickup").toHaveLength(2);
+    expect(reservations, "each possible refusal needs space before any pickup").toHaveLength(3);
     const before = [...reservations].map((node) => ({ node, text: node.textContent }));
     boardPointer("pointerdown", 50, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
     boardPointer("pointermove", 60);
@@ -405,28 +408,18 @@ describe("the board reads the pointer gesture", () => {
     );
   });
 
-  for (const [id, x] of [["review", 250]] as const) {
-    it(`${id}_refuses_with_its_column_foot_until_its_workflow_exists`, async () => {
-      const move = vi.spyOn(api, "taskMove");
-      const notice = vi.spyOn(useWorkspace.getState(), "pushNotice");
-      await open([card("a", "in_progress")]);
-      dragBoxes();
-      const column = screen.getByTestId(`board-column-${id}`);
-      const reason = column.querySelector(".glow-reason")!.textContent;
-      expect(reason).toContain("review gate");
-      boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
-      boardPointer("pointermove", 50);
-      boardPointer("pointermove", x);
-      expect(column.querySelector("[data-drop-refusal]")?.textContent).toBe(reason);
-      expect(column.hasAttribute("data-drop-hot")).toBe(false);
-      boardPointer("pointerup", x);
-      expect(move).not.toHaveBeenCalled();
-      expect(notice).toHaveBeenCalledExactlyOnceWith(
-        `Cannot drop into ${column.querySelector("h2")!.textContent}: ${reason} ` +
-        "You can drop this card into: Backlog, In progress.",
-      );
-    });
-  }
+  it("dropping_in_progress_into_review_calls_the_host_to_create_the_pr_gate", async () => {
+    const move = vi.spyOn(api, "taskMove").mockResolvedValue(card("a", "in_review"));
+    await open([card("a", "in_progress")]);
+    dragBoxes();
+    const column = screen.getByTestId("board-column-review");
+    boardPointer("pointerdown", 150, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
+    boardPointer("pointermove", 160);
+    boardPointer("pointermove", 250);
+    expect(column.hasAttribute("data-drop-hot")).toBe(true);
+    boardPointer("pointerup", 250);
+    await waitFor(() => expect(move).toHaveBeenCalledWith("a", "in_review"));
+  });
 
   it("a_kebab_pointerdown_never_picks_up_its_card", async () => {
     const move = vi.spyOn(api, "taskMove");
@@ -910,7 +903,7 @@ it("a_review_card_needs_send_back_rather_than_a_second_launch", async () => {
   await open([card("a", "in_review")]); dragBoxes();
   boardPointer("pointerdown", 250, screen.getByTestId("board-card-a").querySelector(".glow-card")!);
   boardPointer("pointermove", 150);
-  expect(screen.getByTestId("board-column-in_progress").querySelector("[data-drop-refusal]")?.textContent).toContain("Send back");
+  expect(screen.getByTestId("board-column-in_progress").querySelector("[data-drop-refusal]")?.textContent).toContain("verdict bar");
   boardPointer("pointerup", 150);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(preview).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled(); expect(move).not.toHaveBeenCalled();
@@ -937,4 +930,17 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
   expect(screen.getByRole("dialog",{name:"Start agent run"})).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
   await waitFor(()=>expect(document.activeElement).toBe(trigger(view,"a")));
+});
+
+it("a_review_task_cannot_be_archived_while_its_verdict_is_pending", async () => {
+  const archive = vi.spyOn(api, "taskArchive");
+  const view = await open([card("a", "in_review")]);
+  const trigger = view.container.querySelector<HTMLButtonElement>('[data-testid="board-card-a"] .glow-kebab-trigger')!;
+  fireEvent.click(trigger);
+  const menu = view.getByRole("menu");
+  const row = [...menu.querySelectorAll("button")].find((button) => button.textContent === "Archive")!;
+  expect(row.disabled).toBe(true);
+  expect(menu.textContent).toContain("verdict bar");
+  fireEvent.click(row);
+  expect(archive).not.toHaveBeenCalled();
 });

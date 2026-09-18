@@ -1,0 +1,219 @@
+/** @vitest-environment jsdom */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
+import { ReviewSurface } from "./ReviewSurface";
+import { useChanges } from "./useChanges";
+
+vi.mock("../../lib/api", async (load) => ({
+  ...await load<typeof import("../../lib/api")>(),
+  gateList: vi.fn(), gateAnswer: vi.fn(), taskVerdict: vi.fn(),
+}));
+
+function task(id = "task_a", over: Partial<api.Task> = {}): api.Task {
+  return {
+    id, project_root: "/repo", spec_id: null, key: id, title: `Review ${id}`,
+    body: "The requested work", status: "in_review", role_id: null,
+    execution_mode: "single_agent", isolation: "worktree", branch: null,
+    worktree: null, port: null, thread_id: null, created_at: "2026-09-18T00:00:00Z",
+    updated_at: "2026-09-18T00:00:00Z", archived_at: null, ...over,
+  };
+}
+function reviewTask(row = task(), gated = true, live = false) {
+  return { task: row, thread_live: live, merge_target: "main", gate: gated ? {
+    id: `gate_${row.id}`, kind: "pr" as const, task_id: row.id, spec_id: null,
+    thread_id: row.thread_id, summary: row.title, deadline_kind: "nothing_waiting" as const,
+    requested_at: row.created_at, answered_at: null, answer: null,
+  } : null };
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+async function choose(view: ReturnType<typeof render>, id = "task_a") {
+  const picker = await view.findByRole("button", { name: "Task awaiting verdict" });
+  fireEvent.click(picker);
+  fireEvent.click(await view.findByRole("option", { name: `${id}: Review ${id}` }));
+}
+beforeEach(() => {
+  useWorkspace.setState({ environment: { project_root: "/repo" } as api.ShellEnvironment,
+    projectSwitches: 0, reviewFile: null, notices: [], dismissedNotices: [] });
+  vi.spyOn(api, "gitDiff").mockResolvedValue([]);
+  vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
+  vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask()]);
+  vi.mocked(api.gateAnswer).mockResolvedValue(task());
+  vi.mocked(api.taskVerdict).mockResolvedValue(task());
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+
+it("keeps_the_verdict_above_the_regions_with_no_file_or_readable_diff", async () => {
+  vi.mocked(api.gitDiff).mockRejectedValue(new Error("No Git repository"));
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const bar = view.getByRole("region", { name: "Task verdict" });
+  const regions = view.container.querySelector(".review-regions")!;
+  expect(bar.compareDocumentPosition(regions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(bar.closest(".review-diff-panel")).toBeNull();
+  expect(view.getByRole("button", { name: "Approve and merge" })).toBeTruthy();
+  expect(bar.textContent).toContain("No worktree to delete");
+  expect(bar.textContent).toContain("No Thread to prompt");
+  expect(bar.textContent).toContain("Per-project squash, merge or rebase settings are not built yet");
+  fireEvent.click(view.getByRole("tab", { name: "Graph" }));
+  expect(view.queryByRole("region", { name: "Task verdict" })).toBeNull();
+});
+
+it("requires_a_written_note_before_send_back_or_reject_and_uses_pr_answer_words", async () => {
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const send = view.getByRole("button", { name: "Send back" }) as HTMLButtonElement;
+  const reject = view.getByRole("button", { name: "Reject" }) as HTMLButtonElement;
+  expect(send.disabled).toBe(true); expect(reject.disabled).toBe(true);
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "   " } });
+  expect(send.disabled).toBe(true); expect(reject.disabled).toBe(true);
+  expect(view.getByRole("region", {name:"Task verdict"}).textContent).toContain("Write a note");
+  fireEvent.change(view.getByLabelText("Verdict note"), { target: { value: "  Add the missing test  " } });
+  fireEvent.click(send);
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", "send_back", "Add the missing test"));
+  expect(api.taskVerdict).not.toHaveBeenCalled();
+});
+
+it("uses_task_identity_for_legacy_verdicts_and_never_infers_it_from_a_branch", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_legacy"), false)]);
+  const view = render(<ReviewSurface />);
+  await choose(view, "task_legacy");
+  fireEvent.click(view.getByRole("button", { name: "Approve and merge" }));
+  await waitFor(() => expect(api.taskVerdict).toHaveBeenCalledWith("task_legacy", "approve", undefined));
+  expect(api.gateAnswer).not.toHaveBeenCalled();
+});
+
+it("chooses_the_tasks_exact_worktree_even_when_no_live_thread_owns_it", async () => {
+  const owned = "/repo/.worktrees/exact";
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", {worktree: owned, branch: "unrelated-name"}))]);
+  vi.mocked(api.threadWorktrees).mockResolvedValue([{ path: owned, branch: "unrelated-name", in_use: false, uncommitted: 0 }]);
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  await waitFor(() => expect(api.gitDiff).toHaveBeenLastCalledWith("working_tree", undefined, owned));
+  expect(view.getByRole("region", {name:"Task verdict"}).textContent).toContain(owned);
+});
+
+it("serializes_a_double_click_until_the_answer_completes", async () => {
+  const held = deferred<api.Task>();
+  vi.mocked(api.gateAnswer).mockReturnValue(held.promise);
+  const view = render(<ReviewSurface />);
+  await choose(view);
+  const approve = view.getByRole("button", { name: "Approve and merge" });
+  fireEvent.click(approve); fireEvent.click(approve);
+  expect(api.gateAnswer).toHaveBeenCalledTimes(1);
+  await act(async () => { held.resolve(task("task_a", { status: "done" })); await held.promise; });
+  expect(api.gateAnswer).toHaveBeenCalledTimes(1);
+});
+
+it("discards_a_gate_read_when_a_project_switch_begins_before_the_root_changes", async () => {
+  const old = deferred<ReturnType<typeof reviewTask>[]>();
+  vi.mocked(api.gateList).mockReturnValueOnce(old.promise).mockResolvedValue([]);
+  const view = render(<ReviewSurface />);
+  act(() => useWorkspace.getState().beginProjectSwitch());
+  await act(async () => { old.resolve([reviewTask()]); await old.promise; });
+  expect(view.queryByRole("button", { name: "Task awaiting verdict" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Approve and merge" })).toBeNull();
+});
+
+it("a_late_verdict_does_not_refresh_or_clear_the_next_project_selection", async () => {
+  const held = deferred<api.Task>();
+  vi.mocked(api.gateAnswer).mockReturnValue(held.promise);
+  const view = render(<ReviewSurface />); await choose(view);
+  fireEvent.click(view.getByRole("button", { name: "Approve and merge" }));
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_b", {project_root:"/next"}))]);
+  act(() => { useWorkspace.getState().beginProjectSwitch(); useWorkspace.setState({ environment:{project_root:"/next"} as api.ShellEnvironment }); });
+  await choose(view,"task_b");
+  const calls = vi.mocked(api.gateList).mock.calls.length;
+  await act(async () => { held.resolve(task("task_a", {status:"done"})); await held.promise; });
+  expect(api.gateList).toHaveBeenCalledTimes(calls);
+  expect(view.getByRole("button",{name:"Task awaiting verdict"}).textContent).toContain("task_b");
+});
+
+it.each(["approve", "reject"] as const)("sends_the_pr_%s_word_to_the_gate_endpoint", async (outcome) => {
+  const view = render(<ReviewSurface />); await choose(view);
+  fireEvent.change(view.getByLabelText("Verdict note"), {target:{value:"The review note"}});
+  fireEvent.click(view.getByRole("button", {name: outcome === "approve" ? "Approve and merge" : "Reject"}));
+  await waitFor(() => expect(api.gateAnswer).toHaveBeenCalledWith("gate_task_a", outcome, "The review note"));
+});
+
+it("an_answer_failure_is_shown_without_a_retry_or_a_success_notice", async () => {
+  vi.mocked(api.gateAnswer).mockRejectedValue(new Error("This gate already has an answer"));
+  const view = render(<ReviewSurface />); await choose(view);
+  fireEvent.click(view.getByRole("button",{name:"Approve and merge"}));
+  await waitFor(() => expect(view.getByRole("alert").textContent).toBe("This gate already has an answer"));
+  expect(api.gateAnswer).toHaveBeenCalledTimes(1);
+  expect(useWorkspace.getState().notices).toHaveLength(0);
+  expect(api.gateList).toHaveBeenCalledTimes(2);
+  expect(view.queryByRole("button", {name:"Approve and merge"})).toBeNull();
+});
+
+it("a_stale_verdict_callback_cannot_write_between_the_switch_and_the_next_render", async () => {
+  const view = renderHook(() => useChanges());
+  await waitFor(() => expect(view.result.current.verdict.loading).toBe(false));
+  act(() => view.result.current.verdict.picker!.onChange("task_a"));
+  const approve = view.result.current.verdict.actions[0]!.onClick;
+  act(() => { useWorkspace.getState().beginProjectSwitch(); approve(); });
+  expect(api.gateAnswer).not.toHaveBeenCalled();
+  expect(api.taskVerdict).not.toHaveBeenCalled();
+});
+
+it("a_stale_verdict_callback_cannot_answer_the_task_left_by_a_new_selection", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(), reviewTask(task("task_b"))]);
+  const view = renderHook(() => useChanges());
+  await waitFor(() => expect(view.result.current.verdict.loading).toBe(false));
+  act(() => view.result.current.verdict.picker!.onChange("task_a"));
+  const approve = view.result.current.verdict.actions[0]!.onClick;
+  act(() => { view.result.current.verdict.picker!.onChange("task_b"); approve(); });
+  expect(api.gateAnswer).not.toHaveBeenCalled();
+  expect(view.result.current.verdict.chosen?.task.id).toBe("task_b");
+});
+
+it("a_note_callback_from_the_previous_task_cannot_fill_the_new_tasks_prompt", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(), reviewTask(task("task_b"))]);
+  const view = renderHook(() => useChanges());
+  await waitFor(() => expect(view.result.current.verdict.loading).toBe(false));
+  act(() => view.result.current.verdict.picker!.onChange("task_a"));
+  const oldNote = view.result.current.verdict.onNote;
+  act(() => { view.result.current.verdict.picker!.onChange("task_b"); oldNote("For task A only"); });
+  expect(view.result.current.verdict.note).toBe("");
+});
+
+it.each([
+  { thread_id: "thread_partial" },
+  { branch: "task/partial" },
+  { worktree: "/repo/partial" },
+])("incomplete_launch_metadata_is_not_presented_as_an_unlaunched_approval: %j", async (partial) => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", partial))]);
+  const view = render(<ReviewSurface />); await choose(view);
+  const approve = view.getByRole("button", {name:"Approve and merge"}) as HTMLButtonElement;
+  expect(approve.disabled).toBe(true);
+  const bar = view.getByRole("region", {name:"Task verdict"});
+  expect(bar.textContent).toContain("Reconcile the incomplete launch");
+  expect(bar.textContent).not.toContain("Approve records the verdict without performing a merge");
+});
+
+it("two_answers_in_one_render_send_only_one_host_mutation", async () => {
+  const held = deferred<api.Task>();
+  vi.mocked(api.gateAnswer).mockReturnValue(held.promise);
+  const view = renderHook(() => useChanges());
+  await waitFor(() => expect(view.result.current.verdict.loading).toBe(false));
+  act(() => view.result.current.verdict.picker!.onChange("task_a"));
+  const approve = view.result.current.verdict.actions[0]!.onClick;
+  act(() => { approve(); approve(); });
+  expect(api.gateAnswer).toHaveBeenCalledTimes(1);
+  await act(async () => { held.resolve(task("task_a", {status:"done"})); await held.promise; });
+});
+
+it("a_task_checkout_missing_from_the_thread_list_is_never_labelled_the_project_directory", async () => {
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask(task("task_a", {worktree:"/repo/task-copy", branch:"task/branch"}))]);
+  vi.mocked(api.threadWorktrees).mockResolvedValue([]);
+  const view = render(<ReviewSurface />); await choose(view);
+  await waitFor(() => expect(api.gitDiff).toHaveBeenLastCalledWith("working_tree",undefined,"/repo/task-copy"));
+  expect(view.container.querySelector(".review-line")?.textContent).toBe("All inside the agent's own copy of the repo.");
+});

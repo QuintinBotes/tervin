@@ -1,0 +1,171 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
+
+type Disabled = { disabled: true; disabledReason: string } | { disabled: false };
+
+/** Task identity and checkout identity are different; only gate_list joins them. */
+export function useVerdict(chooseRoot: (path: string) => void) {
+  const project = useWorkspace((state) => state.environment?.project_root ?? null);
+  const switches = useWorkspace((state) => state.projectSwitches);
+  const pushNotice = useWorkspace((state) => state.pushNotice);
+  const [rows, setRows] = useState<api.GateReview[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const reading = useRef(0);
+  const selection = useRef<string | null>(null);
+  const writing = useRef(false);
+  const here = `${switches}\u0000${project ?? ""}`;
+  const [drawnAt, setDrawnAt] = useState(here);
+  // Clear before paint, including the interval before the new environment arrives.
+  if (drawnAt !== here) {
+    setDrawnAt(here);
+    setRows([]);
+    setSelected(null);
+    setNote("");
+    setLoading(true);
+    setBusy(false);
+    setProblem(null);
+  }
+  const sameProject = useCallback(() => {
+    const now = useWorkspace.getState();
+    return now.projectSwitches === switches && (now.environment?.project_root ?? null) === project;
+  }, [project, switches]);
+
+  const read = useCallback(async (failure?: string) => {
+    const generation = ++reading.current;
+    const current = () => generation === reading.current && sameProject();
+    setLoading(true);
+    setProblem(null);
+    try {
+      const found = await api.gateList();
+      if (!current()) return;
+      setRows(found);
+      setProblem(failure ?? null);
+    } catch (error) {
+      if (!current()) return;
+      setRows([]);
+      setProblem(failure ? `${failure} Pending verdicts could not be refreshed: ${describeError(error)}` : describeError(error));
+    }
+    if (current()) setLoading(false);
+  }, [sameProject]);
+  useEffect(() => {
+    selection.current = null;
+    writing.current = false;
+    void read();
+    return () => { reading.current = reading.current + 1; };
+  }, [read]);
+
+  const chosen = rows.find((row) => row.task.id === selected) ?? null;
+  function clearSelection() {
+    if (!sameProject()) return;
+    selection.current = null;
+    setSelected(null);
+    setNote("");
+    setProblem(null);
+  }
+  function choose(id: string) {
+    if (!sameProject() || writing.current || loading) return;
+    const row = rows.find((entry) => entry.task.id === id);
+    if (!row) return;
+    selection.current = id;
+    setSelected(id);
+    setNote("");
+    setProblem(null);
+    chooseRoot(row.task.worktree ?? "");
+  }
+  const incompleteLaunch = chosen !== null && !(chosen.task.branch && chosen.task.worktree) &&
+    (chosen.task.branch !== null || chosen.task.worktree !== null || chosen.task.thread_id !== null);
+  function disabled(verdict: api.Verdict): Disabled {
+    const reason = busy ? "Recording the verdict" : loading ? "Reading pending verdicts" : !chosen
+      ? "Choose the Task this verdict is about" : verdict === "approve" && incompleteLaunch
+        ? "Reconcile the incomplete launch before Approve and merge" : verdict !== "approve" && !note.trim()
+        ? "Write a note before Send back or Reject" : null;
+    return reason ? { disabled: true, disabledReason: reason } : { disabled: false };
+  }
+  async function answer(verdict: api.Verdict) {
+    if (!sameProject() || !chosen || selection.current !== chosen.task.id || writing.current || disabled(verdict).disabled) return;
+    writing.current = true;
+    setBusy(true);
+    setProblem(null);
+    const generation = reading.current;
+    const current = () => sameProject() && generation === reading.current && selection.current === chosen.task.id;
+    try {
+      const written = note.trim() || undefined;
+      const result = chosen.gate
+        ? await api.gateAnswer(chosen.gate.id, verdict, written)
+        : await api.taskVerdict(chosen.task.id, verdict, written);
+      if (!current()) return;
+      const ending = verdict === "approve"
+        ? chosen.task.worktree
+          ? "Approved and squash merged; the worktree and branch were deleted."
+          : "Approved. No worktree to delete and no merge was performed."
+        : verdict === "reject"
+          ? "Rejected and cancelled; any worktree is kept until archived."
+          : result.status === "in_progress"
+            ? "Sent back to In progress with the note as the next prompt."
+            : "Sent back to Ready for agent with the note attached. No Thread to prompt in this window.";
+      pushNotice(`${result.key}: ${ending}`);
+      clearSelection();
+      chooseRoot("");
+      writing.current = false;
+      setBusy(false);
+      await read();
+    } catch (error) {
+      if (!current()) return;
+      // A host failure can follow a durable decision or a completed merge. Refresh
+      // its record before offering another answer; never retry the mutation.
+      clearSelection();
+      chooseRoot("");
+      writing.current = false;
+      setBusy(false);
+      await read(describeError(error));
+    } finally {
+      // A completion from the old project cannot unlock a write in the new one.
+      if (sameProject() && generation === reading.current) {
+        writing.current = false;
+        setBusy(false);
+      }
+    }
+  }
+  const facts = chosen ? [
+    incompleteLaunch
+      ? "Reconcile the incomplete launch before Approve and merge; its branch or worktree record is missing."
+      : chosen.task.worktree
+      ? `Worktree: ${chosen.task.worktree}. Reject keeps it until archived; Approve and merge deletes it and its branch after the merge lands.`
+      : "No worktree to delete. Approve records the verdict without performing a merge.",
+    chosen.thread_live
+      ? "A running Thread was observed in this window at the last refresh. Send back checks again before sending this note; Approve and merge or Reject asks it to stop."
+      : "No Thread to prompt was observed in this window at the last refresh. Send back checks again and attaches the note to Ready for agent if none is running.",
+    "Thread liveness covers this window only; a Thread under a daemon this window never started is not observed here.",
+    `Squash${chosen.merge_target ? ` into ${chosen.merge_target} (target observed at the last refresh)` : ": the merge target is unavailable"}. Per-project squash, merge or rebase settings are not built yet.`,
+    "The commit message uses the Task key, title and available attribution; editing it here is not built yet.",
+    "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
+  ] : [];
+  return {
+    chosen, busy, loading, problem, facts, clearSelection,
+    note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
+    empty: !loading && !problem && rows.length === 0,
+    picker: rows.length > 0 ? {
+      label: "Task awaiting verdict", placeholder: "Choose a Task", value: selected,
+      groups: [{ label: "Tasks in Review", rows: rows.map((row) => ({
+        id: row.task.id, label: `${row.task.key}: ${row.task.title}`, initial: "T",
+        colour: "var(--tervin-line)", note: row.gate?.summary ?? "No gate was recorded for this Task",
+        ...(busy || loading ? { unavailable: busy ? "Recording the verdict" : "Reading pending verdicts" } : {}),
+      })) }], onChange: choose,
+    } : null,
+    actions: (["approve", "send_back", "reject"] as const).map((verdict) => ({
+      verdict, label: verdict === "approve" ? "Approve and merge" : verdict === "send_back" ? "Send back" : "Reject",
+      disabled: disabled(verdict), onClick: () => { void answer(verdict); },
+    })),
+    refresh: () => {
+      if (!sameProject() || writing.current) return;
+      clearSelection();
+      chooseRoot("");
+      void read();
+    },
+  };
+}

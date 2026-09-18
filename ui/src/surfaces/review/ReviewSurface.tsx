@@ -9,6 +9,7 @@ import { Cell, Row, Table } from "../../design/glow/Table";
 import { Tabs } from "../../design/glow/Tabs";
 import { MARKER_COLUMN, PathLabel } from "../../lib/pathlabel";
 import { useChanges } from "./useChanges";
+import { VerdictBar } from "./VerdictBar";
 
 export function ReviewSurface() {
   const review = useChanges();
@@ -17,6 +18,7 @@ export function ReviewSurface() {
       <div className="review-tabs">
         <Tabs items={review.tabs} value={review.tab} onChange={review.onTab} />
       </div>
+      {review.tab === "changes" && <VerdictBar verdict={review.verdict} />}
       {review.unavailable ? (
         <Empty {...review.unavailable} />
       ) : (

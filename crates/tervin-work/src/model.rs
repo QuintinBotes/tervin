@@ -302,8 +302,8 @@ impl MoveActor {
 ///
 /// Append-only by convention here rather than by trigger, which is the difference
 /// between this table and the ledger: nothing is sealed, so this is a history and not
-/// evidence. The ledger is what a verdict and a launch also write to, and it is the one
-/// that can say whether a row has been changed.
+/// evidence. The ledger seals command outcomes; ruling AF keeps a person's verdict
+/// in this database without claiming the decision itself was a command that ran.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskTransition {
     pub id: String,
@@ -353,8 +353,8 @@ pub struct Role {
 ///
 /// Two names for two things. The enum is one of three words; this is the row recording
 /// that somebody said one of them about one Task at one moment, with the note they
-/// wrote. Every verdict also writes a Ledger row, per decision 28, and that is where the
-/// tamper-evident copy lives.
+/// wrote. Ruling AF keeps the decision here: it is durable history, separate from the
+/// sealed ledger's record of command outcomes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerdictRecord {
     pub id: String,

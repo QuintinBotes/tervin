@@ -69,6 +69,9 @@ const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
 /// How long to wait for a control response before giving up on it.
 const CONTROL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Match ACP's grace period: EOF gives the child time to exit before a forced stop.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Permission modes Tervin offers.
 ///
 /// `bypassPermissions` is deliberately absent: Tervin will not present a
@@ -510,7 +513,7 @@ impl ClaudeCodeRuntime {
             });
         }
 
-        let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
+        let stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));
 
         // Reader task: the protocol's only consumer.
         {
@@ -543,13 +546,29 @@ impl ClaudeCodeRuntime {
             });
         }
 
-        // Reap the child so a crash becomes a Disconnected Thread rather than a
-        // Thread that appears to still be working.
+        // Only the child owner can establish termination for worktree cleanup.
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
         {
             let shared = shared.clone();
             tokio::spawn(async move {
-                let status = child.wait().await;
+                let finished = tokio::select! {
+                    status = child.wait() => Some(status),
+                    _ = stop_rx => None,
+                };
+                let status = match finished {
+                    Some(status) => status,
+                    None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
+                        Ok(status) => status,
+                        Err(_) => {
+                            let _ = child.kill().await;
+                            child.wait().await
+                        }
+                    },
+                };
                 shared.running.store(false, Ordering::SeqCst);
+                let _ =
+                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
                 let detail = match status {
                     Ok(s) if s.success() => "agent process exited".to_string(),
                     Ok(s) => format!("agent process exited with status {s}"),
@@ -564,6 +583,8 @@ impl ClaudeCodeRuntime {
             shared: shared.clone(),
             stdin,
             raw_rx: Mutex::new(Some(raw_rx)),
+            stop: Mutex::new(Some(stop_tx)),
+            reaped: reaped_rx,
         };
 
         // Declare the permission-arbitration capability. Success only means the
@@ -684,9 +705,11 @@ impl AgentRuntime for ClaudeCodeRuntime {
 /// A live Claude Code session.
 pub struct ClaudeSession {
     shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<ChildStdin>>,
+    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     /// Raw payload stream, taken once by the host.
     raw_rx: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
+    stop: Mutex<Option<oneshot::Sender<()>>>,
+    reaped: crate::runtime::Reaped,
 }
 
 impl ClaudeSession {
@@ -697,7 +720,8 @@ impl ClaudeSession {
         let mut line =
             serde_json::to_string(value).map_err(|e| RuntimeError::Protocol(e.to_string()))?;
         line.push('\n');
-        let mut stdin = self.stdin.lock().await;
+        let mut guard = self.stdin.lock().await;
+        let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
         stdin.write_all(line.as_bytes()).await?;
         stdin.flush().await?;
         Ok(())
@@ -905,10 +929,18 @@ impl AgentSession for ClaudeSession {
 
     async fn shutdown(&self) -> Result<()> {
         self.shared.running.store(false, Ordering::SeqCst);
-        // Closing stdin asks the runtime to finish; `kill_on_drop` is the backstop.
-        let mut stdin = self.stdin.lock().await;
-        let _ = stdin.shutdown().await;
+        // ChildStdin's shutdown does not close its descriptor. Drop the owned
+        // handle so EOF reaches the child before the reaper's grace period.
+        self.stdin.lock().await.take();
+        if let Some(stop) = self.stop.lock().take() {
+            let _ = stop.send(());
+        }
         Ok(())
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        self.shutdown().await?;
+        crate::runtime::wait_for_reaped(&self.reaped).await
     }
 }
 
@@ -916,7 +948,7 @@ impl AgentSession for ClaudeSession {
 async fn read_stream(
     stdout: tokio::process::ChildStdout,
     shared: Arc<Shared>,
-    stdin: Arc<tokio::sync::Mutex<ChildStdin>>,
+    stdin: Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     cwd: String,
     thread_id: tervin_core::ThreadId,
@@ -1006,7 +1038,7 @@ async fn read_stream(
 async fn handle_inbound_control(
     value: &Value,
     shared: &Arc<Shared>,
-    stdin: &Arc<tokio::sync::Mutex<ChildStdin>>,
+    stdin: &Arc<tokio::sync::Mutex<Option<ChildStdin>>>,
     arbiter: Option<&Arc<dyn PermissionArbiter>>,
     cwd: &str,
     thread_id: &tervin_core::ThreadId,
@@ -1093,8 +1125,10 @@ async fn handle_inbound_control(
     if let Ok(mut text) = serde_json::to_string(&line) {
         text.push('\n');
         let mut guard = stdin.lock().await;
-        let _ = guard.write_all(text.as_bytes()).await;
-        let _ = guard.flush().await;
+        if let Some(stdin) = guard.as_mut() {
+            let _ = stdin.write_all(text.as_bytes()).await;
+            let _ = stdin.flush().await;
+        }
     }
 }
 

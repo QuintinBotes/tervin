@@ -33,12 +33,13 @@ use crate::runtime::{
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tervin_core::capability::{Capabilities, CapabilityLevel};
 use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState, Tier};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
+use tokio::process::Command;
+use tokio::sync::{mpsc, oneshot};
 
 /// The default executable.
 pub const DEFAULT_BINARY: &str = "codex";
@@ -267,7 +268,8 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
             running: false,
             last_exit: None,
         }),
-        child: tokio::sync::Mutex::new(None),
+        turn: tokio::sync::Mutex::new(None),
+        stopped: AtomicBool::new(false),
     });
 
     // A Thread may start without a prompt — the composer is where the first one is typed.
@@ -313,8 +315,15 @@ struct CodexSession {
     env: Vec<(String, String)>,
     events: mpsc::UnboundedSender<TervinEvent>,
     state: Mutex<Shared>,
-    /// The turn currently running, so it can be killed.
-    child: tokio::sync::Mutex<Option<Child>>,
+    /// The reaper owns the child so waiting never prevents another caller killing it.
+    /// This lock also serializes a new spawn with permanent session shutdown.
+    turn: tokio::sync::Mutex<Option<TurnProcess>>,
+    stopped: AtomicBool,
+}
+
+struct TurnProcess {
+    stop: Option<oneshot::Sender<()>>,
+    reaped: crate::runtime::Reaped,
 }
 
 /// The arguments for one turn, after the binary and any user-supplied extra args.
@@ -402,6 +411,17 @@ impl CodexSession {
 
     /// Run one turn to completion, streaming its events.
     async fn run_turn(self: Arc<Self>, prompt: String, resume: Option<String>) -> Result<()> {
+        let mut turn = self.turn.lock().await;
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(RuntimeError::SessionEnded);
+        }
+        if self.state.lock().running {
+            return Err(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a second turn while one is running: `codex exec` runs one at a time"
+                    .into(),
+            });
+        }
         let mut command = Command::new(&self.binary);
         for arg in &self.extra_args {
             command.arg(arg);
@@ -441,7 +461,12 @@ impl CodexSession {
         let stderr = child.stderr.take();
 
         self.state.lock().running = true;
-        *self.child.lock().await = Some(child);
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        *turn = Some(TurnProcess {
+            stop: Some(stop_tx),
+            reaped: reaped_rx,
+        });
 
         // stdout: the protocol.
         {
@@ -505,14 +530,19 @@ impl CodexSession {
         {
             let session = self.clone();
             tokio::spawn(async move {
-                let status = {
-                    let mut guard = session.child.lock().await;
-                    match guard.as_mut() {
-                        Some(child) => child.wait().await.ok(),
-                        None => None,
+                let finished = tokio::select! {
+                    status = child.wait() => Some(status),
+                    _ = stop_rx => None,
+                };
+                let status = match finished {
+                    Some(status) => status,
+                    None => {
+                        let _ = child.kill().await;
+                        child.wait().await
                     }
                 };
-                *session.child.lock().await = None;
+                let _ =
+                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
 
                 // Drained before the exit is reported, not concurrently with it: stderr
                 // reaches EOF when the process goes, so awaiting the pump is what makes
@@ -522,7 +552,7 @@ impl CodexSession {
                     None => Vec::new(),
                 };
 
-                let code = status.and_then(|s| s.code());
+                let code = status.ok().and_then(|s| s.code());
                 let mut state = session.state.lock();
                 state.running = false;
                 state.last_exit = code;
@@ -564,6 +594,9 @@ struct CodexHandle {
 #[async_trait]
 impl AgentSession for CodexHandle {
     async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+        if self.inner.stopped.load(Ordering::SeqCst) {
+            return Err(RuntimeError::SessionEnded);
+        }
         if !attachments.is_empty() {
             // Said rather than silently dropped: `-i` applies to a first prompt, and a
             // resumed turn has no equivalent.
@@ -596,8 +629,10 @@ impl AgentSession for CodexHandle {
     async fn interrupt(&self) -> Result<()> {
         // Killed rather than asked to stop: a one-shot invocation has no protocol for
         // winding down, and pretending to ask would just delay the kill.
-        if let Some(child) = self.inner.child.lock().await.as_mut() {
-            let _ = child.start_kill();
+        if let Some(turn) = self.inner.turn.lock().await.as_mut() {
+            if let Some(stop) = turn.stop.take() {
+                let _ = stop.send(());
+            }
         }
         Ok(())
     }
@@ -672,13 +707,13 @@ impl AgentSession for CodexHandle {
         self.inner.state.lock().running
     }
 
-    /// A thread id is the whole requirement, and it is exactly what `send_input` checks.
+    /// A stopped session accepts nothing; between turns an id makes it resumable.
     ///
     /// The trait's liveness default is wrong here: nothing is held open between turns, so
     /// `is_running` is false the moment a turn ends and stays false however resumable the
     /// session is. Keyed on liveness, every prompt after the first forked a new Thread.
     fn accepts_input(&self) -> bool {
-        self.inner.state.lock().thread_id.is_some()
+        !self.inner.stopped.load(Ordering::SeqCst) && self.inner.state.lock().thread_id.is_some()
     }
 
     /// The condition `send_input` refuses on, read before it is met rather than after.
@@ -687,11 +722,25 @@ impl AgentSession for CodexHandle {
     }
 
     async fn shutdown(&self) -> Result<()> {
-        if let Some(child) = self.inner.child.lock().await.as_mut() {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
+        self.shutdown_and_wait().await
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        let reaped = {
+            let mut turn = self.inner.turn.lock().await;
+            // Closing under the spawn lock prevents a follow-up process appearing
+            // between the cleanup caller's observation and its filesystem work.
+            self.inner.stopped.store(true, Ordering::SeqCst);
+            turn.as_mut().map(|turn| {
+                if let Some(stop) = turn.stop.take() {
+                    let _ = stop.send(());
+                }
+                turn.reaped.clone()
+            })
+        };
+        if let Some(reaped) = reaped {
+            crate::runtime::wait_for_reaped(&reaped).await?;
         }
-        *self.inner.child.lock().await = None;
         self.inner.state.lock().running = false;
         Ok(())
     }

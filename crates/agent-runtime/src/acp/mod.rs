@@ -346,6 +346,8 @@ impl AcpRuntime {
             running: AtomicBool::new(true),
             permission_asks: AtomicU64::new(0),
             terminals: Mutex::new(HashMap::new()),
+            terminal_processes: Mutex::new(Vec::new()),
+            stopping: tokio::sync::RwLock::new(false),
             next_terminal: AtomicU64::new(1),
             events: events_tx,
             project_root,
@@ -390,6 +392,7 @@ impl AcpRuntime {
         // that appears to still be working. The channel lets `shutdown` escalate
         // from "stdin is closed" to an actual kill.
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
         {
             let shared = shared.clone();
             tokio::spawn(async move {
@@ -410,6 +413,8 @@ impl AcpRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
+                let _ =
+                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
                 let detail = match status {
                     Ok(s) if s.success() => "agent process exited".to_string(),
                     Ok(s) => format!("agent process exited with status {s}"),
@@ -527,6 +532,7 @@ impl AcpRuntime {
         let session = AcpSession {
             conn: conn.clone(),
             stop: Mutex::new(Some(stop_tx)),
+            reaped: reaped_rx,
         };
 
         // An initial mode, where the agent offers modes at all.
@@ -707,6 +713,12 @@ struct Shared {
     /// that asks from one that never does.
     permission_asks: AtomicU64,
     terminals: Mutex<HashMap<String, Arc<Terminal>>>,
+    /// Release removes a protocol handle before its process has necessarily exited.
+    /// Keep the observer independently so cleanup still waits for that process.
+    terminal_processes: Mutex<Vec<crate::runtime::Reaped>>,
+    /// Serialize shutdown with the final host-side write or spawn, after approval.
+    /// A permission answer that arrives later must not restart a stopped session.
+    stopping: tokio::sync::RwLock<bool>,
     next_terminal: AtomicU64,
     events: mpsc::UnboundedSender<TervinEvent>,
     /// Resolved boundary for every filesystem request.
@@ -972,6 +984,7 @@ pub struct AcpSession {
     conn: Arc<Conn>,
     /// Tells the reaper task to stop waiting patiently and end the process.
     stop: Mutex<Option<oneshot::Sender<()>>>,
+    reaped: crate::runtime::Reaped,
 }
 
 impl AcpSession {
@@ -1231,6 +1244,7 @@ impl AgentSession for AcpSession {
     }
 
     async fn shutdown(&self) -> Result<()> {
+        *self.conn.shared.stopping.write().await = true;
         // Kill anything Tervin started on the agent's behalf: a session ending must
         // not leave orphaned commands running.
         let terminals: Vec<Arc<Terminal>> = self
@@ -1272,6 +1286,16 @@ impl AgentSession for AcpSession {
         // gets killed rather than left holding a model connection.
         if let Some(stop) = self.stop.lock().take() {
             let _ = stop.send(());
+        }
+        Ok(())
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        self.shutdown().await?;
+        crate::runtime::wait_for_reaped(&self.reaped).await?;
+        let terminals = self.conn.shared.terminal_processes.lock().clone();
+        for terminal in terminals {
+            crate::runtime::wait_for_reaped(&terminal).await?;
         }
         Ok(())
     }
@@ -1764,6 +1788,16 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     }
 
+    let stopping = conn.shared.stopping.read().await;
+    if *stopping {
+        conn.respond_error(
+            id,
+            ERR_REFUSED,
+            "The session is stopping; no file was written.",
+        )
+        .await;
+        return;
+    }
     let existed = path.exists();
     if let Some(parent) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(parent) {
@@ -1785,6 +1819,8 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         events
     };
     conn.shared.emit(events);
+
+    drop(stopping);
 
     conn.respond(id, Value::Null).await;
 }
@@ -1857,6 +1893,17 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         .lock()
         .decided(&display, true, "Allowed by Tervin Rules");
     conn.shared.emit(events);
+
+    let stopping = conn.shared.stopping.read().await;
+    if *stopping {
+        conn.respond_error(
+            id,
+            ERR_REFUSED,
+            "The session is stopping; no command was started.",
+        )
+        .await;
+        return;
+    }
 
     let env: Vec<(String, String)> = params
         .get("env")
@@ -1933,6 +1980,14 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
 
     let (kill_tx, kill_rx) = oneshot::channel::<()>();
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(None);
+    let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+    {
+        let mut processes = conn.shared.terminal_processes.lock();
+        // Completed successes no longer hold a cleanup obligation. Failed waits
+        // remain visible rather than becoming proof that a process exited.
+        processes.retain(|process| !matches!(*process.borrow(), Some(Ok(()))));
+        processes.push(reaped_rx);
+    }
 
     // The waiter reports the end of the command itself rather than leaving it to
     // `terminal/wait_for_exit`. An agent is not obliged to wait for something it
@@ -1958,6 +2013,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
                     child.wait().await
                 }
             };
+            let _ = reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
             let info = match status {
                 Ok(status) => ExitInfo {
                     code: status.code(),
@@ -2002,6 +2058,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
             exit: exit_rx,
         }),
     );
+    drop(stopping);
 
     let events = conn.shared.normalizer.lock().command_started(&display);
     conn.shared.emit(events);

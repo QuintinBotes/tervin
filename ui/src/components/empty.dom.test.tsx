@@ -1274,6 +1274,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/ProjectInstructions.tsx": { sites: true },
   "components/PromptHistory.tsx": { sites: true },
   "surfaces/review/ReviewSurface.tsx": { sites: true },
+  "surfaces/review/VerdictBar.tsx": {
+    sites: false,
+    because: "The verdict band keeps its refresh control and names the Board route when no Task awaits a verdict; it is not a replacement for the Review surface.",
+  },
   "components/SavedCommands.tsx": { sites: true },
   "components/SearchOverlay.tsx": {
     sites: false,

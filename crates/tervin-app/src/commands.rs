@@ -3942,17 +3942,16 @@ pub enum WorktreeOutcome {
         branch: String,
         reason: String,
     },
-    /// Kept whole, because removing it would have destroyed uncommitted work.
+    /// Kept whole, because it has uncommitted work or still belongs to a Task.
     Kept {
         path: String,
         branch: String,
         /// Files git reports as changed there.
         ///
-        /// `None` when git could not be asked a second time. The refusal in `reason`
-        /// has already established that there is something in the worktree; a `0`
-        /// here would say the opposite.
+        /// `None` when git could not be asked. A Task can retain a clean checkout,
+        /// so zero is meaningful when ownership rather than dirt prevented removal.
         uncommitted: Option<usize>,
-        /// git's own words for why it refused.
+        /// Git's refusal or the Task that still owns this checkout.
         reason: String,
     },
 }
@@ -5137,10 +5136,8 @@ pub async fn thread_stop(
     thread_id: String,
 ) -> Result<WorktreeOutcome> {
     let id = ThreadId::from_external(thread_id);
-    let runtime = state.threads.write().remove(&id);
-    if let Some(runtime) = runtime {
-        let _ = runtime.session.shutdown().await;
-    }
+    let _verdict = state.verdicts.lock().await;
+    crate::work::stop_before_retirement(crate::work::verdict_host(&state), &id).await?;
     state.rules.clear_task_grants(&id);
 
     // After the shutdown, not before: git counts what is on disk, and a process still
@@ -5149,7 +5146,12 @@ pub async fn thread_stop(
         return Ok(WorktreeOutcome::None);
     };
     let git = state.git.clone();
-    let outcome = blocking(move || Ok(retire_worktree(&git, &worktree))).await?;
+    let board = state.work.clone();
+    let retiring = id.clone();
+    let outcome = blocking(move || {
+        crate::work::retire_unowned_worktree(&board, &git, &worktree, Some(&retiring))
+    })
+    .await?;
     if !matches!(outcome, WorktreeOutcome::Kept { .. }) {
         state.worktrees.write().remove(&id);
     }

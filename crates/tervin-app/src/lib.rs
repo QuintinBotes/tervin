@@ -1172,6 +1172,9 @@ pub fn run() -> anyhow::Result<()> {
             work::task_delete,
             work::task_criteria_set,
             work::plan_gate_approve,
+            work::task_verdict,
+            work::gate_list,
+            work::gate_answer,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,

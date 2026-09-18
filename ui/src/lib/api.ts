@@ -4431,6 +4431,35 @@ export interface Task {
   archived_at: string | null;
 }
 
+/** A Pr gate uses approve; approved belongs to Spec and Plan gates. */
+export type Verdict = "approve" | "send_back" | "reject";
+
+/** Identity comes from the host's Task relation, never from a worktree branch name. */
+export interface GateReview {
+  gate: {
+    id: string;
+    kind: "spec" | "plan" | "pr";
+    task_id: string | null;
+    spec_id: string | null;
+    thread_id: string | null;
+    summary: string;
+    deadline_kind: "nothing_waiting" | "agent_waits" | "fails_open";
+    requested_at: string;
+    answered_at: string | null;
+    answer: "approved" | "declined" | Verdict | null;
+  } | null;
+  task: Task;
+  /** Only sessions running in this window are observed here. */
+  thread_live: boolean;
+  merge_target: string | null;
+}
+
+export const gateList = () => invoke<GateReview[]>("gate_list");
+export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
+  invoke<Task>("gate_answer", { id, outcome, note });
+export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
+  invoke<Task>("task_verdict", { taskId, verdict, note });
+
 /**
  * One acceptance criterion of a Task, and when it was met.
  *

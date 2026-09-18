@@ -943,6 +943,8 @@ pub struct AppState {
     pub work: Arc<tervin_work::Store>,
     /// Host-owned launch snapshots; only their opaque tickets cross IPC.
     pub launches: crate::work::Launches,
+    /// Serializes verdict effects across awaits without holding the Thread registry.
+    pub verdicts: tokio::sync::Mutex<()>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -1256,6 +1258,7 @@ impl AppState {
             store,
             work,
             launches: crate::work::Launches::default(),
+            verdicts: tokio::sync::Mutex::new(()),
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),

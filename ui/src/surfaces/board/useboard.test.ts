@@ -357,18 +357,16 @@ describe("what one card says", () => {
 });
 
 describe("the column feet", () => {
-  it("refuses_each_of_the_three_with_a_reason_of_its_own_rather_than_one_blanket_sentence", async () => {
-    // Ruling A: none of the three can work yet and each is refused for a different
-    // reason. One sentence covering all three would be a blanket excuse, which is the
-    // shape a refusal takes when nobody has checked whether the three are the same.
+  it("opens_review_from_its_foot_while_the_other_two_explain_why_they_cannot_create", async () => {
     const view = await board([card("a", "backlog")]);
     const feet = view.result.current.columns.map((column) => column.add);
-
-    expect(feet.map((foot) => foot.label)).toEqual(["Add spec", "Add task", "Add task"]);
-    expect(new Set(feet.map((foot) => foot.because)).size).toBe(3);
-    for (const foot of feet) {
-      expect(foot.because.trim().length).toBeGreaterThan(0);
-    }
+    expect(feet.map((foot) => foot.label)).toEqual(["Add spec", "Add task", "Open verdict bar"]);
+    expect(feet[0]!.because).toContain("writes no Spec");
+    expect(feet[1]!.because).toContain("does not create Tasks");
+    expect(feet[2]!.because).toBeNull();
+    const open = vi.spyOn(useWorkspace.getState(), "setSurface");
+    act(() => feet[2]!.onPress!());
+    expect(open).toHaveBeenCalledWith("review");
   });
 });
 
@@ -924,4 +922,32 @@ describe("the drop write", () => {
     expect(api.taskList).toHaveBeenCalledTimes(reads);
     expect(view.result.current.columns[0]!.cards.map((entry) => entry.id)).toEqual(["b"]);
   });
+});
+
+it("review_accepts_an_in_progress_drop_and_the_host_creates_its_gate", async () => {
+  const moved = card("a", "in_review");
+  const move = vi.spyOn(api, "taskMove").mockResolvedValue(moved);
+  const view = await board([card("a", "in_progress")]);
+  expect(view.result.current.refuseColumn(COLUMNS[2]!, "in_progress")).toBeNull();
+  act(() => view.result.current.dropCard("a", COLUMNS[2]!));
+  await waitFor(() => expect(move).toHaveBeenCalledWith("a", "in_review"));
+});
+
+it("all_drags_out_of_review_explain_the_pending_verdict_and_never_launch", async () => {
+  const view = await board([card("a", "in_review")]);
+  const move = vi.spyOn(api, "taskMove");
+  for (const column of COLUMNS.filter((entry) => entry.id !== "review")) {
+    expect(view.result.current.refuseColumn(column, "in_review")).toMatch(/verdict.*pending.*verdict bar/);
+    act(() => view.result.current.dropCard("a", column));
+  }
+  expect(move).not.toHaveBeenCalled();
+  expect(view.result.current.pendingLaunch).toBeNull();
+});
+
+it("a_review_cards_start_action_opens_review_without_a_launch_preview", async () => {
+  const view = await board([card("a", "in_review")]);
+  const open = vi.spyOn(useWorkspace.getState(), "setSurface");
+  act(() => view.result.current.launchCard("a", "menu"));
+  expect(open).toHaveBeenCalledWith("review");
+  expect(view.result.current.pendingLaunch).toBeNull();
 });

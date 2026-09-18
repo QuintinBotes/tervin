@@ -47,6 +47,24 @@ pub enum RuntimeError {
 
 pub type Result<T> = std::result::Result<T, RuntimeError>;
 
+/// Only the task owning a child can publish that `wait` observed its termination.
+/// A watch retains that observation for repeated and concurrent cleanup callers.
+pub(crate) type Reaped = tokio::sync::watch::Receiver<Option<std::result::Result<(), String>>>;
+
+pub(crate) async fn wait_for_reaped(observation: &Reaped) -> Result<()> {
+    let mut observation = observation.clone();
+    loop {
+        if let Some(result) = observation.borrow_and_update().clone() {
+            return result.map_err(RuntimeError::Protocol);
+        }
+        observation.changed().await.map_err(|_| {
+            RuntimeError::Protocol(
+                "The process observer ended without observing termination.".into(),
+            )
+        })?;
+    }
+}
+
 /// What `discover()` found about a runtime on this machine.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Discovery {
@@ -633,8 +651,20 @@ pub trait AgentSession: Send + Sync {
         None
     }
 
-    /// End the session and reap the process.
+    /// Request that the session end. Completion need not mean the child was reaped.
     async fn shutdown(&self) -> Result<()>;
+
+    /// End the session and observe its child process, if any, being reaped.
+    /// Cleanup callers must not infer this stronger guarantee from a liveness bit.
+    /// ACP, Claude Code and Codex implement observed termination. The conversational
+    /// local model keeps this unsupported default and cannot launch a Board Task.
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        Err(RuntimeError::Unsupported {
+            runtime: "This runtime".into(),
+            feature: "observed process termination; stop and reconcile its Thread before cleanup"
+                .into(),
+        })
+    }
 }
 
 #[cfg(test)]

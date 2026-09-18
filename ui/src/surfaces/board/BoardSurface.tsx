@@ -84,6 +84,7 @@ function BoardTaskCard({ card, menuDismissal, onLaunch }: { card: BoardCardView;
           <Kebab
             dismissRequest={menuDismissal}
             items={card.kebab}
+            disabledReason={card.kebabReason}
             triggerLabel="Task actions"
           />
         </div>
@@ -166,14 +167,11 @@ function BoardColumn({ column, reason, refusalSpace, menuDismissal, launchCard }
         <BoardTaskCard key={card.id} card={card} menuDismissal={menuDismissal} onLaunch={() => launchCard(card.id, "card")} />
       ))}
 
-      {/* Ruling A: all three feet are refused, each for its own reason, and each is drawn
-          rather than left out. `Button` renders the reason as text beside the control and
-          joins the two with `aria-describedby`, which is the rule a `title` would break. */}
+      {/* Review now answers the gate a drop created; the other feet keep their reasons. */}
       <Button
         variant="ghost"
-        onClick={() => {}}
-        disabled
-        disabledReason={column.add.because}
+        onClick={column.add.onPress ?? (() => {})}
+        {...(column.add.because ? { disabled: true, disabledReason: column.add.because } : { disabled: false })}
         testId="board-column-add"
       >
         {column.add.label}
@@ -249,7 +247,7 @@ function BoardColumns({ board }: { board: BoardView }) {
           key={column.id}
           column={column}
           reason={targets.find((target) => target.column.id === column.id)?.reason ?? null}
-          refusalSpace={board.refuseColumn(COLUMNS.find((entry) => entry.id === column.id)!, "in_review")}
+          refusalSpace={board.refuseColumn(COLUMNS[0]!, "in_review")}
           menuDismissal={menuDismissal}
           launchCard={board.launchCard}
         />

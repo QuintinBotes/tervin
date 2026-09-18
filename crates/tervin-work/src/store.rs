@@ -789,8 +789,8 @@ impl Store {
             );
             CREATE UNIQUE INDEX IF NOT EXISTS roles_name ON roles(name);
 
-            -- A verdict that was given. The tamper-evident copy is the Ledger row
-            -- decision 28 requires; this one is what the Task's own history shows.
+            -- A person's decision, kept outside the sealed record of what ran.
+            -- Ruling AF records verdicts here without inventing a command outcome.
             CREATE TABLE IF NOT EXISTS verdicts (
                 id         TEXT PRIMARY KEY,
                 task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -1552,6 +1552,7 @@ impl Store {
             .optional()?
             .transpose()?
             .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
         if current.thread_id.is_some() {
             return Err(WorkError::Invalid("This Task already has a launch claim. Stop or reconcile its Thread before launching again.".into()));
         }
@@ -1636,6 +1637,7 @@ impl Store {
             .optional()?
             .transpose()?
             .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        refuse_pending_verdict_departure(&tx, &current, TaskStatus::InProgress)?;
         if current.thread_id.as_ref() != Some(thread) {
             return Err(WorkError::Invalid(
                 "The launch claim changed while the agent started.".into(),
@@ -1798,7 +1800,7 @@ impl Store {
         at: Timestamp,
     ) -> Result<Task> {
         let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let current: Option<Task> = tx
             .query_row(
                 "SELECT * FROM tasks WHERE id = ?1",
@@ -1814,6 +1816,13 @@ impl Store {
         if current.status == to {
             return Ok(current);
         }
+        if to == TaskStatus::InReview && current.archived_at.is_some() {
+            return Err(WorkError::Invalid(
+                "An archived Task cannot enter Review. A verdict requires an unarchived Task."
+                    .into(),
+            ));
+        }
+        refuse_pending_verdict_departure(&tx, &current, to)?;
         if !can_transition(current.status, to) {
             return Err(WorkError::IllegalTransition {
                 from: current.status,
@@ -1826,6 +1835,23 @@ impl Store {
             params![id.as_str(), to.as_str(), rfc3339(&at)],
         )?;
         insert_transition(&tx, id, Some(current.status), to, actor, note, at)?;
+        if to == TaskStatus::InReview {
+            insert_gate(
+                &tx,
+                &GateRequest {
+                    id: mint_id("gate"),
+                    kind: GateKind::Pr,
+                    task_id: Some(current.id.clone()),
+                    spec_id: current.spec_id.clone(),
+                    thread_id: current.thread_id.clone(),
+                    summary: format!("Review {}: {}", current.key, current.title),
+                    deadline_kind: DeadlineKind::NothingWaiting,
+                    requested_at: at,
+                    answered_at: None,
+                    answer: None,
+                },
+            )?;
+        }
         tx.commit()?;
 
         Ok(Task {
@@ -1837,14 +1863,24 @@ impl Store {
 
     /// Take a Task off the board without deleting anything it recorded.
     pub fn archive_task(&self, id: &TaskId, at: Timestamp) -> Result<()> {
-        let conn = self.conn.lock();
-        let changed = conn.execute(
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx
+            .query_row("SELECT * FROM tasks WHERE id = ?1", [id.as_str()], |row| {
+                Ok(task_from_row(row))
+            })
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        // A host check cannot cover a Review move arriving before this write. The
+        // same transaction sees its gate or wins first; review entry then refuses
+        // the archived card instead of creating a decision nobody can reach.
+        refuse_pending_verdict(&tx, &current)?;
+        tx.execute(
             "UPDATE tasks SET archived_at = ?2, updated_at = ?2 WHERE id = ?1",
             params![id.as_str(), rfc3339(&at)],
         )?;
-        if changed == 0 {
-            return Err(WorkError::TaskNotFound(id.clone()));
-        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -1986,8 +2022,162 @@ impl Store {
 
     // -------------------------------------------------------------- verdicts
 
-    /// Record a verdict. The Ledger row decision 28 requires is written by the verdict
-    /// flow, not here: this crate cannot reach the ledger and should not be able to.
+    /// Decide the reviewed snapshot, answer its Pr gate and record its transition
+    /// together. A missing gate is permitted for review rows written before gates
+    /// existed; an explicit gate id must always identify this review's open gate.
+    ///
+    /// The host supplies the live-Thread observation, since a stored id proves no
+    /// process is running. It also supplies the external step (the squash merge for
+    /// Approve), which runs only after all SQL writes succeeded. A refused merge rolls
+    /// back the rows. Git and SQLite cannot share a commit: a later database commit
+    /// failure is reported separately so the caller never offers a blind retry.
+    /// The callback must not call this Store again while its transaction is held.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the verdict must validate the host snapshot, gate and live observation inside the transaction that acts on them"
+    )]
+    pub fn decide_verdict(
+        &self,
+        expected: &Task,
+        gate_id: Option<&str>,
+        verdict: Verdict,
+        note: Option<&str>,
+        live_thread: bool,
+        at: Timestamp,
+        before_commit: impl FnOnce(&Task) -> Result<()>,
+    ) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                [expected.id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        if current != *expected {
+            return Err(WorkError::Invalid(
+                "The Task changed while its verdict was prepared. Review it again before answering.".into(),
+            ));
+        }
+        if current.status != TaskStatus::InReview || current.archived_at.is_some() {
+            return Err(WorkError::Invalid(
+                "A verdict requires a Task in Review that has not been archived.".into(),
+            ));
+        }
+        let note = note.map(str::trim).filter(|note| !note.is_empty());
+        if matches!(verdict, Verdict::SendBack | Verdict::Reject) && note.is_none() {
+            return Err(WorkError::Invalid(
+                "Send back and Reject require a note explaining the decision.".into(),
+            ));
+        }
+        let gates = {
+            let mut stmt = tx.prepare(
+                "SELECT * FROM gate_requests WHERE task_id = ?1 AND kind = ?2 AND answered_at IS NULL",
+            )?;
+            let rows = stmt
+                .query_map(params![current.id.as_str(), wire(GateKind::Pr)?], |row| {
+                    Ok(gate_from_row(row))
+                })?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+                .into_iter()
+                .collect::<Result<Vec<_>>>()?
+        };
+        if gates.len() > 1 {
+            return Err(WorkError::Invalid(
+                "This Task has more than one pending Pr gate. Reconcile its gates before giving a verdict.".into(),
+            ));
+        }
+        let gate = gates.first();
+        if gate_id.is_some_and(|id| gate.map(|gate| gate.id.as_str()) != Some(id)) {
+            return Err(WorkError::Invalid(
+                "The gate is no longer this Task's open Pr gate. Refresh Review before answering."
+                    .into(),
+            ));
+        }
+        let to = match verdict {
+            Verdict::Approve => TaskStatus::Done,
+            Verdict::Reject => TaskStatus::Cancelled,
+            Verdict::SendBack if live_thread => TaskStatus::InProgress,
+            Verdict::SendBack => TaskStatus::ReadyForAgent,
+        };
+        if !can_transition(current.status, to) {
+            return Err(WorkError::IllegalTransition {
+                from: current.status,
+                to,
+            });
+        }
+        // A stopped Thread's id is also its launch claim. Send back must release
+        // that claim or Ready for agent could never be launched again. The answered
+        // gate still records which Thread was reviewed, and its worktree is retained.
+        let next_thread = if verdict == Verdict::SendBack && !live_thread {
+            None
+        } else {
+            current.thread_id.clone()
+        };
+        tx.execute(
+            "INSERT INTO verdicts (id, task_id, verdict, note, actor_kind, actor_name, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                mint_id("vd"),
+                current.id.as_str(),
+                wire(verdict)?,
+                note,
+                MoveActor::Person.kind(),
+                MoveActor::Person.name(),
+                rfc3339(&at)
+            ],
+        )?;
+        if let Some(gate) = gate {
+            let changed = tx.execute(
+                "UPDATE gate_requests SET answer = ?2, answered_at = ?3
+                 WHERE id = ?1 AND answered_at IS NULL",
+                params![
+                    gate.id,
+                    GateAnswer::from_verdict(verdict).as_str(),
+                    rfc3339(&at)
+                ],
+            )?;
+            if changed != 1 {
+                return Err(WorkError::Invalid(
+                    "This gate has already been answered.".into(),
+                ));
+            }
+        }
+        tx.execute(
+            "UPDATE tasks SET status = ?2, updated_at = ?3, thread_id = ?4 WHERE id = ?1",
+            params![
+                current.id.as_str(),
+                to.as_str(),
+                rfc3339(&at),
+                next_thread.as_ref().map(ThreadId::as_str)
+            ],
+        )?;
+        insert_transition(
+            &tx,
+            &current.id,
+            Some(current.status),
+            to,
+            &MoveActor::Verdict { verdict },
+            note,
+            at,
+        )?;
+        before_commit(&current)?;
+        tx.commit().map_err(|error| WorkError::Invalid(format!(
+            "The verdict's external step completed, but its database commit failed: {error}. Check the repository before retrying."
+        )))?;
+        Ok(Task {
+            status: to,
+            updated_at: at,
+            thread_id: next_thread,
+            ..current
+        })
+    }
+
+    /// Record a person's verdict, without claiming a command ran. Ruling AF keeps
+    /// these decisions outside the sealed ledger's command outcomes.
     pub fn record_verdict(&self, verdict: &VerdictRecord) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute(
@@ -2040,36 +2230,7 @@ impl Store {
         // windows are two connections to one file, and a check that is not the insert is
         // a check the other window can walk through.
         let conn = self.conn.lock();
-        conn.execute(
-            "INSERT INTO gate_requests
-                (id, kind, task_id, spec_id, thread_id, summary, deadline_kind,
-                 requested_at, answered_at, answer)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                gate.id,
-                wire(gate.kind)?,
-                gate.task_id.as_ref().map(TaskId::as_str),
-                gate.spec_id.as_ref().map(SpecId::as_str),
-                gate.thread_id.as_ref().map(ThreadId::as_str),
-                gate.summary,
-                wire(gate.deadline_kind)?,
-                rfc3339(&gate.requested_at),
-                gate.answered_at.as_ref().map(rfc3339),
-                gate.answer.map(GateAnswer::as_str),
-            ],
-        )
-        .map_err(|error| {
-            if is_a_duplicate(&error) {
-                WorkError::Invalid(format!(
-                    "gate request {} already exists, and a request is never rewritten: \
-                     it may already carry somebody's answer",
-                    gate.id
-                ))
-            } else {
-                WorkError::Sqlite(error)
-            }
-        })?;
-        Ok(())
+        insert_gate(&conn, gate)
     }
 
     pub fn gate(&self, id: &str) -> Result<Option<GateRequest>> {
@@ -2132,6 +2293,68 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// A board move and both launch phases can leave Review, so all three ask this
+/// inside their own transaction. Only `decide_verdict` answers the gate and moves
+/// together; a drag must never invent an answer for a decision nobody made.
+fn refuse_pending_verdict_departure(conn: &Connection, task: &Task, to: TaskStatus) -> Result<()> {
+    if to != TaskStatus::InReview {
+        refuse_pending_verdict(conn, task)?;
+    }
+    Ok(())
+}
+
+/// Archiving also hides a card, so it shares the pending-decision check with moves.
+fn refuse_pending_verdict(conn: &Connection, task: &Task) -> Result<()> {
+    if task.status == TaskStatus::InReview {
+        let pending: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM gate_requests WHERE task_id = ?1 AND kind = ?2 AND answered_at IS NULL)",
+            params![task.id.as_str(), wire(GateKind::Pr)?],
+            |row| row.get(0),
+        )?;
+        if pending {
+            return Err(WorkError::Invalid(
+                "A verdict is pending for this Task. Answer it in the verdict bar before moving it out of Review.".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The insert-only primitive is shared with review entry so the gate and move
+/// commit together without relaxing a repeated request into a rewrite.
+fn insert_gate(conn: &Connection, gate: &GateRequest) -> Result<()> {
+    conn.execute(
+        "INSERT INTO gate_requests
+            (id, kind, task_id, spec_id, thread_id, summary, deadline_kind,
+             requested_at, answered_at, answer)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            gate.id,
+            wire(gate.kind)?,
+            gate.task_id.as_ref().map(TaskId::as_str),
+            gate.spec_id.as_ref().map(SpecId::as_str),
+            gate.thread_id.as_ref().map(ThreadId::as_str),
+            gate.summary,
+            wire(gate.deadline_kind)?,
+            rfc3339(&gate.requested_at),
+            gate.answered_at.as_ref().map(rfc3339),
+            gate.answer.map(GateAnswer::as_str),
+        ],
+    )
+    .map_err(|error| {
+        if is_a_duplicate(&error) {
+            WorkError::Invalid(format!(
+                "gate request {} already exists, and a request is never rewritten: \
+                 it may already carry somebody's answer",
+                gate.id
+            ))
+        } else {
+            WorkError::Sqlite(error)
+        }
+    })?;
+    Ok(())
 }
 
 /// Write one row of a Task's history.
@@ -2691,6 +2914,626 @@ mod tests {
             updated_at: now,
             archived_at: None,
         }
+    }
+
+    fn open_pr_for(store: &Store, task: &Task) -> GateRequest {
+        let gate = GateRequest {
+            id: mint_id("gate"),
+            kind: GateKind::Pr,
+            task_id: Some(task.id.clone()),
+            spec_id: task.spec_id.clone(),
+            thread_id: task.thread_id.clone(),
+            summary: format!("Review {}: {}", task.key, task.title),
+            deadline_kind: DeadlineKind::NothingWaiting,
+            requested_at: tervin_core::now(),
+            answered_at: None,
+            answer: None,
+        };
+        store.request_gate(&gate).expect("an open Pr gate");
+        gate
+    }
+
+    #[test]
+    fn entering_review_creates_one_pr_gate_with_the_tasks_identity() {
+        let (_dir, store) = store();
+        let spec = a_spec(&store, "/proj", "review", SpecStatus::Approved);
+        let mut task = a_task("T-GATE", TaskStatus::InProgress);
+        task.spec_id = Some(spec);
+        task.thread_id = Some(ThreadId::new());
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let at = tervin_core::now();
+        for _ in 0..2 {
+            store
+                .move_task(&task.id, TaskStatus::InReview, &MoveActor::Person, None, at)
+                .expect("review");
+        }
+        let gates = store.open_gates().expect("gates");
+        assert_eq!(
+            gates.len(),
+            1,
+            "entering review must create exactly one gate, including a repeated drop"
+        );
+        let gate = &gates[0];
+        assert_eq!(gate.kind, GateKind::Pr);
+        assert_eq!(gate.task_id, Some(task.id.clone()));
+        assert_eq!(gate.spec_id, task.spec_id);
+        assert_eq!(gate.thread_id, task.thread_id);
+        assert_eq!(gate.deadline_kind, DeadlineKind::NothingWaiting);
+        assert_eq!(gate.requested_at, at);
+        assert!(gate.summary.contains(&task.key));
+        assert!(gate.summary.contains(&task.title));
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 2);
+    }
+
+    #[test]
+    fn no_legal_drag_out_of_review_bypasses_its_unanswered_pr_gate() {
+        let (_dir, store) = store();
+        let task = a_task("T-PENDING", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let gate = open_pr_for(&store, &task);
+        let targets = crate::status::legal_targets(TaskStatus::InReview);
+        assert_eq!(
+            targets.len(),
+            5,
+            "the fixture must exercise all five legal departures"
+        );
+        for to in targets {
+            let error = store
+                .move_task(&task.id, *to, &MoveActor::Person, None, tervin_core::now())
+                .expect_err("an unanswered verdict blocks every departure")
+                .to_string();
+            assert!(
+                error.contains("verdict")
+                    && error.contains("pending")
+                    && error.contains("verdict bar"),
+                "{error}"
+            );
+            assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+            assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+            assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_refused_review_gate_insert_keeps_the_card_and_its_history_where_they_were() {
+        let (_dir, store) = store();
+        let task = a_task("T-GATE-REFUSED", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store.conn.lock().execute_batch("CREATE TRIGGER refuse_gate BEFORE INSERT ON gate_requests BEGIN SELECT RAISE(ABORT, 'gate writes refused'); END;")
+            .expect("a real gate write refusal");
+        let error = store
+            .move_task(
+                &task.id,
+                TaskStatus::InReview,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect_err("the gate insert failed")
+            .to_string();
+        assert!(error.contains("gate writes refused"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+        assert!(store.open_gates().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn archiving_cannot_hide_a_task_whose_pr_verdict_is_still_pending() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let error = store
+            .archive_task(&task.id, tervin_core::now())
+            .expect_err("the store must refuse archive while its Pr gate is open")
+            .to_string();
+        assert!(
+            error.contains("pending") && error.contains("verdict bar"),
+            "{error}"
+        );
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.open_gates().expect("gates"), vec![gate]);
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn the_archive_guard_distinguishes_an_open_pr_from_an_answered_one() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store
+            .answer_gate(&gate.id, GateAnswer::Reject, tervin_core::now())
+            .expect("answered");
+        store
+            .archive_task(&task.id, tervin_core::now())
+            .expect("an answered Pr does not block archive");
+        assert!(store
+            .task(&task.id)
+            .expect("read")
+            .expect("task")
+            .archived_at
+            .is_some());
+    }
+
+    #[test]
+    fn a_review_move_arriving_after_archive_cannot_create_a_hidden_pr_gate() {
+        let (_dir, store) = store();
+        let task = a_task("T-ARCHIVED-FIRST", TaskStatus::InProgress);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        store
+            .archive_task(&task.id, tervin_core::now())
+            .expect("archive wins first");
+        let archived = store.task(&task.id).expect("read").expect("task");
+        let error = store
+            .move_task(
+                &task.id,
+                TaskStatus::InReview,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect_err("an already-archived Task cannot enter review")
+            .to_string();
+        assert!(error.contains("archived"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), archived);
+        assert!(store.open_gates().expect("gates").is_empty());
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn neither_launch_claim_nor_launch_completion_bypasses_a_pending_verdict() {
+        let (_dir, store) = store();
+        let task = a_task("T-CLAIM", TaskStatus::InReview);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        open_pr_for(&store, &task);
+        let thread = ThreadId::new();
+        let error = store
+            .claim_task_launch(&task, &[], None, &thread)
+            .expect_err("the launch claim must not start work behind the verdict bar")
+            .to_string();
+        assert!(error.contains("verdict bar"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+
+        let mut claimed = a_task("T-FINISH", TaskStatus::InReview);
+        claimed.thread_id = Some(thread.clone());
+        store
+            .create_task(&claimed, &MoveActor::Person)
+            .expect("filed claimed task");
+        open_pr_for(&store, &claimed);
+        let error = store
+            .finish_task_launch(&claimed.id, &thread, "agent/task", "/tmp/agent-task", None)
+            .expect_err("launch completion must not move review to in progress")
+            .to_string();
+        assert!(error.contains("verdict bar"), "{error}");
+        assert_eq!(
+            store.task(&claimed.id).expect("read").expect("task"),
+            claimed
+        );
+    }
+
+    fn a_review_task(store: &Store) -> (Task, GateRequest) {
+        let mut task = a_task("T-VERDICT", TaskStatus::InReview);
+        task.thread_id = Some(ThreadId::new());
+        task.branch = Some("tervin/review".into());
+        task.worktree = Some("/tmp/review-worktree".into());
+        task.port = Some(61234);
+        store.create_task(&task, &MoveActor::Person).expect("filed");
+        let gate = open_pr_for(store, &task);
+        (task, gate)
+    }
+
+    fn assert_verdict_ending(verdict: Verdict, live: bool, expected_status: TaskStatus) {
+        let (dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let at = tervin_core::now();
+        let changed = store
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                verdict,
+                Some("  Needs a real test  "),
+                live,
+                at,
+                |_| Ok(()),
+            )
+            .expect("a verdict");
+        assert_eq!(changed.status, expected_status);
+        assert_eq!(changed.updated_at, at);
+        assert_eq!(
+            changed.thread_id,
+            if verdict == Verdict::SendBack && !live {
+                None
+            } else {
+                task.thread_id.clone()
+            }
+        );
+        assert_eq!(
+            Task {
+                status: task.status,
+                updated_at: task.updated_at,
+                thread_id: task.thread_id.clone(),
+                ..changed.clone()
+            },
+            task,
+            "a verdict must not rewrite launch or task metadata"
+        );
+        drop(store);
+        let store = Store::open(&dir.path().join("work.sqlite3")).expect("reopen durable results");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), changed);
+        let records = store.verdicts(&task.id).expect("verdicts");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].verdict, verdict);
+        assert_eq!(records[0].actor, MoveActor::Person);
+        assert_eq!(records[0].note.as_deref(), Some("Needs a real test"));
+        assert_eq!(records[0].created_at, at);
+        let answered = store.gate(&gate.id).expect("read").expect("gate");
+        assert_eq!(answered.answer, Some(GateAnswer::from_verdict(verdict)));
+        assert_eq!(answered.answered_at, Some(at));
+        let history = store.transitions(&task.id).expect("history");
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[1].from_status, Some(TaskStatus::InReview));
+        assert_eq!(history[1].to_status, expected_status);
+        assert_eq!(history[1].actor, MoveActor::Verdict { verdict });
+        assert_eq!(history[1].note, records[0].note);
+        assert_eq!(history[1].at, at);
+    }
+
+    #[test]
+    fn send_back_with_a_live_thread_records_the_note_and_returns_to_in_progress() {
+        assert_verdict_ending(Verdict::SendBack, true, TaskStatus::InProgress);
+    }
+
+    #[test]
+    fn send_back_with_only_a_stored_thread_id_records_the_note_and_returns_to_ready() {
+        assert_verdict_ending(Verdict::SendBack, false, TaskStatus::ReadyForAgent);
+    }
+
+    #[test]
+    fn send_back_without_a_live_thread_releases_the_old_launch_claim_for_the_next_launch() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        assert!(
+            task.thread_id.is_some(),
+            "the fixture needs an old launch claim"
+        );
+        let ready = store
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::SendBack,
+                Some("Try the edge case"),
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("send back");
+        assert_eq!(
+            ready.thread_id, None,
+            "a stopped Thread's claim must not prevent relaunch"
+        );
+        assert_eq!(ready.branch, task.branch);
+        assert_eq!(ready.worktree, task.worktree);
+        let next = ThreadId::new();
+        store
+            .claim_task_launch(&ready, &[], None, &next)
+            .expect("the next launch can claim the Task");
+        assert_eq!(
+            store.task(&task.id).expect("read").expect("task").thread_id,
+            Some(next)
+        );
+        assert_eq!(
+            store.gate(&gate.id).expect("read").expect("gate").thread_id,
+            task.thread_id,
+            "the answered gate preserves the prior review's Thread identity"
+        );
+    }
+
+    #[test]
+    fn reject_records_cancellation_and_keeps_the_worktree_metadata() {
+        assert_verdict_ending(Verdict::Reject, false, TaskStatus::Cancelled);
+    }
+
+    #[test]
+    fn approve_records_done_and_answers_approve_rather_than_approved() {
+        assert_verdict_ending(Verdict::Approve, false, TaskStatus::Done);
+    }
+
+    #[test]
+    fn send_back_and_reject_refuse_missing_or_blank_notes_before_any_effect() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        for verdict in [Verdict::SendBack, Verdict::Reject] {
+            for note in [None, Some(""), Some(" \n\t ")] {
+                let error = store
+                    .decide_verdict(
+                        &task,
+                        None,
+                        verdict,
+                        note,
+                        false,
+                        tervin_core::now(),
+                        |_| panic!("a refused note must never reach external effects"),
+                    )
+                    .expect_err("a note is required")
+                    .to_string();
+                assert!(error.contains("note"), "{error}");
+                assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+                assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+                assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+                assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn an_unlaunched_legacy_review_task_can_receive_a_verdict_without_a_gate() {
+        let (_dir, store) = store();
+        let task = a_task("T-LEGACY", TaskStatus::InReview);
+        assert_eq!(
+            (&task.branch, &task.worktree, &task.thread_id),
+            (&None, &None, &None)
+        );
+        store
+            .create_task(&task, &MoveActor::Person)
+            .expect("legacy review");
+        let changed = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("legacy verdict");
+        assert_eq!(changed.status, TaskStatus::Done);
+        assert_eq!(store.verdicts(&task.id).expect("verdicts").len(), 1);
+        assert!(store.open_gates().expect("gates").is_empty());
+    }
+
+    #[test]
+    fn a_verdict_refuses_a_task_changed_since_the_host_read_it() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let edited = store
+            .patch_task(
+                &task.id,
+                &TaskEdit {
+                    body: Some("A concurrent edit".into()),
+                    ..TaskEdit::default()
+                },
+                tervin_core::now(),
+            )
+            .expect("edited");
+        let error = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| panic!("a stale task must never reach external effects"),
+            )
+            .expect_err("the snapshot changed")
+            .to_string();
+        assert!(error.contains("changed"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), edited);
+        assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+        assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+    }
+
+    #[test]
+    fn a_verdict_refuses_archived_tasks_and_tasks_outside_review() {
+        for archived in [false, true] {
+            let (_dir, store) = store();
+            let mut task = a_task(
+                "T-WRONG-STATE",
+                if archived {
+                    TaskStatus::InReview
+                } else {
+                    TaskStatus::InProgress
+                },
+            );
+            if archived {
+                task.archived_at = Some(tervin_core::now());
+            }
+            store.create_task(&task, &MoveActor::Person).expect("filed");
+            store
+                .decide_verdict(
+                    &task,
+                    None,
+                    Verdict::Approve,
+                    None,
+                    false,
+                    tervin_core::now(),
+                    |_| panic!("a task outside review must never reach effects"),
+                )
+                .expect_err("a verdict needs an unarchived review task");
+            assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+            assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+        }
+    }
+
+    #[test]
+    fn a_verdict_answers_the_open_pr_only_and_never_a_supplied_wrong_or_closed_gate() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let other = a_task("T-OTHER", TaskStatus::InReview);
+        store
+            .create_task(&other, &MoveActor::Person)
+            .expect("other task");
+        let unrelated = open_pr_for(&store, &other);
+        let mut wrong_kind = gate.clone();
+        wrong_kind.id = mint_id("gate");
+        wrong_kind.kind = GateKind::Plan;
+        store.request_gate(&wrong_kind).expect("plan gate");
+        for id in [&unrelated.id, &wrong_kind.id, &"gate_missing".to_string()] {
+            store
+                .decide_verdict(
+                    &task,
+                    Some(id),
+                    Verdict::Approve,
+                    None,
+                    false,
+                    tervin_core::now(),
+                    |_| panic!("a wrong gate must never reach effects"),
+                )
+                .expect_err("gate identity and kind must match");
+        }
+        let changed = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::SendBack,
+                Some("fix it"),
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("implicit gate resolution");
+        assert_eq!(changed.status, TaskStatus::ReadyForAgent);
+        assert_eq!(
+            store.gate(&gate.id).expect("read").expect("gate").answer,
+            Some(GateAnswer::SendBack)
+        );
+        assert!(store
+            .gate(&wrong_kind.id)
+            .expect("read")
+            .expect("gate")
+            .is_open());
+        let review = store
+            .move_task(
+                &task.id,
+                TaskStatus::InProgress,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("resume");
+        assert_eq!(review.status, TaskStatus::InProgress);
+        let review = store
+            .move_task(
+                &task.id,
+                TaskStatus::InReview,
+                &MoveActor::Person,
+                None,
+                tervin_core::now(),
+            )
+            .expect("review again");
+        store
+            .decide_verdict(
+                &review,
+                Some(&gate.id),
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| panic!("an answered gate must never reach effects"),
+            )
+            .expect_err("an old gate cannot answer a new review");
+        assert_eq!(store.verdicts(&task.id).expect("verdicts").len(), 1);
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), review);
+    }
+
+    #[test]
+    fn a_failed_external_step_rolls_back_the_verdict_gate_and_transition_together() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let error = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |checked| {
+                    assert_eq!(
+                        checked, &task,
+                        "the external operation must receive the validated snapshot"
+                    );
+                    Err(WorkError::Invalid("merge refused".into()))
+                },
+            )
+            .expect_err("merge failure rolls back")
+            .to_string();
+        assert_eq!(error, "merge refused");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+        assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
+    }
+
+    #[test]
+    fn a_repeated_verdict_runs_no_second_effect_and_preserves_the_first_decision() {
+        let (dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        let changed = store
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| Ok(()),
+            )
+            .expect("first verdict");
+        let another_window =
+            Store::open(&dir.path().join("work.sqlite3")).expect("another connection");
+        another_window
+            .decide_verdict(
+                &task,
+                Some(&gate.id),
+                Verdict::Reject,
+                Some("second click"),
+                false,
+                tervin_core::now(),
+                |_| panic!("a retry must never repeat external effects"),
+            )
+            .expect_err("the first decision is final for this review");
+        assert_eq!(
+            another_window.task(&task.id).expect("read").expect("task"),
+            changed
+        );
+        let records = another_window.verdicts(&task.id).expect("verdicts");
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].verdict, Verdict::Approve);
+        assert_eq!(
+            another_window
+                .gate(&gate.id)
+                .expect("read")
+                .expect("gate")
+                .answer,
+            Some(GateAnswer::Approve)
+        );
+        assert_eq!(
+            another_window.transitions(&task.id).expect("history").len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_database_write_refusal_is_known_before_the_external_step_runs() {
+        let (_dir, store) = store();
+        let (task, gate) = a_review_task(&store);
+        store.conn.lock().execute_batch("CREATE TRIGGER refuse_verdict BEFORE INSERT ON verdicts BEGIN SELECT RAISE(ABORT, 'verdict writes refused'); END;").expect("a real SQLite write refusal");
+        let error = store
+            .decide_verdict(
+                &task,
+                None,
+                Verdict::Approve,
+                None,
+                false,
+                tervin_core::now(),
+                |_| panic!("a database refusal must be found before merge runs"),
+            )
+            .expect_err("the insert is refused")
+            .to_string();
+        assert!(error.contains("verdict writes refused"), "{error}");
+        assert_eq!(store.task(&task.id).expect("read").expect("task"), task);
+        assert_eq!(store.gate(&gate.id).expect("read").expect("gate"), gate);
+        assert!(store.verdicts(&task.id).expect("verdicts").is_empty());
+        assert_eq!(store.transitions(&task.id).expect("history").len(), 1);
     }
 
     #[test]

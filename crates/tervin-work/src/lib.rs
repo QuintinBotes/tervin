@@ -18,9 +18,9 @@
 //! together below so a caller writes one `use`.
 //!
 //! **Nothing here reaches the ledger, git, or a runtime.** A verdict writes a row in
-//! `verdicts` and the Ledger row decision 28 requires is written by the flow in
-//! `tervin-app`, which can see both. Keeping this crate unable to reach the ledger is
-//! what stops the board from ever being the thing that breaks a seal.
+//! `verdicts`; ruling AF keeps human decisions outside the sealed command outcomes.
+//! Keeping this crate unable to reach the ledger is what stops the board from ever
+//! being the thing that breaks a seal.
 
 // `panic = "abort"` in the release profile means a panic on any thread ends the
 // whole window, so a production panic costs the session rather than one feature.

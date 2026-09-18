@@ -204,8 +204,9 @@ next, `model.rs` is the rows, `store.rs` is the SQLite file with its migration a
 and `lib.rs` re-exports both those and the `tervin-core` vocabulary so a caller writes one
 `use`. It depends on `tervin-core` and on nothing else in this tree, which is deliberate:
 nothing here can reach the ledger, git, or a runtime, so the board can never be the thing that
-breaks a seal. A verdict writes a `verdicts` row; the Ledger row decision 28 requires is written
-by the flow in `tervin-app`, which can see both.
+breaks a seal. A verdict writes a `verdicts` row with its human actor and note. Ruling AF
+overrules decision 28's Ledger sentence: a decision about work is not a command outcome,
+so this flow adds nothing to the sealed chain.
 
 `TaskStatus` is Forge's eight verbatim, which is what spec section 8.4 asks for, and
 `TASK_STATUS_TRANSITIONS` is **not** Forge's table verbatim, which is what the same sentence
@@ -268,6 +269,51 @@ makes decision 25's "`ready` is reached only by hand and shows as Held" true: `r
 in Backlog and is not its drop status, so nothing but an explicit move puts a Task there. `done`
 and `cancelled` are drawn in no column at all, because decision 7 takes a finished card off the
 board on merge.
+
+### A verdict records a decision before retiring its checkout
+
+Task 13 registers `task_verdict`, `gate_list` and `gate_answer` together. The listing carries
+project-scoped Task identity, its open Pr request, this window's observed Thread liveness,
+and the current project branch. Review chooses that identity explicitly; a branch name
+never identifies a Task. The verdict bar sits above the diff regions, including their empty
+and failed states. The existing diff shows working-tree and index changes, not the committed
+branch comparison. The observed target is refreshed with the listing; the host squashes into
+the clean current project checkout, since a Task does not retain its launch base as a merge
+policy. Per-project strategy settings and an editable commit message remain named absences.
+
+Entering `in_review` creates a Pr gate in the same immediate transaction. While it is open,
+moves, launch claims and launch completions cannot take the card out; archive cannot hide it.
+The refusal points to the verdict bar. `request_gate` remains insert-only and `answer_gate`
+remains answered-once. The Pr answer is `approve`; `approved` belongs to Spec and Plan gates.
+Legacy cards with no gate remain reviewable. Send back and Reject require a nonblank note
+both at the host and in the controls.
+
+The host serializes verdicts with Stop Thread and archive. `Store::decide_verdict` rereads the
+reviewed Task under an immediate transaction, checks the exact open gate, writes the Person
+verdict and transition, and calls the host's squash only after those SQL writes succeeded.
+The commit follows the squash; cleanup follows the commit. Neither a schema step nor a sealed
+Ledger entry is added. Git and SQLite cannot commit atomically: a crash or database commit
+failure after the Git commit requires explicit reconciliation, not an automatic retry.
+
+Approve waits for a live managed process to be reaped before merging its recorded source tip.
+`AgentSession::shutdown_and_wait` is the observation seam: an adapter without that proof
+refuses cleanup. The proof covers the managed child and ACP commands the host spawned, not
+arbitrary independent descendants. An ACP request awaiting permission cannot write or spawn
+a command after shutdown. Worktree removal is non-force; only after it succeeds does branch
+removal use `delete_branch_force`, since a squash is not ancestry. A changed source tip is
+kept. A cleanup failure after the recorded approval says the merge landed and retains the
+remaining checkout or branch; it cannot be retried as a second approval.
+
+Send back uses `AppState::threads`, with `task_delete`'s window-only caveat: a stored Thread id
+proves nothing is running. A live Thread receives only the person's note and the Task returns
+to In progress. Without one it returns to Ready for agent, releases the old launch claim,
+and retains the note and checkout. The next consent preview includes the note and names a
+fresh attempt branch, preserving the previous checkout. Reject cancels and retains the
+checkout until archive; ordinary Stop Thread also keeps a Task-owned checkout. Ownership includes the Thread claim
+when launch completion failed before storing its checkout path. Archive uses
+non-force retirement and keeps unmerged rejected commits. An all-null, unlaunched Task can
+receive any verdict without claiming a merge or a process; incomplete launch metadata instead
+requires reconciliation before approval.
 
 ### A launch is a reviewed snapshot, and an attempt has its own outcome
 

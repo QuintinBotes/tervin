@@ -1,5 +1,4 @@
-//! The work model's IPC: the six `spec_*` commands, the seven `task_*` commands, the
-//! plan gate, and the two halves a Spec is made of.
+//! The work model's IPC: Specs, board Tasks, launch previews, and verdicts.
 //!
 //! **A Spec is a file and a row, and the split is decision 6.** The text lives at
 //! `.tervin/specs/<slug>.md`, versioned with the code it describes and arriving with
@@ -50,12 +49,21 @@
 //! directory, and starts the selected runtime. Neither takes a filesystem path
 //! from the webview; both scope the Task through [`task_row`].
 //!
+//! [`gate_list`] reads this project's review Tasks and their Pr gates. [`gate_answer`]
+//! and [`task_verdict`] scope that same identity before deciding anything. An approval
+//! squashes into the project's current checkout, validates the stored worktree against
+//! Git's own listing, and cleans up only after the merge and decision have landed.
+//! They accept no filesystem path. The verdict table records the human decision;
+//! ruling AF deliberately adds nothing to the sealed command ledger.
+//!
 //! *The other `task_*` commands and [`plan_gate_approve`] take no path and open no file.*
-//! [`task_list`], [`task_create`], [`task_update`], [`task_move`], [`task_archive`],
+//! [`task_list`], [`task_create`], [`task_update`] and [`task_move`],
 //! [`task_delete`], [`task_criteria_set`] and [`plan_gate_approve`] are reads and writes
 //! over the board's database and nothing else, which is why they are one line here rather
 //! than eight. What bounds them instead is the project scope below: the id they take
 //! names a row, and a row on another project's board is not found.
+//! [`task_archive`] also retires a rejected Task's registered Git checkout without
+//! forcing worktree removal or branch deletion; uncommitted work remains on disk.
 //!
 //! *The slug*, on every route including the read ones, goes through [`spec_file`],
 //! which checks it component by component rather than by canonicalising: a Spec saved
@@ -208,15 +216,15 @@ use crate::commands::{blocking, CommandError, Result};
 use crate::state::AppState;
 use block_engine::workspace_dir::{MAX_MEMBERS, MAX_MEMBER_BYTES};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::State;
-use tervin_core::{ThreadId, Timestamp};
+use tervin_core::{ThreadId, Timestamp, Verdict};
 use tervin_work::{
-    Criterion, ExecutionMode, Filing, GateAnswer, Isolation, MoveActor, NewCard, RoleId, Spec,
-    SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit, TaskFilter, TaskId,
-    TaskStatus,
+    Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, Isolation, MoveActor,
+    NewCard, RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit,
+    TaskFilter, TaskId, TaskStatus,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -671,10 +679,7 @@ pub async fn task_move(
 /// Take a card off the board, keeping everything it recorded.
 #[tauri::command]
 pub async fn task_archive(state: State<'_, Arc<AppState>>, task_id: String) -> Result<TaskCard> {
-    let board = state.work.clone();
-    let project = project_key(&state.project_root());
-    let id = TaskId::from_external(task_id);
-    blocking(move || archive_task(&board, &project, &id)).await
+    archive_with_cleanup(verdict_host(&state), &TaskId::from_external(task_id)).await
 }
 
 /// Remove a card and everything that hangs off it.
@@ -720,6 +725,477 @@ pub async fn plan_gate_approve(
     let project = project_key(&root);
     let id = spec_id.map(SpecId::from_external);
     blocking(move || approve_plan_gate(&board, &project, &plan_id, id.as_ref(), &tasks)).await
+}
+
+/// Task identity travels with the request, never inferred from a branch spelling.
+#[derive(Debug, Clone, Serialize)]
+pub struct GateReview {
+    pub gate: Option<GateRequest>,
+    pub task: Task,
+    pub thread_live: bool,
+    pub merge_target: Option<String>,
+}
+
+/// Dependencies shared by the IPC route and tests against real Git and agent pipes.
+pub struct VerdictHost<'a> {
+    pub board: Arc<Board>,
+    pub git: git_service::GitService,
+    pub root: PathBuf,
+    pub threads: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+    pub worktrees: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadWorktree>>,
+    pub serial: &'a tokio::sync::Mutex<()>,
+}
+
+pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
+    VerdictHost {
+        board: state.work.clone(),
+        git: state.git.clone(),
+        root: state.project_root(),
+        threads: &state.threads,
+        worktrees: &state.worktrees,
+        serial: &state.verdicts,
+    }
+}
+
+#[tauri::command]
+pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview>> {
+    let board = state.work.clone();
+    let git = state.git.clone();
+    let root = state.project_root();
+    let live = state.threads.read().keys().cloned().collect();
+    blocking(move || list_review_gates(&board, &git, &root, &live)).await
+}
+
+#[tauri::command]
+pub async fn task_verdict(
+    state: State<'_, Arc<AppState>>,
+    task_id: String,
+    verdict: Verdict,
+    note: Option<String>,
+) -> Result<Task> {
+    give_verdict(
+        verdict_host(&state),
+        &TaskId::from_external(task_id),
+        None,
+        verdict,
+        note.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn gate_answer(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    outcome: GateAnswer,
+    note: Option<String>,
+) -> Result<Task> {
+    answer_review_gate(verdict_host(&state), &id, outcome, note.as_deref()).await
+}
+
+/// The Review surface's pending Pr requests, including cards predating gate creation.
+/// Spec and Plan approval keep their own reviewed-document and proposal interfaces.
+pub fn list_review_gates(
+    board: &Board,
+    git: &git_service::GitService,
+    root: &Path,
+    live: &HashSet<ThreadId>,
+) -> Result<Vec<GateReview>> {
+    let tasks = board
+        .tasks(&TaskFilter {
+            project_root: Some(project_key(root)),
+            statuses: vec![TaskStatus::InReview],
+            ..Default::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let gates = board
+        .open_gates()
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let merge_target = git
+        .status(root)
+        .ok()
+        .filter(|s| !s.detached)
+        .and_then(|s| s.branch);
+    Ok(tasks
+        .into_iter()
+        .map(|task| GateReview {
+            gate: gates
+                .iter()
+                .find(|gate| gate.kind == GateKind::Pr && gate.task_id.as_ref() == Some(&task.id))
+                .cloned(),
+            thread_live: task.thread_id.as_ref().is_some_and(|id| live.contains(id)),
+            task,
+            merge_target: merge_target.clone(),
+        })
+        .collect())
+}
+
+pub async fn answer_review_gate(
+    host: VerdictHost<'_>,
+    id: &str,
+    outcome: GateAnswer,
+    note: Option<&str>,
+) -> Result<Task> {
+    let board = host.board.clone();
+    let project = project_key(&host.root);
+    let gate_id = id.to_owned();
+    let (task, verdict) = blocking(move || {
+        let gate = board.gate(&gate_id).map_err(|e| CommandError::new("board_unreadable", e))?
+            .ok_or_else(|| CommandError::new("gate_not_found", "There is no Pr gate with that identity on this project's board."))?;
+        let task = gate.task_id.as_ref().ok_or_else(|| CommandError::new("gate_kind", "Use the Spec or Plan review to answer that gate; this command answers Pr gates."))?;
+        task_row(&board, &project, task)?;
+        let verdict = outcome.verdict().filter(|_| gate.kind == GateKind::Pr)
+            .ok_or_else(|| CommandError::new("gate_kind", "A Pr gate takes approve, send_back or reject. Approved belongs to a Spec or Plan review."))?;
+        Ok((task.clone(), verdict))
+    }).await?;
+    give_verdict(host, &task, Some(id), verdict, note).await
+}
+
+/// Apply the decision once, then perform the effects that cannot be in SQLite.
+///
+/// Liveness means this window holds a session, as in `task_delete`. A Thread under a
+/// daemon this window never started is not in this map; no claim about all processes
+/// on the machine follows from its absence. Only the supplied note reaches an agent.
+pub async fn give_verdict(
+    host: VerdictHost<'_>,
+    id: &TaskId,
+    gate_id: Option<&str>,
+    verdict: Verdict,
+    note: Option<&str>,
+) -> Result<Task> {
+    let _serial = host.serial.lock().await;
+    let board = host.board.clone();
+    let project = project_key(&host.root);
+    let task_id = id.clone();
+    let requested_gate = gate_id.map(str::to_owned);
+    let task = blocking(move || {
+        let task = task_row(&board, &project, &task_id)?;
+        // An old gate must not stop the Thread of the next review cycle.
+        if let Some(id) = requested_gate {
+            let gate = board
+                .gate(&id)
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
+            if !gate.is_some_and(|g| {
+                g.kind == GateKind::Pr && g.task_id.as_ref() == Some(&task.id) && g.is_open()
+            }) {
+                return Err(CommandError::new(
+                    "gate_answered",
+                    "That Pr gate is absent or has already been answered. Refresh Review.",
+                ));
+            }
+        }
+        Ok(task)
+    })
+    .await?;
+    let note = note
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if verdict != Verdict::Approve && note.is_none() {
+        return Err(CommandError::new(
+            "verdict_note",
+            "Send back and Reject require a note explaining the decision.",
+        ));
+    }
+    if task.status != TaskStatus::InReview || task.archived_at.is_some() {
+        return Err(CommandError::new(
+            "verdict_state",
+            "Only an unarchived Task in Review can receive a verdict.",
+        ));
+    }
+    let live = task.thread_id.as_ref().and_then(|id| {
+        host.threads
+            .read()
+            .get(id)
+            .map(|runtime| (runtime.session.clone(), runtime.runtime_id.clone()))
+    });
+    if verdict == Verdict::Approve {
+        if let Some((session, _)) = &live {
+            session.shutdown_and_wait().await.map_err(|e| {
+                CommandError::new(
+                    "verdict_stop",
+                    format!("The Thread could not be stopped, so nothing was merged: {e}"),
+                )
+            })?;
+            remove_verdict_thread(&host, &task, session);
+        }
+    }
+    let board = host.board.clone();
+    let git = host.git.clone();
+    let root = host.root.clone();
+    let expected = task.clone();
+    let gate_id = gate_id.map(str::to_owned);
+    let submitted_note = note.clone();
+    let thread_live = live.is_some();
+    // A stopped Thread need not still have a runtime record. Naming that absence is
+    // preferable to attributing its commit to whichever profile is now selected.
+    let runtime_id = live
+        .as_ref()
+        .map(|(_, runtime)| runtime.clone())
+        .unwrap_or_else(|| "unknown-agent".into());
+    let decided = blocking(move || {
+        let spec_slug = expected.spec_id.as_ref().map(|id| board.spec(id)).transpose()
+            .map_err(|e| CommandError::new("board_unreadable", e))?.flatten().map(|s| s.slug);
+        let mut merged = None;
+        let result = board.decide_verdict(&expected, gate_id.as_deref(), verdict, submitted_note.as_deref(), thread_live, chrono::Utc::now(), |current| {
+            if verdict == Verdict::Approve {
+                merged = squash_for_verdict(&git, &root, current, spec_slug.as_deref(), &runtime_id)
+                    .map_err(|e| tervin_work::WorkError::Invalid(e.message))?;
+            }
+            Ok(())
+        }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
+        if let Some(merged) = merged {
+            cleanup_approved(&git, &merged).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
+        }
+        Ok(result)
+    }).await;
+    forget_removed_checkout(&host, &task);
+    let decided = decided?;
+    if let Some((session, _)) = live {
+        match verdict {
+            Verdict::SendBack => session.send_input(note.unwrap_or_default(), Vec::new()).await
+                .map_err(|e| CommandError::new("verdict_prompt", format!("Send back is recorded and the Task is in progress, but the Thread did not accept the note as its next prompt: {e}. Open the Thread to send it explicitly; do not repeat the verdict.")))?,
+            Verdict::Reject => {
+                session.shutdown_and_wait().await.map_err(|e| CommandError::new("verdict_stop", format!("Reject is recorded and the worktree is kept, but the Thread could not be stopped: {e}")))?;
+                remove_verdict_thread(&host, &task, &session);
+            }
+            Verdict::Approve => {}
+        }
+    }
+    Ok(decided)
+}
+
+fn remove_verdict_thread(
+    host: &VerdictHost<'_>,
+    task: &Task,
+    session: &Arc<dyn agent_runtime::runtime::AgentSession>,
+) {
+    if let Some(id) = &task.thread_id {
+        let mut threads = host.threads.write();
+        if threads
+            .get(id)
+            .is_some_and(|runtime| Arc::ptr_eq(&runtime.session, session))
+        {
+            threads.remove(id);
+        }
+    }
+}
+
+/// The Stop Thread body, shared with lifecycle tests. The command serializes this
+/// with verdicts through the same mutex before it retires any checkout.
+pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Result<()> {
+    let session = host
+        .threads
+        .read()
+        .get(id)
+        .map(|runtime| runtime.session.clone());
+    if let Some(session) = session {
+        let board = host.board.clone();
+        let thread = id.clone();
+        let path = host.worktrees.read().get(id).map(|w| w.path.clone());
+        let task_owned = blocking(move || {
+            let tasks = board
+                .tasks(&TaskFilter {
+                    include_archived: true,
+                    ..Default::default()
+                })
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
+            Ok(tasks.iter().any(|task| {
+                task.thread_id.as_ref() == Some(&thread)
+                    || path.as_ref().is_some_and(|path| {
+                        task.worktree.as_deref().map(Path::new) == Some(path.as_path())
+                    })
+            }))
+        })
+        .await?;
+        // A stopped Task Thread becomes eligible for a later approval. Removing its
+        // registration before it exits would let that approval race its final writes.
+        if task_owned {
+            session.shutdown_and_wait().await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
+        } else {
+            session
+                .shutdown()
+                .await
+                .map_err(|e| CommandError::new("thread_stop", e))?;
+        }
+        let mut threads = host.threads.write();
+        if threads
+            .get(id)
+            .is_some_and(|runtime| Arc::ptr_eq(&runtime.session, &session))
+        {
+            threads.remove(id);
+        }
+    }
+    Ok(())
+}
+
+struct VerdictMerge {
+    repo: PathBuf,
+    path: PathBuf,
+    branch: String,
+    source_tip: String,
+}
+
+fn squash_for_verdict(
+    git: &git_service::GitService,
+    root: &Path,
+    task: &Task,
+    spec_slug: Option<&str>,
+    runtime_id: &str,
+) -> Result<Option<VerdictMerge>> {
+    let (Some(path), Some(branch)) = (&task.worktree, &task.branch) else {
+        if task.worktree.is_none() && task.branch.is_none() && task.thread_id.is_none() {
+            return Ok(None);
+        }
+        return Err(CommandError::new("verdict_checkout", "This Task has incomplete checkout metadata. Reconcile its worktree and branch before approving."));
+    };
+    let repo = git.repo_root(root).ok_or_else(|| {
+        CommandError::new(
+            "verdict_checkout",
+            "The Task's project is no longer a Git repository.",
+        )
+    })?;
+    let path = Path::new(path)
+        .canonicalize()
+        .map_err(|e| CommandError::new("verdict_checkout", e))?;
+    let checkout = git.worktrees(&repo).map_err(|e| CommandError::new("git", e))?.into_iter()
+        .find(|w| Path::new(&w.path) == path && w.branch.as_ref() == Some(branch) && !w.is_current && !w.locked && !w.unborn)
+        .ok_or_else(|| CommandError::new("verdict_checkout", "Git does not list the Task's exact worktree and branch as a removable checkout. Nothing was merged."))?;
+    if path == repo {
+        return Err(CommandError::new("verdict_checkout", "The Task names the project checkout rather than an isolated worktree. Nothing was merged."));
+    }
+    let status = git.status(&repo).map_err(|e| CommandError::new("git", e))?;
+    if status.detached
+        || status.branch.is_none()
+        || !status.files.is_empty()
+        || status.operation_in_progress.is_some()
+    {
+        return Err(CommandError::new("verdict_destination", "The project's current checkout must be on a branch, clean, and outside a Git operation before a squash. Commit or set aside its changes, then refresh Review."));
+    }
+    let source_tip = checkout.head_sha.ok_or_else(|| {
+        CommandError::new(
+            "verdict_checkout",
+            "The Task's branch has no commit to merge.",
+        )
+    })?;
+    git.merge_squash(&repo, &source_tip, &git_service::SquashMessage {task_key:&task.key, task_title:&task.title, spec_slug, runtime_id})
+        .map_err(|e| CommandError::new("verdict_merge", format!("The squash did not complete: {e}. Git's conflict or staged result is kept for repair; the verdict is not recorded.")))?;
+    Ok(Some(VerdictMerge {
+        repo,
+        path,
+        branch: branch.clone(),
+        source_tip,
+    }))
+}
+
+fn cleanup_approved(
+    git: &git_service::GitService,
+    merged: &VerdictMerge,
+) -> std::result::Result<(), String> {
+    let unchanged = || -> std::result::Result<(), String> {
+        let tip = git
+            .resolve_commit(&merged.repo, &format!("refs/heads/{}", merged.branch))
+            .map_err(|e| e.to_string())?;
+        if tip != merged.source_tip {
+            return Err(format!(
+                "Branch {} advanced after the squash and has been kept.",
+                merged.branch
+            ));
+        }
+        Ok(())
+    };
+    unchanged()?;
+    // Non-force removal is the defence for an agent's uncommitted work. A successful
+    // squash proves nothing about edits made after its source commit.
+    git.remove_worktree(&merged.repo, &merged.path, false)
+        .map_err(|e| {
+            format!(
+                "Worktree {} and branch {} were kept: {e}",
+                merged.path.display(),
+                merged.branch
+            )
+        })?;
+    unchanged()?;
+    git.delete_branch_force(&merged.repo, &merged.branch)
+        .map_err(|e| e.to_string())
+}
+
+fn forget_removed_checkout(host: &VerdictHost<'_>, task: &Task) {
+    if let (Some(thread), Some(path)) = (&task.thread_id, &task.worktree) {
+        let mut worktrees = host.worktrees.write();
+        if worktrees
+            .get(thread)
+            .is_some_and(|w| w.path == Path::new(path) && matches!(w.path.try_exists(), Ok(false)))
+        {
+            worktrees.remove(thread);
+        }
+    }
+}
+
+/// Stopping a Thread is not archiving its Task. Keep the checkout available for its
+/// verdict even when Git would happily remove it because every edit was committed.
+pub fn retire_unowned_worktree(
+    board: &Board,
+    git: &git_service::GitService,
+    worktree: &crate::state::ThreadWorktree,
+    thread: Option<&ThreadId>,
+) -> Result<crate::commands::WorktreeOutcome> {
+    let tasks = board
+        .tasks(&TaskFilter {
+            include_archived: false,
+            ..Default::default()
+        })
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    if let Some(task) = tasks.iter().find(|task| {
+        // A launched process can outlive a refused launch-completion write.
+        // Its Thread claim then owns the checkout before its path is stored.
+        thread.is_some_and(|id| task.thread_id.as_ref() == Some(id))
+            || task.worktree.as_deref().map(Path::new) == Some(worktree.path.as_path())
+    }) {
+        return Ok(crate::commands::WorktreeOutcome::Kept {
+            path: worktree.path.display().to_string(), branch: worktree.branch.clone(),
+            uncommitted: git.status(&worktree.path).ok().map(|s| s.files.len()),
+            reason: format!("{} still owns this worktree. Its verdict or archive decides when it can be removed.", task.key),
+        });
+    }
+    Ok(crate::commands::retire_worktree(git, worktree))
+}
+
+pub async fn archive_with_cleanup(host: VerdictHost<'_>, id: &TaskId) -> Result<TaskCard> {
+    let _serial = host.serial.lock().await;
+    let task = task_row(&host.board, &project_key(&host.root), id)?;
+    if task.status == TaskStatus::InReview {
+        return Err(CommandError::new(
+            "verdict_pending",
+            "A verdict is pending. Answer it in the Review verdict bar before archiving this Task.",
+        ));
+    }
+    let live = task
+        .thread_id
+        .as_ref()
+        .is_some_and(|id| host.threads.read().contains_key(id));
+    let board = host.board.clone();
+    let git = host.git.clone();
+    let root = host.root.clone();
+    let expected = task.clone();
+    let result = blocking(move || {
+        let card = archive_task(&board, &project_key(&root), &expected.id)?;
+        if expected.status == TaskStatus::Cancelled && !live {
+            if let (Some(path), Some(branch)) = (&expected.worktree, &expected.branch) {
+                let repo = git.repo_root(&root).ok_or_else(|| CommandError::new("archive_cleanup", "Task archived, but its project is no longer a Git repository. Its checkout is kept."))?;
+                let listed = git.worktrees(&repo).map_err(|e| CommandError::new("archive_cleanup", e))?;
+                if let Some(checkout) = listed.iter().find(|w| w.path == *path && w.branch.as_ref() == Some(branch) && !w.is_current) {
+                    let worktree = crate::state::ThreadWorktree {path:PathBuf::from(&checkout.path), cwd:PathBuf::from(&checkout.path), repo, branch:branch.clone()};
+                    if let crate::commands::WorktreeOutcome::Kept {reason, ..} = retire_unowned_worktree(&board, &git, &worktree, expected.thread_id.as_ref())? {
+                        return Err(CommandError::new("archive_cleanup", format!("Task archived; its worktree and branch are kept: {reason}")));
+                    }
+                }
+            }
+        }
+        Ok(card)
+    }).await;
+    forget_removed_checkout(&host, &task);
+    result
 }
 
 // ======================================================================= bodies
@@ -2161,6 +2637,7 @@ pub struct PreparedLaunch {
     approved_hash: Option<String>,
     spec_path: Option<String>,
     notes_path: String,
+    review_note: Option<String>,
     repo: PathBuf,
     project_subdir: PathBuf,
     thread_id: ThreadId,
@@ -2406,7 +2883,16 @@ pub fn preview_launch(
         .branch
         .clone()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("task/{}", task.key.to_lowercase()));
+        .unwrap_or_else(|| {
+            let first = format!("task/{}", task.key.to_lowercase());
+            // Send back keeps the previous checkout. Each later attempt needs its
+            // own branch, named in the preview before anything is created.
+            if task.branch.is_some() || branches.iter().any(|branch| branch.name == first) {
+                format!("{first}-{}", thread_id.as_str())
+            } else {
+                first
+            }
+        });
     let worktree = worktrees.join(thread_id.as_str()).display().to_string();
     let working_directory = if project_subdir.as_os_str().is_empty() {
         PathBuf::from(&worktree)
@@ -2420,6 +2906,11 @@ pub fn preview_launch(
         ".tervin/memory/{}.md",
         root.file_name().unwrap_or_default().to_string_lossy()
     );
+    let review_note = board
+        .verdicts(&task.id)?
+        .last()
+        .filter(|record| record.verdict == Verdict::SendBack)
+        .and_then(|record| record.note.clone());
     let prompt = launch_prompt(
         &task,
         &criteria,
@@ -2427,6 +2918,7 @@ pub fn preview_launch(
         &notes_path,
         &branch,
         task.port,
+        review_note.as_deref(),
     );
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
@@ -2438,7 +2930,7 @@ pub fn preview_launch(
         mounts:vec![format!("Worktree: {worktree}. Working directory: {}. Direct host access; no container mounts or container sandbox.", working_directory.display())], worktree,
         cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_UNMET.into()) }).collect(),
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, repo, project_subdir, thread_id, env, runtime: None })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, project_subdir, thread_id, env, runtime: None })
 }
 
 fn launch_prompt(
@@ -2448,12 +2940,20 @@ fn launch_prompt(
     notes: &str,
     branch: &str,
     port: Option<u16>,
+    review_note: Option<&str>,
 ) -> String {
     // The accepted default is a whitelist, not the Task body or a Spec attachment.
     // Roles are SQLite rows today, so a role-file path would be an invented file.
-    format!("Task: {}: {}\nSpec path: {}\nRole path: unavailable (roles are stored in the board database)\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
+    let mut prompt = format!("Task: {}: {}\nSpec path: {}\nRole path: unavailable (roles are stored in the board database)\nCriteria:\n{}\nNotes file path: {}\nBranch: {}\nPort: {}", task.key, task.title, spec_path.unwrap_or("none"),
         criteria.iter().map(|c| format!("- {}", c.text)).collect::<Vec<_>>().join("\n"), notes, branch,
-        port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()))
+        port.map(|p| p.to_string()).unwrap_or_else(|| "allocated at launch in 49152..65535; this is not a listening-socket observation".into()));
+    // This is the person's explicit Send back note, displayed again in launch
+    // consent. Neither the Task body nor implicit file contents are attached.
+    if let Some(note) = review_note {
+        prompt.push_str("\nReview note: ");
+        prompt.push_str(note);
+    }
+    prompt
 }
 
 pub struct LaunchAttempt<T> {
@@ -2589,6 +3089,7 @@ pub fn attempt_launch<T>(
             &prepared.notes_path,
             &view.branch,
             Some(port),
+            prepared.review_note.as_deref(),
         ));
         submitted_prompt = config.prompt.clone().unwrap_or_default();
         config.task_title = Some(prepared.task.title.clone());
@@ -2803,9 +3304,9 @@ mod tests {
         }
         assert_eq!(
             commands.len(),
-            16,
-            "the command scan found {commands:?}, which is not the six spec commands, the \
-             seven task commands, the plan gate and two launch commands"
+            19,
+            "the command scan found {commands:?}, which is not the six Spec commands, the \
+             seven board Task commands, the plan gate, two launch commands and three verdict commands"
         );
 
         let missing: Vec<&String> = commands

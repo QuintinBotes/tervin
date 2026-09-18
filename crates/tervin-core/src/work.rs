@@ -198,7 +198,8 @@ pub enum GateKind {
 /// lands; `SendBack` reopens the Task, `in_progress` with the note as the next
 /// prompt if the Thread is still alive and `ready_for_agent` with the note
 /// attached if it is not; `Reject` cancels the Task and keeps the worktree
-/// until it is archived. Every arm writes a Ledger row.
+/// until it is archived. Every arm writes a verdict record; ruling AF keeps human
+/// decisions out of the sealed command ledger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {

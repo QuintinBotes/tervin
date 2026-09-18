@@ -24,8 +24,8 @@
  * whichever is true and never the first for the second.
  *
  * The pointer gesture in `lib/boarddrag.ts` chooses a column, whose dropStatus is the
- * write. In progress asks for launch consent before changing any card; Review awaits
- * its review gate. Backlog can perform its move directly.
+ * write. In progress asks for launch consent; arriving in Review files a Pr gate.
+ * A reviewed card leaves through the verdict bar, which owns its post-conditions.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -96,6 +96,7 @@ export interface BoardCardView {
    */
   meta: string[];
   kebab: KebabItem[];
+  kebabReason?: string;
 }
 
 /** One column: what it is called, how many cards it holds, and what its foot offers. */
@@ -105,8 +106,8 @@ export interface BoardColumnView {
   /** The count as the mono pill draws it. */
   count: string;
   cards: BoardCardView[];
-  /** The foot control the design draws, and why it cannot work yet. */
-  add: { label: string; because: string };
+  /** Review opens its verdict bar; the other feet still explain their absence. */
+  add: { label: string; because: string | null; onPress?: () => void };
 }
 
 /**
@@ -195,9 +196,8 @@ export interface BoardView {
  *   Blocked chip carries, and a blocked card is stopped on something outside the Task,
  *   which is a standing condition rather than an activity: the glow is decided per card
  *   below and is never on for this one.
- * - **`in_review` is `waiting` and does not glow.** The card is waiting on a verdict, and
- *   the gate that would actually be holding a request open is task 13. A glow here would
- *   say a request is pending when none has been filed.
+ * - **`in_review` is `waiting` and does not glow.** The status alone is no observation
+ *   of a blocked process, so a review card carries no activity glow.
  */
 const PILL: Record<TaskStatus, { state: PillState; label: string }> = {
   backlog: { state: "draft", label: "backlog" },
@@ -210,16 +210,8 @@ const PILL: Record<TaskStatus, { state: PillState; label: string }> = {
   cancelled: { state: "paused", label: "cancelled" },
 };
 
-/**
- * What each column's foot would add, and why it cannot yet. Ruling A.
- *
- * Three controls, three different reasons, and the reasons are separate on purpose: one
- * blanket sentence over all three would be an excuse rather than a refusal, and it would
- * hide that two of them are waiting on different pieces of work. The design draws all
- * three, so all three are drawn: refused, with the reason beside each, rather than left
- * out, which would be a board that quietly has no way in.
- */
-const COLUMN_FEET: Record<ColumnId, { label: string; because: string }> = {
+/** Review has a verdict bar; neither of the other feet creates a Task. */
+const COLUMN_FEET: Record<ColumnId, { label: string; because: string | null }> = {
   backlog: {
     label: "Add spec",
     because:
@@ -231,20 +223,15 @@ const COLUMN_FEET: Record<ColumnId, { label: string; because: string }> = {
     because:
       "This control does not create Tasks. Approve a plan in Specs, then launch its card.",
   },
-  review: {
-    label: "Add task",
-    because:
-      "A card arriving here asks for a verdict, which needs the review gate. Phase 3 of " +
-      "the v3 build adds it.",
-  },
+  review: { label: "Open verdict bar", because: null },
 };
 
 function refuseColumn(column: Column, source?: TaskStatus): string | null {
-  // Task 8 ruling B: a reviewed Thread needs Send back, never a second launch.
-  if (column.id === "in_progress" && source === "in_review") {
-    return "Send back resumes a reviewed Thread; the review gate arrives in Task 13 of phase 3.";
-  }
-  return column.id === "review" ? COLUMN_FEET.review.because : null;
+  // Moving the card is no verdict and cannot close an unanswered Pr gate. Legacy
+  // cards use the same bar, whose task_verdict path needs no invented gate answer.
+  return source === "in_review" && column.id !== "review"
+    ? "A verdict is pending. Answer it in the Review verdict bar before moving this card."
+    : null;
 }
 
 /**
@@ -496,6 +483,10 @@ export function useBoard(): BoardView {
 
   const launchCard: BoardView["launchCard"] = (id, source) => {
     if (!stillThisProject()) return;
+    if (cards.find((entry) => entry.task.id === id)?.task.status === "in_review") {
+      useWorkspace.getState().setSurface("review");
+      return;
+    }
     setLaunching({ id, source });
   };
 
@@ -595,7 +586,7 @@ export function useBoard(): BoardView {
   const menuFor = (entry: api.TaskCard): KebabItem[] => {
     const task = entry.task;
     return [
-      { label: "Start agent run", onSelect: () => launchCard(task.id, "menu") },
+      { label: task.status === "in_review" ? "Open verdict bar" : "Start agent run", onSelect: () => launchCard(task.id, "menu") },
       {
         label: "Duplicate",
         onSelect: () => {
@@ -604,6 +595,7 @@ export function useBoard(): BoardView {
       },
       {
         label: "Archive",
+        disabled: task.status === "in_review",
         onSelect: () => {
           void removeThen(
             task.id,
@@ -728,6 +720,9 @@ export function useBoard(): BoardView {
       // empty, which is what the pixel authority does with an absent metadata item.
       meta: task.port === null ? [] : [`Port ${task.port}`],
       kebab: menuFor(entry),
+      kebabReason: task.status === "in_review"
+        ? "A verdict is pending. Answer it in the Review verdict bar before archiving this Task."
+        : undefined,
     };
   };
 
@@ -738,7 +733,12 @@ export function useBoard(): BoardView {
       title: column.title,
       count: String(held.length),
       cards: held.map((entry) => view(entry, column.id)),
-      add: COLUMN_FEET[column.id],
+      add: {
+        ...COLUMN_FEET[column.id],
+        ...(column.id === "review" ? { onPress: () => {
+          if (stillThisProject()) useWorkspace.getState().setSurface("review");
+        } } : {}),
+      },
     };
   });
 

@@ -3,6 +3,7 @@ import * as api from "../../lib/api";
 import { markerFor } from "../../lib/changekind";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
+import { useVerdict } from "./useVerdict";
 import type { DiffHunk, DiffLine, HunkKind } from "../../design/glow/DiffView";
 import type { EmptyProps } from "../../design/glow/Empty";
 import type { SelectGroup } from "../../design/glow/Select";
@@ -157,6 +158,7 @@ export function useChanges() {
   const setDiffSideBySide = useWorkspace((s) => s.setDiffSideBySide);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  const switches = useWorkspace((s) => s.projectSwitches);
   const paneCwd = useWorkspace((s) => {
     const paneId = s.tabs.find((tab) => tab.id === s.activeTabId)?.activePaneId;
     return paneId ? s.panes[paneId]?.cwd ?? null : null;
@@ -176,9 +178,27 @@ export function useChanges() {
   const request = useRef(0);
   const applyingNow = useRef(false);
 
+  const here = `${switches}\u0000${project ?? ""}`;
+  const [drawnAt, setDrawnAt] = useState(here);
+  if (drawnAt !== here) {
+    setDrawnAt(here);
+    setRoot(null);
+    setWorktrees(null);
+    setDiffs([]);
+    setAttribution(null);
+    setReviewed({});
+    setConfirming(null);
+    setError(null);
+    setLoading(true);
+  }
+  const sameProject = useCallback(() => {
+    const now = useWorkspace.getState();
+    return now.projectSwitches === switches && (now.environment?.project_root ?? null) === project;
+  }, [project, switches]);
+
   const load = useCallback(async () => {
     const generation = ++request.current;
-    const current = () => generation === request.current;
+    const current = () => generation === request.current && sameProject();
     setLoading(true);
     setError(null);
     setAttribution(null);
@@ -226,11 +246,8 @@ export function useChanges() {
       setWorktrees(null);
       pushNotice(describeError(e));
     }
-    // `project` is not read anywhere above: every call is already scoped by `root`,
-    // which `api.gitDiff` and `api.reviewAttribution` take directly. Depending on
-    // `project` too would reload the diff on a project switch that a `root` reset has
-    // not already caused, which is a reload this callback does not need.
-  }, [mode, root, pushNotice, setReviewFile]);
+    // A switch starts before the environment read answers; both identities matter.
+  }, [mode, root, pushNotice, setReviewFile, sameProject]);
 
   useEffect(() => {
     void load();
@@ -253,41 +270,51 @@ export function useChanges() {
   }
 
   function chooseRoot(value: string) {
-    if ((value || null) === root) return;
+    if (!sameProject() || (value || null) === root) return;
     clearRead();
     setRoot(value || null);
     setReviewFile(null);
     setReviewed({});
   }
 
-  const readable = (worktrees ?? []).filter((w) => w.in_use);
-  const leftovers = (worktrees ?? []).filter((w) => !w.in_use);
+  const verdict = useVerdict(chooseRoot);
+  // A pending Task's checkout stays reviewable after its Thread has stopped. The
+  // relation was supplied by gate_list, so a branch name never grants ownership.
+  const taskTree = verdict.chosen?.task.worktree;
+  const listed = (worktrees ?? []).filter((w) => w.in_use || w.path === taskTree);
+  const readable = taskTree && !listed.some((tree) => tree.path === taskTree)
+    ? [...listed, { path: taskTree, branch: verdict.chosen!.task.branch ?? verdict.chosen!.task.key,
+      in_use: false, uncommitted: null }]
+    : listed;
+  const leftovers = (worktrees ?? []).filter((w) => !w.in_use && w.path !== taskTree);
   const chosen = readable.find((w) => w.path === root) ?? null;
   useEffect(() => {
-    if (!root || worktrees === null || chosen) return;
+    if (!root || worktrees === null || chosen || root === taskTree) return;
     clearRead();
     setRoot(null);
     setReviewFile(null);
     setReviewed({});
     pushNotice(t("review.notice.worktreeGone"));
-  }, [root, worktrees, chosen, pushNotice, setReviewFile]);
+  }, [root, worktrees, chosen, taskTree, pushNotice, setReviewFile]);
 
   const active = diffs.find((d) => d.path === selected);
   async function apply(index: number, action: "stage" | "unstage" | "revert") {
-    if (!active || applyingNow.current || loading) return;
+    if (!active || applyingNow.current || loading || !sameProject()) return;
     applyingNow.current = true;
     setApplying(true);
     const generation = request.current;
     try {
       // Stage and unstage both edit the index. Revert reverses only the working tree.
       await api.gitApplyHunks(active.path, mode, [index], action !== "stage", action !== "revert", root ?? undefined);
-      if (generation === request.current) await load();
+      if (generation === request.current && sameProject()) await load();
     } catch (e) {
-      pushNotice(describeError(e));
+      if (generation === request.current && sameProject()) pushNotice(describeError(e));
     } finally {
+      // The one hunk operation remains in flight across a project switch; its
+      // completion unlocks that shared control but cannot clear a new confirmation.
       applyingNow.current = false;
       setApplying(false);
-      setConfirming(null);
+      if (sameProject() && generation === request.current) setConfirming(null);
     }
   }
 
@@ -325,7 +352,7 @@ export function useChanges() {
   } : null;
 
   return {
-    tabs: TABS, tab, onTab: setTab, unavailable, empty,
+    tabs: TABS, tab, onTab: setTab, unavailable, empty, verdict,
     title: changedFilesTitle(diffs.length), line: surfaceLine(chosen),
     columns: ["Changed file"], tableLabel: "Changed files",
     scopes: SCOPES.map((value) => {
@@ -341,7 +368,7 @@ export function useChanges() {
     refreshText: loading ? "…" : t("review.refresh"),
     refreshDisabled: disabledWhile(loading, "Reading changes"),
     onRefresh: () => void load(),
-    checkout: readable.length > 0 ? { groups: checkoutGroups, value: root ?? "", onChange: chooseRoot, placeholder: t("review.checkout.label"), label: t("review.checkout.label") } : null,
+    checkout: readable.length > 0 ? { groups: checkoutGroups, value: root ?? "", onChange: (value: string) => { verdict.clearSelection(); chooseRoot(value); }, placeholder: t("review.checkout.label"), label: t("review.checkout.label") } : null,
     leftovers: leftovers.length > 0 ? {
       text: `${leftovers.length} ${leftovers.length === 1 ? "copy" : "copies"} of the repo from an earlier session ${leftovers.length === 1 ? "is" : "are"} still on disk, and Tervin does not read ${leftovers.length === 1 ? "it" : "them"} here. Remove one with git worktree remove.`,
       rows: leftovers.slice(0, LISTED_LEFTOVERS).map((w) => ({ path: w.path, text: `${w.branch}${w.uncommitted === null ? "" : ` · ${w.uncommitted} changed`} · ${w.path}` })),
