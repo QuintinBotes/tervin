@@ -173,7 +173,9 @@ colour until something is behind it.
 
 **Under Graphite the ordinary well now sits above `panel`**, with four of the chrome's colours darker
 than it, and under Glow the page itself is below the well. A well is identified by being a bounded
-surface with its own edge, corner and interior palette, not by being the darkest thing in the room.
+surface with its own interior palette, not by being the darkest thing in the room — and since the v3
+well fills its column, what bounds it is the rule each neighbour draws rather than an edge and a
+corner of its own. See the radius section for what went and why.
 `the_ordinary_well_is_free_to_sit_above_the_chrome_around_it` names which surfaces are below it
 under each chrome, so any of them moving is a decision rather than a drift.
 
@@ -772,7 +774,7 @@ the same **14**, so the gutter beside the terminal reads like the gutter around 
 the scale above and is deliberately not one of the `--sp-N` names: it is chrome geometry, and it is
 what the collapse thresholds are measured from.
 
-Radius: 6 (chips, inner cards) / 8 (buttons, inputs) / 10 (cards, the well) / 12 (panels, a command
+Radius: 6 (chips, inner cards) / 8 (buttons, inputs) / 10 (cards, Block cards) / 12 (panels, a command
 quoted inside chrome, and the section rail's selected pill) / 16 (overlays and modals). **12 and 16 are one decision, not a band**: an overlay is a card over the
 app, a panel is part of it, and they cannot share a corner. Only a state dot is round.
 
@@ -785,13 +787,26 @@ deliberately outside Tervin's scale, and nothing had read it for four specs: an 
 decision with no consequence, and if a native notification is ever drawn from this stylesheet the
 corner comes back with its call site.
 
-The well kept a name of its own, `--radius-well`, on the argument that overlays would move and the
-well must not travel with them. They have moved twice, 10 → 12 → 16, and the pane's corner has not
-moved at all; it is an alias of the card's 10 rather than a literal, because the design has one 10
-and it is a card's. `--radius-frame` was a seventh name, at 14, for the rounded accented rectangle
-the terminal was drawn inside; the v3 shell has no such frame, so the name went with it. The well is
-the surface rather than a thing placed on a page, and a corner with nothing left to round is a rung
-somebody will reach for by accident.
+**The well has no corner and no resting border**, and two names left the scale for that one
+sentence. `--radius-frame` was the first, at 14, for the rounded accented rectangle the terminal was
+drawn inside; the v3 shell has no such frame. `--radius-well` was the second. It kept a name of its
+own on the argument that overlays would move and the well must not travel with them, and the
+argument was paid twice — the pane held 10 while overlays went 10 → 12 → 16 underneath it. What
+ended it was a photograph rather than a token. `Tervin.dc.html:199` draws the well as the
+`<section>` that *is* the centre column: `background: var(--well)`, no border, no radius, the tab
+band ruled off the top of it and nothing else around it — and the product was drawing a radius-10
+bordered panel floating in that column with about 50px of page showing on either side. A corner with
+nothing left to round is a rung somebody will reach for by accident.
+
+What bounds the well now is the rule each neighbour already carries: `.terminal-band`'s
+`border-bottom` above it, the Threads column's `border-right` and the dock's `border-left` beside it,
+the composer's `border-top` below. Each edge drawn once, by the chrome side of it, which is what the
+design does. `--tervin-well-line` did not leave with the border — it is the well's boundary with the
+chrome wherever one is drawn, and four readers still draw one: `.command-echo`, `.ansi-swatch`,
+and the palette editors in `ThemeEditor.tsx` and Settings' appearance page. The two
+marks that *were* borders on this box are inset rings now, for the reason the bell's already was: a
+border changes the box xterm measures its grid from, so a mark that came and went would reflow the
+terminal and tell the shell it had been resized.
 
 **Every dialog reads one of two cards and none of them restates it.** `.overlay-surface` is the recipe
 thirteen dialogs each used to write for themselves; `.glow-modal` is the Glow library's, and the two

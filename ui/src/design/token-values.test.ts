@@ -166,28 +166,31 @@ describe("the radius vocabulary the overlays read", () => {
     expect(resolve("--radius-card")).toBe("10px");
     expect(resolve("--radius-chip")).toBe("6px");
     expect(resolve("--radius-button")).toBe("8px");
-    // Through `--radius-card`, so the alias is proved to be an alias rather than a second
-    // literal that happens to agree.
-    expect(DECLARATIONS.get("--radius-well")).toBe("var(--radius-card)");
-    expect(resolve("--radius-well")).toBe("10px");
+    // There is no sixth. `--radius-well` was an alias of the card's 10 under a name of its
+    // own and it left with the pane's corner: the v3 design draws the well as the section
+    // that is the centre column, with no border and no radius at all.
+    expect(DECLARATIONS.has("--radius-well")).toBe(false);
   });
 
-  it("keeps the overlay and the panel two names, which is what let the well stay still", () => {
+  it("keeps the overlay and the panel two names, and the pane no corner at all", () => {
     // The claim this test has always made, at three new numbers. An overlay and a panel
     // cannot share a corner: one floats over the app and one is part of it, and a single
     // token for both would make a change to either a change to the other.
     expect(resolve("--radius-panel")).toBe("12px");
     expect(resolve("--radius-modal")).not.toBe(resolve("--radius-panel"));
 
-    // **The well is why the separation was worth writing down, and this is the second
-    // time it has paid.** The pane's corner is 10 and did not move a pixel while the
-    // overlay went 10 → 12 → 16 and the panel went 8 → 12 underneath it. `--radius-well`
-    // is an alias of `--radius-card` rather than a literal of its own, because the design
-    // has one 10 and it is the card's; what it is not is an alias of the overlay's, which
-    // is the fold this file has refused twice and would have cost an audit of every
-    // reader asking which of the two things it had meant.
-    expect(resolve("--radius-modal")).not.toBe(resolve("--radius-well"));
-    expect(property("\\[data-pane\\]", "border-radius")).toBe("var(--radius-well)");
+    // **The well was why the separation was worth writing down, and the well has no corner
+    // now.** The argument was good and it was paid twice — the pane stayed at 10 while the
+    // overlay went 10 → 12 → 16 and the panel went 8 → 12 underneath it — and what ended it
+    // is not a token moving but a photograph: the v3 design draws the well as the
+    // `<section>` that is the centre column (`Tervin.dc.html:199`), no border and no radius,
+    // and the product was drawing a rounded bordered panel floating inside that column. So
+    // `[data-pane]` declares no corner, because the thing it was following has none.
+    expect(
+      /(^|\n)\[data-pane\]\s*\{/.test(BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "")),
+      "[data-pane] has a rule of its own again; the corner it carried is the well's and " +
+        "the well has none",
+    ).toBe(false);
     // `[data-split] ` in front of it: the ring marks which of two or four panes has the
     // keyboard, and a window with one pane has nothing for it to distinguish. The rule's
     // own note in `base.css` carries the argument.
@@ -220,17 +223,20 @@ describe("the radius vocabulary the overlays read", () => {
     // comes back with its call site, which is the only way it can be checked against
     // anything.
     //
-    // The one survivor is the one this scale has always argued for separately.
-    // **`--radius-well`** is the pane, and it is an alias of `--radius-card` rather than
-    // of the overlay's corner: the design has one 10 and it is a card's, while an overlay
-    // is 16 now and the well must not travel with it, which is the same sentence this
-    // note has carried since the two were both 10, paid twice.
+    // **Two survived the v3 shell and neither survives the v3 well.** `--radius-frame` went
+    // first, at 14, with the rounded accented rectangle the terminal was drawn inside: the
+    // well is the surface rather than a thing placed on a page, so there was nothing left
+    // for it to round. `--radius-well` went second and for the same sentence read one level
+    // further in. It was an alias of `--radius-card` under a name of its own, on the
+    // argument that overlays would move and the well must not travel with them, and the
+    // argument was paid twice — the pane held 10 while the overlay went 10 → 12 → 16. What
+    // ended it is a photograph rather than a token: the design draws the well as the
+    // `<section>` that is the centre column (`Tervin.dc.html:199`), and the product was
+    // drawing a radius-10 bordered panel floating inside that column with 50px of page
+    // either side. A corner with nothing left to round is a rung somebody reaches for by
+    // accident, which is the whole of why `--radius-system` left too.
     //
-    // **`--radius-frame` was the second and it is gone**, with the rounded, accented
-    // rectangle it drew around the terminal. The v3 shell has no such frame: the well is
-    // the surface rather than a thing placed on a page, so the one corner on this scale
-    // that the chrome did not write is the one corner that no longer has anything to
-    // round.
+    // So: five names, five values, and every one of them the chrome's.
     const scale = [...DECLARATIONS.keys()]
       .filter((name) => name.startsWith("--radius-"))
       .sort()
@@ -238,7 +244,7 @@ describe("the radius vocabulary the overlays read", () => {
 
     expect(
       scale,
-      `The radius vocabulary changed. Five of these resolve through the chrome's own ` +
+      `The radius vocabulary changed. All five resolve through the chrome's own ` +
         `--tervin-radius-* and are the design's five roles, so a rung added or removed ` +
         `needs the reason written beside it here and in themes.ts.`,
     ).toEqual([
@@ -247,7 +253,6 @@ describe("the radius vocabulary the overlays read", () => {
       "--radius-chip: 6px",
       "--radius-modal: 16px",
       "--radius-panel: 12px",
-      "--radius-well: 10px",
     ]);
   });
 });

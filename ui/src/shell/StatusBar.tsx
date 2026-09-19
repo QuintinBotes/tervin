@@ -717,6 +717,19 @@ function Figure({
     <span
       className="truncate"
       data-testid={testId}
+      // **At rest this figure does not shrink, and that is the honesty rule pointed at a
+      // measurement.** Every slot in this band is `.truncate`, which is right for a path
+      // or a mode name — an ellipsis through prose still reads as prose. A measurement
+      // ellipsed is not a shortened measurement, it is a different number: photographed at
+      // 1440 with both side columns open, these two read `CPU 5…` and `RAM 7…`, which
+      // could be five per cent or fifty and gives the reader no way to tell. `CPU 34%` is
+      // seven characters and the band can always afford them; the prose beside it shrinks
+      // first, which is what `flex: none` here arranges.
+      //
+      // Expanded it takes the shrink like everything else, because then it *is* prose —
+      // "34%, Tervin at least 8% of 34%" — and `.truncate` stays on the element so the
+      // band's rule still holds over it. The whole claim is in the title either way.
+      style={expanded ? undefined : { flex: "none" }}
       // The whole claim, always, whether or not the figure is expanded: the expansion is
       // a pointer gesture and this line is read by people and by screen readers who are
       // making no gesture at all.

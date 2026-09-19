@@ -1555,9 +1555,10 @@ describe("the focus ring", () => {
     // assertion moved every time something above it in the file did. The marker is now
     // `[data-pane][data-focused]` in `base.css`, where the argument for it lives beside
     // the rule: 1.5px at `outline-offset: -1`, not the focus ring's 2px at `+2`, because
-    // it says which pane has the keyboard rather than which control a press acts on, and
-    // `[data-pane]` takes `--radius-well` so the ring follows the well's corner instead of
-    // cutting across it.
+    // it says which pane has the keyboard rather than which control a press acts on. The
+    // box carried `--radius-well` so the ring followed the well's corner instead of cutting
+    // across it; the v3 well fills its column and has no corner, so both are square and
+    // there is nothing left for the two to agree about.
     expect(
       written,
       `A component is writing an outline. The focus ring and the focused-pane marker are ` +

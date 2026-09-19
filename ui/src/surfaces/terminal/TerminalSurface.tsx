@@ -135,14 +135,85 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
-  // One layout for all four tab positions: the strip and the panes go in a row or a
-  // column, in one order or the other. A branch per side would drift out of step.
-  const withTabs = (
-    <div
-      className={tabsVertical ? "row grow" : "col grow"}
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
+  // The two column-collapse chevrons, which are Tervin's and not the design's.
+  //
+  // **They used to be two full-height columns either side of the well, and that is what
+  // the well's gutter was.** Photographed at 1440x900 the centre column ran 358 to 1066
+  // and the panes ran 408 to 1016: 34px of control and two 8px `.row` gaps on each side,
+  // with the well floating in the middle of what it was supposed to be. The design's well
+  // *is* its column, so the space has to come from somewhere that is not the well, and the
+  // band across the top is the one horizontal rung in this column that the terminal does
+  // not own.
+  //
+  // Not an absolute overlay, which was the other reading of "overlay the well's edge": at
+  // the top the well's edge is the tab strip, and a 34px control laid over its leading end
+  // buries the first tab's glyph and name. Reserving the two ends of the band costs the
+  // strip 68px of a 708px row and costs the well nothing.
+  const threadsToggle = (
+    <Button
+      variant="ghost"
+      size="band"
+      testId="terminal-threads-toggle"
+      label={layout.threadsLabel}
+      pressed={layout.threadsOpen}
+      onClick={layout.toggleThreads}
     >
-      {tabBarPosition === "top" || tabBarPosition === "left" ? (
+      {/* The library's own chevron, turned to point where the press sends the
+          column. A typed guillemet would be a second glyph inside the interface face
+          with nothing saying which typeface draws it. */}
+      <IconChevron
+        style={{ transform: layout.threadsOpen ? "rotate(90deg)" : "rotate(-90deg)" }}
+      />
+    </Button>
+  );
+
+  const dockToggle = (
+    <Button
+      variant="ghost"
+      size="band"
+      testId="terminal-dock-toggle"
+      label={layout.dockLabel}
+      pressed={layout.dockOpen}
+      onClick={layout.toggleDock}
+    >
+      <IconChevron
+        style={{ transform: layout.dockOpen ? "rotate(-90deg)" : "rotate(90deg)" }}
+      />
+    </Button>
+  );
+
+  // The band across the top of the column: a chevron at each end and, where the tab strip
+  // is horizontal, the strip between them.
+  //
+  // It carries the rule the well used to draw for itself. `Tervin.dc.html:200` puts
+  // a 1px `--bd` rule along the bottom of the strip's own band and gives the section
+  // below it no edge at all, which is the same arrangement read from the other side: one
+  // line between the tabs and the grid, drawn once, by the thing above it.
+  //
+  // **The two vertical strip positions pay for this with a band of their own**, because a
+  // column of tabs has no horizontal rung for the chevrons to ride. That is a fifth box in
+  // a layout R3 cut one out of, and the difference is what it carries: R3's row held two
+  // chords that the status strip and the palette already held, and this one holds the only
+  // controls that reopen a closed column. The default — tabs on top — gains nothing.
+  const band = (
+    <div
+      className={
+        tabBarPosition === "bottom" ? "terminal-band terminal-band-below" : "terminal-band"
+      }
+    >
+      {threadsToggle}
+      <div className="terminal-band-strip">{tabsVertical ? null : <TabStrip />}</div>
+      {dockToggle}
+    </div>
+  );
+
+  // The strip and the panes in a row, in one order or the other, for the two positions the
+  // band above cannot hold. The horizontal pair are drawn by the band itself.
+  const withTabs = !tabsVertical ? (
+    well
+  ) : (
+    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+      {tabBarPosition === "left" ? (
         <>
           <TabStrip />
           {well}
@@ -167,7 +238,9 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   // taller than the window.
   const centre = (
     <div className="col grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+      {tabBarPosition !== "bottom" && band}
       {withTabs}
+      {tabBarPosition === "bottom" && band}
       <Composer />
       <StatusBar />
     </div>
@@ -191,8 +264,15 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
+  // `terminal-columns` is `gap: 0` over `.row`'s 8, and it is the other half of the
+  // gutter: the three columns abut, each boundary drawn by the rule its neighbour carries
+  // — the Threads column's `border-right` and the dock's `border-left` — which is the
+  // design's `grid-template-columns: 280px 1fr` with a ruled edge rather than a space.
   return (
-    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+    <div
+      className="row grow terminal-columns"
+      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
+    >
       {layout.threadsOpen && (
         <div
           data-testid="terminal-threads"
@@ -207,41 +287,11 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
           <ThreadsColumn />
         </div>
       )}
-      {/* The collapse control lives on the edge rather than inside the column, so it is
-          the one thing still on screen once the column is gone. A control that vanishes
-          with what it hides is a control nothing can bring back. */}
-      <div className="col" style={{ flex: "none", justifyContent: "flex-start" }}>
-        <Button
-          variant="ghost"
-          size="band"
-          testId="terminal-threads-toggle"
-          label={layout.threadsLabel}
-          pressed={layout.threadsOpen}
-          onClick={layout.toggleThreads}
-        >
-          {/* The library's own chevron, turned to point where the press sends the
-              column. A typed guillemet would be a second glyph inside the interface face
-              with nothing saying which typeface draws it. */}
-          <IconChevron
-            style={{ transform: layout.threadsOpen ? "rotate(90deg)" : "rotate(-90deg)" }}
-          />
-        </Button>
-      </div>
+      {/* The collapse controls are in the band at the top of the centre column, not in a
+          column of their own beside the well — see the note on `band` above. They are
+          still outside the columns they close, which is the half that matters: a control
+          that vanishes with what it hides is a control nothing can bring back. */}
       {middle}
-      <div className="col" style={{ flex: "none", justifyContent: "flex-start" }}>
-        <Button
-          variant="ghost"
-          size="band"
-          testId="terminal-dock-toggle"
-          label={layout.dockLabel}
-          pressed={layout.dockOpen}
-          onClick={layout.toggleDock}
-        >
-          <IconChevron
-            style={{ transform: layout.dockOpen ? "rotate(-90deg)" : "rotate(90deg)" }}
-          />
-        </Button>
-      </div>
       {layout.dockOpen && (
         <div
           data-testid="terminal-dock"

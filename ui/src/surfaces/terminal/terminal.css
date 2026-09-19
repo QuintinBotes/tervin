@@ -8,6 +8,83 @@
  */
 
 /*
+ * The three columns abut. `Tervin.dc.html:165` is `grid-template-columns: 280px 1fr` with
+ * no gap and a `border-right` on the first, and the whole of what a column is separated by
+ * is that rule.
+ *
+ * `.row`'s 8px gap is what this overrides, and it was half of the well's gutter: measured
+ * at 1440x900 the Threads column ended at 358 and the panes began at 408, of which 16 was
+ * this gap on either side of a 34px control. A gap between two ruled columns is a strip of
+ * page showing between two surfaces that the design draws as adjoining.
+ */
+.row.terminal-columns {
+  gap: 0;
+}
+
+/*
+ * The band across the top of the centre column, `Tervin.dc.html:200`: 36 tall, ruled off
+ * what is below it, and holding the tab strip.
+ *
+ * **The rule is here because the well no longer draws one.** The well fills its column now
+ * — no gutter, no corner, no resting border — so the line between the tabs and the grid
+ * has to come from the band, which is where the design puts it and which is also the only
+ * one of the two that can draw it full width: the strip's own border would stop 34px short
+ * at each end, where the chevrons are.
+ *
+ * `--tervin-line` and not `--tervin-well-line`: this edge is between two pieces of chrome,
+ * the tab strip and the column below it, and it is read against the page rather than
+ * against the well. The well's own token is for the well's boundary with the chrome and
+ * still has four readers that draw one.
+ */
+.terminal-band {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  height: var(--tabstrip-h);
+  border-bottom: 1px solid var(--tervin-line);
+}
+
+/*
+ * The same band under the well, for the one strip position that puts the tabs there. The
+ * edge follows the well rather than staying at the bottom: a rule on the far side of the
+ * band would point away from the thing it separates, which is the argument `TabStrip`'s
+ * own `wellEdge` makes about the selected tab's mark.
+ */
+.terminal-band-below {
+  border-bottom: 0;
+  border-top: 1px solid var(--tervin-line);
+}
+
+/*
+ * The strip's place in the band, and it takes everything the two chevrons do not.
+ *
+ * A wrapper rather than the strip itself, because `TabStrip` is drawn on five surfaces and
+ * is not this one's to re-decide: it filled its old parent by `align-items: stretch` in a
+ * column, and in a row that is no width at all. Empty where the strip is vertical, and
+ * then it is the space between the two chevrons.
+ *
+ * **`width` and not `flex`, and the difference is a whole afternoon of the row reading
+ * wrong.** The strip writes `flex: none` as an inline style, which outranks any rule this
+ * sheet can write, so `flex: 1 1 0` on the child was silently dropped and the strip sized
+ * to its own content: photographed, the files button and the recording note sat against the
+ * tabs in the middle of the band instead of at its trailing end. `flex: none` leaves
+ * `flex-basis: auto`, which reads `width`, and `width` is a property the strip does not
+ * write — so this is the one lever the component has left open.
+ */
+.terminal-band-strip {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.terminal-band-strip > * {
+  width: 100%;
+  min-width: 0;
+}
+
+/*
  * The column's head, line 167: 44 tall, ruled off the list, the label inset 14 and the
  * `+` inset 10. `.glow-graph-head` is this geometry already built for the dock, and this
  * is the same band rather than a second answer to it — the dock's lives in `glow.css`
@@ -45,6 +122,33 @@
 
 .threads-list > section {
   gap: var(--sp-3);
+}
+
+/*
+ * An empty Threads column, `Tervin.dc.html:189`.
+ *
+ * The class is here rather than on `Empty` itself because that component is drawn by
+ * every surface in the product, and a Threads-column reading of how an absence should sit
+ * is not a reason to move all of them — the same argument `Pill`'s register made.
+ *
+ * The three states stay three: a project that has run nothing, a read that has not come
+ * back and a read that failed are different claims, and the design's single prototype
+ * state collapses them. Only the geometry is borrowed.
+ *
+ * **The design's vertical inset is 48 and this is `--sp-9`, 26.** The spacing scale stops
+ * at 26 and there is no 48 rung anywhere in it, so the alternative was a literal — and a
+ * literal here is the shape of thing `design/terminal-surfaces.test.ts` exists to catch,
+ * a number in a stylesheet with no role behind it. 26 is the top of the scale, which is
+ * the honest reading of "as much air as this vocabulary has". If 48 is wanted it is a
+ * rung, added in `base.css` with its reason, and every surface can then have it.
+ */
+.threads-empty {
+  padding: var(--sp-9) var(--sp-4);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-2);
 }
 
 /*

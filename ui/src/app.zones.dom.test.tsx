@@ -89,6 +89,26 @@ function glowCss(): string {
 }
 
 /**
+ * The Terminal surface's own sheet, installed beside the other two.
+ *
+ * Zone 3 is this file's subject and part of zone 3's geometry is declared where the surface
+ * that draws it lives — the band across the top of the centre column, and the `gap: 0` that
+ * makes the three columns abut. Reading only the two shared sheets would leave `.row`'s 8px
+ * gap standing in the cascade this file measures against, which is exactly the gutter the
+ * v3 well was found floating in.
+ */
+function terminalCss(): string {
+  for (const candidate of [
+    "ui/src/surfaces/terminal/terminal.css",
+    "src/surfaces/terminal/terminal.css",
+  ]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`terminal.css was not found from ${process.cwd()}`);
+}
+
+/**
  * A declared value with its one indirection followed.
  *
  * jsdom hands back the literal `var(--surface-pad)` for a property written as one; the
@@ -97,10 +117,10 @@ function glowCss(): string {
  */
 function declared(el: Element, property: string): string {
   let value = getComputedStyle(el).getPropertyValue(property).trim();
-  // A chain rather than one hop: `--radius-well` is `--radius-card` is
-  // `--tervin-radius-card`, which `applyChrome` writes on the root. The bound is what
-  // stops a cycle in a stylesheet hanging the run, and an unresolvable name is returned as
-  // written so the assertion fails on the `var()` rather than on an empty string.
+  // A chain rather than one hop: `--radius-card` is `--tervin-radius-card`, which
+  // `applyChrome` writes on the root. The bound is what stops a cycle in a stylesheet
+  // hanging the run, and an unresolvable name is returned as written so the assertion fails
+  // on the `var()` rather than on an empty string.
   for (let depth = 0; depth < 8; depth++) {
     const token = /^var\((--[\w-]+)\)$/.exec(value);
     if (!token) break;
@@ -287,7 +307,7 @@ beforeAll(() => {
   // Wide enough that nothing collapses; width is 15.8's question, not this one.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
-  sheet.textContent = `${baseCss()}\n${glowCss()}`;
+  sheet.textContent = `${baseCss()}\n${glowCss()}\n${terminalCss()}`;
   document.head.append(sheet);
 });
 
@@ -1005,31 +1025,68 @@ describe("zone 3, the terminal canvas", () => {
     expect(marker.style.fontFamily).toBe("var(--font-meta)");
   });
 
-  it("bounds_the_well_and_gives_the_pane_box_the_same_corner", async () => {
+  it("draws_the_well_as_its_column_with_no_corner_and_no_resting_border", async () => {
     await mountApp();
 
     const well = document.querySelector<HTMLElement>(".terminal-surface");
     const box = document.querySelector<HTMLElement>("[data-pane]");
     if (!well || !box) throw new Error("no pane is on screen");
 
-    // A bounded region rather than a patch of the same colour as the chrome: an edge
-    // and a corner, at the well's own radius. The edge is the *well's* since spec 20.5 —
-    // `--tervin-line` here was a chrome colour on the well's own boundary, which under
-    // Paper drew a light hairline around a dark slab. What the ordering that token now
-    // carries is worth is `well.dom.test.tsx`'s subject; this is the geometry.
+    // **This test used to assert the opposite and the claim was overturned by a
+    // photograph.** It said `bounds_the_well_and_gives_the_pane_box_the_same_corner`: a
+    // radius-10 well with a `1px solid var(--tervin-well-line)` rim, on the argument that a
+    // well is "a bounded region rather than a patch of the same colour as the chrome". What
+    // the real window showed at 1440x900 is that the argument was being made against the
+    // wrong background — the well was a rounded, bordered panel floating in a column with
+    // 50px of page either side of it, and the design (`Tervin.dc.html:199`) draws the well
+    // as the `<section>` that *is* the column: `background: var(--well)`, no border, no
+    // radius, no gutter.
     //
-    // 10 rather than the 8 this said for the life of the two-chrome split: the design
-    // draws the pane at `border-radius:10px` and puts a button at 8, and the well is not
-    // a button. `--radius-well` is its own name: an alias of the card's corner, which is
-    // where the design's one 10 lives: see `design/token-values.test.ts`, which holds the
-    // vocabulary and why the well does not simply read the overlay's.
-    expect(declared(well, "border-radius")).toBe("10px");
-    expect(well.style.border).toBe("1px solid var(--tervin-well-line)");
+    // The well is still bounded and it is still its own material: what bounds it is the
+    // rule each neighbour already carries — `.terminal-band`'s `border-bottom` above, the
+    // Threads column's `border-right` and the dock's `border-left` beside it, the
+    // composer's `border-top` below. Each edge drawn once, by the chrome side of it.
+    // `--tervin-well-line` did not go with it; it is still the well's boundary with the
+    // chrome wherever one is drawn, and four readers still draw one: the command echo, the
+    // ANSI swatch, and the palette editor in each of its two places.
+    expect(declared(well, "border-radius")).toBe("");
+    expect(well.style.border).toBe("");
+    expect(well.style.borderRadius).toBe("");
 
-    // The focused pane's hairline is an outline on this box at `outline-offset: -1`,
-    // which lands on the well's own border. An outline follows `border-radius`, so a
-    // square box around a rounded well shows as four accent ticks across the corners.
-    expect(declared(box, "border-radius")).toBe(declared(well, "border-radius"));
+    // The pane box's corner went with the well's, and it was only ever the well's: the
+    // focused-pane hairline is an `outline` at `outline-offset: -1` and an outline follows
+    // `border-radius`, so the box carried the radius to stop a square ring showing as four
+    // accent ticks across a rounded corner. Square well, square ring, nothing to agree.
+    expect(declared(box, "border-radius")).toBe("");
+  });
+
+  it("leaves_no_gutter_between_the_well_and_the_columns_beside_it", async () => {
+    // The other half of the same finding, and the half that measured 50px a side. The
+    // chevrons that collapse the two side columns stood in full-height columns of their own
+    // between the Threads column and the panes, with `.row`'s 8px gap on each side of each.
+    // They are in the band across the top of the centre column now, so the three columns
+    // abut and the well is the width of its own.
+    await mountApp();
+
+    const row = document
+      .querySelector<HTMLElement>('[data-testid="terminal-stack"]')
+      ?.closest<HTMLElement>(".terminal-columns");
+    if (!row) throw new Error("the Terminal surface drew no column row");
+    expect(getComputedStyle(row).gap).toBe("0px");
+
+    // Both controls are still on screen and both are still outside the column they close,
+    // which is the claim that made them live on the edge in the first place.
+    const band = document.querySelector<HTMLElement>(".terminal-band");
+    if (!band) throw new Error("the Terminal surface drew no band");
+    for (const id of ["terminal-threads-toggle", "terminal-dock-toggle"]) {
+      const control = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      expect(control, `${id} is not on screen`).not.toBeNull();
+      expect(band.contains(control), `${id} is not in the band`).toBe(true);
+    }
+    expect(band.contains(document.querySelector('[data-testid="terminal-threads"]'))).toBe(
+      false,
+    );
+    expect(band.contains(document.querySelector('[data-testid="terminal-dock"]'))).toBe(false);
   });
 });
 

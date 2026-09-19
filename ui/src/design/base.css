@@ -489,17 +489,18 @@
   --radius-modal: var(--tervin-radius-modal);
   --radius-button: var(--tervin-radius-button);
   /*
-   * The pane's corner, and an alias rather than a literal.
+   * `--radius-well` was the sixth name and it is gone, with the pane's corner.
    *
-   * The design has one 10 and it is the card's, so the well reads that name, but under
-   * its own, for the reason it has had since it was introduced: the same sentence that
-   * puts a card at 10 puts an overlay higher, and the well must not travel with overlays
-   * when they move. They have moved twice since, 10 → 12 → 16, and the pane's corner has
-   * not moved at all. That is the whole return on writing two names for one number: the
-   * alternative was finding every reader of a shared token and asking, one at a time,
-   * which of the two things it had meant.
+   * It was an alias of `--radius-card` under a name of its own, on the argument that
+   * overlays would move and the well must not travel with them — and the argument was
+   * good: they moved twice, 10 → 12 → 16, and the pane stayed at 10. What ended it is the
+   * v3 design, which draws the well as the `<section>` that is the centre column
+   * (`Tervin.dc.html:199`): no gutter, no border, no corner. A corner with nothing left to
+   * round is a rung somebody will reach for by accident, which is the sentence
+   * `--radius-frame` and `--radius-system` each left on.
+   *
+   * Five names and five values now, and every one of them is the chrome's.
    */
-  --radius-well: var(--radius-card);
 
   /*
    * Motion: eight durations, one per row of the table in `docs/DESIGN.md`.
@@ -3652,7 +3653,15 @@ kbd {
  */
 .block-card-header {
   --block-card-status: var(--tervin-well-ink-2);
-  --block-card-edge: var(--tervin-well-hairline);
+  /* **The card's resting edge, and not `--tervin-well-hairline`.** That token is `#19191B`,
+     the rule drawn *inside* a well strip, and against the card's `#101117` it is a step of
+     nine — photographed at 1440x900 with three Blocks in the well, the cards fused into one
+     slab with no edge a reader could find. The design draws a card's border as
+     `rgba(255,255,255,0.09)` over the card, which composites to `#26262C`, twice the step.
+     Expressed as the well's own ink at the design's alpha because `design/well.test.ts`
+     refuses a chrome colour here, and that lands on `#24252B` — two values off the design
+     and made of tokens the well owns. */
+  --block-card-edge: color-mix(in srgb, var(--tervin-well-ink) 9%, transparent);
   display: flex;
   align-items: center;
   gap: var(--dc-3);
@@ -3907,7 +3916,15 @@ kbd {
 .block-card-accent-slot {
   pointer-events: none;
   --block-card-status: var(--tervin-well-ink-2);
-  --block-card-edge: var(--tervin-well-hairline);
+  /* **The card's resting edge, and not `--tervin-well-hairline`.** That token is `#19191B`,
+     the rule drawn *inside* a well strip, and against the card's `#101117` it is a step of
+     nine — photographed at 1440x900 with three Blocks in the well, the cards fused into one
+     slab with no edge a reader could find. The design draws a card's border as
+     `rgba(255,255,255,0.09)` over the card, which composites to `#26262C`, twice the step.
+     Expressed as the well's own ink at the design's alpha because `design/well.test.ts`
+     refuses a chrome colour here, and that lands on `#24252B` — two values off the design
+     and made of tokens the well owns. */
+  --block-card-edge: color-mix(in srgb, var(--tervin-well-ink) 9%, transparent);
 }
 
 /*
@@ -3921,11 +3938,21 @@ kbd {
  * as `--block-card-cols` on every render. A percentage of the measured cell rather than a
  * number of pixels, for the same reason the height is rows.
  *
- * **The top and bottom are inset a pixel, and only the bottom one shows.** A terminal's
- * rows are contiguous and Tervin does not get to insert any, so the design's 12px between
- * cards cannot exist; what separates two of them is this inset, inside the row band. The
- * top inset is under the header, which is on the layer above and draws the card's top
- * edge itself.
+ * **The top and bottom are inset, and only the bottom one shows.** A terminal's rows are
+ * contiguous and Tervin does not get to insert any, so the design's 12px between cards
+ * cannot exist; what separates two of them is this inset, inside the row band. The top
+ * inset is under the header, which is on the layer above and draws the card's top edge
+ * itself, so it is carried only to keep the box symmetrical about the rows it spans.
+ *
+ * **Three and not one, and three is the ceiling rather than a preference.** At one, two
+ * cards were two pixels apart with a pixel of well between them, and photographed at
+ * 1440x900 with three Blocks in the well they read as one slab with coloured bars down the
+ * side. The inset cannot simply grow to the design's 12: this border is `layer: "bottom"`,
+ * under the glyphs, and the last row of a Block is a row with text in it — at the
+ * appearance default a cell is 22px and the descenders reach about two pixels from its
+ * floor, so a border drawn four or more pixels up crosses them. Three is what fits between
+ * the deepest descender and the next card's own top rule. The rest of the separation is
+ * the edge's value, not its distance: see `--block-card-edge` on the header.
  *
  * **No fill.** The card's fill is the row tints, which colour cells *under* the glyphs;
  * a background here would paint over the output, because a decoration's element is above
@@ -3934,8 +3961,8 @@ kbd {
  */
 .block-card-box {
   position: absolute;
-  top: 1px;
-  bottom: 1px;
+  top: 3px;
+  bottom: 3px;
   left: -3px;
   width: calc(100% * var(--block-card-cols, 1) + 3px);
   border: 1px solid var(--block-card-edge);
@@ -3965,10 +3992,23 @@ kbd {
  * 28%, which is the other half of what the design draws at `:602`, and the bar, the dot
  * and the pill's border all carry the same colour.
  */
+/*
+ * The bar ends where the box does, three pixels above the last row's floor.
+ *
+ * Only the bottom. The top stays at zero because the header draws the bar for its own row
+ * as a `border-left` and a border cannot be inset: three pixels here would open a gap
+ * *inside* the card between the header's bar and this one, which is a break where there is
+ * no join. At the foot there is nothing above it to meet, and it is the one element on the
+ * card a reader tracks down the gutter — two of these ending three pixels apart is the
+ * clearest thing form A can say about where one Block stops and the next starts.
+ *
+ * It costs no glyph. The bar lives in the pane's own padding, left of column zero, which is
+ * why it may be inset further than the box's border can be.
+ */
 .block-card-accent {
   position: absolute;
   top: 0;
-  bottom: 0;
+  bottom: 3px;
   left: -3px;
   width: 3px;
   border-radius: 2px;
@@ -4054,8 +4094,9 @@ kbd {
  * That is also why it is on the pane and not the root — one pane can be in `vim` while
  * its sibling is at a prompt, and a root-level swap cannot say that.
  *
- * The surface's *border* deliberately does not follow. `--tervin-well-line` is the edge
- * against the chrome, and the chrome has not moved.
+ * There is no border to follow any more: the v3 well fills its column and the chrome draws
+ * every edge around it. What this attribute moves is the ground, which is the whole of what
+ * it was ever about.
  *
  * **The visible step is Graphite's.** `#0F0E13` to `#050506` is the redesign's own pair.
  * Under Paper both wells are dark and one step apart, because Paper's well has not
@@ -4088,6 +4129,30 @@ kbd {
 
 .terminal-surface[data-alt-screen] {
   --tervin-well: var(--tervin-well-alt);
+}
+
+/*
+ * This pane is reading input it does not echo.
+ *
+ * A standing state rather than a moment: while it is on, the screen is not being saved, a
+ * broadcast covering the pane is sending nothing, and a paste into it is not being kept.
+ * `SecureInputStrip` says all three in words; this is what makes the pane findable in a
+ * split without reading four strips.
+ *
+ * It was a 1px amber *border* on the surface until the v3 well filled its column, swapped
+ * in for the resting `--tervin-well-line` one so the box did not change. With no resting
+ * border left there is nothing to swap, and a border appearing on its own would reflow the
+ * grid and tell the shell it had been resized — which is the argument the two rules below
+ * were already written on. So it is their shape: one pixel inside the box that is already
+ * there, at no layout cost.
+ *
+ * **Before the two rules below on purpose.** All three write `box-shadow` at the same
+ * specificity, so source order decides, and the two after this one are momentary — a drag
+ * in progress, a bell for 180ms — while this one stands for as long as the prompt does. The
+ * later mark wins while it is up and this one comes back under it.
+ */
+.terminal-surface[data-secure-input] {
+  box-shadow: inset 0 0 0 1px var(--tervin-well-amber);
 }
 
 /*
@@ -4199,17 +4264,16 @@ kbd {
 }
 
 /*
- * The pane's box takes the well's corner, so the focus hairline follows it.
+ * The pane's box carried the well's corner so the focus hairline would follow it, and this
+ * note is what used to be a rule.
  *
- * The ring below draws one pixel inside this box — the same pixel the well's own border
- * occupies when the pane has no strip above or below it. An outline follows the
- * element's `border-radius`, and a square ring around a radius-10 well shows as four
- * accent ticks cutting the corners off. Nothing in this rule paints: the leaf has no
- * background of its own, so it changes the shape of the ring and nothing else.
+ * `[data-pane]` read its corner from the `--radius-well` token for one reason: the ring
+ * below is an `outline` at `outline-offset: -1`, an outline follows the element's
+ * `border-radius`, and a square ring around a radius-10 well showed as four accent ticks
+ * cutting the corners off. The well has no corner now — the v3 design draws it as the
+ * section that is the column — so the ring is square because the thing it marks is, and
+ * there is nothing for either element to agree about.
  */
-[data-pane] {
-  border-radius: var(--radius-well);
-}
 
 /*
  * Which of two or four panes the keystrokes are going to, and only when there are two.
@@ -4223,13 +4287,15 @@ kbd {
  * **1.5px, and it is deliberately not the focus ring.** `:focus-visible` is 2px at `+2`
  * and outside the box, because a focus ring says which control a press acts on and must
  * not be mistaken for the box's own edge. This says which pane has the keyboard, it is
- * drawn *on* the well's border pixel at `-1`, and 1.5 is the redesign's own weight for
+ * drawn one pixel inside the well at `-1`, and 1.5 is the redesign's own weight for
  * it — one pixel read as an ordinary hairline against the well's edge and the two were
- * hard to tell apart at a glance.
+ * hard to tell apart at a glance. The well drew a resting border on that same pixel until
+ * the v3 well filled its column; with it gone the ring is the only thing on it, which is
+ * what the ring was always trying to be distinguishable from.
  *
- * The well's accent rather than the chrome's, because `outline-offset: -1` puts this on
- * the well's own border pixel: the dark side of the edge is what it is read against under
- * every chrome, and Paper's chrome accent is a dark indigo that all but disappears there.
+ * The well's accent rather than the chrome's, because `outline-offset: -1` puts this
+ * inside the well: the well is what it is read against under every chrome, and Paper's
+ * chrome accent is a dark indigo that all but disappears there.
  *
  * The trade, stated rather than hidden: a remote label or an exit notice takes one
  * `--h-20` rung off the top or bottom of this box, and there the ring crosses chrome

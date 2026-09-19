@@ -5278,6 +5278,13 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // `false`, because React writes `data-alt-screen="false"` for the boolean and CSS
       // would match on it.
       data-alt-screen={altScreen || undefined}
+      // While this pane is reading input it does not echo, three things about it behave
+      // differently — its screen is not being saved, a broadcast covering it is sending
+      // nothing, and a paste into it is not being kept. The strip below says what; this is
+      // what makes the pane findable in a split without reading four strips. Amber rather
+      // than red: nothing has gone wrong. `undefined` and not `false`, for the reason
+      // `data-alt-screen` gives above.
+      data-secure-input={secureInput || undefined}
       style={{
         // The pane's own terminal face, published to the bars drawn on its grid.
         //
@@ -5314,35 +5321,24 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // tab is split: each pane is bounded on its own and the divider between two of
         // them separates two wells rather than cutting one in half.
         //
-        // `overflow: hidden` below is what makes the corner cut anything — without it
-        // xterm's rows paint straight through the curve. It was already here for its own
-        // reasons, so this is a dependency worth naming rather than a line to remove.
-        borderRadius: "var(--radius-well)",
-        // The edge of the well, and it belongs to the well rather than to the chrome:
-        // under Graphite `--tervin-well-line` is a seam between the slab and the page it
-        // sits above; under Paper it is *equal* to the well, because a dark slab on a
-        // light page needs no rim and a lighter one around it would read as a bevel. It
-        // does not follow the pane onto the alt-screen well — this pixel is the boundary
-        // with the chrome, and the chrome does not move when a program claims the grid.
+        // **No corner and no resting border, and that is the v3 design rather than a
+        // deletion.** `Tervin.dc.html:199` draws the well as the `<section>` that *is* the
+        // centre column: filled with the design's own `--well`, no radius, no border, the strip
+        // ruled off the top of it and nothing else around it. What stood here was a
+        // radius-10 slab with a `--tervin-well-line` rim, and photographed at 1440x900 it
+        // read as a rounded panel floating in a column it was supposed to be. The rule
+        // above it is `.terminal-band`'s; the rules to either side are the Threads column's
+        // and the dock's; the rule below is the composer's. Each boundary is drawn once, by
+        // the thing on the chrome side of it, which is the arrangement the design uses.
         //
-        // What the corner reveals is the chrome behind the pane — `--tervin-line`,
-        // the fill `TerminalSurface` paints between panes — and that is now the right
-        // answer rather than a compromise: the slab is rounded and the page shows
-        // through at each corner, which is the whole of what a corner is for. Before
-        // this the border borrowed that same fill so the two could not disagree, which
-        // made the well's edge a chrome colour and left Paper drawing a light hairline
-        // around a dark rectangle.
+        // `overflow: hidden` stays and is unrelated: it bounds the bars this file
+        // positions against the pane, and it was load-bearing for the corner as well.
         //
-        // The one thing that changes it, and it is not decoration: while this pane is
-        // reading input it does not echo, three things about it are behaving differently
-        // — its screen is not being saved, a broadcast covering it is sending nothing,
-        // and a paste into it is not being kept. The strip says what; the border is what
-        // makes the pane findable in a split without reading four strips. Amber rather
-        // than red: nothing has gone wrong. The well's amber, because this pixel is read
-        // against the well on the inside under every chrome.
-        border: secureInput
-          ? "1px solid var(--tervin-well-amber)"
-          : "1px solid var(--tervin-well-line)",
+        // The secure-input mark went with the border and is now
+        // `.terminal-surface[data-secure-input]` in `base.css` — an inset ring rather than
+        // a border, for the reason `[data-file-drop]` and `[data-bell]` already give: a
+        // border changes the box xterm measures its grid from, so a mark that came and went
+        // would reflow the terminal and tell the shell it had been resized.
         minHeight: 0,
         minWidth: 0,
         overflow: "hidden",

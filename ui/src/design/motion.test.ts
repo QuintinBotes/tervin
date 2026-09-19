@@ -177,9 +177,9 @@ const ROOT: Map<string, string> = (() => {
 
 /**
  * `var(--x)` expanded through the `:root` block. Bounded rather than looped to
- * exhaustion: the token file aliases at most a rung or two deep, `--radius-well` to
- * `--radius-card` to the chrome's own corner, and an unresolved name left in place fails
- * the assertions below loudly instead of hanging here.
+ * exhaustion: the token file aliases at most a rung or two deep, `--radius-card` to the
+ * chrome's own corner, and an unresolved name left in place fails the assertions below
+ * loudly instead of hanging here.
  */
 function resolve(value: string): string {
   let out = value;

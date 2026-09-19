@@ -1211,6 +1211,30 @@ describe("the machine's own load on the band", () => {
     );
   });
 
+  it("a_resting_figure_holds_its_width_so_a_measurement_is_never_ellipsed", async () => {
+    // The other half of the claim below, and it exists because the band failed it in a
+    // photograph rather than in a test: at 1440 with the Threads column and the dock both
+    // open, these two read `CPU 5…` and `RAM 7…`. An ellipsed measurement is not a
+    // shortened measurement — five per cent and fifty per cent ellipse to the same string
+    // — so the figure holds its seven characters and the prose slots beside it shrink
+    // first. Expanded it is prose itself and takes the shrink like the rest.
+    const el = await withLoad(
+      machineLoad({ cpu: observed(34, { percent: 8, processes: 3, floor: null }) }),
+    );
+    for (const id of ["bar-cpu", "bar-ram"]) {
+      const field = el.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+      // `0 0 auto` and not `none`: the DOM expands the shorthand, and asserting the
+      // spelling rather than the meaning would fail on a stylesheet that said the same
+      // thing a different way. Grow 0 is the half that matters — the figure never
+      // shrinks below its content.
+      expect(`${id} flex=${field.style.flex}`).toBe(`${id} flex=0 0 auto`);
+      // Still `.truncate`, so the band's own rule over every field is untouched and the
+      // expansion below still elides rather than overflowing its neighbours.
+      expect(field.className, `${id} left the band's truncation rule`).toContain("truncate");
+    }
+    cleanup();
+  });
+
   it("both_figures_truncate_and_keep_the_whole_claim_reachable", async () => {
     // `design/columns.test.ts` makes this claim about every field of the band, by reading
     // the source for a literal `data-testid="bar-…"`. These two are drawn by one component

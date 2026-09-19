@@ -124,13 +124,26 @@ export function ThreadsColumn() {
         </div>
       )}
 
+      {/* The design centres an empty Threads column and gives it 48px of air
+          (`Tervin.dc.html:189`); ours stacked its sentence at the top left of a 280px
+          column, which at any real window height is a line of text marooned above an
+          expanse of nothing. Photographed at 1440x900 it was the emptiest thing on the
+          surface.
+
+          The class is here and not on `Empty` itself: that component is drawn by every
+          surface in the product, and a Threads-column reading of how an absence should sit
+          is not a reason to move all of them. The same argument the `Pill` register made.
+
+          The *three* states stay three — a project that has run nothing, a read that has
+          not come back, and a read that failed are different claims and the design's single
+          prototype state collapses them. What is borrowed here is the geometry. */}
       {threads.emptyKind === "pending" && (
-        <div data-testid="threads-empty">
+        <div data-testid="threads-empty" className="threads-empty">
           <Empty absent="Reading the Threads this project has run." route={threads.emptyRoute} />
         </div>
       )}
       {threads.emptyKind === "failed" && (
-        <div data-testid="threads-empty">
+        <div data-testid="threads-empty" className="threads-empty">
           <Empty
             absent="The Threads this project has run could not be read, so this empty list is no count of them."
             route={threads.emptyRoute}
@@ -138,12 +151,12 @@ export function ThreadsColumn() {
         </div>
       )}
       {threads.emptyKind === "loaded" && (
-        <div data-testid="threads-empty">
+        <div data-testid="threads-empty" className="threads-empty">
           <Empty absent="No agent Threads yet." route={threads.emptyRoute} />
         </div>
       )}
       {threads.noMatchQuery !== null && (
-        <div data-testid="threads-nomatch">
+        <div data-testid="threads-nomatch" className="threads-empty">
           <Empty absent={`No Thread matches ${threads.noMatchQuery}.`} route={threads.noMatchRoute} />
         </div>
       )}
