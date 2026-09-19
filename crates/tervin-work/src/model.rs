@@ -317,10 +317,43 @@ pub struct TaskTransition {
     pub at: Timestamp,
 }
 
+/// Which of the design's five glyphs a Role is drawn with.
+///
+/// **A separate fact from [`Role::colour`], and closed where the colour is open.** The
+/// tile's shape is the design's vocabulary — `ROLE_ICONS` in `ui/src/design/glow/icons.tsx`
+/// is a five-way table and `RoleTile` takes nothing else — while the colour is the user's,
+/// which is why one is an enum here and the other stays a free string. Deriving the shape
+/// from the name would be guessing, and the interface already refuses `Custom` as a
+/// stand-in for "we could not say".
+///
+/// A sixth shape is a product decision that lands in the design first and costs a
+/// migration here, which is the price of the column being closed rather than free text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoleGlyph {
+    Planner,
+    Coder,
+    Tester,
+    Reviewer,
+    /// The design's own escape hatch, and a choice somebody made rather than a default.
+    Custom,
+}
+
 /// A Role: what a Task is launched as.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Role {
     pub id: RoleId,
+    /// The project whose Roles this one is among.
+    ///
+    /// Ruling R16 reaching the third board noun: `paths::board_db()` is one file for the
+    /// whole machine, so without it a `TESTER` defined for one repository is offered at
+    /// every launch in every other, and two projects cannot each have a `Reviewer`.
+    ///
+    /// **Empty means "written before Roles were per project"**, which is a record rather
+    /// than a guess and is why [`crate::store::Store::roles`] still lists such a row in
+    /// every project: that is exactly the reach it had. Saving it under a real root is
+    /// what binds it to one.
+    pub project_root: String,
     pub name: String,
     /// The accent the board draws this Role's cards with, as a CSS colour.
     ///
@@ -329,6 +362,13 @@ pub struct Role {
     /// state, so nothing depends on this value being readable: the card names the Role
     /// in words beside it.
     pub colour: String,
+    /// Which tile the design draws for this Role, where somebody has said.
+    ///
+    /// **`None` is an answer and not a gap**, in the shape Guided's sentence uses: a Role
+    /// written before the column has no glyph, and no glyph is what it has. It is not
+    /// `Custom`, which is a shape a person chose; a reader that cannot draw a tile says so
+    /// rather than drawing the one that means "we could not say".
+    pub glyph: Option<RoleGlyph>,
     pub default_mode: ExecutionMode,
     /// What the Role is told at launch, verbatim, as part of the composed prompt.
     pub instructions: String,

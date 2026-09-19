@@ -16,6 +16,13 @@ __tervin_executing=""
 # Set while our own prompt hook runs, so the DEBUG trap can ignore it.
 __tervin_in_prompt=""
 
+# The `DEBUG` trap somebody else had, and the chain that runs it and then ours.
+# Both are worked out by `__tervin_debug_arm`; `__tervin_debug_settled` is what turns
+# that off once our handler has been observed installed.
+__tervin_debug_prior=""
+__tervin_debug_trap=""
+__tervin_debug_settled=""
+
 __tervin_osc() { printf '\033]%s\007' "$1"; }
 __tervin_b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
@@ -73,6 +80,10 @@ __tervin_preexec() {
   [[ -n "$__tervin_executing" ]] && return 0  # already inside this command
   case "$BASH_COMMAND" in
     __tervin_*) return 0 ;;                # our own functions
+    # The two `PROMPT_COMMAND` statements that keep the DEBUG trap armed. Both start
+    # with `[` rather than with a name, so the pattern above does not reach them, and
+    # reporting either would file a Block per prompt against a line nobody typed.
+    *__tervin_debug*) return 0 ;;
   esac
   __tervin_is_prompt_entry "$BASH_COMMAND" && return 0  # somebody else's prompt hook
 
@@ -84,6 +95,74 @@ __tervin_preexec() {
   [[ -z "$line" ]] && line="$BASH_COMMAND"
   __tervin_osc "7373;cmd=$(__tervin_b64 "$line");shell=bash"
   __tervin_osc "133;C"
+}
+
+# Work out the `DEBUG` trap to install, given what `trap -p DEBUG` currently says.
+#
+# Two defects, in opposite directions, and one mechanism for both.
+#
+# **bash 3.2 — `/bin/bash` on macOS — throws ours away.** Entering a function or a
+# sourced file saves the active `DEBUG` trap and *clears* it, and bash before 4.4 puts it
+# back on the way out. So a `trap ... DEBUG` at the foot of this file is discarded the
+# moment the file finishes, whenever anything had already claimed `DEBUG` — which is what
+# a prompt framework does on a bash this old, because `PS0` does not exist to do it with.
+# The pane then had no preexec hook at all: no `133;C`, no `133;D`, not one Block.
+# Measured on 3.2.57, and 5.3.15 keeps the new trap instead.
+#
+# **bash 4.4 and later keep ours — over the top of theirs.** The same line silently broke
+# anything else using `DEBUG`, a preexec framework or a profiler or the user's own
+# tooling, and said nothing about it.
+#
+# The fix for both is to run whatever was there first and ours after it, and the reason
+# it lives out here rather than at the foot of this file is the *clearing* half of the
+# rule above: inside a function or a sourced file `trap -p DEBUG` answers **nothing**,
+# on every version. This file cannot see what it would be replacing. The only place that
+# can is the top level of the prompt loop, so `PROMPT_COMMAND` is where the reading, the
+# composing and the installing all happen, and nothing is trapped at load.
+#
+# `$1` is that reading, taken by the caller because this function could not take it
+# itself. `trap -p` prints `trap -- '<command>' DEBUG`, and the `eval` is what undoes
+# that quoting correctly — including the `'\''` that a command containing a quote
+# arrives as. The prior command goes into the trap *string* rather than being called
+# from inside `__tervin_preexec`, so that it still sees the `$_` and the `$?` bash set
+# for it; a function deeper it would see ours.
+#
+# It settles the first time it finds our own handler installed, and what it costs until
+# then is one `trap -p` in a subshell per prompt — two over the life of a pane, because
+# the entry that calls this installs the chain and the next prompt finds it there.
+# Reading rather than re-installing blindly is the whole of the second fix: a `DEBUG`
+# trap somebody installs after us is folded in rather than overwritten.
+__tervin_debug_arm() {
+  local spec="$1"
+  case "$spec" in
+    *__tervin_preexec*)
+      # Ours is installed, and nothing here has to keep putting it back.
+      __tervin_debug_settled=1
+      __tervin_debug_trap=""
+      return 0
+      ;;
+  esac
+
+  if [[ -n "$spec" ]]; then
+    # `%` takes the shortest suffix, so a trap command that itself ends in the word
+    # DEBUG keeps it.
+    spec="${spec% DEBUG}"
+    __tervin_debug_prior=""
+    eval "__tervin_debug_prior=${spec#trap -- }"
+  else
+    # Nothing is trapped. Cleared rather than kept, so `trap - DEBUG` typed at the
+    # prompt removes what it removed instead of having it put back a prompt later.
+    __tervin_debug_prior=""
+  fi
+
+  if [[ -n "$__tervin_debug_prior" ]]; then
+    # A newline rather than `;`, so a prior command ending in a comment or a `&` still
+    # parses as a statement of its own.
+    __tervin_debug_trap="$__tervin_debug_prior
+__tervin_preexec"
+  else
+    __tervin_debug_trap="__tervin_preexec"
+  fi
 }
 
 __tervin_precmd() {
@@ -100,14 +179,27 @@ __tervin_precmd() {
   return $exit_code
 }
 
+# What goes in front of the user's PROMPT_COMMAND, as one string.
+#
+# Three statements, and the last two are written out here rather than called as a
+# function because neither could do its job from inside one: a function cannot read the
+# `DEBUG` trap and cannot install one that survives its own return. `PROMPT_COMMAND` runs
+# at the top level of the prompt loop, which is the only place both work. See
+# `__tervin_debug_arm`.
+#
+# Both are guarded, and after the first prompt or two both are one `[` and nothing else:
+# `__tervin_debug_settled` stops the reading, which is the part that forks, and an empty
+# `__tervin_debug_trap` stops the writing.
+__tervin_prompt_entry='__tervin_precmd;[ -n "$__tervin_debug_settled" ] || __tervin_debug_arm "$(trap -p DEBUG 2>/dev/null)";[ -z "$__tervin_debug_trap" ] || trap "$__tervin_debug_trap" DEBUG'
+
 # Chain onto any existing PROMPT_COMMAND rather than replacing it.
 case ";${PROMPT_COMMAND};" in
   *";__tervin_precmd;"*) ;;
   *)
     if [[ -z "$PROMPT_COMMAND" ]]; then
-      PROMPT_COMMAND="__tervin_precmd"
+      PROMPT_COMMAND="$__tervin_prompt_entry"
     else
-      PROMPT_COMMAND="__tervin_precmd;${PROMPT_COMMAND}"
+      PROMPT_COMMAND="${__tervin_prompt_entry};${PROMPT_COMMAND}"
     fi
     ;;
 esac
@@ -117,15 +209,20 @@ if [[ "$PS1" != *"133;B"* ]]; then
   PS1="${PS1}\[\033]133;B\007\]"
 fi
 
-# The trap goes on last, once this file has nothing left to run.
+# No `trap ... DEBUG` here, and its absence is the fix rather than an omission.
 #
-# Installed above the `case` it used to sit above, the trap fired for that `case`
-# itself and reported `case ";${PROMPT_COMMAND};" in` as the submitted command —
-# one OSC 7373 and one 133;C/133;D pair at the start of every bash pane, naming a
-# line the user never typed. The block engine happened to discard it because the
-# next prompt start arrived before the finish mark, so nothing was ever visible;
-# it was still Tervin reporting a command that did not exist.
-trap '__tervin_preexec' DEBUG
+# This file used to end with one. On bash 3.2 it was discarded before it could fire, and
+# on bash 4.4 and later it replaced whatever else was using `DEBUG` without saying so —
+# and from in here neither could be seen, because a sourced file is not shown the trap it
+# would be replacing. `__tervin_debug_arm` and the `PROMPT_COMMAND` entry above do it
+# from the one place that can see, and they do it before the first prompt is drawn, so
+# nothing the user types is unwatched.
+#
+# What was here before that is worth keeping in view: the `trap` once sat *above* the
+# `case` that edits `PROMPT_COMMAND`, fired for that `case` itself, and reported
+# `case ";${PROMPT_COMMAND};" in` as a submitted command — one OSC 7373 and one
+# `133;C`/`133;D` pair at the start of every bash pane, naming a line the user never
+# typed. Anything armed from this file arms itself against the rest of this file.
 
 __tervin_report_cwd
 __tervin_osc "133;A"

@@ -1178,9 +1178,12 @@ describe("Settings' name column", () => {
         });
       }
     }
-    expect(uses.length, "the name column lost its call sites").toBe(11);
+    // Twelve since the Roles section landed with the `role_*` commands: a Role's name is
+    // the same kind of value as a profile's — somebody else's words in a column beside a
+    // control — so it reserves the same width and truncates for the same reason.
+    expect(uses.length, "the name column lost its call sites").toBe(12);
     for (const use of uses) {
-      // Two of the eleven are the width of a field rather than of a text column: an input
+      // Two of the twelve are the width of a field rather than of a text column: an input
       // scrolls its own content and cannot paint outside itself. Both are Glow `Field`s
       // since phase 2c, where they were bare `<input>` elements before, so the exemption
       // names the component as well as the element.
@@ -1985,11 +1988,40 @@ describe("the status bar under the well, at the narrowest window the config perm
     "claude-sonnet-4-5",
     "waiting for approval",
     "12.4k tok · $0.42",
+    // **The three the band gained on 2026-09-19, and the reason this list is a liability.**
+    // It is a hand-written picture of what the strip draws, and the strip is a component —
+    // so a field added there and not here leaves this attesting that the band fits at the
+    // minimum window while measuring a band the product stopped drawing. It did exactly
+    // that for the hour between `system_load` landing and this line.
+    //
+    // `node` and `pnpm` are the toolchain readout and the isolation tier is the composer's
+    // consequence moved here, which is where `Tervin.dc.html:638` puts it. The versions are
+    // the widest settled form rather than the narrowest, because a band that fits only a
+    // short answer does not fit.
+    "node v22.11.0",
+    "pnpm 10.32.1",
+    "Project directory",
   ];
+
+  /**
+   * The fields that cannot shrink, which is the set that decides whether anything overlaps.
+   *
+   * A measurement ellipsed is not a shortened measurement — `CPU 5…` is five per cent and
+   * fifty per cent written the same way — so the figures and the versions hold their width
+   * and the prose beside them gives way. That rule is `statusbar.dom.test.tsx`'s
+   * `a_resting_figure_holds_its_width_so_a_measurement_is_never_ellipsed` and the same
+   * argument at the toolchain fields.
+   *
+   * **It is also the set that produced a real overlap.** While the load figures were rigid
+   * inside a wrapper that was not, `RAM 65%` was drawn 13.8px under the inspector button.
+   * Rigid children in a shrinking parent is the shape of that defect, and this list is what
+   * a future one would be caught by.
+   */
+  const RIGID = ["node v22.11.0", "pnpm 10.32.1", "CPU 34%", "RAM 41%"];
 
   const STATUS_BAR = readFileSync(join(SRC, "shell", "StatusBar.tsx"), "utf8");
 
-  it("holds an ordinary running workspace at the minimum window and stops the moment a column opens beside it", () => {
+  it("truncates its prose from the minimum window up and never squeezes a field that cannot shrink", () => {
     // **The claim the rail changed, and the re-reading it asked for.** The rail's
     // predecessor was a footer running the whole width of the window, and the assertion
     // there was that an ordinary workspace *cannot* fit at the minimum: 927.95px of slots
@@ -2008,6 +2040,17 @@ describe("the status bar under the well, at the narrowest window the config perm
     // window is small, it is that the band shares its width with the two columns beside the
     // well. The box is `height: var(--h-28)`, so a `<span>` that wrapped to its longest
     // word would paint over the terminal above it.
+    //
+    // **Re-read a second time on 2026-09-19, because it stopped being true again.** The band
+    // gained `node`, `pnpm` and the isolation tier, and an ordinary busy workspace is now
+    // 1196.88px into the 1188.00px a bare minimum window leaves. It no longer fits *even
+    // with nothing beside the well*.
+    //
+    // That is not a regression to undo, and the note above is why: the argument was always
+    // that truncation carries this band, and what changed is only how early it starts. What
+    // has to hold instead — and is the claim that actually prevents a defect — is that the
+    // fields which *cannot* shrink still fit, because a rigid field in a band too small for
+    // it does not truncate, it overlaps its neighbour. That already happened once.
     const gap = sp(7);
     const padding = sp(5) * 2;
     const rail = Number(/\n\.glow-rail\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1]);
@@ -2024,11 +2067,26 @@ describe("the status bar under the well, at the narrowest window the config perm
     );
     const withExplorer = bare - (listColumn + 6);
 
+    const rigid =
+      padding + toggle + RIGID.reduce((t, slot) => t + width(SANS, slot, META), 0) + gap * BUSY.length;
+
     expect(
       band,
       `an ordinary running workspace measures ${band.toFixed(2)}px of band into the ` +
-        `${bare.toFixed(2)}px a ${MIN_WINDOW}px window leaves beside the rail`,
-    ).toBeLessThanOrEqual(bare);
+        `${bare.toFixed(2)}px a ${MIN_WINDOW}px window leaves beside the rail, so the ` +
+        `prose in it truncates from the minimum window up rather than only once a column ` +
+        `opens`,
+    ).toBeGreaterThan(bare);
+
+    // The claim that stops a rigid field being drawn over its neighbour: everything that
+    // cannot shrink fits with the explorer open as well, which is the narrowest the band
+    // is ever asked to be.
+    expect(
+      rigid,
+      `the fields that cannot shrink measure ${rigid.toFixed(2)}px, and the band is only ` +
+        `${withExplorer.toFixed(2)}px wide with the file explorer open — a rigid field in ` +
+        `a band too small for it overlaps rather than truncating`,
+    ).toBeLessThanOrEqual(withExplorer);
     expect(
       band,
       `and ${withExplorer.toFixed(2)}px once the file explorer is open at the ` +

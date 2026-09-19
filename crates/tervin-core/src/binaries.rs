@@ -510,6 +510,26 @@ pub fn run_briefly(
     command: &mut std::process::Command,
     limit: std::time::Duration,
 ) -> Option<Vec<u8>> {
+    run_briefly_for_status(command, limit).map(|(_, stdout)| stdout)
+}
+
+/// [`run_briefly`], for a caller that has to know whether the command *succeeded*.
+///
+/// The two shapes are one implementation because the timeout is the hard part and a
+/// second copy of it is a second place for the pipe-drain deadlock above to come back.
+///
+/// The distinction exists because [`run_briefly`]'s own callers genuinely do not need
+/// it — a login shell that printed a PATH has answered the question whatever it exited
+/// with, and so has an alias enumeration — and a caller reading a *version* does. A
+/// program that failed and printed something version-shaped to standard output is
+/// otherwise indistinguishable from one that answered, and `toolchain.rs` would draw a
+/// version no working program reported. Shape is not a substitute for the status: `20.11.0`
+/// is a well-formed version whether the program meant it as an answer or as the thing it
+/// was looking for and could not find.
+pub fn run_briefly_for_status(
+    command: &mut std::process::Command,
+    limit: std::time::Duration,
+) -> Option<(std::process::ExitStatus, Vec<u8>)> {
     let mut child = command
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -528,9 +548,9 @@ pub fn run_briefly(
     });
 
     let deadline = std::time::Instant::now() + limit;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -542,9 +562,13 @@ pub fn run_briefly(
                 return None;
             }
         }
-    }
+    };
 
-    rx.recv_timeout(limit).ok()
+    // A second `limit`, so the worst case here is twice it. The exit is not the end of the
+    // output: a grandchild that inherited the pipe holds it open past its parent, which is
+    // exactly what a version-manager shim that backgrounds work does, and the reader thread
+    // ends at EOF rather than at the exit.
+    rx.recv_timeout(limit).ok().map(|stdout| (status, stdout))
 }
 
 #[cfg(test)]
@@ -905,6 +929,37 @@ mod tests {
             ),
             "tervin-two-installs",
             "an unresolvable pin reaches the spawn unchanged, so it fails as NotFound"
+        );
+    }
+
+    #[test]
+    fn a_command_that_failed_is_told_apart_from_one_that_answered() {
+        // The distinction `run_briefly` deliberately does not make and `toolchain.rs`
+        // cannot do without: a program that prints something plausible and exits non-zero.
+        // Real `/bin/sh`, because the claim is about a real `ExitStatus` rather than about
+        // this function's own arithmetic.
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
+        let limit = Duration::from_secs(10);
+
+        let mut failing = std::process::Command::new("/bin/sh");
+        failing.args(["-c", "printf '20.11.0\n'; exit 1"]);
+        let (status, stdout) =
+            run_briefly_for_status(&mut failing, limit).expect("the command should have run");
+        assert!(!status.success(), "a non-zero exit was reported as success");
+        assert_eq!(
+            String::from_utf8_lossy(&stdout).trim(),
+            "20.11.0",
+            "the output is still delivered; it is the status that says not to trust it"
+        );
+
+        // And the shorthand still answers for the two callers that do not care.
+        let mut ok = std::process::Command::new("/bin/sh");
+        ok.args(["-c", "printf 'fine\n'"]);
+        assert_eq!(
+            run_briefly(&mut ok, limit).map(|out| String::from_utf8_lossy(&out).trim().to_string()),
+            Some("fine".to_string())
         );
     }
 

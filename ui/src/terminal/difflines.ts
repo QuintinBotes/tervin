@@ -4,10 +4,12 @@
  * The design draws a diff line on a tinted ground — its green at 14% for an addition and
  * its red at 14% for a removal (`Tervin.dc.html:485-491`) — and
  * `blockcards.ts` already registers one `backgroundColor` decoration per row, so a row
- * that *is* a diff line can carry that ground without any new mechanism. R6 refused the
- * other half of that finding, the per-line clock, because nothing in the tree times a
- * line; this half is different in exactly the way that matters. **A `+` at the start of a
- * line inside a hunk is observed, not invented.**
+ * that *is* a diff line can carry that ground without any new mechanism. **A `+` at the
+ * start of a line inside a hunk is observed, not invented**, which was the whole of why
+ * this half was built while R6 still refused the other one, the per-line clock. R6 was
+ * overturned on 2026-09-19 on the same test: the moment this window received a row is
+ * observed too, it is simply a different fact from the one the stored Block carries.
+ * `blockcards.ts`'s `formatReceived` is where that lands, and it shares this row's ground.
  *
  * **The scan is stateful because a lone `+` is not evidence of anything.** `ls -l` opens
  * every row with `-`, a Markdown list opens with `-`, and a shell script's here-doc can

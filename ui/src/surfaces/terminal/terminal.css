@@ -42,6 +42,17 @@
   flex: none;
   min-width: 0;
   height: var(--tabstrip-h);
+  /*
+   * The band's own ground, `Tervin.dc.html:200`: `rgba(10,11,15,0.6)`, the page colour at
+   * six tenths over the well. Measured at 1440x900 the band was `rgba(0,0,0,0)` — the page
+   * showing through beside a well that had already started, so the tabs sat on nothing and
+   * the rule under them was the only thing separating two surfaces of the same colour.
+   *
+   * Composed from the chrome's own page token rather than written as the design's literal,
+   * because this band is chrome and is read against the page: under Paper the design's
+   * near-black would be a dark slab above a light well.
+   */
+  background: color-mix(in srgb, var(--tervin-bg) 60%, transparent);
   border-bottom: 1px solid var(--tervin-line);
 }
 
@@ -236,18 +247,99 @@
 }
 
 /*
- * The composer's band, `Tervin.dc.html:254`: everything but the prompt, in one row.
+ * The mention list, `Tervin.dc.html:242-252`: the panel headed ADDRESS A LIVE THREAD.
  *
- * The design's whole composer is 64px and one row, a text input and a send button. Ours
- * was four rows and about two hundred, because it is a launcher rather than a message
- * box and the profile, the model and the share switch are what start a Thread. The shape
- * the owner settled is two rows: the prompt at its three-line floor, and this band.
+ * The surface itself is `.overlay-surface`, which is the file completer's directly below it
+ * and is the argument that rule already makes: one elevation and one overlay corner. The
+ * design draws this panel at a 10px corner and 320px wide, and neither is taken — the corner
+ * because the product has one overlay corner on purpose and two pickers stacked six pixels
+ * apart is the worst possible place to introduce a second, and the width because ours spans
+ * the composer the way the completer under it does. A 320px panel over a 696px box would put
+ * two lists of different widths on top of each other.
  *
- * It wraps, and that is a decision rather than a default. At the design's own 1280 with
- * both side columns open the centre is about 576 wide, and the controls that may not give
- * way — a two-option `Segmented`, a switch, and a primary carrying a word — already spend
- * most of it. The alternative was eliding the switch's label, which is a control nobody
- * can read, so the band reflows instead and no fact is cut.
+ * So what is here is only what the design says and the shared rules cannot: the header's
+ * rule and inset, the row's height, and the detail's place at the far end.
+ */
+.composer-mention-head {
+  padding: var(--dc-2) var(--dc-4);
+  border-bottom: 1px solid var(--tervin-line);
+}
+
+/*
+ * The row, line 245: 36 tall, 11 of inset, 9 of gap.
+ *
+ * `.palette-row` is the rest of it — the fill that marks the current row, and nothing
+ * between rows, which is that rule's own argument about a list the eye walks down. Its
+ * padding is the surface inset and its gap is `--sp-2`; both are overridden here because
+ * this row is the design's own and has a fixed height rather than one its content sets.
+ *
+ * **Two classes and not one, and that is the cascade rather than a flourish.** This sheet
+ * loads *before* `base.css` in the bundle, so at equal specificity every value
+ * `.palette-row` also writes wins — which is exactly what `.composer-launch` below had to be
+ * corrected for after a photograph. `.composer-mentions .composer-mention` outranks
+ * `.palette-row`, so the padding and the gap below are the ones that land. jsdom applies no
+ * stylesheet at all, so nothing in the unit suite can catch this: the only check is a frame.
+ */
+.composer-mentions .composer-mention {
+  height: var(--h-36);
+  padding: 0 var(--dc-4);
+  gap: var(--dc-3);
+  /*
+   * No corner, which is `.palette-row`'s own argument rather than an exception to it: that
+   * rule takes the overlay's rung because the palette insets its list from the card, so the
+   * selection there is a free-standing rectangle. These rows reach both edges of the panel,
+   * where the rule's docblock says a corner is exactly what is not wanted — a 16px radius
+   * would leave four notches of panel showing around the highlighted row. `0` and not a
+   * token: there is no role for "square", and the panel's own corner is what clips it.
+   */
+  border-radius: 0;
+}
+
+/*
+ * The handle takes the room the state does not, and elides rather than pushing it off.
+ *
+ * A Thread's default name is the first eighty characters of the prompt that started it, so
+ * the handle is capped at thirty-two before it ever reaches this rule — this is the second
+ * bound, for the row rather than for the address. The state at the right is the shorter of
+ * the two and is what the row is scanned down, so it keeps its width.
+ */
+.composer-mention-handle {
+  flex: 1 1 auto;
+}
+
+.composer-mention-detail {
+  margin-left: auto;
+  flex: none;
+}
+
+/*
+ * The composer's band, `Tervin.dc.html:254`: the controls, in one row.
+ *
+ * The design's whole composer is 64px and one row, a text input and a send button. Ours is
+ * a launcher rather than a message box, so it carries a profile, a model and an isolation
+ * switch that the design's product has no way to need. The shape the owner settled is two
+ * rows: the prompt at its three-line floor, and this band.
+ *
+ * **This rule used to say the band wraps and that wrapping was a decision. It was not a
+ * decision; it was arithmetic against a column that was never rendered.** The figure it
+ * reasoned from was a 576px centre at 1280. Photographed at 1440x900 in Glow with the
+ * Threads column and the dock open, the column is 708, this band is 696, and the seven
+ * items in it measured 828 — so the band drew three flex lines and stood 72px tall against
+ * a tallest control of 32. The composer was four rows.
+ *
+ * What fixed it was the design's own arrangement rather than a smaller control. The
+ * isolation switch and its label, 189px, are on `.composer-launch` below, next to the
+ * sentence that says what they do; the literal runtime id, 85px with its gap, is gone
+ * because `Select` draws it on the picker's own rows; and the band rung of `Select` no
+ * longer draws a 22px tile, which is 64px across the two pickers and is `:259`'s own chip.
+ * The row measures 481 of 696 — route 122, profile 113, model 118, primary 101, four gaps
+ * of 7 — and the band is 32 tall, which is the primary.
+ *
+ * **`wrap` stays, and it is now a fallback rather than the arrangement.** Two sentences
+ * below take a whole line by `flex: 1 1 100%` and need a line to take, and a profile named
+ * eighteen characters longer than `Claude Code` will spend the 215px of slack above. A
+ * band that reflows loses no fact; a picker elided to a prefix is a name that reads as a
+ * different name, which is the rule the status bar's figures were just corrected against.
  */
 .composer-band {
   display: flex;
@@ -286,13 +378,60 @@
 }
 
 /*
- * The switch and its words are one item, so a band that reflows never splits them.
+ * An empty reason is not a line.
+ *
+ * `Button` draws `.glow-reason` as its own next sibling whenever it is disabled, and the
+ * primary here is disabled for the whole time the prompt is empty — with no sentence,
+ * because "type something first" is the box's own placeholder rather than a refusal. The
+ * rule above then makes that empty span a second flex line, and the band photographed 38
+ * tall against a tallest control of 32: six pixels of row gap spent on nothing, under a
+ * composer whose own rule is that no row is drawn empty. `:empty` is exact — a reason with
+ * a character in it still takes its line, which is the case the rule above exists for.
+ */
+.composer-band > .glow-reason:empty {
+  display: none;
+}
+
+/*
+ * The launch line: the isolation switch, then the directory the next send lands in.
+ *
+ * One line rather than two because they are one fact. The switch decides whether the agent
+ * edits the directory or a worktree of its own, and the sentence beside it is that choice
+ * written out with the path in full — which is also why the switch left the band: it was
+ * 189 of the band's 696, and its words were already on screen underneath it.
+ *
+ * `align-items: flex-start` and not `center` or `baseline`, and the second of those is the
+ * one that had to be photographed to be ruled out. The sentence names a path in full and
+ * wraps to three and four lines on a real checkout, so `center` floats the switch against
+ * the middle of a paragraph. `baseline` looked like the answer and is not: `.composer-share`
+ * is itself a flex row, so the baseline it offers is its *first item's*, and the first item
+ * is a `<button>` with no text — which put the switch level with the third line. The top
+ * edge is the one alignment that does not depend on what is inside either box.
+ *
+ * **`display: flex` is declared here rather than borrowed from `.row`, and that is the
+ * cascade rather than a preference.** This sheet loads before `base.css` in the bundle, and
+ * the two selectors have the same specificity, so every value `.row` also writes wins —
+ * `align-items: center` among them, which is how the first photograph of this line still
+ * had the switch against the paragraph's middle after the rule above said otherwise.
+ * `.composer-band` above declares its own `display: flex` for the same reason.
+ */
+.composer-launch {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+/*
+ * The switch and its words are one item, so a line that reflows never splits them.
  *
  * `.glow-toggle` draws no text at all: separated from its label across two lines it is a
  * switch announced as "switch, on" with nothing saying of what.
  */
 .composer-share {
+  display: flex;
+  align-items: center;
   flex: 0 0 auto;
+  gap: var(--dc-2);
 }
 
 /*

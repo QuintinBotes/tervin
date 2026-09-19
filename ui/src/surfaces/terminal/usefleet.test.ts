@@ -82,10 +82,20 @@ describe("the orchestration graph, in the phase that has no handoffs to draw", (
     expect(renderHook(useFleet).result.current.activity).toBe(true);
   });
 
-  it("gives_every_node_the_role_nothing_has_reported_rather_than_one_read_off_a_runtime_id", () => {
+  it("draws_no_role_on_a_node_whose_thread_carries_none_and_never_reads_one_off_a_runtime_id", () => {
+    // **The claim this replaces, and why it was wrong.** It required every node to be
+    // `custom`, on the argument that nothing reported a Role so one stand-in was as honest
+    // as another. Half of that was right and is kept: a Role is never inferred from a
+    // runtime id, because the colour would then be drawing a fact nobody established.
+    //
+    // The other half was not. `custom` is not the absence of a Role — it is one of the five
+    // somebody picks — so every node was painted the custom hue and read out as
+    // `custom: <title>`. R5 is the rule it broke: where no Role is known, nothing is drawn.
+    // The `role_*` commands landed 2026-09-19 and a Thread can carry one now, which is what
+    // makes the absence meaningful rather than universal.
     useWorkspace.setState({ threads: { thr_one: thread({ runtimeId: "codex" }) } });
     const node = renderHook(useFleet).result.current.nodes[0]!;
-    expect(node.role).toBe("custom");
+    expect(node.role).toBeUndefined();
     // The tag is the runtime's, which is a fact, and it is what the circle carries.
     expect(node.tag).toBe("COD");
   });

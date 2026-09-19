@@ -13,7 +13,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type * as api from "../../lib/api";
 import { NEW_THREAD_DRAFT, useWorkspace, type ThreadView } from "../../lib/store";
-import { abbreviatePath, describe as describeChoice, sendDestination, composerRows, useComposer, REFUSED_BY } from "./useComposer";
+import {
+  abbreviatePath,
+  addressedThread,
+  describe as describeChoice,
+  mentionHandles,
+  sendDestination,
+  composerRows,
+  threadHandle,
+  useComposer,
+  REFUSED_BY,
+} from "./useComposer";
 
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc, Channel: class {} }));
@@ -190,17 +200,16 @@ describe("the pickers that are drawn only where they can do something", () => {
 
   it("names_the_route_and_never_a_profile_beside_a_button_that_reaches_no_agent", () => {
     // `profileLine` was one field carrying `"{name} · {runtime_id}"` or, with nothing
-    // configured, the absence. The name half became a second copy of the picker's own
-    // face the moment the two sat in one band, so the field is two: the absence that
-    // stands where the control would be, and the runtime the picker does not name. The
-    // claim is unchanged — neither is drawn beside a button that reaches no agent.
+    // configured, the absence. Both halves of the name became second copies of what the
+    // picker already draws — the name on its closed face, the runtime on every row — and
+    // what is left is the absence that stands where the control would be. The claim is
+    // unchanged: it is not drawn beside a button that reaches no agent.
     const result = over(null);
     expect(result.current.profileAbsence).not.toBeNull();
     expect(result.current.routeNote).toBeNull();
 
     act(() => result.current.onRoute("terminal"));
     expect(result.current.profileAbsence).toBeNull();
-    expect(result.current.profileRuntime).toBeNull();
     expect(result.current.routeNote).toContain("Nothing runs until you press Return there");
     // A directory sentence about an agent, beside a button that reaches none, is the
     // fake parity DESIGN.md rejects.
@@ -215,10 +224,10 @@ describe("the pickers that are drawn only where they can do something", () => {
     const none = over(null);
     expect(none.current.hasProfiles).toBe(false);
     expect(none.current.profileAbsence).toBe("No agent profile configured");
-    expect(none.current.profileRuntime).toBeNull();
 
-    // And with one configured the picker is the control, its face carries the name, and
-    // what is drawn beside it is the one fact the face does not hold.
+    // And with one configured the picker is the control and the absence goes. The runtime
+    // is not a field beside it any more: it is `note` on the row the picker draws, which
+    // is asserted below on `profileGroups` rather than on a second copy in the band.
     act(() => {
       useWorkspace.setState({
         agents: {
@@ -244,7 +253,14 @@ describe("the pickers that are drawn only where they can do something", () => {
     });
     expect(none.current.hasProfiles).toBe(true);
     expect(none.current.profileAbsence).toBeNull();
-    expect(none.current.profileRuntime).toBe("claude");
+    // The runtime, where it is now the only copy of itself: on the row, as the `note`
+    // `Select` draws muted at the row's right. A second rendering of it on the closed
+    // field was the literal `claude-code` beside a control reading `Claude Code`, and it
+    // was 85px of a band that had 696.
+    expect(none.current.profileGroups[0]!.rows[0]).toMatchObject({
+      label: "Claude Code",
+      note: "claude",
+    });
   });
 });
 
@@ -325,5 +341,72 @@ describe("the sentences the composer is built from", () => {
     // Guessing would put Tervin's name on another runtime's decision, or the reverse.
     expect(REFUSED_BY.unattributed).not.toContain("Tervin");
     expect(REFUSED_BY.tervin_rules).toContain("Tervin");
+  });
+});
+
+describe("the handle a mention addresses a Thread by", () => {
+  it("is_the_threads_own_name_with_everything_a_prompt_cannot_carry_hyphenated", () => {
+    // The design's rule is `name.toLowerCase().replace(/\s+/g, "-")`, which is right for
+    // names made of words. Ours have to survive being read back out of a prompt by
+    // `addressedThread`'s `[\w-]+`, so a slash, a quote or a colon becomes the same hyphen
+    // a space does — otherwise the row would insert an address that matches nothing.
+    expect(threadHandle("Claude Code", "thr_1")).toBe("claude-code");
+    expect(threadHandle("fix  the   parser", "thr_1")).toBe("fix-the-parser");
+    expect(threadHandle("ui/src: the well's floor", "thr_1")).toBe("ui-src-the-well-s-floor");
+    // A title of punctuation slugifies to nothing, and the id is a real identifier for that
+    // Thread rather than an invented name. A row with no handle could not be picked at all.
+    expect(threadHandle("???", "thr_xyz")).toBe("thr-xyz");
+  });
+
+  it("is_capped_at_a_word_boundary_because_a_thread_is_named_by_the_prompt_that_started_it", () => {
+    // `threadStart` writes `task_title: text.slice(0, 80)`, so the ordinary Thread in this
+    // product is called the first eighty characters of a sentence. The capped string is the
+    // handle — drawn, inserted and matched — rather than an abbreviation of a truer one.
+    const long = threadHandle(
+      "rewrite the OSC scanner so a marker can split across two reads",
+      "thr_1",
+    );
+    expect(long.length).toBeLessThanOrEqual(32);
+    expect(long).toBe("rewrite-the-osc-scanner-so-a");
+    // Cut at a hyphen, so the last word is whole rather than sliced into something that
+    // reads as a different word.
+    expect(long.endsWith("-")).toBe(false);
+  });
+
+  it("numbers_a_handle_two_threads_would_otherwise_share_rather_than_drawing_it_twice", () => {
+    // `Tervin.dc.html`'s own mention list draws `@claude-code` twice. Two identical rows
+    // addressing two different sessions is worse than either alternative: the text can only
+    // reach one of them, and the row that misses gives no sign.
+    const handles = mentionHandles([
+      { id: "a", title: "Claude Code" },
+      { id: "b", title: "claude code" },
+      // And a Thread genuinely named this cannot collide with the disambiguation of the one
+      // before it, which is why the loop runs until the candidate is free.
+      { id: "c", title: "Claude Code 2" },
+    ]);
+    expect(handles.map((row) => row.handle)).toEqual([
+      "claude-code",
+      "claude-code-2",
+      "claude-code-2-2",
+    ]);
+  });
+
+  it("addresses_the_first_known_handle_in_the_prompt_and_nothing_that_is_not_one", () => {
+    const handles = new Map([
+      ["claude-code", "thr_a"],
+      ["gemini-cli", "thr_b"],
+    ]);
+    expect(addressedThread("@gemini-cli look at this", handles)?.thread).toBe("thr_b");
+    // Wherever it is in the text, because the list opens wherever the design opens it and a
+    // row that inserted text and routed nothing is the thing R2's second half was refused
+    // for. The sentence under the band is what makes that visible before the press.
+    expect(addressedThread("ask @claude-code about it", handles)?.thread).toBe("thr_a");
+    // The token is what a handle is made of, so the comma stays in the prompt.
+    expect(addressedThread("@gemini-cli, please", handles)?.handle).toBe("gemini-cli");
+    // A name nobody is running is a word in a prompt, not an address.
+    expect(addressedThread("@codex-cli look at this", handles)).toBeNull();
+    // And an at sign inside a word is not a mention at all — an email address must not
+    // redirect a prompt.
+    expect(addressedThread("write to dev@gemini-cli", handles)).toBeNull();
   });
 });

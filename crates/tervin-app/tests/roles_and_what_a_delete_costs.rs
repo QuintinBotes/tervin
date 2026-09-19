@@ -1,0 +1,616 @@
+//! A Role belongs to one project, carries a tile somebody chose, and says what deleting
+//! it costs before it costs it.
+//!
+//! These are claims about `role_list`, `role_save` and `role_delete`, driven through the
+//! extracted bodies rather than the `#[tauri::command]` wrappers, for the reason
+//! `board_tasks_and_the_plan_gate.rs` gives: a command takes a `State`, a `State` exists
+//! only inside a webview call, and a rule only a command can reach is a rule no test can
+//! drive.
+//!
+//! A real SQLite board in a real temporary directory throughout, and two project
+//! directories wherever the claim is about scope, because `paths::board_db()` is one file
+//! for the whole machine and a scope tested against one project is not tested at all.
+//!
+//! **The store's own tests already hold the store's half** — the upsert, the unique key,
+//! the migration, and that a delete unassigns rather than refuses. What is here is the
+//! half the command layer decides: which project a save lands in, which glyphs a new Role
+//! may have, which colours are written at all, and that the number offered before a delete
+//! and the number a delete reports are two different answers.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use tervin_app::work::{self, RoleDraft, TaskDraft, TaskQuery};
+use tervin_work::{ExecutionMode, Role, RoleGlyph, RoleId, Store as Board};
+
+/// One board, and as many project directories as a claim needs.
+///
+/// A file rather than `open_in_memory`, for the reason the store's own tests give: the
+/// migration is half of what every open exercises, and a database created empty each time
+/// is never the file that already existed.
+struct Fixture {
+    dir: tempfile::TempDir,
+    board: Board,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let board = Board::open(&dir.path().join("board.sqlite3")).expect("a board");
+        Self { dir, board }
+    }
+
+    /// A project directory with the given name, and the key `work.rs` scopes it by.
+    fn project(&self, name: &str) -> (PathBuf, String) {
+        let root = self.dir.path().join(name);
+        std::fs::create_dir_all(&root).expect("the project directory");
+        let key = std::fs::canonicalize(&root)
+            .unwrap_or_else(|_| root.clone())
+            .display()
+            .to_string();
+        (root, key)
+    }
+
+    /// A Role written straight to the store, for the two states a command cannot produce:
+    /// a row at the empty project root, and one with no glyph.
+    fn legacy_role(&self, name: &str) -> RoleId {
+        let now = tervin_core::now();
+        let role = Role {
+            id: RoleId::new(),
+            // What the schema-4 migration writes: not a guess at which project the Role
+            // was for, but the record that it was for none in particular.
+            project_root: String::new(),
+            name: name.to_string(),
+            colour: "#7C5CFF".to_string(),
+            glyph: None,
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: "Read the spec before touching the store.".to_string(),
+            handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
+            subagent_policy: "none".to_string(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.board.save_role(&role).expect("a legacy role row");
+        role.id
+    }
+}
+
+/// The plainest draft there is: a new Role with every required answer given.
+fn draft(name: &str) -> RoleDraft {
+    RoleDraft {
+        id: None,
+        name: name.to_string(),
+        colour: "#3CC9A7".to_string(),
+        glyph: Some(RoleGlyph::Tester),
+        default_mode: ExecutionMode::SingleAgent,
+        instructions: String::new(),
+        handoff_rules: Vec::new(),
+        subagent_policy: String::new(),
+    }
+}
+
+/// A Task on `project` holding `role`, archived or not.
+fn task_holding(f: &Fixture, project: &str, title: &str, role: &RoleId, archived: bool) {
+    let card = work::create_task(
+        &f.board,
+        project,
+        &TaskDraft {
+            spec_id: None,
+            title: title.to_string(),
+            body: String::new(),
+            role_id: Some(role.as_str().to_string()),
+            execution_mode: None,
+            isolation: None,
+        },
+    )
+    .expect("a filed card");
+    if archived {
+        work::archive_task(&f.board, project, &card.task.id).expect("archived");
+    }
+}
+
+#[test]
+fn a_role_is_saved_into_the_open_project_and_is_not_offered_in_another() {
+    // Ruling R11 reaching the command layer. The store is scoped; what this asserts is
+    // that the scope a save writes is the host's own project and never the caller's.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let (_, theirs) = f.project("forge");
+
+    let saved =
+        work::save_role(&f.board, &mine, &draft("Tester"), tervin_core::now()).expect("a new Role");
+    assert_eq!(saved.role.project_root, mine);
+    assert!(
+        saved.role.id.as_str().starts_with("role_"),
+        "the host minted no id: {}",
+        saved.role.id
+    );
+
+    let here = work::list_roles(&f.board, &mine).expect("a listing");
+    assert_eq!(
+        here.iter()
+            .map(|view| view.role.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Tester"]
+    );
+    assert!(
+        work::list_roles(&f.board, &theirs)
+            .expect("a listing")
+            .is_empty(),
+        "another project's launch picker was offered this project's Role"
+    );
+
+    // Nothing holds it, and the prediction says so rather than being absent.
+    assert_eq!(here[0].usage.live, 0);
+    assert_eq!(here[0].usage.archived, 0);
+}
+
+#[test]
+fn a_role_another_project_holds_is_not_this_ones_to_edit_or_delete() {
+    // The half an id in a stale webview reaches. It matters more for a Role than for a
+    // Task, because the store's upsert writes `project_root` from the row it is given —
+    // deliberately, since that is how a pre-schema-5 Role is bound — so an unscoped edit
+    // would not fail, it would *take* the Role.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let (_, theirs) = f.project("forge");
+
+    let elsewhere = work::save_role(&f.board, &theirs, &draft("Reviewer"), tervin_core::now())
+        .expect("a Role on the other board")
+        .role;
+
+    let stolen = RoleDraft {
+        id: Some(elsewhere.id.as_str().to_string()),
+        name: "Mine now".to_string(),
+        ..draft("unused")
+    };
+    let refused = work::save_role(&f.board, &mine, &stolen, tervin_core::now())
+        .expect_err("another project's Role was edited from here");
+    assert_eq!(refused.code, "no_such_role");
+    assert!(
+        !refused.message.contains("forge"),
+        "the refusal named somebody else's project: {}",
+        refused.message
+    );
+
+    let delete = work::delete_role(&f.board, &mine, &elsewhere.id)
+        .expect_err("another project's Role was deleted from here");
+    assert_eq!(delete.code, "no_such_role");
+
+    // Untouched, which is what the two refusals are for.
+    let survivor = f
+        .board
+        .role(&theirs, &elsewhere.id)
+        .expect("a read")
+        .expect("the Role is still there");
+    assert_eq!(survivor, elsewhere);
+}
+
+#[test]
+fn an_edit_keeps_the_creation_time_and_every_column_the_form_carried() {
+    // The store fixed the conflict clause; this is the other half, that the value written
+    // back is the one read out rather than a fresh timestamp from a form. And that all
+    // three of the text columns make the crossing, since a payload that omitted two of
+    // them is the defect the single `role_save` command exists to make unwritable.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    let first = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            instructions: "Run the suite before you answer.".to_string(),
+            handoff_rules: vec![
+                "hand to Reviewer".to_string(),
+                "never to Planner".to_string(),
+            ],
+            subagent_policy: "one, for search".to_string(),
+            ..draft("Tester")
+        },
+        tervin_core::now(),
+    )
+    .expect("a new Role")
+    .role;
+
+    let later = first.created_at + chrono::Duration::hours(3);
+    let edited = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            id: Some(first.id.as_str().to_string()),
+            name: "Tester".to_string(),
+            colour: "#FF9F1C".to_string(),
+            glyph: Some(RoleGlyph::Reviewer),
+            default_mode: ExecutionMode::SupervisedMultiAgent,
+            instructions: "Run the suite before you answer.".to_string(),
+            handoff_rules: vec![
+                "hand to Reviewer".to_string(),
+                "never to Planner".to_string(),
+            ],
+            subagent_policy: "one, for search".to_string(),
+        },
+        later,
+    )
+    .expect("an edit")
+    .role;
+
+    assert_eq!(edited.id, first.id, "the edit minted a second Role");
+    assert_eq!(
+        edited.created_at, first.created_at,
+        "the edit moved the creation time forward"
+    );
+    assert_eq!(edited.updated_at, later);
+    assert_eq!(edited.colour, "#FF9F1C");
+    assert_eq!(edited.glyph, Some(RoleGlyph::Reviewer));
+    assert_eq!(edited.default_mode, ExecutionMode::SupervisedMultiAgent);
+    assert_eq!(edited.instructions, "Run the suite before you answer.");
+    assert_eq!(edited.handoff_rules.len(), 2);
+    assert_eq!(edited.subagent_policy, "one, for search");
+
+    // Through a listing as well, because that is what the interface reads.
+    let listed = work::list_roles(&f.board, &project).expect("a listing");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].role, edited);
+}
+
+#[test]
+fn a_new_role_must_name_a_tile_and_a_role_that_has_one_cannot_lose_it() {
+    // R12 at the layer that owns it. `None` is this build's record that a row was written
+    // before the column existed; minting one for a Role somebody is creating in front of a
+    // picker of five would manufacture that record, and `Custom` is the answer for "none
+    // of the other four" so there is always one available.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    let refused = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            glyph: None,
+            ..draft("Refactorer")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a new Role was saved with no tile");
+    assert_eq!(refused.code, "glyph_required");
+    assert!(
+        refused.message.contains("Custom"),
+        "the refusal did not name the way out: {}",
+        refused.message
+    );
+    assert!(
+        work::list_roles(&f.board, &project)
+            .expect("a listing")
+            .is_empty(),
+        "the refused Role was written anyway"
+    );
+
+    let has_one = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect("a new Role")
+        .role;
+    let stripped = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            id: Some(has_one.id.as_str().to_string()),
+            glyph: None,
+            ..draft("Tester")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a Role's tile was removed");
+    assert_eq!(stripped.code, "glyph_required");
+    assert_eq!(
+        f.board
+            .role(&project, &has_one.id)
+            .expect("a read")
+            .expect("the Role")
+            .glyph,
+        Some(RoleGlyph::Tester),
+        "the refused save changed the row"
+    );
+}
+
+#[test]
+fn a_role_written_before_the_column_keeps_no_tile_through_a_rename_and_is_bound_by_it() {
+    // The one case `None` is permitted on a save, and the reason: renaming or binding a
+    // pre-schema-5 Role must not force somebody to invent a shape for a row they did not
+    // write. Binding is the same save, because `project_root` is in the store's update set
+    // for exactly this route.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let (_, theirs) = f.project("forge");
+
+    let legacy = f.legacy_role("Reviewer");
+    for project in [&mine, &theirs] {
+        let listed = work::list_roles(&f.board, project).expect("a listing");
+        assert_eq!(
+            listed.len(),
+            1,
+            "a Role at the empty root is offered in every project, which is the reach it had"
+        );
+        assert_eq!(listed[0].role.glyph, None);
+        assert_eq!(listed[0].role.project_root, "");
+    }
+
+    let renamed = work::save_role(
+        &f.board,
+        &mine,
+        &RoleDraft {
+            id: Some(legacy.as_str().to_string()),
+            name: "Reviewer (old)".to_string(),
+            colour: "#7C5CFF".to_string(),
+            glyph: None,
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: "Read the spec before touching the store.".to_string(),
+            handoff_rules: vec!["hand to Reviewer when the tests pass".to_string()],
+            subagent_policy: "none".to_string(),
+        },
+        tervin_core::now(),
+    )
+    .expect("a legacy Role renamed without a tile being invented")
+    .role;
+
+    assert_eq!(renamed.glyph, None, "a shape was invented for the row");
+    assert_eq!(
+        renamed.project_root, mine,
+        "saving a Role at the empty root did not bind it to this project"
+    );
+    assert!(
+        work::list_roles(&f.board, &theirs)
+            .expect("a listing")
+            .is_empty(),
+        "a bound Role is still offered to every other project"
+    );
+}
+
+#[test]
+fn a_colour_the_drawing_cannot_read_is_refused_rather_than_stored() {
+    // `Role.colour` has exactly one reader and it sets the string as an inline background.
+    // An unparseable value is a swatch that is simply not there, with nothing said, so the
+    // refusal happens on the write where there is somebody to tell.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    for bad in [
+        "",
+        "  ",
+        "rebeccapurple",
+        "rgb(124, 92, 255)",
+        "var(--tervin-role-tester)",
+        "#12",
+        "#12345",
+        "#7C5CFG",
+        "7C5CFF",
+        "#7C5CFF; background-image: url(https://example.invalid/x.png)",
+    ] {
+        let refused = work::save_role(
+            &f.board,
+            &project,
+            &RoleDraft {
+                colour: bad.to_string(),
+                ..draft("Tester")
+            },
+            tervin_core::now(),
+        )
+        .expect_err("a colour the one reader cannot draw was stored");
+        assert_eq!(refused.code, "bad_colour", "for {bad:?}");
+    }
+
+    // The four lengths CSS hex notation has, and the space around one of them.
+    for good in ["#abc", "#abcd", "#7C5CFF", "#7c5cffcc", "  #3CC9A7  "] {
+        let saved = work::save_role(
+            &f.board,
+            &project,
+            &RoleDraft {
+                name: format!("Role {good}"),
+                colour: good.to_string(),
+                ..draft("unused")
+            },
+            tervin_core::now(),
+        )
+        .expect("a hex colour")
+        .role;
+        assert_eq!(
+            saved.colour,
+            good.trim(),
+            "the colour was rewritten on the way through"
+        );
+    }
+}
+
+#[test]
+fn a_name_another_role_in_this_project_holds_is_refused_and_nothing_is_merged() {
+    // The refusal the editor has to draw, and the sentence it draws. The store's own test
+    // holds that no row is merged; what this adds is that the command reports it as a name
+    // to change rather than as a board that could not be written to.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    let first = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect("a new Role")
+        .role;
+    let refused = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect_err("two Roles in one project took one name");
+    assert_eq!(refused.code, "role_name_taken");
+    assert!(
+        refused.message.contains("already called"),
+        "the refusal did not say what was wrong: {}",
+        refused.message
+    );
+
+    let listed = work::list_roles(&f.board, &project).expect("a listing");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].role, first, "the refused save changed the row");
+}
+
+#[test]
+fn the_count_offered_before_a_delete_and_the_count_it_returns_are_separate_answers() {
+    // R13's whole point. The listing carries a prediction, the delete reports what it did,
+    // and reporting the first as the second would be a prediction dressed as an
+    // observation — so the board is changed between the two here, and the two numbers
+    // differ. The live/archived split is the second half: `task_archive` keeps `role_id`
+    // and the board hides archived cards, so one total would name cards nobody can see.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    let role = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect("a new Role")
+        .role;
+    task_holding(&f, &project, "On the board", &role.id, false);
+    task_holding(&f, &project, "Off the board", &role.id, true);
+
+    let predicted = work::list_roles(&f.board, &project).expect("a listing")[0].usage;
+    assert_eq!(predicted.live, 1);
+    assert_eq!(predicted.archived, 1);
+
+    // Somebody files another card against the Role while the confirmation is open.
+    task_holding(&f, &project, "Filed while you decided", &role.id, false);
+
+    let happened = work::delete_role(&f.board, &project, &role.id).expect("the delete");
+    assert_eq!(
+        happened.live, 2,
+        "the delete reported the count it was predicted to cost, not the one it cost"
+    );
+    assert_eq!(happened.archived, 1);
+
+    // The Tasks keep everything except the Role, which is what the schema said.
+    let cards = work::list_tasks(
+        &f.board,
+        &project,
+        &TaskQuery {
+            include_archived: true,
+            ..TaskQuery::default()
+        },
+    )
+    .expect("a listing");
+    assert_eq!(cards.len(), 3);
+    for card in &cards {
+        assert_eq!(
+            card.task.role_id, None,
+            "{} kept a deleted Role",
+            card.task.key
+        );
+    }
+    assert!(
+        work::list_roles(&f.board, &project)
+            .expect("a listing")
+            .is_empty(),
+        "the Role survived its own delete"
+    );
+}
+
+#[test]
+fn a_role_that_is_gone_is_not_deleted_twice() {
+    // What the interface does when two windows are open on one board, and the reason the
+    // refusal is the same sentence as another project's: from here the two are one fact.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    let role = work::save_role(&f.board, &project, &draft("Tester"), tervin_core::now())
+        .expect("a new Role")
+        .role;
+    work::delete_role(&f.board, &project, &role.id).expect("the first delete");
+
+    let again = work::delete_role(&f.board, &project, &role.id).expect_err("deleted twice");
+    assert_eq!(again.code, "no_such_role");
+
+    // And an edit of the same absent row, which is the other way a stale picker reaches it.
+    let edit = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            id: Some(role.id.as_str().to_string()),
+            ..draft("Tester")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a Role that is gone was edited");
+    assert_eq!(edit.code, "no_such_role");
+}
+
+#[test]
+fn a_role_with_no_name_is_refused_and_a_name_is_trimmed_before_the_key_sees_it() {
+    // The unique key is `(project_root, name)`, so `"Tester "` and `"Tester"` are one name
+    // to a reader and two to SQLite. Trimming is where that is settled; a bound on the
+    // length is the other half, because the name is drawn on one line in three places.
+    let f = Fixture::new();
+    let (_, project) = f.project("tervin");
+
+    for blank in ["", "   ", "\t\n"] {
+        let refused = work::save_role(
+            &f.board,
+            &project,
+            &RoleDraft {
+                name: blank.to_string(),
+                ..draft("unused")
+            },
+            tervin_core::now(),
+        )
+        .expect_err("a Role with no name");
+        assert_eq!(refused.code, "empty_role_name");
+    }
+
+    let saved = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            name: "  Tester  ".to_string(),
+            ..draft("unused")
+        },
+        tervin_core::now(),
+    )
+    .expect("a padded name")
+    .role;
+    assert_eq!(saved.name, "Tester");
+
+    let collides = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            name: "Tester ".to_string(),
+            ..draft("unused")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a second Role took the same name with a space on it");
+    assert_eq!(collides.code, "role_name_taken");
+
+    let too_long = work::save_role(
+        &f.board,
+        &project,
+        &RoleDraft {
+            name: "R".repeat(61),
+            ..draft("unused")
+        },
+        tervin_core::now(),
+    )
+    .expect_err("a name longer than a label");
+    assert_eq!(too_long.code, "role_name_too_long");
+}
+
+#[test]
+fn a_launch_preview_offers_this_projects_roles_and_not_the_machines() {
+    // The sentence `LaunchModal.tsx` draws when the list is empty — "No roles are defined
+    // in this project" — is true only if the picker is filled from a scoped read. It is
+    // asserted here rather than in the UI because the scope is the host's.
+    let f = Fixture::new();
+    let (_, mine) = f.project("tervin");
+    let (_, theirs) = f.project("forge");
+
+    work::save_role(&f.board, &mine, &draft("Tester"), tervin_core::now()).expect("mine");
+    work::save_role(&f.board, &theirs, &draft("Reviewer"), tervin_core::now()).expect("theirs");
+    // And one written before the column, which belongs to no project and is offered to all
+    // of them. The picker draws it beside this project's own, which is the reach it had.
+    f.legacy_role("Planner");
+
+    let offered: HashSet<String> = work::list_roles(&f.board, &mine)
+        .expect("a listing")
+        .into_iter()
+        .map(|view| view.role.name)
+        .collect();
+    assert_eq!(
+        offered,
+        HashSet::from(["Tester".to_string(), "Planner".to_string()]),
+        "the picker offered another project's Role, or dropped the unbound one"
+    );
+}

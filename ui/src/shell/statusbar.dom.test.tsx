@@ -242,6 +242,12 @@ beforeEach(() => {
   // no assertion in this file depends on whether that call happened to have landed.
   // `restoreMocks` in `vite.config.ts` puts it back after each one.
   vi.spyOn(api, "systemLoad").mockReturnValue(new Promise<api.SystemLoad>(() => {}));
+  // And the same for the two versions, for the same reason and with one addition: this
+  // one is asked exactly once per mount rather than on a timer, so a test that let it
+  // settle would be asserting over a band that had grown two fields the test never asked
+  // about — including the two absence sentences, which are the longest strings this line
+  // can hold.
+  vi.spyOn(api, "toolchain").mockReturnValue(new Promise<api.Toolchain>(() => {}));
 
   useWorkspace.setState({
     // The bar is drawn under the Terminal well and nowhere else, so every claim below
@@ -696,6 +702,92 @@ describe("the isolation indicator", () => {
     expect(el.querySelector('[data-testid="bar-isolation"]')?.getAttribute("title")).toContain(
       "its own worktree on tervin/thr_bar",
     );
+    // And the checkout itself, in full. One word cannot carry it, and it is the fact that
+    // tells one Thread's worktree from another's.
+    expect(el.querySelector('[data-testid="bar-isolation"]')?.getAttribute("title")).toContain(
+      "/Users/dev/Library/Application Support/tervin/worktrees/thr_bar",
+    );
+  });
+
+  it("is_a_readout_rather_than_a_control", () => {
+    // The composer keeps the switch; what moved here is the statement of its consequence.
+    // A field that looked pressable would be offering to change where an agent's edits
+    // land from a line that cannot do it, which is a silent disabled control with extra
+    // steps.
+    useWorkspace.setState({
+      threads: { [THREAD]: thread({ placement: ISOLATED }) },
+      activeThreadId: THREAD,
+    });
+    const field = bar().querySelector('[data-testid="bar-isolation"]')!;
+
+    expect(field.tagName).toBe("SPAN");
+    expect(field.querySelector("button")).toBeNull();
+    expect(field.getAttribute("role")).toBeNull();
+    // And text rather than a box, which is the same decision twice. A bordered pill among
+    // plain fields is the one thing on this line that looks pressable; it is also an
+    // atomic inline box, and `.truncate` clips one of those with no ellipsis instead of
+    // eliding it. The band is over its width at the sizes this field now has to hold, so
+    // the field that loses its end silently is not an acceptable one.
+    expect(field.childElementCount, "the tier is drawn as a box rather than as text").toBe(0);
+    expect(field.className).toContain("truncate");
+  });
+
+  it("names the other tier as the place it is rather than as a word with the subject missing", () => {
+    // The field drew one word and nothing else, which made "editing your own tree
+    // directly" and "Tervin did not place this Thread" the same blank. They are not the
+    // same: one is a tier and the other is an absence of evidence, and the design puts a
+    // tier here.
+    //
+    // "Project directory" and not the Deck's "Shared". The Deck has a column header to
+    // supply the subject and this band has none, so "Shared" here leaves the question in
+    // the word — shared with whom. It is also what the switch behind it is called, so the
+    // control and the statement of its consequence name one place.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          placement: {
+            kind: "shared",
+            path: "/Users/dev/proj",
+            reason: "This directory is not a git repository, so there was no worktree to cut.",
+          },
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = bar();
+
+    expect(slot(el, "bar-isolation")).toBe("Project directory");
+    // Tervin's own reason for sharing, not one this band wrote: sharing happens because it
+    // was asked for, because the directory is not a repository, because the repository has
+    // no commits, or because git refused, and those are four different sentences.
+    expect(el.querySelector('[data-testid="bar-isolation"]')?.getAttribute("title")).toContain(
+      "This directory is not a git repository",
+    );
+    expect(el.querySelector('[data-testid="bar-isolation"]')?.getAttribute("title")).toContain(
+      "/Users/dev/proj",
+    );
+  });
+
+  it("does_not_withhold_a_shared_tier_because_the_runtime_reported_a_different_directory", () => {
+    // The asymmetry, asserted rather than left to the comment. The isolated arm is
+    // withheld when the runtime contradicts it, because that claim is the one that can
+    // over-promise. Sharing promises nothing, so there is nothing a contradiction could
+    // take away, and withholding it would replace a true statement with a blank.
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          placement: {
+            kind: "shared",
+            path: "/Users/dev/proj",
+            reason: "You asked for the project directory.",
+          },
+          info: info({ cwd: "/somewhere/else/entirely" }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+
+    expect(slot(bar(), "bar-isolation")).toBe("Project directory");
   });
 
   it("says nothing where no checkout was watched being made, and nothing where the runtime left it", () => {
@@ -722,6 +814,198 @@ describe("the isolation indicator", () => {
       }),
     );
     expect(bar().querySelector('[data-testid="bar-isolation"]')).toBeNull();
+  });
+});
+
+/**
+ * The runtime and the package manager at the left of the strip.
+ *
+ * These two were absent from the band for a reason the file's own header recorded as
+ * right at the time: nothing in the tree read `node --version`, and a version drawn from
+ * nothing is the shape of claim the honesty rule refuses. `tervin-app/src/toolchain.rs` is
+ * the source now, and what these hold is the shape of what it may say — three sentences,
+ * with the two that are not a version kept apart.
+ */
+describe("the two versions the strip draws", () => {
+  /** What the design's own strip reads. */
+  function versions(over: Partial<api.Toolchain> = {}): api.Toolchain {
+    return {
+      node: { state: "version", text: "v22.11.0", note: "Reported by /opt/homebrew/bin/node itself." },
+      pnpm: { state: "version", text: "10.32.1", note: "Reported by /opt/homebrew/bin/pnpm itself." },
+      ...over,
+    };
+  }
+
+  /** The band, with one answer from the host already delivered. */
+  async function withVersions(chain: api.Toolchain): Promise<HTMLElement> {
+    vi.spyOn(api, "toolchain").mockResolvedValue(chain);
+    const el = bar();
+    // Asked on mount and answered on a microtask; nothing is drawn before it lands, which
+    // is its own claim below.
+    await act(async () => {});
+    return el;
+  }
+
+  it("prints_what_each_program_printed_rather_than_a_version_written_here", async () => {
+    const el = await withVersions(versions());
+
+    // The design's own strip, and the `v` on one and not the other is the programs' own:
+    // `node --version` prints `v22.11.0` and `pnpm --version` prints `10.32.1`. A band
+    // that normalised either would be inventing a version string rather than reporting
+    // one, and the two would then disagree with what the user sees in their own shell.
+    expect(slot(el, "bar-node")).toBe("node v22.11.0");
+    expect(slot(el, "bar-pnpm")).toBe("pnpm 10.32.1");
+    // Which install this came from, which is the only thing that tells two of them apart
+    // on a machine with a version manager.
+    expect(el.querySelector('[data-testid="bar-node"]')!.getAttribute("title")).toContain(
+      "/opt/homebrew/bin/node",
+    );
+  });
+
+  it("an_absence_it_observed_and_one_it_could_not_check_are_different_sentences", async () => {
+    // The claim this whole field is most able to get wrong, and the most expensive one.
+    // `not_installed` is an observation: the login shell answered and neither PATH has
+    // it. `unknown` is "Tervin could not check", and drawing the first on the evidence of
+    // the second is Tervin's own short PATH worded as the user's mistake — the defect
+    // `tervin_core::binaries` exists to remove, one field along.
+    const el = await withVersions(
+      versions({
+        node: { state: "not_installed", reason: "`node` is not installed: it is on neither Tervin's PATH nor your login shell's PATH." },
+        pnpm: { state: "unknown", reason: "`pnpm` was not found on the PATH Tervin was started with, and your login shell's PATH could not be read ($SHELL is not set), so Tervin cannot tell whether it is installed." },
+      }),
+    );
+
+    expect(slot(el, "bar-node")).toBe("node not installed");
+    expect(slot(el, "bar-pnpm")).toBe("pnpm version unknown");
+    // And the one that was not checked never says the word that means it was.
+    expect(slot(el, "bar-pnpm")).not.toContain("not installed");
+    expect(el.querySelector('[data-testid="bar-pnpm"]')!.getAttribute("title")).toContain(
+      "cannot tell whether it is installed",
+    );
+  });
+
+  it("a_version_holds_its_width_and_a_sentence_about_one_gives_way", async () => {
+    // The rule the two load figures already carry, decided per state rather than per
+    // field. `node v22…` is `CPU 5…`: 22.11.0 and 22.9.1 ellipse to the same string and
+    // the reader has no way to tell which is installed. A sentence is prose, and prose
+    // survives an ellipsis, so it shrinks like every other slot on the line.
+    const el = await withVersions(
+      versions({ pnpm: { state: "not_installed", reason: "`pnpm` is not installed." } }),
+    );
+
+    expect(`node flex=${el.querySelector<HTMLElement>('[data-testid="bar-node"]')!.style.flex}`).toBe(
+      "node flex=0 0 auto",
+    );
+    expect(el.querySelector<HTMLElement>('[data-testid="bar-pnpm"]')!.style.flex).toBe("");
+    // Both are still `.truncate` with a title, which is the band's rule over every field
+    // and is what keeps the shrink an ellipsis rather than a second line.
+    for (const id of ["bar-node", "bar-pnpm"]) {
+      const field = el.querySelector(`[data-testid="${id}"]`)!;
+      expect(field.className, `${id} left the band's truncation rule`).toContain("truncate");
+      expect(field.getAttribute("title"), `${id} has nothing to read the whole value from`).toBeTruthy();
+    }
+  });
+
+  it("says_the_version_is_unknown_for_a_payload_the_interface_cannot_read", async () => {
+    // The union in `api.ts` is written by hand and the host's enum is written in Rust,
+    // and nothing compiles the two against each other. A renamed variant or a fourth arm
+    // arrives as a shape this component has never seen; without an arm for it the switch
+    // returns `undefined` and the band throws inside render. "Do not drop what you cannot
+    // classify" is the rule, and the honest sentence is that the version is unknown.
+    const el = await withVersions(
+      versions({
+        // Deliberately not a member of the union: this is the host being newer than the
+        // interface, which no fixture that type-checks could otherwise express.
+        node: { state: "throttled", retry_after: 30 } as unknown as api.ToolVersion,
+      }),
+    );
+
+    expect(slot(el, "bar-node")).toBe("node version unknown");
+    expect(slot(el, "bar-node")).not.toContain("not installed");
+    // And the payload is kept rather than swallowed, so whoever looks can see what
+    // actually arrived.
+    expect(el.querySelector('[data-testid="bar-node"]')!.getAttribute("title")).toContain(
+      "throttled",
+    );
+  });
+
+  it("draws_nothing_at_all_until_the_host_has_answered", () => {
+    // The default spy never settles, which is the state between mount and the answer. A
+    // slot holding a dash is a gap in a line read left to right; one holding a version
+    // nothing has reported yet is worse than that.
+    const el = bar();
+    expect(el.querySelector('[data-testid="bar-node"]')).toBeNull();
+    expect(el.querySelector('[data-testid="bar-pnpm"]')).toBeNull();
+  });
+
+  it("leads_the_line_in_the_order_the_design_draws_them", async () => {
+    // The design's left cluster is the runtime, the package manager and where the edits
+    // land, in that order, and it is the first thing on the strip. The pane's own facts
+    // follow. Order is a claim this band can lose silently — a field moved while editing
+    // the one beside it reads as working software — so it is held here rather than in a
+    // comment.
+    useWorkspace.setState({
+      environment: environment(),
+      panes: { pane_1: pane() },
+      tabs: [tab()],
+      activeTabId: "tab_1",
+      threads: {
+        [THREAD]: thread({
+          placement: {
+            kind: "isolated",
+            worktree: {
+              path: "/w/thr_bar",
+              cwd: "/w/thr_bar",
+              repo: "/Users/dev/proj",
+              branch: "tervin/thr_bar",
+            },
+          },
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    const el = await withVersions(versions());
+
+    const ids = [...el.querySelectorAll("[data-testid]")].map((n) => n.getAttribute("data-testid"));
+    expect(ids.slice(0, 4)).toEqual(["bar-node", "bar-pnpm", "bar-isolation", "bar-shell"]);
+  });
+
+  it("asks_once_rather_than_on_a_timer_because_a_version_is_not_a_measurement", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = vi.spyOn(api, "toolchain").mockResolvedValue(versions());
+      render(<StatusBar />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(asked).toHaveBeenCalledTimes(1);
+
+      // Long past the interval the two figures beside these are read on. A version
+      // changes when somebody installs a different one, which they do from a shell this
+      // window is not watching, so polling for it would be spending subprocesses to
+      // re-learn something the host already knows.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MACHINE_POLL_MS * 10);
+      });
+      expect(asked).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a_host_that_could_not_be_reached_says_so_rather_than_leaving_the_fields_blank", async () => {
+    // The IPC boundary itself failing, which is a different thing from the host refusing
+    // and is still an answer Tervin does not have. It lands in the arm that says so: two
+    // blank slots would read as a band that had not been asked.
+    vi.spyOn(api, "toolchain").mockRejectedValue(new Error("the command is not registered"));
+    const el = bar();
+    await act(async () => {});
+
+    expect(slot(el, "bar-node")).toBe("node version unknown");
+    expect(el.querySelector('[data-testid="bar-node"]')!.getAttribute("title")).toContain(
+      "the command is not registered",
+    );
+    expect(el.textContent).not.toContain("not installed");
   });
 });
 
@@ -1208,6 +1492,26 @@ describe("the machine's own load on the band", () => {
     // stops on.
     expect(el.querySelector('[data-testid="bar-cpu"]')!.getAttribute("title")).toContain(
       "1 process Tervin started",
+    );
+  });
+
+  it("the_pair_holds_its_width_too_so_a_figure_cannot_overflow_into_the_control_beside_it", async () => {
+    // A `flex: none` child inside a parent that shrinks does not ellipse — it overflows
+    // the parent, and what it overflows into here is the inspector button. This was
+    // latent until the band ran out of room: photographed at 1440 with both side columns
+    // open the band is 708px, the pair was squeezed to 82.8px for 112.6px of content, and
+    // `RAM 64%` was drawn from 546.9 to 595.2 under a button starting at 581.4.
+    //
+    // jsdom lays nothing out, so what is asserted here is the declaration that stops it.
+    const el = await withLoad(machineLoad());
+    const pair = el.querySelector<HTMLElement>('[data-testid="bar-cpu"]')!.parentElement!;
+    expect(`resting flex=${pair.style.flex}`).toBe("resting flex=0 0 auto");
+
+    // Expanded the pair is prose and takes the shrink like every other slot, which is the
+    // same sentence each figure inside it already carries.
+    hover(el);
+    expect(el.querySelector<HTMLElement>('[data-testid="bar-cpu"]')!.parentElement!.style.flex).toBe(
+      "",
     );
   });
 

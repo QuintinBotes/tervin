@@ -1650,6 +1650,19 @@ fn integration_payload_with(
                 "host": host,
             });
         }
+        // Flat like `reporting` above, and for the same reason: there is no nested
+        // environment here, because nothing took the prompt anywhere. What there is
+        // instead is which mark stopped arriving, which is the whole of what the
+        // renderer branches on — the two absences cost different things and are said
+        // in different sentences.
+        PaneIntegration::Partial { missing, host } => {
+            return serde_json::json!({
+                "paneId": pane_id.as_str(),
+                "state": "partial",
+                "missing": missing,
+                "host": host,
+            });
+        }
         PaneIntegration::Entered { env, command } => ("entered", env, command),
         PaneIntegration::Unreported { env, command } => ("unreported", env, command),
     };
@@ -6472,6 +6485,25 @@ pub async fn system_load(
     // launches is spawned from here: its descendants are exactly what Tervin started.
     let tervin = std::process::id();
     blocking(move || Ok(crate::system_load::read(tervin, unattributable))).await
+}
+
+// ============================================================ the toolchain
+
+/// Which `node` and which `pnpm` this machine has, for the two version fields the strip
+/// draws.
+///
+/// **It takes no parameters, and that is the point of it.** The programs it will run are
+/// two literals in [`crate::toolchain`], so the webview has no way to ask the host to
+/// start something of its choosing and read back what it printed. A command that took a
+/// binary name would be a general-purpose "run this and tell me what it said", which is a
+/// different thing entirely from two fields in a status bar.
+///
+/// Off the async runtime, because resolution can consult the user's login shell and the
+/// answer costs up to two subprocesses. Both are paid once per process: the module keeps
+/// every answer that will not change, and deliberately keeps none that might.
+#[tauri::command]
+pub async fn toolchain() -> Result<crate::toolchain::Toolchain> {
+    blocking(move || Ok(crate::toolchain::read())).await
 }
 
 // ======================================================== frontend logging

@@ -1114,12 +1114,16 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  * Named by the pane id `pty_spawn` returned rather than the one the store keys panes
  * by, so this is filtered inside `TerminalPane` like `pane://cwd`.
  *
- * Three states and only one of them is a conclusion. `reporting` follows an OSC 133
+ * Four states and only one of them is a conclusion. `reporting` follows an OSC 133
  * mark that actually arrived — the builder starts in that state and never announces
  * it, so every one of these is evidence. `entered` is a hypothesis about a command
  * line: `ssh build-server` *may* reach a host that already loads the hook. `unreported`
  * is the confirmation — bytes came back from inside that command with no mark attached,
  * so nothing in the pane is marking command boundaries any more.
+ *
+ * `partial` is the fourth and it is about this pane's own shell rather than about
+ * somewhere else: the marks are still arriving and not all of them are. `missing` says
+ * which half went, because the two cost different things — see `MissingMark`.
  *
  * `target` is the token a person typed and `configuredTarget` is what `~/.ssh/config`
  * says that token means. Neither is an observation of a machine, which is why neither
@@ -1127,7 +1131,32 @@ export type NestedKind = "ssh" | "container" | "cluster" | "subshell" | "elevate
  */
 export type PaneIntegrationEvent =
   | { paneId: string; state: "reporting"; host: string }
+  | PanePartialEvent
   | PaneNestedEvent;
+
+/**
+ * Which of the shell's own marks this pane was observed to stop sending.
+ *
+ * An observation about the byte stream and never a reading of a configuration file,
+ * which is what lets it cover causes nobody predicted — and why neither arm can name
+ * a program. Tervin saw a mark go missing; it did not see what removed it.
+ *
+ * - `prompt_end` — a command started with no `133;B` behind it. Blocks still form;
+ *   what is lost is everything keyed to where on screen the prompt ended.
+ * - `command_boundary` — a prompt was drawn, output followed, and the next prompt
+ *   mark arrived with neither an end mark nor a command mark in between. Nothing is
+ *   being recorded.
+ */
+export type MissingMark = "prompt_end" | "command_boundary";
+
+/** The state that describes this pane's own shell going half-quiet. */
+export interface PanePartialEvent {
+  paneId: string;
+  state: "partial";
+  missing: MissingMark;
+  /** Whatever OSC 7 last said, on the same terms as `reporting`'s. */
+  host: string;
+}
 
 /** The two states that describe a command line, carrying what it named. */
 export interface PaneNestedEvent {
@@ -4289,6 +4318,41 @@ export interface SystemLoad {
  */
 export const systemLoad = () => invoke<SystemLoad>("system_load");
 
+// ----------------------------------------------------- node and pnpm
+
+/**
+ * What Tervin can say about one program on this machine. `toolchain::Tool`.
+ *
+ * Three arms because there are three sentences, and the two that are not a version are
+ * the ones worth keeping apart. `not_installed` is an *observation*: the login shell
+ * answered and neither PATH has it. `unknown` is "Tervin could not check", which a shell
+ * that would not answer produces, and which is never evidence of an absence. Collapsing
+ * the second into the first is the bug `tervin_core::binaries` exists to prevent, and a
+ * status bar is exactly where it would come back.
+ *
+ * Every arm carries a sentence, so the field that draws it always has a whole value to
+ * put in its tooltip.
+ */
+export type ToolVersion =
+  | { state: "version"; text: string; note: string }
+  | { state: "not_installed"; reason: string }
+  | { state: "unknown"; reason: string };
+
+/** The two versions the strip under the terminal well draws. `toolchain::Toolchain`. */
+export interface Toolchain {
+  node: ToolVersion;
+  pnpm: ToolVersion;
+}
+
+/**
+ * Read both versions.
+ *
+ * Asked once, not polled. A version changes when somebody installs a different one, which
+ * they do from a shell this process is not watching, so the host keeps the answer for the
+ * life of the process — every answer that will not change, and none that might.
+ */
+export const toolchain = () => invoke<Toolchain>("toolchain");
+
 // ----------------------------------------------------- the work model: Specs
 
 /**
@@ -4557,6 +4621,135 @@ export const gateAnswer = (id: string, outcome: Verdict, note?: string) =>
   invoke<Task>("gate_answer", { id, outcome, note });
 export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
   invoke<Task>("task_verdict", { taskId, verdict, note });
+
+// -------------------------------------------------------------- roles
+
+/**
+ * Which of the design's five tiles a Role is drawn with.
+ *
+ * The same five `design/glow/icons.tsx` draws and the same five the host stores, and it is
+ * a *separate fact from the colour*: the tile's shape is the design's vocabulary and the
+ * colour is the user's, which is why one is a closed union and the other a free string.
+ *
+ * `null` on a stored Role means it was written before Tervin recorded a shape, which is a
+ * fact about this database's history rather than a role. It is never `custom` for that —
+ * `custom` is the shape somebody picked when none of the other four fitted — and the host
+ * refuses to write `null` onto a new Role for the same reason.
+ */
+export type RoleGlyph = "planner" | "coder" | "tester" | "reviewer" | "custom";
+
+/**
+ * A Role: what a Task is launched as.
+ *
+ * `project_root` scopes it, which is ruling R16 reaching the third board noun: the board's
+ * database is one file for the whole machine, so without it a `TESTER` defined for one
+ * repository is offered at every launch in every other.
+ *
+ * **An empty `project_root` means "written before Roles were per project"** and is a
+ * record rather than a guess. Such a Role is listed in *every* project, because that is
+ * exactly the reach it had; saving it from one binds it to that one.
+ */
+export interface Role {
+  id: string;
+  project_root: string;
+  name: string;
+  /** The accent, as a hex colour. The host refuses anything the swatch cannot draw. */
+  colour: string;
+  glyph: RoleGlyph | null;
+  default_mode: ExecutionMode;
+  /**
+   * What the Role would be told at launch.
+   *
+   * **Stored and composed into nothing in this build**, which is ruling R14: the launch
+   * prompt says "Role path: unavailable (roles are stored in the board database)" and
+   * `LaunchRole` does not carry this field. The editor that writes it says so beside the
+   * box, because a field that silently changes nothing is fake parity.
+   */
+  instructions: string;
+  /** Stored and interpreted by nobody until the coordinator phase. */
+  handoff_rules: string[];
+  /** What this Role's Thread may spawn beneath it. Text, and read by nobody yet. */
+  subagent_policy: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * How many Tasks hold one Role, split by whether they are still on the board.
+ *
+ * **Two numbers and never one total.** Archiving a Task leaves its `role_id` intact and
+ * the board's listing hides archived cards, so a single total would let this interface say
+ * "this unassigns 51 Tasks" about a board showing one, and send somebody looking for fifty
+ * cards that are not there.
+ */
+export interface RoleUsage {
+  live: number;
+  archived: number;
+}
+
+/**
+ * One Role, with what deleting it would cost.
+ *
+ * **The count is a prediction and must be drawn as one.** It was read when the list was
+ * read, and it is what a confirmation states *before* anything happens; what a delete
+ * actually unassigned is what `roleDelete` answers with, counted inside the transaction
+ * that did it. The host keeps those two apart deliberately, and reporting the first as the
+ * second is a prediction dressed as an observation.
+ */
+export interface RoleView {
+  role: Role;
+  usage: RoleUsage;
+}
+
+/** What the editor sends. The host owns the project, the creation time and the id. */
+export interface RoleDraft {
+  /** The Role being edited, or absent for one that does not exist yet. */
+  id?: string;
+  name: string;
+  colour: string;
+  /**
+   * Which tile. Required on a new Role, and a Role that has one may not lose it.
+   *
+   * `null` is accepted on exactly one save: a Role that already has none, so that a row
+   * written before the column can be renamed or bound without a shape being invented for
+   * it. Anything else is refused with `glyph_required`.
+   */
+  glyph: RoleGlyph | null;
+  defaultMode: ExecutionMode;
+  instructions: string;
+  handoffRules: string[];
+  subagentPolicy: string;
+}
+
+/**
+ * Every Role in the open project, by name, each with what deleting it would cost.
+ *
+ * Scoped by the project in the host, never here, for `taskList`'s reason and one more: a
+ * picker filled with another project's Roles is a launch consented to against a row the
+ * reader misread.
+ */
+export const roleList = () => invoke<RoleView[]>("role_list");
+
+/**
+ * Create or edit a Role.
+ *
+ * One command rather than a create and an update, which is `specSave`'s precedent: the
+ * host's write is a single upsert over every column, and a second command would be free to
+ * omit one. Refusals worth drawing: `role_name_taken`, `glyph_required`, `bad_colour`,
+ * `empty_role_name`, `role_name_too_long`, and `no_such_role` for an id this project's
+ * board does not hold.
+ */
+export const roleSave = (draft: RoleDraft) => invoke<RoleView>("role_save", { draft });
+
+/**
+ * Delete a Role, and be told what that actually cost.
+ *
+ * It does not refuse while Tasks hold the Role: `tasks.role_id` is `ON DELETE SET NULL`,
+ * so they keep everything except the Role, and a refusal would often name archived cards
+ * nobody can open to change. Consent moves in front of it instead — state the prediction
+ * from `roleList`, then report *this* answer afterwards.
+ */
+export const roleDelete = (roleId: string) => invoke<RoleUsage>("role_delete", { roleId });
 
 /**
  * One acceptance criterion of a Task, and when it was met.

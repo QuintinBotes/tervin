@@ -109,6 +109,18 @@ export interface SelectProps {
    * the three it is about to land on and because nothing in this tree changes a running
    * session's model — the label that says "applies to the next launch" is the fact, and a
    * form that cannot carry it is a form this control may not take.
+   *
+   * **The band rung draws no tile, and the open list still does.** `Tervin.dc.html:259`
+   * draws the whole of the design's inline control as this rung, six pixels of gap, eight
+   * of padding, a 6px dot and a word. A 22px square carrying the first capital of the word
+   * next to it costs 32px of a band that is 696px wide on the surface this rung exists
+   * for, and both call sites at this rung pass `var(--tervin-line)` for `colour` because neither a
+   * profile nor a model reports a provider: the square is a mark with nothing to mark,
+   * which is the decoration CLAUDE.md rejects by name. The design's dot is not drawn in its
+   * place for the same reason — a grey dot is the same absence one sixteenth the size.
+   *
+   * A row in the open list keeps its tile, because that is where a provider's hue reads:
+   * eleven models scanned in one pass is the one place a colour separates them.
    */
   size?: SelectSize;
 }
@@ -246,14 +258,16 @@ export function Select({
         aria-controls={open ? listId : undefined}
         onClick={() => setOpen((was) => !was)}
       >
-        <span
-          className="glow-select-tile"
-          aria-hidden="true"
-          // The one inline colour in the library. See the docblock.
-          style={{ background: chosen ? chosen.colour : "var(--tervin-line)" }}
-        >
-          {chosen ? chosen.initial : "?"}
-        </span>
+        {size === "field" ? (
+          <span
+            className="glow-select-tile"
+            aria-hidden="true"
+            // The one inline colour in the library. See the docblock.
+            style={{ background: chosen ? chosen.colour : "var(--tervin-line)" }}
+          >
+            {chosen ? chosen.initial : "?"}
+          </span>
+        ) : null}
         {chosen ? chosen.label : placeholder}
         <IconChevron className={`glow-select-chevron${open ? " is-open" : ""}`} />
       </button>

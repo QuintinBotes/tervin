@@ -217,10 +217,17 @@ export function useFleet() {
     .map((thread) => ({
       id: thread.id,
       tag: tagFor(thread.runtimeId),
-      // The role a node is drawn in, and `custom` for every one of them until phase 3
-      // gives a Thread a role: picking one off a runtime id would be Tervin inventing the
-      // fact the colour draws.
-      role: "custom",
+      // The Role the launch recorded on this Thread, and **nothing** where none was.
+      //
+      // It was the literal `"custom"` on every node, written while a Thread could not carry
+      // a Role at all — and `custom` is not the absence of a Role, it is one of the five
+      // somebody picks. So every node was drawn in the custom hue and had `custom:` read
+      // out of its `aria-label`, which is R5's violation wearing a glyph.
+      //
+      // `ThreadView.role` is written at launch and is null for every Thread until the
+      // `role_*` commands have been used, so this removes a false claim rather than adding
+      // a true one.
+      role: thread.role?.name,
       caption: thread.title,
       state: nodeState(thread),
     }));

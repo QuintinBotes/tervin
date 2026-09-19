@@ -137,9 +137,12 @@ two rows and the role ink.
 - [x] The Glow components reach the design's register through props: `Pill` gains `register`, `Segmented` and `Select` a `size`, `Button` a `danger`. done 2026-09-19. The design has **two** pills and not one conflict, so neither was corrected into the other.
 - [x] The composer is two rows, the owner's choice of three offered. done 2026-09-19. About 150px against 204. The design's 64px is unreachable without deleting the profile, the model and the isolation toggle, which that product does not have.
 - [x] `--tervin-role-ink`, because a glyph punched out of a role tile was reading a *ground*. done 2026-09-19. On a Block card `--tervin-well` is redefined per pane on the alt-screen swap, so the role glyph would have changed colour when somebody opened `vim`.
-- [ ] **The well is a rounded bordered panel floating in a gutter, and the design's is the column.** open, measured live 2026-09-19: `.terminal-surface` is `x=408 w=608` in a centre column running 336 to 1080, with `border: 1px` and `radius: 10px`. About 72px of page shows to its left and 64 to its right. This is most of why the surface reads as a widget in a box, and it was invisible to every test in the tree.
+- [x] **The well is its column.** done 2026-09-19, `99199e5`, and the gutters turned out to be the two column-collapse chevrons rather than padding — they moved into a 36px band beside the tab strip. It was, measured live: `.terminal-surface` is `x=408 w=608` in a centre column running 336 to 1080, with `border: 1px` and `radius: 10px`. About 72px of page shows to its left and 64 to its right. This is most of why the surface reads as a widget in a box, and it was invisible to every test in the tree.
 - [ ] **A Block card does not read as a card.** open. The gap between cards is 1px against the design's 12, which R1 says form A cannot synthesise because a terminal's rows are contiguous. The resting edge was `--tervin-well-hairline` — the rule drawn *inside* a well strip, nine steps off the card — and is the design's alpha now.
-- [ ] The Threads column, the composer band and the status strip have never been photographed with content in them. open.
+- [x] The well is its column, the card gap is at form A's ceiling, and a measurement stops being ellipsed. done 2026-09-19, `99199e5`. The gutters were the collapse chevrons, not padding; 3px is the card inset's ceiling and was photographed against descenders rather than reasoned.
+- [ ] **A Block card's body fill is thin on the `dom` renderer, and correct on `webgl`.** open, and settled from source rather than from a frame: `DomRendererRowFactory.ts:79` takes each row's length from `getNoBgTrimmedLength()`, which reads the *buffer's* background and so cannot see the override `CellColorResolver` applies for a decoration afterwards — the fill stops at the last glyph. `@xterm/addon-webgl`'s `RectangleRenderer.ts:219` walks `x = 0; x < terminal.cols` and closes each run at `cols`, so every column is painted there. **The shipped default is webgl, so the product is right and the camera is not** — every frame in this round is `dom`, because a `WKWebView` snapshot cannot read a WebGL canvas. What is genuinely wrong is the *fallback*: a reader whose GPU died twice drops to `dom` and gets a card whose body stops at the text. Nothing in the tree can fix it without writing a background into the user's own scrollback, which is not on the table, so this is recorded rather than open for work.
+- [x] **The composer band is one row.** done 2026-09-19, measured in the real WebView at 1440x900 in Glow: 72px to 32px, one flex line, 220.9px of slack. Nothing shrank — three things moved, the way the design solves it: the isolation switch went to the line beneath beside the destination sentence that is already its consequence, the literal runtime id went because `profileGroups` already gives every row `note: p.runtime_id`, and the picker's 22px lettered tile went because **both** call sites passed `var(--tervin-line)` for its colour, a mark with nothing to mark. The profile picker *stayed*, on the measurement: the band spends 475 of 696 including it, and which agent runs a prompt is the most consequential thing this control decides. Neither picker elides, because a profile name's prefix can be another profile's name — `CPU 5…` one control along.
+- [ ] The Threads column and the status strip have never been photographed with content in them. open. Formerly also the composer band, which** — photographed at 1440x900 with both side columns open, the two-row composer the owner chose is four rows, because the band was measured against a 576px centre and the column is 708. in progress.
 
 **What this round has already cost and is worth writing down.** Every pass before 2026-09-19 asserted
 geometry in jsdom, which lays nothing out and resolves no `var()`, so a green suite said nothing
@@ -219,18 +222,32 @@ the other side; two report the model Tervin *asked for* as the model the session
 the ACP adapter never reads `config.model` at all while the top bar draws it. The seven ordered
 items are at the end of the note.
 
-- [ ] Delete the Codex empty-list premise and read `codex debug models`; efforts become
+- [x] Delete the Codex empty-list premise and read `codex debug models`; efforts become
       per-model from `supported_reasoning_levels`, which retires the `strings`-derived global
-      list that offers a `minimal` no model supports and withholds a `max` three do. open.
-- [ ] `LaunchOptions` on the local adapter returning what its own `/v1/models` probe already
+      list that offers a `minimal` no model supports and withholds a `max` three do. done 2026-09-19, `7a39574`. `codex debug models --bundled` renders the catalogue offline — the flag is documented as "Skip refresh and dump only the bundled catalog", so discovery contacts no provider — and `LaunchChoice` gained an `efforts` field so a model carries its own. Verified against the installed binary rather than a fixture: each visible model's offered efforts equal its own `supported_reasoning_levels` in order, and `gpt-5.6-luna` takes `max` where `gpt-5.5` does not, which is why one runtime-wide list was the wrong shape. **The control it feeds is `ThreadPanel`'s and not the Board modal's** — that payload has no effort field at all, which is recorded below as its own item.
+- [x] `LaunchOptions` on the local adapter returning what its own `/v1/models` probe already
       found. It is the one runtime whose list is observed rather than written down, and today the
-      only use of that list is `.next()`. open.
-- [ ] Stop reporting a requested model as a reported one, on codex and local, so the status
-      bar's "the model this session reports using" is true wherever it is drawn. open.
+      only use of that list is `.next()`. done 2026-09-19, `7a39574`. The probe's answer is cached and offered, and a failed refresh clears it rather than going on offering the previous server's catalogue.
+- [x] Stop reporting a requested model as a reported one, on codex and local, so the status
+      bar's "the model this session reports using" is true wherever it is drawn. done 2026-09-19, `7a39574`. Codex's `session_metadata` returns `model: None` with the reason written beside it — *"`exec --json` has not reported a model. A launch request is no report."* — and the local adapter reports what the endpoint's own response named, clearing it at the start of every turn because a new turn may be routed differently.
 - [ ] Read `config.model` in the ACP adapter or stop drawing it for ACP profiles; and re-check
-      `docs/AGENTS.md:303` against ACP's session config options, stabilised 2026-06-24. open.
+      `docs/AGENTS.md:303` against ACP's session config options, stabilised 2026-06-24. open, and
+      **narrowed 2026-09-19 to one element, because the adapter turned out to be honest already**:
+      `acp/mod.rs:239` declares `model_selection: Unsupported` with the reason *"The model is
+      chosen by the agent's own configuration. ACP has no model selector."*, its `launch_options`
+      offers no models, `session_metadata` never sets one, and `config.model` is read nowhere in
+      the file. Three of the four claims are therefore already right.
+      The fourth is `shell/DefaultAgentChip.tsx:93`, which draws `profile.model` for *any*
+      profile. Its own doc comment is the argument against it: the chip says what *a launch would
+      use*, and for an ACP profile a launch would use nothing of the sort, because nothing sends
+      it. So a `model` typed into an ACP profile is drawn in the top bar as a decision Tervin has
+      made and will not act on — the same defect the codex and local adapters were just fixed for,
+      arriving from the interface's side instead. The fix is one condition: draw the model only
+      where the profile's runtime does not declare `model_selection: Unsupported`, and say why at
+      the line. Held back only because another task owns that file this afternoon.
 - [ ] The composer's missing branch: an empty list at `supported` or `partial` draws the
       runtime's own sentence where the picker would be, never nothing. open.
+- [ ] **A Task launched from the Board cannot choose a reasoning effort at all.** open, found 2026-09-19 while the per-model efforts landed: `grep -rn effort crates/tervin-work/src/` returns nothing, and `LaunchDraft`/`LaunchPreview` carry `model` with no `effort`. The per-model lists already reach that modal in `LaunchProfile.models[].efforts` and are ignored. A fix touches `crates/tervin-work/src/`, `crates/tervin-app/src/work.rs` (IPC surface, so a plan and an adversarial review first), `ui/src/lib/api.ts` and `ui/src/components/LaunchModal.tsx`. `LaunchConfig.effort` already exists, so `agent-runtime` needs nothing.
 - [ ] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
       not a match on the note's text, which `binaries.rs:99-111` forbids by name. open.
 

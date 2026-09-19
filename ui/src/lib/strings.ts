@@ -883,8 +883,11 @@ export const STRINGS = {
 
   "thread.composer.terminal":
     "Write one line. ⌘⏎ types it at the pane's prompt; nothing runs until you press Return there.",
-  "thread.composer.reply": "Reply to the agent… @ attaches a file",
-  "thread.composer.start": "Describe a task. @ attaches a file, ⌘⏎ sends.",
+  // Both meanings of the at sign, because it has two on this route and one of them would
+  // otherwise be a list that appears with nothing having said it would.
+  "thread.composer.reply": "Reply to the agent… @ attaches a file or addresses a live Thread",
+  "thread.composer.start":
+    "Describe a task. @ attaches a file or addresses a live Thread, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
   "thread.attachments.clear": "Clear",
   // Said before the prompt goes, because this is what will leave the machine. The count is
@@ -965,6 +968,15 @@ export const STRINGS = {
     "The next Thread is pointed at {cwd} and edits that directory itself.",
   "thread.destination.own":
     "The next Thread is pointed at {cwd}. Whether it edits that directory or its own copy is said when it starts.",
+  // The whole guard against a mention redirecting a prompt without the reader noticing, so
+  // it names the handle that did it and the Thread in full rather than one or the other.
+  "thread.destination.addressed":
+    "{handle} addresses the Thread “{name}”. This prompt goes there rather than to the Thread selected, and Tervin switches to it.",
+
+  // The design's own heading, `Tervin.dc.html:244`. Live rather than "all": the list offers
+  // the Threads with a session working or waiting, which are the ones a prompt can reach.
+  "thread.mention.lead": "Address a live Thread",
+  "thread.mention.label": "Live Threads",
 
   "thread.subagent.noun": "subagent",
   "thread.subagent.tools": "{n, plural, one {# tool} other {# tools}}",
@@ -1738,6 +1750,8 @@ export const STRINGS = {
   "settings.section.rules":
     "How risk is classified, what the policy answers, and the append-only record of both.",
   "settings.section.macos": "What Tervin does natively on this machine, and what it does not.",
+  "settings.section.roles":
+    "What a Task can be launched as, defined per project, and what deleting one would cost.",
   "settings.section.about":
     "What this build is, where it keeps your data, and where it reaches the network.",
   // The seven sections that are read inside a page rather than from the rail open from a
@@ -1783,6 +1797,31 @@ export const STRINGS = {
     "Append-only. Records what was requested, what was decided, by whom, and what ran.",
   "settings.policyRules.hint":
     "Tervin owns approvals, whichever agent is acting. An approval is keyed to the exact action: approving `rm -rf build` never approves `rm -rf /`.",
+
+  // The Roles section. Every count below is two numbers and never one total: archiving a
+  // Task leaves its Role on it and the board hides archived cards, so a single figure
+  // would name cards the reader cannot go and look at.
+  "settings.label.roles": "Roles",
+  "settings.roles.hint":
+    "What a Task is launched as: a name, a tile, an accent, and the text for it. Defined per project, and a launch records the one you pick.",
+  "settings.roleForm.hint":
+    "The tile is one of the design's five shapes and the accent is yours. Both are drawn beside the name, so neither is the only thing saying which Role this is.",
+  "settings.roles.held":
+    "Held by {live, plural, one {# Task on the board} other {# Tasks on the board}} and {archived, plural, one {# archived Task} other {# archived Tasks}}, counted when this list was read.",
+  "settings.roles.unassign":
+    "Deleting it unassigns it from {live, plural, one {# Task on the board} other {# Tasks on the board}} and {archived, plural, one {# archived Task} other {# archived Tasks}}. Each keeps its branch, its status and its history.",
+  "settings.roles.unassigned":
+    "{name} is gone. It was unassigned from {live, plural, one {# Task on the board} other {# Tasks on the board}} and {archived, plural, one {# archived Task} other {# archived Tasks}}.",
+  // Said only when the two differ, because the first number was a prediction: the board
+  // can be written by another window between the list and the press, and reporting what
+  // was foretold as what happened is the one thing this pair of counts exists to prevent.
+  "settings.roles.recount":
+    "The list had said {live} on the board and {archived} archived; these are what the delete counted.",
+  // The second clause is what frames the counts above it: an unbound Role can be held from
+  // any project, so its figures are not a count of this board's cards and must not read as
+  // one. The delete is what those numbers are about, and it unassigns every holder.
+  "settings.roles.unbound":
+    "Defined before Roles were per project, so it is offered in every project and Tasks in any of them may hold it. Saving it here binds it to this one.",
   "settings.clipboard.hint":
     "A program in a pane can ask for the clipboard with OSC 52, and over SSH that program is on another machine. Ask names the host and the first line in the notice rail. There is deliberately no Allow here: it would cover every pane and host at once. An always-allow is answered about one named machine, below. The host is whatever the shell reported through OSC 7, so an ssh session with no shell integration is remembered as this machine rather than itself.",
   "settings.acpAgent.hint":
@@ -2221,6 +2260,10 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "thread.destination.projectRoot",
   "thread.destination.shared",
   "thread.destination.own",
+  // The one sentence standing between a mention and a prompt going somewhere the reader
+  // did not mean. Shortened to the handle it names where the prompt goes and stops saying
+  // where it no longer goes, which is the half a reader who typed a name in prose needs.
+  "thread.destination.addressed",
   "thread.mode.noProcess",
   "thread.mode.refused.why",
   "thread.end.confirm",

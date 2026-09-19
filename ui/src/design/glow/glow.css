@@ -1470,10 +1470,17 @@
  *
  * The open list is untouched: what the rung changes is the closed field, and a list a
  * reader is choosing from is scanned at the same size wherever it was opened from.
+ *
+ * **The gap is the design's own 6 rather than the form's 10**, and it is the fourth value
+ * that moves with the rung. `Tervin.dc.html:259` writes `gap:6px` beside the same 8 of
+ * padding this rule already takes; ten pixels between a word and the chevron that opens it
+ * is the spacing of a 44px field, and at 28 it reads as a gap rather than as a control.
+ * `Select.tsx` says why there is no tile on the other side of the word at this rung.
  */
 .glow-select-field.is-chip {
   height: var(--h-28);
   padding: 0 var(--sp-3);
+  gap: var(--sp-2);
   border-radius: var(--radius-chip);
   font-size: var(--text-meta);
 }

@@ -921,9 +921,26 @@ only by the user,
 the terminal route fills through `writeToPane` and appends nothing, and Stop replaces Send
 only where the runtime declared `interrupt` at `supported`; anywhere else a disabled Send
 carries the runtime's own reason. The model picker is drawn only where the adapter offers
-models and the runtime has not said the model cannot be changed. There is **no at-sign
-completion over Threads**: the at sign resolves to a file attachment, and a Thread
-completed there would be sent as a path that does not exist.
+models and the runtime has not said the model cannot be changed.
+
+**The at sign means two things on the agent route and the picker offers both.** It attaches
+a file, which is what `attachmentsFor` harvests out of the prompt, and it addresses a live
+Thread, which is ruling R2's second half — refused once on the grounds that a `ThreadView`
+has no stable handle, and overturned on 2026-09-19 after the design was rendered populated.
+So the panel `Tervin.dc.html:242-252` draws sits above the file list: headed *Address a live
+Thread*, one 36px row per Thread, a `RoleTile` where a role is known, the handle in mono and
+the role and state at the far end. The handle is the Thread's own name lowercased with every
+run of anything but `a-z0-9` hyphenated, capped at 32 at a hyphen, and **numbered where two
+Threads would share one** — the design draws `@claude-code` twice in its own sample data, and
+two identical rows addressing two different sessions is worse than either alternative. Only
+Threads `inFlight` are listed, and never one that is `storedOnly` or observed in a pane:
+those have no session to send to. **A mention routes**: `send()` hands the prompt to that
+Thread's id through `thread_send`, moves the selection to it, and the line under the band
+names the Thread before the press so a mention typed in prose is a redirection the reader is
+told about. The handle is excluded from the attachment harvest, because as a path it names a
+file that does not exist. On the terminal route the at sign completes nothing at all, which
+is where the picker already was: a fill writes every byte as typed, so a completed path
+there would arrive at the shell behind a literal at sign.
 
 `Dock()` composes `Toggle` for Auto-follow, `Segmented` for Threads or Roles, `Graph` and
 `Timeline` over `useFleet()`. **The first two are handed to the `Graph` rather than drawn
@@ -952,9 +969,10 @@ moments side by side.
 `threads.chrome.dom.test.tsx`: **2**; `composer.route.dom.test.tsx`: **6**;
 `composer.destination.dom.test.tsx`: **9**; `composer.continue.dom.test.tsx`: **7**;
 `composer.queue.dom.test.tsx`: **7**; `composer.turnactive.dom.test.tsx`: **3**;
+`composer.mention.dom.test.tsx`: **9**;
 `dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **21**;
-`usecomposer.test.ts`: **19**; `usefleet.test.ts`: **12**.
-**152 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+`usecomposer.test.ts`: **23**; `usefleet.test.ts`: **12**.
+**165 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own
@@ -978,11 +996,23 @@ above its own instance, which is why nothing in it assumes a terminal row.
 is the user's font size times their line height, so the row is `height: 100%` of whatever
 xterm measured. Every rung on the scale would be wrong at some font size, and `--h-20`, the
 tightest, is already taller than a row at the appearance default. The pinned figures are the
-ones that are *not* the row: the role avatar is a **14** square at `--radius-chip` with a
-`--tervin-well-hairline` edge, the chevron and the role glyph are **11** each, and the accent
-bar `blockcards.ts` draws beside the card is **3** wide at a 2px corner, offset `left: -3px`
-into the pane's own padding so it sits next to column zero rather than over the first
-character of every row.
+ones that are *not* the row: the role avatar is an **18** square at a **5px** corner, filled
+with the role's own colour and the glyph punched out of it in `--tervin-role-ink` — it was a
+14 at `--radius-chip` with a `--tervin-well-hairline` edge until the v3 fidelity pass, and
+this sentence said so for a day after the stylesheet stopped drawing it. The chevron and the
+role glyph are **11** each, and the accent
+bar `blockcards.ts` draws beside the card is **3** wide at a 2px corner, drawn in the pane's
+own padding rather than over the first character of every row.
+
+**Where that padding is, since 2026-09-19.** The bar used to sit at `left: -3px`, three
+pixels left of column zero. The owner then chose the design's per-line time column, which is
+a gutter between the card's edge and the text, so the bar moved out to
+`calc(-3px - var(--block-card-gutter))` and the pane's leading padding grew by the same
+amount. `--block-card-gutter` in `base.css` carries the arithmetic — the design's 14 of body
+inset, 6 of row inset, a 56px stamp and a 10px gap — and what it costs, which is about 13 of
+86 columns at 1440x900, permanently. R16 in
+`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` and the overturn under it are the
+record of that decision.
 
 Type is the design's own three rungs: `--text-chip` for the role word and the state,
 `--text-control` for the command, `--text-meta` for the duration, all in

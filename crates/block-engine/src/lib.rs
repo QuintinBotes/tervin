@@ -46,7 +46,7 @@ pub mod trigger;
 pub mod workflow;
 pub mod workspace_dir;
 
-pub use builder::{BlockBuilder, BlockEvent, PaneIntegration};
+pub use builder::{BlockBuilder, BlockEvent, MissingMark, PaneIntegration};
 pub use model::{
     Annotation, Block, BlockOutput, BlockStatus, CommandHit, GitContext, ParsedDiagnostic,
     ParsedOutput, PathHit, RecentDir, TestSummary,

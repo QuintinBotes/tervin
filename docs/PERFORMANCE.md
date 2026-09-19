@@ -1809,3 +1809,295 @@ measurements actually establish, in one place:
 - **A second machine, and a second day.** Row (1)'s two readings are the same machine on
   two different days rather than a second machine; rows (2), (3) and (4) are still one
   sample each.
+
+## The glass well, form C
+
+> **The prototype these numbers measure is not in the product and was never proposed for
+> it.** Form A ships and is untouched. Form C was built on 2026-09-19 to answer the one
+> question form B's deletion left open — what a finished Block costs as plain DOM — and it
+> was measured beside form A in the same runs on the same machine. The recommendation at the
+> end of this section is *not* to adopt it, and the reason is not cost.
+
+Form C is a finished Block drawn as ordinary DOM: a `div` per row and a `span` per run of
+cells that agree on every attribute, read out of xterm's public buffer API, with the header
+the product's own `BlockHeader`. Its second half is the ruling form B did not make: **the
+finished rows leave the live grid**, so only the running Block is in it. `term.clear()` is
+the only call in xterm's public surface that removes scrollback, and it is what the
+prototype uses.
+
+Three files are the whole of it and nothing in the shipped tree imports them:
+`ui/src/terminal/wellc.ts` reads the buffer, `ui/src/terminal/WellColumn.tsx` draws the
+column, and `ui/src/terminal/wellc-probe.ts` is the instrument. The six scenarios are the
+second `describe` in `tests/e2e/well.e2e.ts`, beside form A's, so the two forms were read on
+one machine, on one commit, in one run.
+
+### How it was measured
+
+`pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway `HOME`
+and `TAURI_WEBDRIVER_PORT` and driven over raw W3C WebDriver, exactly as the two sections
+above describe. Apple Silicon, macOS 27.0, Darwin 27.0.0; dev profile, optimized with
+debuginfo, not `--release`. `@xterm/xterm@6.0.0`. The renderer was pinned to `webgl`, which
+is the rung a user gets, and the pin was cleared afterwards. One pane at a 1440 by 900
+viewport on a 2x display; the column takes the upper half of the well and the grid reflowed
+to 71 columns by 11 rows once, before any population. Medians of five with the range beside
+them, milliseconds.
+
+**Four things about this run change what every number below means.**
+
+**The window was visible and the screen was not locked**, which is the opposite of the
+condition form A's and form B's original readings were taken under. `document.visibilityState`
+answered `visible`, `screenIsLocked()` answered false, and the sampler was served **61
+animation frames in an idle second**. The harness still put its queue in front of
+`requestAnimationFrame` and flushed it itself, because that is the instrument form B's
+comparison used and a figure taken the other way would not be comparable; so a "frame" below
+is still one flush of that queue, and what is missing from it is still the compositing a
+visible window does afterwards.
+
+**The instrument is not in the tree.** `ui/src/main.tsx` carried one line,
+`import "./terminal/wellc-probe"`, for the measured run, and it was reverted before this
+commit. `TerminalPane.tsx` was not touched at all: the probe wraps `Terminal.prototype.open`
+to find the terminals, which is why this measurement could be taken while another agent was
+writing in that file. Run against the tree as committed, the six scenarios find no hook and
+record every row as not taken, naming it.
+
+**The build is from a dirty tree.** `headCommit()` records `99199e5`, and the working tree
+also carried uncommitted work by two other agents — `blockcards.ts` (+295 lines),
+`TerminalPane.tsx` (+15) and `base.css` (+202) among them — which moved slightly between
+runs. Form A's figures here are therefore form A *as it stood that afternoon*, not form A as
+`99199e5` shipped it, and the form A rows above remain the authority on form A.
+
+**`performance.now()` in this WKWebView is clamped to a millisecond**, measured by form A's
+row 2. Every per-frame mean below is a mean of samples that are each 0 or 1, so it is a
+count of clock boundaries crossed rather than a duration, and it is published as what it is.
+
+### The six rows
+
+| | method | reading |
+|---|---|---|
+| **(1)** the column's build cost at 5, 12 and 50 finished Blocks | the buffer read and React's commit, timed around a `flushSync` | **1 ms** (1-2) at five, **2 ms** (2-3) at twelve, **6 ms** (5-6) at fifty, against form B's 175, 480 and 2,369 ms for the same populations unlocked. **The pane ended on `webgl` in all fifteen runs**, before the column and after it, with three canvases throughout |
+| **(2)** the resident set at each | every process of the window, summed, before the column, after it and after the grid was cleared | **345,872 KiB** (334,320-352,000) at five, **382,016** at twelve, **457,712** at fifty, and building the column moved it by less than the noise between runs: the largest step was **1,568 KiB** at fifty and the sign was not consistent |
+| **(3)** selection across the boundary | a real pointer, with a control drag inside one card, and the Selection API asked directly | **the boundary cannot be crossed, and the reason is structural**: on the WebGL rung the live grid has **no text node at all** — no `.xterm-rows`, no accessibility layer, three canvases — so a range has nothing in the grid to end on. Inside a card the range works and carries the row's text. **The drag itself is not taken**: the control failed the same way it did, so this measures the instrument |
+| **(4)** search across the boundary | one needle, counted in the grid and in the cards | **two indexes and the product searches one**. With the rows in both places: **228** hits where the pane holds 114, form B's double count exactly. With only the live Block in the grid: **114 in the cards and 1 in the grid**, and the product's own ⌘F answered for the grid alone — the 114 were found by this harness, because nothing in Tervin can search a card |
+| **(5)** vi-mode scrollback across the boundary | the mode's own function, then forty real `k` presses | **the mode has nowhere to go**. Twelve Blocks, 5,832 pixels of column, and after the clear the buffer is **11 lines**: the strip reads *"Scrollback vi-mode · line 1 of 11"* and the column's `scrollTop` never moves off 0 |
+| **(6)** the reattach replay | a real daemon, a real `SIGKILL`, a real relaunch | **the column comes back empty and the next Block destroys the replay**. 10,022 rows came back into the grid and the grid's own two sentences confirm a reattach; no card was rebuilt. The first Block to finish afterwards takes the grid from **10,011 rows to 11** |
+
+### (1) A card is a subtree, and this is what fifty of them cost
+
+Five, twelve and fifty finished Blocks of twenty rows each, made by typing real commands
+into a real shell (`seq 19 ; : <tag>-<n>`), with form A's registry emptied between
+populations so that "at twelve" is the cost of twelve cards. The populations are form B's,
+so the three forms are read at the same counts.
+
+| cards | read out of the buffer | React's commit | the column, wall clock | a scroll of the column | elements | spans | rows | cells |
+|---|---|---|---|---|---|---|---|---|
+| 5 | **0** (0-1) | **1** (1-1) | **1** (1-2) | **0** (0-0) | 151 | 95 | 95 | 145 |
+| 12 | **1** (0-1) | **2** (1-2) | **2** (2-3) | **0** (0-0) | 361 | 228 | 228 | 348 |
+| 50 | **1** (1-1) | **5** (4-5) | **6** (5-6) | **0** (0-0) | 1,501 | 950 | 950 | 1,450 |
+
+**Six milliseconds against form B's two and a half seconds.** Form B's unlocked re-take
+built a column of fifty in **2,369 ms** (2,309-2,400) and its locked floor was 6,307 ms;
+form C builds the same fifty in **6 ms**. That is what the difference between fifty terminals
+and one subtree is worth, and it is the largest number in this document.
+
+**The read is not the cost; React is.** At fifty cards the buffer read is 1 ms and the commit
+is 5. Nine hundred and fifty rows become nine hundred and fifty spans, one per row, because
+`seq` output carries no attributes: a run is a maximal span of cells that agree, so an
+unstyled row is one element and a coloured `ls` would be several. **The element count is
+therefore a floor for a real pane**, and the row says so rather than claiming it is the
+number for all output.
+
+**Scrolling the column costs nothing this clock can see.** Twenty scroll positions, each
+followed by a forced layout read, answered 0 ms at every population. What a pumped frame
+cannot see is what a DOM column really costs, which is paint and composite, and that is named
+in "What none of this covers".
+
+**The WebGL context is not at risk, which is the finding form B's ceiling makes worth
+stating.** The pane was on `webgl` before the column and on `webgl` after it in **all fifteen
+runs**, with three canvases throughout — xterm's own — and no context-loss event anywhere.
+Form C opens no GL context, because a card is not a terminal.
+
+| cards | the pane before the column | the pane after it | canvases |
+|---|---|---|---|
+| 5 | `webgl`, 5 of 5 | `webgl`, 5 of 5 | 3 |
+| 12 | `webgl`, 5 of 5 | `webgl`, 5 of 5 | 3 |
+| 50 | `webgl`, 5 of 5 | `webgl`, 5 of 5 | 3 |
+
+**The rung is read off the DOM rather than off the pane's own record**, with form B's
+argument behind it: a terminal is on the WebGL rung exactly while it has a canvas. Form B
+could read `Handles.renderer`; this instrument deliberately does not go into `TerminalPane`,
+so what it has is the element rather than the product's word for it.
+
+**And form A, read in the same loop, on the same populations.** The work in one pumped frame,
+with the viewport scrolled between flushes so the decoration walk actually runs:
+
+| cards | form A, per pumped frame | form C, per pumped frame | form A's decoration elements |
+|---|---|---|---|
+| 5 | **0.25 ms** (0.22-0.43) | **0.10 ms** (0.07-0.10) | 10 |
+| 12 | **0.23 ms** (0.23-0.23) | **0.10 ms** (0.08-0.12) | 10 |
+| 50 | **0.25 ms** (0.23-0.27) | **0.10 ms** (0.08-0.10) | 20 |
+
+**These are small numbers and the difference between them is not the finding.** Sixty of
+sixty flushes did work in every run, and both columns are means of 0s and 1s on a clock that
+ticks once a millisecond. What the pair does establish is that at these populations neither
+form is doing anything expensive per frame, and that form A's cost is not here: it is at 500
+Blocks and in the disposed-decoration list the section above attributes, which form C does
+not have because it registers no decorations.
+
+### (2) Moving the rows does not move the memory
+
+| cards | form A | after the column was built | after the grid was cleared |
+|---|---|---|---|
+| 5 | **345,872 KiB** (334,320-352,000) | **340,048** (306,688-352,112) | **341,616** (308,192-352,096) |
+| 12 | **382,016** (372,064-386,080) | **382,256** (372,720-386,208) | **382,336** (372,592-386,256) |
+| 50 | **457,712** (410,336-461,008) | **457,664** (413,856-461,024) | **457,664** (414,144-461,072) |
+
+**The column costs less than the run-to-run noise.** The three readings at each population
+are taken seconds apart on one window, and the largest step between them is 1,568 KiB at
+fifty cards, with the sign inconsistent — at five the middle reading is *lower* than the
+first. What this row can say is that fifteen hundred elements and nine hundred and fifty rows
+of text are not a measurable weight beside a Tervin window, and that taking the same rows out
+of xterm's buffer does not give any of it back either. **What it cannot say is what either
+side costs on its own**: the resident set is the whole window and nothing here separates the
+buffer from the DOM.
+
+### (3) There is nothing in the grid for a selection to reach
+
+The most important row, and it answers in two parts.
+
+**A real pointer could not be driven, and the control says so.** A drag inside one card —
+which is the control, and which a working instrument must pass before the boundary drag means
+anything — selected nothing: `document.getSelection()` came back empty with its anchor and
+focus both in `div.xterm-helpers`. The boundary drag did the same. This is the failure form
+A's row (4) recorded for the same reason, now with a real W3C Actions pointer rather than
+synthetic mouse events, and it is still the instrument rather than the card. **So the drag
+sub-claim is not taken.**
+
+**The Selection API needs no pointer, and its answer is structural.** Asked to span from a
+text node inside a card to whatever the grid offers:
+
+- inside a card the range works: `"l-mu8oeylj /' ; : 3"`, nineteen characters, and
+  `document.execCommand("copy")` accepted it;
+- **the grid offers nothing to end on.** `.xterm-rows` is absent, the accessibility layer is
+  absent, and the pane's screen holds three canvases. On the WebGL rung the terminal's text
+  is pixels, so there is no node a range can name.
+
+So a native selection cannot cross this boundary in either direction, and a copy of one would
+carry the cards' half only. **Form A has no boundary at all**: its rows are the terminal's own
+and its header is `pointer-events: none` over them, which is what row (7) above measures.
+
+**One thing the prototype had to add, and it is worth writing down.** `base.css` sets
+`user-select: none` on the body — *"selection is enabled per surface, so a stray drag never
+selects chrome"* — so a card is a surface that has to opt in. The first reading of this row
+was taken without that line and reported a selection of nothing; the cause was the
+stylesheet rather than the boundary. **Not re-taken on the `dom` rung**, where xterm does
+draw rows as elements and the answer might be different.
+
+### (4) One pane, two indexes, and the product searches one
+
+A needle on every output row of six Blocks, so it is in the cards and in the grid.
+
+| | hits in the grid | hits in the cards | across the pane |
+|---|---|---|---|
+| with the rows still in both | 114 | 114 | **228** |
+| with only the live Block in the grid | 1 | 114 | **115** |
+
+**The clear is what stops the double count, and it is the only thing that does.** The first
+row is form B's finding reproduced exactly: a pane holding 114 needles answers with 228 while
+the rows are held twice. Form C's ruling removes the duplicate — but only because the rows
+are gone from the grid, which is what rows (5) and (6) are about.
+
+**The product's own search sees the grid alone.** ⌘F answered `match` for the one hit left in
+the live grid. The 114 in the cards were counted by this harness with `String.indexOf` over
+the model the cards were built from, because **nothing in Tervin can search a card**: form C
+would need a second search implementation, a merged count and a way to scroll a card into
+view, and none of that exists. Both counts landed inside a millisecond at this population, so
+this row prices none of it.
+
+### (5) The mode walks an eleven-line buffer
+
+Twelve Blocks, then the grid cleared, then the mode entered through the function its chord's
+action calls — ⇧⌘Space is not deliverable by this harness, which form B's row (2) records.
+
+- **Before the clear**, the buffer is 253 lines with 242 above the viewport, and vi-mode walks
+  into the oldest Block's rows exactly as it does today.
+- **After it**, the buffer is **11 lines** with **0** above the viewport. Forty real `k`
+  presses leave the strip reading *"Scrollback vi-mode · line 1 of 11"*.
+- **The column does not move with the cursor**: `scrollTop` was 0 before and 0 after, in a
+  5,832-pixel column showing 273 pixels at a time.
+
+**So the mode does not cross the boundary; it stops at it.** This is not a defect in the
+prototype that a better one would fix: vi-mode scrollback is a mode over xterm's buffer, and
+form C's ruling is that the buffer no longer holds the history. Any form C that keeps the
+mode has to reimplement it over the DOM.
+
+### (6) The column comes back empty, and the next Block takes the replay with it
+
+A real daemon started with `tervin daemon start`, the window relaunched so it would find one,
+six Blocks made into cards and the grid cleared, then 20,000 lines printed into the pane, then
+a layout change to provoke the session save that form B's row (4) found the hard way, then
+`SIGKILL`, then a relaunch.
+
+- **The pane was reattached.** The grid itself carries *"is still running"* and *"Blocks
+  resume"*; the pane's DOM says only `pane 1`, because those sentences are drawn into the grid
+  and a WebGL pane draws them on a canvas. Reading them out of the buffer is what establishes
+  this row.
+- **10,022 non-empty rows came back**, in a buffer of 10,023.
+- **The column came back with nothing in it**: no cards, and form A had none either. A column
+  built from `block://finished` events is per-window state, and a reattach delivers bytes.
+- **And then the row that matters.** The replayed rows are in the grid and no card holds them.
+  One command was run, it finished, and form C's clear took the grid from **10,011 rows to
+  11**. Ten thousand rows of a user's own history, which they could have scrolled to a moment
+  earlier, are gone and nothing holds a copy.
+
+**That is not a bug in the prototype either.** Form C's rule is "the finished rows leave the
+grid", the reattach path has rows with no Block behind them, and the rule cannot tell the
+difference. A form C that shipped would need the clear to know which rows a card holds, which
+`term.clear()` cannot express: it clears everything above the cursor or nothing.
+
+### Reading the three forms beside each other
+
+- **What a Block costs to build.** Form A registers decorations as the Block ends and has no
+  column to build. Form B pays a whole terminal per card: 2,369 ms for fifty, unlocked. Form C
+  pays a React commit: **6 ms for fifty**, of which 1 ms is reading xterm's buffer.
+- **What the renderer does.** Form A draws every Block in the pane's one WebGL context. Form B
+  opens a context per card and took the pane's own context away past about a dozen cards on the
+  locked run. Form C opens none, and the pane stayed on `webgl` in all fifteen runs.
+- **What each holds.** Form A holds 500 cards and bounds the fills at 2,000 rows. Form B held
+  50 and kept every row twice. Form C holds the rows once, in the DOM, and the grid holds the
+  live Block alone — which is why its search does not double-count and why nothing else works.
+- **What each gives up.** Form A gives up a header row of its own and a real collapse. Form B
+  gave up the rows being held once. **Form C gives up selection across the boundary, search
+  across the boundary, vi-mode over history, and the reattach replay** — all four of the things
+  the grid gives form A for nothing.
+
+**The recommendation is not to adopt form C**, and the reason is the last line rather than any
+figure in the tables. On cost it wins everything: four hundred times cheaper than form B to
+build, no GL context, no measurable memory, and a per-frame cost at or below form A's. On
+behaviour it loses every question that was asked of it, and one of those losses is silent
+destruction of a user's replayed scrollback. If the design's 12px gap and 10px corner are
+worth reopening this, the variant to measure next is DOM cards that *do not* take the rows out
+of the grid: that keeps vi-mode, the ⌘F overlay and the replay working, and it pays form B's
+double-hold without form B's renderer cost. **Nothing here measures that variant.**
+
+### What none of this covers
+
+- **Paint and composite, which is what a DOM column actually costs.** Every timing here is a
+  pumped frame, and a static subtree does no JavaScript per frame at all: form C's 0.10 ms is
+  the page's other work, not the cards'. A 1,501-element column's real cost is layout and
+  paint on a window WebKit is compositing, and **nobody measured it**.
+- **A real drag.** Rows (3) and form A's (4) both fail the same way and for the same reason:
+  no instrument in this harness can make a selection with a pointer. The structural answer
+  stands without it; the interaction does not.
+- **The `dom` rung.** Every reading is on `webgl`. Whether a selection could cross the
+  boundary with xterm's DOM renderer, which does draw rows as elements, is not measured.
+- **Output with attributes.** The populations are `seq` output: one span per row. A pane of
+  `ls --color`, a diff or a test runner's output would have several, and the element count and
+  commit cost would rise with them. **This measurement does not say by how much.**
+- **A pane at form A's ceiling.** Fifty was form B's bound and is the largest population here.
+  Form A holds 500 cards, and what a 500-card DOM column costs was not taken.
+- **This machine, one build, one afternoon**, on a dirty tree that two other agents were
+  writing in. Rows (1) to (5) are one run of five, at 17:43 UTC; row (6) is one run, at 17:33,
+  ten minutes earlier on the same commit and the same machine.
+- **Whether `term.clear()` is even the right instrument.** It is the only public call that
+  removes scrollback, and it removes all of it. A form C that shipped would need something
+  narrower, and nothing here establishes that such a thing exists.

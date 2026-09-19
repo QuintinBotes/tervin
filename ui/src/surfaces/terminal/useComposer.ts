@@ -19,6 +19,15 @@
  * keeping the prompt back rather than the runtime taking it; "Stop" only where the runtime
  * declared it can be interrupted, and a disabled Send with the runtime's own reason where
  * it did not.
+ *
+ * **`@` means two things on the agent route and both of them happen.** It attaches a file,
+ * which is what `attachmentsFor` has always harvested out of the text, and it addresses a
+ * live Thread, which is ruling R2's overturned half. The one picker offers both — the
+ * Threads that match the typed token first, under the design's own heading, and the file
+ * index below them — because a sigil that opens a list of Threads while quietly still
+ * meaning a path in the text that is sent is two behaviours and one of them invisible.
+ * What makes the Thread half honest is `addressed` below: the prompt is handed to that
+ * Thread's session, so the mention is an address rather than a word.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,13 +36,15 @@ import {
   describeError,
   NEW_THREAD_DRAFT,
   useWorkspace,
+  type ThreadView,
 } from "../../lib/store";
 import { registerFileDropTarget, shellLineForPaths } from "../../lib/filedrop";
 import { isSubmit } from "../../lib/editing";
-import { deckGroup } from "../../lib/threadstate";
+import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
 import { writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
+import { ROLE_ICONS, type Role } from "../../design/glow/icons";
 import type { SelectGroup } from "../../design/glow/Select";
 
 /**
@@ -207,6 +218,116 @@ export function composerRows(prompt: string): number {
   return Math.min(24, Math.max(3, prompt.split("\n").length + 1));
 }
 
+/**
+ * How long a handle may be, and why there is a limit at all.
+ *
+ * The design's Threads are named `Claude Code` and `Gemini CLI`, so its handle is the name
+ * with its spaces hyphenated and nothing else. Ours are named by whatever started them:
+ * `threadStart` writes `task_title: text.slice(0, 80)`, so the ordinary Thread in this
+ * product is called the first eighty characters of the prompt that began it, and its
+ * unabridged handle would be a paragraph with hyphens in it — unreadable in a 320px row and
+ * unwritable by hand at a keyboard.
+ *
+ * Thirty-two is about four words of a sentence-shaped title, which is what a reader
+ * recognises a Thread by, and it is cut at a hyphen so the last word is whole rather than
+ * sliced. **The cut is not an abbreviation of something longer**: the capped string *is* the
+ * handle — it is what the row draws, what picking the row inserts, and what
+ * {@link addressedThread} matches when the prompt is sent — so there is no second, truer
+ * address that the drawn one stands in for. The Thread's full name is on the row beside it
+ * and in its tooltip.
+ */
+const HANDLE_MAX = 32;
+
+/** Lowercase, and every run of anything else a single hyphen. */
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/**
+ * One Thread's handle, before collisions are settled.
+ *
+ * The design's rule is `name.toLowerCase().replace(/\s+/g, "-")`, which is right for names
+ * made of words and wrong for ours: a title carrying a slash, a quote or a colon would
+ * produce a handle that {@link addressedThread}'s `[\w-]+` cannot read back out of the
+ * prompt, so the row would insert an address that matches nothing. Everything outside
+ * `a-z0-9` becomes the same hyphen the design's spaces do.
+ *
+ * The id is the fallback for a title that slugifies to nothing — `???` does — and it is a
+ * real identifier for that Thread rather than an invented name. A row drawing no handle
+ * would be a row that cannot be picked, which is the silent disabled control the design
+ * system rejects.
+ */
+export function threadHandle(name: string, id: string): string {
+  const slug = slugify(name) || slugify(id) || id;
+  if (slug.length <= HANDLE_MAX) return slug;
+  const cut = slug.slice(0, HANDLE_MAX);
+  const boundary = cut.lastIndexOf("-");
+  return (boundary > 0 ? cut.slice(0, boundary) : cut).replace(/-+$/, "");
+}
+
+/**
+ * Every addressable Thread with the handle that reaches it, and no two the same.
+ *
+ * **Two Threads can slugify to one handle, and the design does it in its own sample data**:
+ * `Tervin.dc.html`'s mention list draws `@claude-code` twice, once for a Coder that is
+ * running and once for a Planner waiting on you. Two identical rows addressing two different
+ * sessions is the worst of the three available answers — picking either one inserts the same
+ * text, that text can only reach one of them, and the row that does not get it gave no sign.
+ * Dropping the later one is the second worst: a live Thread missing from a list headed
+ * *address a live Thread* is an absence nothing states.
+ *
+ * So a taken handle takes a number: `claude-code`, then `claude-code-2`, then
+ * `claude-code-3`. The suffix is not a claim about the Thread's name — the row draws the
+ * name in full beside it — it is what makes the address unique, and the loop runs until the
+ * candidate is free so that a Thread genuinely named `Claude Code 2` cannot collide with the
+ * disambiguation of the one before it.
+ *
+ * Order is the store's insertion order, which is the order the Threads column reads too, so
+ * the number a Thread carries does not move under the reader between two keystrokes.
+ */
+export function mentionHandles<T extends { id: string; title: string }>(
+  threads: readonly T[],
+): { thread: T; handle: string }[] {
+  const taken = new Set<string>();
+  return threads.map((thread) => {
+    const base = threadHandle(thread.title, thread.id);
+    let handle = base;
+    for (let n = 2; taken.has(handle); n += 1) handle = `${base}-${n}`;
+    taken.add(handle);
+    return { thread, handle };
+  });
+}
+
+/**
+ * The Thread this prompt is addressed to, or null where it addresses none.
+ *
+ * **The first mention wins, and it wins wherever it is in the text.** The alternative
+ * considered was to address only on a leading mention, which is unambiguous and is what
+ * every mail client does; it was refused because the list opens on any `@` the design opens
+ * it on, and a row picked mid-sentence that inserted text and routed nothing would be
+ * exactly the fake parity the first implementer declined to build. What stands against the
+ * surprise is that the sentence under the band names the Thread before the press, so a
+ * mention typed by hand in the middle of prose is a redirection the reader is told about
+ * rather than one they discover afterwards.
+ *
+ * `[\w-]+` and not `[^\s]+`: it is the token the handle is made of, so `@claude-code,` at
+ * the end of a clause addresses `claude-code` and the comma stays in the prompt.
+ */
+export function addressedThread<T>(
+  prompt: string,
+  handles: ReadonlyMap<string, T>,
+): { thread: T; handle: string } | null {
+  for (const found of prompt.matchAll(/(?:^|\s)@([\w-]+)/g)) {
+    const handle = found[1]!.toLowerCase();
+    const thread = handles.get(handle);
+    if (thread !== undefined) return { thread, handle };
+  }
+  return null;
+}
+
 export function useComposer() {
   const s = useWorkspace();
   const thread = s.activeThreadId ? s.threads[s.activeThreadId] : null;
@@ -262,7 +383,17 @@ export function useComposer() {
   const [shareWorktree, setShareWorktree] = useState(false);
 
   const [pathQuery, setPathQuery] = useState<{ at: number; query: string } | null>(null);
-  const [pathSelected, setPathSelected] = useState(0);
+  /**
+   * The highlighted row, counted across both lists rather than within either.
+   *
+   * The `@` picker is one control drawn as two stacked surfaces: the Threads that match the
+   * typed token, then the files. One index is what makes ↓ walk out of the Threads and into
+   * the file list without the reader doing anything, and it is also what lets Return keep
+   * working the way it already did — `Composer.tsx` presses the nth `role="option"` on the
+   * page, and the Thread rows are options that come first in the DOM.
+   */
+  const [pickerSelected, setPickerSelected] = useState(0);
+  /** How many file rows the completer found, which only the completer knows. */
   const [pathCount, setPathCount] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -273,17 +404,25 @@ export function useComposer() {
   });
 
   /**
-   * Re-evaluate whether the caret sits inside an `@path` reference.
+   * Re-evaluate whether the caret sits inside an `@` reference.
    *
-   * Only on the agent route. The at sign is the composer's attachment vocabulary and a
-   * fill sends every byte as written, so a picker offering to complete a path into a
-   * shell line would be offering to write a literal at sign in front of a path the shell
-   * then cannot find.
+   * Only on the agent route, and that is ruling R2's standing half read against the tree
+   * rather than against R2's own account of it. R2 recorded that Tervin completes `@` as a
+   * path on both routes; it does not and never has — `route === "agent"` below predates the
+   * ruling. The at sign is the composer's attachment vocabulary and a fill sends every byte
+   * as written, so a picker offering to complete a path into a shell line would be offering
+   * to write a literal at sign in front of a path the shell then cannot find. The Thread
+   * list is agent-only for the reason R2 gives, and the file list stays where it already
+   * was, which is what "nothing is removed" amounts to here.
+   *
+   * One query for both lists, which is what keeps them from fighting: the Thread rows filter
+   * on the same token the completer is searching for, so `@cl` offers Threads and files and
+   * `@src/` offers files alone.
    */
   const syncPathQuery = useCallback(
     (value: string, cursor: number) => {
       setPathQuery(route === "agent" ? api.atPathQuery(value, cursor) : null);
-      setPathSelected(0);
+      setPickerSelected(0);
     },
     [route],
   );
@@ -331,16 +470,24 @@ export function useComposer() {
     });
   }, [route, setPrompt, syncPathQuery]);
 
-  /** Replace the at-sign span with the chosen path. */
-  const acceptPath = useCallback(
-    (path: string) => {
+  /**
+   * Replace the at-sign span with the chosen path or handle, and leave a space after it.
+   *
+   * One function for both lists because the edit is the same edit — the partial `@…` before
+   * the caret becomes `@` plus the row's own text plus a space, which is what the design's
+   * `pick` does too. What differs between a path and a handle is what the text then means
+   * when the prompt is sent, and that is decided by whether it is a known handle rather than
+   * by which list it came from.
+   */
+  const acceptAt = useCallback(
+    (text: string) => {
       if (!pathQuery) return;
       const input = inputRef.current;
       const cursor = input?.selectionStart ?? prompt.length;
-      const next = `${prompt.slice(0, pathQuery.at)}@${path} ${prompt.slice(cursor)}`;
+      const next = `${prompt.slice(0, pathQuery.at)}@${text} ${prompt.slice(cursor)}`;
       setPrompt(next);
       setPathQuery(null);
-      const caret = pathQuery.at + path.length + 2;
+      const caret = pathQuery.at + text.length + 2;
       requestAnimationFrame(() => {
         input?.focus();
         input?.setSelectionRange(caret, caret);
@@ -348,6 +495,42 @@ export function useComposer() {
     },
     [pathQuery, prompt, setPrompt],
   );
+
+  /**
+   * The Threads a mention can actually reach, which is narrower than the Threads on screen.
+   *
+   * `inFlight` is the design's `running || waiting` filter under the product's own name for
+   * it, and the heading says *live*. The other two conditions are the honesty rule rather
+   * than the design: a `storedOnly` row is the memory of a Thread read back from the
+   * database with no session behind it, and a row carrying `paneId` is a session Tervin is
+   * observing in a pane rather than one it started, so it has no channel to send a prompt
+   * down. Listing either would offer an address that nothing can be delivered to.
+   */
+  const live = useMemo(
+    () =>
+      Object.values(s.threads).filter(
+        (candidate) =>
+          inFlight(candidate.state) && !candidate.storedOnly && !candidate.paneId,
+      ),
+    [s.threads],
+  );
+  const addressable = useMemo(() => mentionHandles(live), [live]);
+  const handles = useMemo(
+    () => new Map(addressable.map(({ thread: found, handle }) => [handle, found])),
+    [addressable],
+  );
+
+  /**
+   * The rows the mention list draws: the live Threads whose handle the typed token starts.
+   *
+   * Empty where the token holds anything a handle cannot — a slash, a dot — which is how
+   * typing a path closes the Thread half of the picker without closing the picker.
+   */
+  const mentionRows = useMemo(() => {
+    if (!pathQuery || !/^[\w-]*$/.test(pathQuery.query)) return [];
+    const typed = pathQuery.query.toLowerCase();
+    return addressable.filter(({ handle }) => handle.startsWith(typed));
+  }, [pathQuery, addressable]);
 
   const profiles = useMemo(() => s.agents?.profiles ?? [], [s.agents]);
   const profile = profiles.find((p) => p.id === s.activeProfileId) ?? profiles[0];
@@ -447,8 +630,32 @@ export function useComposer() {
 
   const nextCwd = s.activeCwd ?? focusedCwd ?? s.environment?.project_root ?? null;
 
+  /**
+   * The Thread this prompt addresses, and where it is addressed away from the selected one.
+   *
+   * `elsewhere` is the fact the rest of the composer branches on: addressing the Thread you
+   * already have selected changes nothing about the press, so it goes down the ordinary path
+   * with the hold and the turn-in-flight machinery that path owns.
+   */
+  const addressed = useMemo(
+    () => (route === "agent" ? addressedThread(prompt, handles) : null),
+    [route, prompt, handles],
+  );
+  const elsewhere: ThreadView | null =
+    addressed && addressed.thread.id !== threadId ? addressed.thread : null;
+
+  /**
+   * What goes with the prompt, and what is a name rather than a path.
+   *
+   * A handle is excluded because it is an address: `@claude-code` in a prompt is the reason
+   * that prompt is going where it is going, and harvesting it as a file would attach a path
+   * called `claude-code` that does not exist, which the host would then have to report as a
+   * notice on every addressed send.
+   */
   function attachmentsFor(text: string): Record<string, unknown>[] {
-    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)].map((m) => m[1]!);
+    const referenced = [...text.matchAll(/(?:^|\s)@([^\s]+)/g)]
+      .map((m) => m[1]!)
+      .filter((reference) => !handles.has(reference.toLowerCase()));
     return [...s.stagedAttachments, ...referenced.map((path) => ({ kind: "file", path }))];
   }
 
@@ -490,6 +697,45 @@ export function useComposer() {
     }
 
     if (busy) return;
+
+    /**
+     * The mention is an address, so this is where it becomes one.
+     *
+     * `api.threadSend` against that Thread's id and nothing else — the same one call the
+     * selected Thread's reply makes, so a mention reaches a session by exactly the route a
+     * reply does rather than by a second mechanism that would have to be kept true.
+     *
+     * The text goes as written, mention and all. Stripping the handle would mean the prompt
+     * the agent received was not the prompt on screen, and a mention sitting in the middle of
+     * a sentence cannot be cut out of one without mangling it.
+     *
+     * **The selection follows the prompt.** A send whose answer arrives in a timeline nobody
+     * is looking at reads as a press that did nothing; `threadStart` moves the selection for
+     * the same reason, and this is that rule applied to a Thread that already exists.
+     *
+     * Nothing is held for this Thread the way `holdsPrompt` holds one for the selected
+     * Thread, and that is deliberate rather than missing. The hold is decided off
+     * `turn_active`, which `refreshThreadInfo` polls for the selected Thread alone, so any
+     * answer this file could give about another Thread's turn would be read off whatever
+     * happened to be in the store. The runtime is asked instead: a refusal arrives as its own
+     * sentence, and the text stays in the box because `setPrompt("")` is inside the `try`.
+     */
+    if (elsewhere) {
+      setBusy(true);
+      try {
+        const notices = await api.threadSend(elsewhere.id, text, attachmentsFor(text));
+        for (const notice of notices) s.pushNotice(notice);
+        s.clearAttachments();
+        setPrompt("");
+        s.setActiveThread(elsewhere.id);
+        void s.refreshThreadInfo(elsewhere.id);
+      } catch (e) {
+        s.pushNotice(describeError(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     // A turn in flight on a runtime that says it would refuse a second one. The prompt is
     // held by Tervin, where both the holding and the release can be seen.
@@ -627,6 +873,19 @@ export function useComposer() {
         stops: false,
       };
     }
+    // Before every clause below it, because every one of them is about the *selected*
+    // Thread: its turn in flight, its runtime's refusal of a second one, whether it can be
+    // interrupted. A prompt addressed elsewhere is not that Thread's prompt, so a Stop or a
+    // refusal borrowed from it would be a claim about a session this press does not touch.
+    if (elsewhere) {
+      return {
+        label: t("thread.send.send"),
+        onPress: () => void send(),
+        disabled: !prompt.trim(),
+        reason: null,
+        stops: false,
+      };
+    }
     if (holdsPrompt) {
       return {
         label: t("thread.send.hold"),
@@ -701,10 +960,54 @@ export function useComposer() {
 
     // The at-sign picker, and the keys it owns while it is open.
     pathQuery,
-    pathSelected,
+    /** The highlighted row across both lists; what Return presses. */
+    pickerSelected,
+    /**
+     * The same index expressed in the file list's own numbering, which is what the completer
+     * takes. Negative while a Thread row is highlighted, which draws no file row selected —
+     * exactly one row on the whole picker is current at a time.
+     */
+    pathSelected: pickerSelected - mentionRows.length,
     relativeTo: focusedCwd,
     onPathCount: setPathCount,
-    onPathAccept: acceptPath,
+    onPathAccept: acceptAt,
+
+    /**
+     * The live Threads a mention can address, under the design's own heading.
+     *
+     * **A row draws no role element and no role word where no role is known**, which is
+     * ruling R5 and is, today, every row: `ThreadView.role` is written by a launch that had a
+     * `LaunchRole` in hand, no `role_*` command is registered on the host, and `save_role`
+     * has test callers only — so `preview.roles` is empty and every Thread's role is null.
+     * The rows that ship draw the handle and the state and nothing between them, and that is
+     * the correct output rather than a gap to fill: a grey tile with no role behind it is a
+     * mark with nothing to mark, and a word like `agent` in the role's place is a claim
+     * nobody made. The tile and the word are wired to `thread.role` so that the day a Role
+     * exists the row draws it.
+     */
+    mentionLead: t("thread.mention.lead"),
+    mentions: mentionRows.map(({ thread: found, handle }, index) => {
+      const state = threadStatus(found, s.pendingApprovals).label;
+      const roleName = found.role?.name ?? null;
+      const detail = roleName ? `${roleName}, ${state}` : state;
+      return {
+        id: found.id,
+        handle: `@${handle}`,
+        name: found.title,
+        // R5's link read rather than invented, and null rather than a neutral fifth: the
+        // Threads column draws `custom` where no role is known because its card is built
+        // around the tile, and this row is not — it has a handle where that card has a name,
+        // so the honest answer here is the absence of the element.
+        role:
+          found.role && found.role.id in ROLE_ICONS ? (found.role.id as Role) : null,
+        // Sentence case on the phrase rather than on each half: with a role this reads
+        // "Coder, running" and without one "Running", and the state word is spelled the way
+        // every other surface in the product spells it.
+        detail: detail.charAt(0).toUpperCase() + detail.slice(1),
+        selected: index === pickerSelected,
+        onAccept: () => acceptAt(handle),
+      };
+    }),
     /**
      * The keys the picker claims, answered before anything else reads the stroke.
      *
@@ -712,6 +1015,18 @@ export function useComposer() {
      * the stroke was consumed, which is what the caller turns into `preventDefault`: an
      * unhandled key reaches the platform untouched, because swallowing one is how an
      * emulation breaks IME, dead keys and accessibility.
+     *
+     * **This is where the Thread list's keyboard is answered, and it is the same place the
+     * file list's already was.** The picker is not in `overlayOpen` and must not be: that
+     * guard exists to make a *pane* give up the keyboard, and the composer is a `<textarea>`,
+     * so `keyContextFor` already resolves a keystroke aimed at it in the `composer` context
+     * rather than `terminal` and no pane ever sees these strokes. Adding the list to
+     * `overlayOpen` would instead put the whole window in the `overlay` context, where
+     * `escape` is bound to `overlay.close` — handled on `window` in capture, before this
+     * function runs — so Escape would shut something else and never reach the list it was
+     * pressed to close.
+     *
+     * The count is both lists, so ↓ walks off the last Thread onto the first file.
      */
     onKey: (stroke: {
       key: string;
@@ -720,13 +1035,14 @@ export function useComposer() {
       alt: boolean;
       meta: boolean;
     }): "picker-down" | "picker-up" | "picker-close" | "picker-accept" | "send" | "route" | null => {
-      if (pathQuery && pathCount > 0) {
+      const rows = mentionRows.length + pathCount;
+      if (pathQuery && rows > 0) {
         if (stroke.key === "ArrowDown") {
-          setPathSelected((i) => Math.min(i + 1, pathCount - 1));
+          setPickerSelected((i) => Math.min(i + 1, rows - 1));
           return "picker-down";
         }
         if (stroke.key === "ArrowUp") {
-          setPathSelected((i) => Math.max(i - 1, 0));
+          setPickerSelected((i) => Math.max(i - 1, 0));
           return "picker-up";
         }
         if (stroke.key === "Escape") {
@@ -798,38 +1114,55 @@ export function useComposer() {
     shareWorktree,
     onShareWorktree: setShareWorktree,
     shareLabel: t("thread.share"),
-    shareWhy: t("thread.share.why") + (continuesThread ? t("thread.appliesToNext") : ""),
+    // Addressing a Thread that already exists starts none, so the switch is about the next
+    // launch here exactly as it is while a Thread is being replied to, and says so.
+    shareWhy:
+      t("thread.share.why") + (continuesThread || elsewhere ? t("thread.appliesToNext") : ""),
 
-    // The line under the band: where this send lands, or what a fill does.
+    /**
+     * The line under the band: where this send lands, or what a fill does.
+     *
+     * **The addressed sentence comes first, because it overrides the others.** A mention
+     * sends the prompt somewhere other than the selected Thread, and the guard against a
+     * redirection nobody noticed is this line: it names the handle and the Thread's full
+     * name, in the one element a reader already reads to find out where a press goes.
+     */
     destination:
       route === "agent"
-        ? sendDestination(
-            continuesThread,
-            thread?.info?.metadata?.cwd ?? null,
-            nextCwd,
-            shareWorktree,
-          )
+        ? addressed && elsewhere
+          ? t("thread.destination.addressed", {
+              handle: `@${addressed.handle}`,
+              name: elsewhere.title,
+            })
+          : sendDestination(
+              continuesThread,
+              thread?.info?.metadata?.cwd ?? null,
+              nextCwd,
+              shareWorktree,
+            )
         : null,
     routeNote:
       route === "terminal"
         ? "Types this at the focused pane's prompt. Nothing runs until you press Return there."
         : null,
     /**
-     * The absence where a profile picker would be, and it is half of what `profileLine`
-     * was.
+     * The absence where a profile picker would be, and it is what is left of `profileLine`.
      *
      * That field said `"{name} · {runtime_id}"` or, with nothing configured, the absence.
-     * The name half became a second copy of what the picker's own face already draws the
-     * moment the two sat in one band, so what is left is the two facts the picker cannot
-     * say: that there is nothing to pick, and which runtime the chosen one runs on. They
-     * are split because they are drawn in different places — the absence stands where the
-     * control would be, the runtime stands beside the control that is there — and because
-     * one of them is the honesty rule's own case. It is never a `title`: an absence
-     * nobody hovers over is an absence nobody is told about.
+     * The name half became a second copy of the picker's own face the moment the two sat in
+     * one band. **The runtime half went the same way and took 85px of the band with it**:
+     * `profileGroups` gives every row `note: p.runtime_id`, which `Select` draws muted at
+     * the right of the row, so the runtime is stated beside the name it belongs to in the
+     * one place a reader is choosing between profiles. Drawn a second time on the closed
+     * face it was, in the configuration this ships with, the literal `claude-code` next to
+     * a control reading `Claude Code`.
+     *
+     * The absence stays, because it is the honesty rule's own case rather than a repeat of
+     * anything: a picker with an empty list is a silent disabled control, and this sentence
+     * stands where the control would be. It is never a `title` — an absence nobody hovers
+     * over is an absence nobody is told about.
      */
     profileAbsence: route === "agent" && !profile ? t("thread.profile.none") : null,
-    /** The runtime under the chosen profile. The picker's face carries only the name. */
-    profileRuntime: route === "agent" && profile ? profile.runtime_id : null,
     // Agent route only: routed at the terminal, sending fills a pane and neither holds nor
     // waits, so a note about the agent's turn would describe a button that is not there.
     note: route === "agent" ? composerNote : null,

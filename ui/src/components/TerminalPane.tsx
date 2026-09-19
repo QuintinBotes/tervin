@@ -559,6 +559,19 @@ interface Handles {
    */
   noBlocksReason: string | null;
   /**
+   * Why Blocks are forming here and cannot be drawn where they happened.
+   *
+   * Held beside `noBlocksReason` rather than inside it, for the reason the store's
+   * copy gives: a prompt that stopped sending its end mark still produces Blocks, and
+   * the keystroke paths that read `noBlocksReason` — `paneObservability`, the
+   * tab-close question — would answer with a loss the pane did not have.
+   *
+   * What it does reach is ⌘↑ and ⌘↓, which have nothing to jump to either way: a Block
+   * with no prompt mark behind it gets no row and so no marker, and this is the only
+   * sentence that says why.
+   */
+  unplacedBlocksReason: string | null;
+  /**
    * The renderer this pane attached — not the one `chooseRenderer` asked for.
    *
    * The two differ whenever addon activation throws, which is what happens on a machine
@@ -1884,6 +1897,9 @@ export function reconnectPane(paneId: string): boolean {
   // started again and may answer differently, and carrying the sentence across would
   // have the pane describing a process that no longer exists.
   withdrawNoBlocks(paneId);
+  // The other sentence, on the same argument: the new shell draws its own prompt and
+  // has not yet failed to mark the end of one.
+  withdrawUnplacedBlocks(paneId);
   handles.respawn();
   return true;
 }
@@ -2143,9 +2159,12 @@ export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
   // and the screen already says so.
   if (lines.some((line) => line >= 0)) return { kind: "at-end" };
 
-  return handles.noBlocksReason
-    ? { kind: "no-integration", reason: handles.noBlocksReason }
-    : { kind: "no-marks" };
+  // Either sentence answers this, and the second one is why it is asked at all: a pane
+  // whose prompt lost its end mark records Blocks and places none of them, so ⌘↑ finds
+  // no marker in a pane whose run list is filling up. "Nothing to jump to" with a list
+  // of runs beside it is the silence this whole state exists to break.
+  const reason = handles.noBlocksReason ?? handles.unplacedBlocksReason;
+  return reason ? { kind: "no-integration", reason } : { kind: "no-marks" };
 }
 
 /** Whether Tervin would have seen a command start in this pane. */
@@ -2204,6 +2223,55 @@ function withdrawNoBlocks(paneId: string): void {
     if (!other.disposed && other.noBlocksReason === reason) return;
   }
   useWorkspace.getState().clearNotice(reason);
+}
+
+/**
+ * Withdraw a pane's reason for recording Blocks it cannot draw.
+ *
+ * Called from exactly two places, and neither is a guess: a `133;B` that arrived, which
+ * is the one mark that refutes the observation, and a session that ended and took the
+ * shell the observation was about with it. Not from a Block forming — a Block forms
+ * without a prompt mark, which is the whole point of this state — and not from a
+ * `133;A`, which says a prompt started and nothing about the end mark that did not
+ * follow the last one.
+ */
+function withdrawUnplacedBlocks(paneId: string): void {
+  const handles = handlesByPane.get(paneId);
+  if (!handles || handles.unplacedBlocksReason === null) return;
+  const reason = handles.unplacedBlocksReason;
+  handles.unplacedBlocksReason = null;
+  useWorkspace.getState().setPaneUnplacedBlocks(paneId, null);
+
+  // One notice answers for more than one pane — `pushNotice` de-duplicates by text and
+  // this sentence names no pane — so it is taken back only once the last pane holding
+  // it has stopped. Same rule as `withdrawNoBlocks`, one state along.
+  for (const other of handlesByPane.values()) {
+    if (!other.disposed && other.unplacedBlocksReason === reason) return;
+  }
+  useWorkspace.getState().clearNotice(reason);
+}
+
+/**
+ * What a pane says when its own prompt stops sending one of its marks.
+ *
+ * Two absences and two sentences, because one sentence covering both would be false for
+ * one of them. The existing `noBlocksSentence` says Blocks are not forming, which on a
+ * shell that lost only its prompt-end mark is untrue: they are recorded, listed and
+ * searchable, and what is gone is where they can be drawn.
+ *
+ * Both state what Tervin observed in the byte stream and stop there. No program is
+ * named in either, and that is not caution — Tervin saw a mark that did not arrive, and
+ * it has read nobody's prompt configuration. The causes found so far are a prompt
+ * framework rebuilding the prompt string, three stock themes doing it from a hook, and
+ * a `DEBUG` trap on macOS's bash that a sourced file cannot replace; naming any of them
+ * would be a conclusion about a machine from a gap in a stream.
+ */
+function missingMarkSentence(missing: api.MissingMark): string {
+  return missing === "prompt_end"
+    ? "A command started in this pane with no prompt-end mark before it. Blocks are still " +
+        "being recorded; the well cannot draw them and the line you type cannot be read."
+    : "A prompt was drawn here and output followed with neither a prompt-end nor a command " +
+        "mark between them. Nothing in this pane is being recorded as a Block.";
 }
 
 /**
@@ -3075,6 +3143,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const requestClipboardWrite = useWorkspace((s) => s.requestClipboardWrite);
   const noteClipboardReadRefused = useWorkspace((s) => s.noteClipboardReadRefused);
   const setPaneNoBlocks = useWorkspace((s) => s.setPaneNoBlocks);
+  const setPaneUnplacedBlocks = useWorkspace((s) => s.setPaneUnplacedBlocks);
   const pushNotice = useWorkspace((s) => s.pushNotice);
   /** True while a dialog is layered over the workspace. */
   const blocked = useWorkspace(overlayOpen);
@@ -3416,6 +3485,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         prompt: null,
         blockOpenedOnPrompt: null,
         noBlocksReason: null,
+        unplacedBlocksReason: null,
         renderer: attached,
         backendPaneId: null,
         supervisorLost: null,
@@ -4489,8 +4559,34 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 
         if (payload.state === "reporting") {
           // A mark arrived from a shell that is actually running, which is evidence and
-          // outranks every reason there was to expect none.
+          // outranks every reason there was to expect none. The builder only sends this
+          // once every mark it was missing has come back, so both sentences go.
           withdrawNoBlocks(paneId);
+          withdrawUnplacedBlocks(paneId);
+          return;
+        }
+
+        // This pane's own shell, half-quiet. Two absences, mutually exclusive, and each
+        // withdraws the other: a prompt that has lost its command marks as well is no
+        // longer forming the Blocks the first sentence says it cannot draw.
+        if (payload.state === "partial") {
+          const sentence = missingMarkSentence(payload.missing);
+          if (payload.missing === "prompt_end") {
+            withdrawNoBlocks(paneId);
+            handles.unplacedBlocksReason = sentence;
+            setPaneUnplacedBlocks(paneId, sentence);
+          } else {
+            withdrawUnplacedBlocks(paneId);
+            handles.noBlocksReason = sentence;
+            setPaneNoBlocks(paneId, sentence);
+          }
+          // Raised on the rail whatever this pane was opened as, and this is the one
+          // place that differs from `unreported` below. The withheld case there is a
+          // pane the user opened *to* run a handoff, where losing the marks is what
+          // they asked for; nobody opens a pane in order to have its prompt stop
+          // marking where it ends. `pushNotice` drops a repeat, so a pane that
+          // re-enters this state does not stack a second line.
+          pushNotice(sentence);
           return;
         }
 
@@ -5364,12 +5460,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // resolved against a containing block's *padding* box, so `left: 0` still reaches
         // the well's inside edge and not the inside of the padding: the bars span exactly
         // the width they did before this wrapper existed.
+        //
+        // **The four sides are the design's well, plus the Block card's leading gutter.**
+        // `Tervin.dc.html:214` insets the well's content by `14px 16px 18px`; 18 is on no
+        // rung of the spacing scale and 16 is the one above it, so the foot is `--sp-7` and
+        // that two-pixel approximation is the whole of what this padding does not match.
+        // The left is those 16 plus the card's 3px accent bar and `--block-card-gutter`, the
+        // column of received-at times the design draws down the leading edge of a Block's
+        // body — which is room taken out of the grid, permanently, on the owner's decision
+        // of 2026-09-19 with the column cost in front of them. That token's docblock in
+        // `base.css` carries the arithmetic and the price; R16 and its overturn carry the
+        // argument. It is static, so nothing ever reflows: the shell is told a column count
+        // once and it does not change under anybody reading.
         style={{
           flex: 1,
           minHeight: 0,
           minWidth: 0,
           position: "relative",
-          padding: "var(--sp-3)",
+          padding:
+            "var(--dc-5) var(--sp-7) var(--sp-7) calc(var(--sp-7) + 3px + var(--block-card-gutter))",
         }}
       >
         {/*
@@ -5806,6 +5915,7 @@ function PaneHead({
   const started = useWorkspace((s) => Boolean(s.panes[paneId]?.backendId));
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const noBlocks = useWorkspace((s) => s.panes[paneId]?.noBlocksReason ?? null);
+  const unplaced = useWorkspace((s) => s.panes[paneId]?.unplacedBlocksReason ?? null);
   const running = useWorkspace((s) => runningInPanes(s, [paneId]).length);
   const asked = useWorkspace((st) => st.renamingPaneId === paneId);
 
@@ -5856,11 +5966,16 @@ function PaneHead({
   /**
    * What Tervin is getting out of this pane, in one word, always.
    *
-   * Five answers and no sixth, and the reason it is exhaustive rather than dropped where
+   * Six answers and no seventh, and the reason it is exhaustive rather than dropped where
    * nothing is known is that the row would otherwise change *shape* a beat after a pane
    * opens: the spawn answers, a slot appears, and the line the eye had settled on moves.
    * "Unknown is a real state" is this product's own rule, and it is cheaper to keep here
    * than to discover on the one surface where nothing is supposed to move.
+   *
+   * The sixth arrived with the fourth zone-3 state and is between the two that were
+   * already about marks: a pane whose prompt has stopped saying where it ends still
+   * reports commands, so neither "no prompt marks" nor "shell integration on" was true
+   * of it and it wore the second of them.
    *
    * The alternate screen comes first because it outranks the rest: a program painting
    * the whole grid writes no prompt marks, so whether the hook is loaded is true and
@@ -5888,10 +6003,16 @@ function PaneHead({
           }
         : noBlocks
           ? { text: "no prompt marks", why: noBlocks }
-          : {
-              text: "shell integration on",
-              why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
-            };
+          : unplaced
+            ? // Six answers now, and the sixth is the one the other five could not say:
+              // the hook is loaded, commands become runs, and the prompt has stopped
+              // saying where it ends. "shell integration on" was drawn here throughout
+              // that, which is true of the hook and false of what it buys.
+              { text: "some prompt marks", why: unplaced }
+            : {
+                text: "shell integration on",
+                why: "Tervin's hook is loaded here, so each command it reports becomes a run.",
+              };
 
   // The right-hand end, built as a list rather than as one string with the separators
   // written into it — which is how a dangling middot gets onto a screen at first paint.

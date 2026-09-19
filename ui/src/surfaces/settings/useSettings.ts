@@ -179,6 +179,11 @@ const POLICY_GROUPS: SettingsGroup[] = [
 ];
 
 const ADVANCED_GROUPS: SettingsGroup[] = [
+  // Not one of the design's eight and not a category of its own either, which is exactly
+  // what Advanced is for. A Role is board vocabulary, and Board rules — the section it
+  // would otherwise sit under — is one of the five this tree has not built, so filing it
+  // there would put a live control under a sentence saying the section is absent.
+  { id: "roles", name: "Roles", line: t("settings.section.roles") },
   { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
   { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
   { id: "agents", name: "Agents", line: t("settings.section.agents") },
@@ -359,6 +364,139 @@ export function notifyKey(rowId: string): keyof api.NotificationPrefs | null {
     default:
       return null;
   }
+}
+
+/* ---------------------------------------------------------------------- roles */
+
+/**
+ * What a Role's usage says while nothing has happened yet.
+ *
+ * **The prediction, and it says so.** The numbers were read when the list was read, so the
+ * sentence carries "counted when this list was read" rather than being a claim about now.
+ * The pair is never collapsed: archiving a Task leaves its `role_id` on it and the board's
+ * own listing hides archived cards, so one total would send somebody looking for cards
+ * that are not on any screen they can open.
+ */
+export function roleHeldLine(usage: api.RoleUsage): string {
+  return t("settings.roles.held", { live: usage.live, archived: usage.archived });
+}
+
+/** What the confirmation says before a delete, which is the same prediction as a cost. */
+export function roleDeleteQuestion(usage: api.RoleUsage): string {
+  return t("settings.roles.unassign", { live: usage.live, archived: usage.archived });
+}
+
+/**
+ * What is said after a delete: what it did, and whether that was what was foretold.
+ *
+ * `predicted` is what the confirmation showed and `actual` is what the host counted inside
+ * the transaction that deleted the Role. The second is the authority and is what the
+ * sentence reports; the first appears only when they differ, because a board another
+ * window wrote to between the list and the press makes the prediction a wrong number and
+ * saying nothing about that would leave the reader holding it.
+ */
+export function roleDeletedLine(
+  name: string,
+  predicted: api.RoleUsage,
+  actual: api.RoleUsage,
+): string {
+  const said = t("settings.roles.unassigned", {
+    name,
+    live: actual.live,
+    archived: actual.archived,
+  });
+  if (predicted.live === actual.live && predicted.archived === actual.archived) return said;
+  return `${said} ${t("settings.roles.recount", {
+    live: predicted.live,
+    archived: predicted.archived,
+  })}`;
+}
+
+/** One Role as the form holds it: every field a string but the two closed sets. */
+export interface RoleForm {
+  /** The Role being edited, or null while adding a new one. */
+  editing: string | null;
+  name: string;
+  colour: string;
+  /**
+   * The tile, or null for the one Role that may keep having none.
+   *
+   * Null is offered by the form **only** for a Role that already has none — one written
+   * before Tervin recorded a shape. The host refuses it on anything else, and the two
+   * rules are the same rule: `null` is the record of when a row was written, so nothing
+   * new is allowed to look like that and nothing that has a shape may go back to it.
+   */
+  glyph: api.RoleGlyph | null;
+  defaultMode: api.ExecutionMode;
+  instructions: string;
+  /** One per line, so nothing here has to guess at a separator inside a rule. */
+  handoffRules: string;
+  subagentPolicy: string;
+}
+
+export const EMPTY_ROLE_FORM: RoleForm = {
+  editing: null,
+  name: "",
+  // No colour and no tile chosen. Both are refused by the host until somebody answers,
+  // which is the point: a default accent would be this form picking the user's colour, and
+  // a default tile would be it picking the design's shape.
+  colour: "",
+  glyph: null,
+  defaultMode: "single_agent",
+  instructions: "",
+  handoffRules: "",
+  subagentPolicy: "",
+};
+
+/** A stored Role as the form shows it. */
+export function roleFormOf(role: api.Role): RoleForm {
+  return {
+    editing: role.id,
+    name: role.name,
+    colour: role.colour,
+    glyph: role.glyph,
+    defaultMode: role.default_mode,
+    instructions: role.instructions,
+    handoffRules: role.handoff_rules.join("\n"),
+    subagentPolicy: role.subagent_policy,
+  };
+}
+
+/**
+ * The form's fields as the host's draft, or the reason it is not one yet.
+ *
+ * **Only what the form itself can see is checked here**, which is `profileFromDraft`'s
+ * rule one section along: an empty name and an unanswered tile are facts about this form,
+ * and everything else is the host's, because the host is what writes the row and what a
+ * second window's write is checked against. The colour is deliberately *not* checked here
+ * — one answer to "is this a colour Tervin can draw" and it is the one that runs on every
+ * writer, so a copy here would be a second answer free to disagree with it.
+ */
+export function roleFromForm(form: RoleForm): { draft: api.RoleDraft } | { problem: string } {
+  const name = form.name.trim();
+  if (!name) return { problem: "A Role needs a name. It is what a launch picker offers." };
+  if (form.glyph === null && form.editing === null) {
+    return {
+      problem:
+        "Pick a tile. A Role with none is how this build records one written before it " +
+        "kept a shape, and Custom is the choice for a Role the other four do not describe.",
+    };
+  }
+  return {
+    draft: {
+      ...(form.editing ? { id: form.editing } : {}),
+      name,
+      colour: form.colour.trim(),
+      glyph: form.glyph,
+      defaultMode: form.defaultMode,
+      instructions: form.instructions,
+      handoffRules: form.handoffRules
+        .split("\n")
+        .map((rule: string) => rule.trim())
+        .filter(Boolean),
+      subagentPolicy: form.subagentPolicy.trim(),
+    },
+  };
 }
 
 /** A draft of one terminal profile, as the form holds it: every field a string. */

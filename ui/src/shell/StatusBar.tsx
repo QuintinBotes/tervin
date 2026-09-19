@@ -17,12 +17,14 @@
  * parent, because a hidden band is still in the accessibility tree and still reads out
  * `zsh · proj` to somebody standing somewhere else.
  *
- * **What the design draws here and this does not.** The design's own bar carries a
- * runtime version, a package manager version, and CPU and RAM updated each second.
- * Neither version has a source in this tree — nothing reads `node --version` — and a
- * version drawn from nothing is the shape of claim the honesty rule exists to refuse, so
- * the two are absent and the isolation indicator between them draws the one tier Tervin
- * can currently observe. The two figures are here since phase 5, over `system_load`, and
+ * **What the design draws here, and when each part of it arrived.** The design's own bar
+ * carries a runtime version, a package manager version, an isolation tier, and CPU and RAM
+ * updated each second. The two versions were absent for one reason and it was the right
+ * one: nothing in this tree read `node --version`, and a version drawn from nothing is the
+ * shape of claim the honesty rule exists to refuse. `tervin-app/src/toolchain.rs` is the
+ * source now, so [`ToolVersions`] draws them — through the one PATH implementation, and
+ * with the two absences kept apart, because "not installed" is an observation and "Tervin
+ * could not check" is not. The two figures are here since phase 5, over `system_load`, and
  * they are read on a timer rather than each second, for the reason beside
  * [`MACHINE_POLL_MS`].
  *
@@ -48,7 +50,7 @@ import {
   withChord,
 } from "../App";
 import * as api from "../lib/api";
-import { Button, Chip } from "../design/glow";
+import { Button } from "../design/glow";
 import { disclosureRailLabel, disclosureRailTitle } from "../lib/disclosure";
 import { formatChord } from "../lib/keymap";
 import { placementNote } from "../lib/placement";
@@ -179,7 +181,15 @@ export function StatusBar() {
   // `railDirectory` answers `""` until the first environment arrives.
   const shellSlot = [s.environment?.shell, directory.text].filter(Boolean).join(" · ");
 
-  // The isolation tier, which is one word or nothing until phase 4 builds the other two.
+  // The isolation tier: which of the two Tervin has the Thread this band is about is
+  // running under, or nothing.
+  //
+  // **Two words, and the second is not the Deck's.** The Deck's Isolation column says
+  // "Shared" under a header that supplies the subject; this band has no header, so
+  // "Shared" alone would be a word with the question still in it — shared with whom. The
+  // band says "Project directory", which is the thing itself, and it is the wording the
+  // control this field reports on already uses: the composer's switch is "Share the
+  // project directory", so the statement and its consequence name one place.
   //
   // Three things have to hold before this says "Worktree": Tervin cut one, the Thread is
   // this window's own so there is a placement to read at all, and the runtime has not
@@ -188,10 +198,32 @@ export function StatusBar() {
   // below is that arm and not a reading of its prose. A chip that said "Worktree" over an
   // agent editing the tree you are looking at is the single most expensive thing this
   // field could get wrong.
+  //
+  // **The shared arm needs no such check, and that asymmetry is the honesty rule rather
+  // than an omission.** The isolated arm is the one that can over-claim, because it is the one
+  // that promises your own tree is untouched; a Thread Tervin pointed at the project
+  // directory promises nothing, so a runtime working somewhere else can only make that
+  // claim safer. There is nothing there for a contradiction to take away.
+  //
+  // Nothing at all where no Thread has been composed. That absence is the design's
+  // default filled in with a guess if it is drawn any other way: the design's own strip
+  // falls back to "Worktree" with no Thread in hand, and a tier drawn for a Thread that
+  // does not exist is a claim about a checkout nobody made.
   const placement = thread?.placement ?? null;
   const placed = placementNote(placement, meta?.cwd);
-  const isolation =
-    placement?.kind === "isolated" && placed?.marker === placement.worktree.branch ? placed : null;
+  const isolation = (() => {
+    if (!placement || !placed) return null;
+    // The directory in full in both arms. It is the one fact that distinguishes one
+    // worktree from another and the project directory from either, and it is the fact a
+    // single word cannot carry — `shortenPath` is not used, because this is the tooltip
+    // and the tooltip is where a path is read rather than recognised.
+    if (placement.kind === "shared") {
+      return { tier: "Project directory", note: placed, path: placement.path };
+    }
+    return placed.marker === placement.worktree.branch
+      ? { tier: "Worktree", note: placed, path: placement.worktree.path }
+      : null;
+  })();
 
   // Under the Terminal well and nowhere else. Absent rather than hidden: a band the
   // parent had merely stopped displaying would still be in the accessibility tree, still
@@ -254,6 +286,61 @@ export function StatusBar() {
         whiteSpace: "nowrap",
       }}
     >
+      {/* The design's left cluster, in the design's own order: the runtime, the package
+          manager, and where the Thread's edits land. It is first here rather than after
+          the pane's own facts because that is where the design draws it and because the
+          three describe the machine and the session rather than the rectangle — the
+          pane's shell, directory, host and branch follow, and the band still reads
+          outward from the widest fact to the narrowest. */}
+      <ToolVersions />
+
+      {/* Two words at most, drawn as text, and **a readout rather than a control**. The
+          switch this reports on did not move here; only the statement of its consequence
+          did, so there is nothing to press and nothing that looks like it.
+
+          **Text rather than the Glow key chip it was, for two reasons that agree.** The
+          design draws this as a span in the band's own ink, with no border and no fill,
+          which is what the rest of this line is; a bordered pill among plain fields is the
+          one thing on the band that looks pressable, and this is the field that most needs
+          not to. The second reason is mechanical and is why it changed now: `.truncate`
+          ellipses *text*, and an inline-flex chip inside it is an atomic box, so it is
+          clipped with no ellipsis instead. That was survivable while the only value was
+          `Worktree` at 72px; `Project directory` is 129px on a line already over its width,
+          and a field that silently loses its end is the truncation rule failing in the one
+          state it exists for.
+
+          **No glyph, and this time it is measured rather than argued.** The design puts
+          U+29C9 before the word. CSS font matching runs per codepoint, and that codepoint is
+          in neither bundled face — 225 in Geist Mono and 538 in Geist, and it is in neither
+          — so drawing it would put one character from the platform's fallback chain beside a
+          word from ours, in a different advance and a different cap height. That is the
+          defect `design/glyphs.test.ts` exists to catch, and it catches it: writing the
+          character even in this comment failed that scan, which reads comments on purpose.
+          It is named by codepoint here for that reason. The word alone says the same thing
+          in one face.
+
+          **This field may elide, and the two beside it may not.** A tier is a word, and no
+          tier Tervin has is a prefix of another, so `Worktr…` still names the worktree and
+          `Project dir…` still names the project directory. A version is not a word: `node
+          v22…` is the `CPU 5…` defect one field along, and `ToolVersions` holds its width
+          for exactly that reason.
+
+          Three things in the tooltip and not one. `placementNote`'s claim is what is true;
+          its detail is the placement's own reason for the shared arm and, for the isolated
+          one, what a worktree means when the Thread stops — that it was checked out at
+          HEAD, so uncommitted work is not in it, which is the half a user otherwise learns
+          by losing some. The path is the third, in full, because it is what tells one
+          worktree from another. */}
+      {isolation && (
+        <span
+          className="truncate"
+          data-testid="bar-isolation"
+          title={`${isolation.note.claim}\n${isolation.note.detail}\n${isolation.path}`}
+        >
+          {isolation.tier}
+        </span>
+      )}
+
       {/* The `title` is the whole path, not the shortened one, and never nothing:
           `shortenPath` elides the middle and `.truncate` elides the end, so this slot is
           the one place the directory can be read in full. A pane with no directory of its
@@ -309,6 +396,27 @@ export function StatusBar() {
         </span>
       )}
 
+      {/* **The second absence, and it is not the one above.** A pane can lose only its
+          prompt-end mark — a prompt framework that rewrites `PS1` after Tervin's hook has
+          appended to it, which powerlevel10k does on every prompt — and then Blocks go on
+          forming and being listed while the well cannot place them and the typed line
+          cannot be read. "no Blocks" would be false there, which is why the store keeps two
+          fields rather than one.
+
+          Drawn only where the first is not: a pane recording nothing has nothing to say
+          about where it cannot draw them, and two amber words about one pane read as two
+          faults. The sentence is `TerminalPane.tsx`'s, so this band and zone 3 cannot word
+          the same observation differently. */}
+      {!pane?.noBlocksReason && pane?.unplacedBlocksReason && (
+        <span
+          className="truncate tone-amber"
+          data-testid="bar-unplaced-blocks"
+          title={pane.unplacedBlocksReason}
+        >
+          Blocks not drawn
+        </span>
+      )}
+
       {/* One word, and only while the mode is on. This band belongs to a tab, so it says
           that broadcast exists and the tooltip says where; the count and the reachability
           belong to the marks in the panes themselves, which are what you are looking at
@@ -353,17 +461,6 @@ export function StatusBar() {
           {s.gitStatus.ahead > 0 && ` ↑${s.gitStatus.ahead}`}
           {s.gitStatus.behind > 0 && ` ↓${s.gitStatus.behind}`}
           {s.gitStatus.operation_in_progress && ` · ${s.gitStatus.operation_in_progress}`}
-        </span>
-      )}
-
-      {/* A tag rather than a sentence, in the Glow key chip: machine vocabulary in the
-          chrome's mono, a span rather than a control, because there is nothing to press
-          on a statement of where an agent's edits land. The design draws an icon beside
-          it; the chip has no icon slot and one word without a glyph says the same thing,
-          so none is drawn rather than a second vocabulary invented for it. */}
-      {isolation && (
-        <span className="truncate" data-testid="bar-isolation" title={isolation.claim}>
-          <Chip kind="key" label="Worktree" />
         </span>
       )}
 
@@ -493,6 +590,147 @@ export function StatusBar() {
 }
 
 /**
+ * The runtime and the package manager the design draws at the left of the strip.
+ *
+ * **Read once, and that is a statement about what a version is rather than a saving.** The
+ * two figures beside these are measurements and change while you watch them; a version
+ * changes when somebody installs a different one, which they do from a shell in a session
+ * this window is not watching. So there is no timer here and no `visibilitychange`
+ * listener: one `invoke` when the band mounts, and the host keeps the answer for the life
+ * of the process. What invalidates it is restarting Tervin, and the host's cache is
+ * deliberate about one case — an answer that says Tervin *could not check* is not kept, so
+ * a login-shell probe that timed out during launch is asked again rather than frozen into
+ * the band for the session. The band mounts when the Terminal surface is drawn, so coming
+ * back to Terminal is when that retry happens.
+ *
+ * **Nothing at all until the host has answered**, which is the band's rule everywhere: a
+ * field holding a dash is a gap in a line read left to right.
+ *
+ * **Three sentences and never two.** `not installed` is an observation — the login shell
+ * answered and neither PATH has this program. `version unknown` is "Tervin could not
+ * check", and the reason behind it is in the tooltip: a shell that would not answer, a
+ * program that would not answer, or one that answered in a shape that is not a version.
+ * Printing the first of those on the evidence of the second is Tervin's own short PATH
+ * worded as the user's mistake, which is the defect `tervin_core::binaries` exists to
+ * remove.
+ *
+ * No tone on either absence. A `node` this machine does not have is not a fault Tervin
+ * observed, and a band that drew it amber would be Tervin having an opinion about what the
+ * user ought to have installed.
+ */
+function ToolVersions() {
+  const [chain, setChain] = useState<api.Toolchain | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .toolchain()
+      .then((next) => {
+        if (live) setChain(next);
+      })
+      .catch((e: unknown) => {
+        // The IPC boundary itself, not a refusal from the host. It is still an answer
+        // Tervin does not have, so it lands in the arm that says so rather than leaving
+        // the two fields absent as though nothing had been asked.
+        if (live) setChain(unreadable(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (!chain) return null;
+
+  const node = toolField("node", chain.node);
+  const pnpm = toolField("pnpm", chain.pnpm);
+
+  return (
+    <>
+      {/* Written out rather than drawn from a list, because `design/columns.test.ts`
+          finds this band's fields by reading this file for a literal `data-testid="bar-…"`
+          and holds each one it finds to truncating with a title. Two fields drawn by one
+          component from a prop are invisible to that scan — which is the arrangement the
+          two load figures are stuck with and have to assert for themselves. These two are
+          not stuck with it. */}
+      <span
+        className="truncate"
+        data-testid="bar-node"
+        style={node.figure ? { flex: "none" } : undefined}
+        title={node.title}
+      >
+        {node.text}
+      </span>
+      <span
+        className="truncate"
+        data-testid="bar-pnpm"
+        style={pnpm.figure ? { flex: "none" } : undefined}
+        title={pnpm.title}
+      >
+        {pnpm.text}
+      </span>
+    </>
+  );
+}
+
+/**
+ * One version field: what it says, what its tooltip says, and whether it may shrink.
+ *
+ * **`figure` is the elision decision and it turns on the state, not on the field.** A
+ * version is a measurement in the sense that matters here: `node v22…` could be 22.11.0 or
+ * 22.9.1 and the reader has no way to tell, which is exactly the defect
+ * `a_resting_figure_holds_its_width_so_a_measurement_is_never_ellipsed` was written for one
+ * field along. So a field carrying a version holds its width and the prose beside it
+ * shrinks first. A field carrying a *sentence* — not installed, version unknown — is prose
+ * itself, and an ellipsis through prose still reads as prose, so it takes the shrink like
+ * every other slot. `.truncate` stays on the element either way, and the whole value is in
+ * the `title` either way.
+ *
+ * The version text is the program's own, unaltered: `node --version` prints `v22.11.0` and
+ * `pnpm --version` prints `10.32.1`, and the `v` on one and not the other is theirs. A
+ * band that normalised it would be inventing a version string rather than reporting one.
+ */
+function toolField(
+  name: string,
+  tool: api.ToolVersion,
+): { text: string; title: string; figure: boolean } {
+  switch (tool.state) {
+    case "version":
+      return { text: `${name} ${tool.text}`, title: tool.note, figure: true };
+    case "not_installed":
+      return { text: `${name} not installed`, title: tool.reason, figure: false };
+    case "unknown":
+      // Not "not installed", and not a blank. The word is about the *version* because
+      // that is the thing Tervin does not have; whether the program is there is a
+      // separate question and the tooltip is where its answer is.
+      return { text: `${name} version unknown`, title: tool.reason, figure: false };
+    default:
+      // **Unreachable by the type and reachable in fact, which is why it is here.** The
+      // union above is written by hand and the host's enum is written in Rust; nothing
+      // compiles the two against each other, so a renamed variant or a fourth arm arrives
+      // here as a shape this function has never seen. Without this the switch falls out
+      // returning `undefined`, `.figure` throws inside render, and a status field takes
+      // the band down with it.
+      //
+      // "Do not drop what you cannot classify": the honest sentence for a payload the
+      // interface cannot read is that the version is unknown, and the raw payload goes in
+      // the tooltip so whoever looks can see what actually arrived.
+      return {
+        text: `${name} version unknown`,
+        title: `Tervin's interface does not recognise what the host said about \`${name}\`, so it cannot report a version. The host sent: ${JSON.stringify(tool)}`,
+        figure: false,
+      };
+  }
+}
+
+/** What a failed `invoke` says, in the shape an answer from the host arrives in. */
+function unreadable(e: unknown): api.Toolchain {
+  const reason = `Tervin could not ask this machine which versions are installed: ${
+    e instanceof Error ? e.message : String(e)
+  }`;
+  return { node: { state: "unknown", reason }, pnpm: { state: "unknown", reason } };
+}
+
+/**
  * How often the machine is asked what it is doing.
  *
  * The design updates these two each second. A reading is two subprocesses on the host —
@@ -614,9 +852,22 @@ function MachineLoad() {
         // The band's own gap, so the pair reads as two fields of it rather than as a
         // group that was added later.
         gap: "var(--sp-7)",
-        // Without this the pair refuses to shrink and the fields to its left are the
-        // ones the ellipsis reaches first.
         minWidth: 0,
+        // **The group holds its width exactly while the figures inside it do.**
+        //
+        // This used to shrink unconditionally, with the reason "otherwise the pair refuses
+        // to shrink and the fields to its left are the ones the ellipsis reaches first" —
+        // which had the rule backwards and was invisible until the band ran out of room.
+        // The two `Figure`s are `flex: none` at rest; a parent that shrinks below them does
+        // not ellipse them, it lets them *overflow it*, and what they overflow into is the
+        // inspector button. Photographed at 1440 with both side columns open, the band is
+        // 708px: this box was squeezed to 82.8px for 112.6px of content and `RAM 64%` was
+        // drawn from 546.9 to 595.2, under a button starting at 581.4.
+        //
+        // So at rest the group is as rigid as its contents and the prose beside it gives
+        // way, which is the same sentence `Figure` already carries. Expanded it is prose
+        // itself — "34%, Tervin at least 8% of 34%" — and shrinks like everything else.
+        flex: expanded ? undefined : "none",
       }}
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}

@@ -213,12 +213,12 @@ export function Graph({
                 // whose suffix is the return of a function call is exactly that shape. Its
                 // scan reads comments as well as code, so this paragraph deliberately
                 // describes the form rather than spelling it out.
-                className={`glow-graph-node glow-role-${roleToken(node.role)}${
-                  node.state === "idle" || node.state === "done" ? "" : ` is-${node.state}`
-                }`}
+                className={`glow-graph-node${
+                  node.role ? ` glow-role-${roleToken(node.role)}` : ""
+                }${node.state === "idle" || node.state === "done" ? "" : ` is-${node.state}`}`}
                 role="button"
                 tabIndex={0}
-                aria-label={`${node.role}: ${node.caption}`}
+                aria-label={node.role ? `${node.role}: ${node.caption}` : node.caption}
                 onClick={() => onNodeClick(node.id)}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
@@ -240,14 +240,16 @@ export function Graph({
                 >
                   {node.tag}
                 </text>
-                <text
-                  className="glow-graph-node-label"
-                  x={node.x}
-                  y={node.y + node.r + 18}
-                  textAnchor="middle"
-                >
-                  {node.role}
-                </text>
+                {node.role && (
+                  <text
+                    className="glow-graph-node-label"
+                    x={node.x}
+                    y={node.y + node.r + 18}
+                    textAnchor="middle"
+                  >
+                    {node.role}
+                  </text>
+                )}
                 <text
                   className="glow-graph-caption"
                   x={node.x}

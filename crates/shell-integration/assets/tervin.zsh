@@ -52,6 +52,23 @@ __tervin_precmd() {
   __tervin_report_cwd
   __tervin_report_git
   __tervin_osc "133;A"
+  # Put the end-of-prompt marker back if the prompt no longer has one.
+  #
+  # The append at the foot of this file happens once, at load, and a theme that
+  # assigns `PROMPT` from its own `precmd` overwrites it before the first prompt is
+  # ever drawn — `linuxonly`, `pygmalion-virtualenv` and `trapd00r` are the three
+  # stock oh-my-zsh themes that do. `add-zsh-hook` appends, and Tervin's hook loads
+  # after the user's rc, so this runs after theirs and the marker survives.
+  #
+  # One string search per prompt, and it is deliberately not a fix for every case.
+  # A framework that forces its own `precmd` to the end of `precmd_functions` on
+  # every prompt — powerlevel10k does — always runs after this and always wins, and
+  # matching that move would be an ordering fight between two prompt hooks. What
+  # covers the rest is the pane saying so: `block-engine` watches for a `133;C`
+  # arriving with no `133;B` behind it, which needs no guess about whose prompt it is.
+  if [[ "$PS1" != *"133;B"* ]]; then
+    PS1="${PS1}"$'%{\033]133;B\007%}'
+  fi
 }
 
 autoload -Uz add-zsh-hook 2>/dev/null

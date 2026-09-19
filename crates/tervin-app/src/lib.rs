@@ -41,6 +41,7 @@ pub mod state;
 pub mod system_load;
 pub mod tasks;
 pub mod tmux_cc;
+pub mod toolchain;
 pub mod trigger_capture;
 pub mod window;
 pub mod work;
@@ -1159,6 +1160,7 @@ pub fn run() -> anyhow::Result<()> {
             // background work
             commands::tasks_list,
             commands::system_load,
+            commands::toolchain,
             // the work model: a Spec is its file and its review state
             work::spec_list,
             work::spec_read,
@@ -1180,6 +1182,10 @@ pub fn run() -> anyhow::Result<()> {
             work::task_verdict,
             work::gate_list,
             work::gate_answer,
+            // the work model: a Role is what a Task is launched as, per project
+            work::role_list,
+            work::role_save,
+            work::role_delete,
             // environment and settings
             commands::path_complete,
             commands::shell_complete,

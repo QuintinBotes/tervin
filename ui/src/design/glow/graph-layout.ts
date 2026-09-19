@@ -40,8 +40,13 @@ export interface GraphNodeInput {
   id: string;
   /** The runtime's short tag, drawn inside the circle: `CC`, `ACP`, `CDX`. */
   tag: string;
-  /** The role, drawn under it: `Coder`. */
-  role: string;
+  /**
+   * The role, drawn under it: `Coder` — and absent where the Thread carries none.
+   *
+   * Optional because R5 refuses a stand-in: a node with no Role draws no label and takes
+   * the panel's own ink rather than the custom hue, which is a colour somebody chose.
+   */
+  role?: string;
   /** The task title in Threads view, the task count in Roles view. */
   caption: string;
   state: GraphNodeState;

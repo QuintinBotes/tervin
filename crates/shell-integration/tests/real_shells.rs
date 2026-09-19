@@ -1429,3 +1429,171 @@ fn a_shell_tervin_cannot_reach_says_so_instead_of_appearing_to_work() {
     assert!(shell_integration::nushell_slot_taken(None).is_none());
     assert!(shell_integration::nushell_slot_taken(Some("   ")).is_none());
 }
+
+/// Every distinct `bash` this machine has, so a version claim is made against each.
+///
+/// Two of them matter and they fail in opposite directions, which is why one is not
+/// enough: macOS ships 3.2.57 at `/bin/bash`, where a `DEBUG` trap set from a sourced
+/// file is thrown away, and 4.4 and later keep it — over the top of whatever was there.
+/// A test run against only the one on `PATH` would prove one of the two fixes on a
+/// developer's machine and the other on nobody's.
+fn every_bash() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for candidate in [find(&["bash"]), Some(PathBuf::from("/bin/bash"))]
+        .into_iter()
+        .flatten()
+    {
+        if candidate.is_file() && !found.contains(&candidate) {
+            found.push(candidate);
+        }
+    }
+    found
+}
+
+#[test]
+fn the_bash_hook_runs_a_debug_trap_that_was_already_installed_and_still_reports_the_command() {
+    // Both halves of one line, and each was a real defect in a different bash.
+    //
+    // bash before 4.4 saves the active `DEBUG` trap on entry to a function or a sourced
+    // file, clears it there, and restores it on the way out — so the `trap` at the foot
+    // of `tervin.bash` was discarded whenever anything had claimed `DEBUG` first, and a
+    // prompt framework on macOS's `/bin/bash` is exactly that. The pane then reported no
+    // command start, no exit status and formed no Blocks, while still sending `133;A`
+    // from `PROMPT_COMMAND` every prompt.
+    //
+    // bash 4.4 and later keep the new trap, and the same line silently replaced the
+    // framework's. That direction has no symptom in Tervin at all — it breaks somebody
+    // else's tooling — which is why it needs a test of its own rather than being
+    // noticed later.
+    //
+    // The rc installs a `DEBUG` trap the way a preexec framework does and prints only
+    // for the command this test types, so the assertion cannot be satisfied by noise.
+    for bash in every_bash() {
+        let home = Scratch::new("bash-debug-trap-home");
+        std::fs::write(
+            home.0.join(".bash_profile"),
+            "__probe_preexec() {\n  case \"$BASH_COMMAND\" in\n    *probe-marker*) printf 'PRIOR-TRAP-SAW-IT\\n' ;;\n  esac\n}\ntrap '__probe_preexec' DEBUG\n",
+        )
+        .expect("could not write a .bash_profile");
+
+        let observed = observe_with_env(
+            Shell::Bash,
+            &bash,
+            &["-l"],
+            "echo probe-marker-42",
+            &[("HOME", home.0.display().to_string())],
+        );
+
+        // Tervin's half. `133;C` is what opens a Block, and it only arrives if the hook's
+        // own handler is on the trap — which on 3.2 it was not.
+        assert!(
+            observed.has(&ShellSignal::CommandExecuted),
+            "{}: no command start was reported with another DEBUG trap already installed, \
+             so the hook's handler never ran. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+        assert_eq!(
+            observed.reported_commands_after_typing(),
+            vec!["echo probe-marker-42".to_string()],
+            "{}: the command line did not survive. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+        assert_eq!(
+            observed.exit_codes_after_typing(),
+            vec![Some(0)],
+            "{}: no exit status was reported. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+
+        // The other half, and the one with no symptom inside Tervin: the trap that was
+        // there first still runs, and still runs for the command the user typed.
+        assert!(
+            observed.text.contains("PRIOR-TRAP-SAW-IT"),
+            "{}: Tervin replaced a DEBUG trap that was already installed rather than \
+             chaining onto it. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+
+        // And the command actually ran, so none of the above is vacuous.
+        assert!(
+            observed.text.contains("probe-marker-42"),
+            "{}: the command never ran. Output was:\n{}",
+            bash.display(),
+            observed.text
+        );
+    }
+}
+
+#[test]
+fn the_zsh_hook_puts_its_end_mark_back_when_a_theme_rewrites_the_prompt_each_time() {
+    // The marker at the foot of `tervin.zsh` is appended **once**, at load, and any
+    // `precmd` that assigns `PROMPT` afterwards takes it with it. Three stock oh-my-zsh
+    // themes do exactly that — `linuxonly`, `pygmalion-virtualenv` and `trapd00r` — and
+    // in a pane using one of them Tervin recorded Blocks and could draw none of them,
+    // while every other mark kept arriving and the pane said it was recording every line.
+    //
+    // `add-zsh-hook` appends and the hook loads after the user's rc, so Tervin's `precmd`
+    // runs after the theme's and can put the mark back. That is what this asserts, and it
+    // asserts it against the shape those three have rather than against the repair: a
+    // theme that assigns `PROMPT` from a `precmd` registered before Tervin's.
+    //
+    // It is deliberately not a claim about every framework. One that forces its own
+    // `precmd` to the end of `precmd_functions` every prompt runs last whatever is done
+    // here, and what covers that is the pane saying so rather than the hook winning.
+    let Some(zsh) = find(&["zsh"]) else {
+        eprintln!("skipping: zsh is not installed");
+        return;
+    };
+
+    let home = Scratch::new("zsh-theme-rewrites-prompt");
+    std::fs::write(
+        home.0.join(".zshrc"),
+        "autoload -Uz add-zsh-hook\n\
+         __theme_precmd() { PROMPT='theme%# ' }\n\
+         add-zsh-hook precmd __theme_precmd\n",
+    )
+    .expect("could not write a .zshrc");
+
+    // `TERVIN_USER_ZDOTDIR` rather than `HOME`, because that is the variable the
+    // generated `ZDOTDIR` reads the user's own files through — see `injection.rs`.
+    let observed = observe_with_env(
+        Shell::Zsh,
+        &zsh,
+        &["-l"],
+        "echo theme-marker-42",
+        &[("TERVIN_USER_ZDOTDIR", home.0.display().to_string())],
+    );
+
+    // The theme really did take the prompt over, so the claim below is about the case it
+    // is named for rather than about a shell that left `PROMPT` alone.
+    assert!(
+        observed.text.contains("theme%"),
+        "the theme never drew its prompt, so nothing here is about a rewritten one. \
+         Output was:\n{}",
+        observed.text
+    );
+    assert!(
+        observed.has(&ShellSignal::PromptEnd),
+        "the prompt-end mark did not survive a theme that assigns PROMPT from a precmd, \
+         so a pane using one of the three stock themes that do records Blocks it cannot \
+         draw. Output was:\n{}",
+        observed.text
+    );
+    // And the rest of the cycle is unharmed by putting it back.
+    assert_eq!(
+        observed.reported_commands_after_typing(),
+        vec!["echo theme-marker-42".to_string()],
+        "the command line did not survive. Output was:\n{}",
+        observed.text
+    );
+    assert_eq!(
+        observed.exit_codes_after_typing(),
+        vec![Some(0)],
+        "no exit status was reported. Output was:\n{}",
+        observed.text
+    );
+}

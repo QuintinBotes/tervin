@@ -37,8 +37,14 @@ import {
   profileFromDraft,
   rendererFellBackNote,
   rendererInUse,
+  roleDeleteQuestion,
+  roleDeletedLine,
+  roleFormOf,
+  roleFromForm,
+  roleHeldLine,
   shadowedByGlobalHotkey,
   systemAppearanceNote,
+  type RoleForm,
 } from "./useSettings";
 
 /** One discovered runtime, as `agents_discovery` sends it. */
@@ -361,5 +367,139 @@ describe("what a chord would take from another binding", () => {
     expect(shadowedByGlobalHotkey("mod+p", {}, custom)).not.toContain("c-seq");
     // A chord this build cannot parse shadows nothing rather than everything.
     expect(shadowedByGlobalHotkey("not a chord at all", {}, custom)).toEqual([]);
+  });
+});
+
+/** A stored Role, as `role_list` sends one. */
+function role(over: Partial<api.Role> = {}): api.Role {
+  return {
+    id: "role_1",
+    project_root: "/Users/q/Projects/tervin",
+    name: "Tester",
+    colour: "#3CC9A7",
+    glyph: "tester",
+    default_mode: "single_agent",
+    instructions: "Run the suite before you answer.",
+    handoff_rules: ["hand to Reviewer", "never to Planner"],
+    subagent_policy: "one, for search",
+    created_at: "2026-09-19T10:00:00Z",
+    updated_at: "2026-09-19T10:00:00Z",
+    ...over,
+  };
+}
+
+describe("what Settings says about a Role and what deleting one would cost", () => {
+  it("never_collapses_the_live_and_archived_counts_into_one_total", () => {
+    // The store keeps two numbers because archiving a Task leaves its Role on it and the
+    // board's listing hides archived cards. One total would say "51 Tasks" about a board
+    // showing one, and the person would go looking for fifty cards that are not there.
+    // Both sentences carry both numbers, at every combination including the zeros.
+    for (const usage of [
+      { live: 0, archived: 0 },
+      { live: 1, archived: 0 },
+      { live: 0, archived: 1 },
+      { live: 2, archived: 3 },
+    ]) {
+      for (const said of [roleHeldLine(usage), roleDeleteQuestion(usage)]) {
+        expect(said, `${usage.live}/${usage.archived}`).toContain(String(usage.live));
+        expect(said).toContain(String(usage.archived));
+        expect(said).toContain("archived");
+        expect(said).toContain("on the board");
+      }
+    }
+    // The plural is the catalogue's rather than a ternary over English grammar.
+    expect(roleHeldLine({ live: 1, archived: 2 })).toContain("1 Task on the board");
+    expect(roleHeldLine({ live: 1, archived: 2 })).toContain("2 archived Tasks");
+  });
+
+  it("marks_the_count_beside_a_role_as_the_moment_it_was_read", () => {
+    // It is a prediction, and a prediction drawn as a fact about now is the thing the
+    // host's two methods exist to keep apart.
+    expect(roleHeldLine({ live: 1, archived: 0 })).toContain("counted when this list was read");
+  });
+
+  it("reports_what_a_delete_counted_and_names_the_prediction_only_when_they_differ", () => {
+    // The authority is the number counted inside the transaction that did the delete. The
+    // one the confirmation showed appears only where the board moved under it, because a
+    // reader who was shown the other number one press ago is owed the difference.
+    const same = roleDeletedLine("Tester", { live: 1, archived: 1 }, { live: 1, archived: 1 });
+    expect(same).toContain("Tester is gone");
+    expect(same).toContain("1 Task on the board");
+    expect(same).not.toContain("The list had said");
+
+    const moved = roleDeletedLine("Tester", { live: 1, archived: 1 }, { live: 2, archived: 1 });
+    expect(moved).toContain("2 Tasks on the board");
+    expect(moved).toContain("The list had said 1 on the board and 1 archived");
+
+    // Either half moving is a difference, including the one the board hides.
+    expect(
+      roleDeletedLine("Tester", { live: 1, archived: 0 }, { live: 1, archived: 4 }),
+    ).toContain("The list had said");
+  });
+});
+
+describe("the Role form, between the row and the host", () => {
+  it("opens_on_the_stored_row_so_an_edit_does_not_erase_what_it_never_showed", () => {
+    const form = roleFormOf(role());
+    expect(form.editing).toBe("role_1");
+    expect(form.instructions).toBe("Run the suite before you answer.");
+    // One rule per line, which is the form's contract and the only reason it is a string.
+    expect(form.handoffRules).toBe("hand to Reviewer\nnever to Planner");
+    expect(form.glyph).toBe("tester");
+  });
+
+  it("refuses_what_the_form_itself_can_see_and_leaves_the_colour_to_the_one_answer", () => {
+    const blank = roleFromForm({ ...roleFormOf(role()), name: "   " });
+    expect("problem" in blank && blank.problem).toContain("needs a name");
+
+    // A colour the swatch cannot draw is *not* refused here. There is one answer to that
+    // question and it runs on every writer; a copy in this file would be a second answer
+    // free to disagree with the host's.
+    const odd = roleFromForm({ ...roleFormOf(role()), colour: "rebeccapurple" });
+    expect("draft" in odd && odd.draft.colour).toBe("rebeccapurple");
+  });
+
+  it("refuses_a_new_role_with_no_tile_and_lets_one_that_has_none_keep_it", () => {
+    // `null` is this build's record that a row was written before it kept a shape. Nothing
+    // new may look like that, and a row that already does must stay saveable — otherwise
+    // renaming a pre-schema-5 Role forces somebody to invent a shape for it.
+    const fresh: RoleForm = { ...roleFormOf(role()), editing: null, glyph: null };
+    const refused = roleFromForm(fresh);
+    expect("problem" in refused && refused.problem).toContain("Pick a tile");
+    expect("problem" in refused && refused.problem).toContain("Custom");
+
+    const legacy = roleFromForm({ ...roleFormOf(role({ glyph: null })), glyph: null });
+    expect("draft" in legacy && legacy.draft.glyph).toBeNull();
+    expect("draft" in legacy && legacy.draft.id).toBe("role_1");
+  });
+
+  it("names_none_of_the_three_columns_the_host_owns", () => {
+    // `project_root`, `created_at` and `updated_at`. A webview able to name the first
+    // could write into another project's board; one able to name the second would move a
+    // Role's creation time forward on every edit.
+    const built = roleFromForm(roleFormOf(role()));
+    expect("draft" in built).toBe(true);
+    if (!("draft" in built)) return;
+    expect(Object.keys(built.draft).sort()).toEqual([
+      "colour",
+      "defaultMode",
+      "glyph",
+      "handoffRules",
+      "id",
+      "instructions",
+      "name",
+      "subagentPolicy",
+    ]);
+  });
+
+  it("drops_a_blank_handoff_line_rather_than_storing_a_rule_that_says_nothing", () => {
+    const built = roleFromForm({
+      ...roleFormOf(role()),
+      handoffRules: "  hand to Reviewer  \n\n\n  hand to Tester\n",
+    });
+    expect("draft" in built && built.draft.handoffRules).toEqual([
+      "hand to Reviewer",
+      "hand to Tester",
+    ]);
   });
 });

@@ -393,8 +393,12 @@ export function taken(readings: unknown): Reading {
  * was deleted on 2026-09-13 but the rows it was measured under are in `well.json` and in
  * `docs/PERFORMANCE.md`, and an artefact that could no longer name them would leave
  * fourteen timings filed under the form that did not produce them.
+ *
+ * `"c"` is the third prototype, measured on 2026-09-19: a finished Block as plain DOM read
+ * out of xterm's buffer, with the finished rows taken out of the live grid. It numbers its
+ * rows from one as the other two do, which is the whole reason this field exists.
  */
-export type WellForm = "a" | "b";
+export type WellForm = "a" | "b" | "c";
 
 /** One scenario's contribution to the section. */
 export interface WellRun {

@@ -1005,3 +1005,48 @@ describe("the rules catch the contradiction coming back", () => {
     expect(npmInvocations("npx vitest run")).toEqual(["npx vitest"]);
   });
 });
+
+/**
+ * The board's schema number, which `CLAUDE.md` states in prose and `tervin-work` decides.
+ *
+ * **It said schema 4 for the length of one afternoon while the crate wrote 5**, and nothing
+ * went red — the migration that added the Roles columns bumped `SCHEMA_VERSION` and the
+ * sentence in `CLAUDE.md` stayed where it was. It was caught by the agent that wrote the
+ * migration listing it as a handover, which is to say: by somebody remembering, which is the
+ * thing this repository's consistency web exists to stop relying on.
+ *
+ * Read out of the constant rather than pinned here, so the test never has to be edited when
+ * the schema moves — only the sentence does, which is the point.
+ */
+describe("what CLAUDE.md says about the board's schema", () => {
+  const SCHEMA = /const SCHEMA_VERSION: i64 = (\d+);/;
+  const SENTENCE = /board's SQLite file is separate from the workspace's and is at schema (\d+)/;
+
+  function written(source: Reader = read): number {
+    const found = SCHEMA.exec(source("crates/tervin-work/src/store.rs"));
+    expect(found, "crates/tervin-work/src/store.rs no longer declares SCHEMA_VERSION").not.toBeNull();
+    return Number(found![1]);
+  }
+
+  function claimed(source: Reader = read): number {
+    const found = SENTENCE.exec(flat("CLAUDE.md", source));
+    expect(found, "CLAUDE.md stopped naming the board's schema at all").not.toBeNull();
+    return Number(found![1]);
+  }
+
+  it("names_the_schema_the_crate_actually_writes", () => {
+    expect(claimed(), `crates/tervin-work writes schema ${written()}`).toBe(written());
+  });
+
+  it("goes_red_when_the_crate_moves_and_the_sentence_does_not", () => {
+    // The positive control, in the shape this file already uses: run the rule over a tree
+    // that is not this one. Without it the rule above passes forever on two numbers that
+    // happen to agree today, which is exactly how the stale sentence survived.
+    const bumped: Reader = (file) =>
+      file === "crates/tervin-work/src/store.rs"
+        ? read(file).replace(SCHEMA, "const SCHEMA_VERSION: i64 = 99;")
+        : read(file);
+    expect(written(bumped)).toBe(99);
+    expect(claimed(bumped)).not.toBe(written(bumped));
+  });
+});

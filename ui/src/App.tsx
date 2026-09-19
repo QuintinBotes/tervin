@@ -2938,7 +2938,7 @@ function TabMenu({
  * ARCHITECTURE.md, and until now visible only by noticing that no new rows appeared.
  * A capture that silently stops is exactly the shape the honesty rule refuses.
  *
- * Three answers, and the third is the one that makes the other two worth drawing:
+ * Four answers, and the last is the one that makes the other three worth drawing:
  *
  * - **A program owns the grid.** Nothing is being recorded, and the sentence says which
  *   command the shell reported starting when it knows of one. It never claims that
@@ -2947,8 +2947,15 @@ function TabMenu({
  *   prompt mark. `noBlocksReason` is the store's own record of that, set from
  *   `pane://integration`, and it is a different sentence from the one above: the first is
  *   temporary and this one lasts until a hook is installed.
+ * - **Runs are being recorded and cannot be drawn where they happened**, because this
+ *   pane's own prompt stopped sending the mark that says where it ends.
+ *   `unplacedBlocksReason` is that one, and it is the state this note was silent through:
+ *   a prompt framework that rebuilds the prompt string takes `133;B` with it and leaves
+ *   `133;A`, `133;C` and `133;D` arriving, so every signal the note read as health was
+ *   still there while the well drew nothing. "not forming runs" would have been false —
+ *   they form — and "recording every line" was what it said instead.
  * - **Recording every line**, which is the resting state and the only one that may claim
- *   it, because it is drawn exactly when neither of the two refusals is.
+ *   it, because it is drawn exactly when none of the three refusals is.
  *
  * Nothing at all when there is no focused pane. A note about what is being recorded, over
  * no pane, would be a claim about a shell that does not exist.
@@ -2978,13 +2985,20 @@ function RecordingNote() {
   const altScreen = useAltScreen(paneId);
   const running = paneId ? runningInPanes(s, [paneId])[0]?.command : undefined;
   const noBlocks = paneId ? (s.panes[paneId]?.noBlocksReason ?? null) : null;
+  const unplaced = paneId ? (s.panes[paneId]?.unplacedBlocksReason ?? null) : null;
 
   if (paneId === null) return null;
 
-  // A capability is being withdrawn, rather than held. The two are one boolean because
+  // A capability is being withdrawn, rather than held. The three are one boolean because
   // they are treated as one thing everywhere below — the ink, the case and the tracking
-  // all say "read this", and the resting state says none of them.
-  const refusing = altScreen || Boolean(noBlocks);
+  // all say "read this", and the resting state says none of them. A partial withdrawal
+  // is still a withdrawal: the well has stopped drawing, which is the product's visible
+  // promise, and a quieter treatment for it would be grading how bad a refusal is.
+  const refusing = altScreen || Boolean(noBlocks) || Boolean(unplaced);
+
+  // The sentence shown in full where there is room for it, which is whichever refusal
+  // the note is short for. Read once so the note and its title cannot come apart.
+  const reason = noBlocks ?? unplaced;
 
   const note = altScreen
     ? running
@@ -2992,17 +3006,22 @@ function RecordingNote() {
       : "a program owns the grid: not recording"
     : noBlocks
       ? "not forming runs"
-      : "recording every line";
+      : unplaced
+        ? // Both halves, because either alone is the misreading: "recording" without
+          // "not drawing" is the claim that was already being made, and "not drawing"
+          // without "recording" reads as the row above it.
+          "recording runs, not drawing them"
+        : "recording every line";
 
   return (
     <span
       data-testid="recording-note"
       className="truncate"
       data-refusing={refusing || undefined}
-      // The pane's own sentence, in full, for the one state that has more to say than a
-      // tab row has room for. `noBlocksReason` is written by the backend and is a
-      // sentence rather than a code, so it is shown as one rather than re-worded here.
-      title={altScreen || !noBlocks ? undefined : noBlocks}
+      // The pane's own sentence, in full, for the two states that have more to say than a
+      // tab row has room for. Both are written where the event is received and are
+      // sentences rather than codes, so each is shown as one rather than re-worded here.
+      title={altScreen || !reason ? undefined : reason}
       style={{
         flex: "0 1 auto",
         minWidth: 0,

@@ -216,7 +216,22 @@ describe("the settings sub-nav, the design's eight and the ninth beside them", (
       team: [],
       notifications: [],
       board: [],
-      advanced: ["keys", "shell", "agents", "bridge", "hosts", "ledger", "macos", "about"],
+      // Roles leads Advanced since the `role_*` commands landed: it is the one group here
+      // that is board vocabulary rather than a piece of this window's own machinery, and
+      // Board rules, the section it would otherwise sit under, is one of the five this
+      // tree has not built — a live control under a sentence saying the section is absent
+      // is the contradiction `says_what_a_phase_will_bring` exists to keep off one screen.
+      advanced: [
+        "roles",
+        "keys",
+        "shell",
+        "agents",
+        "bridge",
+        "hosts",
+        "ledger",
+        "macos",
+        "about",
+      ],
     });
 
     // Nothing Settings could do before is filed in two places, which is what makes this a
@@ -226,6 +241,11 @@ describe("the settings sub-nav, the design's eight and the ninth beside them", (
 
     // And every one of the old twelve has a home: Tervin Rules is the body of Policy with
     // the disclosure level above it, Appearance is its own, and the other ten are groups.
+    //
+    // `roles` is the one member of this list that is not one of the twelve. It is new
+    // rather than kept — the `role_*` commands gave Settings something it could not do
+    // before — and it is named here instead of being filtered out, so that this stays one
+    // list of what Settings holds and a section arriving unannounced still fails.
     const kept = [...filed, "appearance", "policy"].sort();
     expect(kept).toEqual(
       [
@@ -238,6 +258,7 @@ describe("the settings sub-nav, the design's eight and the ninth beside them", (
         "ledger",
         "macos",
         "policy",
+        "roles",
         "shell",
         "terminals",
         "triggers",

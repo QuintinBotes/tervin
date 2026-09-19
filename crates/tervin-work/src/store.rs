@@ -19,8 +19,8 @@
 //! feature that exists.
 
 use crate::model::{
-    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, MoveActor, Role, Spec, SpecQuestion,
-    Task, TaskTransition, VerdictRecord,
+    mint_id, Criterion, DeadlineKind, GateAnswer, GateRequest, MoveActor, Role, RoleGlyph, Spec,
+    SpecQuestion, Task, TaskTransition, VerdictRecord,
 };
 use crate::status::{can_transition, status_for, TaskStatus};
 use chrono::{DateTime, Utc};
@@ -33,7 +33,7 @@ use tervin_core::{
 
 /// The schema this build writes, and the highest one it will open.
 ///
-/// Four since phase 3's task 7, and it is its own number rather than a continuation of
+/// Five since ruling R11 and R12, and it is its own number rather than a continuation of
 /// `block-engine`'s: this is a different file with a version of its own, and borrowing
 /// that crate's number would make two unrelated schemas move together for the rest of
 /// the product's life.
@@ -50,7 +50,7 @@ use tervin_core::{
 /// ever. "Never landed on the branch" is not "never ran on a machine", and on a shared
 /// data directory the second cannot be proved. Step 3 is therefore frozen exactly as it
 /// shipped and step 4 repairs both of the shapes that carry the number 3.
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 /// What one numbered step does.
 ///
@@ -118,6 +118,11 @@ enum Upgrade {
 ///
 /// **Step 4 is the repair, and it has to be right against two different files that both
 /// say 3.** [`repair_after_version_three`] says what each of them is missing.
+///
+/// **Step 5 is R16 reaching the third and last board noun, with R12's glyph beside it.**
+/// Two columns and a different unique key, none of which the batch can express on a file
+/// that already exists. What each one means for a row written before it is argued at the
+/// step itself, because that is the part of a migration nobody can undo.
 const UPGRADES: &[(i64, Upgrade)] = &[
     (
         2,
@@ -160,6 +165,75 @@ const UPGRADES: &[(i64, Upgrade)] = &[
         ),
     ),
     (4, Upgrade::Shaped(repair_after_version_three)),
+    (
+        5,
+        Upgrade::Sql(
+            r#"
+    -- The schema-4 shape of `roles`, repeated here for the reason step 3 repeats
+    -- `tasks`: the steps run before the batch, and `ALTER TABLE` on a table that is not
+    -- there fails with "no such table" and leaves the file at its old version for ever,
+    -- with every later open failing the same way. `roles` has been in the batch since
+    -- schema 1, so a file this crate wrote holds it — but "what this crate wrote" is not
+    -- the same claim as "what is on somebody's disk", which is the lesson
+    -- `SCHEMA_VERSION`'s own comment records, and a step that cannot be wrong about it
+    -- costs four lines. It is not a statement that never fires either: this module's
+    -- migration fixtures write the tables a case is about rather than a whole file, and
+    -- four of them reach this step without `roles`.
+    CREATE TABLE IF NOT EXISTS roles (
+        id              TEXT PRIMARY KEY,
+        name            TEXT NOT NULL,
+        colour          TEXT NOT NULL,
+        default_mode    TEXT NOT NULL,
+        instructions    TEXT NOT NULL,
+        handoff_rules   TEXT NOT NULL,
+        subagent_policy TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+    );
+    --
+    -- **What a Role written before this becomes, and why neither value is an invention.**
+    --
+    -- `project_root` is empty, and empty is a record rather than a guess. Nothing on the
+    -- row says which project it was for: a Role has no file on disk the way a Spec does
+    -- and no parent the way a Task has its Spec, so there is no answer to read. It could
+    -- be inferred from the Tasks holding it, and that is the tempting wrong move — a Role
+    -- held by Tasks in two projects has no single answer, a Role held by none has no
+    -- answer at all, and either way it would adopt the row into a project nobody said it
+    -- belonged to, which is the sharing R16 exists to stop. The empty string cannot
+    -- collide with a real value, because a project root is an absolute path.
+    --
+    -- The empty root is not a hiding place, and that is the difference from `specs`,
+    -- which left its own pre-existing rows at '' and reachable only by asking for ''. A
+    -- Spec row is rebuilt from the file the next time its project opens it, so a stranded
+    -- one costs nothing; a Role is the only copy of the instructions somebody typed, and
+    -- stranding it loses them. So `Store::roles` lists a Role at '' in every project —
+    -- which is exactly the reach it had before this column, not a new claim about it —
+    -- and saving it under a real root is what binds it to one.
+    --
+    -- `glyph` is empty for the same kind of reason and a sharper one. The five shapes are
+    -- a closed set the design owns, and a row written before the column chose none of
+    -- them. Deriving one from the name is guessing; writing `custom` is worse, because
+    -- `custom` is a shape somebody picked and the interface refuses it as a stand-in for
+    -- "we could not say". Empty is not one of the five, so nothing can draw a tile from
+    -- it by accident, and `Role::glyph` reads it back as `None`.
+    --
+    -- Neither column carries a CHECK. `ALTER TABLE ... ADD COLUMN` could take one and the
+    -- batch's `CREATE TABLE` could too, but SQLite does not apply a CHECK to the rows
+    -- already there, so the two files would differ in what they had actually verified —
+    -- the trade `tasks.plan_id` already made in this file, for the same reason. The five
+    -- words are enforced in Rust, where `default_mode` is enforced as well.
+    ALTER TABLE roles ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+    ALTER TABLE roles ADD COLUMN glyph TEXT NOT NULL DEFAULT '';
+    -- The old key was the name alone, so two projects could not each have a `Reviewer`
+    -- and one project's rename could collide with a stranger's. Dropping it cannot fail
+    -- on the new index: every name on the file was already unique, so every
+    -- (project_root, name) pair is too, whichever root a row ends up under.
+    DROP INDEX IF EXISTS roles_name;
+    CREATE UNIQUE INDEX IF NOT EXISTS roles_project_name ON roles(project_root, name);
+    CREATE INDEX IF NOT EXISTS roles_project ON roles(project_root);
+    "#,
+        ),
+    ),
 ];
 
 /// Bring either version-3 shape to version 4.
@@ -432,6 +506,21 @@ impl TaskEdit {
     fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// How many Tasks hold one Role, split by whether they are still on the board.
+///
+/// **The split is the whole of why this is a struct and not a number.** `task_archive`
+/// leaves `role_id` intact and the board's own listing filters `archived_at IS NULL`, so
+/// most of the Tasks a Role delete touches can be ones nobody can see. One total would
+/// let an interface say "this will unassign 51 Tasks" about a board showing one, and the
+/// person would go looking for fifty cards that are not there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RoleUsage {
+    /// Tasks still on the board.
+    pub live: u32,
+    /// Tasks that have been archived and keep their Role.
+    pub archived: u32,
 }
 
 /// The board's database.
@@ -787,8 +876,20 @@ impl Store {
 
             CREATE TABLE IF NOT EXISTS roles (
                 id              TEXT PRIMARY KEY,
+                -- Ruling R16 reaching the third board noun, and ruling R11: this file is
+                -- one for the whole machine, so without it a Role defined for one
+                -- repository is offered at every launch in every other. Empty is a Role
+                -- written before the column, which step 5 argues at length.
+                project_root    TEXT NOT NULL DEFAULT '',
                 name            TEXT NOT NULL,
                 colour          TEXT NOT NULL,
+                -- Which of the design's five tiles draws this Role. A word and not a
+                -- CHECK, for the reason `tasks.plan_id` is not a REFERENCES: the
+                -- constraint could not be carried onto an existing file identically, and
+                -- a schema that differs between a fresh file and a migrated one is worse
+                -- than one constraint fewer. `RoleGlyph` is where the five are closed.
+                -- Empty is a Role written before the column and is not a sixth shape.
+                glyph           TEXT NOT NULL DEFAULT '',
                 default_mode    TEXT NOT NULL,
                 instructions    TEXT NOT NULL,
                 -- JSON array. Stored and not interpreted in phase 3; the coordinator
@@ -798,7 +899,12 @@ impl Store {
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL
             );
-            CREATE UNIQUE INDEX IF NOT EXISTS roles_name ON roles(name);
+            -- The name is how a person picks a Role out of a list, so it cannot be shared
+            -- inside one project — and must not be reserved across projects, which the
+            -- name-only key it replaces did.
+            CREATE UNIQUE INDEX IF NOT EXISTS roles_project_name ON roles(project_root, name);
+            -- Every listing is scoped by project, so the scope is what it filters on.
+            CREATE INDEX IF NOT EXISTS roles_project ON roles(project_root);
 
             -- A person's decision, kept outside the sealed record of what ran.
             -- Ruling AF records verdicts here without inventing a command outcome.
@@ -2011,26 +2117,51 @@ impl Store {
 
     // ----------------------------------------------------------------- roles
 
+    /// Write a Role, updating the row in place if it is already there.
+    ///
+    /// **Every column the row has is written, and `created_at` is the one the update
+    /// leaves alone.** Both halves of that were defects. The upsert used to set
+    /// `created_at = excluded.created_at`, so any caller that rebuilt a `Role` with a
+    /// fresh timestamp moved the creation time forward and there was nothing left that
+    /// remembered the real one; and a caller that carried four fields rather than all of
+    /// them emptied `handoff_rules` and `subagent_policy`, which are `NOT NULL` and so
+    /// came back as an empty list and an empty string rather than as a refusal. Taking a
+    /// whole `Role` is what makes the second unrepresentable: there is no partial form of
+    /// this call to get wrong.
+    ///
+    /// `project_root` *is* in the update set, deliberately: saving a Role written before
+    /// that column under a real root is the only way such a row is ever bound to a
+    /// project, and there is no other route to it.
+    ///
+    /// Refuses a name another Role **in the same project** already holds, which is what
+    /// `roles_project_name` says. [`is_a_duplicate`] carries the argument for why no write
+    /// in this crate uses `INSERT OR REPLACE`, and why the tidier-looking
+    /// `ON CONFLICT(<the name>) DO UPDATE` is the same defect in a form that raises
+    /// nothing. `a_name_another_role_holds_refuses_and_merges_nothing_under_one_id` is
+    /// what catches a refactor to either.
     pub fn save_role(&self, role: &Role) -> Result<()> {
         let conn = self.conn.lock();
         conn.execute(
             "INSERT INTO roles
-                (id, name, colour, default_mode, instructions, handoff_rules,
-                 subagent_policy, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                (id, project_root, name, colour, glyph, default_mode, instructions,
+                 handoff_rules, subagent_policy, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(id) DO UPDATE SET
+                project_root = excluded.project_root,
                 name = excluded.name,
                 colour = excluded.colour,
+                glyph = excluded.glyph,
                 default_mode = excluded.default_mode,
                 instructions = excluded.instructions,
                 handoff_rules = excluded.handoff_rules,
                 subagent_policy = excluded.subagent_policy,
-                created_at = excluded.created_at,
                 updated_at = excluded.updated_at",
             params![
                 role.id.as_str(),
+                role.project_root,
                 role.name,
                 role.colour,
+                glyph_wire(role.glyph)?,
                 wire(role.default_mode)?,
                 role.instructions,
                 serde_json::to_string(&role.handoff_rules)?,
@@ -2042,8 +2173,8 @@ impl Store {
         .map_err(|error| {
             if is_a_duplicate(&error) {
                 WorkError::Invalid(format!(
-                    "another role is already called {:?}, which is how a person picks \
-                     one and cannot be shared",
+                    "another role in this project is already called {:?}, which is how a \
+                     person picks one and cannot be shared",
                     role.name
                 ))
             } else {
@@ -2053,25 +2184,110 @@ impl Store {
         Ok(())
     }
 
-    pub fn role(&self, id: &RoleId) -> Result<Option<Role>> {
+    /// One of this project's Roles, by id.
+    ///
+    /// Scoped where [`Self::spec`] is not, and the difference is what a caller does with
+    /// the answer: a Spec id is read back from a row this project already holds, while a
+    /// Role id arrives from a picker and is about to be recorded on a launch. Under the
+    /// window a project switch opens, an unscoped lookup would resolve another project's
+    /// Role and the launch would record one this project's own list never showed.
+    ///
+    /// A Role at the empty root answers here too, for the reason [`Self::roles`] lists
+    /// one: it belongs to no project in particular and it is reachable from all of them.
+    pub fn role(&self, project_root: &str, id: &RoleId) -> Result<Option<Role>> {
         let conn = self.conn.lock();
         conn.query_row(
-            "SELECT * FROM roles WHERE id = ?1",
-            params![id.as_str()],
+            "SELECT * FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+            params![id.as_str(), project_root],
             |row| Ok(role_from_row(row)),
         )
         .optional()?
         .transpose()
     }
 
-    /// Every Role, by name, which is the order the Roles screen lists them in.
-    pub fn roles(&self) -> Result<Vec<Role>> {
+    /// Every Role in one project, by name, which is the order the Roles screen lists them
+    /// in.
+    ///
+    /// Scoped, and there is deliberately no unscoped reader, for the reason
+    /// [`Self::specs`] has none: this database is one file for the whole machine, so a
+    /// list with no scope fills a launch picker with strangers' Roles and the user
+    /// consents to a launch against a row they misread.
+    ///
+    /// **A Role at the empty project root is listed in every project**, which is the one
+    /// place this differs from `specs`. Empty means "written before Roles were per
+    /// project", and before that column such a Role *was* offered everywhere, so this is
+    /// the reach it had rather than a new claim about it. The alternative — leaving it
+    /// visible only to a caller that asks for the empty root — works for a Spec, whose
+    /// row is rebuilt from its file, and strands a Role, which is the only copy of the
+    /// instructions somebody typed. The row carries its empty root, so a reader can say
+    /// which Roles these are; saving one under a real root binds it.
+    pub fn roles(&self, project_root: &str) -> Result<Vec<Role>> {
         let conn = self.conn.lock();
-        let mut stmt = conn.prepare("SELECT * FROM roles ORDER BY name")?;
-        let rows = stmt.query_map([], |row| Ok(role_from_row(row)))?;
+        let mut stmt =
+            conn.prepare("SELECT * FROM roles WHERE project_root IN (?1, '') ORDER BY name")?;
+        let rows = stmt.query_map(params![project_root], |row| Ok(role_from_row(row)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
             .into_iter()
             .collect()
+    }
+
+    /// How many Tasks hold this Role, so a person can be told before they decide.
+    ///
+    /// **The question a delete has to be able to answer in advance**, which is why it is
+    /// a method of its own rather than only the count [`Self::delete_role`] returns. The
+    /// two are not the same answer: this one is asked while nothing has happened and is
+    /// what the confirmation sentence says, and the delete's is counted inside the
+    /// transaction that unassigns them and is what did happen. Reporting the first as the
+    /// second would present a prediction as an observation, and a board that changed in
+    /// between would make it a wrong one.
+    ///
+    /// Not scoped by project, and that is not an oversight: a Role at the empty root can
+    /// be held by Tasks in several projects, and the number that matters is the number of
+    /// Tasks that will actually lose it.
+    pub fn tasks_using_role(&self, id: &RoleId) -> Result<RoleUsage> {
+        let conn = self.conn.lock();
+        role_usage(&conn, id)
+    }
+
+    /// Delete one of this project's Roles, and answer with what that did.
+    ///
+    /// **It does not refuse while Tasks hold the Role, because the schema already decided
+    /// the other way.** `tasks.role_id` is `REFERENCES roles(id) ON DELETE SET NULL` with
+    /// `foreign_keys` ON, so the referencing Tasks keep everything except the Role. A
+    /// stricter policy layered above that column would also be unescapable in practice:
+    /// an archived Task keeps its `role_id` and is off the board, so a refusal naming a
+    /// count would often name cards the person cannot open to change.
+    ///
+    /// So consent moves in front of it instead. [`Self::tasks_using_role`] is what the
+    /// interface asks before offering the delete; the [`RoleUsage`] returned here is
+    /// counted inside the same transaction as the delete and is what was actually
+    /// unassigned, which is the number to report afterwards.
+    ///
+    /// A `DELETE` and never a delete-then-reinsert: see [`is_a_duplicate`] for what
+    /// deleting a Role does to every Task holding it.
+    pub fn delete_role(&self, project_root: &str, id: &RoleId) -> Result<RoleUsage> {
+        let mut conn = self.conn.lock();
+        // Immediate, which is what every write in this file that reads before it writes
+        // takes: the count and the delete are one answer, and a count read under a
+        // deferred transaction that is upgraded later is a count taken before somebody
+        // else's insert.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let usage = role_usage(&tx, id)?;
+        let removed = tx.execute(
+            "DELETE FROM roles WHERE id = ?1 AND project_root IN (?2, '')",
+            params![id.as_str(), project_root],
+        )?;
+        if removed == 0 {
+            // Either there is no such Role or it is another project's, and this build
+            // deliberately does not say which: telling one project that a Role it cannot
+            // see exists somewhere else is a fact about somebody else's board.
+            return Err(WorkError::NotFound {
+                kind: "role",
+                id: id.as_str().to_string(),
+            });
+        }
+        tx.commit()?;
+        Ok(usage)
     }
 
     // -------------------------------------------------------------- verdicts
@@ -2600,6 +2816,30 @@ fn next_number(conn: &Connection, project_root: &str, prefix: &str) -> Result<u3
         + 1)
 }
 
+/// How many Tasks hold one Role, live and archived.
+///
+/// Takes a `&Connection` rather than being a method for the reason [`next_number`] does:
+/// [`Store::delete_role`] has to count inside the transaction that unassigns them, and a
+/// number read outside that write is a number somebody else's insert can change before the
+/// delete runs.
+///
+/// `coalesce` rather than `count(*) FILTER`, which needs SQLite 3.30 and would make this
+/// crate's floor a version of a library it does not pin.
+fn role_usage(conn: &Connection, id: &RoleId) -> Result<RoleUsage> {
+    Ok(conn.query_row(
+        "SELECT coalesce(sum(archived_at IS NULL), 0),
+                coalesce(sum(archived_at IS NOT NULL), 0)
+           FROM tasks WHERE role_id = ?1",
+        params![id.as_str()],
+        |row| {
+            Ok(RoleUsage {
+                live: row.get(0)?,
+                archived: row.get(1)?,
+            })
+        },
+    )?)
+}
+
 fn insert_transition(
     conn: &Connection,
     task_id: &TaskId,
@@ -2674,6 +2914,19 @@ fn unwire<T: serde::de::DeserializeOwned>(
 /// plain `INSERT` is for a table where a second row with one id is a mistake rather than
 /// an edit, which is `gate_requests`, `tasks`, `task_criteria`, `task_transitions` and
 /// `verdicts`. Neither form can delete a row as a side effect of writing one.
+///
+/// **`ON CONFLICT(<the other unique key>) DO UPDATE` is the same defect wearing the safe
+/// form, and `roles` is where it will be offered.** Since schema 5 that table has two
+/// unique keys, `id` and `(project_root, name)`, so a name collision now has an upsert
+/// clause that would "handle" it — and unlike `INSERT OR REPLACE` it deletes nothing,
+/// fires no cascade, and reads as careful. What it does instead is write the row being
+/// saved over the row that holds the name, leaving two Roles under one id and the id the
+/// caller just minted naming nothing. A *rename* still raises, because the `id` clause is
+/// matched first and the update it performs then violates the name index; a **create**
+/// under a taken name is the one that merges silently, and
+/// `a_name_another_role_holds_refuses_and_merges_nothing_under_one_id` is what catches
+/// it. The rule is the same as above and has no exception: a conflict on anything but
+/// `id` is a collision to report, never one to resolve.
 ///
 /// What is left is a genuine collision, and it reaches a person as a sentence rather than
 /// as "UNIQUE constraint failed". Two extended codes, not the bare `ConstraintViolation`:
@@ -2890,11 +3143,35 @@ fn transition_from_row(row: &Row<'_>) -> Result<TaskTransition> {
     })
 }
 
+/// The word the `glyph` column holds, which is empty for a Role that has no tile.
+///
+/// A separate function rather than an arm inside [`Store::save_role`], because the empty
+/// string has to mean the same thing on the way in as [`role_from_row`] reads it as on the
+/// way out, and the two are four hundred lines apart.
+fn glyph_wire(glyph: Option<RoleGlyph>) -> Result<String> {
+    match glyph {
+        Some(glyph) => wire(glyph),
+        None => Ok(String::new()),
+    }
+}
+
 fn role_from_row(row: &Row<'_>) -> Result<Role> {
     let id: String = row.get("id")?;
+    let glyph: String = row.get("glyph")?;
     Ok(Role {
+        project_root: row.get("project_root")?,
         name: row.get("name")?,
         colour: row.get("colour")?,
+        // Empty is "no tile was ever chosen" and is the only value outside the five this
+        // build accepts. Anything else is a word a later build wrote, and it is reported
+        // rather than collapsed into `None`: a glyph this build cannot draw is not the
+        // same fact as a Role that has none, and drawing nothing for both would make a
+        // row from the future look like a row from before the column.
+        glyph: if glyph.is_empty() {
+            None
+        } else {
+            Some(unwire("roles", "glyph", &id, &glyph)?)
+        },
         default_mode: unwire(
             "roles",
             "default_mode",
@@ -3034,6 +3311,31 @@ mod tests {
             created_at: now,
             updated_at: now,
             archived_at: None,
+        }
+    }
+
+    /// A Role on the same board [`a_task`] files onto.
+    fn a_role(name: &str) -> Role {
+        a_role_in("/proj", name)
+    }
+
+    /// The same Role, in a named project. Separate from [`a_role`] for [`a_task_in`]'s
+    /// reason: a root read at every call site would say something those tests are not
+    /// about.
+    fn a_role_in(project_root: &str, name: &str) -> Role {
+        let now = tervin_core::now();
+        Role {
+            id: RoleId::new(),
+            project_root: project_root.to_string(),
+            name: name.to_string(),
+            colour: "#7aa2f7".to_string(),
+            glyph: Some(RoleGlyph::Coder),
+            default_mode: ExecutionMode::SingleAgent,
+            instructions: "Write the code.".to_string(),
+            handoff_rules: Vec::new(),
+            subagent_policy: "none".to_string(),
+            created_at: now,
+            updated_at: now,
         }
     }
 
@@ -4108,15 +4410,12 @@ mod tests {
         store.save_spec(&spec).expect("a spec");
 
         let role = Role {
-            id: RoleId::new(),
-            name: "Implementer".to_string(),
-            colour: "#7aa2f7".to_string(),
-            default_mode: ExecutionMode::SingleAgent,
             instructions: "Write the code and the tests.".to_string(),
             handoff_rules: vec!["to Reviewer when tests pass".to_string()],
-            subagent_policy: "none".to_string(),
+            glyph: Some(RoleGlyph::Planner),
             created_at: now,
             updated_at: now,
+            ..a_role("Implementer")
         };
         store.save_role(&role).expect("a role");
 
@@ -4157,9 +4456,14 @@ mod tests {
         assert_eq!(read_spec.repos, spec.repos);
         assert_eq!(read_spec.status, SpecStatus::Approved);
         assert_eq!(read_spec.approved_at, spec.approved_at);
-        let read_role = store.role(&role.id).expect("a read").expect("the role");
+        let read_role = store
+            .role("/proj", &role.id)
+            .expect("a read")
+            .expect("the role");
         assert_eq!(read_role.handoff_rules, role.handoff_rules);
         assert_eq!(read_role.default_mode, ExecutionMode::SingleAgent);
+        assert_eq!(read_role.glyph, Some(RoleGlyph::Planner));
+        assert_eq!(read_role.project_root, "/proj");
     }
 
     #[test]
@@ -5463,18 +5767,7 @@ mod tests {
     #[test]
     fn saving_a_role_again_keeps_it_assigned_to_every_task() {
         let (_dir, store) = store();
-        let now = tervin_core::now();
-        let role = Role {
-            id: RoleId::new(),
-            name: "Implementer".to_string(),
-            colour: "#7aa2f7".to_string(),
-            default_mode: ExecutionMode::SingleAgent,
-            instructions: "Write the code.".to_string(),
-            handoff_rules: Vec::new(),
-            subagent_policy: "none".to_string(),
-            created_at: now,
-            updated_at: now,
-        };
+        let role = a_role("Implementer");
         store.save_role(&role).expect("a role");
         let mut task = a_task("T-21", TaskStatus::ReadyForAgent);
         task.role_id = Some(role.id.clone());
@@ -5492,6 +5785,541 @@ mod tests {
             "saving a role unassigned it from every Task holding it, through \
              tasks.role_id ON DELETE SET NULL"
         );
+    }
+
+    #[test]
+    fn a_name_another_role_holds_refuses_and_merges_nothing_under_one_id() {
+        // **The mutation `saving_a_role_again_keeps_it_assigned_to_every_task` cannot
+        // catch, and the one the unique key moving to (project_root, name) invites.**
+        // That test saves the *same* Role twice, so it never collides on a name with a
+        // different id, and it passes unchanged against an `ON CONFLICT(name) DO UPDATE`
+        // added beside the `ON CONFLICT(id)` one — which does not delete, fires no
+        // cascade, and so looks safer than `INSERT OR REPLACE` while quietly writing one
+        // Role's fields over another's row and leaving two Roles under one id.
+        //
+        // **The create is the half that merges, and the rename is not.** With both upsert
+        // clauses present, a rename still raises: the id conflict is matched first, the
+        // update it performs then violates the name index, and the write fails. A *new*
+        // Role whose name is taken has no id conflict to match, so the name clause is the
+        // one that fires, the existing Role silently takes the new one's colour, glyph
+        // and instructions, and the id the caller thinks it just created names nothing.
+        // So the first half below is the load-bearing one, and it was written after a
+        // rename-only version of this test passed against that exact mutation.
+        //
+        // Both halves assert the outcome rather than the SQL: a refusal, two rows still
+        // there, neither wearing the other's values, and both Tasks still holding the
+        // Role they were launched with.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+
+        let reviewer = Role {
+            colour: "#9ece6a".to_string(),
+            glyph: Some(RoleGlyph::Reviewer),
+            instructions: "Read the diff.".to_string(),
+            ..a_role("Reviewer")
+        };
+        let coder = Role {
+            colour: "#7aa2f7".to_string(),
+            glyph: Some(RoleGlyph::Coder),
+            instructions: "Write the code.".to_string(),
+            ..a_role("Coder")
+        };
+        store.save_role(&reviewer).expect("the first role");
+        store.save_role(&coder).expect("the second role");
+
+        let mut reviewed = a_task("T-30", TaskStatus::InReview);
+        reviewed.role_id = Some(reviewer.id.clone());
+        store
+            .create_task(&reviewed, &MoveActor::Person)
+            .expect("filed");
+        let mut written = a_task("T-31", TaskStatus::InProgress);
+        written.role_id = Some(coder.id.clone());
+        store
+            .create_task(&written, &MoveActor::Person)
+            .expect("filed");
+
+        // A Role nobody has saved before, under a name somebody has.
+        let newcomer = Role {
+            colour: "#e0af68".to_string(),
+            glyph: Some(RoleGlyph::Planner),
+            instructions: "Decide what to build.".to_string(),
+            ..a_role("Reviewer")
+        };
+        let refused = store
+            .save_role(&newcomer)
+            .expect_err("a name another role in this project holds")
+            .to_string();
+        assert!(
+            refused.contains("already called \"Reviewer\""),
+            "the refusal should name the role and the collision: {refused}"
+        );
+        assert!(
+            store.role("/proj", &newcomer.id).expect("a read").is_none(),
+            "a refused create left a row behind"
+        );
+
+        // Then the same collision from the other side: an existing Role renamed onto it.
+        let renamed = Role {
+            name: "Reviewer".to_string(),
+            ..coder.clone()
+        };
+        store
+            .save_role(&renamed)
+            .expect_err("a rename onto a name this project holds");
+
+        // Two Roles, each still its own, and neither wearing another's values. This is
+        // what a merge fails: the Reviewer row would carry the newcomer's colour, glyph
+        // and instructions, or the coder's.
+        let listed = store.roles("/proj").expect("the project's roles");
+        assert_eq!(listed.len(), 2, "a role was merged away: {listed:?}");
+        let read_reviewer = store
+            .role("/proj", &reviewer.id)
+            .expect("a read")
+            .expect("the reviewer");
+        assert_eq!(
+            read_reviewer, reviewer,
+            "the reviewer took another role's fields"
+        );
+        let read_coder = store
+            .role("/proj", &coder.id)
+            .expect("a read")
+            .expect("the coder");
+        assert_eq!(read_coder, coder, "the refused rename was written anyway");
+
+        // And no refusal cost a Task its Role, which is what `INSERT OR REPLACE` did.
+        for (task, role) in [(&reviewed, &reviewer), (&written, &coder)] {
+            assert_eq!(
+                store
+                    .task(&task.id)
+                    .expect("a read")
+                    .expect("the task")
+                    .role_id,
+                Some(role.id.clone()),
+                "{} lost its Role to a refused save",
+                task.key
+            );
+        }
+
+        // Read back from the file rather than from this connection, so what is asserted
+        // is what was committed.
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        assert_eq!(reopened.roles("/proj").expect("the roles").len(), 2);
+        assert_eq!(
+            reopened
+                .role("/proj", &coder.id)
+                .expect("a read")
+                .expect("the coder")
+                .name,
+            "Coder"
+        );
+    }
+
+    #[test]
+    fn an_edit_keeps_the_creation_time_and_every_column_it_did_not_change() {
+        // Two defects in one upsert. `created_at = excluded.created_at` meant any caller
+        // that rebuilt a Role with a fresh timestamp moved the creation time forward with
+        // nothing left that remembered the real one; and a caller carrying four fields
+        // emptied `handoff_rules` and `subagent_policy`, which are NOT NULL and so came
+        // back as an empty list and an empty string rather than as a refusal.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+        let created = "2026-01-02T03:04:05Z"
+            .parse::<Timestamp>()
+            .expect("a timestamp");
+        let role = Role {
+            created_at: created,
+            updated_at: created,
+            handoff_rules: vec!["to Reviewer when tests pass".to_string()],
+            subagent_policy: "one at a time".to_string(),
+            ..a_role("Implementer")
+        };
+        store.save_role(&role).expect("a role");
+
+        let later = tervin_core::now();
+        let edited = Role {
+            name: "Builder".to_string(),
+            // What a caller that rebuilds the row from a form supplies: now, for both.
+            created_at: later,
+            updated_at: later,
+            ..role.clone()
+        };
+        store.save_role(&edited).expect("the edit");
+
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        let read = reopened
+            .role("/proj", &role.id)
+            .expect("a read")
+            .expect("the role");
+        assert_eq!(read.name, "Builder", "the edit did not take");
+        assert_eq!(
+            read.created_at, created,
+            "the update rewrote the time the Role was created"
+        );
+        assert_eq!(read.updated_at, later, "the update did not move updated_at");
+        assert_eq!(read.handoff_rules, role.handoff_rules);
+        assert_eq!(read.subagent_policy, role.subagent_policy);
+        assert_eq!(read.glyph, role.glyph);
+        assert_eq!(read.colour, role.colour);
+        assert_eq!(read.default_mode, role.default_mode);
+        assert_eq!(read.instructions, role.instructions);
+    }
+
+    #[test]
+    fn two_projects_may_each_hold_a_role_of_the_same_name() {
+        // Ruling R11 at the level it is stored. The old key was the name alone, so one
+        // project defining a `Reviewer` reserved the word on every board on the machine.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+        let here = a_role_in("/a", "Reviewer");
+        let there = Role {
+            colour: "#f7768e".to_string(),
+            ..a_role_in("/b", "Reviewer")
+        };
+        store
+            .save_role(&here)
+            .expect("the first project's reviewer");
+        store
+            .save_role(&there)
+            .expect("the second project's reviewer");
+
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        let a = reopened.roles("/a").expect("the roles");
+        let b = reopened.roles("/b").expect("the roles");
+        assert_eq!(a.len(), 1);
+        assert_eq!(b.len(), 1);
+        assert_eq!(a[0].id, here.id);
+        assert_eq!(b[0].id, there.id);
+        assert_eq!(a[0].colour, "#7aa2f7");
+        assert_eq!(b[0].colour, "#f7768e");
+        // And one project cannot reach the other's by id, which is what makes a launch
+        // record a Role this project's own list actually showed.
+        assert!(reopened.role("/a", &there.id).expect("a read").is_none());
+    }
+
+    #[test]
+    fn deleting_a_role_unassigns_it_and_answers_with_the_count_it_will_cost() {
+        // R13: the schema already decided this, `tasks.role_id ... ON DELETE SET NULL`
+        // with `foreign_keys` ON, so the delete does not refuse. What it owes instead is
+        // the number, split, because an archived Task keeps its Role and is off the
+        // board: one total would name cards the person cannot find.
+        let (_dir, store) = store();
+        let path = store.path().expect("a real file");
+        let role = a_role("Implementer");
+        store.save_role(&role).expect("a role");
+        // A Role nothing holds counts zero rather than nothing: `sum` over no rows is
+        // NULL, and a NULL arriving as a count would be a read error on the ordinary case.
+        assert_eq!(
+            store.tasks_using_role(&role.id).expect("the count"),
+            RoleUsage::default()
+        );
+
+        let mut live = a_task("T-40", TaskStatus::InProgress);
+        live.role_id = Some(role.id.clone());
+        live.branch = Some("tervin/T-40".to_string());
+        store.create_task(&live, &MoveActor::Person).expect("filed");
+        let mut archived = a_task("T-41", TaskStatus::Done);
+        archived.role_id = Some(role.id.clone());
+        archived.archived_at = Some(tervin_core::now());
+        store
+            .create_task(&archived, &MoveActor::Person)
+            .expect("filed");
+        let mut unrelated = a_task("T-42", TaskStatus::Backlog);
+        unrelated.role_id = None;
+        store
+            .create_task(&unrelated, &MoveActor::Person)
+            .expect("filed");
+
+        // The question the interface asks before it offers the delete.
+        assert_eq!(
+            store.tasks_using_role(&role.id).expect("the count"),
+            RoleUsage {
+                live: 1,
+                archived: 1
+            }
+        );
+
+        let did = store
+            .delete_role("/proj", &role.id)
+            .expect("the delete the schema asks for");
+        assert_eq!(
+            did,
+            RoleUsage {
+                live: 1,
+                archived: 1
+            },
+            "the delete reported something other than what it did"
+        );
+
+        drop(store);
+        let reopened = Store::open(&path).expect("the same board again");
+        assert!(reopened.roles("/proj").expect("the roles").is_empty());
+        // The Tasks lost the Role and nothing else: SET NULL and not CASCADE.
+        let read_live = reopened
+            .task(&live.id)
+            .expect("a read")
+            .expect("the live task");
+        assert_eq!(read_live.role_id, None);
+        assert_eq!(read_live.branch, Some("tervin/T-40".to_string()));
+        assert_eq!(read_live.status, TaskStatus::InProgress);
+        assert_eq!(
+            reopened
+                .task(&archived.id)
+                .expect("a read")
+                .expect("the archived task")
+                .role_id,
+            None
+        );
+        assert_eq!(
+            reopened.transitions(&live.id).expect("history").len(),
+            1,
+            "the delete rewrote a Task's history"
+        );
+    }
+
+    #[test]
+    fn a_role_another_project_holds_is_not_this_projects_to_delete() {
+        let (_dir, store) = store();
+        let theirs = a_role_in("/b", "Reviewer");
+        store.save_role(&theirs).expect("their role");
+
+        let refused = store
+            .delete_role("/a", &theirs.id)
+            .expect_err("another project's role");
+        assert!(
+            matches!(&refused, WorkError::NotFound { kind, .. } if *kind == "role"),
+            "{refused:?}"
+        );
+        assert_eq!(store.roles("/b").expect("their roles").len(), 1);
+    }
+
+    #[test]
+    fn a_board_written_at_schema_four_keeps_its_roles_and_gets_the_project_scoped_key() {
+        // The real fifth step, run against a database actually holding the shape it is
+        // for. The fixture is written here rather than by the build that shipped schema
+        // 4, which is the same weakness the schema-1 fixture above states rather than
+        // glosses.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("v4.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(V3_SPECS).expect("the specs");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE roles (
+                    id              TEXT PRIMARY KEY,
+                    name            TEXT NOT NULL,
+                    colour          TEXT NOT NULL,
+                    default_mode    TEXT NOT NULL,
+                    instructions    TEXT NOT NULL,
+                    handoff_rules   TEXT NOT NULL,
+                    subagent_policy TEXT NOT NULL,
+                    created_at      TEXT NOT NULL,
+                    updated_at      TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX roles_name ON roles(name);
+                INSERT INTO roles VALUES
+                    ('role_old', 'Reviewer', '#9ece6a', 'single_agent', 'Read the diff.',
+                     '["to Coder"]', 'none', '2026-09-01T00:00:00Z',
+                     '2026-09-02T00:00:00Z');
+
+                CREATE TABLE tasks (
+                    id             TEXT PRIMARY KEY,
+                    project_root   TEXT NOT NULL DEFAULT '',
+                    spec_id        TEXT REFERENCES specs(id) ON DELETE SET NULL,
+                    key            TEXT NOT NULL,
+                    title          TEXT NOT NULL,
+                    body           TEXT NOT NULL,
+                    status         TEXT NOT NULL,
+                    role_id        TEXT REFERENCES roles(id) ON DELETE SET NULL,
+                    execution_mode TEXT NOT NULL,
+                    isolation      TEXT NOT NULL,
+                    branch         TEXT,
+                    worktree       TEXT,
+                    port           INTEGER,
+                    thread_id      TEXT,
+                    created_at     TEXT NOT NULL,
+                    updated_at     TEXT NOT NULL,
+                    archived_at    TEXT,
+                    plan_id        TEXT
+                );
+                CREATE UNIQUE INDEX tasks_project_key ON tasks(project_root, key);
+                INSERT INTO tasks VALUES
+                    ('task_a', '/work/tervin', NULL, 'TERV-1', 'Mirror the table',
+                     'Both sides.', 'in_review', 'role_old', 'single_agent', 'worktree',
+                     NULL, NULL, NULL, NULL, '2026-09-01T00:00:00Z',
+                     '2026-09-01T00:00:00Z', NULL, NULL);
+                "#,
+            )
+            .expect("the version 4 shape");
+            conn.pragma_update(None, "user_version", 4)
+                .expect("stamp 4");
+        }
+
+        let store = Store::open(&path).expect("bring it forward");
+
+        // **What a Role written before this becomes.** The empty project root, because
+        // nothing on the row says which project it was for and the Tasks holding it are
+        // not an answer — one Role can be held from two projects and from none. And no
+        // glyph, because it chose none: not `custom`, which is a shape somebody picks.
+        let brought = store.roles("/work/tervin").expect("the rows");
+        assert_eq!(brought.len(), 1);
+        assert_eq!(brought[0].project_root, "");
+        assert_eq!(brought[0].glyph, None);
+        assert_eq!(brought[0].name, "Reviewer");
+        assert_eq!(brought[0].instructions, "Read the diff.");
+        assert_eq!(brought[0].handoff_rules, vec!["to Coder".to_string()]);
+
+        // Reachable from every project rather than stranded behind the empty root, which
+        // is the whole difference from a Spec: a Spec row is rebuilt from its file and a
+        // Role is the only copy of what somebody typed.
+        assert_eq!(store.roles("/somewhere/else").expect("the rows").len(), 1);
+
+        // And its Task still holds it: the step altered the table and never replaced it.
+        assert_eq!(
+            store
+                .task(&TaskId::from_external("task_a".to_string()))
+                .expect("a read")
+                .expect("the task")
+                .role_id
+                .map(|id| id.as_str().to_string()),
+            Some("role_old".to_string())
+        );
+
+        // Saving it under a real root is the way out, and it then belongs to one project.
+        let bound = Role {
+            project_root: "/work/tervin".to_string(),
+            glyph: Some(RoleGlyph::Reviewer),
+            ..brought[0].clone()
+        };
+        store.save_role(&bound).expect("bind it to this project");
+        assert_eq!(
+            store.roles("/somewhere/else").expect("the rows").len(),
+            0,
+            "a bound Role is still being offered to every other project"
+        );
+        assert_eq!(store.roles("/work/tervin").expect("the rows").len(), 1);
+
+        // The key moved with it: the name-only index is gone, so two projects may now
+        // each have a Reviewer, which is the whole of what the step is for.
+        let conn = Connection::open(&path).expect("read it back");
+        let indexes: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'roles' ORDER BY name")
+            .expect("a statement")
+            .query_map([], |row| row.get(0))
+            .expect("rows")
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("names");
+        assert!(
+            indexes.contains(&"roles_project_name".to_string()),
+            "the new unique key was not created: {indexes:?}"
+        );
+        assert!(
+            !indexes.contains(&"roles_name".to_string()),
+            "the old name-only unique key survived: {indexes:?}"
+        );
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_failing_fifth_step_leaves_a_board_at_four_with_neither_column_nor_stamp() {
+        // The claim the batch, the steps and the stamp being one transaction makes,
+        // asserted against this migration rather than against a simulated one: a step
+        // that adds a column and then fails must leave the column behind with the
+        // version it was going to be stamped with. Half of it is the damage: a file
+        // holding `project_root` at user_version 4 would be offered step 5 again, and
+        // `ALTER TABLE ... ADD COLUMN project_root` fails on a table that has it.
+        let dir = TempDir::new().expect("a temporary directory");
+        let path = dir.path().join("doomed.sqlite3");
+        {
+            let conn = Connection::open(&path).expect("a database");
+            conn.execute_batch(
+                r#"
+                CREATE TABLE roles (
+                    id              TEXT PRIMARY KEY,
+                    name            TEXT NOT NULL,
+                    colour          TEXT NOT NULL,
+                    default_mode    TEXT NOT NULL,
+                    instructions    TEXT NOT NULL,
+                    handoff_rules   TEXT NOT NULL,
+                    subagent_policy TEXT NOT NULL,
+                    created_at      TEXT NOT NULL,
+                    updated_at      TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX roles_name ON roles(name);
+                "#,
+            )
+            .expect("the version 4 roles");
+            conn.pragma_update(None, "user_version", 4)
+                .expect("stamp 4");
+        }
+
+        let doomed: &[(i64, Upgrade)] = &[(
+            5,
+            Upgrade::Sql(
+                "ALTER TABLE roles ADD COLUMN project_root TEXT NOT NULL DEFAULT '';
+                 SELECT this_is_not_a_column;",
+            ),
+        )];
+        let mut conn = Connection::open(&path).expect("open it again");
+        Store::configure(&conn).expect("the pragmas");
+        Store::migrate(&mut conn, Some(&path), doomed).expect_err("the step is nonsense");
+        drop(conn);
+
+        let conn = Connection::open(&path).expect("read it back");
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("a user_version");
+        assert_eq!(version, 4, "a failed step was stamped as if it had run");
+        let added: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM pragma_table_info('roles') WHERE name = 'project_root'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("ask for the column");
+        assert_eq!(
+            added, 0,
+            "the column survived the step that failed after adding it"
+        );
+    }
+
+    #[test]
+    fn a_glyph_this_build_cannot_read_is_reported_rather_than_drawn_as_nothing() {
+        // The five are closed in Rust rather than by a CHECK, so the thing that has to
+        // hold is the read: a word a later build wrote is not "this Role has no tile",
+        // and collapsing the two would make a row from the future indistinguishable from
+        // one written before the column.
+        let (_dir, store) = store();
+        let role = a_role("Implementer");
+        store.save_role(&role).expect("a role");
+        store
+            .conn
+            .lock()
+            .execute(
+                "UPDATE roles SET glyph = 'archivist' WHERE id = ?1",
+                params![role.id.as_str()],
+            )
+            .expect("a word from a later build");
+
+        match store.role("/proj", &role.id) {
+            Err(WorkError::Unreadable {
+                table,
+                column,
+                value,
+                ..
+            }) => {
+                assert_eq!(table, "roles");
+                assert_eq!(column, "glyph");
+                assert_eq!(value, "archivist");
+            }
+            other => panic!("an unknown glyph should be reported, got {other:?}"),
+        }
     }
 
     #[test]

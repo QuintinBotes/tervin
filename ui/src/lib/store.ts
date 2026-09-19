@@ -430,6 +430,25 @@ export interface Pane {
    */
   noBlocksReason?: string;
   /**
+   * Why Blocks are forming in this pane and cannot be drawn where they happened.
+   *
+   * The sibling of `noBlocksReason` and deliberately not the same field, because the
+   * two are different withdrawals and collapsing them would make one of them a lie.
+   * A prompt that stopped sending its end mark still produces Blocks — they are
+   * recorded, listed and searchable — and what goes is everything keyed to where on
+   * screen the prompt ended: the cards the well draws, and the reading of the line
+   * the user typed. Writing that into `noBlocksReason` would tell the Triggers
+   * surface no Blocks exist and tell `paneObservability` a running command would
+   * leave no trace, both of which would be false.
+   *
+   * Written only from `pane://integration`, on an observation about this pane's own
+   * byte stream, and withdrawn by the one thing that refutes it — a prompt-end mark.
+   *
+   * Absent from `SavedPane` for the reason `noBlocksReason` is: it describes a shell
+   * that will not exist after a restart.
+   */
+  unplacedBlocksReason?: string;
+  /**
    * Set when this pane is one tmux pane of a control-mode attach.
    *
    * Its `id` is the backend id the attach minted, so writes and resizes go through
@@ -3087,6 +3106,15 @@ interface WorkspaceActions {
    * the reason `noteBlockStarted` takes the store's.
    */
   setPaneNoBlocks: (paneId: string, reason: string | null) => void;
+  /**
+   * Record, or withdraw, this pane's reason for recording Blocks it cannot place.
+   *
+   * Separate from `setPaneNoBlocks` because the two states are mutually exclusive and
+   * each has to be able to take the other back: a pane that loses its command marks
+   * after losing its end mark has stopped forming Blocks, and the sentence about
+   * drawing them would then be describing Blocks that no longer exist.
+   */
+  setPaneUnplacedBlocks: (paneId: string, reason: string | null) => void;
   /**
    * Name a tab, and pin the name.
    *
@@ -5766,6 +5794,19 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // would rerender the workspace on every command it runs.
       if (!pane || pane.noBlocksReason === next) return {};
       return { panes: { ...s.panes, [paneId]: { ...pane, noBlocksReason: next } } };
+    }),
+
+  setPaneUnplacedBlocks: (paneId, reason) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      // Undefined rather than null, for the reason `setPaneNoBlocks` gives: an absent
+      // reason is one shape rather than two.
+      const next = reason ?? undefined;
+      // A pane whose prompt has lost its end mark re-announces nothing — the builder
+      // says it once — but the withdrawal arrives on every prompt of a healthy pane,
+      // and a new object each time would rerender the workspace per command.
+      if (!pane || pane.unplacedBlocksReason === next) return {};
+      return { panes: { ...s.panes, [paneId]: { ...pane, unplacedBlocksReason: next } } };
     }),
 
   renameTab: (tabId, title) =>

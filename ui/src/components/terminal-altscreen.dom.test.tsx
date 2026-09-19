@@ -233,6 +233,42 @@ describe("a program taking the grid, and what the workspace says about it", () =
     ).toContain("Nothing on the far side has sent a prompt mark.");
   });
 
+  it("keeps_recording_and_not_drawing_apart_from_both_of_the_answers_beside_it", async () => {
+    const paneId = await openWorkspace();
+    // The state this note was silent through, and the reason it needed a fourth answer
+    // rather than one of the three it had. A prompt framework that rebuilds the prompt
+    // string takes `133;B` with it and leaves `133;A`, `133;C` and `133;D` arriving, so
+    // Blocks form, are listed and are searchable — and the well draws none of them.
+    // "not forming runs" would be false and "recording every line" is what was drawn.
+    act(() =>
+      useWorkspace
+        .getState()
+        .setPaneUnplacedBlocks(
+          paneId,
+          "A command started in this pane with no prompt-end mark before it.",
+        ),
+    );
+
+    await waitFor(() => expect(note()).toBe("recording runs, not drawing them"));
+    const mark = document.querySelector<HTMLElement>('[data-testid="recording-note"]')!;
+    // A partial withdrawal is still a withdrawal: what has stopped is the product's
+    // visible promise, and a quieter treatment for it would be grading how bad a
+    // refusal is rather than marking that there is one.
+    expect(mark.getAttribute("data-refusing")).toBe("true");
+    expect(mark.style.textTransform).toBe("uppercase");
+    expect(mark.getAttribute("title")).toContain("no prompt-end mark");
+
+    // Outranked by a pane that is forming nothing, which is the stronger claim about
+    // the same shell, and by a program on the grid, which outranks everything.
+    act(() =>
+      useWorkspace.getState().setPaneNoBlocks(paneId, "Nothing here is being recorded."),
+    );
+    await waitFor(() => expect(note()).toBe("not forming runs"));
+
+    await grid(paneId, CLAIMS_THE_GRID, true);
+    expect(note()).toBe("a program owns the grid: not recording");
+  });
+
   it("shouts_the_two_refusals_and_says_the_resting_state_under_its_breath", async () => {
     // The screenshot this answers had `RECORDING EVERY LINE` as the largest signal in
     // zone 3, beside a tab name truncated to make room for it — the loudest text in the

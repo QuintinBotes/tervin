@@ -87,7 +87,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { Key } from "webdriverio";
 
-import { appPid, appWebkitPids } from "./app";
+import { appPid, appWebkitPids, daemonCommand, relaunchApp } from "./app";
 import { compare, crop, decode, encode } from "./image";
 import { waitForWorkspace } from "./ipc";
 import {
@@ -115,6 +115,7 @@ import {
   rangeOf,
   registerWalkProbe,
   screenIsLocked,
+  spread,
   taken,
   waitForWalkDrain,
   waitForWalkProbes,
@@ -1035,6 +1036,212 @@ async function photograph(
   const rect = deviceRectFrom(box, view.devicePixelRatio);
   const cropped = crop(frame, rect);
   return { png: encode(cropped), width: cropped.width, height: cropped.height };
+}
+
+/**
+ * The populations form B published, so the three forms are read at the same counts.
+ *
+ * Five, twelve and fifty. Fifty was form B's own ceiling, `MAX_BLOCK_INSTANCES`, and it is
+ * kept here although form C has no such bound, because a number at a population form B
+ * never reached would be a comparison with nothing on the other side of it.
+ */
+const FORM_C_POPULATIONS = [5, 12, 50];
+
+/** What the form C `before` hook established. */
+let methodC = "";
+let hookedC = false;
+
+/** One population, one run: form A read first, then form C built out of it. */
+interface FormCRow {
+  population: number;
+  run: number;
+  formACards: number;
+  formADecorations: number;
+  formABufferLines: number;
+  formAFrameMs: number;
+  formAFramesSampled: number;
+  formAResidentKib: number;
+  formARung: string;
+  cards: number;
+  cardRows: number;
+  cells: number;
+  spans: number;
+  elements: number;
+  readMs: number;
+  renderMs: number;
+  wallMs: number;
+  scrollMs: number;
+  residentAfterBuildKib: number;
+  rungAfterBuild: string;
+  linesBeforeTheClear: number;
+  linesAfterTheClear: number;
+  formCFrameMs: number;
+  formCFramesSampled: number;
+  residentAfterClearKib: number;
+  formCRung: string;
+}
+
+/** A number out of a reading, or `NaN`, which a summary will carry rather than hide. */
+function num(value: unknown): number {
+  return typeof value === "number" ? value : Number.NaN;
+}
+
+/** The numbers in a list a probe answered with, and nothing else that was in it. */
+function numbers(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is number => typeof entry === "number")
+    : [];
+}
+
+/** A rectangle a probe answered with, or null when it answered with nothing. */
+function boxFrom(value: unknown): { left: number; top: number; width: number; height: number } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const box = value as Record<string, unknown>;
+  if (typeof box.left !== "number" || typeof box.top !== "number") return null;
+  return { left: box.left, top: box.top, width: num(box.width), height: num(box.height) };
+}
+
+/** Record one form C row, and say in the run's log what it read. */
+function recordC(measurement: number, title: string, reading: ReturnType<typeof taken>): void {
+  appendWellRun({
+    form: "c",
+    measurement,
+    title,
+    measured_at: new Date().toISOString(),
+    method: methodC,
+    reading,
+  });
+  console.log(`[well] C(${measurement}) ${title}: ${JSON.stringify(reading)}`);
+}
+
+/** The row is not taken because the prototype's hook is not in this build. */
+function noHookC(measurement: number, title: string, needs: string): void {
+  recordC(
+    measurement,
+    title,
+    notTaken(
+      `this build carries no window.__tervinWellC, and the reading needs ${needs}. The hook ` +
+        `is ui/src/terminal/wellc-probe.ts, reached by one import line in main.tsx; both the ` +
+        `line and the prototype behind it are the temporary instrument PERFORMANCE.md's ` +
+        `form C method paragraph describes, and the line was reverted after the measured run.`,
+    ),
+  );
+}
+
+/** Is the form C instrument in this build? */
+async function hookCPresent(): Promise<boolean> {
+  return await browser.execute(function () {
+    return typeof (window as unknown as { __tervinWellC?: unknown }).__tervinWellC === "object";
+  });
+}
+
+/** Call one of the prototype's functions on the pane under measurement. */
+async function probeC(fn: string, ...params: unknown[]): Promise<Record<string, unknown>> {
+  return await browser.execute(
+    function (name: string, paneId: string, args: unknown[]) {
+      const api = (
+        window as unknown as {
+          __tervinWellC: Record<string, (...rest: unknown[]) => Record<string, unknown>>;
+        }
+      ).__tervinWellC;
+      return api[name]!(paneId, ...args);
+    },
+    fn,
+    pane,
+    params,
+  );
+}
+
+/**
+ * A pane with nothing in it and a registry holding nothing, so a population is what it says.
+ *
+ * `clear` first, because that is the shell's own way of emptying a pane and it leaves the
+ * prompt where a person would find it; then the prototype's own `clearGrid`, which disposes
+ * form A's cards for the Blocks that came before and empties the buffer. Without the second,
+ * "at twelve" would be the cost of the thirteenth through the twenty-fourth.
+ */
+async function resetPaneC(): Promise<void> {
+  await runInNamedPane(pane, "clear");
+  await browser.pause(600);
+  await pump(4);
+  await probeC("forget");
+  await pump(4);
+}
+
+/**
+ * Type `count` commands into the pane and wait for the shell to run them.
+ *
+ * `seq 19 ; : <tag>-<n>` is form B's own population, one row short of twenty so the Block's
+ * prompt row makes it up. `withNeedle` prints the tag on every output row instead, which is
+ * what the search and selection rows need: form C's card draws a Block's *output*, and its
+ * command line is in the header rather than in the rows, so a needle that is only on the
+ * command line is a needle no card holds.
+ */
+async function makeBlocksC(count: number, tag: string, withNeedle = false): Promise<void> {
+  for (let first = 1; first <= count; first += BLOCK_CHUNK) {
+    const last = Math.min(first + BLOCK_CHUNK - 1, count);
+    let typed = "";
+    for (let k = first; k <= last; k++) {
+      typed += withNeedle
+        ? `seq ${ROWS_PER_BLOCK} | sed 's/^/${tag} /' ; : ${k}\n`
+        : `seq ${ROWS_PER_BLOCK} ; : ${tag}-${k}\n`;
+    }
+    await typeInNamedPane(pane, typed);
+    await waitForBlock(
+      withNeedle
+        ? `seq ${ROWS_PER_BLOCK} | sed 's/^/${tag} /' ; : ${last}`
+        : `seq ${ROWS_PER_BLOCK} ; : ${tag}-${last}`,
+      180_000,
+    );
+    await pump(2);
+  }
+}
+
+/**
+ * What the work in a frame costs at this population, for whichever form is on the pane.
+ *
+ * The scroll is the instrument: `_doRefreshDecorations` runs on a rendered viewport change,
+ * so a viewport that never moves is a walk that never runs and a figure that means nothing.
+ * Nothing is written into the buffer by it.
+ *
+ * The whole sweep is one round trip, because sixty round trips at fifteen populations is
+ * the measurement spending its time in the driver. And the mean is over the flushes that
+ * had a callback in them: a flush with an empty queue is not a fast frame, it is no frame.
+ *
+ * `performance.now()` here is clamped to a millisecond, measured on this WebView by form
+ * A's row 2, so a mean of samples that are each 0 or 1 is a count of clock boundaries
+ * crossed rather than a duration. It is published as what it is.
+ */
+async function frameSweep(samples: number): Promise<{ meanMs: number; busy: number; callbacks: number }> {
+  const flushes = await browser.execute(
+    function (paneId: string, count: number) {
+      const w = window as unknown as {
+        __tervinWell: { handles: Map<string, { term: import("@xterm/xterm").Terminal }> };
+        __pump: { queue: [number, FrameRequestCallback][] };
+      };
+      const term = w.__tervinWell.handles.get(paneId)!.term;
+      const out: { ms: number; callbacks: number }[] = [];
+      for (let i = 0; i < count; i++) {
+        if (i % 2 === 0) term.scrollToTop();
+        else term.scrollToBottom();
+        const due = w.__pump.queue;
+        w.__pump.queue = [];
+        const start = performance.now();
+        for (const entry of due) entry[1](start);
+        out.push({ ms: performance.now() - start, callbacks: due.length });
+      }
+      return out;
+    },
+    pane,
+    samples,
+  );
+  const busy = flushes.filter((flush) => flush.callbacks > 0);
+  const total = busy.reduce((sum, flush) => sum + flush.ms, 0);
+  return {
+    meanMs: busy.length === 0 ? 0 : total / busy.length,
+    busy: busy.length,
+    callbacks: flushes.reduce((sum, flush) => sum + flush.callbacks, 0),
+  };
 }
 
 describe("The glass well, form A, measured", () => {
@@ -2160,5 +2367,564 @@ describe("The glass well, form A, measured", () => {
     expect(expandedBefore).toBe("true");
     expect(expandedAfter).toBe("false");
     if (hooked) expect(after).toBe("");
+  });
+});
+
+/**
+ * The six measurements behind `docs/PERFORMANCE.md`'s section "The glass well, form C".
+ *
+ * Form C is the third prototype of the Block well and the first that is not a terminal: a
+ * finished Block drawn as plain DOM — a `div` per row and a `span` per run of cells that
+ * agree on every attribute, read out of xterm's own buffer API — with the finished rows
+ * taken *out* of the live grid, so only the running Block is in it. That second half is the
+ * ruling form B did not make: form B copied the rows and kept them, which is why a search
+ * counted them twice, and it is why rows 3 to 6 below are worth taking rather than
+ * inheriting.
+ *
+ * **Nothing here replaces form A, which ships.** `ui/src/terminal/wellc.ts`,
+ * `WellColumn.tsx` and `wellc-probe.ts` are the whole of the prototype, nothing in the
+ * shipped tree imports them, and the one line that reached them —
+ * `import "./terminal/wellc-probe"` in `ui/src/main.tsx` — was reverted after the measured
+ * run exactly as form A's and form B's instruments were. So on the tree as committed these
+ * scenarios find no hook and record every row as not taken, naming it.
+ *
+ * Form A is read in the same loop, at the same populations, in the same run: what it holds
+ * and what its frame costs is taken immediately before the column is built out of it and
+ * again after the grid is cleared. That is the comparison the owner asked for, and taking
+ * it any other way would be two machines wearing one sentence.
+ */
+describe("The glass well, form C, measured", () => {
+  before(async () => {
+    await waitForWorkspace();
+    // Before the Terminal surface, for the reason the module comment gives.
+    await installFrameQueue();
+    await openTerminalSurface();
+    await clearRendererState();
+    await browser.execute(function () {
+      localStorage.setItem("tervin.renderer.force", "webgl");
+    });
+    pane = await keepOnlyOnePane();
+    if (!pane) pane = await openScratchPane();
+    await pump(8);
+    hookedC = await hookCPresent();
+    const seen = await visibility();
+    methodC = methodLine({
+      machine: machineLine(),
+      commit: headCommit(),
+      xterm: xtermVersion(),
+      renderer: "webgl",
+      note:
+        `document.visibilityState ${seen.state}, screen locked ${String(seen.screenLocked)}, ` +
+        `${seen.framesInAnIdleSecond} animation frames in an idle second, so frames are ` +
+        `pumped by the harness` +
+        (hookedC
+          ? "; a temporary window.__tervinWellC from ui/src/terminal/wellc-probe.ts, reached " +
+            "by one import line in main.tsx and reverted after the run"
+          : ""),
+    });
+    console.log(`[wellC] ${methodC}`);
+    recordC(0, "the window every form C row was read on", taken(seen));
+    // **No `PROMPT=` here, and that is a finding rather than a tidy.** Form A's own spec
+    // sets a prompt of its own so a picture of a card carries no hostname; this section
+    // takes no pictures, and with the assignment in place the pane registered no card at
+    // all — zero at five Blocks, at twelve and at fifty, with the Blocks themselves in the
+    // store and their rows in the buffer. What is published below is a pane running the
+    // shell's own prompt, which is what a user has.
+    await pump(4);
+    if (hookedC) {
+      // Once, before any population: the column takes half the well and the terminal
+      // reflows into what is left. Attaching per population would price a reflow per
+      // reading, and a real form C — one scroller holding the cards and the grid together —
+      // pays that reflow never.
+      const attached = await probeC("attach", 0.5);
+      console.log(`[wellC] column attached: ${JSON.stringify(attached)}`);
+      recordC(0, "the column, and what it took from the grid", taken(attached));
+    }
+  });
+
+  after(async () => {
+    try {
+      await clearRendererState();
+      if (hookedC) {
+        await probeC("detach");
+        await runInNamedPane(pane, "clear");
+        await pump(4);
+      }
+    } finally {
+      // Unconditional and in a `finally`, for the reason form A's teardown gives: the queue
+      // is installed before anything decides whether the hook exists, and a window left
+      // queueing frames nobody flushes is a window every spec after this one would inherit.
+      const restored = await browser.execute(function () {
+        const w = window as unknown as {
+          __pump?: unknown;
+          __nativeRaf?: typeof requestAnimationFrame;
+          __nativeCaf?: typeof cancelAnimationFrame;
+          __idle?: { stop: boolean };
+        };
+        if (w.__nativeRaf) window.requestAnimationFrame = w.__nativeRaf;
+        if (w.__nativeCaf) window.cancelAnimationFrame = w.__nativeCaf;
+        if (w.__idle) w.__idle.stop = true;
+        delete w.__pump;
+        return {
+          installed: w.__nativeRaf !== undefined,
+          rafIsTheOriginal: window.requestAnimationFrame === w.__nativeRaf,
+          queueGone: w.__pump === undefined,
+        };
+      });
+      const survivor = (await paneIds())[0];
+      if (survivor) {
+        const textarea = await $(`[data-pane="${survivor}"] .xterm-helper-textarea`);
+        if (await textarea.isExisting()) await textarea.click();
+      }
+      expect(restored.installed).toBe(true);
+      expect(restored.rafIsTheOriginal).toBe(true);
+      expect(restored.queueGone).toBe(true);
+    }
+  });
+
+  it("(1) builds a column of DOM cards, and this is what fifty of them cost", async function () {
+    this.timeout(60 * 60_000);
+    if (!hookedC) {
+      noHookC(1, "the column's build cost at 5, 12 and 50 finished Blocks", "the card column");
+      noHookC(2, "the resident set at 5, 12 and 50 finished Blocks", "the card column");
+      return;
+    }
+
+    const rows: FormCRow[] = [];
+    for (const population of FORM_C_POPULATIONS) {
+      for (let run = 0; run < RUNS; run++) {
+        await resetPaneC();
+        await makeBlocksC(population, `c${population}-${run}`);
+        await pump(6);
+
+        // Form A, on this population, immediately before form C is built out of it.
+        const formA = await drawing();
+        const formARung = await probeC("renderer");
+        const formAFrames = await frameSweep(FRAMES_PER_RUN);
+        const formAResident = residentKib();
+
+        const built = await probeC("build");
+        await pump(6);
+        const afterBuild = residentKib();
+        const builtRung = await probeC("renderer");
+        const scroll = await probeC("scrollCost", 20);
+
+        // And now the half of form C that is not the cards.
+        const cleared = await probeC("clearGrid");
+        await pump(6);
+        const formCFrames = await frameSweep(FRAMES_PER_RUN);
+        const afterClear = residentKib();
+        const formCRung = await probeC("renderer");
+
+        rows.push({
+          population,
+          run,
+          formACards: formA.cards,
+          formADecorations: formA.elements,
+          formABufferLines: formA.bufferLength,
+          formAFrameMs: formAFrames.meanMs,
+          formAFramesSampled: formAFrames.busy,
+          formAResidentKib: formAResident.kib,
+          formARung: String(formARung.rung),
+          cards: num(built.cards),
+          cardRows: num(built.rows),
+          cells: num(built.cells),
+          spans: num(built.spans),
+          elements: num(built.elements),
+          readMs: num(built.readMs),
+          renderMs: num(built.renderMs),
+          wallMs: num(built.wallMs),
+          scrollMs: median(numbers(scroll.steps)),
+          residentAfterBuildKib: afterBuild.kib,
+          rungAfterBuild: String(builtRung.rung),
+          linesBeforeTheClear: num(cleared.linesBefore),
+          linesAfterTheClear: num(cleared.linesAfter),
+          formCFrameMs: formCFrames.meanMs,
+          formCFramesSampled: formCFrames.busy,
+          residentAfterClearKib: afterClear.kib,
+          formCRung: String(formCRung.rung),
+        });
+        console.log(`[wellC] ${population}/${run}: ${JSON.stringify(rows[rows.length - 1])}`);
+      }
+    }
+
+    const timings: Record<string, unknown> = {};
+    const memory: Record<string, unknown> = {};
+    for (const population of FORM_C_POPULATIONS) {
+      const at = rows.filter((row) => row.population === population);
+      timings[population] = {
+        cards_drawn: at.map((row) => row.cards),
+        read_out_of_the_buffer_ms: spread(at.map((row) => row.readMs)),
+        react_commit_ms: spread(at.map((row) => row.renderMs)),
+        the_column_wall_clock_ms: spread(at.map((row) => row.wallMs)),
+        a_scroll_of_the_column_ms: spread(at.map((row) => row.scrollMs)),
+        elements_in_the_column: spread(at.map((row) => row.elements)),
+        spans: spread(at.map((row) => row.spans)),
+        rows_read: spread(at.map((row) => row.cardRows)),
+        cells_read: spread(at.map((row) => row.cells)),
+        form_a_pumped_frame_ms: spread(at.map((row) => row.formAFrameMs)),
+        form_a_frames_that_did_work: at.map((row) => row.formAFramesSampled),
+        form_a_decoration_elements: spread(at.map((row) => row.formADecorations)),
+        form_c_pumped_frame_ms: spread(at.map((row) => row.formCFrameMs)),
+        form_c_frames_that_did_work: at.map((row) => row.formCFramesSampled),
+        the_pane_was_on_before_the_column: at.map((row) => row.formARung),
+        the_pane_ended_on: at.map((row) => row.formCRung),
+      };
+      memory[population] = {
+        form_a_resident_kib: spread(at.map((row) => row.formAResidentKib)),
+        after_the_column_was_built_kib: spread(at.map((row) => row.residentAfterBuildKib)),
+        after_the_grid_was_cleared_kib: spread(at.map((row) => row.residentAfterClearKib)),
+        lines_in_the_grid_before_the_clear: at.map((row) => row.linesBeforeTheClear),
+        lines_in_the_grid_after_it: at.map((row) => row.linesAfterTheClear),
+        form_a_buffer_lines: at.map((row) => row.formABufferLines),
+      };
+    }
+
+    recordC(1, "the column's build cost at 5, 12 and 50 finished Blocks", taken({ populations: timings, runs: rows }));
+    recordC(2, "the resident set at 5, 12 and 50 finished Blocks", taken({ populations: memory }));
+
+    expect(rows.length).toBe(FORM_C_POPULATIONS.length * RUNS);
+  });
+
+  it("(3) is asked for a selection that starts in a card and ends in the live grid", async function () {
+    this.timeout(20 * 60_000);
+    if (!hookedC) {
+      noHookC(3, "selection and copy across the boundary", "a card to start a drag in");
+      return;
+    }
+
+    const tag = `sel-${Date.now().toString(36)}`;
+    await resetPaneC();
+    await makeBlocksC(3, tag, true);
+    await pump(6);
+    await probeC("build");
+    await probeC("clearGrid");
+    // Something in the live grid to end a drag in, which after the clear is all there is.
+    await runInNamedPane(pane, `printf 'live-${tag}\\n'`);
+    await waitForBlock(`printf 'live-${tag}\\n'`, 60_000);
+    await pump(8);
+
+    const where = await probeC("boxes");
+    const card = boxFrom(where.firstRow);
+    const within = boxFrom(where.thirdRow);
+    const screen = boxFrom(where.screen);
+
+    // **The control first.** A drag that selects nothing inside one card says nothing about
+    // a boundary, and that is exactly the trap form A's row (4) fell into: its drag and its
+    // control both selected nothing, so what it had was an instrument that could not select
+    // rather than a finding about the header. This row refuses to publish the boundary
+    // reading without the control beside it.
+    let inside: Record<string, unknown> = { attempted: false };
+    if (card && within) {
+      const from = { x: Math.round(card.left + 6), y: Math.round(card.top + card.height / 2) };
+      const to = { x: Math.round(within.left + within.width / 2), y: Math.round(within.top + within.height / 2) };
+      try {
+        await browser
+          .action("pointer")
+          .move({ x: from.x, y: from.y, duration: 0 })
+          .down({ button: 0 })
+          .move({ x: from.x + 30, y: from.y, duration: 40 })
+          .move({ x: to.x, y: to.y, duration: 80 })
+          .up({ button: 0 })
+          .perform();
+        await pump(4);
+        inside = { attempted: true, from, to, ...(await probeC("selectionNow")) };
+      } catch (error) {
+        inside = { attempted: true, from, to, failed: String(error) };
+      }
+    }
+
+    // A real pointer, driven by the driver rather than dispatched by the page. Form A's row
+    // (4) recorded its drag as not taken because a synthetic mouse press selects nothing in
+    // this WebView, and a row about a boundary cannot rest on an instrument that selects on
+    // neither side of it. If the embedded driver does not implement W3C Actions this row
+    // says so and publishes the range reading beside it.
+    let pointer: Record<string, unknown> = { attempted: false };
+    if (card && screen) {
+      const from = { x: Math.round(card.left + 8), y: Math.round(card.top + card.height / 2) };
+      const to = { x: Math.round(screen.left + 60), y: Math.round(screen.top + screen.height / 2) };
+      try {
+        await browser
+          .action("pointer")
+          .move({ x: from.x, y: from.y, duration: 0 })
+          .down({ button: 0 })
+          .move({ x: from.x + 40, y: from.y, duration: 60 })
+          .move({ x: to.x, y: to.y, duration: 120 })
+          .up({ button: 0 })
+          .perform();
+        await pump(4);
+        pointer = { attempted: true, from, to, ...(await probeC("selectionNow")) };
+      } catch (error) {
+        pointer = { attempted: true, from, to, failed: String(error) };
+      }
+    }
+
+    // And the same question asked of the Selection API directly, which needs no pointer:
+    // can a range even name an end inside the live grid?
+    const range = await probeC("selectAcross");
+    const terminalSelection = await selectionText();
+
+    recordC(
+      3,
+      "selection and copy across the boundary",
+      taken({
+        a_real_drag_inside_one_card_which_is_the_control: inside,
+        a_real_drag_from_a_card_into_the_grid: pointer,
+        a_range_asked_for_directly: range,
+        what_the_terminal_thinks_is_selected_after_both: terminalSelection,
+        boxes: where,
+      }),
+    );
+
+    expect(range.cardStartFound).toBe(true);
+  });
+
+  it("(4) is asked one search question about a pane whose rows are in two places", async function () {
+    this.timeout(20 * 60_000);
+    if (!hookedC) {
+      noHookC(4, "search across the boundary", "the cards to search");
+      return;
+    }
+
+    const needle = `needle-${Date.now().toString(36)}`;
+    await resetPaneC();
+    await makeBlocksC(6, needle, true);
+    await pump(6);
+    const built = await probeC("build");
+    const beforeClear = await probeC("search", needle);
+    const cleared = await probeC("clearGrid");
+    await runInNamedPane(pane, `printf 'live ${needle}\\n'`);
+    await waitForBlock(`printf 'live ${needle}\\n'`, 60_000);
+    await pump(8);
+    const afterClear = await probeC("search", needle);
+
+    // The search a user runs: ⌘F, the needle, and what the overlay says it found.
+    await browser.keys([Key.Command, "f"]);
+    const field = await $('[aria-label="Find in terminal"]');
+    let overlaySaid = "the overlay did not open";
+    if (await field.isExisting()) {
+      await field.setValue(needle);
+      await pump(4);
+      await settle();
+      overlaySaid = await $('[role="search"] [role="status"]').getText();
+      await browser.keys([Key.Escape]);
+      await pump(4);
+    }
+
+    recordC(
+      4,
+      "search across the boundary",
+      taken({
+        cards: built.cards,
+        while_the_rows_were_still_in_the_grid: beforeClear,
+        the_clear: cleared,
+        once_only_the_live_Block_was_in_the_grid: afterClear,
+        what_the_product_s_own_overlay_said: overlaySaid,
+      }),
+    );
+
+    expect(num(built.cards)).toBeGreaterThan(0);
+  });
+
+  it("(5) is asked to walk vi-mode scrollback into a Block the grid no longer holds", async function () {
+    this.timeout(20 * 60_000);
+    if (!hookedC) {
+      noHookC(5, "vi-mode scrollback across the boundary", "the grid to be cleared");
+      return;
+    }
+
+    const tag = `vi-${Date.now().toString(36)}`;
+    await resetPaneC();
+    await makeBlocksC(12, tag, true);
+    await pump(6);
+    const built = await probeC("build");
+
+    const beforeClear = await probeC("viMode");
+    // Off again, so the reading after the clear is the mode being entered rather than left.
+    await probeC("viMode");
+    await pump(4);
+
+    const cleared = await probeC("clearGrid");
+    await runInNamedPane(pane, `printf 'live ${tag}\\n'`);
+    await waitForBlock(`printf 'live ${tag}\\n'`, 60_000);
+    await pump(8);
+
+    const afterClear = await probeC("viMode");
+    // Real keystrokes, exactly as form B's row (2) took them: `scrollbackKey` sees every
+    // keydown before the keymap does, and `k` carries no modifier for this driver to lose.
+    for (let press = 0; press < 40; press++) await browser.keys(["k"]);
+    await pump(4);
+    const walked = await probeC("stats");
+    const strip = await $('[data-testid="scrollback-label"]');
+    const stripSaid = (await strip.isExisting()) ? await strip.getText() : "no scrollback strip";
+    const columnScroll = await browser.execute(function () {
+      const column = document.querySelector<HTMLElement>(".wellc-column");
+      return column ? { scrollTop: column.scrollTop, scrollHeight: column.scrollHeight } : null;
+    });
+    await browser.keys([Key.Escape]);
+    await pump(4);
+
+    recordC(
+      5,
+      "vi-mode scrollback across the boundary",
+      taken({
+        cards: built.cards,
+        with_the_rows_still_in_the_grid: beforeClear,
+        the_clear: cleared,
+        with_only_the_live_Block_in_the_grid: afterClear,
+        after_forty_k_presses: walked,
+        what_the_strip_said: stripSaid,
+        the_column_did_not_move: columnScroll,
+      }),
+    );
+
+    expect(num(cleared.linesAfter)).toBeLessThan(num(cleared.linesBefore));
+  });
+
+  it("(6) is killed with a live daemon under it, and asked what came back", async function () {
+    this.timeout(40 * 60_000);
+    if (!hookedC) {
+      noHookC(6, "the reattach replay", "the column to come back, or not");
+      return;
+    }
+
+    const tag = `re-${Date.now().toString(36)}`;
+    // A real daemon, started the way `reattach.e2e.ts` starts one, and the window relaunched
+    // because the supervisor is chosen once, at startup.
+    const started = daemonCommand("start");
+    await relaunchApp();
+    await waitForWorkspace();
+    await installFrameQueue();
+    await openTerminalSurface();
+    pane = await keepOnlyOnePane();
+    if (!pane) pane = await openScratchPane();
+    await pump(8);
+    const hookAfterRelaunch = await hookCPresent();
+    if (!hookAfterRelaunch) {
+      recordC(6, "the reattach replay", notTaken("the relaunched window carries no hook"));
+      return;
+    }
+    await probeC("attach", 0.5);
+
+    await makeBlocksC(6, tag);
+    await pump(6);
+    const built = await probeC("build");
+    const cleared = await probeC("clearGrid");
+    // The flood, so the replay is bigger than the daemon's own bound and the trim is visible.
+    await runInNamedPane(pane, `seq 20000 | sed 's/^/${tag} /'`);
+    await waitForBlock(`seq 20000 | sed 's/^/${tag} /'`, 180_000);
+    await pump(10);
+    const beforeTheKill = await probeC("stats");
+
+    // The store saves the session on a layout change and on nothing else, which form B's
+    // row (4) found the hard way: without this the next window reads the previous launch's
+    // snapshot and a lost replay looks identical to a clean start.
+    await browser.keys([Key.Command, "d"]);
+    await browser.pause(1_500);
+    await browser.keys([Key.Command, "w"]);
+    await browser.pause(1_500);
+
+    const killedPid = appPid();
+    await relaunchApp("SIGKILL");
+    await waitForWorkspace();
+    await installFrameQueue();
+    await openTerminalSurface();
+    await browser.pause(4_000);
+    await pump(8);
+
+    const restored = await browser.execute(function () {
+      const host = document.querySelector("[data-pane]") as HTMLElement | null;
+      // `innerText` rather than `textContent`: the prototype's own stylesheet is in the
+      // document and `textContent` handed the first reading a `<style>` element's rules
+      // where the pane's sentence should have been.
+      const text = host?.innerText ?? "";
+      return {
+        paneFound: host !== null,
+        paneId: host?.dataset.pane ?? null,
+        saysTheSessionIsLive: text.includes("is still running"),
+        saysBlocksResume: text.includes("Blocks resume"),
+        saysItWasReplayed: text.includes("replayed") || text.includes("saved"),
+        // The pane's own words, rather than three guesses at them: a boolean that is false
+        // because the sentence was worded differently reads exactly like a pane that said
+        // nothing, and those are not the same pane.
+        whatTheStripsSay: text.slice(0, 400),
+      };
+    });
+    const afterTheKill = restored.paneId
+      ? await browser.execute(
+          function (paneId: string) {
+            const w = window as unknown as {
+              __tervinWell: {
+                handles: Map<string, { term: import("@xterm/xterm").Terminal }>;
+                cardsOn: (term: unknown) => unknown[];
+              };
+              __tervinWellC: { stats: (p: string) => Record<string, unknown> };
+            };
+            const term = w.__tervinWell.handles.get(paneId)?.term;
+            if (!term) return { noTerminal: true };
+            let carrying = 0;
+            // The pane's own restore sentence is drawn *into the grid*, so a WebGL pane
+            // draws it on a canvas and no DOM read can see it. The buffer can, and that is
+            // the difference between a row that establishes a reattach and one that reports
+            // a silence it caused itself.
+            let saysStillRunning = false;
+            let saysBlocksResume = false;
+            let saysReplayed = false;
+            for (let line = 0; line < term.buffer.active.length; line++) {
+              const text = term.buffer.active.getLine(line)?.translateToString(true) ?? "";
+              if (text.length > 0) carrying += 1;
+              if (text.includes("is still running")) saysStillRunning = true;
+              if (text.includes("Blocks resume")) saysBlocksResume = true;
+              if (text.includes("replayed") || text.includes("saved")) saysReplayed = true;
+            }
+            return {
+              bufferLines: term.buffer.active.length,
+              nonEmptyLines: carrying,
+              theGridSaysTheSessionIsStillRunning: saysStillRunning,
+              theGridSaysBlocksResume: saysBlocksResume,
+              theGridSaysItWasReplayed: saysReplayed,
+              formACards: w.__tervinWell.cardsOn(term).length,
+              columnCards: document.querySelectorAll('[data-testid="wellc-card"]').length,
+            };
+          },
+          restored.paneId,
+        )
+      : { noPane: true };
+
+    // And the question form C alone has to answer: the replayed rows are in the grid and no
+    // card holds them, so what happens to them when the next Block finishes and form C
+    // clears the grid the way it does after every Block?
+    let theNextBlockWouldTake: Record<string, unknown> = { notReached: true };
+    if (restored.paneId) {
+      pane = restored.paneId;
+      await probeC("attach", 0.5);
+      await runInNamedPane(pane, `printf 'after the reattach\\n'`);
+      await waitForBlock("printf 'after the reattach\\n'", 60_000);
+      await pump(8);
+      const rebuilt = await probeC("build");
+      const wouldClear = await probeC("clearGrid");
+      theNextBlockWouldTake = {
+        cards_the_column_could_build_from_the_replay: rebuilt.cards,
+        rows_in_the_grid_before_that_Block_ended: wouldClear.linesBefore,
+        rows_left_after_form_C_cleared_the_grid: wouldClear.linesAfter,
+      };
+    }
+
+    recordC(
+      6,
+      "the reattach replay",
+      taken({
+        daemon_start: started,
+        cards_before_the_kill: built.cards,
+        the_clear_before_the_kill: cleared,
+        the_pane_before_the_kill: beforeTheKill,
+        killed_pid: killedPid,
+        what_the_restored_pane_says: restored,
+        what_came_back: afterTheKill,
+        what_the_next_finished_Block_would_take_with_it: theNextBlockWouldTake,
+      }),
+    );
+
+    expect(restored.paneFound).toBe(true);
   });
 });

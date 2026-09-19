@@ -949,6 +949,19 @@ const SITES: Site[] = [
       "read as one: the sentence says what writes an entry.",
   },
 
+  // Roles, the section the `role_*` commands landed with. One site, and the reason there
+  // is only one is the same arrangement `rules.tsx` has two rows above: a read that did
+  // not come back is drawn as a `.meta` caveat rather than as an empty state, because
+  // "No Roles are defined in this project" is a claim about the project and a failed read
+  // is no evidence for it. `roles-unread` is that caveat and is not an absence.
+  {
+    file: "surfaces/settings/roles.tsx",
+    says: "No Roles are defined in this project",
+    testId: "roles-empty",
+    kind: "list",
+    routes: [{ control: "New role" }],
+  },
+
   // The Tasks surface had three sites here, its sequences list, its triggers column and
   // its background-work list, and they went with the surface in phase 2b. The background
   // work is drawn by the Deck, whose own empty state is recorded above; the other two were
@@ -1253,6 +1266,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
+  "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {
     sites: false,
@@ -2436,5 +2450,38 @@ describe("Review's Glow Empty sites", () => {
     }
     fireEvent.click(tabs[0]!);
     await waitFor(() => expect(view.queryByTestId("review-files")).not.toBeNull());
+  });
+});
+
+/**
+ * The number `UnbuiltSurface.tsx` says in prose, against the table three lines under it.
+ *
+ * **It said three while the table held two**, eight lines apart in one file, and nothing
+ * caught it — `UNBUILT` is bound by set equality above, and the sentence describing it was
+ * bound by nothing. Board and Runs left the table when phase 3 built them and the sentence
+ * was not re-read.
+ *
+ * A sentence beside a list it counts is worth an assertion, which is the same lesson
+ * `contrast.test.ts` wrote after "twenty-seven, in four groups" sat over a sixteen-entry
+ * list for a release. Read out of the file rather than pinned here, so the day a phase
+ * builds one of the two the sentence is what has to move — which is the point.
+ */
+describe("what UnbuiltSurface.tsx says about its own table", () => {
+  const WORDS: Record<string, number> = {
+    one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
+    nine: 9, ten: 10, eleven: 11, twelve: 12,
+  };
+
+  it("counts_the_surfaces_it_draws_an_absence_for", () => {
+    const source = read("components/UnbuiltSurface.tsx");
+    const found = /draws twelve surfaces and (\w+) of them are built by later phases/.exec(source);
+    expect(found, "UnbuiltSurface.tsx stopped counting its own table in prose").not.toBeNull();
+    const said = WORDS[found![1]!];
+    expect(said, `"${found![1]}" is not a number this test knows`).toBeDefined();
+    expect(
+      said,
+      `the doc comment says ${found![1]} and UNBUILT holds ${UNBUILT.length}: ` +
+        UNBUILT.map((u) => u.surface).join(", "),
+    ).toBe(UNBUILT.length);
   });
 });

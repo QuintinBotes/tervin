@@ -61,8 +61,8 @@ const PAGES = [
   "advanced",
 ] as const;
 
-/** How many sections the walk below has to reach: the nine, and the ten they file. */
-const SECTION_COUNT = 19;
+/** How many sections the walk below has to reach: the nine, and the eleven they file. */
+const SECTION_COUNT = 20;
 
 /**
  * The rail's own buttons, and not the ones a page draws.
@@ -483,7 +483,7 @@ describe("the whole panel under every chrome", () => {
       }
     }
 
-    // And the walk really reached every section, rather than proving nineteen things
+    // And the walk really reached every section, rather than proving twenty things
     // about nine: a section whose groups stopped being drawn would shorten this silently.
     expect(walked.length, "the walk did not reach every section").toBe(SECTION_COUNT);
   });

@@ -1816,6 +1816,47 @@ decaying average over up to a minute of real time, which is the argument for `MA
 `ui/src/shell/StatusBar.tsx`: a reading costs 27ms of subprocess on a ten-core machine, and one a
 second would be a status bar spending 2.7% of a core to move the number it reports.
 
+## A version has three answers, and two of them are not a number
+
+`tervin-app/src/toolchain.rs` answers one question — which `node` and which `pnpm` does this machine
+have — and it exists because the strip under the terminal well drew neither for a whole phase. That
+absence was correct while it lasted: the design draws `node v22.11.0` and `pnpm 10.32.1`, nothing in
+the tree read either, and a version drawn from nothing is the shape of claim the honesty rule
+refuses. What changed is that there is a source, not that the rule relaxed.
+
+**The module is `Located` carried one step further.** `tervin_core::binaries::locate` is the one
+PATH implementation and this goes through it, which is not a formality: a second `which` here would
+be the launchd-PATH bug back in a status bar, reporting a `pnpm` as missing on a machine that has
+one. `OnPath` and `OnLoginPath` are a program to run, and the second carries `Located::note`'s
+login-shell sentence into the tooltip so the user is told Tervin's own PATH does not reach that
+install. `NotInstalled` is an *observation* — the login shell answered and neither PATH has it — and
+becomes `Tool::NotInstalled`. `Unproven` is "Tervin could not check" and becomes `Tool::Unknown`,
+**never the arm above it**: a shell that would not answer is not evidence that `pnpm` is absent.
+
+**There is a fourth state `Located` cannot express**, and it is the reason `looks_like_a_version`
+exists. The program is there, it ran, and what came back is not a version. `binaries::run_briefly`
+is the only timeout helper in the tree and it returns what a process wrote whether or not the
+process succeeded, because neither of the two callers it was written for cares about exit status —
+so a `node` that failed and printed its usage to stdout would otherwise be read as a version, and
+the band would draw `node Usage: node [op…`. The guard is the shape of the line rather than a status
+code: an optional `v`, then a digit, then digits, dots and the punctuation semver allows, inside
+thirty-two characters.
+
+**The cache keeps what is settled and nothing else.** A version changes when somebody installs a
+different one, which they do from a shell the app is not watching, so a version and an observed
+absence are read once per process and kept, and what invalidates them is restarting Tervin. An
+`Unknown` is *not* kept, and that is the same lesson `binaries::retry_login_search_path` was written
+for: the login-shell probe can time out during launch, and a second cache remembering "could not
+check" would leave the user two of them to get past with nothing in the running app able to clear
+either.
+
+The command behind it takes no parameters, which is the security decision rather than a tidiness
+one. The programs it will run are two literals in the module, so the webview has no route to "start
+this and tell me what it printed". And the answer is about the `node` *Tervin* resolves: a version
+manager that switches per directory answers for the asking process's directory, which is wherever
+Tervin was launched rather than wherever a pane has `cd`'d to, so the tooltip names the absolute
+path the answer came from and the interface claims nothing about what a pane would run.
+
 ## macOS integration is a table of levels, not a panel of switches
 
 The mockup's Settings has a macOS tab with four groups and nineteen switches; this build has two

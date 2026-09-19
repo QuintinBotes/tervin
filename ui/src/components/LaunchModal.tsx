@@ -180,10 +180,13 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
           <label className="launch-choice">Role recorded on the Task
             {preview.roles.length === 0 ? (
               // Same rule as the model picker above: no rows means a sentence, never an
-              // empty panel. Roles are rows in the board database and nothing in this tree
-              // creates one yet, so saying that is more use than a control that opens onto
-              // nothing.
-              <p className="glow-reason">No roles are defined in this project, so this launch records none.</p>
+              // empty panel. The sentence was true of Tervin and is now true of the
+              // project: the preview reads `Store::roles(project_root)`, which is scoped at
+              // schema 5, and Settings → Advanced → Roles is the route that fills it. It
+              // said "nothing in this tree creates one yet" until the `role_*` commands
+              // landed, which is the half that had to move with them — an absence naming a
+              // way out is the rule, and the way out exists now.
+              <p className="glow-reason">No roles are defined in this project, so this launch records none. Settings → Advanced → Roles defines one.</p>
             ) : (
 <Select label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
               groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({ ...row(entry.id, entry.name), colour: entry.colour })) }]}

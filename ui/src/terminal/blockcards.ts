@@ -50,10 +50,24 @@
  * a disposed marker has no line, and `api.BlockSummary` carries bytes rather than rows.
  * The retained count is read off the buffer and may be.
  *
+ * **The per-row clock is the same mechanism a third time.** The design draws the time each
+ * line arrived down the left of a Block's body, and R6 refused it on the grounds that
+ * `BlockSummary` carries one timestamp for the whole Block. That was overturned on
+ * 2026-09-19: the *stored* record has no field for it, but this window knows when it
+ * received the bytes, which is a real measurement of a real event. Two conditions travel
+ * with it and both are held here rather than in the stylesheet — it is the receive time
+ * and never the program's own (`formatReceived`), and a row nothing observed arriving
+ * draws nothing (`Tint.at`, and the `null` `reanchorCard` passes). Where it is drawn is
+ * `paintRowTime`, and it is where the design puts it: the owner overturned R16 on
+ * 2026-09-19 and bought the column out of the grid. `paintRowBand` is the job that stayed
+ * behind at the trailing edge, and its docblock says why the two had to separate.
+ *
  * Module state rather than React state, for the invariant `TerminalPane` is built on:
  * what changes per frame does not live in React. The card list is published through
  * `subscribeCards`, and a notification is sent only when something a reader can see has
- * changed, never on the `onRender` that fires for every decoration on every frame.
+ * changed, never on the `onRender` that fires for every decoration on every frame. The
+ * clock is on that same side of the line: a stamp is written from `onRender` onto the
+ * element xterm made, and no row ever becomes a React child.
  */
 
 import type { IDecoration, IDecorationOptions, IMarker, Terminal } from "@xterm/xterm";
@@ -260,6 +274,15 @@ export interface CardView {
   /** The buffer line the Block starts on, right now. */
   startLine: number;
   tints: DecorationView[];
+  /**
+   * When this window received each of the rows `tints` covers, in the same order.
+   *
+   * `null` for a row nothing observed arriving: a card rebuilt on rows a scrollback trim
+   * or a supervisor's replay put under it has no such moment, and this says so rather than
+   * offering the moment the rebuild happened. See `formatReceived` for what the number is,
+   * which is not the time the program wrote the line.
+   */
+  times: (number | null)[];
   header: DecorationView | null;
   accent: DecorationView | null;
   curtain: DecorationView | null;
@@ -300,6 +323,48 @@ interface Tint extends Held {
   enter: DiffScan;
   /** The `backgroundColor` this row was registered with: the card's fill, or a diff's. */
   ground: string;
+  /**
+   * That ground is a diff's rather than the card's, so the stamp draws it behind itself.
+   *
+   * **This is a decision about the selection and not about colour.** A decoration's
+   * element is `z-index: 6` and xterm's selection layer is `z-index: 1`, so anything
+   * opaque on this element covers the highlight under it. On an ordinary row the band
+   * would run from a short line's last character to the right edge and swallow most of
+   * that row's highlight for nothing: the cells there are already the card's fill.
+   *
+   * On a diff row it is worth the trailing columns, because it is the only thing that
+   * carries the ground past the last glyph under xterm's DOM renderer:
+   * `DomRendererRowFactory` trims the row to `getNoBgTrimmedLength()` and emits no span
+   * after it, where WebGL's `RectangleRenderer` walks every column of every row. What it
+   * costs is the highlight over blank cells at the end of a *diff* row, which hold no text
+   * to read.
+   */
+  banded: boolean;
+  /**
+   * When *this window* received this row, or null where nothing observed it arriving.
+   *
+   * See `formatReceived` for what the number is and, just as importantly, what it is not.
+   */
+  at: number | null;
+  /**
+   * Columns of this row that hold text, right-hand padding removed, at the last read.
+   *
+   * Read from the same `translateToString(true)` the diff scan already pays for, so it
+   * costs nothing extra. It counts code units rather than columns, so a row of wide glyphs
+   * under-counts it — which since the gutter moved to the leading edge has one reader,
+   * `paintRowBand`, where an under-count means a diff's ground starts a column early over
+   * cells that already carry it.
+   */
+  used: number;
+  /**
+   * This row has been read a second time and is not the row the cursor is filling.
+   *
+   * False for the newest row of a growing card, which is being written a character at a
+   * time: `used` is a frame out of date there, and a time drawn from it would sit over
+   * the glyphs the next frame writes. `settleLastRow` is what turns it true, on the pass
+   * that adds a row below this one or seals the Block.
+   */
+  settled: boolean;
 }
 
 interface Card {
@@ -550,19 +615,171 @@ function groundFor(kind: DiffKind, card: string): string {
   return state ? over(state, DIFF_GROUND_ALPHA, card) : card;
 }
 
+/** One row of a Block, read once for both of the things a tint needs from it. */
+interface RowRead {
+  /** The diff scan's state after this row. */
+  exit: DiffScan;
+  /** How much of the row holds text. See `Tint.used`. */
+  used: number;
+}
+
 /**
- * Read one row of a Block and answer the diff scan's state after it.
+ * Read one row of a Block: the diff scan's state after it, and how wide its text is.
  *
  * `translateToString(true)` allocates the row, which is a string per row of output. It is
  * paid on the same path that already registers a marker and a decoration for that row —
  * both of which cost more — and it is paid once per row rather than once per frame,
  * because a row is only read when its tint is registered and once again when it stops
- * being the row the cursor is on.
+ * being the row the cursor is on. Both answers come off that one string, so the gutter
+ * added no read of its own.
  */
-function readDiffRow(term: Terminal, line: number, enter: DiffScan): DiffScan {
+function readRow(term: Terminal, line: number, enter: DiffScan): RowRead {
   const row = term.buffer.active.getLine(line);
-  if (!row) return { inHunk: enter.inHunk, last: null };
-  return scanDiffRow(enter, row.translateToString(true), row.isWrapped);
+  if (!row) return { exit: { inHunk: enter.inHunk, last: null }, used: 0 };
+  const text = row.translateToString(true);
+  return { exit: scanDiffRow(enter, text, row.isWrapped), used: text.length };
+}
+
+/**
+ * A received-at time, as the gutter writes it.
+ *
+ * **This is the time the bytes reached this window, and it is not the time the program
+ * wrote them.** The two differ by however long the program's own buffering held the line,
+ * which under a pipe is not milliseconds: `cargo test` behind a pipe can hand over a
+ * screenful at once, and every row of it is stamped with the moment Tervin saw it rather
+ * than with the moment each test finished. Nothing in the tree times a line at the source
+ * — `BlockSummary` carries one timestamp for the whole Block — so the figure about the
+ * *command* stays where it was, which is the duration in the card's own header, and this
+ * one is only ever about the arrival.
+ *
+ * Local time and seconds only, which is what the design draws (`Tervin.dc.html:482-496`).
+ * A row from a session that ran yesterday keeps a wall-clock time with no date on it; that
+ * is not a case this column can reach, because a row Tervin did not receive draws nothing
+ * at all.
+ */
+function formatReceived(at: number): string {
+  const when = new Date(at);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${pad(when.getHours())}:${pad(when.getMinutes())}:${pad(when.getSeconds())}`;
+}
+
+/**
+ * Find or make one of this row's two gutter children on the decoration xterm handed back.
+ *
+ * A class check rather than a `querySelector`, because this runs for every decoration on
+ * the terminal on every refresh and there are exactly two children to walk. A child that
+ * is not either of them is left alone, so a third one day is a miss rather than a stamp
+ * written into somebody else's element.
+ */
+function childFor(element: HTMLElement, className: string): HTMLElement {
+  for (const child of element.children) {
+    if (child.classList.contains(className)) return child as HTMLElement;
+  }
+  const made = document.createElement("span");
+  made.className = className;
+  element.appendChild(made);
+  return made;
+}
+
+/**
+ * Draw the row's received-at time in the card's leading gutter, where the design draws it.
+ *
+ * **The gutter is reserved and this never has to ask whether it fits.** R16 drew this at
+ * the *trailing* end of the row, because a terminal has no column to give: text starts at
+ * column zero and the only space to its left is the pane's own padding. The owner read what
+ * the alternative costs — about eleven of eighty-six columns, for every pane, always — and
+ * chose the design's side on 2026-09-19. So `TerminalPane` insets the grid by
+ * `--block-card-gutter` once, statically, and this box lives in that inset. Nothing reflows
+ * at runtime and no row's text is ever behind the figure, which is what took the room test
+ * that used to be here away with it.
+ *
+ * **The box is wider than the figure, and that second job is why it is drawn even when
+ * there is no time to write.** The gutter is outside the grid, so no cell can colour it;
+ * without a fill it would be a strip of bare well inside the card's own border. The row's
+ * ground is what fills it — the card's fill on an ordinary row, the diff's on a diff row,
+ * which is exactly how `Tervin.dc.html:230` draws a line's background running behind its
+ * timestamp rather than beside it. A row nothing observed arriving therefore keeps the fill
+ * and draws no figure, which is the second of R6's two honesty conditions and is the same
+ * answer R5 gives a Block with no role: the absence is of the claim, not of the card.
+ *
+ * Fired by `BufferDecorationRenderer` on every refresh for every decoration on the
+ * terminal, on screen or not, so everything here is idempotent writes: no buffer is read,
+ * nothing is allocated for a row whose stamp has not changed, and the element is made once.
+ */
+function paintRowTime(tint: Tint, element: HTMLElement): void {
+  const drawn = childFor(element, "block-card-time");
+  const at = tint.at;
+  const text = at === null ? "" : formatReceived(at);
+  if (drawn.textContent !== text) {
+    drawn.textContent = text;
+    // **The naming R6's overturn made a condition, on the figure itself.** Eight digits in
+    // a terminal read as the program's own clock unless something says otherwise, and this
+    // is the only surface in the well that can say it where the figure is. The stylesheet
+    // gives this element pointer events back so the sentence is reachable; `mousedown`
+    // still reaches xterm, which listens on `.xterm` and therefore on every ancestor of
+    // this, so a selection that starts beside it works exactly as it does over a bare row.
+    if (text === "") drawn.removeAttribute("title");
+    else {
+      drawn.title = `Tervin received this line at ${text}. That is when it reached this window, not when the program wrote it.`;
+    }
+  }
+  // The written value rather than the computed one, because reading `style.background`
+  // back gives the colour in a notation the `#RRGGBB` this module deals in never compares
+  // equal to, and the comparison exists only to keep an every-frame callback from writing
+  // on every frame.
+  if (drawn.dataset.ground !== tint.ground) {
+    drawn.dataset.ground = tint.ground;
+    drawn.style.background = tint.ground;
+  }
+}
+
+/**
+ * Carry a diff row's ground from its last glyph to the card's trailing edge.
+ *
+ * **This is the half of the old stamp element that did not move with the stamp, and that
+ * separation is the whole of what R16's overturn asks the implementer to get right.** A
+ * diff row's ground is a cell colour override, and xterm's DOM renderer trims each row to
+ * `getNoBgTrimmedLength()` and emits no span after it — so under that renderer, which is
+ * the rung the GPU fallback ladder actually lands on, a diff's green stops at the text
+ * where WebGL's `RectangleRenderer` paints every column. Moving this to the leading edge
+ * with the figure would have taken the fix away from the edge it exists for.
+ *
+ * **Only on a diff row**, and only once the row has been read a second time. See
+ * `Tint.banded` for the first — an opaque band over an ordinary row's trailing cells would
+ * swallow that row's selection for nothing — and `Tint.settled` for the second: the row the
+ * cursor is filling has a width a frame out of date, and a band placed from it would sit
+ * over the glyph the next frame writes.
+ *
+ * It asks nothing about the time. A re-anchored row whose arrival this window never saw
+ * still had its diff scanned, and a ground that stops short is a defect either way.
+ */
+function paintRowBand(term: Terminal, tint: Tint, element: HTMLElement): void {
+  const cols = term.cols;
+  if (!tint.banded || !tint.settled || cols <= 0) {
+    // `children` is live, so the removal is found first and done after: taking an element
+    // out from under the walk moves every one behind it up an index and skips the next.
+    // There is only ever one, which is what makes a single lookup right rather than a loop.
+    const found = [...element.children].find((child) =>
+      child.classList.contains("block-card-band"),
+    );
+    found?.remove();
+    return;
+  }
+  const drawn = childFor(element, "block-card-band");
+  const left = `${((tint.used / cols) * 100).toFixed(4)}%`;
+  if (drawn.style.left !== left) drawn.style.left = left;
+  if (drawn.dataset.ground !== tint.ground) {
+    drawn.dataset.ground = tint.ground;
+    drawn.style.background = tint.ground;
+  }
+}
+
+/** Draw this row's gutter and its trailing band whenever xterm refreshes its decoration. */
+function watchRowTime(term: Terminal, tint: Tint): void {
+  tint.decoration.onRender((element) => {
+    paintRowTime(tint, element);
+    paintRowBand(term, tint, element);
+  });
 }
 
 /**
@@ -761,7 +978,13 @@ function reanchorCard(card: Card): void {
     return;
   }
   refreshAccent(card);
-  refreshTints(card);
+  // **Null, and it is the second of R6's two honesty conditions.** The rows this card is
+  // being rebuilt on were received before the trim that brought it here — and after a
+  // supervisor handed a session back, they may have been received by the process that is
+  // gone rather than by this window at all. `pruneTints` keeps the survivors and their own
+  // times with them; anything re-created from here draws no clock. The card goes on
+  // stamping ordinary growth, because `extendCard` passes the frame it grew in.
+  refreshTints(card, null);
   if (card.collapsed) refreshCurtain(card);
   enforceBounds(card);
   notify();
@@ -938,7 +1161,8 @@ export function openCard(
   watchStart(card);
 
   refreshAccent(card);
-  refreshTints(card);
+  // The Block's own prompt row, which this window has this moment been told about.
+  refreshTints(card, Date.now());
   enforceBounds(card);
   notify();
   return true;
@@ -955,7 +1179,10 @@ export function extendCard(blockId: string, rows: number): void {
   if (!card || rows <= card.rows) return;
   card.rows = rows;
   refreshAccent(card);
-  refreshTints(card);
+  // One number for every row this pass adds, because a burst of output is one frame and
+  // the rows in it did arrive together. This is the path the times come down on: the
+  // grower calls it from `onRender` for each frame that puts the cursor on a new row.
+  refreshTints(card, Date.now());
   if (card.collapsed) refreshCurtain(card);
   enforceBounds(card);
   notify();
@@ -982,7 +1209,9 @@ function setRows(card: Card, rows: number): void {
     }
   }
   refreshAccent(card);
-  refreshTints(card);
+  // The rows a shell's own `133;D` reveals this card to have, which is a mark in the byte
+  // stream and so arrives with the bytes rather than behind them.
+  refreshTints(card, Date.now());
   if (card.collapsed) refreshCurtain(card);
   enforceBounds(card);
 }
@@ -1113,8 +1342,9 @@ export function closeCard(
   // The Block's last row stops being the row the cursor is on here, and this is the last
   // moment anything looks at it: no frame will grow this card again. Without it a diff
   // whose final row arrived in the same frame as the close keeps the ground it had while
-  // that row was still empty.
-  refreshTints(card);
+  // that row was still empty. It is also what settles that row's width, and so the last
+  // row of a Block is the one this pass gives a time to.
+  refreshTints(card, Date.now());
   notify();
 }
 
@@ -1159,6 +1389,7 @@ export function cardsOn(term: Terminal): CardView[] {
       fillBounded: card.tintsDropped || card.rows > MAX_ROW_TINTS,
       startLine: card.start.line,
       tints: card.tints.map((tint) => viewOf(tint)!),
+      times: card.tints.map((tint) => tint.at),
       header: viewOf(card.header),
       accent: viewOf(card.accent),
       curtain: viewOf(card.curtain),
@@ -1291,7 +1522,7 @@ function paintStatus(card: Card): void {
  * colour override: the lookup is by the marker's own line and the rows beneath a tall
  * decoration get nothing.
  */
-function refreshTints(card: Card): void {
+function refreshTints(card: Card, at: number | null): void {
   if (card.tintsDropped) return;
   const colour = chromeColour("--tervin-well-card");
   if (!colour) return;
@@ -1312,8 +1543,8 @@ function refreshTints(card: Card): void {
     const marker = row === 0 ? card.start : markerAt(card.term, start + row);
     if (!marker) break;
     const enter = card.diffScan;
-    const exit = readDiffRow(card.term, start + row, enter);
-    const ground = groundFor(exit.last, colour);
+    const read = readRow(card.term, start + row, enter);
+    const ground = groundFor(read.exit.last, colour);
     const tint = register(card.term, {
       marker,
       x: 0,
@@ -1326,8 +1557,25 @@ function refreshTints(card: Card): void {
       if (marker !== card.start) marker.dispose();
       break;
     }
-    card.tints.push({ ...tint, marker, enter, ground });
-    card.diffScan = exit;
+    const held: Tint = {
+      ...tint,
+      marker,
+      enter,
+      ground,
+      banded: ground !== colour,
+      at,
+      used: read.used,
+      settled: false,
+    };
+    // A row with a row below it has been written, so the row this one is going under is
+    // settled whatever it was when its own tint was registered. `settleLastRow` alone is
+    // not enough for that: it re-reads one row, and a burst of output appends a screenful
+    // in a single pass, of which only the last is the row the cursor is filling.
+    const above = card.tints[card.tints.length - 1];
+    if (above) above.settled = true;
+    card.tints.push(held);
+    watchRowTime(card.term, held);
+    card.diffScan = read.exit;
     tints += 1;
   }
 }
@@ -1349,10 +1597,16 @@ function refreshTints(card: Card): void {
 function settleLastRow(card: Card, colour: string): void {
   const tint = card.tints[card.tints.length - 1];
   if (!tint || tint.marker.isDisposed || tint.marker.line < 0) return;
-  const exit = readDiffRow(card.term, tint.marker.line, tint.enter);
+  const read = readRow(card.term, tint.marker.line, tint.enter);
+  const exit = read.exit;
   // The state the next row enters with, whether or not this row's own ground moved: a
   // `@@` that arrived after the tint did still opens the hunk the rows below it are in.
   card.diffScan = exit;
+  // The row has been read a second time, so how wide its text is is settled and the time
+  // may be drawn beside it. Written before the ground is compared, because a row whose
+  // ground did not move is still a row that has stopped being the cursor's.
+  tint.used = read.used;
+  tint.settled = true;
   const ground = groundFor(exit.last, colour);
   if (ground === tint.ground) return;
   tint.decoration.dispose();
@@ -1375,6 +1629,11 @@ function settleLastRow(card: Card, colour: string): void {
   tint.decoration = again.decoration;
   tint.options = again.options;
   tint.ground = ground;
+  tint.banded = ground !== colour;
+  // The element the stamp was drawn into went with the decoration above, so the row's
+  // time is re-hung on the registration that replaced it. Without this a diff row that
+  // arrived a frame after its tint loses its time for the life of the Block.
+  watchRowTime(card.term, tint);
 }
 
 /**

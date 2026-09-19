@@ -441,3 +441,101 @@ describe("a pane opened to run a command rather than a shell", () => {
     expect(railReason(container)).toBeNull();
   });
 });
+
+describe("a pane whose own prompt has stopped sending one of its marks", () => {
+  /** What `pane://integration` carries when a prompt stops marking where it ends. */
+  const PROMPT_END = { state: "partial", missing: "prompt_end", host: "local" };
+  const PROMPT_END_REASON =
+    "A command started in this pane with no prompt-end mark before it. Blocks are still " +
+    "being recorded; the well cannot draw them and the line you type cannot be read.";
+
+  /** And what it carries when nothing at all is arriving but the prompt-start mark. */
+  const BLIND = { state: "partial", missing: "command_boundary", host: "local" };
+  const BLIND_REASON =
+    "A prompt was drawn here and output followed with neither a prompt-end nor a command " +
+    "mark between them. Nothing in this pane is being recorded as a Block.";
+
+  it("says_runs_are_recorded_and_undrawable_rather_than_saying_no_runs_are_forming", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady();
+    const paneId = activePaneId();
+    await clearNotices();
+
+    await integration(PROMPT_END);
+
+    // The whole reason this is not `noBlocksReason`. Blocks are forming — the shell is
+    // still reporting command starts — so anything reading that field would be told a
+    // command running here leaves no trace, which is false. The Triggers surface and the
+    // tab-close question both read it.
+    expect(useWorkspace.getState().panes[paneId]?.noBlocksReason).toBeUndefined();
+    expect(paneObservability(paneId)).toEqual({ kind: "observed" });
+    expect(railReason(container)).toBeNull();
+
+    // What it does say, and where. The note at the end of the tab strip is the surface
+    // that was drawing `recording every line` throughout this.
+    expect(useWorkspace.getState().panes[paneId]?.unplacedBlocksReason).toBe(
+      PROMPT_END_REASON,
+    );
+    const note = container.querySelector("[data-testid='recording-note']");
+    expect(note?.textContent).toBe("recording runs, not drawing them");
+    expect(note?.getAttribute("title")).toBe(PROMPT_END_REASON);
+    expect(note?.getAttribute("data-refusing")).toBe("true");
+    expect(useWorkspace.getState().notices).toEqual([PROMPT_END_REASON]);
+  });
+
+  it("names_the_mark_it_did_not_see_and_never_the_program_that_took_it", async () => {
+    backend();
+    await mountApp();
+    await panesReady();
+    await integration(PROMPT_END);
+
+    const said = useWorkspace.getState().notices.join(" ") + " " + BLIND_REASON;
+    // Tervin observed a gap in a byte stream. It has not read anybody's prompt
+    // configuration, and every one of these would be a conclusion about a machine.
+    for (const guess of ["powerlevel10k", "starship", "oh-my-zsh", "p10k", "bash 3.2"]) {
+      expect(said.toLowerCase()).not.toContain(guess.toLowerCase());
+    }
+  });
+
+  it("says_nothing_is_recorded_when_that_is_what_it_saw_and_takes_the_other_back", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady();
+    const paneId = activePaneId();
+    await clearNotices();
+
+    await integration(PROMPT_END);
+    await integration(BLIND);
+
+    // The two are mutually exclusive, and each has to be able to withdraw the other: a
+    // sentence about Blocks that cannot be drawn, left up once they have stopped
+    // forming, is describing Blocks that no longer exist.
+    expect(useWorkspace.getState().panes[paneId]?.unplacedBlocksReason).toBeUndefined();
+    expect(useWorkspace.getState().panes[paneId]?.noBlocksReason).toBe(BLIND_REASON);
+    expect(paneObservability(paneId)).toEqual({ kind: "unobserved", reason: BLIND_REASON });
+    expect(container.querySelector("[data-testid='recording-note']")?.textContent).toBe(
+      "not forming runs",
+    );
+    expect(useWorkspace.getState().notices).toEqual([BLIND_REASON]);
+  });
+
+  it("takes_both_back_the_moment_a_whole_prompt_is_marked_again", async () => {
+    backend();
+    const { container } = await mountApp();
+    await panesReady();
+    const paneId = activePaneId();
+    await clearNotices();
+
+    await integration(PROMPT_END);
+    // A prompt-end mark is the one thing that refutes the observation, and `reporting`
+    // is only sent once every mark the builder was missing has come back.
+    await integration({ state: "reporting", host: "local" });
+
+    expect(useWorkspace.getState().panes[paneId]?.unplacedBlocksReason).toBeUndefined();
+    expect(useWorkspace.getState().notices).toEqual([]);
+    expect(container.querySelector("[data-testid='recording-note']")?.textContent).toBe(
+      "recording every line",
+    );
+  });
+});

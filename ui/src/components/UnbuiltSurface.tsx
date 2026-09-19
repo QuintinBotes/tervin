@@ -1,7 +1,7 @@
 /**
  * What a surface in the switcher says while it has not been written yet.
  *
- * The v3 shell draws twelve surfaces and three of them are built by later phases. There
+ * The v3 shell draws twelve surfaces and two of them are built by later phases. There
  * were two other ways to spend the interval and both are worse. Leaving them out of the
  * switcher re-creates the defect CLAUDE.md records, a surface bound to a chord and named
  * nowhere, which is the one a search cannot find; and drawing a switcher item that goes

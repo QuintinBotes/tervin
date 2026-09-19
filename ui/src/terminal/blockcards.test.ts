@@ -467,6 +467,192 @@ describe("a diff's rows inside a Block", () => {
   });
 });
 
+/**
+ * The gutter R6 refused, the 2026-09-19 overturn licensed, and the owner moved.
+ *
+ * Two honesty conditions travel with it and both are asserted here rather than read off
+ * the stylesheet: the figure is when *this window* received the row, and a row nothing
+ * observed arriving draws no figure at all.
+ *
+ * **The third claim changed sides on 2026-09-19 and these tests changed with it.** R16 drew
+ * this column at the *trailing* end of the row and let a long line push it off; the owner
+ * read what the alternative costs — about eleven of eighty-six columns, for every pane,
+ * always — and bought the design's leading gutter out of the grid. So there is no room test
+ * left to assert: a reserved gutter is always there, and the row's width decides nothing
+ * about the figure. What it still decides is where the *band* starts, which is the trailing
+ * job the stamp used to do in the same element and which had to stay behind — see
+ * `bands_a_diff_row_to_the_grids_edge_and_leaves_an_ordinary_rows_selection_alone`.
+ */
+describe("when each of a Block's rows reached this window", () => {
+  /** The gutter box drawn on one row's tint, or null where that row draws none. */
+  function stamp(view: { element: HTMLElement | null }): HTMLElement | null {
+    return view.element?.querySelector<HTMLElement>(".block-card-time") ?? null;
+  }
+
+  /** The trailing band drawn on one row's tint, or null where that row draws none. */
+  function band(view: { element: HTMLElement | null }): HTMLElement | null {
+    return view.element?.querySelector<HTMLElement>(".block-card-band") ?? null;
+  }
+
+  it("stamps_every_row_with_the_moment_this_window_received_it", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
+    // The window between them is the whole of what this column may claim: nothing in the
+    // tree times a line at the source, so the assertion is about arrival and is written
+    // against the clock this module reads rather than against a fixture.
+    const before = Date.now();
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
+    await write(term, "ok\r\nok\r\n");
+    extendCard("block-1", 3);
+    closeCard("block-1", "succeeded", 20, null);
+    const after = Date.now();
+    await frames();
+
+    const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    expect(card.times).toHaveLength(3);
+    for (const at of card.times) {
+      expect(at, "a row the card grew onto has no arrival recorded").not.toBeNull();
+      expect(at!).toBeGreaterThanOrEqual(before);
+      expect(at!).toBeLessThanOrEqual(after);
+    }
+    // And it is drawn, in the hours, minutes and seconds the design writes.
+    for (const tint of card.tints) {
+      expect(stamp(tint)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    }
+    term.dispose();
+  });
+
+  it("says_on_the_figure_itself_that_it_is_an_arrival_and_not_the_programs_clock", async () => {
+    const { term, host } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
+    await write(term, "ok\r\nok\r\n");
+    extendCard("block-1", 3);
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+
+    const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    const drawn = stamp(card.tints[1]!)!;
+    // The sentence R6's overturn made a condition. Eight digits beside a line of output
+    // read as the program's own clock unless something says otherwise, and this is the
+    // only surface in the well that can say it where the figure is.
+    expect(drawn.title).toContain(drawn.textContent!);
+    expect(drawn.title).toContain("reached this window");
+    expect(drawn.title).toContain("not when the program wrote it");
+
+    // And the sentence is reachable, which is the other half of it: a `title` on an
+    // element nothing can hover is a claim with no reader. What that costs is checked
+    // rather than assumed — xterm listens for `mousedown` on `.xterm`, which is an
+    // ancestor of every decoration, so a press on the stamp still reaches the terminal
+    // and a selection that starts on these columns behaves as it does over a bare row.
+    const root = host.querySelector<HTMLElement>(".xterm")!;
+    let reached = 0;
+    root.addEventListener("mousedown", () => (reached += 1));
+    drawn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(reached, "a press on the stamp never reached the terminal").toBe(1);
+    term.dispose();
+  });
+
+  it("stamps_a_row_whose_text_reaches_the_grids_last_column_because_the_gutter_is_reserved", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
+    // One row filling every column the grid has and one that stops well short of it. Under
+    // R16 the first of them lost its figure; since the owner bought the column out of the
+    // grid there is no contest to lose — the gutter is outside the grid and a row's own
+    // text can never reach it.
+    await write(term, `${"x".repeat(80)}${"short"}\r\n`);
+    extendCard("block-1", 3);
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+
+    const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    expect(card.times[1]).not.toBeNull();
+    expect(card.times[2]).not.toBeNull();
+    expect(stamp(card.tints[1]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    expect(stamp(card.tints[2]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+    term.dispose();
+  });
+
+  it("fills_the_reserved_gutter_with_the_rows_own_ground_so_it_is_not_a_hole_in_the_card", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}pnpm test\r\n${OUTPUT_START}`);
+    openCard(term, "block-1", term.registerMarker(-1)!, meta("pnpm test"));
+    await write(term, "ok\r\nok\r\n");
+    extendCard("block-1", 3);
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+
+    const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    // The gutter is outside the grid, so no cell can colour it and the card's own fill has
+    // to be written here or the card has a stripe of bare well inside its border.
+    const tint = card.tints[1]!;
+    expect(stamp(tint)?.dataset.ground).toBe(tint.backgroundColor);
+    term.dispose();
+  });
+
+  it("bands_a_diff_row_to_the_grids_edge_and_leaves_an_ordinary_rows_selection_alone", async () => {
+    const { term } = terminal();
+    const diff = ["@@ -1,2 +1,2 @@", " context", "+here", "done"];
+    await write(
+      term,
+      `${PROMPT_START}$ ${PROMPT_END}git diff\r\n${OUTPUT_START}${diff.join("\r\n")}\r\n`,
+    );
+    openCard(term, "block-1", term.registerMarker(-(diff.length + 1))!, meta("git diff"));
+    extendCard("block-1", diff.length + 1);
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+
+    const card = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    // The added row, and the row after it, which is outside the hunk.
+    const added = card.tints[3]!;
+    const plain = card.tints[4]!;
+    expect(added.backgroundColor).not.toBe(plain.backgroundColor);
+    // **The band is a second element and stayed at the trailing edge when the figure went
+    // to the leading one.** It carries the diff row's own ground past the last glyph, which
+    // is what xterm's DOM renderer will not do: it stops a row's cell colours at
+    // `getNoBgTrimmedLength()` and paints none of the columns after it, where WebGL's
+    // `RectangleRenderer` paints them all. Moving it with the stamp would have taken the
+    // fix away from the edge it exists for — which is the half of R16's overturn a reader
+    // of the design would not think to check.
+    expect(band(added)?.dataset.ground).toBe(added.backgroundColor);
+    expect(band(added)?.style.left).toMatch(/%$/);
+    // And the row that is not a diff draws no band at all, because the cells there are
+    // already the card's fill and an opaque band would cover the selection highlight under
+    // it: a decoration's element is above xterm's selection layer, not below it.
+    expect(band(plain)).toBeNull();
+    term.dispose();
+  });
+
+  it("draws_no_band_on_the_row_the_cursor_is_still_filling", async () => {
+    const { term } = terminal();
+    await write(
+      term,
+      `${PROMPT_START}$ ${PROMPT_END}git diff\r\n${OUTPUT_START}@@ -1,2 +1,2 @@\r\n`,
+    );
+    openCard(term, "block-1", term.registerMarker(-2)!, meta("git diff"));
+    await write(term, "+her");
+    extendCard("block-1", 3);
+    await frames();
+
+    // The row the cursor is on is written a character at a time, so how wide its text is is
+    // a frame out of date and a band placed from it would sit over the glyph the next frame
+    // writes. The figure beside it is unaffected: the gutter is outside the grid.
+    const growing = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    expect(band(growing.tints[2]!)).toBeNull();
+    expect(stamp(growing.tints[2]!)?.textContent).toMatch(/^\d{2}:\d{2}:\d{2}$/);
+
+    await write(term, "e\r\ndone\r\n");
+    extendCard("block-1", 4);
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+
+    const settled = cardsOn(term).find((c) => c.blockId === "block-1")!;
+    expect(band(settled.tints[2]!)?.dataset.ground).toBe(settled.tints[2]!.backgroundColor);
+    term.dispose();
+  });
+});
+
 describe("closing and collapsing", () => {
   it("carries_the_status_the_shell_reported_onto_the_card", async () => {
     const { term } = terminal();
@@ -892,6 +1078,40 @@ describe("a Block longer than the pane's scrollback", () => {
     expect(card.rows).toBe(lastRow.line + 1);
     const buffer = term.buffer.active;
     expect(card.rows).toBeLessThan(buffer.baseY + buffer.cursorY + 1);
+    term.dispose();
+  });
+
+  it("draws_no_time_on_a_row_it_had_to_rebuild_under_a_re_anchored_card", async () => {
+    // The second of R6's two honesty conditions, taken at the one place in this module
+    // that can reach it. A re-anchor rebuilds the card on rows the buffer handed it rather
+    // than on rows it watched arrive, and after a supervisor replays a session those rows
+    // were received by a process that is gone. `refreshTints` is passed no moment there,
+    // so the rebuilt rows carry none — while the ones that survived the trim keep theirs,
+    // because `pruneTints` keeps the tint rather than making a new one.
+    const { term } = await blockPastTheBuffer(40);
+    const card = theCard(term);
+    expect(card.beganBeforeScrollback).toBe(true);
+
+    const rebuilt = card.times.filter((at) => at === null);
+    expect(
+      rebuilt.length,
+      "every row of a re-anchored card claimed a moment this window never observed",
+    ).toBeGreaterThan(0);
+    // And no figure is drawn for them: a plausible number on a row nobody timed is the one
+    // outcome the overturn ruled out by name.
+    //
+    // The *box* is still there, and that is the gutter's second job rather than a softening
+    // of this claim. Since the column moved to the leading edge it is outside the grid, so
+    // no cell can colour those pixels and the box is what carries the card's own fill
+    // across them; taking it away would leave a stripe of bare well inside the card's
+    // border on exactly the rows a supervisor replayed. What must be absent is the claim,
+    // which is the text and the sentence that names it.
+    card.times.forEach((at, row) => {
+      if (at !== null) return;
+      const drawn = card.tints[row]!.element?.querySelector<HTMLElement>(".block-card-time");
+      expect(drawn?.textContent ?? "").toBe("");
+      expect(drawn?.getAttribute("title") ?? null).toBeNull();
+    });
     term.dispose();
   });
 });

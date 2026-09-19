@@ -185,6 +185,43 @@ pub enum PaneIntegration {
         env: NestedEnvironment,
         command: String,
     },
+    /// Marks are arriving from this pane's own shell, and not all of them are.
+    ///
+    /// The three states above are all about *where* the prompt is. This one is
+    /// about a prompt that is still here and has stopped saying everything it used
+    /// to, which is a different failure and had no state at all: `133;A` alone was
+    /// enough to claim integration, and `133;A` is the one mark that does not
+    /// travel through the prompt string. So a prompt framework that rebuilds `PS1`
+    /// after Tervin appended to it took the product's visible promise away and left
+    /// the pane claiming to record every line.
+    ///
+    /// [`MissingMark`] says which half is gone, because the two cost different
+    /// things and a single sentence for both would be false for one of them.
+    Partial { missing: MissingMark, host: String },
+}
+
+/// Which of a shell's own marks stopped arriving, as this pane's stream showed it.
+///
+/// An observation about the byte stream and never a reading of anybody's
+/// configuration — that is what lets it cover causes nobody predicted, and it is
+/// why neither arm names a program. Tervin saw a mark go missing; it did not see
+/// what removed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissingMark {
+    /// A prompt was drawn and a command started after it with no `133;B` between.
+    ///
+    /// Blocks still form: `133;C` is what opens one and it arrived. What is lost is
+    /// everything keyed to *where on the screen* the prompt ended — the Block cards
+    /// the well draws, and the reading of the line the user typed.
+    PromptEnd,
+    /// A prompt was drawn, output followed, and the next `133;A` arrived with
+    /// neither a `133;B` nor a `133;C` in between.
+    ///
+    /// Nothing is being recorded. `133;A` is still arriving, which is exactly why
+    /// this has to be said out loud: the one mark that survives is the one the pane
+    /// used to take as proof that all of them were.
+    CommandBoundary,
 }
 
 /// Longest title carried through, in characters.
@@ -203,6 +240,50 @@ const MAX_TITLE_CHARS: usize = 256;
 /// clipboard answer is remembered against, and "no host" is not something a permission
 /// can be keyed to. `describeHost` in the workspace turns it back into "this machine".
 const LOCAL_HOST: &str = "local";
+
+/// What has happened since the last `133;A`, which is the window a mark goes missing in.
+///
+/// Three booleans rather than a state machine because the question asked of them is
+/// not "what order did these arrive in" but "which of them never did".
+#[derive(Debug, Clone, Copy, Default)]
+struct PromptCycle {
+    /// A `133;B` arrived: the shell said where its prompt ends.
+    ended: bool,
+    /// A `133;C` arrived: the shell said a command was submitted.
+    executed: bool,
+    /// Bytes were drawn, off the alternate screen.
+    ///
+    /// The condition that keeps this an observation about a *prompt* rather than
+    /// about a mark count. A shell that emitted `133;A` and then `133;C` with
+    /// nothing drawn between them displayed no prompt for an end mark to be missing
+    /// from, and in an interactive shell that never happens: the prompt itself, and
+    /// the echo of what was typed, are both bytes through here.
+    printed: bool,
+}
+
+/// Prompt cycles in a row that draw something and report nothing, before it is said.
+///
+/// Two, and one would be wrong twice over. Both were measured on real shells rather
+/// than reasoned about.
+///
+/// A healthy zsh writes its partial-line indicator — the inverse `%`, a row of spaces
+/// and a `\r \r` — between the `133;A` the hook emits as its own last act and the one
+/// `precmd` emits a moment later, and no prompt is drawn in between for an end mark to
+/// belong to. That window is excluded by [`BlockBuilder::prompt_marks`] rather than by
+/// this count, because it is the *first* one and not merely a quiet one.
+///
+/// What this count is for is the second case: a bare Return at a prompt that has
+/// already lost its end mark produces exactly one cycle that drew a prompt, echoed a
+/// newline and reported nothing else — and on such a shell commands *are* still being
+/// recorded, so calling that "nothing is being recorded" would be a worse claim than
+/// the one it replaced.
+///
+/// The cost is written down rather than hidden: a shell that really has stopped
+/// marking commands gets two prompt cycles, and so up to two commands, before the pane
+/// says so. That is the trade against a false refusal on a pane that works, and it is
+/// only this absence that pays it — a prompt that lost its end mark alone is announced
+/// on the first command, from the `133;C` that proves the shell is still marking them.
+const SILENT_CYCLES_BEFORE_BLIND: u32 = 2;
 
 /// Where the builder is in the prompt/command cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,6 +344,34 @@ pub struct BlockBuilder {
     last_title: Option<String>,
     /// What the pane can currently see, so only changes are announced.
     integration: PaneIntegration,
+    /// What this prompt cycle has produced, which is how a missing mark is seen.
+    ///
+    /// `None` until the first `133;A`, and that is load-bearing rather than tidy: a
+    /// mark is missing *since the last prompt start*, so a stream joined in the
+    /// middle has no window to judge. Without it, the first `133;C` in a pane that
+    /// had never sent a prompt start would be read as a prompt that lost its end
+    /// mark, when what actually happened is that Tervin was not watching yet.
+    cycle: Option<PromptCycle>,
+    /// How many `133;A` marks this pane has seen, which is what excludes the first.
+    ///
+    /// The hook emits one of its own as the last line of the file it lives in, before
+    /// the shell has drawn a prompt, and `precmd` emits another immediately after. The
+    /// window between those two is not a prompt cycle and must not be judged as one:
+    /// zsh writes its partial-line indicator into it, so a rule that looked at every
+    /// window would open every healthy zsh pane with a refusal. Observed on a real
+    /// zsh, which is the only way it would have been.
+    prompt_marks: u32,
+    /// Prompt cycles in a row that drew something and reported nothing else.
+    silent_cycles: u32,
+    /// Which mark this pane has been observed to stop sending, if any.
+    ///
+    /// Sticky, and cleared by exactly one thing: a `133;B`. Every other mark is
+    /// evidence about itself and none of them is evidence about the one that did not
+    /// come — which is the whole defect this field exists for. Left to
+    /// [`BlockBuilder::integration_reporting`], a `133;A` one line later would take
+    /// the observation back on every prompt, and the pane would flicker between two
+    /// claims once per command.
+    missing: Option<MissingMark>,
 
     /// The trigger set this pane matches against.
     ///
@@ -303,6 +412,10 @@ impl BlockBuilder {
             integration: PaneIntegration::Reporting {
                 host: LOCAL_HOST.to_string(),
             },
+            cycle: None,
+            prompt_marks: 0,
+            silent_cycles: 0,
+            missing: None,
             // Nothing until someone hands this pane a set. A builder that matched
             // against a default would be matching against whatever the default was.
             triggers: Arc::new(CompiledTriggers::empty()),
@@ -475,6 +588,27 @@ impl BlockBuilder {
                     self.finish_command(None, events);
                 }
                 self.phase = Phase::AtPrompt;
+                // A whole prompt cycle in which the shell drew something and then
+                // reported neither the end of its prompt nor a command. That is a
+                // shell whose only surviving mark is this one — and this one is the
+                // one that used to be taken as proof of all four.
+                //
+                // The first window is never judged: it is opened by the mark the hook
+                // emits at load and closed by `precmd`'s, with no prompt drawn between
+                // them. See `prompt_marks`, and `SILENT_CYCLES_BEFORE_BLIND` for why
+                // one silent cycle after that is still not enough.
+                if let Some(cycle) = self.cycle.filter(|_| self.prompt_marks > 1) {
+                    if cycle.printed && !cycle.ended && !cycle.executed {
+                        self.silent_cycles = self.silent_cycles.saturating_add(1);
+                        if self.silent_cycles >= SILENT_CYCLES_BEFORE_BLIND {
+                            self.missing = Some(MissingMark::CommandBoundary);
+                        }
+                    } else {
+                        self.silent_cycles = 0;
+                    }
+                }
+                self.prompt_marks = self.prompt_marks.saturating_add(1);
+                self.cycle = Some(PromptCycle::default());
                 // The way back from a nested shell, and the one a person actually
                 // types: `exit` ends the far side, the outer shell draws its prompt,
                 // and this is the mark it draws it with.
@@ -483,9 +617,31 @@ impl BlockBuilder {
 
             ShellSignal::PromptEnd => {
                 self.phase = Phase::AtPrompt;
+                if let Some(cycle) = &mut self.cycle {
+                    cycle.ended = true;
+                }
+                // The one mark that refutes a missing mark, and the only thing that
+                // clears the observation. Withdrawn here rather than on a timer or on
+                // a state that merely looked ambiguous: the prompt sent its end mark,
+                // so the reason the pane was giving no longer holds.
+                self.missing = None;
+                self.integration_reporting(events);
             }
 
             ShellSignal::CommandExecuted => {
+                if let Some(cycle) = self.cycle {
+                    // A prompt was drawn and a command started after it with no end
+                    // mark between the two. Blocks still form — this signal is what
+                    // opens one — so the loss is the placement of them, not the
+                    // record. Assigned before `start_command`, which announces the
+                    // state this decides.
+                    if cycle.printed && !cycle.ended {
+                        self.missing = Some(MissingMark::PromptEnd);
+                    }
+                }
+                if let Some(cycle) = &mut self.cycle {
+                    cycle.executed = true;
+                }
                 self.start_command(events);
             }
 
@@ -647,9 +803,18 @@ impl BlockBuilder {
     /// This is the whole return path, and it covers more than leaving an SSH
     /// session: the far side of a hop may already have the hook, in which case its
     /// first mark says so and no guess about the command line survives.
+    ///
+    /// It is also where a mark already observed missing stops being overwritten. A
+    /// `133;A` says a prompt started; it says nothing about the `133;B` that did not
+    /// follow the last one, and reading it as a clean bill of health is precisely how
+    /// a pane went on claiming to record every line with the well empty.
     fn integration_reporting(&mut self, events: &mut Vec<BlockEvent>) {
         let host = self.host.clone();
-        self.set_integration(PaneIntegration::Reporting { host }, events);
+        let next = match self.missing {
+            Some(missing) => PaneIntegration::Partial { missing, host },
+            None => PaneIntegration::Reporting { host },
+        };
+        self.set_integration(next, events);
     }
 
     /// Turn the hypothesis in `Entered` into the observation in `Unreported`.
@@ -731,6 +896,13 @@ impl BlockBuilder {
                 self.alt_screen_bytes += bytes.len() as u64;
             }
             return;
+        }
+
+        // Something was drawn in this prompt cycle. Recorded after the alternate-screen
+        // return above, for that return's own reason: a full-screen program repaints
+        // rather than prints, and no prompt is being drawn while it holds the grid.
+        if let Some(cycle) = &mut self.cycle {
+            cycle.printed = true;
         }
 
         // Bytes came back from inside the command that took the prompt, and no mark
@@ -1629,6 +1801,155 @@ mod tests {
             })
             .expect("no Finished event");
         assert_eq!(finished.host, "local");
+    }
+
+    /// One healthy prompt cycle: a prompt drawn, its end marked, a command, its status.
+    ///
+    /// Written out because the tests below are about what is *missing* from it, and a
+    /// fixture that quietly left out `133;B` would be asserting the defect rather than
+    /// the repair.
+    fn whole_cycle(command: &str) -> String {
+        format!(
+            "\x1b]133;A\x07$ \x1b]133;B\x07{command}\r\n{}ok\r\n\x1b]133;D;0\x07",
+            submitted(command)
+        )
+    }
+
+    #[test]
+    fn a_prompt_that_stops_marking_where_it_ends_is_announced_rather_than_left_reporting() {
+        // The defect this state exists for. A prompt framework that rebuilds the prompt
+        // string after Tervin appended to it takes `133;B` with it, and `133;A`, `133;C`
+        // and `133;D` all keep arriving — so every signal the pane used to read as
+        // health is still there while the well has stopped drawing anything.
+        let (mut b, pane) = builder();
+        assert!(
+            integration(&b.consume(&chunk(&pane, whole_cycle("echo hi").as_bytes()))).is_empty()
+        );
+
+        // The same cycle with the end mark gone. The prompt is drawn, the command is
+        // echoed, and `133;C` arrives with no `133;B` behind it.
+        let lost = b.consume(&chunk(
+            &pane,
+            format!("\x1b]133;A\x07$ ls\r\n{}", submitted("ls")).as_bytes(),
+        ));
+        assert_eq!(
+            integration(&lost),
+            vec![PaneIntegration::Partial {
+                missing: MissingMark::PromptEnd,
+                host: "local".to_string(),
+            }],
+            "a prompt that lost its end mark went on reporting"
+        );
+
+        // And the Block is still forming, which is why this may not borrow the sentence
+        // the unreported states use: what is lost is where it goes, not whether it exists.
+        let done = b.consume(&chunk(&pane, b"a b c\r\n\x1b]133;D;0\x07"));
+        assert!(
+            done.iter()
+                .any(|e| matches!(e, BlockEvent::Finished(block) if block.command == "ls")),
+            "the Block stopped forming, so the state above is describing the wrong loss"
+        );
+
+        // Said once. The marks that keep arriving are not evidence about the one that
+        // does not, and a pane that re-announced this per prompt would spend an IPC
+        // message a command saying nothing had changed.
+        let again = b.consume(&chunk(
+            &pane,
+            format!(
+                "\x1b]133;A\x07$ pwd\r\n{}\x1b]133;D;0\x07",
+                submitted("pwd")
+            )
+            .as_bytes(),
+        ));
+        assert!(
+            integration(&again).is_empty(),
+            "the same absence was announced twice: {:?}",
+            integration(&again)
+        );
+
+        // One thing takes it back, and it is the mark itself.
+        let back = b.consume(&chunk(&pane, b"\x1b]133;A\x07$ \x1b]133;B\x07"));
+        assert_eq!(integration(&back), vec![reporting("local")]);
+    }
+
+    #[test]
+    fn a_shell_whose_only_surviving_mark_is_the_prompt_start_stops_being_read_as_healthy() {
+        // macOS's `/bin/bash`: a prompt framework installs a `DEBUG` trap before the
+        // hook loads, the hook's own trap is discarded, and `133;B`, `133;C` and
+        // `133;D` all go. `133;A` arrives from `PROMPT_COMMAND` regardless — and it
+        // was, on its own, enough for the pane to claim it was recording every line
+        // while nothing at all was being recorded.
+        let (mut b, pane) = builder();
+        assert!(
+            integration(&b.consume(&chunk(&pane, whole_cycle("echo hi").as_bytes()))).is_empty()
+        );
+
+        // A prompt, what the user typed, what it printed, and the next prompt. No
+        // mark in any of it but the one that opens and closes the cycle. Two of them,
+        // because one is what a bare Return produces on a shell that is still marking
+        // commands — see `SILENT_CYCLES_BEFORE_BLIND`.
+        let first = b.consume(&chunk(
+            &pane,
+            b"\x1b]133;A\x07$ date\r\nTue Sep 19\r\n\x1b]133;A\x07",
+        ));
+        assert!(
+            integration(&first).is_empty(),
+            "one quiet prompt cycle was enough to claim a shell had gone blind: {:?}",
+            integration(&first)
+        );
+
+        let blind = b.consume(&chunk(&pane, b"$ uname\r\nDarwin\r\n\x1b]133;A\x07"));
+        assert_eq!(
+            integration(&blind),
+            vec![PaneIntegration::Partial {
+                missing: MissingMark::CommandBoundary,
+                host: "local".to_string(),
+            }],
+            "a pane recording nothing went on claiming to record"
+        );
+
+        // Nothing was recorded, which is the half of this the sentence has to carry.
+        assert!(
+            !first.iter().any(|e| matches!(e, BlockEvent::Started(_)))
+                && !blind.iter().any(|e| matches!(e, BlockEvent::Started(_))),
+            "a Block formed without a command mark"
+        );
+    }
+
+    #[test]
+    fn a_prompt_start_with_nothing_drawn_after_it_is_not_read_as_a_prompt_that_lost_a_mark() {
+        // Two `133;A` in a row is what every pane sends at startup: the hook emits one
+        // as its last act and `precmd` emits another before the prompt is drawn. No
+        // prompt was displayed in that window, so nothing can be missing from it — and
+        // a real zsh does not leave it empty either. It writes its partial-line
+        // indicator there, which is why the window is excluded by its position rather
+        // than by being quiet; the bytes below are what `tervin.zsh` produces on a
+        // machine whose last output did not end in a newline.
+        let (mut b, pane) = builder();
+        let startup = b.consume(&chunk(
+            &pane,
+            b"\x1b]7;file://local/tmp\x07\x1b]133;A\x07\x1b[1m\x1b[7m%\x1b[27m\x1b[0m  \r \r\x1b]133;A\x07$ \x1b]133;B\x07",
+        ));
+        assert!(
+            !startup.iter().any(|e| matches!(
+                e,
+                BlockEvent::IntegrationChanged {
+                    state: PaneIntegration::Partial { .. },
+                    ..
+                }
+            )),
+            "a pane opened by claiming a mark was missing: {:?}",
+            integration(&startup)
+        );
+
+        // And a bare Return, which produces a cycle with a prompt and no command in
+        // it, is not the same observation either: the end mark arrived.
+        let bare = b.consume(&chunk(&pane, b"\r\n\x1b]133;A\x07$ \x1b]133;B\x07"));
+        assert!(
+            integration(&bare).is_empty(),
+            "pressing Return at a healthy prompt was read as a loss: {:?}",
+            integration(&bare)
+        );
     }
 
     #[test]

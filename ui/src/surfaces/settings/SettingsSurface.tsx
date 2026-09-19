@@ -46,6 +46,7 @@ import { NAV_COLUMN, SettingRow } from "./controls";
 import { KeysSection } from "./keyboard";
 import { LedgerSection } from "./ledger";
 import { MacosSection } from "./macos";
+import { RolesSection } from "./roles";
 import { DisclosureField, RulesSection } from "./rules";
 import { ShellSection, TerminalProfilesSection } from "./terminal";
 import {
@@ -59,6 +60,8 @@ import {
 /** What a group draws once it is open. */
 function GroupBody({ id, onShowAppearance }: { id: string; onShowAppearance: () => void }) {
   switch (id) {
+    case "roles":
+      return <RolesSection />;
     case "terminals":
       return <TerminalProfilesSection />;
     case "triggers":

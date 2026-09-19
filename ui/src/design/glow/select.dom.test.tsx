@@ -423,6 +423,48 @@ describe("the Glow select", () => {
     expect(rung).toContain("height: var(--h-28)");
     expect(rung).toContain("border-radius: var(--radius-chip)");
     expect(rung).toContain("font-size: var(--text-meta)");
+    // The fourth value that moves with the rung, and the design's own: `:259` is
+    // `gap:6px` beside the 8 of padding this rule already takes.
+    expect(rung).toContain("gap: var(--sp-2)");
+  });
+
+  it("draws_no_tile_on_the_band_rungs_closed_field_and_still_draws_one_on_every_row", () => {
+    // `Tervin.dc.html:259` is the whole of the design's inline control: 28 tall, a 6px dot
+    // and a word. A 22px square carrying the first capital of the word beside it is 32px
+    // of a band measured at 696 on the surface this rung exists for, and both call sites
+    // at this rung pass `var(--tervin-line)` for `colour` because neither a profile nor a
+    // model reports a provider — so the square is a mark with nothing to mark, which is
+    // the decoration CLAUDE.md rejects by name. The design's dot is not drawn in its place
+    // for the same reason: a grey dot is the same absence one sixteenth the size.
+    const chip = render(
+      <Select
+        groups={GROUPS}
+        value="opus"
+        onChange={() => {}}
+        placeholder="Select a model"
+        size="chip"
+      />,
+    );
+    const closed = chip.container.querySelector(".glow-select-field")!;
+    expect(closed.querySelector(".glow-select-tile")).toBeNull();
+    // The name is still on the face. A chip that lost its word along with its square would
+    // be the silent control this was avoiding.
+    expect(closed.textContent).toContain("Claude Opus 4.5");
+
+    // And the list is untouched, which is the same clause the rung's other test makes:
+    // eleven models scanned in one pass is the one place a provider's hue separates them.
+    open(chip.container);
+    expect(chip.container.querySelectorAll(".glow-select-row .glow-select-tile").length).toBe(
+      chip.container.querySelectorAll(".glow-select-row").length,
+    );
+    cleanup();
+
+    // The form rung keeps its tile: a settings row is not short of 32px and the tile is
+    // what makes a provider findable in a list of accounts.
+    const form = render(
+      <Select groups={GROUPS} value="opus" onChange={() => {}} placeholder="Select a model" />,
+    );
+    expect(form.container.querySelector(".glow-select-field .glow-select-tile")).toBeTruthy();
   });
 
   it("leaves_the_open_list_at_one_size_whichever_rung_opened_it", () => {

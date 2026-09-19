@@ -72,6 +72,14 @@
 //! [`task_archive`] also retires a rejected Task's registered Git checkout without
 //! forcing worktree removal or branch deletion; uncommitted work remains on disk.
 //!
+//! *The three `role_*` commands take no path and open no file either.* [`role_list`],
+//! [`role_save`] and [`role_delete`] are reads and writes over the board's `roles` table.
+//! What bounds them is the same project scope: [`role_save`] reads the row it is about to
+//! overwrite through `Store::role`, which is scoped, so a Role belonging to another
+//! project is not found rather than adopted, and [`role_delete`] is scoped inside the
+//! store's own `DELETE`. What they check beyond that is input the form can get wrong: a
+//! name, a colour and a glyph. See the Role section below.
+//!
 //! *The slug*, on every route including the read ones, goes through [`spec_file`],
 //! which checks it component by component rather than by canonicalising: a Spec saved
 //! for the first time names a file that does not exist, and `confined_to_project`
@@ -166,6 +174,33 @@
 //! for both, because both are true and because the difference is a fact about somebody
 //! else's board.
 //!
+//! ## A Role is scoped the same way, and three of its columns are the host's
+//!
+//! **A Role belongs to one project**, which is ruling R11 reaching the third board noun
+//! and is what `roles.project_root` was added for at schema 5: the board's file is one
+//! per machine, so without the column a `TESTER` written for one repository is offered at
+//! every launch in every other, and two projects cannot each have a `Reviewer`. The
+//! webview never names the root. It is read from `AppState` here exactly as the `task_*`
+//! commands read it, so the only project a window can write a Role into is the one it is
+//! open on.
+//!
+//! **A Role written before that column carries the empty root**, is listed in every
+//! project, and is bound to one by being saved. That is the store's decision and this
+//! module is the route that acts on it: [`role_save`] always writes the open project's
+//! root, so editing such a Role in this window is what adopts it. Until somebody does,
+//! it is offered everywhere, which is exactly the reach it had before the column existed.
+//!
+//! **`project_root`, `created_at` and `updated_at` are not on [`RoleDraft`]** and each is
+//! absent for its own reason. The root is half of what identifies the row. `created_at`
+//! is when the Role was created, and a form that rebuilt a `Role` with a fresh timestamp
+//! would move it forward on every edit — the store's upsert no longer overwrites it, and
+//! this is the other half of that fix: the value written back is the one read out.
+//! `updated_at` is now, and a caller able to name it could record an edit as having
+//! happened yesterday.
+//!
+//! **A glyph is required of a new Role and never removed from one that has one.**
+//! [`checked_glyph`] is the whole of that rule and carries the argument.
+//!
 //! ## What decides a new Task's status, which is R5 and decision 25
 //!
 //! Never the caller. [`status_for`] is the one place it is decided and it reads the Spec:
@@ -237,8 +272,8 @@ use tauri::State;
 use tervin_core::{ThreadId, Timestamp, Verdict};
 use tervin_work::{
     Criterion, ExecutionMode, Filing, GateAnswer, GateKind, GateRequest, Isolation, MoveActor,
-    NewCard, RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task, TaskEdit,
-    TaskFilter, TaskId, TaskStatus,
+    NewCard, Role, RoleGlyph, RoleId, Spec, SpecId, SpecQuestion, SpecStatus, Store as Board, Task,
+    TaskEdit, TaskFilter, TaskId, TaskStatus,
 };
 
 /// The directory a Spec's file lives in, under the project's `.tervin/`.
@@ -608,6 +643,94 @@ pub struct CriterionDraft {
     /// a criterion already met keeps the timestamp it was met at.
     #[serde(default)]
     pub met: bool,
+}
+
+/// One of this project's Roles, and what deleting it would cost.
+///
+/// **The count is a prediction and is labelled as one everywhere it is drawn.** It is
+/// `Store::tasks_using_role` read at the moment of the listing, which is the question the
+/// confirmation sentence has to answer *before* anything happens; what a delete actually
+/// unassigned comes back from [`role_delete`], counted inside the transaction that did it.
+/// The store split those two methods for exactly this reason and this view keeps the
+/// split: reporting the first as the second is a prediction dressed as an observation, and
+/// a board that changed in between would make it a wrong one.
+#[derive(Debug, Clone, Serialize)]
+pub struct RoleView {
+    pub role: Role,
+    /// How many Tasks held this Role when the listing was read.
+    pub usage: RoleUsageView,
+}
+
+/// How many Tasks hold one Role, split by whether they are still on the board.
+///
+/// `tervin_work::RoleUsage` with `Serialize` on it. The store's own type deliberately
+/// derives none — it is a count, not a wire shape — and adding a `serde` attribute to
+/// another crate's struct to save nine lines here would make this module's wire format
+/// that crate's problem.
+///
+/// **The split survives the crossing**, which is the whole of why it is two numbers:
+/// `task_archive` leaves `role_id` intact and the board's listing hides archived cards, so
+/// one total would let this interface say "51 Tasks" about a board showing one, and send
+/// somebody looking for fifty cards that are not there.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct RoleUsageView {
+    /// Tasks still on the board.
+    pub live: u32,
+    /// Tasks that have been archived and keep their Role.
+    pub archived: u32,
+}
+
+impl From<tervin_work::RoleUsage> for RoleUsageView {
+    fn from(usage: tervin_work::RoleUsage) -> Self {
+        Self {
+            live: usage.live,
+            archived: usage.archived,
+        }
+    }
+}
+
+/// What the webview may say about a Role.
+///
+/// **No `id` means a Role that does not exist yet**, and the host mints one. An `id` is an
+/// edit, and the row it names is read before it is written: that read is the project scope
+/// check, and it is also where `created_at` comes from.
+///
+/// See this module's header for the three columns that are absent and why each is the
+/// host's rather than the caller's.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleDraft {
+    /// The Role being edited, or absent for one that does not exist yet.
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    /// The accent, as a hex colour. Checked here: see [`checked_colour`].
+    pub colour: String,
+    /// Which of the design's five tiles this Role is drawn with.
+    ///
+    /// `Option` because a Role written before schema 5 has none and must stay saveable
+    /// without one being invented for it. What may arrive here is [`checked_glyph`]'s
+    /// decision, not this type's.
+    #[serde(default)]
+    pub glyph: Option<RoleGlyph>,
+    pub default_mode: ExecutionMode,
+    /// What the Role would be told at launch, stored verbatim.
+    ///
+    /// **Round-tripped and composed into nothing in this build**, which is ruling R14.
+    /// `launch_prompt` writes "Role path: unavailable (roles are stored in the board
+    /// database)" and `LaunchRole` does not carry this field, so the editor that writes it
+    /// says beside the box that a launch does not yet read it. Saving the text and
+    /// admitting that is the honest half; an editable box that silently changes nothing is
+    /// the fake parity the design rules reject by name.
+    #[serde(default)]
+    pub instructions: String,
+    /// When this Role hands off, and to whom. Stored and interpreted by nobody until the
+    /// coordinator phase, which the model's own comment says and the editor repeats.
+    #[serde(default)]
+    pub handoff_rules: Vec<String>,
+    /// What this Role's Thread may spawn beneath it. Text, for the model's reason.
+    #[serde(default)]
+    pub subagent_policy: String,
 }
 
 /// One Task a plan proposed.
@@ -1101,6 +1224,39 @@ pub async fn gate_answer(
     note: Option<String>,
 ) -> Result<Task> {
     answer_review_gate(verdict_host(&state), &id, outcome, note.as_deref()).await
+}
+
+/// Every Role in the open project, by name, each with what deleting it would cost.
+///
+/// The project is read here and is never a parameter, for the reason the `task_*` commands
+/// give: a webview that could name a project root could fill this window's launch picker
+/// with another project's Roles, and the user would then consent to a launch against a row
+/// they misread.
+#[tauri::command]
+pub async fn role_list(state: State<'_, Arc<AppState>>) -> Result<Vec<RoleView>> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || list_roles(&board, &project)).await
+}
+
+/// Create or edit one of this project's Roles.
+#[tauri::command]
+pub async fn role_save(state: State<'_, Arc<AppState>>, draft: RoleDraft) -> Result<RoleView> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    blocking(move || save_role(&board, &project, &draft, chrono::Utc::now())).await
+}
+
+/// Delete one of this project's Roles, answering with what it actually unassigned.
+#[tauri::command]
+pub async fn role_delete(
+    state: State<'_, Arc<AppState>>,
+    role_id: String,
+) -> Result<RoleUsageView> {
+    let board = state.work.clone();
+    let project = project_key(&state.project_root());
+    let id = RoleId::from_external(role_id);
+    blocking(move || delete_role(&board, &project, &id)).await
 }
 
 /// The Review surface's pending Pr requests, including cards predating gate creation.
@@ -2732,6 +2888,270 @@ pub fn set_task_criteria(
     card(board, task)
 }
 
+/// The longest a Role's name may be.
+///
+/// Sixty because a name is drawn on one line in three places — the launch picker's row,
+/// the Settings list, and the Block header the design labels `TESTER` — and none of them
+/// is a paragraph. It is a bound on the *field* and not a claim about layout: what keeps a
+/// long name from breaking a row is the row's own truncation, and what this stops is a
+/// document being stored where a label goes. The design's own five are at most eight
+/// characters, so the bound is seven times the longest thing anyone has asked for.
+const MAX_ROLE_NAME: usize = 60;
+
+/// The name a draft gives a Role, or the refusal.
+///
+/// Trimmed, because the unique key is `(project_root, name)` and `"Tester "` and `"Tester"`
+/// are one name to a reader and two to SQLite: a person who typed a trailing space would
+/// otherwise get a second Role they cannot tell from the first.
+fn checked_role_name(name: &str) -> Result<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(CommandError::new(
+            "empty_role_name",
+            "A Role needs a name. The name is what a launch picker offers and what the \
+             Block header shows, so a Role with none is one nobody can choose.",
+        ));
+    }
+    if trimmed.chars().count() > MAX_ROLE_NAME {
+        return Err(CommandError::new(
+            "role_name_too_long",
+            format!(
+                "A Role's name is at most {MAX_ROLE_NAME} characters. It is drawn on one \
+                 line beside a tile; what belongs in a longer text is the instructions."
+            ),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// The colour a draft gives a Role, or the refusal.
+///
+/// **Refused on write rather than stored and drawn as nothing.** `Role.colour` is a free
+/// string in the model on the argument that a Role's accent is the user's where the chrome
+/// tokens are the design system's, and it has exactly one reader: `ui/src/design/glow/
+/// Select.tsx` sets it as an inline `background` beside the name. A value CSS cannot parse
+/// yields no background at all — an invisible swatch, with nothing said about why — which
+/// is a silent disabled control in miniature. So the form the editor offers is the form
+/// the host accepts, and the refusal says which.
+///
+/// **A hex colour and not a `var(--tervin-…)` token name**, though the one reader would
+/// expand either. Two reasons and the second is the load-bearing one: the model says a
+/// Role's colour is the user's and the tokens are the design system's, and a token this
+/// build does not define expands to nothing, which is the invisible swatch again wearing a
+/// name that looks deliberate. Hex is also what a colour control produces.
+///
+/// Stored as it was typed, less the surrounding space. Case is not normalised: `#7C5CFF`
+/// is what somebody pasted out of the design and it is not this module's to rewrite.
+fn checked_colour(colour: &str) -> Result<String> {
+    let trimmed = colour.trim();
+    let digits = trimmed.strip_prefix('#').unwrap_or_default();
+    // 3, 4, 6 and 8: the four lengths CSS hex notation has. The four-digit forms carry
+    // alpha, which a swatch over a panel is entitled to want.
+    let readable =
+        matches!(digits.len(), 3 | 4 | 6 | 8) && digits.chars().all(|c| c.is_ascii_hexdigit());
+    if !readable {
+        return Err(CommandError::new(
+            "bad_colour",
+            format!(
+                "{trimmed:?} is not a colour this build can draw. A Role's accent is a hex \
+                 colour — #7C5CFF, #7c5cffcc or #abc — because the one place it is drawn \
+                 sets it directly, and a value the drawing cannot read is a swatch that is \
+                 simply not there."
+            ),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// The glyph a save may write, or the refusal.
+///
+/// **A new Role must name one of the five, and a Role that has one never loses it.** The
+/// store stays total either way — it has to, because it must be able to write a row from
+/// schema 4 back unchanged — so which of the two rules binds is the command layer's, and
+/// this is it.
+///
+/// The argument is what `None` *means*. It is the record that a row was written before the
+/// column existed, which is a fact about this database's history; minting one for a Role
+/// somebody is creating in front of a picker of five would manufacture that record for a
+/// row whose author was present and could have answered. There is always an answer
+/// available, too: `Custom` is the design's own escape hatch and choosing it is a choice,
+/// which is the one thing `None` is not. `ui/src/lib/store.ts` refuses "a fifth role
+/// meaning we could not say" in those words, and this is the same refusal one layer down
+/// — the difference being that here it is `None` rather than `Custom` that would be the
+/// lie, because a reader that cannot draw a tile draws none and says nothing at all.
+///
+/// So the third case is the one that matters: a Role that already has no glyph may be
+/// saved again without one. Renaming, recolouring or binding a pre-schema-5 Role must not
+/// force somebody to invent a shape for a row they did not write, and the editor draws
+/// that option only for a Role that already has none, so nothing can newly acquire it.
+fn checked_glyph(draft: Option<RoleGlyph>, existing: Option<&Role>) -> Result<Option<RoleGlyph>> {
+    if draft.is_some() {
+        return Ok(draft);
+    }
+    match existing {
+        // Saving a row written before schema 5 back as it is: permitted, and the only way
+        // such a Role is ever renamed or bound to a project.
+        Some(role) if role.glyph.is_none() => Ok(None),
+        Some(_) => Err(CommandError::new(
+            "glyph_required",
+            "This Role has a tile and cannot be saved without one. Removing it would leave \
+             a Role that looks like one written before Tervin recorded a shape, which is a \
+             claim about when the row was made rather than about what the Role is.",
+        )),
+        None => Err(CommandError::new(
+            "glyph_required",
+            "Pick a tile for this Role. The five are the shapes the interface can draw, \
+             and Custom is the one for a Role none of the other four describes — a Role \
+             with no tile at all is how this build records a Role written before it kept \
+             one, and nothing new is allowed to look like that.",
+        )),
+    }
+}
+
+/// Every Role in this project, by name, with what deleting each would cost.
+///
+/// **A Role at the empty project root is in this list**, which is the store's decision and
+/// is worth knowing here: such a Role was written before Roles were per project and was
+/// offered at every launch on the machine, so listing it in every project is the reach it
+/// had rather than a new claim. The row carries its empty root, so the editor can mark it
+/// and say what saving it does.
+///
+/// One usage query per Role, for [`list_tasks`]'s reason: this is in-process SQLite over
+/// an indexed column, and the round trip worth avoiding is the IPC one. A board with
+/// enough Roles for this to matter is a board with more Roles than a picker can offer.
+pub fn list_roles(board: &Board, project: &str) -> Result<Vec<RoleView>> {
+    let roles = board
+        .roles(project)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    let mut out = Vec::with_capacity(roles.len());
+    for role in roles {
+        let usage = board
+            .tasks_using_role(&role.id)
+            .map_err(|e| CommandError::new("board_unreadable", e))?;
+        out.push(RoleView {
+            role,
+            usage: usage.into(),
+        });
+    }
+    Ok(out)
+}
+
+/// Create or edit one of this project's Roles.
+///
+/// **One command rather than a create and an update**, which is ruling R15 and is
+/// `spec_save`'s precedent. The store's write is a single upsert over every column, so two
+/// commands would be two spellings of one write and the second would be free to omit a
+/// column — which is the defect that was found in the plan's own first draft, where a
+/// four-field payload silently emptied `handoff_rules` and `subagent_policy` on every
+/// edit. A draft carries every column a person can set, so there is no partial form of
+/// this call to get wrong.
+///
+/// **The row is read before it is written and that read is the scope check.**
+/// `Store::role` is scoped by project, so an id belonging to another project's board is
+/// not found, and the refusal does not say whether it exists elsewhere — the same sentence
+/// [`task_row`] gives, for the same reason. Without the read this command would be a way
+/// to *take* another project's Role: the store's upsert writes `project_root` from the row
+/// it is given, deliberately, because that is the one route by which a pre-schema-5 Role
+/// is bound to a project, and an unscoped edit would use it to rebind somebody else's.
+///
+/// The read is also where `created_at` comes from, which is the second half of the store's
+/// own fix: the conflict clause no longer overwrites it, and the value written back here
+/// is the value read out rather than a fresh one from the form.
+pub fn save_role(
+    board: &Board,
+    project: &str,
+    draft: &RoleDraft,
+    now: Timestamp,
+) -> Result<RoleView> {
+    let name = checked_role_name(&draft.name)?;
+    let colour = checked_colour(&draft.colour)?;
+
+    let existing = match draft.id.as_deref() {
+        None => None,
+        Some(id) => {
+            let id = RoleId::from_external(id);
+            let found = board
+                .role(project, &id)
+                .map_err(|e| CommandError::new("board_unreadable", e))?;
+            Some(found.ok_or_else(|| {
+                CommandError::new(
+                    "no_such_role",
+                    format!("There is no Role {id} on this project's board."),
+                )
+            })?)
+        }
+    };
+    let glyph = checked_glyph(draft.glyph, existing.as_ref())?;
+
+    let role = Role {
+        id: existing
+            .as_ref()
+            .map(|role| role.id.clone())
+            .unwrap_or_else(RoleId::new),
+        // The open project, on every save including an edit. A Role at the empty root is
+        // bound to this project by being saved here, which is the only route to it.
+        project_root: project.to_string(),
+        name,
+        colour,
+        glyph,
+        default_mode: draft.default_mode,
+        // Verbatim, and bounded by nothing. These three are a document somebody typed
+        // into their own board, not a label with a row to fit in, and a cap on any of
+        // them would be a refusal at a length nobody can predict. What bounds the write
+        // is that the only writer is this window.
+        instructions: draft.instructions.clone(),
+        handoff_rules: draft.handoff_rules.clone(),
+        subagent_policy: draft.subagent_policy.clone(),
+        created_at: existing.as_ref().map_or(now, |role| role.created_at),
+        updated_at: now,
+    };
+
+    board.save_role(&role).map_err(|e| match e {
+        // The one `Invalid` this write produces: `roles_project_name` is UNIQUE, and the
+        // store's sentence already names the key it reports. A code of its own because
+        // the editor has a use for the difference — it is a name to change, not a disk to
+        // go looking at.
+        tervin_work::WorkError::Invalid(message) => CommandError::new("role_name_taken", message),
+        other => CommandError::new("board_unwritable", other),
+    })?;
+
+    let usage = board
+        .tasks_using_role(&role.id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?;
+    Ok(RoleView {
+        role,
+        usage: usage.into(),
+    })
+}
+
+/// Delete one of this project's Roles, and answer with what that cost.
+///
+/// **It does not refuse while Tasks hold the Role**, and that is the schema's decision
+/// rather than this command's: `tasks.role_id` is `REFERENCES roles(id) ON DELETE SET
+/// NULL` with `foreign_keys` on, so the Tasks keep everything except the Role. A stricter
+/// policy here would also be inescapable in practice, because an archived Task keeps its
+/// `role_id` and is off the board, so a refusal naming a count would often name cards the
+/// person cannot open to change.
+///
+/// Consent moves in front of it instead: [`list_roles`] carries the prediction, the
+/// interface states it in the confirmation, and the [`RoleUsageView`] returned here is
+/// what the delete actually unassigned, counted inside the transaction that did it. The
+/// caller reports *this* number afterwards, never the one it showed beforehand.
+pub fn delete_role(board: &Board, project: &str, id: &RoleId) -> Result<RoleUsageView> {
+    board
+        .delete_role(project, id)
+        .map(RoleUsageView::from)
+        .map_err(|e| match e {
+            // Either there is no such Role or it is another project's, and which one is a
+            // fact about somebody else's board.
+            tervin_work::WorkError::NotFound { .. } => CommandError::new(
+                "no_such_role",
+                format!("There is no Role {id} on this project's board."),
+            ),
+            other => CommandError::new("board_unwritable", other),
+        })
+}
+
 /// Approve a proposed plan, filing every Task in it.
 ///
 /// **The gate decides that the cards exist and the Spec decides where they land**, which
@@ -3218,8 +3638,12 @@ pub fn preview_launch(
         .as_deref()
         .map(RoleId::from_external)
         .or_else(|| task.role_id.clone());
+    // The Task's own project and not `project_key(root)`, though `task_row` above looked
+    // the card up by that and the two are the same string here. It is the value the Spec
+    // was fetched with two statements up, and reading the scope off the row the picker is
+    // being built for is what keeps the two from drifting if the lookup ever changes.
     let roles: Vec<_> = board
-        .roles()?
+        .roles(&task.project_root)?
         .into_iter()
         .map(|role| LaunchRole {
             id: role.id,
@@ -3934,9 +4358,10 @@ with open(sys.argv[1], 'a') as lock:
         }
         assert_eq!(
             commands.len(),
-            22,
+            25,
             "the command scan found {commands:?}, which is not the six Spec commands, the \
-             seven board Task commands, the plan gate, two launch commands, three verdict commands and three Run read commands"
+             seven board Task commands, the plan gate, two launch commands, three verdict \
+             commands, three Role commands and three Run read commands"
         );
 
         let missing: Vec<&String> = commands
