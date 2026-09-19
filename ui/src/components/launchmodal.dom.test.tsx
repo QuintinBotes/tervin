@@ -7,7 +7,7 @@ import { LaunchModal } from "./LaunchModal";
 
 const preview = (over: Partial<api.LaunchPreview> = {}): api.LaunchPreview => ({
   preview_id: "preview-1", task_id: "task-a", task_title: "Implement parser", task_key: "TERV-1",
-  profiles: [{ id: "claude", name: "Claude", runtime_id: "claude-code", models: [{ value: "model-a", label: "Model A" }, { value: "model-b", label: "Model B" }], default_model: "model-a", located: { kind: "on_path", value: "/bin/claude" }, note: null, conversational: false }],
+  profiles: [{ id: "claude", name: "Claude", runtime_id: "claude-code", models: [{ value: "model-a", label: "Model A" }, { value: "model-b", label: "Model B" }], default_model: "model-a", located: { kind: "on_path", value: "/bin/claude" }, note: null, conversational: false, lifecycle_unmet: null }],
   roles: [{ id: "implementer", name: "Implementer", colour: "#888888", default_mode: "single_agent" }],
   profile_id: "claude", model: "model-a", role_id: "implementer", isolation: "worktree", branch: "task/parser", base_branch: "main", base_sha: "abc123", base_choices: ["main", "develop"], fetch_note: "Fetched origin.", worktree: "/repo/.worktrees/task-parser", mounts: ["/repo/.worktrees/task-parser"], cost_basis: "Prices are not available until phase 4.",
   isolation_options: [{ value: "worktree", label: "Worktree", unmet: null }, { value: "container", label: "Container", unmet: "Container isolation is phase 4." }, { value: "gvisor", label: "gVisor", unmet: "gVisor isolation is phase 4." }],
@@ -141,4 +141,24 @@ it("conversational_profiles_say_they_write_no_files_and_unlocated_profiles_keep_
     fireEvent.click(option); await flush();
     expect(read).toHaveBeenCalledTimes(1);
   }
+});
+
+it("a_runtime_without_observed_termination_is_unavailable_with_the_hosts_visible_reason", async () => {
+  const reason = "This runtime cannot confirm termination for Board Stop, Approve and Reject. Use it in Threads instead.";
+  const local = {
+    ...preview().profiles[0]!, id: "local", name: "Local model", runtime_id: "local-model",
+    conversational: true, located: null, note: reason, lifecycle_unmet: reason,
+  };
+  const read = vi.spyOn(api, "launchPreview").mockResolvedValue(preview({
+    profiles: [...preview().profiles, local],
+  }));
+  mount();
+  await flush();
+  fireEvent.click(screen.getByRole("button", { name: "Agent profile" }));
+  const option = screen.getByRole("option", { name: "Local model" });
+  expect(option.getAttribute("aria-disabled"), "a runtime that cannot stop was offered on the Board").toBe("true");
+  expect(document.getElementById(option.getAttribute("aria-describedby")!)?.textContent).toBe(reason);
+  fireEvent.click(option);
+  await flush();
+  expect(read, "selecting an unavailable lifecycle requested another launch preview").toHaveBeenCalledTimes(1);
 });

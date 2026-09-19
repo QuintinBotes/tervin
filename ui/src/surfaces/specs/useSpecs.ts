@@ -200,6 +200,14 @@ export interface SpecsView {
 
 export function useSpecs(): SpecsView {
   const pushNotice = useWorkspace((s) => s.pushNotice);
+  const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  const switches = useWorkspace((s) => s.projectSwitches);
+  // The host can move before React draws again. A callback from the old frame must
+  // stop at that boundary too, including its notice and busy-state completion.
+  const currentProject = useCallback(() => {
+    const now = useWorkspace.getState();
+    return now.projectSwitches === switches && (now.environment?.project_root ?? null) === project;
+  }, [project, switches]);
   /**
    * Which read this hook is waiting for.
    *
@@ -225,21 +233,37 @@ export function useSpecs(): SpecsView {
    */
   const [filed, setFiled] = useState<ReadonlySet<string>>(() => new Set());
 
-  // Read once on mount. Not a poll: a spec file changes when somebody edits it, and a
-  // directory walk every second would be a walk nobody asked for on a surface that is
-  // usually being read rather than changed.
+  // Like the Board, reset during render so no frame offers the previous project's
+  // document for editing. The switch counter moves before the host is asked; the root
+  // moves when the environment catches up and gives the list its final reload.
+  const here = `${switches}\u0000${project ?? ""}`;
+  const [drawnAt, setDrawnAt] = useState(here);
+  if (drawnAt !== here) {
+    setDrawnAt(here);
+    setSpecs([]);
+    setLoaded(false);
+    setProblem(null);
+    setSelectedId(null);
+    setDetail(null);
+    setDraft(null);
+    setBusy(false);
+    setRefusal(null);
+    setFiled(new Set());
+  }
+
+  // A project switch is a new question, not a poll of a file somebody is editing.
   useEffect(() => {
     let live = true;
     void api
       .specList()
       .then((found) => {
-        if (!live) return;
+        if (!live || !currentProject()) return;
         setSpecs(found);
         setProblem(null);
         setLoaded(true);
       })
       .catch((e: unknown) => {
-        if (!live) return;
+        if (!live || !currentProject()) return;
         // Kept rather than swallowed. An empty list drawn over a read that failed would
         // say this project has no Specs, which is a different fact from not knowing.
         setProblem(describeError(e));
@@ -248,9 +272,10 @@ export function useSpecs(): SpecsView {
     return () => {
       live = false;
     };
-  }, []);
+  }, [currentProject]);
 
   const select = useCallback((id: string) => {
+    if (!currentProject()) return;
     const mine = ++reading.current;
     setSelectedId(id);
     // Cleared rather than left standing: until the read answers there is no Spec on
@@ -262,15 +287,15 @@ export function useSpecs(): SpecsView {
     void api
       .specRead(id)
       .then((found) => {
-        if (reading.current !== mine) return;
+        if (!currentProject() || reading.current !== mine) return;
         setDetail(found);
       })
       .catch((e: unknown) => {
-        if (reading.current !== mine) return;
+        if (!currentProject() || reading.current !== mine) return;
         setDetail(null);
         setProblem(describeError(e));
       });
-  }, []);
+  }, [currentProject]);
 
   /**
    * Take an answer from the host, and land it only if it is still the answer wanted.
@@ -292,33 +317,45 @@ export function useSpecs(): SpecsView {
    *
    * **The list row still moves.** A summary for a Spec nobody is looking at is news about
    * that Spec and the row beside its name should carry it; what a superseded answer may not
-   * do is move the editor the reader is now typing in.
+   * do is move the editor the reader is now typing in. A project switch retires the list
+   * as well, so no part of that answer lands once the project changes.
    */
   const adopt = useCallback((next: api.SpecDetail, submitted: string | null, mine: number) => {
+    if (!currentProject()) return;
     setSpecs((current) =>
       current.map((row) => (row.id === next.summary.id ? next.summary : row)),
     );
     if (reading.current !== mine) return;
     setDetail(next);
     setDraft((current) => (current === submitted ? null : current));
-  }, []);
+  }, [currentProject]);
 
-  const edit = useCallback((text: string) => setDraft(text), []);
+  const edit = useCallback((text: string) => {
+    if (currentProject()) setDraft(text);
+  }, [currentProject]);
+
+  const failed = useCallback((e: unknown) => {
+    if (currentProject()) pushNotice(describeError(e));
+  }, [currentProject, pushNotice]);
+  const finished = useCallback(() => {
+    if (currentProject()) setBusy(false);
+  }, [currentProject]);
 
   const save = useCallback(() => {
-    if (!detail || draft === null) return;
+    if (!currentProject() || !detail || draft === null) return;
     const submitted = draft;
     const mine = reading.current;
     setBusy(true);
     void api
       .specSave(detail.summary.id, submitted)
       .then((next) => {
+        if (!currentProject()) return;
         adopt(next, submitted, mine);
         pushNotice(`Saved ${next.summary.path}`);
       })
-      .catch((e: unknown) => pushNotice(describeError(e)))
-      .finally(() => setBusy(false));
-  }, [adopt, detail, draft, pushNotice]);
+      .catch(failed)
+      .finally(finished);
+  }, [adopt, currentProject, detail, draft, failed, finished, pushNotice]);
 
   /**
    * The digest the host gave with this Spec, which is what Approve names.
@@ -338,13 +375,14 @@ export function useSpecs(): SpecsView {
           : null;
 
   const approve = useCallback(() => {
-    if (!detail || draft !== null || reviewed === null) return;
+    if (!currentProject() || !detail || draft !== null || reviewed === null) return;
     const mine = reading.current;
     setBusy(true);
     setRefusal(null);
     void api
       .specApprove(detail.summary.id, reviewed)
       .then((answer) => {
+        if (!currentProject()) return;
         adopt(answer.spec, null, mine);
         // A refusal is an answer rather than a failure: the reader is looking at the
         // open question and can resolve it without leaving the screen. Guarded like the
@@ -360,19 +398,20 @@ export function useSpecs(): SpecsView {
           );
         }
       })
-      .catch((e: unknown) => pushNotice(describeError(e)))
-      .finally(() => setBusy(false));
-  }, [adopt, detail, draft, reviewed, pushNotice]);
+      .catch(failed)
+      .finally(finished);
+  }, [adopt, currentProject, detail, draft, reviewed, failed, finished, pushNotice]);
 
   const fileProposedTasks = useCallback(
     (plan: ProposedPlan) => {
-      if (!detail || plan.tasks.length === 0) return;
+      if (!currentProject() || !detail || plan.tasks.length === 0) return;
       const id = detail.summary.id;
       const mine = reading.current;
       setBusy(true);
       void api
         .planGateApprove(plan.id, id, plan.tasks)
         .then(async (filed) => {
+          if (!currentProject()) return;
           // Marked before the notice, so a second press has nothing to do even if the
           // reader is quick. The host is what *enforces* it: `plan_gate_approve` records
           // the plan's identity and a second approval files nothing, which is the answer
@@ -394,14 +433,14 @@ export function useSpecs(): SpecsView {
           // changed what that answer is.
           adopt(await api.specRead(id), null, mine);
         })
-        .catch((e: unknown) => pushNotice(describeError(e)))
-        .finally(() => setBusy(false));
+        .catch(failed)
+        .finally(finished);
     },
-    [adopt, detail, pushNotice],
+    [adopt, currentProject, detail, failed, finished, pushNotice],
   );
 
   const revalidate = useCallback(() => {
-    if (!detail) return;
+    if (!currentProject() || !detail) return;
     const id = detail.summary.id;
     const mine = reading.current;
     setBusy(true);
@@ -414,18 +453,18 @@ export function useSpecs(): SpecsView {
         // The generation and not the id, which is the same rule as `adopt`'s: A, then B,
         // then A again is three selections and two of them are the same Spec, so an id
         // comparison lands a superseded answer on a Spec that has since been re-read.
-        if (reading.current !== mine) return;
+        if (!currentProject() || reading.current !== mine) return;
         setDetail((current) =>
           current && current.summary.id === id ? { ...current, findings } : current,
         );
       })
-      .catch((e: unknown) => pushNotice(describeError(e)))
-      .finally(() => setBusy(false));
-  }, [detail, pushNotice]);
+      .catch(failed)
+      .finally(finished);
+  }, [currentProject, detail, failed, finished]);
 
   const resolve = useCallback(
     (questionId: string, resolution: string) => {
-      if (!detail) return;
+      if (!currentProject() || !detail) return;
       const mine = reading.current;
       setBusy(true);
       void api
@@ -434,10 +473,10 @@ export function useSpecs(): SpecsView {
         // means "clear nothing": an answer to a question is not an answer about the
         // text in the box.
         .then((next) => adopt(next, null, mine))
-        .catch((e: unknown) => pushNotice(describeError(e)))
-        .finally(() => setBusy(false));
+        .catch(failed)
+        .finally(finished);
     },
-    [adopt, detail, pushNotice],
+    [adopt, currentProject, detail, failed, finished],
   );
 
   return {

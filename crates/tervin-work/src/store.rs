@@ -440,6 +440,17 @@ pub struct Store {
 }
 
 impl Store {
+    /// The SQLite file backing this board, or no path for an in-memory board.
+    /// The host uses it to coordinate file-and-row Spec operations across processes;
+    /// their durable invalidation cannot live inside one rollbackable transaction.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        self.conn
+            .lock()
+            .path()
+            .filter(|path| !path.is_empty())
+            .map(std::path::PathBuf::from)
+    }
+
     /// Open (and migrate) the database at `path`.
     ///
     /// Fails with [`WorkError::FutureSchema`] when the file was written by a newer
@@ -1493,6 +1504,30 @@ impl Store {
         range: std::ops::RangeInclusive<u16>,
         at: Timestamp,
     ) -> Result<u16> {
+        self.allocate_task_port_for_claim(id, None, range, at)
+            .map(|(port, _)| port)
+    }
+
+    /// Return whether this claim created the allocation in the same transaction
+    /// that reads the existing number. A preview cannot prove ownership of a port
+    /// another allocator may have recorded since the launch was claimed.
+    pub fn allocate_task_launch_port(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        range: std::ops::RangeInclusive<u16>,
+        at: Timestamp,
+    ) -> Result<(u16, bool)> {
+        self.allocate_task_port_for_claim(id, Some(thread), range, at)
+    }
+
+    fn allocate_task_port_for_claim(
+        &self,
+        id: &TaskId,
+        thread: Option<&ThreadId>,
+        range: std::ops::RangeInclusive<u16>,
+        at: Timestamp,
+    ) -> Result<(u16, bool)> {
         let start = *range.start();
         let end = *range.end();
         // Zero asks a server to choose its own port, so it cannot name an allocation.
@@ -1503,16 +1538,26 @@ impl Store {
         }
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current = tx
+        let (current, current_thread) = tx
             .query_row(
-                "SELECT port FROM tasks WHERE id = ?1",
+                "SELECT port, thread_id FROM tasks WHERE id = ?1",
                 [id.as_str()],
-                |row| row.get::<_, Option<u16>>(0),
+                |row| {
+                    Ok((
+                        row.get::<_, Option<u16>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                    ))
+                },
             )
             .optional()?
             .ok_or_else(|| WorkError::TaskNotFound(id.clone()))?;
+        if thread.is_some_and(|thread| current_thread.as_deref() != Some(thread.as_str())) {
+            return Err(WorkError::Invalid(
+                "This launch no longer owns the Task's claim. Nothing was started.".into(),
+            ));
+        }
         if let Some(port) = current {
-            return Ok(port);
+            return Ok((port, false));
         }
         let taken = {
             let mut stmt = tx.prepare("SELECT port FROM tasks WHERE port IS NOT NULL")?;
@@ -1528,7 +1573,7 @@ impl Store {
             params![id.as_str(), port, rfc3339(&at)],
         )?;
         tx.commit()?;
-        Ok(port)
+        Ok((port, true))
     }
 
     /// Claim a reviewed snapshot in the same transaction that checks its approval.
@@ -1608,11 +1653,20 @@ impl Store {
         Ok(())
     }
 
-    /// Release only a refused attempt's own claim. Never used after an agent started.
-    pub fn release_task_launch(&self, id: &TaskId, thread: &ThreadId) -> Result<()> {
+    /// Release a refused attempt's claim and its new allocation together. A port
+    /// held before this attempt, or a replacement claim, belongs to another owner.
+    /// Never used after an agent started.
+    pub fn release_task_launch(
+        &self,
+        id: &TaskId,
+        thread: &ThreadId,
+        allocated_port: Option<u16>,
+    ) -> Result<()> {
         self.conn.lock().execute(
-            "UPDATE tasks SET thread_id = NULL WHERE id = ?1 AND thread_id = ?2",
-            params![id.as_str(), thread.as_str()],
+            "UPDATE tasks SET thread_id = NULL,
+                port = CASE WHEN port = ?3 THEN NULL ELSE port END
+             WHERE id = ?1 AND thread_id = ?2",
+            params![id.as_str(), thread.as_str(), allocated_port],
         )?;
         Ok(())
     }
@@ -2172,6 +2226,73 @@ impl Store {
             status: to,
             updated_at: at,
             thread_id: next_thread,
+            ..current
+        })
+    }
+
+    /// Finish the existing Send back after its session ended during delivery.
+    /// Only that decision's status and claim can be changed; a later launch or review
+    /// must not be undone by delayed delivery recovery. Other Task edits survive.
+    pub fn recover_ended_return(&self, expected: &Task, at: Timestamp) -> Result<Task> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = tx
+            .query_row(
+                "SELECT * FROM tasks WHERE id = ?1",
+                [expected.id.as_str()],
+                |row| Ok(task_from_row(row)),
+            )
+            .optional()?
+            .transpose()?
+            .ok_or_else(|| WorkError::TaskNotFound(expected.id.clone()))?;
+        if current.status != TaskStatus::InProgress
+            || current.thread_id.is_none()
+            || current.thread_id != expected.thread_id
+        {
+            return Err(WorkError::Invalid(
+                "The Task moved after Send back; its newer state and launch claim were kept."
+                    .into(),
+            ));
+        }
+        let decision = tx.query_row(
+            "SELECT verdict, note, created_at FROM verdicts WHERE task_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            [current.id.as_str()],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, String>(2)?)),
+        ).optional()?;
+        let Some((verdict, Some(note), created_at)) = decision else {
+            return Err(WorkError::Invalid(
+                "This Task has no Send back note to retain.".into(),
+            ));
+        };
+        if verdict != "send_back" || created_at != rfc3339(&expected.updated_at) {
+            return Err(WorkError::Invalid(
+                "A later verdict replaced this Send back; its decision was kept.".into(),
+            ));
+        }
+        tx.execute(
+            "UPDATE tasks SET status = ?2, thread_id = NULL, updated_at = ?3 WHERE id = ?1",
+            params![
+                current.id.as_str(),
+                TaskStatus::ReadyForAgent.as_str(),
+                rfc3339(&at)
+            ],
+        )?;
+        insert_transition(
+            &tx,
+            &current.id,
+            Some(current.status),
+            TaskStatus::ReadyForAgent,
+            &MoveActor::Verdict {
+                verdict: Verdict::SendBack,
+            },
+            Some(&note),
+            at,
+        )?;
+        tx.commit()?;
+        Ok(Task {
+            status: TaskStatus::ReadyForAgent,
+            thread_id: None,
+            updated_at: at,
             ..current
         })
     }
@@ -3223,6 +3344,126 @@ mod tests {
             task.thread_id,
             "the answered gate preserves the prior review's Thread identity"
         );
+    }
+
+    #[test]
+    fn failed_return_recovery_preserves_edits_and_cannot_replace_a_newer_claim_or_review() {
+        for change in ["edited", "replacement_claim", "new_review", "later_verdict"] {
+            let (_dir, store) = store();
+            let (task, gate) = a_review_task(&store);
+            let at = tervin_core::now();
+            let returned = store
+                .decide_verdict(
+                    &task,
+                    Some(&gate.id),
+                    Verdict::SendBack,
+                    Some("Keep this return note"),
+                    true,
+                    at,
+                    |_| Ok(()),
+                )
+                .expect("record the return before delivery fails");
+            // Explicit times and sequential writes force the competing change before
+            // recovery; no scheduling or wall-clock precision decides the ordering.
+            let later = at + chrono::Duration::seconds(1);
+            match change {
+                "edited" => {
+                    store
+                        .patch_task(
+                            &task.id,
+                            &TaskEdit {
+                                body: Some("Edited while delivery was pending".into()),
+                                ..Default::default()
+                            },
+                            later,
+                        )
+                        .expect("edit body");
+                    store.archive_task(&task.id, later).expect("archive");
+                }
+                "replacement_claim" => {
+                    let mut replacement = returned.clone();
+                    replacement.thread_id = Some(ThreadId::new());
+                    store.update_task(&replacement).expect("replace claim");
+                }
+                "new_review" | "later_verdict" => {
+                    let review = store
+                        .move_task(
+                            &task.id,
+                            TaskStatus::InReview,
+                            &MoveActor::Person,
+                            None,
+                            later,
+                        )
+                        .expect("start another review");
+                    if change == "later_verdict" {
+                        store
+                            .decide_verdict(
+                                &review,
+                                None,
+                                Verdict::SendBack,
+                                Some("A later review made this decision"),
+                                true,
+                                later,
+                                |_| Ok(()),
+                            )
+                            .expect("a later verdict reuses the live Thread");
+                    }
+                }
+                _ => unreachable!(),
+            }
+            let before = store.task(&task.id).expect("read").expect("task");
+            let verdicts = store.verdicts(&task.id).expect("verdicts");
+            let transitions = store.transitions(&task.id).expect("transitions");
+            let gates = store.open_gates().expect("gates");
+            let recovered_at = later + chrono::Duration::seconds(1);
+            let recovery = store.recover_ended_return(&returned, recovered_at);
+            if change == "edited" {
+                let recovered = recovery.expect("unrelated edits do not strand the ended Thread");
+                assert_eq!(
+                    store.task(&task.id).expect("read").expect("task"),
+                    recovered
+                );
+                assert_eq!(
+                    recovered,
+                    Task {
+                        status: TaskStatus::ReadyForAgent,
+                        thread_id: None,
+                        updated_at: recovered_at,
+                        ..before
+                    },
+                    "recovery must preserve the concurrent body, archive and checkout metadata"
+                );
+                assert_eq!(
+                    verdicts.len(),
+                    1,
+                    "delivery is part of the original verdict"
+                );
+                assert_eq!(
+                    store.transitions(&task.id).expect("transitions").len(),
+                    transitions.len() + 1
+                );
+            } else {
+                assert!(
+                    recovery.is_err(),
+                    "{change}: stale delivery recovery replaced a newer claim or review"
+                );
+                assert_eq!(store.task(&task.id).expect("read").expect("task"), before);
+                assert_eq!(
+                    store.transitions(&task.id).expect("transitions"),
+                    transitions
+                );
+            }
+            assert_eq!(
+                store.verdicts(&task.id).expect("verdicts"),
+                verdicts,
+                "recovery recorded another verdict"
+            );
+            assert_eq!(
+                store.open_gates().expect("gates"),
+                gates,
+                "recovery changed another review's gate"
+            );
+        }
     }
 
     #[test]

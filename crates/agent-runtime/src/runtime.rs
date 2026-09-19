@@ -536,7 +536,7 @@ impl LaunchChoice {
 }
 
 /// What a runtime accepts at launch. Empty means the control is not shown.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchOptions {
     pub models: Vec<LaunchChoice>,
     pub efforts: Vec<LaunchChoice>,
@@ -548,6 +548,28 @@ pub struct LaunchOptions {
     /// started in plan mode, so a Thread launched in `auto` can never produce a
     /// plan and the Plan surface stays empty however long you wait.
     pub modes: Vec<LaunchChoice>,
+    /// Board cleanup requires the adapter to observe termination before retiring
+    /// its checkout. This declaration describes implemented lifecycle behavior;
+    /// profile configuration cannot grant it.
+    #[serde(default = "unobserved_termination")]
+    pub observed_termination: tervin_core::CapabilityLevel,
+}
+
+fn unobserved_termination() -> tervin_core::CapabilityLevel {
+    tervin_core::CapabilityLevel::unsupported(
+        "This runtime cannot confirm termination for Board Stop, Approve and Reject. Use it in Threads instead.",
+    )
+}
+
+impl Default for LaunchOptions {
+    fn default() -> Self {
+        Self {
+            models: Vec::new(),
+            efforts: Vec::new(),
+            modes: Vec::new(),
+            observed_termination: unobserved_termination(),
+        }
+    }
 }
 
 /// A session plus the event stream it produces.

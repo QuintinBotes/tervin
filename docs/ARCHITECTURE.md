@@ -304,10 +304,13 @@ removal use `delete_branch_force`, since a squash is not ancestry. A changed sou
 kept. A cleanup failure after the recorded approval says the merge landed and retains the
 remaining checkout or branch; it cannot be retried as a second approval.
 
-Send back uses `AppState::threads`, with `task_delete`'s window-only caveat: a stored Thread id
-proves nothing is running. A live Thread receives only the person's note and the Task returns
+Send back asks the registered adapter whether it is running or accepts input for a resumable
+session. Registry membership alone survives process exit and proves no liveness. The observation
+still covers only sessions this window manages. A live Thread receives only the person's note and the Task returns
 to In progress. Without one it returns to Ready for agent, releases the old launch claim,
-and retains the note and checkout. The next consent preview includes the note and names a
+and retains the note and checkout. If delivery observes the session ending, a conditional recovery
+releases that same claim and returns the Task to Ready for agent without recording a second verdict.
+The next consent preview includes the note and names a
 fresh attempt branch, preserving the previous checkout. Reject cancels and retains the
 checkout until archive; ordinary Stop Thread also keeps a Task-owned checkout. Ownership includes the Thread claim
 when launch completion failed before storing its checkout path. Archive uses
@@ -353,6 +356,12 @@ Task body or implicit file attachments. Role rows currently have no role-file pa
 preview says explicitly; choosing a role records metadata without pretending its instructions
 were delivered. The notes path is the documented `.tervin/memory/<project>.md`, not a claim
 that this file exists or has been attached.
+
+Board launch also requires the adapter's observed termination lifecycle. Profiles without it
+remain visible with the missing Stop, Approve and Reject capability explained, and cannot be
+selected or launched. The default is unsupported; ACP, Claude Code and Codex implement the
+required shutdown observation. Model-only sessions keep their existing capability and are
+refused by Board rather than gaining an unverified shutdown implementation.
 
 The database is its own file and not `block-engine`'s. `PRAGMA user_version` is one number per
 database, so two crates migrating one file would each stamp it with their own schema version and
@@ -769,7 +778,9 @@ from command output.
 The range is 49152 through 65535, the full dynamic/private range. Its lower boundary avoids
 assigned service ports; its upper boundary is the largest port number. All 16384 numbers
 are eligible because archived Tasks keep their allocation. This is a bound on database
-claims, not a reservation against the operating system. Deleting a Task releases its number;
+claims, not a reservation against the operating system. A failed launch releases a number allocated
+by that attempt in the same transaction that releases its matching Thread claim. An allocation
+from earlier successful work is retained. Deleting a Task releases its number;
 archiving it does not, because the card can return and must not share its recorded number
 with another card. Exhaustion is a typed refusal rather than a collision.
 
@@ -783,7 +794,7 @@ without editing the Task, even after a range policy change. There is still no un
 constraint on the column: whole-row writers and external database edits can bypass this
 allocator, and it does not repair conflicting records they already wrote.
 
-The launch composition belongs to phase 3 Task 12. Its allocation seam is `ports::allocate`,
+The launch composition belongs to phase 3 Task 12. Its allocation seam is `ports::allocate_for_launch`,
 and `LaunchConfig::with_port` delivers the result as `PORT` and `TERVIN_PORT` after the
 profile environment. With no allocation it appends no pairs, leaving inherited and profile
 values alone. Empty strings would remove those variables through `apply_env`, which is the
@@ -1248,8 +1259,12 @@ the hole aims at a name the uuid means the save never touches.
 which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
 alone made two projects that each hold a `design.md` into one Spec: reviewing one gave the other
 its identity and its approval, approving one promoted the other's Tasks, and saving one wrote the
-other's row. `specs` therefore carries `project_root`, `tervin-work`'s `Store::specs` takes it and
-there is no unscoped reader, and the unique key is `(project_root, slug)`. That is schema version
+other's row. `specs` therefore carries `project_root`, `tervin-work`'s `Store::specs` takes it,
+and the unique key is `(project_root, slug)`. Every host operation by Spec id also compares its row's
+root with the canonical host root before reading or mutating the file or review state. Question
+resolution checks that the question belongs to that Spec. Specs clears its selection and pending
+responses on `projectSwitches`, so an old project's result cannot populate the new view.
+The scoped identity was introduced in schema version
 2 with the crate's first real `UPGRADES` entry, which is also what gave its migration test a
 second step to run rather than a simulated one. The frontmatter id is not the key either, and that
 is the same ruling from the other side: it is the file's claim about itself, so a file a stranger
@@ -1377,6 +1392,17 @@ that dies at any point leaves a Spec that is not approved beside a file that is 
 or the new one, and no combination of those is a claim about a document nobody agreed to. A retry
 tells the interrupted state from a save that never happened by the pair `status` and `spec_hash`:
 never started is `Approved` with a digest, interrupted is `Clarifying` with none.
+
+**Spec operations serialize across host processes**, including snapshot validation, approval,
+Task promotion and gate answers, file saves, and question reads and invalidation. The host holds
+an advisory Unix lock on a persistent sidecar beside the canonical board database; alias paths
+share the same lock. It covers the whole board because adoption starts before a Spec has an id.
+The lock file is never unlinked and is opened without following symlinks. In-memory boards use a
+process mutex because they cannot be shared across processes. SQLite writes still commit
+separately: a transaction spanning file replacement could roll back invalidation after the rename
+and restore an approval over different bytes. A killed host releases the OS lock but cannot undo
+the committed invalidation. External editors do not take this advisory lock; their edits retain
+the existing digest check on approval and changed-file indication on read.
 
 ## Compiling is not running, and one enum says which
 
@@ -2565,7 +2591,8 @@ Worth writing because a reader arriving at a board will assume otherwise. Nothin
 model pushes: `tervin-work` emits nothing, `tervin-app`'s `work.rs` emits nothing, and no
 `work://` channel exists anywhere in the tree. Every surface phase 3 built reads when it has a
 reason to. The Board reads once on mount and again when the project changes, which is why
-`projectSwitches` exists at all. Specs and Runs read when they are opened.
+`projectSwitches` exists at all. Specs also reloads on that signal and the host root refresh,
+clearing the old selection and rejecting its outstanding responses. Runs reads when opened.
 
 **That is a decision the phase did not make so much as decline to make**, and the cost is
 visible: a card moved by something other than this window is not on this window's board until
@@ -2583,4 +2610,3 @@ exactly like a thing that did not happen.
 That is the same shape as the defects phase 3 kept finding in itself: two lists that must agree
 with nothing binding them. It is recorded here rather than fixed because fixing it is a change
 to the IPC surface and wants its own plan and review.
-

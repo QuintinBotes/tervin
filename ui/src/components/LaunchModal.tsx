@@ -142,8 +142,9 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
               groups={[{ label: "Profiles", rows: preview.profiles.map((entry) => ({
                 ...row(entry.id, entry.name),
                 note: entry.note ?? entry.runtime_id,
-                ...((entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
-                  ? { unavailable: entry.note } : {}),
+                ...(entry.lifecycle_unmet !== null ? { unavailable: entry.lifecycle_unmet } :
+                  (entry.located?.kind === "not_installed" || entry.located?.kind === "unproven") && entry.note !== null
+                    ? { unavailable: entry.note } : {}),
               })) }]}
               onChange={(profileId) => change({ profileId, model: undefined })} />
           </label>

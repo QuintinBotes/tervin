@@ -76,6 +76,7 @@ impl Fixture {
         let options = HashMap::from([(
             "fixture".into(),
             LaunchOptions {
+                observed_termination: tervin_core::CapabilityLevel::Supported,
                 models: vec![LaunchChoice::new("fixture-model", "Fixture model")],
                 ..Default::default()
             },
@@ -254,6 +255,108 @@ fn a_runtime_refusal_is_a_sealed_failed_attempt_in_the_runtimes_own_words() {
         .unwrap()
         .thread_id
         .is_none());
+}
+
+#[test]
+fn a_failed_launch_releases_only_its_own_new_port_and_claim() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    // Each callback runs after the allocation committed. Returning its refusal is
+    // the ordering barrier, so no scheduler timing can make cleanup look correct.
+    for prior_success in [false, true] {
+        let f = Fixture::new();
+        let mut draft = f.draft();
+        let id = tervin_core::TaskId::from_external(&draft.task_id);
+        let old_port = if prior_success {
+            let started = attempt_launch(
+                &f.board,
+                &f.ledger,
+                &git_service::GitService::new(),
+                &f.preview(&draft),
+                |_| Ok(()),
+            )
+            .unwrap();
+            let mut completed = started.task;
+            let port = completed
+                .port
+                .expect("successful launch must retain its port");
+            completed.thread_id = None;
+            completed.status = tervin_work::TaskStatus::ReadyForAgent;
+            f.board.update_task(&completed).unwrap();
+            draft.branch = Some("task/retry".into());
+            Some(port)
+        } else {
+            None
+        };
+        let prepared = f.preview(&draft);
+        let refused = attempt_launch(
+            &f.board,
+            &f.ledger,
+            &git_service::GitService::new(),
+            &prepared,
+            |config| -> Result<(), tervin_app::commands::CommandError> {
+                let allocated = f.board.task(&id).unwrap().unwrap();
+                let port = allocated
+                    .port
+                    .expect("allocation must precede runtime start");
+                assert!(config.env.contains(&("PORT".into(), port.to_string())));
+                assert_eq!(allocated.thread_id.as_ref(), Some(&config.thread_id));
+                if let Some(old_port) = old_port {
+                    assert_eq!(port, old_port, "retry replaced its successful allocation");
+                }
+                Err(tervin_app::commands::CommandError {
+                    code: "fixture_refused".into(),
+                    message: "runtime refused after observing its allocated port".into(),
+                })
+            },
+        )
+        .err()
+        .expect("runtime must refuse after allocation");
+        assert_eq!(refused.code, "fixture_refused");
+        let after = f.board.task(&id).unwrap().unwrap();
+        assert_eq!(
+            after.port, old_port,
+            "failed launch must release its new allocation and preserve an earlier successful allocation"
+        );
+        assert!(after.thread_id.is_none(), "failed launch kept its claim");
+        assert!(!Path::new(&prepared.view.worktree).exists());
+        let rows = f.ledger.all_runs().unwrap();
+        assert_eq!(
+            rows.last().unwrap().run.outcome,
+            block_engine::run::Outcome::Failed
+        );
+    }
+
+    let f = Fixture::new();
+    let draft = f.draft();
+    let id = tervin_core::TaskId::from_external(&draft.task_id);
+    let prepared = f.preview(&draft);
+    let next_thread = tervin_core::ThreadId::new();
+    let mut handed_over = None;
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &prepared,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            let mut next = f.board.task(&id).unwrap().unwrap();
+            assert!(next.port.is_some(), "allocation must precede runtime start");
+            next.thread_id = Some(next_thread.clone());
+            f.board.update_task(&next).unwrap();
+            handed_over = Some(next);
+            Err(tervin_app::commands::CommandError {
+                code: "fixture_refused".into(),
+                message: "runtime refused after its claim was replaced".into(),
+            })
+        },
+    );
+    assert!(refused.is_err());
+    assert_eq!(
+        f.board.task(&id).unwrap(),
+        handed_over,
+        "a refused attempt cleared a replacement claim or its allocation"
+    );
 }
 
 #[test]
@@ -743,4 +846,67 @@ fn a_base_that_symlinks_the_project_outside_its_checkout_never_starts_a_runtime_
         .unwrap()
         .thread_id
         .is_none());
+}
+
+#[test]
+fn a_model_endpoint_is_refused_before_board_launch_because_termination_is_unobserved() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let f = Fixture::new();
+    let mut draft = f.draft();
+    draft.profile_id = Some("answers".into());
+    let runtime = agent_runtime::local::LocalModelRuntime::custom(
+        "answers",
+        "Answers",
+        "http://127.0.0.1:9/v1",
+    );
+    let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"answers","name":"Answers","runtime_id":"answers","binary":"","endpoint":"http://127.0.0.1:9/v1","model":"fixture-model"})).unwrap();
+    let options = HashMap::from([("answers".into(), runtime.launch_options())]);
+    let mut preview = preview_launch(
+        &f.board,
+        &git_service::GitService::new(),
+        &f.root(),
+        &f.root().join("trees"),
+        &[profile],
+        &options,
+        &draft,
+    )
+    .unwrap();
+    assert!(
+        preview
+            .view
+            .launch_unmet
+            .as_deref()
+            .is_some_and(|reason| reason.contains("termination")),
+        "Board offered a runtime whose Stop and verdict cleanup cannot observe termination: {:?}",
+        preview.view.launch_unmet
+    );
+    assert!(
+        preview.view.profiles[0]
+            .note
+            .as_deref()
+            .is_some_and(|reason| reason.contains("termination")),
+        "the profile selector must visibly name the missing lifecycle"
+    );
+    // Erasing the display refusal cannot erase the host-owned lifecycle decision.
+    preview.view.launch_unmet = None;
+    let attempt = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &preview,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("refused lifecycle reached runtime launch")
+        },
+    );
+    assert!(attempt.is_err());
+    assert!(f
+        .board
+        .task(&tervin_core::TaskId::from_external(draft.task_id))
+        .unwrap()
+        .unwrap()
+        .thread_id
+        .is_none());
+    assert!(f.ledger.all_runs().unwrap().is_empty());
 }

@@ -205,6 +205,7 @@ impl AgentRuntime for CodexRuntime {
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
         crate::runtime::LaunchOptions {
+            observed_termination: tervin_core::CapabilityLevel::Supported,
             // No list. `codex --help` says `--model` "will use config default or show
             // selection", and the CLI publishes no enumerable set — so a picker here
             // would be Tervin's guess at a catalogue, stale by the next release. An

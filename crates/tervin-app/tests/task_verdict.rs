@@ -646,9 +646,7 @@ async fn live_agent(
     f: &Fixture,
     task: &Task,
 ) -> Option<(Arc<dyn agent_runtime::runtime::AgentSession>, PathBuf)> {
-    let python = tervin_core::binaries::locate("python3")
-        .path()
-        .map(Path::to_path_buf)?;
+    let python = fixture_python()?;
     let script = f.dir.path().join("agent.py");
     let received = f.dir.path().join("received.json");
     std::fs::write(
@@ -666,6 +664,9 @@ for line in sys.stdin:
   result={'stopReason':'end_turn'}
  else: result={}
  if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
+ if method=='session/prompt' and r['params']['prompt'][0].get('text')=='Close output fixture':
+  os.close(sys.stdout.fileno())
+  while True: time.sleep(1)
 while True: time.sleep(1)
 "#,
     )
@@ -805,6 +806,7 @@ fn preview_for(f: &Fixture, task: &Task) -> work::PreparedLaunch {
     let options = HashMap::from([(
         "fixture".into(),
         agent_runtime::runtime::LaunchOptions {
+            observed_termination: tervin_core::CapabilityLevel::Supported,
             models: vec![agent_runtime::runtime::LaunchChoice::new(
                 "fixture", "Fixture",
             )],
@@ -825,4 +827,508 @@ fn preview_for(f: &Fixture, task: &Task) -> work::PreparedLaunch {
         },
     )
     .unwrap()
+}
+
+#[tokio::test]
+async fn a_registered_acp_session_that_ended_returns_ready_and_releases_its_claim() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let Some((session, _)) = live_agent(&f, &task).await else {
+        return;
+    };
+    session.shutdown_and_wait().await.unwrap();
+    assert!(!session.is_running());
+    assert!(f
+        .threads
+        .read()
+        .contains_key(task.thread_id.as_ref().unwrap()));
+    assert!(!work::live_review_threads(&f.threads).contains(task.thread_id.as_ref().unwrap()));
+    let result = f
+        .decide(&task, Verdict::SendBack, Some("Revise the boundary"))
+        .await
+        .unwrap();
+    assert_eq!(
+        result.status,
+        TaskStatus::ReadyForAgent,
+        "registry membership claimed an ended session was alive"
+    );
+    assert!(
+        result.thread_id.is_none(),
+        "ended session kept its launch claim"
+    );
+    let records = f.board.verdicts(&task.id).unwrap();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].note.as_deref(), Some("Revise the boundary"));
+    assert!(preview_for(&f, &task).view.launch_unmet.is_none());
+}
+
+/// The host still drives a real ACP pipe. This wrapper places its real process
+/// exit exactly between the host's liveness observation and the adapter's write.
+struct EndDuringDelivery(Arc<dyn agent_runtime::runtime::AgentSession>, bool);
+
+#[async_trait::async_trait]
+impl agent_runtime::runtime::AgentSession for EndDuringDelivery {
+    async fn send_input(
+        &self,
+        content: String,
+        attachments: Vec<agent_runtime::runtime::Attachment>,
+    ) -> agent_runtime::runtime::Result<()> {
+        if self.1 {
+            self.0.send_input(content, attachments).await?;
+            self.0.shutdown_and_wait().await
+        } else {
+            self.0.shutdown_and_wait().await?;
+            self.0.send_input(content, attachments).await
+        }
+    }
+    async fn interrupt(&self) -> agent_runtime::runtime::Result<()> {
+        self.0.interrupt().await
+    }
+    async fn set_permission_mode(&self, mode: &str) -> agent_runtime::runtime::Result<()> {
+        self.0.set_permission_mode(mode).await
+    }
+    fn session_metadata(&self) -> agent_runtime::runtime::SessionMetadata {
+        self.0.session_metadata()
+    }
+    fn permissions(&self) -> agent_runtime::runtime::PermissionState {
+        self.0.permissions()
+    }
+    fn diagnostics(&self) -> Vec<agent_runtime::runtime::RuntimeDiagnostic> {
+        self.0.diagnostics()
+    }
+    fn capabilities(&self) -> tervin_core::Capabilities {
+        self.0.capabilities()
+    }
+    fn is_running(&self) -> bool {
+        self.0.is_running()
+    }
+    fn accepts_input(&self) -> bool {
+        self.0.accepts_input()
+    }
+    async fn shutdown(&self) -> agent_runtime::runtime::Result<()> {
+        self.0.shutdown().await
+    }
+    async fn shutdown_and_wait(&self) -> agent_runtime::runtime::Result<()> {
+        self.0.shutdown_and_wait().await
+    }
+}
+
+async fn assert_ending_during_delivery(after_success: bool) {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let Some((session, _)) = live_agent(&f, &task).await else {
+        return;
+    };
+    assert!(session.is_running());
+    f.threads
+        .write()
+        .get_mut(task.thread_id.as_ref().unwrap())
+        .unwrap()
+        .session = Arc::new(EndDuringDelivery(session, after_success));
+    let result = f
+        .decide(&task, Verdict::SendBack, Some("Retry this exact note"))
+        .await;
+    let stored = f.board.task(&task.id).unwrap().unwrap();
+    assert_eq!(
+        stored.status,
+        TaskStatus::ReadyForAgent,
+        "delivery lost its process but left the Task in progress: {result:?}"
+    );
+    assert!(
+        stored.thread_id.is_none(),
+        "failed delivery retained the old launch claim"
+    );
+    let records = f.board.verdicts(&task.id).unwrap();
+    assert_eq!(
+        records.len(),
+        1,
+        "delivery recovery recorded another verdict"
+    );
+    assert_eq!(records[0].note.as_deref(), Some("Retry this exact note"));
+    assert!(preview_for(&f, &task)
+        .view
+        .prompt
+        .contains("Retry this exact note"));
+    assert!(Path::new(task.worktree.as_ref().unwrap()).exists());
+}
+
+fn lifecycle_runtime(kind: &str, binary: &Path) -> Arc<dyn AgentRuntime> {
+    match kind {
+        "acp" => Arc::new(agent_runtime::acp::AcpRuntime::custom(
+            "acp",
+            "ACP",
+            binary.display().to_string(),
+            vec![],
+        )),
+        "claude" => Arc::new(agent_runtime::claude::ClaudeCodeRuntime::new()),
+        "codex" => Arc::new(agent_runtime::codex::CodexRuntime::new()),
+        _ => unreachable!(),
+    }
+}
+
+fn fixture_python() -> Option<PathBuf> {
+    static PYTHON: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    PYTHON
+        .get_or_init(|| {
+            let located = tervin_core::binaries::locate("python3")
+                .path()
+                .map(Path::to_path_buf)?;
+            // A PATH entry may be a pyenv shell shim, which cannot itself serve as a
+            // shebang interpreter. Ask that executable which interpreter it selected.
+            let output = Command::new(located)
+                .args(["-c", "import sys; print(sys.executable)"])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            Some(PathBuf::from(
+                String::from_utf8(output.stdout).unwrap().trim(),
+            ))
+        })
+        .clone()
+}
+
+fn lifecycle_program(f: &Fixture, kind: &str) -> Option<(PathBuf, PathBuf)> {
+    use std::os::unix::fs::PermissionsExt;
+    let python = fixture_python()?;
+    let binary = f.dir.path().join("lifecycle-agent");
+    let pid = f.dir.path().join("lifecycle.pid");
+    let body = match kind {
+        "acp" => {
+            r#"
+for line in sys.stdin:
+ r=json.loads(line)
+ method=r.get('method')
+ if method=='initialize': result={'protocolVersion':1,'agentCapabilities':{}}
+ elif method=='session/new': result={'sessionId':'fixture'}
+ elif method=='session/prompt': result={'stopReason':'end_turn'}
+ else: result={}
+ if 'id' in r: print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
+while True: time.sleep(1)
+"#
+        }
+        "claude" => {
+            r#"
+print(json.dumps({'type':'system','subtype':'init','session_id':'fixture','cwd':os.getcwd(),'tools':[]}),flush=True)
+for line in sys.stdin:
+ r=json.loads(line)
+ if r.get('type')=='control_request': print(json.dumps({'type':'control_response','response':{'subtype':'success','request_id':r['request_id'],'response':{}}}),flush=True)
+while True: time.sleep(1)
+"#
+        }
+        "codex" => {
+            r#"
+print(json.dumps({'type':'thread.started','thread_id':'fixture'}),flush=True)
+while True: time.sleep(1)
+"#
+        }
+        _ => unreachable!(),
+    };
+    std::fs::write(&binary, format!("#!{}\nimport os,sys,json,time\nopen(os.environ['FIXTURE_PID'],'w').write(str(os.getpid()))\n{body}", python.display())).unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Some((binary, pid))
+}
+
+async fn wait_file(path: &Path) -> String {
+    // The real child provides the synchronization evidence; the bound only fails a
+    // broken fixture instead of leaving the suite waiting for a file indefinitely.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(path) {
+                if !text.is_empty() {
+                    break text;
+                }
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the real child did not publish its evidence")
+}
+
+fn assert_admitted_lifecycle(kind: &str) {
+    let executor = tokio::runtime::Runtime::new().unwrap();
+    for verdict in [None, Some(Verdict::Approve), Some(Verdict::Reject)] {
+        let Some(f) = Fixture::new() else { return };
+        let Some((binary, pid_path)) = lifecycle_program(&f, kind) else {
+            return;
+        };
+        let runtime = lifecycle_runtime(kind, &binary);
+        let task = f.task(false);
+        executor
+            .block_on(f.decide(&task, Verdict::SendBack, Some("Begin work")))
+            .unwrap();
+        let profile: agent_runtime::profile::AgentProfile = serde_json::from_value(serde_json::json!({
+                "id":"fixture", "name":"Fixture", "runtime_id":runtime.runtime_id(), "binary":binary,
+                "model":"fixture-model", "env":{"FIXTURE_PID":pid_path}
+            })).unwrap();
+        let options = HashMap::from([(runtime.runtime_id().to_string(), runtime.launch_options())]);
+        let preview = work::preview_launch(
+            &f.board,
+            &f.git,
+            &f.root(),
+            &f.dir.path().join("trees"),
+            &[profile],
+            &options,
+            &work::LaunchDraft {
+                task_id: task.id.to_string(),
+                profile_id: Some("fixture".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            preview.view.launch_unmet.is_none(),
+            "{kind} was not admitted: {:?}",
+            preview.view.launch_unmet
+        );
+        let ledger = block_engine::Store::open_in_memory().unwrap();
+        let attempt = work::attempt_launch(&f.board, &ledger, &f.git, &preview, |config| {
+            executor.block_on(runtime.launch(config)).map_err(|e| {
+                tervin_app::commands::CommandError {
+                    code: "launch".into(),
+                    message: e.to_string(),
+                }
+            })
+        })
+        .unwrap_or_else(|error| panic!("{kind} {verdict:?} launch failed: {error:?}"));
+        let mut task = attempt.task;
+        let session: Arc<dyn agent_runtime::runtime::AgentSession> =
+            attempt.launched.session.into();
+        // Retain the event receiver while the adapter runs, as the real host does.
+        let _events = attempt.launched.events;
+        let id = task.thread_id.clone().unwrap();
+        f.threads.write().insert(
+            id.clone(),
+            ThreadRuntime {
+                session,
+                profile_id: "fixture".into(),
+                runtime_id: runtime.runtime_id().into(),
+                cwd: attempt.worktree.cwd.clone(),
+            },
+        );
+        f.worktrees
+            .write()
+            .insert(id.clone(), attempt.worktree.clone());
+        let pid = executor.block_on(wait_file(&pid_path));
+        if let Some(verdict) = verdict {
+            std::fs::write(
+                attempt.worktree.path.join("source"),
+                "approved fixture change\n",
+            )
+            .unwrap();
+            git(&attempt.worktree.path, &["add", "source"]);
+            git(&attempt.worktree.path, &["commit", "-m", "agent change"]);
+            task = work::move_task(
+                &f.board,
+                f.root().to_str().unwrap(),
+                &task.id,
+                TaskStatus::InReview,
+                None,
+            )
+            .unwrap()
+            .task;
+            if verdict == Verdict::Approve {
+                hook(
+                    &f,
+                    "pre-commit",
+                    &format!("! /bin/kill -0 {pid} 2>/dev/null"),
+                );
+            }
+            let result = executor
+                .block_on(f.decide(&task, verdict, Some("Reviewed fixture")))
+                .unwrap();
+            assert_eq!(
+                result.status,
+                if verdict == Verdict::Approve {
+                    TaskStatus::Done
+                } else {
+                    TaskStatus::Cancelled
+                }
+            );
+            assert_eq!(attempt.worktree.path.exists(), verdict == Verdict::Reject);
+        } else {
+            executor
+                .block_on(work::stop_before_retirement(f.host(), &id))
+                .unwrap();
+        }
+        let remains = Command::new("/bin/kill")
+            .args(["-0", &pid])
+            .output()
+            .unwrap()
+            .status
+            .success();
+        if remains {
+            let _ = Command::new("/bin/kill").args(["-KILL", &pid]).output();
+        }
+        assert!(
+            !remains,
+            "{kind} {verdict:?} returned before its process stopped"
+        );
+        assert!(!f.threads.read().contains_key(&id));
+    }
+}
+
+#[test]
+fn admitted_acp_launch_stop_approve_and_reject_observe_process_termination() {
+    assert_admitted_lifecycle("acp");
+}
+
+#[test]
+fn admitted_claude_launch_stop_approve_and_reject_observe_process_termination() {
+    assert_admitted_lifecycle("claude");
+}
+
+#[test]
+fn admitted_codex_launch_stop_approve_and_reject_observe_process_termination() {
+    assert_admitted_lifecycle("codex");
+}
+
+#[tokio::test]
+async fn a_resumable_codex_thread_between_turns_receives_the_return_note() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(f) = Fixture::new() else { return };
+    let Some(python) = fixture_python() else {
+        return;
+    };
+    let binary = f.dir.path().join("codex-turn");
+    let received = f.dir.path().join("codex-prompt.json");
+    std::fs::write(&binary, format!("#!{}\nimport os,sys,json\nopen(os.environ['FIXTURE_PROMPT'],'w').write(json.dumps(sys.argv))\nprint(json.dumps({{'type':'thread.started','thread_id':'fixture'}}),flush=True)\nprint(json.dumps({{'type':'turn.completed','usage':{{'input_tokens':0,'output_tokens':0}}}}),flush=True)\n", python.display())).unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let task = f.task(true);
+    let runtime = agent_runtime::codex::CodexRuntime::new();
+    let mut config = LaunchConfig::new(
+        task.thread_id.clone().unwrap(),
+        task.worktree.clone().unwrap(),
+    );
+    config.binary = Some(binary.display().to_string());
+    config.prompt = Some("Initial turn".into());
+    config.env = vec![("FIXTURE_PROMPT".into(), received.display().to_string())];
+    let launched = runtime.launch(config).await.unwrap();
+    let session: Arc<dyn agent_runtime::runtime::AgentSession> = launched.session.into();
+    let _events = launched.events;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while session.is_running() || !session.accepts_input() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!session.is_running());
+    assert!(session.accepts_input());
+    std::fs::remove_file(&received).unwrap();
+    f.threads.write().insert(
+        task.thread_id.clone().unwrap(),
+        ThreadRuntime {
+            session: session.clone(),
+            profile_id: "fixture".into(),
+            runtime_id: "codex".into(),
+            cwd: task.worktree.as_ref().unwrap().into(),
+        },
+    );
+    let result = f
+        .decide(
+            &task,
+            Verdict::SendBack,
+            Some("Continue the same conversation"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.status, TaskStatus::InProgress);
+    let args: Vec<String> = serde_json::from_str(&wait_file(&received).await).unwrap();
+    assert!(args.iter().any(|arg| arg == "resume"));
+    assert!(args
+        .iter()
+        .any(|arg| arg == "Continue the same conversation"));
+    assert!(work::live_review_threads(&f.threads).contains(task.thread_id.as_ref().unwrap()));
+    session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_disconnected_acp_pipe_is_stopped_before_its_return_releases_the_claim() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let Some((session, received)) = live_agent(&f, &task).await else {
+        return;
+    };
+    session
+        .send_input("Close output fixture".into(), vec![])
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while session.is_running() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let message: serde_json::Value = serde_json::from_str(&wait_file(&received).await).unwrap();
+    let pid = message["pid"].as_str().unwrap();
+    assert!(
+        Command::new("/bin/kill")
+            .args(["-0", pid])
+            .output()
+            .unwrap()
+            .status
+            .success(),
+        "fixture must keep a process alive behind its closed stdout"
+    );
+    let result = f
+        .decide(&task, Verdict::SendBack, Some("Restart with the note"))
+        .await
+        .unwrap();
+    let remains = Command::new("/bin/kill")
+        .args(["-0", pid])
+        .output()
+        .unwrap()
+        .status
+        .success();
+    if remains {
+        session.shutdown_and_wait().await.unwrap();
+    }
+    assert!(
+        !remains,
+        "Ready for agent released a claim while its disconnected process was still alive"
+    );
+    assert_eq!(result.status, TaskStatus::ReadyForAgent);
+    assert!(result.thread_id.is_none());
+    assert!(!f
+        .threads
+        .read()
+        .contains_key(task.thread_id.as_ref().unwrap()));
+    assert!(preview_for(&f, &task).view.launch_unmet.is_none());
+}
+
+#[tokio::test]
+async fn an_acp_session_ending_during_return_delivery_does_not_strand_the_task() {
+    assert_ending_during_delivery(false).await;
+}
+
+#[tokio::test]
+async fn an_acp_session_ending_before_successful_delivery_returns_does_not_strand_the_task() {
+    assert_ending_during_delivery(true).await;
+}
+
+#[tokio::test]
+async fn an_ended_acp_pipe_refuses_delivery_before_returning_success() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let Some((session, _)) = live_agent(&f, &task).await else {
+        return;
+    };
+    session.shutdown_and_wait().await.unwrap();
+    assert!(!session.is_running());
+    let result = session
+        .send_input("The recipient has ended".into(), vec![])
+        .await;
+    assert!(
+        matches!(
+            result,
+            Err(agent_runtime::runtime::RuntimeError::SessionEnded)
+        ),
+        "ACP reported successful dispatch to a pipe it knows has ended: {result:?}"
+    );
 }

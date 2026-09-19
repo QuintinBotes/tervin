@@ -25,6 +25,16 @@ pub fn allocate(board: &Store, task_id: &TaskId) -> Result<u16, WorkError> {
     board.allocate_task_port(task_id, TASK_PORT_RANGE, Utc::now())
 }
 
+/// The allocation's ownership is observed with its write, so a refused runtime
+/// can release a new number without discarding an earlier launch's allocation.
+pub fn allocate_for_launch(
+    board: &Store,
+    task_id: &TaskId,
+    thread_id: &tervin_core::ThreadId,
+) -> Result<(u16, bool), WorkError> {
+    board.allocate_task_launch_port(task_id, thread_id, TASK_PORT_RANGE, Utc::now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -50,6 +60,30 @@ mod tests {
             .unwrap()
             .tasks
             .remove(0)
+    }
+
+    #[test]
+    fn a_lost_launch_claim_cannot_allocate_a_port_or_borrow_its_replacements_number() {
+        let board = Store::open_in_memory().unwrap();
+        let mut task = card(&board, "/project");
+        let original = tervin_core::ThreadId::new();
+        board
+            .claim_task_launch(&task, &[], None, &original)
+            .unwrap();
+        task.thread_id = Some(tervin_core::ThreadId::new());
+        board.update_task(&task).unwrap();
+        for port in [None, Some(allocate(&board, &task.id).unwrap())] {
+            task.port = port;
+            board.update_task(&task).unwrap();
+            let refused = allocate_for_launch(&board, &task.id, &original)
+                .expect_err("a replaced launch claim must not receive a port");
+            assert!(refused.to_string().contains("no longer owns"));
+            assert_eq!(
+                board.task(&task.id).unwrap().unwrap(),
+                task,
+                "a replaced claim changed its new owner's allocation"
+            );
+        }
     }
 
     #[test]

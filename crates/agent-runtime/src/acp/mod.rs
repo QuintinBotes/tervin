@@ -560,6 +560,13 @@ impl AcpRuntime {
 
 #[async_trait]
 impl AgentRuntime for AcpRuntime {
+    fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        crate::runtime::LaunchOptions {
+            observed_termination: CapabilityLevel::Supported,
+            ..Default::default()
+        }
+    }
+
     fn runtime_id(&self) -> &str {
         &self.spec.runtime_id
     }
@@ -863,6 +870,17 @@ impl Conn {
     /// Send a request and await its response. No timeout: `session/prompt` can
     /// legitimately run for many minutes.
     async fn request(&self, method: &str, params: Value) -> Result<Value> {
+        let response = self.dispatch_request(method, params).await?;
+        self.request_response(method, response).await
+    }
+
+    /// Delivery must fail at the caller when the pipe cannot accept the request.
+    /// Waiting for its response is separate because a prompt can run for minutes.
+    async fn dispatch_request(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<oneshot::Receiver<std::result::Result<Value, String>>> {
         let id = self.shared.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.shared.pending.lock().insert(id, tx);
@@ -886,7 +904,15 @@ impl Conn {
             return Err(e);
         }
 
-        match rx.await {
+        Ok(rx)
+    }
+
+    async fn request_response(
+        &self,
+        method: &str,
+        response: oneshot::Receiver<std::result::Result<Value, String>>,
+    ) -> Result<Value> {
+        match response.await {
             Ok(Ok(value)) => Ok(value),
             Ok(Err(message)) => {
                 // A JSON-RPC error carries a code and rarely a cause. The agent has
@@ -1049,15 +1075,26 @@ impl AgentSession for AcpSession {
         let events = shared.normalizer.lock().user_prompt(&content, &attachments);
         shared.emit(events);
 
-        // The prompt is awaited off-thread: the call returns as soon as the turn
-        // has started, and the stop reason arrives as an event when it ends.
+        let response = match self
+            .conn
+            .dispatch_request(
+                agent_method::SESSION_PROMPT,
+                json!({ "sessionId": session_id, "prompt": blocks }),
+            )
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                shared.turn_active.store(false, Ordering::SeqCst);
+                return Err(error);
+            }
+        };
+        // The frame reached the pipe before success is reported. Only the eventual
+        // response runs off-thread, so a broken delivery can release a Board claim.
         let conn = self.conn.clone();
         tokio::spawn(async move {
             let outcome = conn
-                .request(
-                    agent_method::SESSION_PROMPT,
-                    json!({ "sessionId": session_id, "prompt": blocks }),
-                )
+                .request_response(agent_method::SESSION_PROMPT, response)
                 .await;
             conn.shared.turn_active.store(false, Ordering::SeqCst);
 

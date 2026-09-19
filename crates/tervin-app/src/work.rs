@@ -130,8 +130,8 @@
 //! `paths::board_db()` is one file for the whole machine. A row found by slug alone made
 //! two projects that each hold a `design.md` into one Spec: reviewing one gave the other
 //! its identity and its approval, approving one promoted the other's Tasks, and saving
-//! one wrote the other's row. Every lookup in this module is scoped by the project root,
-//! and `tervin-work`'s `specs` table has no unscoped reader at all.
+//! one wrote the other's row. Every Spec file operation is scoped by the project root,
+//! and `tervin-work`'s Spec listing requires that root as well.
 //!
 //! The frontmatter id is not the key either, and that is the same ruling from the other
 //! side: it is the file's claim about itself, so a file a stranger wrote would otherwise
@@ -139,6 +139,13 @@
 //! over the original's review state on the next listing. It is stored as `declared_id`
 //! and reported: two files in one project claiming one id is a fact about the repository,
 //! and the honest answer is to say so on both rows rather than to pick a winner.
+//!
+//! Host operations by id compare the row's root with the canonical current root before
+//! any file or question access. Spec operations also hold the board's persistent lock
+//! sidecar across reads, invalidation, replacement, approval and promotion. Separate
+//! hosts share it; SQLite commits remain separate so a crash cannot restore an approval
+//! after file replacement. The lock lives beside the board, not in the project, and is
+//! never unlinked. See [`spec_operation`].
 //!
 //! ## A Task is scoped the same way, and by its own column
 //!
@@ -260,6 +267,84 @@ const TEMP_EXTENSION: &str = "tervin-tmp";
 /// short of a path a filesystem would refuse outright. The bound exists because "it is
 /// checked character by character" is not a bound on length.
 const MAX_SLUG: usize = 100;
+
+/// A board-wide gate also covers adoption, before a Spec has an id. Its file lives
+/// beside the canonical database, never in a cloned project. Never unlink it: a
+/// replacement inode would let two hosts each believe they held the same lock.
+/// SQLite writes still commit separately so a crash cannot undo invalidation after
+/// a file replacement. External editors do not participate in this host protocol.
+struct SpecOperation {
+    _file: Option<std::fs::File>,
+    _memory: Option<parking_lot::MutexGuard<'static, ()>>,
+}
+
+fn spec_operation(board: &Board) -> Result<SpecOperation> {
+    let Some(path) = board.path() else {
+        // In-memory boards cannot be shared across processes. This conservative
+        // gate also avoids retaining one registry entry for every temporary board.
+        static MEMORY: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+        return Ok(SpecOperation {
+            _file: None,
+            _memory: Some(MEMORY.lock()),
+        });
+    };
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut name = path.canonicalize()?.into_os_string();
+        name.push(".spec-lock");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            // The sidecar contains no data, but must never follow a planted link.
+            .custom_flags(libc::O_NOFOLLOW)
+            .mode(0o600)
+            .open(PathBuf::from(name))?;
+        if !file.metadata()?.is_file() {
+            return Err(CommandError::new(
+                "spec_lock",
+                "The board's Spec lock is not a regular file.",
+            ));
+        }
+        #[cfg(test)]
+        {
+            // Report actual contention so race regressions need no sleeps or guesses
+            // about whether the other worker has reached its lock yet.
+            // SAFETY: the live file owns the fd for the duration of this probe.
+            let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+            if result != 0
+                && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+            {
+                tests::spec_checkpoint(tests::SpecPoint::Contended);
+            }
+        }
+        loop {
+            // SAFETY: the open file owns this fd until the guard is dropped. flock
+            // releases on close, including when the host process is killed.
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
+                return Ok(SpecOperation {
+                    _file: Some(file),
+                    _memory: None,
+                });
+            }
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(CommandError::new("spec_lock", error));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Err(CommandError::new(
+            "spec_lock",
+            "Spec file operations need the Unix host's process lock on this build.",
+        ))
+    }
+}
 
 /// One Spec, as a row in the list.
 ///
@@ -970,8 +1055,25 @@ pub async fn gate_list(state: State<'_, Arc<AppState>>) -> Result<Vec<GateReview
     let board = state.work.clone();
     let git = state.git.clone();
     let root = state.project_root();
-    let live = state.threads.read().keys().cloned().collect();
+    let live = live_review_threads(&state.threads);
     blocking(move || list_review_gates(&board, &git, &root, &live)).await
+}
+
+/// A retained registry entry proves ownership, while the adapter observes whether
+/// another prompt can continue this session, including Codex between turns.
+pub fn live_review_threads(
+    threads: &parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
+) -> HashSet<ThreadId> {
+    threads
+        .read()
+        .iter()
+        .filter(|(_, runtime)| session_can_continue(runtime.session.as_ref()))
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+fn session_can_continue(session: &dyn agent_runtime::runtime::AgentSession) -> bool {
+    session.is_running() || session.accepts_input()
 }
 
 #[tauri::command]
@@ -1061,9 +1163,9 @@ pub async fn answer_review_gate(
 
 /// Apply the decision once, then perform the effects that cannot be in SQLite.
 ///
-/// Liveness means this window holds a session, as in `task_delete`. A Thread under a
-/// daemon this window never started is not in this map; no claim about all processes
-/// on the machine follows from its absence. Only the supplied note reaches an agent.
+/// The adapter observes liveness and resumability; a retained registration is only
+/// ownership. No claim about other processes follows from its absence. Only the
+/// supplied note reaches an agent.
 pub async fn give_verdict(
     host: VerdictHost<'_>,
     id: &TaskId,
@@ -1117,12 +1219,17 @@ pub async fn give_verdict(
             .get(id)
             .map(|runtime| (runtime.session.clone(), runtime.runtime_id.clone()))
     });
-    if verdict == Verdict::Approve {
+    let thread_live = live
+        .as_ref()
+        .is_some_and(|(session, _)| session_can_continue(session.as_ref()));
+    // A closed protocol stream can make an adapter unable to continue before its
+    // process exits. Ready for agent must not release that process's launch claim.
+    if verdict == Verdict::Approve || (verdict == Verdict::SendBack && !thread_live) {
         if let Some((session, _)) = &live {
             session.shutdown_and_wait().await.map_err(|e| {
                 CommandError::new(
                     "verdict_stop",
-                    format!("The Thread could not be stopped, so nothing was merged: {e}"),
+                    format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
                 )
             })?;
             remove_verdict_thread(&host, &task, session);
@@ -1134,7 +1241,6 @@ pub async fn give_verdict(
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
-    let thread_live = live.is_some();
     // A stopped Thread need not still have a runtime record. Naming that absence is
     // preferable to attributing its commit to whichever profile is now selected.
     let runtime_id = live
@@ -1161,8 +1267,41 @@ pub async fn give_verdict(
     let decided = decided?;
     if let Some((session, _)) = live {
         match verdict {
-            Verdict::SendBack => session.send_input(note.unwrap_or_default(), Vec::new()).await
-                .map_err(|e| CommandError::new("verdict_prompt", format!("Send back is recorded and the Task is in progress, but the Thread did not accept the note as its next prompt: {e}. Open the Thread to send it explicitly; do not repeat the verdict.")))?,
+            Verdict::SendBack if thread_live => {
+                let delivered = session
+                    .send_input(note.clone().unwrap_or_default(), Vec::new())
+                    .await;
+                // A broken pipe can precede the adapter's reaper observation. Even
+                // a successful write can finish after the process's observed exit.
+                let disconnected = matches!(
+                    &delivered,
+                    Err(agent_runtime::runtime::RuntimeError::SessionEnded)
+                ) || matches!(&delivered, Err(agent_runtime::runtime::RuntimeError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::NotConnected));
+                if disconnected || !session_can_continue(session.as_ref()) {
+                    let delivery_note = delivered
+                        .as_ref()
+                        .err()
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| "The session ended during delivery".into());
+                    // Observe termination before releasing the claim that prevents
+                    // a second agent from sharing this Task's work.
+                    session.shutdown_and_wait().await.map_err(|stop| CommandError::new("verdict_stop", format!("Send back is recorded, but {delivery_note} and the Thread could not be confirmed stopped: {stop}. Its launch claim is kept.")))?;
+                    let board = host.board.clone();
+                    let expected = decided.clone();
+                    let recovered = blocking(move || {
+                        board
+                            .recover_ended_return(&expected, chrono::Utc::now())
+                            .map_err(|e| CommandError::new("verdict_recovery", e))
+                    })
+                    .await?;
+                    remove_verdict_thread(&host, &task, &session);
+                    return Ok(recovered);
+                }
+                if let Err(error) = delivered {
+                    return Err(CommandError::new("verdict_prompt", format!("Send back is recorded and the Task is in progress, but the Thread did not accept the note as its next prompt: {error}. Open the Thread to send it explicitly; do not repeat the verdict.")));
+                }
+            }
+            Verdict::SendBack => {}
             Verdict::Reject => {
                 session.shutdown_and_wait().await.map_err(|e| CommandError::new("verdict_stop", format!("Reject is recorded and the worktree is kept, but the Thread could not be stopped: {e}")))?;
                 remove_verdict_thread(&host, &task, &session);
@@ -1596,6 +1735,7 @@ fn spec_file(root: &Path, slug: &str) -> Result<PathBuf> {
 /// row is not deleted either, for the same reason a Thread's worktree outlives its
 /// Thread: a branch somebody has not checked out yet is not a Spec that never was.
 pub fn list_specs(board: &Board, root: &Path) -> Result<Vec<SpecSummary>> {
+    let _operation = spec_operation(board)?;
     let Some(dir) = specs_dir(root, false)? else {
         return Ok(Vec::new());
     };
@@ -1827,10 +1967,11 @@ fn summarise(
 }
 
 /// The row for one id, or the error naming it.
-fn row(board: &Board, id: &SpecId) -> Result<Spec> {
+fn row(board: &Board, root: &Path, id: &SpecId) -> Result<Spec> {
     board
         .spec(id)
         .map_err(|e| CommandError::new("board_unreadable", e))?
+        .filter(|spec| spec.project_root == project_key(root))
         .ok_or_else(|| {
             CommandError::new(
                 "no_such_spec",
@@ -1845,7 +1986,7 @@ fn row(board: &Board, id: &SpecId) -> Result<Spec> {
 /// check and the bound are asked once each rather than once per command, and the text
 /// a caller shows is the text a caller parsed.
 fn open_spec(board: &Board, root: &Path, id: &SpecId) -> Result<(Spec, Snapshot)> {
-    let spec = row(board, id)?;
+    let spec = row(board, root, id)?;
     // The directory is checked even on a read: a `.tervin/specs` that has become a link
     // would otherwise be followed by every route but the save.
     specs_dir(root, false)?;
@@ -1855,6 +1996,11 @@ fn open_spec(board: &Board, root: &Path, id: &SpecId) -> Result<(Spec, Snapshot)
 
 /// One Spec in full.
 pub fn read_spec(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> {
+    let _operation = spec_operation(board)?;
+    read_spec_locked(board, root, id)
+}
+
+fn read_spec_locked(board: &Board, root: &Path, id: &SpecId) -> Result<SpecDetail> {
     let (spec, snapshot) = open_spec(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
     let parsed = snapshot.parsed();
@@ -1937,7 +2083,8 @@ fn clashing_slugs(
 /// has asked anyone to look at, and an edited one has been asked about and now has a
 /// change in it.
 pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Result<SpecDetail> {
-    let spec = row(board, id)?;
+    let _operation = spec_operation(board)?;
+    let spec = row(board, root, id)?;
     let path = spec_file(root, &spec.slug)?;
     let Some(dir) = specs_dir(root, true)? else {
         return Err(CommandError::new(
@@ -2008,7 +2155,7 @@ pub fn save_spec_text(board: &Board, root: &Path, id: &SpecId, text: &str) -> Re
         })
         .map_err(|e| CommandError::new("board_unwritable", e))?;
 
-    read_spec(board, root, id)
+    read_spec_locked(board, root, id)
 }
 
 /// Where one save's temporary file goes: the slug, a fresh uuid, and the extension.
@@ -2095,6 +2242,7 @@ pub fn approve_spec(
     id: &SpecId,
     reviewed: String,
 ) -> Result<ApprovalResult> {
+    let _operation = spec_operation(board)?;
     let (spec, snapshot) = open_spec(board, root, id)?;
     let parsed = snapshot.parsed();
     let now = chrono::Utc::now();
@@ -2106,7 +2254,7 @@ pub fn approve_spec(
             approved: false,
             refused_because: Some(because),
             promoted: 0,
-            spec: read_spec(board, root, id)?,
+            spec: read_spec_locked(board, root, id)?,
         })
     };
 
@@ -2135,9 +2283,14 @@ pub fn approve_spec(
         return refuse(blocking.join(" "));
     }
 
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Validated);
     board
         .record_approval(id, &hash, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
+
+    #[cfg(test)]
+    tests::spec_checkpoint(tests::SpecPoint::Approved);
 
     let actor = MoveActor::SpecApproval {
         spec_id: id.clone(),
@@ -2178,7 +2331,7 @@ pub fn approve_spec(
         approved: true,
         refused_because: None,
         promoted,
-        spec: read_spec(board, root, id)?,
+        spec: read_spec_locked(board, root, id)?,
     })
 }
 
@@ -2195,6 +2348,7 @@ pub fn resolve_spec_question(
     question_id: &str,
     resolution: &str,
 ) -> Result<SpecDetail> {
+    let _operation = spec_operation(board)?;
     let trimmed = resolution.trim();
     if trimmed.is_empty() {
         return Err(CommandError::new(
@@ -2203,17 +2357,28 @@ pub fn resolve_spec_question(
              answering it with nothing.",
         ));
     }
-    row(board, id)?;
+    row(board, root, id)?;
+    if !board
+        .questions(id)
+        .map_err(|e| CommandError::new("board_unreadable", e))?
+        .iter()
+        .any(|question| question.id == question_id)
+    {
+        return Err(CommandError::new(
+            "no_such_question",
+            "That question does not belong to this Spec. Read the Spec again.",
+        ));
+    }
     let now = chrono::Utc::now();
-    board
-        .resolve_question(question_id, trimmed, now)
-        .map_err(|e| CommandError::new("board_unwritable", e))?;
     // Answering a question is a change to what the Spec says, so the approval comes off
     // exactly as an edit takes it off. `SpecStatus`'s doc comment names both.
     board
         .invalidate_approval(id, now)
         .map_err(|e| CommandError::new("board_unwritable", e))?;
-    read_spec(board, root, id)
+    board
+        .resolve_question(question_id, trimmed, now)
+        .map_err(|e| CommandError::new("board_unwritable", e))?;
+    read_spec_locked(board, root, id)
 }
 
 /// What is missing from a Spec, and which of it stops an approval.
@@ -2769,6 +2934,15 @@ const ISOLATION_UNMET: &str =
 const COST_BASIS: &str =
     "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
 
+fn lifecycle_refusal(options: &agent_runtime::runtime::LaunchOptions) -> Option<String> {
+    match &options.observed_termination {
+        tervin_core::CapabilityLevel::Supported => None,
+        capability => Some(capability.note().unwrap_or(
+            "This runtime has not demonstrated termination for Board Stop, Approve and Reject. Use it in Threads instead.",
+        ).to_owned()),
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchDraft {
@@ -2793,6 +2967,7 @@ pub struct LaunchProfile {
     pub located: Option<tervin_core::binaries::Located>,
     pub note: Option<String>,
     pub conversational: bool,
+    pub lifecycle_unmet: Option<String>,
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct LaunchRole {
@@ -2851,6 +3026,7 @@ pub struct PreparedLaunch {
     thread_id: ThreadId,
     env: Vec<(String, String)>,
     runtime: Option<Arc<dyn agent_runtime::runtime::AgentRuntime>>,
+    lifecycle_unmet: Option<String>,
 }
 
 /// Tickets survive out-of-order completion of previews for the same Task. The
@@ -2989,7 +3165,10 @@ pub fn preview_launch(
         .map(|p| {
             let conversational = p.endpoint.is_some();
             let located = (!conversational).then(|| tervin_core::binaries::locate(&p.binary));
-            let note = located.as_ref().and_then(|found| found.note(&p.binary));
+            let lifecycle_unmet = options.get(&p.runtime_id).and_then(lifecycle_refusal);
+            let note = lifecycle_unmet
+                .clone()
+                .or_else(|| located.as_ref().and_then(|found| found.note(&p.binary)));
             let mut models = options
                 .get(&p.runtime_id)
                 .map(|o| o.models.clone())
@@ -3013,6 +3192,7 @@ pub fn preview_launch(
                 located,
                 note,
                 conversational,
+                lifecycle_unmet,
             }
         })
         .collect();
@@ -3060,6 +3240,8 @@ pub fn preview_launch(
         unmet = Some(
             "This profile has no structured adapter. Run it in a managed pane instead.".into(),
         );
+    } else if selected.lifecycle_unmet.is_some() {
+        unmet = selected.lifecycle_unmet.clone();
     } else if selected
         .located
         .as_ref()
@@ -3131,6 +3313,7 @@ pub fn preview_launch(
     let mut normalized_draft = draft.clone();
     normalized_draft.preview_id = None;
     let env = profile.resolved_env();
+    let lifecycle_unmet = selected.lifecycle_unmet.clone();
     Ok(PreparedLaunch { view: LaunchPreview {
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, role_id, isolation, branch,
@@ -3138,7 +3321,7 @@ pub fn preview_launch(
         mounts:vec![format!("Worktree: {worktree}. Working directory: {}. Direct host access; no container mounts or container sandbox.", working_directory.display())], worktree,
         cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_UNMET.into()) }).collect(),
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, project_subdir, thread_id, env, runtime: None })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
 }
 
 fn launch_prompt(
@@ -3187,6 +3370,9 @@ pub fn attempt_launch<T>(
     start: impl FnOnce(agent_runtime::runtime::LaunchConfig) -> Result<T>,
 ) -> Result<LaunchAttempt<T>> {
     use block_engine::run::{Actor, Gate, Outcome, Run};
+    if let Some(reason) = &prepared.lifecycle_unmet {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
     if let Some(reason) = &prepared.view.launch_unmet {
         return Err(CommandError::new("launch_unmet", reason));
     }
@@ -3237,6 +3423,7 @@ pub fn attempt_launch<T>(
         &prepared.thread_id,
     )?;
     let mut created = None;
+    let mut allocated_port = None;
     let mut submitted_prompt = view.prompt.clone();
     let attempt = (|| {
         let path = Path::new(&view.worktree);
@@ -3284,7 +3471,9 @@ pub fn attempt_launch<T>(
         worktree.cwd = cwd;
         run.cwd = worktree.cwd.display().to_string();
         run.worktree = Some(worktree.path.display().to_string());
-        let port = crate::ports::allocate(board, &prepared.task.id)?;
+        let (port, newly_allocated) =
+            crate::ports::allocate_for_launch(board, &prepared.task.id, &prepared.thread_id)?;
+        allocated_port = newly_allocated.then_some(port);
         let mut config = agent_runtime::runtime::LaunchConfig::new(
             prepared.thread_id.clone(),
             worktree.cwd.display().to_string(),
@@ -3363,7 +3552,9 @@ pub fn attempt_launch<T>(
                     message.push_str(&format!(" Branch kept: {e}"));
                 }
             }
-            if let Err(e) = board.release_task_launch(&prepared.task.id, &prepared.thread_id) {
+            if let Err(e) =
+                board.release_task_launch(&prepared.task.id, &prepared.thread_id, allocated_port)
+            {
                 message.push_str(&format!(" Launch claim could not be released: {e}"));
             }
             Err(CommandError::new(&error.code, message))
@@ -3425,6 +3616,9 @@ pub async fn task_launch(
             "The selected runtime is no longer registered.",
         )
     })?;
+    if let Some(reason) = lifecycle_refusal(&runtime.launch_options()) {
+        return Err(CommandError::new("launch_unmet", reason));
+    }
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
     let identity = runtime.identity();
@@ -3469,6 +3663,217 @@ pub async fn task_launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum SpecPoint {
+        Validated,
+        Approved,
+        Contended,
+    }
+
+    type SpecHook = Box<dyn Fn(SpecPoint)>;
+    thread_local! {
+        static SPEC_HOOK: std::cell::RefCell<Option<SpecHook>> = const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn spec_checkpoint(point: SpecPoint) {
+        SPEC_HOOK.with(|hook| {
+            if let Some(hook) = hook.borrow().as_ref() {
+                hook(point);
+            }
+        });
+    }
+
+    fn approval_interleaving(pause: SpecPoint, resolve: bool) {
+        use std::sync::mpsc;
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join(".tervin/specs")).unwrap();
+        let text = "## Requirements\n\nReviewed.\n\n## Open questions\n\n- Which option?\n";
+        let replacement = "## Requirements\n\nNobody reviewed this replacement.\n";
+        std::fs::write(root.join(".tervin/specs/test.md"), text).unwrap();
+        let path = root.join("board.sqlite3");
+        let board = Board::open(&path).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let question = read_spec(&board, root, &id).unwrap().questions[0]
+            .id
+            .clone();
+        resolve_spec_question(&board, root, &id, &question, "Initial answer").unwrap();
+        let task = board
+            .file(&tervin_work::Filing {
+                project_root: &project_key(root),
+                spec_id: Some(&id),
+                plan_id: None,
+                key_prefix: "RACE",
+                actor: &MoveActor::Person,
+                at: chrono::Utc::now(),
+                cards: &[tervin_work::NewCard {
+                    title: "Implement reviewed requirements".into(),
+                    body: String::new(),
+                    role_id: None,
+                    execution_mode: None,
+                    isolation: Isolation::Worktree,
+                }],
+            })
+            .unwrap()
+            .tasks
+            .remove(0);
+        let approving = Board::open(&path).unwrap();
+        let editing = Board::open(&path).unwrap();
+        let (paused_tx, paused_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let (progress_tx, progress_rx) = mpsc::channel();
+        let blocked = std::thread::scope(|scope| {
+            let id = &id;
+            let approval = scope.spawn(move || {
+                SPEC_HOOK.with(|hook| {
+                    *hook.borrow_mut() = Some(Box::new(move |point| {
+                        if point == pause {
+                            paused_tx.send(()).unwrap();
+                            resume_rx.recv().unwrap();
+                        }
+                    }))
+                });
+                let answer = approve_spec(&approving, root, id, block_engine::run::spec_hash(text));
+                SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+                answer.unwrap()
+            });
+            paused_rx.recv().unwrap();
+            let edit = scope.spawn(move || {
+                let contended = progress_tx.clone();
+                SPEC_HOOK.with(|hook| {
+                    *hook.borrow_mut() = Some(Box::new(move |point| {
+                        if point == SpecPoint::Contended {
+                            contended.send(true).unwrap();
+                        }
+                    }))
+                });
+                let answer = if resolve {
+                    resolve_spec_question(&editing, root, id, &question, "Revised answer")
+                } else {
+                    save_spec_text(&editing, root, id, replacement)
+                };
+                SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+                progress_tx.send(false).unwrap();
+                answer.unwrap()
+            });
+            // No sleep or scheduling race: either the real file lock reports contention,
+            // or the edit finishes while approval is paused at the chosen boundary.
+            let blocked = progress_rx.recv().unwrap();
+            resume_tx.send(()).unwrap();
+            let approval = approval.join().unwrap();
+            edit.join().unwrap();
+            assert!(approval.approved);
+            blocked
+        });
+        let current = board.spec(&id).unwrap().unwrap();
+        assert_eq!(
+            current.spec_hash, None,
+            "in-flight approval restored the invalidated digest"
+        );
+        assert_eq!(current.status, SpecStatus::Clarifying);
+        assert!(
+            blocked,
+            "invalidation finished between approval validation and task promotion"
+        );
+        assert_eq!(
+            board.task(&task.id).unwrap().unwrap().status,
+            TaskStatus::ReadyForAgent
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(".tervin/specs/test.md")).unwrap(),
+            if resolve { text } else { replacement }
+        );
+    }
+
+    #[test]
+    fn a_save_cannot_finish_inside_an_in_flight_spec_approval() {
+        approval_interleaving(SpecPoint::Validated, false);
+    }
+
+    #[test]
+    fn a_question_resolution_cannot_finish_inside_an_in_flight_spec_approval() {
+        approval_interleaving(SpecPoint::Validated, true);
+    }
+
+    #[test]
+    fn a_save_cannot_invalidate_the_approval_between_recording_and_promoting_tasks() {
+        approval_interleaving(SpecPoint::Approved, false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_operation_waits_for_another_host_even_through_a_database_symlink() {
+        use std::io::{BufRead, Write};
+        use std::process::{Command, Stdio};
+        use std::sync::mpsc;
+        let python = "/usr/bin/python3";
+        if !Path::new(python).is_file() {
+            eprintln!("skipped: independent lock owner needs /usr/bin/python3");
+            return;
+        }
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join(".tervin/specs")).unwrap();
+        std::fs::write(
+            root.join(".tervin/specs/test.md"),
+            "## Requirements\n\nOriginal.",
+        )
+        .unwrap();
+        let path = root.join("board.sqlite3");
+        let board = Board::open(&path).unwrap();
+        let id = list_specs(&board, root).unwrap()[0].id.clone();
+        let alias = root.join("alias.sqlite3");
+        std::os::unix::fs::symlink(&path, &alias).unwrap();
+        let editing = Board::open(&alias).unwrap();
+        let mut owner = Command::new(python)
+            .args([
+                "-c",
+                r#"
+import fcntl, sys
+with open(sys.argv[1], 'a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    print('locked', flush=True)
+    sys.stdin.buffer.read(1)
+"#,
+            ])
+            .arg(root.join("board.sqlite3.spec-lock"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = String::new();
+        std::io::BufReader::new(owner.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "locked");
+        let (progress_tx, progress_rx) = mpsc::channel();
+        let blocked = std::thread::scope(|scope| {
+            let edit = scope.spawn(move || {
+                let contended = progress_tx.clone();
+                SPEC_HOOK.with(|hook| {
+                    *hook.borrow_mut() = Some(Box::new(move |point| {
+                        if point == SpecPoint::Contended {
+                            contended.send(true).unwrap();
+                        }
+                    }))
+                });
+                let answer = save_spec_text(&editing, root, &id, "## Requirements\n\nChanged.");
+                SPEC_HOOK.with(|hook| *hook.borrow_mut() = None);
+                progress_tx.send(false).unwrap();
+                answer.unwrap();
+            });
+            let blocked = progress_rx.recv().unwrap();
+            owner.stdin.take().unwrap().write_all(b"x").unwrap();
+            assert!(owner.wait().unwrap().success());
+            edit.join().unwrap();
+            blocked
+        });
+        assert!(
+            blocked,
+            "a different host's Spec lock was bypassed through a database alias"
+        );
+    }
 
     /// This module's own source, for the audit check below.
     fn source_of_this_module() -> (PathBuf, String) {

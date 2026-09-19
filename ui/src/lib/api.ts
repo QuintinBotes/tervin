@@ -4911,6 +4911,7 @@ export interface LaunchProfile {
   located: Located | null;
   note: string | null;
   conversational: boolean;
+  lifecycle_unmet: string | null;
 }
 
 export interface LaunchRole {

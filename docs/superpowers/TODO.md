@@ -141,6 +141,30 @@ The branch is cut from `main` once 2d merges, per decision 23. Nothing in phase 
 - [ ] **Re-compose `ui/src/surfaces/specs/Surface.tsx` out of Glow, and delete it.** open, added by fix round 1. Phase 3 task 6 *moved* that file out of `components/` rather than deleting it, which the controller accepted as the better call: R8's first sentence says migration rather than rewrite, and re-composing it is a rewrite. What it costs, written down so whoever takes it knows before starting: `SurfaceHeader` and `RunRow` re-composed out of `design/glow/`, roughly forty existing assertions in `surfaces/specs/specs.document.dom.test.tsx` and `surfaces/history/plan-history.dom.test.tsx` that are written against the markup that is there, the `.run-*` rules in `design/base.css`, their rows in `docs/COMPONENTS.md`, and `design/surface-vocabulary.test.ts`, which imports both components by name. `prose.test.ts` also carries the last `<SurfaceHeader>` scan and the `Surface.tsx` skip beside it, and both go with the file. Until then the word *shared* is what has gone: nothing outside `surfaces/specs/` reads either component.
 - [x] Plan surface folded into Specs' proposed tasks. **The plan surface is folded in**, 2026-09-14, "The plan review moves into the Specs folder, and takes its vocabulary with it" and the commit after it (Opus): `components/PlanSurface.tsx` is `surfaces/specs/SpecsSurface.tsx` and draws as one of that surface's two regions, with `components/Surface.tsx` moved to `surfaces/specs/Surface.tsx` because its two components have one reader between them. **The proposed tasks followed in task 7**, 2026-09-14, "The transition table is one table, read from both sides" (Opus). They were held back by a plan defect rather than a choice: section 7's plan gate creates Tasks through `plan_gate_approve`, the self-review assigned that gate to task 6, and task 6's interface list named only the six `spec_*` commands, so R11 left the command with no specified signature in any task; the controller ruled in fix round 1 that the approval half is task 7's, because approving a plan creates Tasks. `proposedTasks` in `useSpecs.ts` turns the plan's unskipped steps into `ProposedTask`s, a skipped step being the reader saying it should not happen; the touched files become the card's body. The absence R10 asked for is still drawn where no Thread has proposed a plan, because there is then nothing to file and a dim button would imply a plan is waiting somewhere.
 
+**The whole-branch review of phase 3, 2026-09-19.** Five findings the per-task reviews could not
+see, two high, all fixed before the phase merged. **Two were the controller's.** R16 made a board
+row's identity its project and slug, and was applied to the board and to `tasks` and never swept
+back to Specs, which shipped before the ruling existed: a Spec save composed its path from
+whichever project the host was in now, so switching projects and saving wrote one project's file
+under another's name. *A ruling made mid-phase is only as good as the sweep behind it.* And the
+Task 13 map said the only honest source of a Thread being alive is the registry rather than a
+stored column, which was half right: registration survives the process exiting and the adapters
+report that exit through `is_running`, which the lookup never consulted, so Send back recorded
+progress against a dead session and stranded the Task. Liveness is the adapter's observation.
+The other three: an approval could restore an approval a concurrent save had invalidated,
+defeating the point of task 6's fix, which had tested the read-then-approve race and not the
+approve-then-save one; the board admitted a runtime whose shutdown it could not drive, so a
+verdict recorded a cancellation it then failed to carry out, which is fake feature parity; and a
+port was committed before the runtime started and never released when it refused. The lifecycle
+refusal is keyed on an `observed_termination` capability rather than a hardcoded list, which is
+the honesty rule's own mechanism.
+
+**A known intermittent, recorded because it could not be caught.** One interface test has failed
+on a first run and passed on re-run across four separate tasks, never the same test twice and
+never naming itself: counts of two, one, one and zero across consecutive runs of an unchanged
+tree, including under the verbose reporter. It is real and it is somewhere in a worker that
+recovers. Chasing it further was costing more than it was worth.
+
 ## Phase 4: isolation and providers (spec 9, 7)
 
 - [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. open.

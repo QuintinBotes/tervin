@@ -497,3 +497,109 @@ fn a_spec_path_that_has_become_a_link_is_reported_rather_than_read() {
         "a path that is not a regular file was read with nothing said"
     );
 }
+
+fn refuse_another_projects_spec(operation: &str) {
+    let first = Project::new();
+    let second = Project::new();
+    let board = board(first.root());
+    let text = format!("{SPEC}\n## Open questions\n\n- Which option?\n");
+    let first_path = first.write("shared.md", &text);
+    let second_path = second.write("shared.md", &text);
+    let id = work::list_specs(&board, first.root()).unwrap()[0]
+        .id
+        .clone();
+    let other_id = work::list_specs(&board, second.root()).unwrap()[0]
+        .id
+        .clone();
+    let detail = work::read_spec(&board, first.root(), &id).unwrap();
+    let question = detail.questions[0].id.clone();
+    work::resolve_spec_question(&board, first.root(), &id, &question, "Reviewed option").unwrap();
+    let before = board.spec(&id).unwrap().unwrap();
+    let other_before = board.spec(&other_id).unwrap().unwrap();
+    let questions_before = board.questions(&id).unwrap();
+
+    // The selection is A's id while the host now points at B. Equal slugs and equal
+    // bytes make accidental reads and approval succeed unless identity is checked.
+    let result = match operation {
+        "read" => work::read_spec(&board, second.root(), &id).map(|_| ()),
+        "save" => {
+            work::save_spec_text(&board, second.root(), &id, "Unreviewed replacement").map(|_| ())
+        }
+        "approve" => work::approve_spec(
+            &board,
+            second.root(),
+            &id,
+            block_engine::run::spec_hash(&text),
+        )
+        .map(|_| ()),
+        "resolve" => work::resolve_spec_question(
+            &board,
+            second.root(),
+            &id,
+            &question,
+            "Other project's answer",
+        )
+        .map(|_| ()),
+        "validate" => work::validate_spec(&board, second.root(), &id).map(|_| ()),
+        _ => unreachable!(),
+    };
+    assert!(
+        result.is_err(),
+        "{operation} accepted a Spec from another project"
+    );
+    assert_eq!(result.unwrap_err().code, "no_such_spec");
+    assert_eq!(board.spec(&id).unwrap().unwrap(), before);
+    assert_eq!(board.spec(&other_id).unwrap().unwrap(), other_before);
+    assert_eq!(board.questions(&id).unwrap(), questions_before);
+    assert_eq!(std::fs::read_to_string(first_path).unwrap(), text);
+    assert_eq!(std::fs::read_to_string(second_path).unwrap(), text);
+}
+
+#[test]
+fn reading_a_spec_after_switching_projects_refuses_the_previous_selection() {
+    refuse_another_projects_spec("read");
+}
+
+#[test]
+fn saving_a_spec_after_switching_projects_cannot_write_either_project() {
+    refuse_another_projects_spec("save");
+}
+
+#[test]
+fn approving_a_spec_after_switching_projects_cannot_approve_the_previous_selection() {
+    refuse_another_projects_spec("approve");
+}
+
+#[test]
+fn resolving_a_question_after_switching_projects_cannot_change_the_previous_spec() {
+    refuse_another_projects_spec("resolve");
+}
+
+#[test]
+fn validating_a_spec_after_switching_projects_refuses_the_previous_selection() {
+    refuse_another_projects_spec("validate");
+}
+
+#[test]
+fn resolving_a_question_cannot_mutate_another_specs_review_state() {
+    let project = Project::new();
+    let board = board(project.root());
+    let text = format!("{SPEC}\n## Open questions\n\n- Which option?\n");
+    project.write("first.md", &text);
+    project.write("second.md", &text);
+    let specs = work::list_specs(&board, project.root()).unwrap();
+    let first = &specs[0].id;
+    let second = &specs[1].id;
+    let questions = board.questions(second).unwrap();
+    let before = board.spec(first).unwrap().unwrap();
+    let result = work::resolve_spec_question(
+        &board,
+        project.root(),
+        first,
+        &questions[0].id,
+        "Wrong owner",
+    );
+    assert!(result.is_err(), "a Spec resolved another Spec's question");
+    assert_eq!(board.questions(second).unwrap(), questions);
+    assert_eq!(board.spec(first).unwrap().unwrap(), before);
+}

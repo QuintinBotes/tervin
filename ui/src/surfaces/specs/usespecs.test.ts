@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { resetWorkspace } from "../../app.harness";
-import type { ThreadView } from "../../lib/store";
+import { useWorkspace, type ThreadView } from "../../lib/store";
 import { SPEC_STATUS_WORD, proposedPlan, specsHeader, useSpecs } from "./useSpecs";
 
 function thread(placement: unknown): ThreadView {
@@ -32,6 +32,7 @@ function thread(placement: unknown): ThreadView {
 
 beforeEach(() => {
   resetWorkspace();
+  useWorkspace.setState({ projectSwitches: 0 });
   vi.restoreAllMocks();
 });
 
@@ -276,6 +277,201 @@ function detailOf(over: Partial<api.SpecDetail> = {}): api.SpecDetail {
     ...over,
   };
 }
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("Specs belong to the project whose files were read", () => {
+  const plan = proposedPlan("thr_a", "2026-09-18T09:00:00Z", [
+    { description: "Implement the reviewed change", touches: [], skipped: false },
+  ]);
+
+  async function selected() {
+    const a = detailOf();
+    vi.spyOn(api, "specList").mockResolvedValue([a.summary]);
+    vi.spyOn(api, "specRead").mockResolvedValue(a);
+    const hook = renderHook(() => useSpecs());
+    await act(async () => hook.result.current.select(a.summary.id));
+    return { ...hook, a };
+  }
+
+  it("clears_the_selection_draft_refusal_and_pending_operation_when_a_project_switch_begins", async () => {
+    const { result, a } = await selected();
+    vi.spyOn(api, "specApprove").mockResolvedValue({
+      approved: false,
+      refused_because: "Resolve the question in project A",
+      promoted: 0,
+      spec: a,
+    });
+    const save = deferred<api.SpecDetail>();
+    vi.spyOn(api, "specSave").mockReturnValue(save.promise);
+    await act(async () => result.current.approve());
+    await act(async () => result.current.edit("Project A's draft"));
+    await act(async () => result.current.save());
+    expect(result.current.busy).toBe(true);
+    expect(result.current.refusal).not.toBeNull();
+
+    act(() => useWorkspace.getState().beginProjectSwitch());
+
+    expect(result.current.selectedId, "the previous project's Spec is still selected").toBeNull();
+    expect(result.current.detail).toBeNull();
+    expect(result.current.draft).toBeNull();
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.busy).toBe(false);
+    await act(async () => save.resolve(a));
+  });
+
+  it.each(["success", "failure"] as const)(
+    "discards_a_previous_projects_list_%s_before_the_new_list_answers",
+    async (outcome) => {
+      const oldList = deferred<api.SpecSummary[]>();
+      const newList = deferred<api.SpecSummary[]>();
+      vi.spyOn(api, "specList").mockReturnValueOnce(oldList.promise).mockReturnValue(newList.promise);
+      const { result } = renderHook(() => useSpecs());
+      act(() => useWorkspace.getState().beginProjectSwitch());
+      await act(async () => {
+        if (outcome === "success") oldList.resolve([summary()]);
+        else oldList.reject(new Error("Project A's list failed"));
+      });
+      expect(result.current.specs, "a previous project's list landed after the switch").toEqual([]);
+      expect(result.current.problem, "a previous project's list error landed after the switch").toBeNull();
+      expect(result.current.loaded).toBe(false);
+      const b = summary({ id: "spec_b", project_root: "/other" });
+      await act(async () => newList.resolve([b]));
+      expect(result.current.specs).toEqual([b]);
+      expect(result.current.loaded).toBe(true);
+    },
+  );
+
+  it.each(["success", "failure"] as const)(
+    "discards_a_previous_projects_selection_%s_without_a_new_selection",
+    async (outcome) => {
+      vi.spyOn(api, "specList").mockResolvedValue([]);
+      const reading = deferred<api.SpecDetail>();
+      vi.spyOn(api, "specRead").mockReturnValue(reading.promise);
+      const { result } = renderHook(() => useSpecs());
+      act(() => result.current.select("spec_1"));
+      act(() => useWorkspace.getState().beginProjectSwitch());
+      await act(async () => {
+        if (outcome === "success") reading.resolve(detailOf());
+        else reading.reject(new Error("Project A's read failed"));
+      });
+      expect(result.current.detail, "a previous project's document reappeared after the switch").toBeNull();
+      expect(result.current.problem, "a previous project's read error appeared after the switch").toBeNull();
+    },
+  );
+
+  for (const operation of ["save", "approve", "resolve", "revalidate", "fileProposedTasks"] as const) {
+    for (const outcome of ["success", "failure"] as const) {
+      it(`discards_the_old_projects_${operation}_${outcome}_without_finishing_the_new_projects_save`, async () => {
+        const { result, a } = await selected();
+        const oldOperation = deferred<void>();
+        const newSave = deferred<api.SpecDetail>();
+        const b = detailOf({ summary: summary({ id: "spec_b", project_root: "/other" }), text: "B on disk" });
+        const save = vi.spyOn(api, "specSave").mockReturnValue(newSave.promise);
+        if (operation === "save") {
+          save.mockImplementationOnce(async () => { await oldOperation.promise; return a; });
+          await act(async () => result.current.edit("A submitted"));
+        } else if (operation === "approve") {
+          vi.spyOn(api, "specApprove").mockImplementation(async () => {
+            await oldOperation.promise;
+            return { approved: false, refused_because: "A was refused", promoted: 0, spec: a };
+          });
+        } else if (operation === "resolve") {
+          vi.spyOn(api, "specResolveQuestion").mockImplementation(async () => {
+            await oldOperation.promise;
+            return a;
+          });
+        } else if (operation === "revalidate") {
+          vi.spyOn(api, "specValidate").mockImplementation(async () => {
+            await oldOperation.promise;
+            return [{ kind: "section", message: "A's finding", blocks_approval: false }];
+          });
+        } else {
+          vi.spyOn(api, "planGateApprove").mockImplementation(async () => {
+            await oldOperation.promise;
+            return { created: [], replayed: false, status: "backlog" };
+          });
+        }
+        act(() => {
+          if (operation === "resolve") result.current.resolve("question_a", "A's resolution");
+          else if (operation === "fileProposedTasks") result.current.fileProposedTasks(plan);
+          else result.current[operation]();
+        });
+        expect(result.current.busy).toBe(true);
+        vi.mocked(api.specList).mockResolvedValue([b.summary]);
+        vi.mocked(api.specRead).mockResolvedValue(b);
+        await act(async () => useWorkspace.getState().beginProjectSwitch());
+        await act(async () => result.current.select(b.summary.id));
+        await act(async () => result.current.edit("B's unsaved text"));
+        act(() => result.current.save());
+        const readsBeforeOldAnswer = vi.mocked(api.specRead).mock.calls.length;
+        await act(async () => {
+          if (outcome === "success") oldOperation.resolve();
+          else oldOperation.reject(new Error("A's operation failed"));
+        });
+
+        expect(result.current.busy, "the old operation's completion cleared the new project's pending save").toBe(true);
+        expect(result.current.detail).toEqual(b);
+        expect(result.current.draft).toBe("B's unsaved text");
+        expect(result.current.refusal).toBeNull();
+        expect(useWorkspace.getState().notices, "a previous project's operation announced itself in the new project").toEqual([]);
+        expect(api.specRead, "filing in the previous project started a read against the new host root").toHaveBeenCalledTimes(readsBeforeOldAnswer);
+        await act(async () => newSave.resolve({ ...b, text: "B's unsaved text" }));
+        expect(result.current.busy).toBe(false);
+        expect(result.current.draft).toBeNull();
+      });
+    }
+  }
+
+  it("refuses_old_action_closures_as_soon_as_the_switch_begins_before_react_renders", async () => {
+    const { result } = await selected();
+    const clean = result.current;
+    await act(async () => result.current.edit("A's unsaved text"));
+    const dirty = result.current;
+    const save = vi.spyOn(api, "specSave").mockResolvedValue(detailOf());
+    const approve = vi.spyOn(api, "specApprove").mockResolvedValue({ approved: true, refused_because: null, promoted: 0, spec: detailOf() });
+    const resolve = vi.spyOn(api, "specResolveQuestion").mockResolvedValue(detailOf());
+    const validate = vi.spyOn(api, "specValidate").mockResolvedValue([]);
+    const file = vi.spyOn(api, "planGateApprove").mockResolvedValue({ created: [], replayed: false, status: "backlog" });
+    const reads = vi.mocked(api.specRead).mock.calls.length;
+    await act(async () => {
+      useWorkspace.getState().beginProjectSwitch();
+      dirty.save();
+      clean.approve();
+      clean.resolve("question_a", "A's answer");
+      clean.revalidate();
+      clean.fileProposedTasks(plan);
+      clean.select("spec_1");
+      dirty.edit("A's late edit");
+    });
+    expect(save, "a stale Save closure crossed the project boundary").not.toHaveBeenCalled();
+    expect(approve).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(file).not.toHaveBeenCalled();
+    expect(api.specRead).toHaveBeenCalledTimes(reads);
+    expect(result.current.draft).toBeNull();
+  });
+
+  it("forgets_filed_plan_state_when_the_reader_switches_away_and_back", async () => {
+    const { result } = await selected();
+    vi.spyOn(api, "planGateApprove").mockResolvedValue({ created: [], replayed: false, status: "backlog" });
+    await act(async () => result.current.fileProposedTasks(plan));
+    expect(result.current.planWasFiled(plan)).toBe(true);
+    await act(async () => useWorkspace.getState().beginProjectSwitch());
+    await act(async () => useWorkspace.getState().beginProjectSwitch());
+    await act(async () => result.current.select("spec_1"));
+    expect(result.current.planWasFiled(plan), "the new project's selection inherited stale filing state").toBe(false);
+  });
+});
 
 describe("what the Specs hook does with two answers and one reader", () => {
   it("does_not_let_an_earlier_read_land_on_a_later_selection", async () => {
