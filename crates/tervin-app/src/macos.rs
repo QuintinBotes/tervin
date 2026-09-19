@@ -1242,48 +1242,165 @@ pub mod menu_bar {
 
     /// The Tervin mark, on the 128-unit grid the brand geometry is drawn on.
     ///
-    /// The same two shapes as `ui/src/components/Mark.tsx`: a prompt chevron and the
-    /// block caret after it. **This is the second mark this constant has held, and the
-    /// first one outlived its replacement here by a release.** `Mark.tsx` stopped drawing
-    /// two tapered halves around a seam when the accent went violet; this rasteriser kept
-    /// drawing them, so the menu bar showed a mark the application no longer used
-    /// anywhere else. Copied rather than derived, which is what let them drift: the
-    /// authoritative asset is an SVG path in a React component and this is a rasteriser
-    /// in Rust, and nothing compares the two.
+    /// **Derived from `docs/superpowers/specs/assets/tervin-mark.svg` rather than drawn
+    /// again**, which is the whole point of this rewrite. The two rounded bars are that
+    /// file's own two rects, on its 64-unit grid, scaled by two and rotated about its own
+    /// centres: the crossbar by -7 degrees and the stem by 19.
     ///
-    /// `Mark.tsx` strokes its chevron; a rasteriser fills polygons, so the stroke is
-    /// written out as its outline. Thirteen units wide with square caps and a miter join,
-    /// which is what produces the long point at 75.6 — the miter is the shape, and
-    /// rounding the join here would make the menu bar's mark a different one from the
-    /// interface's.
+    /// **This is the third mark this constant has held and the second time it drifted.**
+    /// The comment it replaces said so about the first: the mark was "copied rather than
+    /// derived, which is what let them drift", and then the accent went violet, `Mark.tsx`
+    /// became the two-bar T, and this rasteriser went on drawing a prompt chevron and a
+    /// block caret for two phases while the application used the T everywhere else. The
+    /// menu bar was the one place the old brand survived, which is exactly the failure the
+    /// previous comment predicted and did not prevent.
     ///
-    /// Flat black loses the accent that separates the caret from the chevron, which is
-    /// what a template image is: macOS reads the alpha and paints the shape in whatever
-    /// the menu bar's own colour is. At 18 points the two read as a chevron with a mark
-    /// beside it, which is the intended reading — an icon is recognised by outline and
-    /// never by detail.
-    const CHEVRON: &[(f32, f32)] = &[
-        (28.8, 38.3),
-        (56.4, 64.0),
-        (28.8, 89.7),
-        (37.7, 99.2),
-        (75.6, 64.0),
-        (37.7, 28.8),
+    /// Nothing compares these numbers with the SVG, and that is still true. What changed
+    /// is only that they now come from it, and the arcs are written out because this fills
+    /// polygons: a rounded rect is its four corner arcs at fourteen segments each, which
+    /// is past the point where more segments change a pixel at eighteen points.
+    ///
+    /// Flat black, because a template image is alpha only: macOS paints the shape in
+    /// whatever colour the menu bar is using, which is what keeps it legible in a light
+    /// bar, a dark one and under a desktop tint.
+    const BAR: &[(f32, f32)] = &[
+        (107.7, 29.9),
+        (107.8, 31.1),
+        (107.7, 32.3),
+        (107.5, 33.6),
+        (107.2, 34.8),
+        (106.7, 35.9),
+        (106.1, 37.0),
+        (105.4, 38.0),
+        (104.6, 38.9),
+        (103.7, 39.8),
+        (102.7, 40.5),
+        (101.6, 41.1),
+        (100.5, 41.6),
+        (99.3, 41.9),
+        (98.1, 42.1),
+        (36.6, 49.7),
+        (35.3, 49.8),
+        (34.1, 49.7),
+        (32.9, 49.5),
+        (31.7, 49.2),
+        (30.6, 48.7),
+        (29.5, 48.1),
+        (28.5, 47.4),
+        (27.5, 46.6),
+        (26.7, 45.7),
+        (26.0, 44.7),
+        (25.4, 43.6),
+        (24.9, 42.5),
+        (24.5, 41.3),
+        (24.3, 40.1),
+        (24.3, 40.1),
+        (24.2, 38.9),
+        (24.3, 37.7),
+        (24.5, 36.4),
+        (24.8, 35.2),
+        (25.3, 34.1),
+        (25.9, 33.0),
+        (26.6, 32.0),
+        (27.4, 31.1),
+        (28.3, 30.2),
+        (29.3, 29.5),
+        (30.4, 28.9),
+        (31.5, 28.4),
+        (32.7, 28.1),
+        (33.9, 27.9),
+        (95.4, 20.3),
+        (96.7, 20.2),
+        (97.9, 20.3),
+        (99.1, 20.5),
+        (100.3, 20.8),
+        (101.4, 21.3),
+        (102.5, 21.9),
+        (103.5, 22.6),
+        (104.5, 23.4),
+        (105.3, 24.3),
+        (106.0, 25.3),
+        (106.6, 26.4),
+        (107.1, 27.5),
+        (107.5, 28.7),
+        (107.7, 29.9),
     ];
-    const CARET: &[(f32, f32)] = &[(76.0, 76.0), (96.0, 76.0), (96.0, 90.0), (76.0, 90.0)];
+
+    const STEM: &[(f32, f32)] = &[
+        (67.3, 101.2),
+        (66.8, 102.4),
+        (66.2, 103.4),
+        (65.5, 104.5),
+        (64.7, 105.4),
+        (63.8, 106.2),
+        (62.8, 106.9),
+        (61.7, 107.5),
+        (60.5, 108.0),
+        (59.4, 108.3),
+        (58.1, 108.6),
+        (56.9, 108.6),
+        (55.7, 108.6),
+        (54.5, 108.4),
+        (53.3, 108.0),
+        (53.3, 108.0),
+        (52.1, 107.6),
+        (51.1, 107.0),
+        (50.0, 106.3),
+        (49.1, 105.5),
+        (48.3, 104.5),
+        (47.6, 103.5),
+        (47.0, 102.5),
+        (46.5, 101.3),
+        (46.1, 100.1),
+        (45.9, 98.9),
+        (45.9, 97.7),
+        (45.9, 96.5),
+        (46.1, 95.2),
+        (46.5, 94.1),
+        (62.7, 46.8),
+        (63.2, 45.6),
+        (63.8, 44.6),
+        (64.5, 43.5),
+        (65.3, 42.6),
+        (66.2, 41.8),
+        (67.2, 41.1),
+        (68.3, 40.5),
+        (69.5, 40.0),
+        (70.6, 39.7),
+        (71.9, 39.4),
+        (73.1, 39.4),
+        (74.3, 39.4),
+        (75.5, 39.6),
+        (76.7, 40.0),
+        (76.7, 40.0),
+        (77.9, 40.4),
+        (78.9, 41.0),
+        (80.0, 41.7),
+        (80.9, 42.5),
+        (81.7, 43.5),
+        (82.4, 44.5),
+        (83.0, 45.5),
+        (83.5, 46.7),
+        (83.9, 47.9),
+        (84.1, 49.1),
+        (84.1, 50.3),
+        (84.1, 51.5),
+        (83.9, 52.8),
+        (83.5, 53.9),
+    ];
 
     /// The horizontal centre of the mark on the grid.
     ///
     /// Stated rather than assumed to be 64. The seam mark was symmetric about the grid's
     /// middle and this one is not — the caret hangs off the chevron's right — so a window
     /// centred on 64 would have clipped the chevron's left cap.
-    const MARK_CENTRE_X: f32 = 62.4;
+    const MARK_CENTRE_X: f32 = 66.0;
 
     /// The vertical slice of the grid the bitmap shows: the mark, plus four units of
     /// clear space above and below it. Any less and the mark touches the menu bar's
     /// edges; any more and it shrinks inside a status item that is already small.
-    const VIEW_TOP: f32 = 24.8;
-    const VIEW_HEIGHT: f32 = 78.4;
+    const VIEW_TOP: f32 = 16.2;
+    const VIEW_HEIGHT: f32 = 96.4;
 
     /// Samples per pixel edge, so sixteen per pixel.
     ///
@@ -1313,7 +1430,7 @@ pub mod menu_bar {
                             view_left + view_width * (px as f32 + subpixel(sx)) / MARK_WIDTH as f32;
                         let y = VIEW_TOP
                             + VIEW_HEIGHT * (py as f32 + subpixel(sy)) / MARK_HEIGHT as f32;
-                        if inside(CHEVRON, x, y) || inside(CARET, x, y) {
+                        if inside(BAR, x, y) || inside(STEM, x, y) {
                             covered += 1;
                         }
                     }
