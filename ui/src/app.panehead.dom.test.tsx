@@ -1,14 +1,20 @@
 /**
  * @vitest-environment jsdom
  *
- * The line the well opens with, and the four things it is not allowed to say.
+ * The line a split's wells open with, and the four things it is not allowed to say.
  *
- * The redesign gives every pane a 29px header — `pane 1`, the directory, `focused`, and
- * at the right-hand end what Tervin can see of the shell. It is the only thing on the
- * terminal surface that describes a *pane* rather than reporting what is happening
- * inside one, and every field in it is a claim that can be got wrong in the direction
- * this product cares about: the reference build ends the row `zsh · shell integration
- * on · 3 runs`, and two of those three are facts Tervin holds while the third is not.
+ * A 29px header — `pane 1`, the directory, `focused`, and at the right-hand end what
+ * Tervin can see of the shell. It is the only thing on the terminal surface that describes
+ * a *pane* rather than reporting what is happening inside one, and every field in it is a
+ * claim that can be got wrong in the direction this product cares about: the reference
+ * build ends the row `zsh · shell integration on · 3 runs`, and two of those three are
+ * facts Tervin holds while the third is not.
+ *
+ * **R3: the band is drawn only where the tab holds more than one pane**, so almost every
+ * test here opens a split before it reads a header. That is a fixture change rather than
+ * a change to any claim below — the row says the same things about the same pane — and
+ * the claim about *when* the band exists at all is its own describe at the foot of this
+ * file.
  *
  * So the assertions here are mostly refusals:
  *
@@ -45,8 +51,11 @@ import { keyContextFor, useWorkspace, type Pane } from "./lib/store";
 import { buildSnapshot, parseSnapshot, planRestore } from "./lib/session";
 import { paneUsesAltScreen } from "./components/TerminalPane";
 
-/** Whatever the pane last handed `ptySpawn` to deliver PTY output through. */
+/** What the *first* pane handed `ptySpawn` to deliver PTY output through. */
 let feed: ((bytes: Uint8Array) => void) | null = null;
+
+/** How many sessions have been asked for, so each answer carries a backend id of its own. */
+let spawned = 0;
 
 /** What a program sends when it claims the whole terminal, and what it sends giving it back. */
 const CLAIMS_THE_GRID = "\x1b[?1049h";
@@ -69,10 +78,16 @@ beforeEach(() => {
   vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
   vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
   vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
+  spawned = 0;
   vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-    feed = onOutput;
+    spawned += 1;
+    // The *first* pane's callback, not the last one to spawn. Every test here opens a
+    // split, so a plain assignment would leave `feed` pointing at pane 2 while the test
+    // holds pane 1's id — bytes written into the header's subject would land in the pane
+    // beside it and the wait on them would never come back.
+    feed ??= onOutput;
     return {
-      pane_id: "backend_head",
+      pane_id: `backend_head_${spawned}`,
       shell: "zsh",
       integration_installed: true,
       integration_note: null,
@@ -124,28 +139,42 @@ async function openWorkspace(): Promise<string> {
   return paneId;
 }
 
+/**
+ * A second pane in the tab, because R3 draws the header only where there is more than one.
+ *
+ * Through the chord rather than through the store, for the reason the ordering test below
+ * gives: a pane pushed in from outside would be asserting the fixture's own arrangement,
+ * and what every test here reads is the row the real split produces. Idempotent — a header
+ * on screen means the tab is already split — so a test that calls it twice gets one split,
+ * which matters where the fixture helper is called once per case.
+ */
+async function splitTheTab(): Promise<void> {
+  if (heads().length > 0) return;
+  const before = useWorkspace.getState().tabs[0]?.activePaneId;
+  act(() => {
+    pressKey(paneInput(), "d", { meta: true });
+  });
+  await waitFor(() => expect(heads().length).toBe(2));
+  // The keyboard back where it was. A split gives it to the pane it just made, which is
+  // right in the product and wrong as a fixture: every test here holds pane 1's id and
+  // reads pane 1's header, and a helper that left `activePaneId` on pane 2 would silently
+  // point a later `openWorkspace()` at the wrong pane.
+  if (before) act(() => useWorkspace.getState().setActivePane(before));
+}
+
 describe("what the well's header says about its pane", () => {
   it("names_a_pane_by_its_place_in_the_tab_and_marks_only_the_one_with_the_keyboard", async () => {
     await openWorkspace();
-    expect(reads()).toContain("pane 1");
-    // The word, not only the ring. A state carried by a colour alone is the thing this
-    // product's own rule refuses, and the accent outline on the well is exactly that
-    // until something beside it says which state it means.
-    expect(heads()[0]!.textContent).toContain("focused");
-
-    // Through the chord rather than through the store, because the ordering under test
-    // is the one a split produces and a pane pushed in from outside would be asserting
-    // the fixture's own arrangement.
-    act(() => {
-      pressKey(paneInput(), "d", { meta: true });
-    });
-    await waitFor(() => expect(heads().length).toBe(2));
+    await splitTheTab();
 
     // Numbered by the walk over the tab's own tree, which is the order the chords step
     // through — not by mount order, and not by which one is selected.
     expect(reads(0)).toContain("pane 1");
     expect(reads(1)).toContain("pane 2");
 
+    // The word, not only the ring. A state carried by a colour alone is the thing this
+    // product's own rule refuses, and the accent outline on the well is exactly that
+    // until something beside it says which state it means.
     const focused = heads().filter((head) =>
       head.querySelector('[data-testid="pane-head-focused"]'),
     );
@@ -153,6 +182,7 @@ describe("what the well's header says about its pane", () => {
       focused.length,
       "the keyboard is in one pane, so exactly one header may say so",
     ).toBe(1);
+    expect(focused[0]!.textContent).toContain("focused");
   });
 
   it("says_what_it_can_see_of_the_shell_before_the_session_has_answered_too", async () => {
@@ -164,9 +194,12 @@ describe("what the well's header says about its pane", () => {
     // state the test can stand still in rather than a race it has to win.
     const held: { answer: (() => void) | null } = { answer: null };
     vi.spyOn(api, "ptySpawn").mockImplementation(async (_request, onOutput) => {
-      feed = onOutput;
+      feed ??= onOutput;
       await new Promise<void>((resolve) => {
-        held.answer = resolve;
+        // The first pane's, which is the one the header under test belongs to. The split
+        // below asks for a second session and that one is never answered, which is fine
+        // and is not what is being read.
+        held.answer ??= resolve;
       });
       return {
         pane_id: "backend_slow",
@@ -178,6 +211,7 @@ describe("what the well's header says about its pane", () => {
 
     await mountApp();
     await waitFor(() => expect(held.answer).not.toBeNull());
+    await splitTheTab();
     expect(reads()).toContain("no session yet");
     expect(reads()).not.toContain("shell integration on");
     const before = factCount();
@@ -194,6 +228,7 @@ describe("what the well's header says about its pane", () => {
 
   it("reports_what_is_running_and_never_a_total_it_cannot_defend", async () => {
     const paneId = await openWorkspace();
+    await splitTheTab();
 
     // Nothing is running, so the slot is absent rather than drawn as a zero — and there
     // is no total anywhere in the line. The reference build ends this row `· 3 runs`,
@@ -214,6 +249,7 @@ describe("what the well's header says about its pane", () => {
 
   it("moves_nothing_in_the_row_when_the_pane_changes_wells", async () => {
     const paneId = await openWorkspace();
+    await splitTheTab();
     await waitFor(() => expect(reads()).toContain("shell integration on"));
     const before = factCount();
 
@@ -244,6 +280,7 @@ describe("what the well's header says about its pane", () => {
 
   it("says_no_prompt_marks_rather_than_going_quiet_about_a_pane_it_cannot_read", async () => {
     const paneId = await openWorkspace();
+    await splitTheTab();
     await waitFor(() => expect(reads()).toContain("shell integration on"));
 
     // What the backend writes when a command has taken the prompt somewhere the hook
@@ -269,6 +306,7 @@ describe("what the well's header says about its pane", () => {
 describe("naming a pane", () => {
   it("wears_the_typed_name_where_the_ordinal_was_and_gives_it_back_when_it_is_cleared", async () => {
     const paneId = await openWorkspace();
+    await splitTheTab();
     expect(reads()).toContain("pane 1");
 
     // The gesture the tab strip uses, so the two things this product lets you name are
@@ -318,6 +356,7 @@ describe("naming a pane", () => {
 
   it("takes_nothing_when_the_rename_is_abandoned", async () => {
     const paneId = await openWorkspace();
+    await splitTheTab();
 
     await act(async () => {
       useWorkspace.getState().setRenamingPane(paneId);
@@ -421,6 +460,7 @@ describe("how the header says Tervin reaches this pane", () => {
   /** Put one pane's fields where `PaneHead` reads them, without spawning anything. */
   async function pane(over: Partial<Pane>): Promise<string> {
     const paneId = await openWorkspace();
+    await splitTheTab();
     await act(async () => {
       useWorkspace.setState((s) => ({
         panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, ...over } },
@@ -431,6 +471,7 @@ describe("how the header says Tervin reaches this pane", () => {
 
   it("names_a_local_pseudo_terminal_as_the_thing_tervin_opened_here", async () => {
     await openWorkspace();
+    await splitTheTab();
     await waitFor(() => expect(reads()).toContain("local pty"));
   });
 
@@ -463,6 +504,7 @@ describe("how the header says Tervin reaches this pane", () => {
     // machine whose login shell is `ksh` had this slot missing for good. The replacement
     // names no shell and guesses at none.
     await openWorkspace();
+    await splitTheTab();
     await act(async () => {
       useWorkspace.setState((s) => ({
         environment: { ...s.environment!, shell: null },
@@ -477,5 +519,84 @@ describe("how the header says Tervin reaches this pane", () => {
     // slot after it, which is what an absent first fact left behind.
     const group = heads()[0]!.querySelector('[data-testid="pane-head-facts"]')!;
     expect(group.children[0]!.textContent).toBe("interactive session");
+  });
+});
+
+describe("when the header is drawn at all", () => {
+  it("draws_no_header_on_a_single_pane_and_one_on_each_the_moment_it_is_split", async () => {
+    await openWorkspace();
+
+    // R3. The band answers "which of these is pane 2", and one pane is not one of these:
+    // there is nothing to tell it apart from, and the design's terminal column is a tab
+    // strip, the scroll region, the composer and the status strip with no fifth box. This
+    // was 29px of the well spent on `pane 1 · ~/proj · focused` next to nothing.
+    expect(heads(), "a single pane drew the split's header").toHaveLength(0);
+
+    act(() => {
+      pressKey(paneInput(), "d", { meta: true });
+    });
+    // One each rather than one for the pair: the question is which of the two you are in.
+    await waitFor(() => expect(heads()).toHaveLength(2));
+    expect(reads(0)).toContain("pane 1");
+    expect(reads(1)).toContain("pane 2");
+  });
+
+  it("keeps_the_header_on_a_zoomed_pane_because_the_tree_still_holds_the_other_one", async () => {
+    await openWorkspace();
+    await splitTheTab();
+
+    // A zoom hides the siblings and leaves them in the tab's tree, which is what the
+    // condition reads — so the question "which of these is this" is still live, and the
+    // header is now the *only* thing on screen that can answer it. Reading what is drawn
+    // instead would take the band away at exactly the moment it is worth most.
+    act(() => {
+      useWorkspace.getState().toggleZoom();
+    });
+    await waitFor(() => expect(heads().length).toBeGreaterThan(0));
+    expect(reads(0)).toContain("pane");
+  });
+
+  it("names_a_single_pane_for_a_screen_reader_although_no_header_draws_it", async () => {
+    const paneId = await openWorkspace();
+
+    // What survives the band, and why the component returns an element rather than null.
+    // `PaneTree` labels the pane's `role="group"` through `aria-labelledby`, so dropping
+    // this leaves the reference pointing at nothing and the group falls back to no name —
+    // an unnamed box around xterm's unnamed list of rows, which is the state
+    // `docs/ACCESSIBILITY.md` §3 records the group as having been introduced to end.
+    const box = document.querySelector<HTMLElement>(`[data-pane="${paneId}"]`)!;
+    const named = box.querySelector<HTMLElement>('[data-testid="pane-head-name"]');
+    expect(named, "a single pane carries no name element at all").not.toBeNull();
+    expect(named!.textContent).toBe("pane 1");
+    expect(box.getAttribute("aria-labelledby")).toBe(named!.id);
+    // And it is not inside a header, which is the half that says the band is gone rather
+    // than merely empty.
+    expect(named!.closest('[data-testid="pane-head"]')).toBeNull();
+  });
+
+  it("opens_a_field_for_a_rename_asked_of_a_single_pane_rather_than_nothing", async () => {
+    // "Rename pane" is in the command palette and in the pane's own context menu whether
+    // or not the tab is split. With the band split-only and no exception, answering it on
+    // a single pane would draw nothing anywhere — a control that does not say it cannot
+    // act, which is this product's own instant reject.
+    const paneId = await openWorkspace();
+    expect(heads()).toHaveLength(0);
+
+    await act(async () => {
+      useWorkspace.getState().setRenamingPane(paneId);
+    });
+    const field = document.querySelector<HTMLInputElement>('[data-testid="pane-head-rename"]');
+    if (!field) throw new Error("renaming a single pane opened no field");
+
+    await act(async () => {
+      fireEvent.change(field, { target: { value: "build" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+    });
+    expect(useWorkspace.getState().panes[paneId]?.name).toBe("build");
+    // And the band goes again with the field, leaving the name where the screen reader
+    // reads it.
+    expect(heads()).toHaveLength(0);
+    const named = document.querySelector<HTMLElement>('[data-testid="pane-head-name"]');
+    expect(named!.textContent).toBe("build");
   });
 });

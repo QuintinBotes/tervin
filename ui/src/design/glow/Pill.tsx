@@ -62,10 +62,31 @@ export type PillState =
  */
 const LIVE: ReadonlySet<PillState> = new Set<PillState>(["running", "waiting", "executing"]);
 
+/**
+ * Which of the design's two type registers the word is set in.
+ *
+ * `sentence` is the component sheet's and is the default: the interface face at 11.5px,
+ * sentence case, with the state colour tinting the ground under it. `machine` is the
+ * artboard's: the chrome's mono at 10.5px, uppercase, tracked, and no fill.
+ *
+ * **Both are the design's and neither is a correction of the other.** `Components.dc.html`
+ * and `Tervin.dc.html`'s Board card draw the first; the Threads card, the Block header,
+ * the Agents row and the dock's two Live pills draw the second. A union rather than a
+ * boolean because that is what it is — two registers, each named — and because
+ * `machine={false}` would read as a claim that the word is not machine vocabulary rather
+ * than as a choice about type.
+ */
+export type PillRegister = "sentence" | "machine";
+
 export interface PillProps {
   state: PillState;
   /** The word the reader sees. Required: a pill without one is a colour with no meaning. */
   label: string;
+  /**
+   * The type register. Omitted, the component sheet's, which is what every pill in this
+   * product was drawn in before the artboard's second one was read out.
+   */
+  register?: PillRegister;
   /**
    * Whether the thing this word names is happening now, for a caller whose word is a mode.
    *
@@ -82,10 +103,10 @@ export interface PillProps {
   live?: boolean;
 }
 
-export function Pill({ state, label, live }: PillProps) {
+export function Pill({ state, label, live, register = "sentence" }: PillProps) {
   return (
     <span
-      className={`glow-pill is-${state}`}
+      className={`glow-pill is-${state}${register === "machine" ? " is-machine" : ""}`}
       data-live={LIVE.has(state) && live !== false ? "" : undefined}
     >
       {/* `dot` as well as the Glow class: wearing the shared one puts this inside

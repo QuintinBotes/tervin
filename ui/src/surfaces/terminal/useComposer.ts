@@ -615,10 +615,17 @@ export function useComposer() {
         disabled: !prompt.trim(),
         // The rule's own sentence, where every picker prints it.
         reason: null as string | null,
+        stops: false,
       };
     }
     if (busy) {
-      return { label: t("thread.send.working"), onPress: () => {}, disabled: true, reason: null };
+      return {
+        label: t("thread.send.working"),
+        onPress: () => {},
+        disabled: true,
+        reason: null,
+        stops: false,
+      };
     }
     if (holdsPrompt) {
       return {
@@ -626,17 +633,30 @@ export function useComposer() {
         onPress: () => void send(),
         disabled: !prompt.trim(),
         reason: null,
+        stops: false,
       };
     }
     if (stoppable) {
       // No prompt needed: this press ends a turn rather than starting one.
-      return { label: t("thread.send.stop"), onPress: stop, disabled: false, reason: null };
+      //
+      // `stops` is the fact and the label is a translation of it. The composer drew its
+      // red fill and its "turn in flight" pill off `label === "Stop"`, which is a string
+      // comparison against a localised string: under any locale but this one the button
+      // would have stayed primary-coloured while stopping a turn.
+      return {
+        label: t("thread.send.stop"),
+        onPress: stop,
+        disabled: false,
+        reason: null,
+        stops: true,
+      };
     }
     if (turnActive) {
       return {
         label: continuesThread ? t("thread.send.send") : t("thread.send.start"),
         onPress: () => {},
         disabled: true,
+        stops: false,
         // Two sentences where the runtime gave two, because they answer two questions: why
         // a second prompt is refused, and why there is no Stop beside it. Joined rather
         // than chosen between, since dropping either leaves a control unexplained.
@@ -651,6 +671,7 @@ export function useComposer() {
       onPress: () => void send(),
       disabled: !prompt.trim(),
       reason: null,
+      stops: false,
     };
   })();
 

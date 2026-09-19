@@ -20,7 +20,7 @@ import { Empty } from "../../design/glow/Empty";
 import { Kebab } from "../../design/glow/Kebab";
 import { Pill } from "../../design/glow/Pill";
 import { Sparkline } from "../../design/glow/Sparkline";
-import { IconPlus, RoleIcon } from "../../design/glow/icons";
+import { IconPlus, RoleTile } from "../../design/glow/icons";
 import { SPARK_H, SPARK_W, useThreads } from "./useThreads";
 import "./terminal.css";
 
@@ -214,8 +214,14 @@ export function ThreadsColumn() {
                     {/* The avatar, in the role's own colour where a role is known and in
                         the neutral fifth where none is. Ruling R5 is about the *word*: the
                         name below is drawn only where a Thread carries a role, so nothing
-                        here says what an agent is for unless somebody said it. */}
-                    <RoleIcon role={card.role.icon} />
+                        here says what an agent is for unless somebody said it.
+
+                        The tile rather than the bare glyph, which is `Tervin.dc.html:176`:
+                        24 square at a 7px corner, filled with the role's colour, the glyph
+                        punched out of it. One Glow component and not a call-site style,
+                        because the design draws the same tile on the Block header and on
+                        the mention row. */}
+                    <RoleTile role={card.role.icon} />
                     <div className="col grow" style={{ minWidth: 0, gap: "var(--sp-0)" }}>
                       {card.renaming === null ? (
                         <span
@@ -283,7 +289,17 @@ export function ThreadsColumn() {
                       title={card.gate.why}
                       style={{ marginLeft: "auto", flex: "none" }}
                     >
-                      <Pill state={card.pill.state} label={card.pill.label} />
+                      {/* The machine register, `Tervin.dc.html:178`: the chrome's mono at
+                          10.5 uppercase and tracked, with no fill under it. Not a change to
+                          the component — its default is the component sheet's and the
+                          Board's card, which the design sets in the interface face at 11.5
+                          with the tint. The design has two pills and this column draws the
+                          second one. */}
+                      <Pill
+                        state={card.pill.state}
+                        label={card.pill.label}
+                        register="machine"
+                      />
                     </span>
                     {/* The press that opens the menu must not also open the Thread: a
                         card is pressable and the kebab is inside it, so without this the

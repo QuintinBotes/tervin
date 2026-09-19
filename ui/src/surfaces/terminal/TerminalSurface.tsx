@@ -40,12 +40,12 @@
  */
 
 import { useRef } from "react";
-import { ExplorerColumn, FrameHint, TabStrip } from "../../App";
+import { ExplorerColumn, TabStrip } from "../../App";
 import { PaneTree } from "../../components/PaneTree";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
 import { StatusBar } from "../../shell/StatusBar";
-import { useKeymap, useWorkspace } from "../../lib/store";
+import { useWorkspace } from "../../lib/store";
 import { Button } from "../../design/glow/Button";
 import { IconChevron } from "../../design/glow/icons";
 import { Composer } from "./Composer";
@@ -55,7 +55,6 @@ import { useTerminalSurface } from "./useTerminalSurface";
 
 export function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
-  const keymap = useKeymap();
   const layout = useTerminalSurface();
   const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
@@ -120,6 +119,12 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
+  // The panes and nothing else. A 32px row of key caps sat under them until R3: it
+  // carried two chords, and one of them — the inspector's — is already on the status
+  // strip as a control that does the thing and names the chord, while the other is in
+  // the command palette and in the opt-in `KeyHintBar`, which is this product's own place
+  // for what to press. A fact carried twice is furniture, and the design's terminal
+  // column is four boxes with no fifth.
   const well = (
     <div
       className="col grow"
@@ -127,7 +132,6 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
       style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
     >
       {panes}
-      <FrameHint keymap={keymap} />
     </div>
   );
 
@@ -241,13 +245,8 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
       {layout.dockOpen && (
         <div
           data-testid="terminal-dock"
-          style={{
-            width: layout.dockWidth,
-            flex: "none",
-            minHeight: 0,
-            display: "flex",
-            borderLeft: "1px solid var(--tervin-line)",
-          }}
+          className="terminal-dock"
+          style={{ width: layout.dockWidth }}
         >
           <Dock />
         </div>

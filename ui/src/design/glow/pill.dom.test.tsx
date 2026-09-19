@@ -18,9 +18,35 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Pill, type PillState } from "./Pill";
 
 afterEach(cleanup);
+
+/**
+ * The Glow stylesheet, as text.
+ *
+ * The two candidate roots the other readers in this directory try, and for their reason:
+ * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
+ * normally run from the repository root.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/** One rule's body, read as text: jsdom resolves no `var()` and lays nothing out. */
+function rule(selector: string): string {
+  const found = new RegExp(
+    `${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
+  ).exec(glowCss());
+  expect(found, `no rule for ${selector}`).not.toBeNull();
+  return found![1]!.replace(/\s+/g, " ").trim();
+}
 
 /** Every state, with the word the design sheet puts beside it. */
 const STATES: Array<[PillState, string]> = [
@@ -92,6 +118,60 @@ describe("the Glow pill", () => {
     // must be able to without inventing an eleventh state.
     const { container } = render(<Pill state="waiting" label="waiting on Alex" />);
     expect(container.querySelector(".glow-pill")!.textContent).toBe("waiting on Alex");
+  });
+
+  it("sets_the_word_in_the_component_sheets_register_unless_a_caller_asks_for_the_other", () => {
+    // **The design draws this pill in two type registers and neither is a correction of
+    // the other**, which is why this is a prop rather than a change to the rule.
+    // `Components.dc.html:72` and `Tervin.dc.html:142` — the component sheet and the Board's
+    // own card — set it in the interface face at 11.5px, sentence case, over the state
+    // colour at `0x14`. `Tervin.dc.html:178`, `:225`, `:295`, `:311` and `:342` — the
+    // Threads card, the Block header, the Agents row and the dock's two Live pills — set
+    // the same box in the chrome's mono at 10.5px, uppercase, tracked, with no fill.
+    //
+    // The default is the component sheet's, because that is what `.glow-pill` has always
+    // drawn and what five surfaces are composed against; asking is what the Terminal does.
+    const { container } = render(<Pill state="running" label="running" />);
+    expect(container.querySelector(".glow-pill")!.classList.contains("is-machine")).toBe(false);
+    cleanup();
+
+    const machine = render(<Pill state="running" label="running" register="machine" />);
+    expect(
+      machine.container.querySelector(".glow-pill.is-running.is-machine"),
+      "the register is a second class beside the state rather than instead of it",
+    ).toBeTruthy();
+  });
+
+  it("gives_the_machine_register_the_chromes_mono_the_chip_rung_and_no_fill", () => {
+    // Read off the stylesheet, because jsdom resolves no `var()`. Four declarations are the
+    // register and the fifth is the one that is easy to leave behind: the artboard's pill
+    // has **no background at all**, where the default tints the ground at 7.8%. A mono
+    // capital at 10.5px over a tint stops reading as a wash and starts reading as a second
+    // edge inside the border.
+    const machine = rule(".glow-pill.is-machine");
+    expect(machine).toContain("font-family: var(--font-meta)");
+    expect(machine).toContain("font-size: var(--text-chip)");
+    expect(machine).toContain("text-transform: uppercase");
+    expect(machine).toContain("letter-spacing: 0.06em");
+    expect(machine).toContain("background: transparent");
+    // The design's 7 and 5 against the default's 8 and 6, which are `--dc-2` and `--dc-1`.
+    expect(machine).toContain("padding: 0 var(--dc-2)");
+    expect(machine).toContain("gap: var(--dc-1)");
+  });
+
+  it("keeps_the_glow_and_the_pulse_the_states_business_in_either_register", () => {
+    // The register is type and the glow is state, and folding one into the other is how a
+    // Threads card would come to stop pulsing because somebody changed a font. `data-live`
+    // is derived from the state and the `live` prop alone; nothing about the register
+    // reaches it.
+    const { container } = render(
+      <Pill state="waiting" label="waiting on you" register="machine" />,
+    );
+    expect(container.querySelector(".glow-pill")!.hasAttribute("data-live")).toBe(true);
+    cleanup();
+
+    const still = render(<Pill state="done" label="done" register="machine" />);
+    expect(still.container.querySelector(".glow-pill")!.hasAttribute("data-live")).toBe(false);
   });
 
   it("covers_every_state_the_type_allows_so_an_eleventh_cannot_arrive_untested", () => {

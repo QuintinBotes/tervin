@@ -55,11 +55,19 @@ fails rather than goes stale when xterm changes.
 ways published four identical unnamed lists, and nothing said which shell was which.
 
 The fix is the containing element: a pane box is a `role="group"` labelled by the element
-that draws the pane's name in its own head — so entering a pane is announced with the
-pane's name, and the name announced is the name drawn.
+that carries the pane's name — so entering a pane is announced with the pane's name.
 `a_pane_is_a_named_place_so_two_of_them_can_be_told_apart` asserts the label resolves
-through `aria-labelledby` to the head's own element, including while the pane is being
-renamed, when that element is the field and the name is what is being typed into it.
+through `aria-labelledby` to that element, including while the pane is being
+renamed, when the element is the field and the name is what is being typed into it.
+
+**In a split, that element is the one the pane head draws and the name announced is the
+name drawn.** On a single pane it is not drawn at all: R3 made the head a split-only band,
+on the grounds that a line reading `pane 1 · ~/proj · focused` beside nothing is 29px of
+the well spent answering a question nobody has. The name element survives the band —
+`.pane-name-only` in `base.css`, out of flow and clipped to nothing — because the
+alternative is a single pane becoming exactly the unnamed box this section is about. So on
+one pane the announced name is a place name with nothing on screen to match it against,
+which is a smaller gap than no name at all and is written here rather than discovered.
 
 `group` rather than `region`, deliberately: landmarks are how the shape of the whole
 window is found, and four panes in the landmark rotor would bury the four the workspace

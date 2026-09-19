@@ -44,6 +44,7 @@ export function Composer() {
             options={composer.routeOptions}
             value={composer.route}
             onChange={composer.onRoute}
+            size="chip"
           />
         </span>
 
@@ -62,13 +63,14 @@ export function Composer() {
             that is the capability model doing the job it exists for, rather than a picker
             whose choice the next Thread would silently ignore. */}
         {composer.hasModels && composer.modelUnsupported === null && (
-          <span data-testid="composer-model" style={{ minWidth: 180 }} title={composer.modelWhy}>
+          <span data-testid="composer-model" title={composer.modelWhy}>
             <Select
               label={composer.modelLabel}
               groups={composer.modelGroups}
               value={composer.modelValue}
               onChange={composer.onModel}
               placeholder={composer.modelPlaceholder}
+              size="chip"
             />
           </span>
         )}
@@ -254,9 +256,13 @@ export function Composer() {
         {/* The one live element on an idle composer is absent: this pill is drawn only
             while the runtime says a turn is in flight, which is what the Stop beside it
             is about. */}
-        {composer.primary.label === "Stop" && <Pill state="running" label="turn in flight" />}
+        {composer.primary.stops && <Pill state="running" label="turn in flight" register="machine" />}
         <Button
-          variant="primary"
+          // `stops` and not the label: the label is localised, so a string comparison
+          // would have left the button primary-coloured while it stopped a turn in any
+          // other locale. The condition itself stays `useComposer`'s — a Stop is offered
+          // only where the runtime declares `interrupt: supported`, which R9 keeps.
+          variant={composer.primary.stops ? "danger" : "primary"}
           size="form"
           testId="composer-send"
           onClick={composer.primary.onPress}

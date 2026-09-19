@@ -119,8 +119,8 @@ import { UnbuiltSurface } from "./components/UnbuiltSurface";
 import { BoardSurface } from "./surfaces/board/BoardSurface";
 // Terminal is `surfaces/terminal/`, and the three columns are its composition rather
 // than this file's: the well keeps every rule it had, and Threads and the dock arrive
-// beside it. `ExplorerColumn` and `FrameHint` below are exported for it, because both
-// are still shared with the surfaces that have not been re-composed yet.
+// beside it. `ExplorerColumn` below is exported for it, because it is still shared with
+// the surfaces that have not been re-composed yet.
 //
 // Static where the other surfaces are lazy, and for two reasons that are both about this
 // surface being the one that is never unmounted. Its chunk would be fetched on every
@@ -130,8 +130,8 @@ import { BoardSurface } from "./surfaces/board/BoardSurface";
 // nobody had asked for. The boundary's own comment carries the third reason, which is what
 // React does to a suspended boundary's existing children.
 //
-// It is also a cycle: this module imports `ExplorerColumn`, `FrameHint` and `TabStrip`
-// back out of this file.
+// It is also a cycle: this module imports `ExplorerColumn` and `TabStrip` back out of
+// this file.
 import { TerminalSurface } from "./surfaces/terminal/TerminalSurface";
 import { FileExplorer, type ExplorerSurface } from "./components/FileExplorer";
 import { beginAxisDrag } from "./lib/drag";
@@ -2363,7 +2363,7 @@ export function TabStrip({
                   // too. Only the size is set here: a form control inherits neither
                   // from the strip around it.
                   fontSize: "var(--text-meta)",
-                  // The inline rung, in a 29px strip. It was `calc(--tabstrip-h - 8px)`
+                  // The inline rung, in a 36px strip. It was `calc(--tabstrip-h - 8px)`
                   // — 21, a height derived from the strip rather than chosen, and one
                   // pixel off the rung the rest of the product's small controls sit on.
                   padding: "0 var(--sp-1)",
@@ -2748,10 +2748,15 @@ export function TabStrip({
         // it read as an empty tab at the end of the row; the redesign draws it as what it
         // is, a target for a plus sign. The width is the height, so nothing here is a
         // spacing decision — the inset is zero and the glyph is centred in the box.
+        //
+        // 36 square, which is `Tervin.dc.html:209` and is the strip's own rung: the design
+        // draws this control at exactly the band it sits in. It was `--h-32` in a 29px
+        // strip, where a square at the band's height would have overflowed it; at 36 the
+        // strip is the rung and the button is the rung, and the two agree by reading it.
         style={{
           flex: "none",
-          width: "var(--h-32)",
-          height: "var(--h-32)",
+          width: "var(--h-36)",
+          height: "var(--h-36)",
           padding: 0,
           justifyContent: "center",
           fontSize: "var(--text-title)",
@@ -3024,75 +3029,6 @@ function RecordingNote() {
     >
       {note}
     </span>
-  );
-}
-
-/**
- * The actions zone 3's keyboard hint names, in the order it names them.
- *
- * Ids, not chords and not labels — everything a reader sees is looked up from the
- * binding in force. `inspector.toggle` read "Toggle Agents surface" while ⌘B switched
- * surface; it now opens zone 4 and its label says so, and this hint changed with the
- * keymap rather than being edited. A pair of literals here would have had to be found
- * and corrected instead, which is how the two stale chords in this repository's history
- * got written.
- */
-const ZONE_HINT_ACTIONS = ["pane.split.right", "inspector.toggle"];
-
-/**
- * The line at the foot of the terminal: what to press, in the zone it acts on.
- *
- * This replaced three ghost buttons — Split right, Split down and Zoom. The row is zone
- * 3's chrome and the well is the subject, so a row of controls at its end competes with
- * the thing the eye is meant to land on; and a button and a hint saying the same word
- * forty pixels apart is worse than either alone. Nothing became unreachable: all three
- * keep their chords, and all three are in the command palette with the chord printed
- * beside them. What is gone is the accent the Zoom control took while a pane was zoomed —
- * a zoomed pane fills its tab and the tab still counts the panes it is hiding, so the
- * state is still legible, but it is one signal fewer and saying so is cheaper than
- * discovering it.
- *
- * **It was drawn inside the tab strip and that was the mistake.** The argument above is
- * about *buttons* and it is still right; where it went wrong is that the replacement went
- * into the same row as the tab labels, where a sentence and a name compete and the
- * sentence wins on width. A screenshot settles it: with the explorer open the strip held
- * `⌘B Toggle cor` beside a tab reading `quintinbot…`, which is two truncations to teach
- * one key. At the foot of the frame the sentence has a row of its own, sits under the
- * thing it describes rather than beside the thing it does not, and the tabs get their
- * width back. The teaching is unchanged — chord and label, both, read from the binding in
- * force — because a bare `⌘D` teaches nobody what ⌘D does.
- *
- * An action with no chord is dropped rather than named without one: this is a sentence
- * about which key to press, so an entry with no key is not a shorter version of it. With
- * both unbound the row does not draw, which is why it is `flex: none` in the stack rather
- * than a reserved height — an empty bar under the terminal is a rule with nothing above
- * it to rule off.
- *
- * `data-testid` is still `zone-hint`. It names which zone the hint belongs to and that
- * has not changed; renaming it would only cost every test that reads it its history.
- */
-export function FrameHint({ keymap }: { keymap: Keymap }) {
-  const bindings = keymap.all();
-  const hints = ZONE_HINT_ACTIONS.map((id) => {
-    const keys = keymap.keysFor(id);
-    const label = bindings.find((b) => b.id === id)?.label;
-    return keys && label ? { id, keys, label } : null;
-  }).filter((hint): hint is { id: string; keys: string; label: string } => hint !== null);
-
-  if (hints.length === 0) return null;
-
-  return (
-    <div className="frame-hint" data-testid="zone-hint">
-      {hints.map((hint, i) => (
-        <span key={hint.id} data-hint={hint.id}>
-          {i > 0 && <span aria-hidden="true">· </span>}
-          {/* `kbd` carries `--font-keycap`, which is the one stack that has ⌘ ⇧ ⌥ ⌃ in
-              the same face as the letter beside them. The terminal's own `--font-mono` is
-              the user's face and may have none of them. */}
-          <kbd>{hint.keys}</kbd> {hint.label}
-        </span>
-      ))}
-    </div>
   );
 }
 

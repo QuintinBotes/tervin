@@ -47,6 +47,34 @@ const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
 const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
 
+/**
+ * Every stylesheet the shape rule below applies to: all of them but the component library.
+ *
+ * The rule read `base.css` alone, so `components/launch.css`, `surfaces/board/board.css`,
+ * `surfaces/history/history.css` and `surfaces/terminal/terminal.css` could cast anything
+ * they liked. `chrome.test.ts` catches a glow *token* in those sheets and this catches a
+ * shape, and neither caught the other's blind spot: a literal `rgba()` bloom on an idle
+ * element was matched by nothing at all.
+ *
+ * `design/glow/glow.css` is excluded and is not a hole. It is the component library, it
+ * draws elevation rungs 1 and 2 on purpose, and
+ * `names_every_glow_rule_that_raises_a_surface_and_the_rung_it_raises_it_to` enumerates
+ * every raised rule in it by name and rung — a stricter claim than this one, not a weaker.
+ */
+function sheetsFor(dir: string, prefix = ""): Array<{ name: string; text: string }> {
+  const out: Array<{ name: string; text: string }> = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const label = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) out.push(...sheetsFor(join(dir, entry.name), label));
+    else if (entry.name.endsWith(".css")) {
+      out.push({ name: label, text: readFileSync(join(dir, entry.name), "utf8") });
+    }
+  }
+  return out;
+}
+
+const SHAPE_SHEETS = sheetsFor(SRC).filter((s) => s.name !== "design/glow/glow.css");
+
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -282,14 +310,33 @@ describe("the one shadow", () => {
     // a rule that reached for another rung directly would fail the loop below rather than
     // pass because the vocabulary grew.
     const chrome = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    // Kept with its selector, because the third shape below is legal only under one.
-    const rules = [...chrome.matchAll(/([^{}]+)\{([^}]*?)box-shadow:\s*([^;]+);/g)].map((m) => ({
-      selector: m[1]!.replace(/\s+/g, " ").trim(),
-      value: m[3]!.replace(/\s+/g, " ").trim(),
-    }));
+    // Kept with its selector and its sheet, because the shapes below are legal only under
+    // one kind of selector and the message has to say which file to look in.
+    const rules = SHAPE_SHEETS.flatMap((sheet) =>
+      [
+        ...sheet.text
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .matchAll(/([^{}]+)\{([^}]*?)box-shadow:\s*([^;]+);/g),
+      ].map((m) => ({
+        sheet: sheet.name,
+        selector: m[1]!.replace(/\s+/g, " ").trim(),
+        value: m[3]!.replace(/\s+/g, " ").trim(),
+      })),
+    );
 
-    expect(rules.length, "base.css declares no box-shadow at all").toBeGreaterThan(0);
-    for (const { selector, value } of rules) {
+    // The corpus by name, so the scope of this rule is a claim rather than a side effect
+    // of where the walker was pointed. `chrome.test.ts` pins the same list plus the
+    // component library, and the two are meant to read the same tree.
+    expect([...new Set(SHAPE_SHEETS.map((s) => s.name))].sort()).toEqual([
+      "components/launch.css",
+      "design/base.css",
+      "design/fonts.css",
+      "surfaces/board/board.css",
+      "surfaces/history/history.css",
+      "surfaces/terminal/terminal.css",
+    ]);
+    expect(rules.length, "no stylesheet declares a box-shadow at all").toBeGreaterThan(0);
+    for (const { sheet, selector, value } of rules) {
       // The third shape, and it is not an elevation: **a state bloom.** A Block's card
       // glows while its command runs, which DESIGN.md's *gradient and glow encode state
       // and focus only* permits and this test used to forbid by reading every `box-shadow`
@@ -297,13 +344,22 @@ describe("the one shadow", () => {
       // state's own colour, and it is drawn on something live. All three of those are
       // checked, because any one of them alone would license an ambient glow — which is
       // the instant reject the narrower reading was reaching for.
+      //
+      // A bloom is spelled two ways and both are here: composed inline with `color-mix`,
+      // which is what a well colour at an alpha looks like, or taken whole from a
+      // `--tervin-glow-*` token. Matching only the token was the gap that let a literal
+      // through; matching only the shape would have refused the token the design uses.
+      const live = LIVE_STATE_SELECTORS.some((state) =>
+        withoutNegations(selector).includes(state),
+      );
       const bloom =
-        /^0 0 \d+px color-mix\(in srgb, var\(--[\w-]+\) \d+%, transparent\)$/.test(value) &&
-        LIVE_STATE_SELECTORS.some((live) => withoutNegations(selector).includes(live));
+        live &&
+        (/^0 0 \d+px color-mix\(in srgb, var\(--[\w-]+\) \d+%, transparent\)$/.test(value) ||
+          /^var\(--tervin-glow-[a-z]+\)$/.test(value));
       expect(
         value === "var(--shadow-overlay)" || value.startsWith("inset ") || bloom,
-        `base.css declares "${value}" on "${selector}". The one elevation this sheet ` +
-          `draws is --shadow-overlay on an overlay; anything else that casts must be an ` +
+        `${sheet} declares "${value}" on "${selector}". The one elevation these sheets ` +
+          `draw is --shadow-overlay on an overlay; anything else that casts must be an ` +
           `inset line or a zero-offset state bloom under a live-state selector, and a ` +
           `second raised surface is a decision docs/DESIGN.md forbids.`,
       ).toBe(true);

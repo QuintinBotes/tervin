@@ -233,13 +233,11 @@
    * clear, and the four pixels are the design's own: the bar and the dock are read as a
    * pair, and the bar is the one with the identity in it.
    *
-   * A name of its own and not a second literal, which is the narrower half of what
-   * `--pane-head-h` does against `--tabstrip-h`. That pair is held equal by a *test*,
-   * because a strip that grew a control the header does not have must be able to leave the
-   * header where it is. This one is held equal by the declaration, because the design does
-   * not draw a bar and a top rung that differ: 56 is the bar, and the rung is on the scale
-   * so that a control the size of the bar has a name to read. If they ever have to part,
-   * what changes is this line rather than every reader of either.
+   * A name of its own and not a second literal, which is what `--tabstrip-h` does below
+   * against `--h-36`: the design draws both bands on a rung, so each reads the rung and
+   * neither repeats the number. 56 is the bar, and the rung is on the scale so that a
+   * control the size of the bar has a name to read. If they ever have to part, what
+   * changes is this line rather than every reader of either.
    *
    * No surface may change it: a bar that changes height between surfaces reflows the
    * terminal underneath every time you switch.
@@ -344,25 +342,48 @@
    */
   --review-tree-w: 236px;
   --review-dock-h: 172px;
-  --tabstrip-h: 29px;
   /*
-   * The pane header: one line of metadata on the inside of the well's top edge.
+   * The terminal's tab strip, which reads the form rung because the tab *is* the band.
    *
-   * **29 because `--tabstrip-h` is 29, and that is the whole of the reason.** The
-   * reference build draws a 30px strip over a 29px header and the two numbers there are
-   * independent; here they cannot be. The active tab is painted in the well's own fill
-   * and the header is the first line drawn inside the well, so the tab and the header
-   * are the two ends of one shape — a pixel between them puts a step in the side of it,
-   * and the step is visible at exactly the place a person looks to see which pane has
-   * the keyboard.
+   * `Tervin.dc.html:201` draws the strip at 36 and `:203` draws the tab at 36 inside it,
+   * stretched, with no shoulder above or below: the band has exactly one control in it
+   * and that control fills it. So this reads `--h-36` for the reason `--topbar-h` reads
+   * `--h-56` — the design puts the thing on a rung, and a band that repeated the number
+   * would be a second literal for one decision.
    *
-   * It is a separate name rather than a second reader of `--tabstrip-h` for the reason
-   * `--radius-well` is not a second reader of `--radius-modal`: the equality is a decision
-   * about how the two shapes meet, and if the strip ever grows a control the header does
-   * not have, the header must be able to stay where it is. What holds them equal
-   * meanwhile is `design/terminal-surfaces.test.ts`, which also holds this to
-   * `PANE_HEAD_H` in `TerminalPane.tsx` — the header's height is arithmetic on that side
-   * of the boundary, and nothing but a test can hold two languages to one number.
+   * **It was 29, and 29 was never this strip's own number.** It was `--pane-head-h`'s,
+   * carried here so the tab wearing the well's fill and the first line inside the well
+   * could be the two ends of one shape. R3 ended that pairing — the pane header is drawn
+   * only in a split now, so there is no header under a single pane for the tab to meet —
+   * and with the constraint gone the strip takes the height the design actually draws.
+   *
+   * No seventh rung: 36 is already the form-control rung above, and a `--tabstrip-h` that
+   * declared its own 36px would be the same height under two names.
+   */
+  --tabstrip-h: var(--h-36);
+  /*
+   * The pane header: one line of metadata on the inside of the well's top edge, drawn
+   * only when the pane tree holds more than one pane.
+   *
+   * **29 is `--h-28` plus the hairline it rules itself off with**, and the box-sizing
+   * rule below is what makes that arithmetic rather than a coincidence: every box here
+   * is `border-box`, so a 29px band with a 1px `border-bottom` is a 28px line of
+   * `--text-meta` over a rule. 28 is the rung the four `.well-mark` bars on this same
+   * edge take, and `BROADCAST_STRIP_H` in `TerminalPane.tsx` is that rung in TypeScript,
+   * so the header and the bars that stack under it are one line-height with one pixel of
+   * difference that is visible on the screen.
+   *
+   * **It used to be 29 because `--tabstrip-h` was 29, and that pairing is over.** The
+   * argument was that the active tab is painted in the well's own fill and the header is
+   * the first line inside the well, so a pixel between them put a step in the side of one
+   * shape. R3 made the header a split-only band and the strip took the design's 36: a
+   * single pane has no header for its tab to meet, and in a split the header is a line
+   * inside a well whose tab is a whole band away. Two numbers now, each with its own
+   * reason, which is what `design/components.test.ts` asks a chrome literal for.
+   *
+   * `design/terminal-surfaces.test.ts` still holds this to `PANE_HEAD_H` in
+   * `TerminalPane.tsx` — the header's height is arithmetic on that side of the boundary,
+   * and nothing but a test can hold two languages to one number.
    */
   --pane-head-h: 29px;
   --panelheader-h: 38px;
@@ -390,9 +411,10 @@
    * sentence because the obvious tidy is to point this at the rung, and the rung is the
    * inline button's: a band that read it would be claiming to *be* that height rather than
    * to be the 28px control inside it plus two pixels of air at each edge. `--topbar-h`
-   * reads `--h-56` for the opposite reason, that the design draws the bar at the top rung,
-   * and `--pane-head-h` keeps its own name against `--tabstrip-h` for this one. If the Hide
-   * control ever moves rung, this number follows it and the rung does not.
+   * reads `--h-56` and `--tabstrip-h` reads `--h-36` for the opposite reason, that the
+   * design draws each of those bands *as* the control in it, and `--pane-head-h` keeps a
+   * literal for this one: it is `--h-28` plus its own hairline. If the Hide control ever
+   * moves rung, this number follows it and the rung does not.
    *
    * `design/components.test.ts` enumerates it, with the four other chrome heights that are
    * arithmetic rather than rungs, so a sixth arriving without an argument fails there.
@@ -3449,13 +3471,19 @@ kbd {
  * bar there is Tervin interrupting — a broadcast mark, a lost supervisor, a sticky
  * command — and each is painted on `--tervin-well-raised` so it reads as a thing laid
  * over the grid. This one is not laid over anything. It is the top edge of the well
- * itself, present on every pane at all times, and a fill would make the well start one
- * line lower than it does. So it takes the well's ground and draws a hairline under
- * itself, which is the whole of what it needs to be a line rather than a strip.
+ * itself, and a fill would make the well start one line lower than it does. So it takes
+ * the well's ground and draws a hairline under itself, which is the whole of what it
+ * needs to be a line rather than a strip.
  *
- * Height out of `--pane-head-h`, which is `--tabstrip-h` for the reason written beside
- * the token: the tab wearing the well's fill and the first line inside the well are two
- * ends of one shape.
+ * **It is drawn only when the pane tree holds more than one pane** (R3). What it answers
+ * is "which of these is pane 2", and a single pane is not one of these — the design draws
+ * no such band and a workspace that has never been split should get the design's column
+ * exactly. A zoomed pane keeps it, because a zoom hides the siblings and does not remove
+ * them: the question is still live and the answer is still the only one on screen.
+ *
+ * Height out of `--pane-head-h`, which is `--h-28` plus the hairline this rule draws —
+ * the rung every other bar on this edge takes, with the one pixel that makes this a line
+ * rather than a strip added to it. The argument is written beside the token.
  *
  * The face is `--tervin-font-mono` and the pane writes that property from its own
  * resolved terminal font, for `.well-mark`'s reason one rule up — this line sits directly
@@ -3497,6 +3525,31 @@ kbd {
  */
 .pane-head-facts {
   gap: var(--sp-1);
+}
+
+/*
+ * The pane's name when there is no header to draw it in.
+ *
+ * R3 made the header a split-only band, and the name inside it is what `PaneTree` labels
+ * the pane's `role="group"` by. A single pane with no header would therefore be an unnamed
+ * group around xterm's unnamed list of rows, which is the state `docs/ACCESSIBILITY.md` §3
+ * records the group as having been introduced to end. So the name element survives the
+ * band and this rule is what makes it cost nothing.
+ *
+ * `position: absolute` rather than a zero size, because absolute takes it out of the pane's
+ * flow entirely: nothing here can add a pixel to the column the grid is measured in, which
+ * is the one property that matters on this element. `clip-path: inset(100%)` rather than
+ * `display: none` or `visibility: hidden`, because both of those remove the element from
+ * the accessibility tree — the accname algorithm reads a directly referenced hidden node
+ * anyway, but screen readers disagree about that in practice and this needs no exception.
+ * No width, no height and no colour: there is nothing to see, and a size here would be a
+ * number nobody chose.
+ */
+.pane-name-only {
+  position: absolute;
+  clip-path: inset(100%);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* The secondary line on a two-line bar: a reason, a count, a distance. */
@@ -4058,54 +4111,27 @@ kbd {
 }
 
 /*
- * The line at the foot of the terminal that says what it is for.
+ * The 32px row of key caps under the panes is gone, and this note is what used to be.
  *
- * It is a hint and deliberately not a control: nothing here is focusable, and no
- * keystroke reaches it. A second field at the bottom of the window would be a second
- * place to type that forwards its first keystroke somewhere else, and the terminal below
- * it is already the place. `overlayOpen()` stays the single guard for who owns the
- * keyboard, and this row never asks for it.
+ * `.frame-hint` drew two chords at the foot of the terminal — Split right and Toggle
+ * context inspector — in the well's own material, `--h-32` with a hairline over it. It
+ * arrived here from inside the tab strip, where a sentence and a tab label competed for
+ * one row and the sentence won on width, and the move was right about the row and wrong
+ * about whether there should be one.
  *
- * Below the panes and inside the terminal, in the well's own material for the reason every
- * mark on the well is: the well does not move when the chrome does, so a chrome ink here
- * would be near-black on near-black the moment somebody switches to Paper. It hung under
- * the panes inside a bordered frame until the v3 shell took the frame away; what held it
- * there was the column direction, and that is the surface's own now.
+ * **R3 removed it.** The design's terminal column is four boxes — tab strip, scroll
+ * region, composer, status strip — and this was a fifth. What it carried was two facts
+ * and both are elsewhere: `inspector.toggle` is on the status strip as a control that
+ * does the thing and names its chord in `title`, and `pane.split.right` is in the command
+ * palette and in `KeyHintBar`, which is this product's own place for what to press in
+ * this context and is a setting rather than a permanent band. Neither moved onto the
+ * status strip, which is a band of observations about the pane and the workspace: a key
+ * to press is not one, and putting the teaching aid in a line of measurements would have
+ * been the same defect under a different roof.
  *
- * **What it carries is the tab row's keyboard hint, moved.** The hint was drawn inline in
- * the strip, at the far end of a row whose other job is holding the tab labels — so
- * `⌘D Split right · ⌘B Toggle context inspector` competed with the names of the things it
- * was teaching about, and with the explorer open the strip truncated it to
- * `⌘B Toggle cor`. The argument for teaching the keys there was sound and is unchanged;
- * only the placement was wrong, and under the panes the sentence has a row of its own and
- * nothing to fight.
- *
- * No `font-family` on purpose, so the row inherits the interface face. This is prose with
- * key caps in it rather than machine text: `--font-mono` is the *terminal's* face and is
- * overwritten from the appearance setting, and `kbd` inside carries `--font-keycap`,
- * which is the one stack with ⌘ ⇧ ⌥ ⌃ in the same face as the letter beside them.
+ * `KeyHintBar` and `--keyhint-h` above are a different component and are unaffected. They
+ * are the opt-in bar under the whole surface area, not a band inside the well.
  */
-.frame-hint {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: var(--sp-2);
-  min-width: 0;
-  height: var(--h-32);
-  padding: 0 var(--sp-6);
-  background: var(--tervin-well);
-  border-top: 1px solid var(--tervin-well-hairline);
-  color: var(--tervin-well-ink-2);
-  font-size: var(--text-meta);
-  white-space: nowrap;
-  /* One line, whatever the width, and what gives way gives way by eliding. `DESIGN.md`
-     forbids either bar wrapping: a row that grew a second line would push the terminal
-     up while somebody was reading it. */
-  overflow: hidden;
-  /* Clicks belong to the terminal above it. A hint that swallowed a click at the edge
-     of the well would take a selection drag away from the pane it started in. */
-  pointer-events: none;
-}
 
 /*
  * The well's own scrollbar is not written here, and this note is what used to be.

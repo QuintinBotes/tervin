@@ -16,8 +16,15 @@
  *  - The tab row carries no chrome in any of the four `tabBarPosition` settings. Three
  *    of the four are easy to forget, because only one of them is on screen while the
  *    work is being done.
- *  - The keyboard hint is built from the keymap. Two chords in this repository's history
- *    were written out beside a control and went stale when the binding moved.
+ *  - The tab's status marker says what a tab's panes are doing in a shape and not only in
+ *    a colour, and the strip's selected tab is the near end of the well.
+ *
+ * A fourth claim stood here until R3 — "the keyboard hint is built from the keymap", with
+ * five tests under it — and it went with the hint. The row of key caps under the panes
+ * carried two chords that the status strip and the command palette already carry, and the
+ * design's terminal column has no band for it. The claim it made about building a hint
+ * from ids rather than from literals is still held, one component over, by `KeyHintBar`'s
+ * own tests in `app.keybindings.dom.test.tsx`.
  *
  * ## What is real here, and what is not
  *
@@ -41,7 +48,7 @@ import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { serialisePane } from "./components/TerminalPane";
-import { formatChord, type BindingOverrides } from "./lib/keymap";
+import { formatChord } from "./lib/keymap";
 import { useWorkspace, type Pane } from "./lib/store";
 import { relativeLuminance } from "./design/contrast";
 import { applyChrome, CHROMES } from "./design/themes";
@@ -231,11 +238,6 @@ function pane(id: string): Pane {
     exitCode: null,
     bell: false,
   };
-}
-
-/** Override a binding the way Settings does, before `App` first renders. */
-function withBindings(overrides: BindingOverrides): void {
-  useWorkspace.setState({ keybindings: overrides });
 }
 
 /**
@@ -683,9 +685,9 @@ describe("zone 3, the terminal canvas", () => {
     expect(strip.style.alignItems).toBe("stretch");
     const tab = strip.querySelector<HTMLElement>('[role="tab"]')!;
     // One rung for both, written as the token rather than as a number so that the strip
-    // and its tabs cannot move apart. The rung itself is 29 against the design's 36 and
-    // is `base.css`'s to move: `--pane-head-h`, `docs/DESIGN.md`'s Geometry table and
-    // `design/components.test.ts` all read it.
+    // and its tabs cannot move apart. The rung is the design's 36 now: `--tabstrip-h`
+    // reads `--h-36` rather than declaring a height, which it was free to do once R3
+    // stopped the pane header being the other end of one shape with it.
     expect(tab.style.height).toBe("var(--tabstrip-h)");
     expect(strip.style.height).toBe("var(--tabstrip-h)");
 
@@ -694,16 +696,15 @@ describe("zone 3, the terminal canvas", () => {
     //
     // Two entries rather than three. The keyboard hint left this row for the foot of the
     // terminal — a sentence beside a tab label competes with it and wins on width, which
-    // is how the strip came to read `⌘B Toggle cor` next to `quintinbot…`. It is asserted
-    // where it now lives, one describe down.
+    // is how the strip came to read `⌘B Toggle cor` next to `quintinbot…`. R3 then
+    // removed it from the foot as well, so there is no longer a third thing to assert the
+    // absence of: a `queryByTestId` for it would pass against a component that does not
+    // exist, which is an assertion that can never fail.
     for (const testid of ["tabstrip-files", "recording-note"]) {
       const el = document.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
       expect(el, `${testid} is gone from the tab row`).not.toBeNull();
       expect({ testid, align: el!.style.alignSelf }).toEqual({ testid, align: "center" });
     }
-    // The hint is not in the strip at all, which is the half of the move that matters:
-    // put back, it takes the width the tab labels needed.
-    expect(strip.querySelector('[data-testid="zone-hint"]')).toBeNull();
   });
 
   it("says_on_the_tab_that_a_name_was_typed_rather_than_only_in_its_tooltip", async () => {
@@ -1112,83 +1113,19 @@ describe("zone 3's other column, the file explorer", () => {
   });
 });
 
-describe("the terminal's keyboard hint", () => {
-  /** The hint, read as the pairs it is drawn as. */
-  function hints(): { id: string; chord: string; label: string }[] {
-    const row = document.querySelector('[data-testid="zone-hint"]');
-    if (!row) throw new Error("zone 3 drew no keyboard hint");
-    return Array.from(row.querySelectorAll<HTMLElement>("[data-hint]")).map((entry) => ({
-      id: entry.getAttribute("data-hint")!,
-      chord: entry.querySelector("kbd")?.textContent ?? "",
-      // Everything after the cap, which is the binding's own label.
-      label: (entry.textContent ?? "")
-        .replace(entry.querySelector("kbd")?.textContent ?? "", "")
-        .replace("·", "")
-        .trim(),
-    }));
-  }
-
-  it("names_the_chord_the_binding_actually_has_rather_than_a_written_one", async () => {
-    await mountApp();
-    expect(hints()).toEqual([
-      { id: "pane.split.right", chord: formatChord("mod+d"), label: "Split right" },
-      // ⌘B's label is the keymap's, and it says what ⌘B does. It read "Toggle Agents
-      // surface" until zone 4 existed; the hint followed the keymap rather than being
-      // edited, which is the whole reason it is built from ids.
-      { id: "inspector.toggle", chord: formatChord("mod+b"), label: "Toggle context inspector" },
-    ]);
-  });
-
-  it("follows_a_rebound_chord_into_the_hint", async () => {
-    // ⌥⌘J is bound to nothing by default, so a hint reading it can only have come from
-    // the override in force.
-    withBindings({ "pane.split.right": "mod+alt+j" });
-    await mountApp();
-
-    expect(hints().map((hint) => hint.chord)).toEqual([
-      formatChord("mod+alt+j"),
-      formatChord("mod+b"),
-    ]);
-  });
-
-  it("drops_an_action_left_unbound_rather_than_naming_it_with_no_key", async () => {
-    // A deliberate unbinding. The sentence is about which key to press, so an entry
-    // with no key is not a shorter version of it — and a stale chord would be worse
-    // than both.
-    withBindings({ "pane.split.right": null });
-    await mountApp();
-
-    expect(hints().map((hint) => hint.id)).toEqual(["inspector.toggle"]);
-  });
-
-  it("sits_under_the_panes_rather_than_in_the_row_holding_the_tab_labels", async () => {
-    await mountApp();
-
-    const hint = document.querySelector<HTMLElement>('[data-testid="zone-hint"]')!;
-    // Not in the strip, and after the panes in document order — which is what "the foot
-    // of the terminal" means in a column. The two are asserted separately because a hint
-    // that had merely left the strip could have landed above the panes, where it would
-    // push the terminal down instead of resting under it.
-    expect(hint.closest('[role="tablist"]')).toBeNull();
-    const panes = document.querySelector<HTMLElement>('[data-pane]')!;
-    expect(panes.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Drawn from the stylesheet rather than from inline styles, so the well's own
-    // material is what it is painted in — `frame-hint` in `base.css` carries the ground,
-    // the hairline and the ink, and every one of them is a `--tervin-well-*` token.
-    expect(hint.className).toBe("frame-hint");
-  });
-});
-
 describe("the terminal's own stack, which used to be a frame", () => {
-  it("holds_the_panes_and_the_hint_and_nothing_else_from_the_surface", async () => {
+  it("holds_the_panes_and_nothing_else_from_the_surface", async () => {
     await mountApp();
 
     const stack = document.querySelector<HTMLElement>('[data-testid="terminal-stack"]');
-    if (!stack) throw new Error("the Terminal surface drew no stack of panes and hint");
-    // The two things inside it, in the order they are read. One stack per window and not
-    // one per pane: a split puts four wells inside this one column.
+    if (!stack) throw new Error("the Terminal surface drew no stack of panes");
+    // One thing inside it now, and one stack per window rather than one per pane: a split
+    // puts four wells inside this one column. **The keyboard hint was the second thing
+    // here and R3 removed it** — the design's terminal column is four boxes and this row
+    // of key caps was a fifth, carrying two chords that the status strip and the command
+    // palette already carry. The claim the name used to make was "the panes and the hint";
+    // what is left is the stronger half, that the stack holds the panes and no furniture.
     expect(stack.contains(document.querySelector("[data-pane]"))).toBe(true);
-    expect(stack.contains(document.querySelector('[data-testid="zone-hint"]'))).toBe(true);
     // And the strip is outside it. The tabs name the terminal; they are not in it.
     expect(stack.querySelector('[role="tablist"]')).toBeNull();
 

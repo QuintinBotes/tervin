@@ -292,26 +292,38 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
     ]);
   });
 
-  it("names_the_pane_header_at_the_tab_strips_own_height", () => {
+  it("names_the_pane_header_at_the_rung_and_the_hairline_it_is_made_of", () => {
     // The one height in the Geometry section that is not chrome, published there anyway
-    // because it is pinned *to* a chrome height. The active tab is painted in the well's
-    // own fill and the header is the first line drawn inside the well, so the two are the
-    // ends of one shape; a pixel between them puts a step in the side of it, at exactly
-    // the place a person looks to see which pane has the keyboard.
+    // because everything around it is.
     //
-    // Held separately from `CHROME_HEIGHTS` above rather than added to it, because that
-    // list is of the five bands every surface is drawn *between* and this is a line
-    // inside one of them. The equality with `--tabstrip-h` is the claim; the third copy
-    // of the number, `PANE_HEAD_H` in `TerminalPane.tsx`, is held by
-    // `design/terminal-surfaces.test.ts`, which is where the arithmetic on that edge is.
+    // **This was `names_the_pane_header_at_the_tab_strips_own_height`, and it asserted
+    // `--pane-head-h === --tabstrip-h`.** The argument was that the active tab is painted
+    // in the well's own fill and the header is the first line inside the well, so the two
+    // were the ends of one shape. R3 made the header a split-only band and the strip took
+    // the design's 36: under a single pane there is no header for the tab to meet, and in
+    // a split the header is a whole strip away from one. The equality was a decision about
+    // how two shapes meet, and they no longer meet.
+    //
+    // What replaces it is the header's own derivation, which the document now states:
+    // `--h-28` plus the 1px rule the band draws under itself, under the `border-box`
+    // sizing every element here takes. The other copy of the number, `PANE_HEAD_H` in
+    // `TerminalPane.tsx`, is held by `design/terminal-surfaces.test.ts`, which is where
+    // the arithmetic on that edge is and which also holds the band's split-only condition.
     const stated = Number(claim(/pane header \*\*(\d+)\*\*/, "the pane header's height")[1]);
     expect(stated).toBe(Number.parseFloat(resolve("--pane-head-h")));
     expect(
-      resolve("--pane-head-h"),
-      `docs/DESIGN.md publishes the pane header and the tab strip as one number and ` +
-        `base.css no longer holds them equal. The seam between the tab and the well is ` +
-        `where the difference shows.`,
-    ).toBe(resolve("--tabstrip-h"));
+      stated - 1,
+      `docs/DESIGN.md publishes the pane header as the --h-28 rung plus its own ` +
+        `hairline and base.css no longer agrees. A band whose number is arithmetic has ` +
+        `to keep the arithmetic or lose the argument for the number.`,
+    ).toBe(Number.parseFloat(resolve("--h-28")));
+
+    // And the sentence that says when it is drawn at all, because a band published with a
+    // height and no condition reads as a band every pane has.
+    claim(
+      /drawn only when the pane tree holds more than one pane/,
+      "the pane header's split-only condition",
+    );
   });
 
   it("names_the_four_surface_dimensions_at_the_values_their_tokens_hold", () => {

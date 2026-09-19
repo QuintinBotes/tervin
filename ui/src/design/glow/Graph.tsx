@@ -24,6 +24,8 @@
  * position something a reader can navigate by.
  */
 
+import type { ReactNode } from "react";
+
 import { Pill } from "./Pill";
 import { Button } from "./Button";
 import {
@@ -53,6 +55,21 @@ export interface GraphProps {
   activity: boolean;
   onNodeClick: (id: string) => void;
   onResetView: () => void;
+  /**
+   * What the panel that holds this graph puts in the band under its head.
+   *
+   * `Tervin.dc.html:314-318` draws a second ruled band between the head and the canvas,
+   * 36 tall, holding the controls that are the *dock's* rather than the picture's — the
+   * view switch and Auto-follow — with Reset view pushed right. The band is drawn here and
+   * not by the caller because it sits inside this component's own box: a ruled row above a
+   * panel whose head is already ruled is two rules where the design has one, and a caller
+   * cannot put a row between this component's two children.
+   *
+   * Optional, and the band is drawn either way, because Reset view lives in it. A graph
+   * with no dock around it gets the band with one control in it rather than a second
+   * arrangement of the same panel.
+   */
+  controls?: ReactNode;
 }
 
 /**
@@ -73,6 +90,7 @@ export function Graph({
   activity,
   onNodeClick,
   onResetView,
+  controls,
 }: GraphProps) {
   const laid = layoutGraph({ view, nodes, edges, clusters });
 
@@ -85,10 +103,20 @@ export function Graph({
             so the dot pulses at the same 1.6s everywhere. The word says the panel is on the
             present; `activity` is what says the fleet is doing something, and without it
             the dot pulsed over "No agents running". */}
-        {live ? <Pill state="running" label="Live" live={activity} /> : null}
-        <Button variant="ghost" size="inline" onClick={onResetView}>
-          Reset view
-        </Button>
+        {live ? (
+          <Pill state="running" label="Live" live={activity} register="machine" />
+        ) : null}
+      </div>
+      {/* The design's second band, `Tervin.dc.html:314-318`. Reset view moved down into it
+          from the head, which is where that file puts it: the head is the panel's name and
+          its state, and the band is what you can do to the picture. */}
+      <div className="glow-graph-controls">
+        {controls}
+        <span className="glow-graph-reset">
+          <Button variant="ghost" size="band" onClick={onResetView}>
+            Reset view
+          </Button>
+        </span>
       </div>
       <div className="glow-graph">
         {laid.nodes.length === 0 ? (

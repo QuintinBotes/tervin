@@ -206,13 +206,19 @@ describe("the control heights, which is one closed set and not an open one", () 
     // do is say why it is a number, which is the same bar the nine exempted heights in
     // `glow.css` clear:
     //
-    // - **`--pane-head-h`, 29px**, and **`--tabstrip-h`, 29px.** The two ends of one shape:
-    //   the active tab is painted in the well's own fill and the header is the first line
-    //   drawn inside the well, so a pixel between them puts a step in the side of it at
-    //   exactly the place a person looks to see which pane has the keyboard. Two names for
-    //   one number because a strip that grows a control the header does not have must be
-    //   able to leave the header where it is; `design/terminal-surfaces.test.ts` holds them
-    //   equal meanwhile.
+    // - **`--pane-head-h`, 29px.** `--h-28` plus the hairline the band rules itself off
+    //   with, under the `border-box` rule every element in this product is sized by: a
+    //   28px line of `--text-meta` over a 1px rule. 28 is the rung the four `.well-mark`
+    //   bars on the same edge take, so the header and the strips that stack under it are
+    //   one line-height apart from each other by exactly the pixel you can see.
+    //
+    //   **It was 29 because `--tabstrip-h` was 29, and that pairing is gone.** The two
+    //   were the ends of one shape while the header was drawn on every pane and the
+    //   active tab was painted in the well's fill immediately above it. R3 made the
+    //   header a split-only band and the strip took the design's 36, so a single pane has
+    //   no header for its tab to meet and a split's header is a whole band away from one.
+    //   `--tabstrip-h` left this table with that argument: it reads `--h-36` now, which is
+    //   what the design draws and is not a literal to explain.
     // - **`--panelheader-h`, 38px.** A panel's own header band, between the form rung and
     //   the search pill and neither of them: it holds a label and, sometimes, one `.btn-xs`.
     // - **`--keyhint-h`, 32px.** The one that *coincides* with a rung and is a literal
@@ -235,7 +241,6 @@ describe("the control heights, which is one closed set and not an open one", () 
     // literal to explain.
     const NOT_A_RUNG: Record<string, number> = {
       "--pane-head-h": 29,
-      "--tabstrip-h": 29,
       "--panelheader-h": 38,
       "--keyhint-h": 32,
       "--review-dock-h": 172,
@@ -256,10 +261,11 @@ describe("the control heights, which is one closed set and not an open one", () 
         .filter(({ name, px }) => NOT_A_RUNG[name] !== px)
         .map(({ name, px }) => `${name}: ${px}px`),
       `A chrome height in base.css is a number and nothing says why. Either point it at a ` +
-        `rung, the way --topbar-h reads --h-56, or add it to NOT_A_RUNG with the argument ` +
-        `for why the band is not a control: the four already there are two ends of one ` +
-        `shape, a panel header between two rungs, a band derived from the control inside ` +
-        `it, and one above the scale entirely.`,
+        `rung, the way --topbar-h reads --h-56 and --tabstrip-h reads --h-36, or add it ` +
+        `to NOT_A_RUNG with the argument for why the band is not a control: the five ` +
+        `already there are a rung plus its own hairline, a panel header between two ` +
+        `rungs, a band derived from the control inside it, one above the scale entirely, ` +
+        `and the height an image is drawn at.`,
     ).toEqual([]);
 
     // And an exemption that stopped being drawn is deleted rather than left as permission
@@ -368,13 +374,18 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     //   because it was a size rather than a role. The rule has two wearers now, the kebab's
     //   trigger and the modal's close, and the key below is the whole selector so that a
     //   third wearer is a visible change rather than a silent one.
-    // - **22px, the select's provider tile**, and **24px, the rail's icon slot.** Both are
-    //   *squares a glyph sits in* rather than controls: the tile holds one capital and the
-    //   slot holds an 18px icon, and each is declared with a matching `width` on the same
-    //   rule, which is the shape that says "a box" rather than "a control". Their heights
-    //   coincide with the two above and that is a coincidence rather than a relationship:
-    //   the switch track is 22 because of the thumb inside it, and the tile is 22 because
-    //   that is what fits a letter beside a 44px field's text.
+    // - **22px, the select's provider tile**, and **24px, the rail's icon slot and the
+    //   role tile.** All three are *squares a glyph sits in* rather than controls: the
+    //   provider tile holds one capital, the rail's slot an 18px icon, and the role tile a
+    //   14px one punched out of the role's own colour; each is declared with a matching
+    //   `width` on the same rule, which is the shape that says "a box" rather than "a
+    //   control". Their heights coincide with the two above and that is a coincidence
+    //   rather than a relationship: the switch track is 22 because of the thumb inside it,
+    //   and the provider tile is 22 because that is what fits a letter beside a 44px
+    //   field's text. The rail's slot and the role tile share one rule rather than writing
+    //   24 twice, so the key below is the whole selector and a third wearer is a visible
+    //   change rather than a silent one — the same arrangement the kebab's trigger and the
+    //   modal's close already have.
     // - **96px, the stat chip**, and **120px, the chart's box with no data in it.** Both
     //   are *above* the scale rather than beside it, which is a different argument again:
     //   the top rung is 56 and is the command bar's, so a number nearly twice it is not a
@@ -403,7 +414,7 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
       ".glow-toggle": 22,
       ".glow-kebab-trigger, .glow-modal-close": 24,
       ".glow-select-tile": 22,
-      ".glow-rail-icon": 24,
+      ".glow-role-tile, .glow-rail-icon": 24,
       ".glow-stat": 96,
       ".glow-chart-absent": 120,
       "--glow-row-h": 48,
@@ -500,6 +511,12 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
     //   two corners inside the panel are rounded. The one asymmetric corner in the sheet,
     //   and the asymmetry is what says the mark belongs to the edge rather than floating
     //   beside it.
+    // - **7px, the role tile.** `Tervin.dc.html:176`'s own figure for a 24px square with a
+    //   glyph punched out of it, and the same argument the heights table makes about that
+    //   24: a corner token names a *surface* and this is a shape the size of the thing
+    //   inside it. Reading `--radius-chip` here would be the tail wagging the dog — a chip
+    //   is a control with a word in it and this is neither — and it would also be a
+    //   different number, since that role is 6.
     const NOT_SURFACE_CORNERS: Record<string, string> = {
       ".glow-toggle": "11px",
       ".glow-toggle::after": "50%",
@@ -514,6 +531,7 @@ describe("the Glow component sheet, which is one closed set of colours and heigh
       ".glow-timeline-playhead": "2px",
       ".glow-timeline-grip": "2px",
       ".glow-rail-bar": "0 2px 2px 0",
+      ".glow-role-tile": "7px",
     };
 
     const corners: Array<{ selector: string; value: string }> = [];

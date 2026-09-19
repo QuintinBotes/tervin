@@ -18,9 +18,35 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Segmented } from "./Segmented";
 
 afterEach(cleanup);
+
+/**
+ * The Glow stylesheet, as text.
+ *
+ * The two candidate roots the other readers in this directory try, and for their reason:
+ * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
+ * normally run from the repository root.
+ */
+function glowCss(): string {
+  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
+    const path = resolve(process.cwd(), candidate);
+    if (existsSync(path)) return readFileSync(path, "utf8");
+  }
+  throw new Error(`glow.css was not found from ${process.cwd()}`);
+}
+
+/** One rule's body, read as text: jsdom resolves no `var()` and lays nothing out. */
+function rule(selector: string): string {
+  const found = new RegExp(
+    `${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
+  ).exec(glowCss());
+  expect(found, `no rule for ${selector}`).not.toBeNull();
+  return found![1]!.replace(/\s+/g, " ").trim();
+}
 
 const ISOLATION = [
   { id: "worktree", label: "Worktree" },
@@ -130,5 +156,39 @@ describe("the Glow segmented control", () => {
       <Segmented options={ISOLATION} value="worktree" onChange={() => {}} />,
     );
     expect(container.querySelector(".glow-reason")).toBeNull();
+  });
+
+  it("renders_at_the_form_rung_unless_a_caller_asks_for_the_band", () => {
+    // Two rungs, named as roles the way `Button`'s four are. `form` is a control in a form
+    // and stays the default, because that is what Settings and the launch modal's isolation
+    // picker are. `chip` is the design's own figure for this control in a *band*:
+    // `Tervin.dc.html:255` draws the composer's route toggle and `:314` the dock's view
+    // switch, both 28 tall at the chip corner with 11.5px labels.
+    const form = render(<Segmented options={ISOLATION} value="worktree" onChange={() => {}} />);
+    expect(form.container.querySelector(".glow-segmented.is-form")).toBeTruthy();
+    cleanup();
+
+    const chip = render(
+      <Segmented options={ISOLATION} value="worktree" onChange={() => {}} size="chip" />,
+    );
+    expect(chip.container.querySelector(".glow-segmented.is-chip")).toBeTruthy();
+  });
+
+  it("moves_the_height_the_corner_and_the_type_together_at_the_band_rung", () => {
+    // All three, because a rung is the three of them: a 28px control at the button corner
+    // is a squashed form control, and one whose label is still at the control type rung is
+    // the largest text in a row of metadata. That is the same argument `.glow-button.is-band`
+    // makes, reached here from the design's own numbers rather than from ours.
+    const chip = rule(".glow-segmented.is-chip");
+    expect(chip).toContain("height: var(--h-28)");
+    expect(chip).toContain("border-radius: var(--radius-chip)");
+    expect(rule(".glow-segmented.is-chip .glow-segmented-option:not(.is-unmet)")).toContain(
+      "font-size: var(--text-meta)",
+    );
+
+    // And the unmet option keeps its own smaller rung, which is what `:not()` is for: that
+    // label is a *sentence* rather than a word, and this selector would otherwise outrank
+    // it and put a reason back up at the label's size in the narrowest control here.
+    expect(rule(".glow-segmented-option.is-unmet")).toContain("font-size: var(--text-chip)");
   });
 });

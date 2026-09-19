@@ -742,6 +742,12 @@ describe("the Glow components' accent and state colours, enumerated", () => {
     // the criteria bar. `design/live.ts` argues it: a primary button is filled with the
     // accent because that is what a primary button is.
     ".glow-button.is-primary": "gradient fill and glow on the one action",
+    // The same control with the state's red where the gradient was and no glow on it, for
+    // a press that stops something already under way. The design's composer draws it by
+    // swapping its Send in place, which is what separates this from the kebab's destructive
+    // row below: a menu row stays a word in red because a list with one shouting member is
+    // a list you misread.
+    ".glow-button.is-danger": "state fill on a control that stops something running",
     // A disabled control's reason, in amber because it is a condition that has not been met
     // rather than a failure. Every component with a reason shares this one rule.
     ".glow-reason": "state ink on a disabled control's reason",

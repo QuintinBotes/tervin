@@ -186,6 +186,45 @@ export function RoleIcon({ role, ...props }: IconProps & { role: Role }) {
   );
 }
 
+/**
+ * The same glyph in a filled tile, which is what the design actually draws beside a name.
+ *
+ * `Tervin.dc.html:176` is the Threads card's: a 24px box at a 7px corner filled with the
+ * role's own colour, holding a 14px glyph at stroke 2 in the page's near-black. The design
+ * draws the same tile twice more, on the Block header (`:221`) and on the mention row
+ * (`:247`), which is why it is one component here rather than three call-site styles.
+ *
+ * **The glyph is a hole in the fill rather than a mark on it.** The tile's background is
+ * `currentColor` — the role's colour, arriving as `.glow-role-*` exactly as `RoleIcon`'s
+ * does — and the glyph is painted in the colour showing through. That is one declaration
+ * each and it is why no colour is written here, which is the rule this file is scanned for.
+ *
+ * **Which near-black, and why it is the well's.** `glow.css` says it at the rule; the short
+ * form is that the five role colours are the same five literals under all three chromes,
+ * so the ink that reads on them is the same under all three too, and the well is the only
+ * token in the set that is near-black in every chrome. `--tervin-accent-ink` is the
+ * chrome's own answer to "ink on a saturated fill" and is the design's `#0A0B0F` exactly
+ * under Glow — but it is white under Graphite and near-white under Paper, which on a
+ * chrome-invariant cyan is about 1.7:1 and below the 3:1 a graphic is asked for.
+ *
+ * No `size`: the tile is the design's 24 and the glyph inside it the design's 14. A caller
+ * that wants the glyph alone wants `RoleIcon`, which is what the tile is drawn around.
+ */
+export function RoleTile({ role, className, style }: Omit<IconProps, "size"> & { role: Role }) {
+  return (
+    <span
+      className={`glow-role-tile glow-role-${role}${className ? ` ${className}` : ""}`}
+      style={style}
+    >
+      {/* Stroke 2 rather than `RoleIcon`'s 1.6, which is the design's own figure and is
+          not a normalisation away from it: the glyph is drawn at 14px inside a filled
+          square instead of at 24 on the page, and the lighter stroke disappears into the
+          fill at that size. */}
+      <Stroked box={SURFACE_BOX} width={2} size={14} d={[ROLE_ICONS[role]]} />
+    </span>
+  );
+}
+
 /* ----------------------------------------------------------- the chrome glyphs */
 
 /** The bell in the top bar. Two paths: the body, and the clapper under it. */

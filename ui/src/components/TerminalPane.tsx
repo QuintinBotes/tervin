@@ -5661,23 +5661,45 @@ const BROADCAST_STRIP_H = 28;
 /**
  * Height of the well's header, in pixels.
  *
- * 29 is the redesign's own rung for it, and it is the tab strip's height on purpose:
- * the tab wearing the well's fill and the first line inside the well are the two ends
- * of one shape, and a header a pixel off the strip above it reads as a misalignment
- * rather than as a header. `--tabstrip-h` is that number in CSS and this is it in
- * TypeScript; they are not yet joined by a test, because the header has no rule in
- * `base.css` to hold the other end of it — see the note on `PaneHead`.
+ * 29 is `BROADCAST_STRIP_H` plus the hairline the header rules itself off with. Every box
+ * in this product is `border-box`, so a 29px band with a 1px bottom border is a 28px line
+ * of text over a rule — and 28 is the rung the four marks on this same edge take, which is
+ * what keeps the header and anything stacked under it one line-height apart rather than
+ * one-line-height-and-a-bit.
+ *
+ * **It used to be 29 because `--tabstrip-h` was 29**, the tab wearing the well's fill and
+ * the first line inside the well being the two ends of one shape. R3 made the band
+ * split-only and the strip took the design's 36: a single pane has no header for its tab
+ * to meet, and in a split the header is a whole strip away from one. `--pane-head-h` is
+ * this number in CSS and `design/terminal-surfaces.test.ts` joins the two.
  */
 const PANE_HEAD_H = 29;
 
 /**
  * The well's header: which pane this is, where it is, and what Tervin can see of it.
  *
- * The redesign opens every pane with this line, and it is the only thing in the terminal
- * that describes a pane rather than reporting what is happening inside one. That is what
- * it is for: two idle shells in a split had nothing to tell them apart but which of them
- * wore the ring, and "which of these is pane 2" is the question every chord about panes
- * is phrased in.
+ * It is the only thing in the terminal that describes a pane rather than reporting what is
+ * happening inside one. That is what it is for: two idle shells in a split had nothing to
+ * tell them apart but which of them wore the ring, and "which of these is pane 2" is the
+ * question every chord about panes is phrased in.
+ *
+ * **It is drawn only when the pane tree holds more than one pane** (R3). That sentence is
+ * also the argument: a single pane is not one of *these*, there is nothing to tell it
+ * apart from, and the design's terminal column has no such band in it — so a workspace
+ * that has never been split gets the column the design draws. A zoomed pane keeps the
+ * header, because `listPanes` reads the tab's *tree* and a zoom hides the siblings without
+ * removing them: the question is still live and this is still the only answer on screen.
+ * It was drawn on every pane at all times until R3, which is 29px of the well's height
+ * spent on a line that said `pane 1 · ~/proj · focused` next to nothing.
+ *
+ * **Two things survive the band, and each is why the component still renders something.**
+ * The pane's name is what `PaneTree` labels the pane's `role="group"` by, so a single pane
+ * would otherwise be an unnamed group wrapping xterm's unnamed row list — the exact defect
+ * `docs/ACCESSIBILITY.md` §3 says the group exists to fix. And "Rename pane" is in the
+ * command palette and the pane's context menu whether or not the tab is split, so a
+ * request to rename has to open a field somewhere or it is a silent disabled control.
+ * So: the band while the tree holds more than one pane or while a name is being typed, and
+ * the name alone — no band, no pixels — the rest of the time.
  *
  * **Everything here is drawn out of the well's own material** — `--tervin-well-ink-2`,
  * `--tervin-well-accent`, `--tervin-well-hairline` — and never out of the chrome's, for
@@ -5740,6 +5762,15 @@ function PaneHead({
     const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
     if (!tab?.root) return null;
     return listPanes(tab.root).indexOf(paneId) + 1;
+  });
+  // Whether there is more than one of *these*, which is the whole of R3's condition. The
+  // tab's tree rather than what is on screen: a zoom hides the siblings and leaves them in
+  // the tree, so a zoomed pane keeps the band it needs. False while a pane is between tabs
+  // mid-move, for the reason the ordinal is null there — the tree that would answer is
+  // momentarily nobody's.
+  const split = useWorkspace((s) => {
+    const tab = s.tabs.find((t) => t.root && listPanes(t.root).includes(paneId));
+    return tab?.root ? listPanes(tab.root).length > 1 : false;
   });
   // A name somebody typed, which outranks the ordinal and is the only thing here that
   // does. Nothing but a person writes it, so there is no source it has to beat.
@@ -5889,6 +5920,31 @@ function PaneHead({
       // would be a number nobody could defend; this is what the window is watching.
       why: "Commands this window watched start here and has not seen finish.",
     });
+  }
+
+  // One pane, and nobody typing a name into it: the band is not drawn and what is left is
+  // the pane's name with no pixels of its own.
+  //
+  // It is here rather than absent because `PaneTree` labels the pane's `role="group"` by
+  // this element — one string referenced twice, which is what stops the name a screen
+  // reader announces and the name the pane draws from ever disagreeing. Drop the element
+  // and `aria-labelledby` points at nothing, the group falls back to no name at all, and
+  // the pane becomes what `docs/ACCESSIBILITY.md` §3 says the group was introduced to stop
+  // it being: an unnamed box around xterm's unnamed list of rows.
+  //
+  // `asked` and not `renaming`, because `renaming` is seeded by an effect one tick later
+  // and a band that waited for it would open the field in a row that had not been drawn
+  // yet.
+  if (!split && !asked) {
+    return (
+      <span
+        id={paneNameId(paneId)}
+        data-testid="pane-head-name"
+        className="pane-name-only"
+      >
+        {name ?? (ordinal === null ? "pane" : `pane ${ordinal}`)}
+      </span>
+    );
   }
 
   return (

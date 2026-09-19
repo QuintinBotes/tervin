@@ -94,7 +94,27 @@ export interface SelectProps {
    * `false` is one that thought about it and wrote the default.
    */
   searchable?: true;
+  /**
+   * Which rung the closed field is drawn at. The list below it is unchanged either way.
+   *
+   * `field` is the form's 44 and is the default: a labelled picker in a modal or a settings
+   * row, which is every call site this component was built for. `chip` is 28 at the chip
+   * corner with the metadata type rung, for a picker that sits *inside a band* beside
+   * running text — `Tervin.dc.html:259` draws the composer's inline model control that way,
+   * and a 44px field in a composer's own control row is the tallest thing in it by 16px.
+   *
+   * **The rung is all that moves.** The design's inline control is a chip that *cycles*
+   * through three models on press and carries the tooltip "Model for this Thread"; ours
+   * stays a picker and keeps its own label, because a cycling control cannot say which of
+   * the three it is about to land on and because nothing in this tree changes a running
+   * session's model — the label that says "applies to the next launch" is the fact, and a
+   * form that cannot carry it is a form this control may not take.
+   */
+  size?: SelectSize;
 }
+
+/** Which rung the closed field is drawn at. Roles, as everywhere else in this library. */
+export type SelectSize = "chip" | "field";
 
 export function Select({
   label,
@@ -104,6 +124,7 @@ export function Select({
   placeholder,
   searchable,
   title,
+  size = "field",
 }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -216,7 +237,9 @@ export function Select({
         ref={field}
         aria-label={label}
         type="button"
-        className={`glow-select-field${open ? " is-open" : ""}${chosen ? "" : " is-placeholder"}`}
+        className={`glow-select-field is-${size}${open ? " is-open" : ""}${
+          chosen ? "" : " is-placeholder"
+        }`}
         title={title}
         aria-haspopup="listbox"
         aria-expanded={open}

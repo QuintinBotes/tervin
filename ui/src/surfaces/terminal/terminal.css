@@ -129,3 +129,28 @@
 .threads-elapsed {
   color: var(--tervin-ink-2);
 }
+
+/*
+ * The dock's own ground, `Tervin.dc.html:298`.
+ *
+ * The design gives the right column a surface of its own rather than letting the page
+ * show through beside the well, which is what makes the three columns read as three.
+ * Ours drew only a left rule, so the dock was the page with a graph on it.
+ *
+ * **A class and not an inline style, which is the whole reason this rule exists here.**
+ * `chrome.test.ts` scans the stylesheets for a gradient, a glow or a blur and asks which
+ * selector carries it; a `backdrop-filter` written into a `style` prop is invisible to
+ * that scan, so a glass surface declared inline is a glass surface nothing measures. The
+ * width stays inline because it is a drag handle's live value and not a design decision.
+ *
+ * `panel` rather than `glass`: nothing is behind this column but the page, and DESIGN.md's
+ * rule is that blur over a flat background is invisible, so the material would have been a
+ * cost with no reading.
+ */
+.terminal-dock {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  border-left: 1px solid var(--tervin-line);
+  background: var(--tervin-panel);
+}

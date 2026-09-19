@@ -719,9 +719,14 @@ left to hold and both families are on the one scale. What the split protected is
 the whole of the sentence above: a system acquires a seventh button height the way it acquired a
 fifth, one correct call site at a time.
 
-Chrome: top bar **56**, tab strip **29**, panel header **38**, status bar **28**, keyboard hint bar
+Chrome: top bar **56**, tab strip **36**, panel header **38**, status bar **28**, keyboard hint bar
 **32**. The bar carries the tab row and the 44px search pill, which is the one control in it meant to
-be aimed at, and the rest is 32px chips with 12px above and below. The status bar is the band under
+be aimed at, and the rest is 32px chips with 12px above and below. The tab strip is the second band
+that is exactly a rung and reads it: the design draws a 36px tab filling a 36px strip with no
+shoulder above or below, so the band has one control in it and that control is the band. It was 29,
+which was never its own number — it was the pane header's, carried here while the two were the ends
+of one shape — and it took the height the design draws the moment the pane header stopped being
+drawn under every pane. The status bar is the band under
 the Terminal well, on the `--h-28` rung, and it is the one band painted at all, `panel2`, see Colour
 tokens. The hint bar is the last thing in the surface's own column when it is asked for, and 32 is
 its own content: a 28px inline control with 2px above and below to keep it off the hairline at each
@@ -741,15 +746,18 @@ It was 42, which was exactly the dock's own height, and both are replaced: the n
 and the tab row, the facts by the 28px status bar under the well, where they sit under the pane they
 describe rather than under a surface that may not be showing it.
 
-One height is not chrome and is pinned here anyway, because it is pinned *to* one: the pane header
-**29**, the line of metadata on the inside of the well's top edge, is `--tabstrip-h` and has to be.
-The active tab is painted in the well's own fill and the header is the first line drawn inside the
-well, so the two are the ends of one shape and a pixel between them puts a step in the side of it,
-at exactly the place a person looks to see which pane has the keyboard. `--pane-head-h` carries it
-under its own name rather than reading `--tabstrip-h`, because a strip that grows a control the
-header does not have must be able to leave the header where it is.
-`ui/src/design/terminal-surfaces.test.ts` holds the three copies of the number equal, the token, the
-rung it matches, and `PANE_HEAD_H` in `TerminalPane.tsx`.
+One height is not chrome and is pinned here anyway, because everything around it is: the pane header
+**29**, the line of metadata on the inside of the well's top edge. It is `--h-28` plus the hairline
+it rules itself off with — every box in this product is `border-box`, so a 29px band with a 1px
+bottom rule is a 28px line of text over a rule, and 28 is the rung the four marks on that same edge
+already take. **It is drawn only when the pane tree holds more than one pane**, because what it
+answers is which of these is pane 2; a zoomed pane keeps it, since a zoom hides the siblings without
+removing them. This paragraph used to say the header was `--tabstrip-h` *and had to be*, the two
+being the ends of one shape with the well's top edge between them. That held while every pane drew
+one; with the band split-only, a single pane has no header for its tab to meet and a split's header
+is a whole strip away from one, so the two numbers parted and each carries its own reason.
+`ui/src/design/terminal-surfaces.test.ts` holds the two copies of the number equal, the token and
+`PANE_HEAD_H` in `TerminalPane.tsx`, and holds the band's condition to the pane tree's own length.
 
 Two more fixed dimensions belong to one surface rather than to the chrome: Review's changed-file
 tree is

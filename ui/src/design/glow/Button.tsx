@@ -28,7 +28,26 @@
 
 import { useId, type ReactNode } from "react";
 
-export type ButtonVariant = "primary" | "ghost";
+/**
+ * Three variants, and the third is a vocabulary decision rather than a value.
+ *
+ * `primary` is the one action in a view and `ghost` is everything else. `danger` is the
+ * *same* rung and the same weight with the state's red where the gradient was and no glow
+ * on it, and it exists for one shape of control: a press that stops or destroys something
+ * already under way, where the label has already changed to say so.
+ *
+ * **It is not "a button about a destructive thing".** `.glow-kebab-row.is-danger` is that,
+ * and it stays a word in red rather than a filled control, because a menu row is a list of
+ * choices and one of them shouting is a menu you misread. What earns the fill here is a
+ * control that has *replaced* another one in place — `Tervin.dc.html:626-637` turns the
+ * composer's Send into a red Stop on the same 32px square — so the colour is what says the
+ * press no longer does what it did a moment ago.
+ *
+ * The glow goes with the gradient, which is the design's own `sendGlow: "none"` and also
+ * the written rule: a glow encodes state and focus, and a control that is red because the
+ * thing it stops is running has already said that once.
+ */
+export type ButtonVariant = "primary" | "ghost" | "danger";
 
 /** Which rung. Roles rather than sizes; `docs/COMPONENTS.md` says what each is for. */
 export type ButtonSize = "band" | "inline" | "form" | "modal";

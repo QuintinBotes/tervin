@@ -34,16 +34,30 @@ export interface SegmentedOption {
   unmet?: string;
 }
 
+/**
+ * Which rung. Roles rather than sizes, the same vocabulary `Button`'s four are named in.
+ *
+ * `form` is a control in a form: 36 tall, the button corner, the control type rung. It is
+ * the default and it is what Settings and the launch modal's isolation picker are.
+ * `chip` is a switch that sits in a chrome band beside metadata — 28 tall, the chip corner,
+ * the metadata type rung — which is what `Tervin.dc.html:255` draws for the composer's
+ * route toggle and `:314` for the dock's view switch. At the form rung in a 36px band both
+ * were the tallest thing in a row of 11.5px facts.
+ */
+export type SegmentedSize = "chip" | "form";
+
 export type SegmentedProps = {
   options: SegmentedOption[];
   value: string;
   onChange: (id: string) => void;
+  size?: SegmentedSize;
 } & ({ disabled?: false; disabledReason?: never } | { disabled: true; disabledReason: string });
 
 export function Segmented({
   options,
   value,
   onChange,
+  size = "form",
   disabled,
   disabledReason,
 }: SegmentedProps) {
@@ -52,7 +66,7 @@ export function Segmented({
   return (
     <>
       <div
-        className={`glow-segmented${disabled ? " is-disabled" : ""}`}
+        className={`glow-segmented is-${size}${disabled ? " is-disabled" : ""}`}
         role="tablist"
         aria-describedby={disabled ? reasonId : undefined}
       >

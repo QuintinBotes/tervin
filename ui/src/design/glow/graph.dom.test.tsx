@@ -236,6 +236,51 @@ describe("the Glow graph", () => {
     expect(onResetView).toHaveBeenCalledTimes(1);
   });
 
+  it("draws_the_panels_controls_in_a_band_of_their_own_under_the_head", () => {
+    // `Tervin.dc.html:309-318` gives this panel two ruled bands: a 44px head with the name
+    // and the Live pill, and a 36px control band under it holding what you can do to the
+    // picture, with Reset view pushed right. The dock drew its half of that as a free
+    // row *above* the whole panel, with no height, no rule and no ground, standing on a
+    // picture that had all three.
+    //
+    // The band is drawn here rather than by the caller because it sits between this
+    // component's own two children: a ruled row above a head that is already ruled is two
+    // rules where the design has one, and nothing outside can get between them.
+    const { container } = graph({ controls: <span data-testid="passed">Threads / Roles</span> });
+
+    const band = container.querySelector(".glow-graph-controls")!;
+    expect(band, "no control band").toBeTruthy();
+    expect(band.querySelector('[data-testid="passed"]'), "the caller's controls").toBeTruthy();
+
+    // Reset view moved down out of the head into the band, which is where the design puts
+    // it: the head is the panel's name and its state, the band is what you can do.
+    expect(
+      [...container.querySelectorAll<HTMLElement>(".glow-graph-head button")],
+      "the head no longer carries a control",
+    ).toHaveLength(0);
+    expect(band.querySelector(".glow-graph-reset")!.textContent).toBe("Reset view");
+
+    const rules = rule(".glow-graph-controls");
+    expect(rules).toContain("height: var(--h-36)");
+    expect(rules).toContain("border-bottom: 1px solid var(--tervin-line)");
+  });
+
+  it("keeps_the_band_and_its_reset_where_no_caller_passed_any_controls", () => {
+    // One arrangement rather than two. The band holds Reset view whatever else is in it, so
+    // a graph with no dock around it is the same panel with one control in it — and a
+    // conditional band would move that control the moment a caller stopped passing a switch.
+    const { container } = graph();
+    expect(container.querySelector(".glow-graph-controls .glow-graph-reset")).toBeTruthy();
+  });
+
+  it("sets_the_live_pill_in_the_register_the_terminal_artboard_uses", () => {
+    // `Tervin.dc.html:311` draws this pill in the chrome's mono, uppercase and tracked,
+    // which is the register every status on that artboard is in. The component's default is
+    // the component sheet's and the Board card's, so this panel asks.
+    const { container } = graph({ live: true, activity: true });
+    expect(container.querySelector(".glow-pill.is-running.is-machine")).toBeTruthy();
+  });
+
   it("colours_a_node_by_its_role_through_a_class_rather_than_a_fill", () => {
     // A component under `design/glow/` may not write a colour, and a role token whose
     // suffix came from a function call would be an interpolated custom property that

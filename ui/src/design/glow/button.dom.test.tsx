@@ -75,6 +75,49 @@ describe("the Glow button", () => {
     expect(button.classList.contains("is-primary")).toBe(false);
   });
 
+  it("draws_a_danger_button_filled_with_the_state_red_and_no_glow_on_it", () => {
+    // The third variant, and it is a vocabulary decision rather than a value: a press that
+    // *stops* something already under way, drawn by swapping a primary's fill in place —
+    // `Tervin.dc.html:626-637` turns the composer's Send into a red Stop on the same square.
+    //
+    // The glow is asserted absent rather than left unmentioned. A primary carries
+    // `--tervin-glow-violet` at rest, and a danger button that inherited it would be a red
+    // control with a violet halo saying two things at once; the design's own `sendGlow` goes
+    // to `"none"` at exactly this moment.
+    const { container } = render(
+      <Button variant="danger" onClick={() => {}}>
+        Stop
+      </Button>,
+    );
+    const button = container.querySelector(".glow-button.is-danger")!;
+    expect(button.textContent).toBe("Stop");
+    expect(button.classList.contains("is-primary")).toBe(false);
+
+    const danger = rule(".glow-button.is-danger");
+    expect(danger).toContain("background: var(--tervin-red)");
+    expect(danger).not.toContain("box-shadow");
+    // The page and not `--tervin-accent-ink`: each chrome picks its red to read against its
+    // own page, so the page is what reads back on it in all three. `accent-ink` is the ink
+    // for the *accent* and is white under Graphite, which on that chrome's light red is
+    // about 2.3:1.
+    expect(danger).toContain("color: var(--tervin-bg)");
+  });
+
+  it("gives_danger_the_primarys_own_hover_press_and_disabled_rather_than_a_second_set", () => {
+    // The two are one control with two fills, and a destructive button that answered the
+    // pointer differently would be a second control that happens to look alike. The
+    // disabled treatment in particular has to be the primary's: a red at 40% is still red,
+    // which is the same argument `replaces_a_disabled_primarys_fill_rather_than_dimming_it`
+    // makes one variant over.
+    expect(rule(".glow-button.is-danger:hover:not(:disabled)")).toContain("brightness(1.08)");
+    expect(rule(".glow-button.is-danger:active:not(:disabled)")).toContain(
+      "transform: scale(0.98)",
+    );
+    const off = rule(".glow-button.is-danger:disabled");
+    expect(off).toContain("opacity: 1");
+    expect(off).toContain("color-mix(in srgb, var(--tervin-ink) 6%, transparent)");
+  });
+
   it("takes_the_form_rung_by_default_and_the_other_three_when_asked", () => {
     // Roles rather than sizes: 28 is a control inside a chrome band, 32 is a control inside
     // a row of content, 36 is a form control, 44 is the action that ends a dialog. The

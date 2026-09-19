@@ -14,10 +14,15 @@
 
 export { Panel, type PanelProps } from "./Panel";
 export { Card, type CardProps, type CardState } from "./Card";
-export { Pill, type PillProps, type PillState } from "./Pill";
+export { Pill, type PillProps, type PillState, type PillRegister } from "./Pill";
 export { Chip, type ChipProps, type ChipKind } from "./Chip";
 export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from "./Button";
-export { Segmented, type SegmentedProps, type SegmentedOption } from "./Segmented";
+export {
+  Segmented,
+  type SegmentedProps,
+  type SegmentedOption,
+  type SegmentedSize,
+} from "./Segmented";
 export { Toggle, type ToggleProps } from "./Toggle";
 export { Field, type FieldProps, type FieldKind, type FieldState } from "./Field";
 export { Kebab, type KebabProps, type KebabItem } from "./Kebab";
@@ -25,7 +30,13 @@ export { Empty, type EmptyProps, type EmptyRoute } from "./Empty";
 export { Bar, type BarProps } from "./Bar";
 export { Sparkline, type SparklineProps } from "./Sparkline";
 export { area, path } from "./sparkline-path";
-export { Select, type SelectProps, type SelectGroup, type SelectRow } from "./Select";
+export {
+  Select,
+  type SelectProps,
+  type SelectGroup,
+  type SelectRow,
+  type SelectSize,
+} from "./Select";
 export { Modal, type ModalProps } from "./Modal";
 export { Toast, type ToastProps } from "./Toast";
 export { Table, Row, Cell, type TableProps, type RowProps, type CellProps } from "./Table";
@@ -88,6 +99,7 @@ export {
   RAIL_ICONS,
   ROLE_ICONS,
   RoleIcon,
+  RoleTile,
   type IconProps,
   type RailIconName,
   type Role,

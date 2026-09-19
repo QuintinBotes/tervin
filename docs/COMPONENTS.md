@@ -145,7 +145,7 @@ while disabled, because a menu of actions that will not run is worse than none.
 
 ### Pill: `.glow-pill`
 
-`Pill({ state, label })`. Height **20** (`--h-20`), radius **6**, 11.5px at 500, a 6px
+`Pill({ state, label, live?, register? })`. Height **20** (`--h-20`), radius **6**, 11.5px at 500, a 6px
 `aria-hidden` dot and the word, always. **Ten** states across six colours: running and
 approved cyan, waiting and clarifying amber, done green, failed red, paused / held / draft
 grey, executing violet. The design's `V.pills` has eleven rows and this has ten states,
@@ -156,8 +156,17 @@ a spec, and both draw the same word in the same green. The fill is the state col
 glow and pulse at 1.6s (running, waiting, executing) and the component marks those with
 `data-live`, because `.is-executing` is not one of the eight live-state selectors and a glow
 keyed on it alone would be invisible to the scan that holds the rule.
-`pill.dom.test.tsx`: 13 tests, one per state plus the live set, the caller's own word
-and a non-vacuity check against the union.
+**`register` is the design's second type register and not a correction of the first.**
+`Components.dc.html:72` and `Tervin.dc.html:142`, the component sheet and the Board's own
+card, draw this pill in the interface face at 11.5px in sentence case over the 7.8% tint;
+`Tervin.dc.html:178`, `:225`, `:295`, `:311` and `:342` — the Threads card, the Block
+header, the Agents row and the dock's two Live pills — draw the same box in the chrome's
+mono at **10.5** (`--text-chip`), uppercase, tracked **0.06em**, inset `0 --dc-2` (7), gapped
+`--dc-1` (5) and with **no fill at all**. The design has two pills, so the component has two
+registers: `sentence` is the default and is what five surfaces are composed against, and a
+caller asks for `machine`. The glow and the pulse stay the state's business in either.
+`pill.dom.test.tsx`: 16 tests, one per state plus the live set, the caller's own word,
+the two registers and a non-vacuity check against the union.
 
 ### Chip: `.glow-chip`
 
@@ -206,16 +215,33 @@ an ellipsis is honest and the alternative is the top bar drawn past the window's
 `expanded` with `controls` is the disclosure pair, and it is deliberately not `pressed`: a
 toggle is a control with two positions and a disclosure is a control that reveals
 something, and Settings files eight sections behind one of these each.
-`button.dom.test.tsx`: 20 tests.
+**`danger` is the third variant and is a vocabulary decision rather than a value.** The same
+rung, the same 600, with `--tervin-red` where the gradient was and **no glow**, for a press
+that stops something already under way: `Tervin.dc.html:626-637` turns the composer's Send
+into a red Stop on the same square, and the colour is what says the press no longer does
+what it did a moment ago. Its ink is `--tervin-bg` and not `--tervin-accent-ink`, because
+each chrome picks its red to read against its own page while `accent-ink` answers for the
+*accent* and is white under Graphite. Hover, press and disabled are the primary's, because
+the two are one control with two fills. It is not "a button about a destructive thing" —
+`.glow-kebab-row.is-danger` is that and stays a word in red, since a menu with one shouting
+row is a menu you misread. `button.dom.test.tsx`: 22 tests.
 
 ### Segmented: `.glow-segmented`
 
-`Segmented({ options, value, onChange, disabled?, disabledReason? })`. Height **36**, radius
-**8**, `overflow: hidden` so the chosen option's fill reaches the group's corner. Chosen is
-the gradient fill; the focus ring goes to `outline-offset: -2px` because the group clips it.
-An option with `unmet` renders **the reason on its own face** at 10.5px amber, keeps its own
-name in `aria-label`, and is not selectable. `tablist` / `tab`, not a radio group.
-`segmented.dom.test.tsx`: 8 tests.
+`Segmented({ options, value, onChange, size?, disabled?, disabledReason? })`. Two rungs by
+role, the way `Button`'s four are: `form` **36** at radius **8** with 12.5px labels is the
+default and is what Settings and the launch modal's isolation picker are; `chip` is **28**
+(`--h-28`) at radius **6** (`--radius-chip`) with 11.5px labels, which is the design's own
+figure for this control inside a band — `Tervin.dc.html:255` for the composer's route toggle
+and `:314` for the dock's view switch. All three values move together, because a 28px control
+at the button corner is a squashed form control and one whose label is still at the control
+type rung is the largest text in a row of metadata. `overflow: hidden` so the chosen option's
+fill reaches the group's corner. Chosen is the gradient fill; the focus ring goes to
+`outline-offset: -2px` because the group clips it. An option with `unmet` renders **the reason
+on its own face** at 10.5px amber, keeps its own name in `aria-label`, and is not selectable —
+and keeps that smaller rung at the band size too, which is what the `:not(.is-unmet)` in the
+chip rule is for: that label is a sentence rather than a word. `tablist` / `tab`, not a radio
+group. `segmented.dom.test.tsx`: 10 tests.
 
 ### Toggle: `.glow-toggle`
 
@@ -330,14 +356,34 @@ role's colour is `.glow-role-<id>` rather than an attribute. `IconKebab` is the 
 `⋮` in a fixed 14px slot: the design draws the affordance twice and this is the one the
 component sheet uses, and neither bundled face has the glyph.
 
+**`RoleTile` is the same five role glyphs in the tile the design actually draws.**
+`Tervin.dc.html:176`, `:221` and `:247` all draw a role as a **24** square at a **7px**
+corner filled with the role's own colour, holding a **14px** glyph at stroke **2** punched
+out of the fill — `RoleIcon`'s bare stroked glyph was what the product drew everywhere.
+One component and not three call-site styles, because the design draws it three times. The
+fill is `currentColor`, so the colour still arrives as `.glow-role-<id>`, and `> svg`
+outranks that class on the same element, which is the whole mechanism: the glyph is the hole
+rather than a mark on the tile. The hole is `--tervin-well` and not `--tervin-accent-ink`,
+which is the design's own `#0A0B0F` under Glow but is white under Graphite and near-white
+under Paper: the five role colours are the same five literals under all three chromes, so
+the ink that reads on them does not vary either, and the well is the only token in the set
+that is near-black everywhere — `.block-card-avatar` in `base.css` is the same tile inside a
+terminal row and reached the same answer. Neither the 24 nor the 7 reads a rung, and both
+are enumerated in `design/components.test.ts` as a shape rather than a surface; the 24px box
+is one rule shared with `.glow-rail-icon`. `roletile.dom.test.tsx`: 11 tests.
+
 No icon package is added. `lucide-react` is permitted and nothing here needs it.
 
 ### Select: `.glow-select`
 
-`Select({ groups, value, onChange, placeholder, searchable?, label?, title? })`. `label`
+`Select({ groups, value, onChange, placeholder, searchable?, label?, title?, size? })`. `label`
 names the question the picker answers and `title` carries the scope's full meaning where the
 closed field abbreviates it; they are different strings on purpose, because writing one into
-the other announces the control as its own current value. A **44** field
+the other announces the control as its own current value. Two rungs, and only the **closed
+field** moves: `field` is the default **44** and `chip` is **28** (`--h-28`) at the chip
+corner with 11.5px, which is `Tervin.dc.html:259`'s inline model control — a 44px field in a
+composer's own band is the tallest thing in it by 16px. The open list is one size wherever it
+was opened from, because a list somebody is choosing from is scanned in one pass. A **44** field
 (`--h-44`) with a 22px provider tile and the icon set's chevron, turned 180 while open over
 `--motion-fast`; the open list is radius 8 (`--radius-button`), elevation 3, glass, with the
 accent at **35%** on its edge and at **50%** on the field's while it is open. Group headings
@@ -359,7 +405,7 @@ the start of what they typed. The arrows are the other way round, because enteri
 from the search box is what a reader expects of every combobox. The runtime line under the
 field is the caller's, because a resolved path is a fact only the surface has. `colour` is the one colour value in the library and it is the provider's brand
 hue, written to a `background` and never composited: a chrome may not restyle somebody
-else's mark. `select.dom.test.tsx`: 20 tests.
+else's mark. `select.dom.test.tsx`: 22 tests.
 
 ### Modal: `.glow-modal`
 
@@ -474,7 +520,7 @@ blooms three states and all three are things happening now, so `live` is accepte
 
 ### Graph: `.glow-graph`
 
-`Graph({ view, nodes, edges, clusters, live, onNodeClick, onResetView })` over
+`Graph({ view, nodes, edges, clusters, live, activity, onNodeClick, onResetView, controls? })` over
 `layoutGraph()` in `graph-layout.ts`. Nodes are **56** idle and **60** while running or
 waiting, tinted from the role at **15%** of `currentColor` with a 1px ring, or the state
 colour at 2px with a 10px bloom at 67%; clusters are dashed boxes dagre returns rather than
@@ -509,7 +555,17 @@ decaying series of them.
 because an image has presentational children and would have stripped the role and the name
 off every node inside it. SVG to **200** nodes; the canvas path is measured and built in
 phase 5, and `SVG_NODE_CEILING` records the figure without switching on it.
-`graph.dom.test.tsx`: 18 tests; `graph-layout.test.ts`: 12, two of them determinism.
+**Two ruled bands, and the second is why `controls` exists.** `Tervin.dc.html:309-318` gives
+this panel a **44** head with its name and its Live pill, and a **36** (`--h-36`) control band
+under it, inset `--sp-5` and ruled off the canvas, holding what a reader can do to the picture
+with Reset view pushed right. The dock drew its half of that as a free row *above* the whole
+panel — no height, no rule, no ground — standing on a picture that had all three. The band is
+drawn here rather than by the caller because it sits between this component's own two children,
+and a ruled row above a head that is already ruled is two rules where the design has one. It is
+drawn whether or not a caller passes anything, because Reset view lives in it: a conditional
+band would move that control the moment a dock stopped passing a switch. The head's Live pill
+takes the machine register, which is the one the Terminal artboard sets every status in.
+`graph.dom.test.tsx`: 21 tests; `graph-layout.test.ts`: 12, two of them determinism.
 
 ### Timeline: `.glow-timeline`
 
@@ -789,15 +845,21 @@ used is a setting nobody chose. The well's interior is phase 2d's and is `BlockH
 below.
 
 The surface is hidden and never unmounted, which is what makes a background command
-possible: `TerminalPane`'s cleanup closes its PTY. `ExplorerColumn` and `FrameHint` are
-exported from `App.tsx` because the Agents surface still draws the first and the well draws
-the second. The pane tab strip gained `data-testid="pane-tab-strip"`, because `role=
+possible: `TerminalPane`'s cleanup closes its PTY. `ExplorerColumn` is exported from
+`App.tsx` because the Agents surface still draws it. `FrameHint` was exported beside it
+and was the 32px row of key caps under the panes; R3 removed it, on the grounds that the
+design's terminal column is four boxes and both chords it named are already carried —
+`inspector.toggle` by the status strip's own control, `pane.split.right` by the command
+palette and by `KeyHintBar`, which is a different component and stays. The pane tab strip gained `data-testid="pane-tab-strip"`, because `role=
 "tablist"` no longer identifies it inside the surface area: the composer's route pair and
 the dock's view choice are both a Glow `Segmented`, which is a tablist too.
 
 `ThreadsColumn()` composes `Card`, `Pill`, `Kebab`, `Sparkline`, `Empty`, ghost `Button`s
-and `RoleIcon` over `useThreads()`. A card carries the avatar, the title, who is running it
-and where, the state `Pill` with the `observed` suffix where Tervin cannot hold the Thread,
+and `RoleTile` over `useThreads()`. A card carries the avatar — the design's filled 24/7px
+tile rather than the bare glyph this drew, in the role's colour where a role is known and in
+the neutral fifth where none is — the title, who is running it
+and where, the state `Pill` in the artboard's machine register with the `observed` suffix
+where Tervin cannot hold the Thread,
 the stoppable word, the deadline kind on a card with a request waiting, the current action
 line, the token sparkline, the elapsed time, the rate and the cost. Its kebab is Pause,
 Kill, Rename, Copy context bundle and Open in new window, with the reason at the foot for
@@ -841,7 +903,15 @@ completion over Threads**: the at sign resolves to a file attachment, and a Thre
 completed there would be sent as a path that does not exist.
 
 `Dock()` composes `Toggle` for Auto-follow, `Segmented` for Threads or Roles, `Graph` and
-`Timeline` over `useFleet()`. Play advances the playhead on a timer at a twentieth of the
+`Timeline` over `useFleet()`. **The first two are handed to the `Graph` rather than drawn
+above it**, which is the design's second ruled band (`Tervin.dc.html:314-318`): the switch,
+then the word "Auto-follow", then the switch it names, with the `Graph`'s own Reset view
+pushed right, and the `Segmented` at the band rung because at the form's 36 it was exactly
+as tall as the band it sits in. The dock's own root carries no padding now — the two bands
+run edge to edge, so what is not a band carries its own inset — and the track sits in the
+design's last box, ruled off the canvas and inset 12. What is still absent is the aside's
+ground, the well's colour at half strength under the glass blur, which is an element
+`TerminalSurface.tsx` opens. Play advances the playhead on a timer at a twentieth of the
 trace per second at 1x, so a whole run replays in twenty seconds and the speed is a
 multiplier on that; it stops at the end and turns itself off, and pressing Play from the end
 starts again. The duration is chosen rather than the trace's own wall clock, because a
@@ -1916,15 +1986,18 @@ not take this. `BROADCAST_STRIP_H` in `TerminalPane` is the same 22 in TypeScrip
 `design/terminal-surfaces.test.ts` holds the two equal.
 
 **The pane header** — `.pane-head`: which pane this is, where it is, and what is true of it, on
-one line inside the well's top edge. `--pane-head-h` (**29**, and it is `--tabstrip-h` — see
-Geometry in DESIGN.md), inset `--sp-6`, gap `--dc-3`, `--text-meta` in `--tervin-well-ink-2`,
-with a `--tervin-well-hairline` underneath.
+one line inside the well's top edge. `--pane-head-h` (**29**, which is `--h-28` plus the hairline
+it rules itself off with — see Geometry in DESIGN.md), inset `--sp-6`, gap `--dc-3`, `--text-meta`
+in `--tervin-well-ink-2`, with a `--tervin-well-hairline` underneath. **Drawn only when the pane
+tree holds more than one pane**, or while a name is being typed into it; a zoomed pane keeps it.
+On a single resting pane the name element alone survives, as `.pane-name-only`, because it is what
+`PaneTree` labels the pane's `role="group"` by.
 
 **It is the one bar on that edge that is not a `.well-strip`,** and the difference is what it
 is. Every other bar there is Tervin interrupting — a broadcast mark, a lost supervisor, a
 sticky command — and each is painted on `--tervin-well-raised` so it reads as a thing laid over
-the grid. This one is not laid over anything: it is the top edge of the well, present on every
-pane at all times, and a fill would make the well start one line lower than it does. `nowrap`
+the grid. This one is not laid over anything: it is the top edge of the well wherever it is
+drawn, and a fill would make the well start one line lower than it does. `nowrap`
 with `overflow: hidden` is what stops a narrow pane wrapping the header onto a second line and
 painting it over the first row of output; the elastic items inside are `.truncate`.
 

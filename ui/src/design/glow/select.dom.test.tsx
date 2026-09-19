@@ -382,13 +382,66 @@ describe("the Glow select", () => {
     // jsdom resolves no `var()`, so the geometry is read off the stylesheet as text. 44 is
     // the rung the design gives the control a person is meant to aim at, and elevation 3 is
     // what says the list floats over the dialog it is inside rather than sitting in it.
-    expect(rule(".glow-select-field")).toContain("height: var(--h-44)");
+    //
+    // The rung moved off `.glow-select-field` and onto `.is-field` when the band rung
+    // arrived, and the claim is unchanged: this is still the default and still 44. What is
+    // asserted beside it is that the default is the one a caller gets — `renders_at_the_form_rung_unless_a_caller_asks_for_the_band`
+    // below is where that half lives, because a rung nothing defaults to is a rung the
+    // product never draws.
+    expect(rule(".glow-select-field.is-field")).toContain("height: var(--h-44)");
     expect(rule(".glow-select-list")).toContain("box-shadow: var(--tervin-elevation-3)");
     expect(rule(".glow-select-row")).toContain("min-height: var(--glow-list-row-h)");
     // The design's own 0.45 on a row that cannot be chosen, which is what a glance sees
     // before the sentence at the right is read. Keyed on the ARIA attribute rather than on
     // `:disabled`, because that is where the fact lives now.
     expect(rule(".glow-select-row[aria-disabled]")).toContain("opacity: 0.45");
+  });
+
+  it("renders_at_the_form_rung_unless_a_caller_asks_for_the_band", () => {
+    // The second rung, `Tervin.dc.html:259`: a picker that sits inside a control row rather
+    // than in a form, at 28 with the chip corner and the metadata type rung. The default is
+    // and stays the form's 44 — every call site this component was built for is a settings
+    // row or a modal, and a rung nothing defaults to is a rung the product never draws.
+    const field = render(
+      <Select groups={GROUPS} value={null} onChange={() => {}} placeholder="Select a model" />,
+    );
+    expect(field.container.querySelector(".glow-select-field.is-field")).toBeTruthy();
+    cleanup();
+
+    const chip = render(
+      <Select
+        groups={GROUPS}
+        value={null}
+        onChange={() => {}}
+        placeholder="Select a model"
+        size="chip"
+      />,
+    );
+    expect(chip.container.querySelector(".glow-select-field.is-chip")).toBeTruthy();
+
+    const rung = rule(".glow-select-field.is-chip");
+    expect(rung).toContain("height: var(--h-28)");
+    expect(rung).toContain("border-radius: var(--radius-chip)");
+    expect(rung).toContain("font-size: var(--text-meta)");
+  });
+
+  it("leaves_the_open_list_at_one_size_whichever_rung_opened_it", () => {
+    // What the rung changes is the *closed field*. A list somebody is choosing from is
+    // scanned in one pass at one size wherever it was opened from, and a 28px trigger
+    // dragging its rows down with it would make the same eleven models harder to read in a
+    // composer than in Settings.
+    const { container } = render(
+      <Select
+        groups={GROUPS}
+        value={null}
+        onChange={() => {}}
+        placeholder="Select a model"
+        size="chip"
+      />,
+    );
+    open(container);
+    expect(container.querySelector(".glow-select-list")).toBeTruthy();
+    expect(rule(".glow-select-row")).toContain("min-height: var(--glow-list-row-h)");
   });
 
   it("keeps_the_whole_of_a_scope_the_closed_field_had_to_abbreviate", () => {

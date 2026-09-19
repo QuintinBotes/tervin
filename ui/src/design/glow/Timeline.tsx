@@ -264,6 +264,10 @@ export function Timeline({
             state={live ? "running" : "paused"}
             label={live ? "Live" : "Scrubbed"}
             live={activity}
+            // `Tervin.dc.html:342` sets this one in the chrome's mono, uppercase and
+            // tracked, which is the register every status on the Terminal artboard is in;
+            // the sentence register the component defaults to is the Board card's.
+            register="machine"
           />
         </button>
       </div>
