@@ -17,8 +17,20 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import type * as api from "../../lib/api";
-import { useWorkspace, type ThreadView } from "../../lib/store";
+import { useWorkspace, type CostPoint, type ThreadView } from "../../lib/store";
 import { ThreadsColumn } from "./ThreadsColumn";
+
+/**
+ * Readings whose deltas were observed and whose moments were not.
+ *
+ * `NaN` is what the store records for a stamp `Date.parse` would not take, and it is the
+ * right fixture for every claim below: none of them is about the horizontal axis, and each
+ * would otherwise have to name a clock it does not care about. `tokenline.test.ts` is where
+ * the axis itself is held.
+ */
+function unclocked(...deltas: number[]): CostPoint[] {
+  return deltas.map((delta) => ({ delta, at: Number.NaN }));
+}
 
 /** A Thread as the column receives one: a card it can group, name and press. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -45,7 +57,7 @@ beforeEach(() => {
     surface: "terminal",
     threads: {},
     activeThreadId: null,
-    costSeries: {},
+    costPoints: {},
     pendingApprovals: [],
     keybindings: {},
   });
@@ -197,7 +209,7 @@ describe("the card's cost and its token shape", () => {
     // runtime that prices in dollars without counting tokens has reported neither.
     useWorkspace.setState({
       threads: { thr_priced: thread({ events: [costEvent({ total_cost_usd: 0.5 })] }) },
-      costSeries: {},
+      costPoints: {},
     });
     expect(render(<ThreadsColumn />).queryByTestId("threads-sparkline")).toBeNull();
   });
@@ -207,12 +219,12 @@ describe("the card's cost and its token shape", () => {
     // divides by `length - 1`, and a single-point series is the same absence as none.
     useWorkspace.setState({
       threads: { thr_deck: thread() },
-      costSeries: { thr_deck: [400, 1200] },
+      costPoints: { thr_deck: unclocked(400, 1200) },
     });
     expect(render(<ThreadsColumn />).queryByTestId("threads-sparkline")).not.toBeNull();
 
     cleanup();
-    useWorkspace.setState({ costSeries: { thr_deck: [400] } });
+    useWorkspace.setState({ costPoints: { thr_deck: unclocked(400) } });
     expect(render(<ThreadsColumn />).queryByTestId("threads-sparkline")).toBeNull();
   });
 
@@ -222,7 +234,7 @@ describe("the card's cost and its token shape", () => {
     // be an average of a run nobody measured.
     useWorkspace.setState({
       threads: { thr_deck: thread({ events: [costEvent({ input_tokens: 900 })] }) },
-      costSeries: { thr_deck: [900, 300] },
+      costPoints: { thr_deck: unclocked(900, 300) },
     });
     expect(render(<ThreadsColumn />).queryByTestId("threads-rate")).toBeNull();
   });

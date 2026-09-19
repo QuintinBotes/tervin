@@ -105,7 +105,7 @@ describe("the Glow role tile", () => {
     // `currentColor` on a selector that outranks `.glow-role-*` on the same element. Both
     // halves, because either one alone draws a plain coloured square.
     expect(rule(".glow-role-tile")).toContain("background: currentColor");
-    expect(rule(".glow-role-tile > svg")).toContain("color: var(--tervin-well)");
+    expect(rule(".glow-role-tile > svg")).toContain("color: var(--tervin-role-ink)");
   });
 
   it("takes_the_well_for_the_hole_because_the_role_colours_do_not_vary_by_chrome", () => {

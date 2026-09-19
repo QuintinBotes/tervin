@@ -102,7 +102,37 @@ it("two_presses_start_one_attempt_and_success_returns_the_host_task",async()=>{
   fireEvent.keyDown(screen.getByRole("dialog"),{key:"Escape"}); expect(close).not.toHaveBeenCalled();
   const task={id:"task-a",status:"in_progress",thread_id:"thread-1"} as api.Task;
   await act(async()=>{pending.resolve(task);});
-  expect(done).toHaveBeenCalledExactlyOnceWith(task); expect(close).toHaveBeenCalledTimes(1);
+  // `null` because this host answer names no Role. The second argument is ruling R5's word,
+  // and the claim that it is resolved against the host's Task rather than the draft is the
+  // test below.
+  expect(done).toHaveBeenCalledExactlyOnceWith(task, null); expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("hands_the_launched_roles_own_name_to_the_caller_because_nothing_else_on_this_side_has_it",async()=>{
+  // A `Task` carries a `role_id` and the board's listing carries nothing else, so the
+  // preview this dialog fetched is the only place a Role's *name* exists on this side.
+  // `useBoard` is what puts it on the Thread the launch started; ruling R5 refuses to draw
+  // an id as a label, so without this argument the link has no word to carry.
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview());
+  const task={id:"task-a",status:"in_progress",thread_id:"thread-1",role_id:"implementer"} as api.Task;
+  vi.spyOn(api,"taskLaunch").mockResolvedValue(task);
+  const done=vi.fn();
+  render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={()=>{}} onLaunched={done} />); await flush();
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Launch agent"}));});
+  expect(done).toHaveBeenCalledExactlyOnceWith(task,{id:"implementer",name:"Implementer",colour:"#888888",default_mode:"single_agent"});
+});
+
+it("reports_no_role_for_one_the_preview_this_window_holds_never_listed",async()=>{
+  // The absence, and it is not hypothetical: a Role created on the board after this preview
+  // was composed is one this dialog was never told the name of. R5's answer is the absence
+  // of the element rather than a guess, so `null` travels and the card draws no role word.
+  vi.spyOn(api,"launchPreview").mockResolvedValue(preview());
+  const task={id:"task-a",status:"in_progress",thread_id:"thread-1",role_id:"archaeologist"} as api.Task;
+  vi.spyOn(api,"taskLaunch").mockResolvedValue(task);
+  const done=vi.fn();
+  render(<LaunchModal taskId="task-a" returnFocusTo={null} onClose={()=>{}} onLaunched={done} />); await flush();
+  await act(async()=>{fireEvent.click(screen.getByRole("button",{name:"Launch agent"}));});
+  expect(done).toHaveBeenCalledExactlyOnceWith(task,null);
 });
 
 it("a_repository_without_main_or_master_can_name_its_base_before_any_preview_succeeds",async()=>{

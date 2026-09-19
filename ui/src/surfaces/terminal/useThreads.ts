@@ -20,6 +20,7 @@ import {
   describeError,
   pendingDecisions,
   useWorkspace,
+  type CostPoint,
   type ThreadView,
 } from "../../lib/store";
 import { deckGroup, inFlight, threadStatus, type DeckGroup } from "../../lib/threadstate";
@@ -185,24 +186,23 @@ function observedCost(thread: ThreadView): string | null {
  * would be a live reading of a Thread that has gone quiet. So this is one difference over one
  * interval, both ends observed, and null the moment either end is missing.
  *
- * **Both ends now come from the same place.** This used to take the delta off `costSeries`
+ * **Both ends come from the same place.** This used to take the delta off `costSeries`
  * and walk `thread.events` backwards for the two timestamps, because the series carried no
  * stamps — two sources for one reading, and a whole timeline re-walked per card per frame.
- * Ruling R8 put the stamp in the series beside the delta it belongs to, so the number and
- * the line drawn above it are now measured from one array.
+ * Ruling R8 put the stamp in the series beside the delta it belongs to and handover H-C
+ * made the two one reading, so the number and the line drawn above it are measured from
+ * one array of pairs that cannot fall out of step.
  */
-function tokenRate(series: number[] | undefined, stamps: number[] | undefined): string | null {
-  if (!series || series.length === 0 || !stamps || stamps.length !== series.length) return null;
-  if (stamps.length < 2) return null;
-  const last = stamps[stamps.length - 1]!;
-  const before = stamps[stamps.length - 2]!;
-  if (!Number.isFinite(last) || !Number.isFinite(before)) return null;
-  const seconds = (last - before) / 1000;
+function tokenRate(points: CostPoint[] | undefined): string | null {
+  if (!points || points.length < 2) return null;
+  const last = points[points.length - 1]!;
+  const before = points[points.length - 2]!;
+  if (!Number.isFinite(last.at) || !Number.isFinite(before.at)) return null;
+  const seconds = (last.at - before.at) / 1000;
   // Two snapshots inside one millisecond divide by zero, and a clock that went backwards
   // is not an interval. Either is an absence rather than a number to round.
   if (!(seconds > 0)) return null;
-  const delta = series[series.length - 1]!;
-  const perSecond = delta / seconds;
+  const perSecond = last.delta / seconds;
   return t("threads.rate", { rate: perSecond >= 10 ? Math.round(perSecond).toLocaleString() : perSecond.toFixed(1) });
 }
 
@@ -390,13 +390,12 @@ export function useThreads() {
       const cwd = thread.info?.metadata?.cwd;
       const last = [...thread.events].reverse().find((e) => e.payload.type !== "thread.state");
       const mine = s.pendingApprovals.filter((request) => request.thread_id === thread.id);
-      const series = s.costSeries[thread.id];
-      const stamps = s.costStamps[thread.id];
+      const points = s.costPoints[thread.id];
       // The design's own box, `Tervin.dc.html:182`. The path is built here rather than in
       // the column because its horizontal axis is a reading of the data, not a style.
-      const line = tokenLine(series, stamps, SPARK_W, SPARK_H);
+      const line = tokenLine(points, SPARK_W, SPARK_H);
       const cost = observedCost(thread);
-      const rate = tokenRate(series, stamps);
+      const rate = tokenRate(points);
       // Only while it is working or waiting: what a finished Thread took is a fact about
       // the past. Measured from the last event rather than from a start time, which is
       // the narrower claim this data supports, since a `ThreadView` has no `started_at`.
@@ -536,7 +535,7 @@ export function useThreads() {
         line,
         // The series exists at all, which is a different question from whether it is long
         // enough to draw. An absent key is *nothing was reported*; one point is a reading.
-        tokensReported: (series?.length ?? 0) > 0,
+        tokensReported: (points?.length ?? 0) > 0,
         lineWhy: line?.axis === "turns" ? LINE_WHY_TURNS : LINE_WHY_TIME,
         elapsed,
         rate,

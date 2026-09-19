@@ -74,8 +74,7 @@ beforeEach(() => {
     threads: {},
     activeThreadId: null,
     pendingApprovals: [],
-    costSeries: {},
-    costStamps: {},
+    costPoints: {},
     notices: [],
     dismissedNotices: [],
     agents: null,
@@ -158,8 +157,9 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
     // A difference over an interval, both ends observed. Unchanged as a claim; what moved
     // under it is where the interval comes from. It used to be recovered by walking the
     // Thread's events backwards for two `cost.updated` stamps while the delta came off
-    // `costSeries` — two sources for one reading. Ruling R8 put the stamp in the series
-    // beside the delta it belongs to, so the fixture now builds the pair the store builds.
+    // the series — two sources for one reading. Ruling R8 put the stamp beside the delta it
+    // belongs to and handover H-C made the two one reading, so the fixture now builds the
+    // pair the store builds.
     useWorkspace.setState({
       threads: {
         thr_one: thread({
@@ -169,8 +169,12 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
           ],
         }),
       },
-      costSeries: { thr_one: [100, 800] },
-      costStamps: { thr_one: [Date.parse("2026-01-01T00:00:00Z"), Date.parse("2026-01-01T00:00:10Z")] },
+      costPoints: {
+        thr_one: [
+          { delta: 100, at: Date.parse("2026-01-01T00:00:00Z") },
+          { delta: 800, at: Date.parse("2026-01-01T00:00:10Z") },
+        ],
+      },
     });
     expect(only().card.rate).toBe("80 tok/s");
 
@@ -179,8 +183,7 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
       threads: {
         thr_one: thread({ events: [costEvent("2026-01-01T00:00:00Z", { input_tokens: 100 })] }),
       },
-      costSeries: { thr_one: [100] },
-      costStamps: { thr_one: [Date.parse("2026-01-01T00:00:00Z")] },
+      costPoints: { thr_one: [{ delta: 100, at: Date.parse("2026-01-01T00:00:00Z") }] },
     });
     expect(only().card.rate).toBeNull();
   });
@@ -194,8 +197,13 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
     // function; what is asserted here is that the card still refuses to draw one point.
     useWorkspace.setState({
       threads: { thr_one: thread() },
-      costSeries: { thr_one: [200, 400, 100] },
-      costStamps: { thr_one: [0, 1000, 2000] },
+      costPoints: {
+        thr_one: [
+          { delta: 200, at: 0 },
+          { delta: 400, at: 1000 },
+          { delta: 100, at: 2000 },
+        ],
+      },
     });
     const line = only().card.line!;
     expect(line.axis).toBe("time");
@@ -203,7 +211,7 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
     expect(line.d).toBe("M0.0 8.0 L22.0 1.0 L44.0 11.5");
 
     cleanup();
-    useWorkspace.setState({ costSeries: { thr_one: [400] }, costStamps: { thr_one: [0] } });
+    useWorkspace.setState({ costPoints: { thr_one: [{ delta: 400, at: 0 }] } });
     expect(only().card.line).toBeNull();
   });
 
@@ -212,11 +220,11 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
     // Thread whose runtime sent no token count at all gets the design's *no tokens
     // reported*, and one that sent a single reading gets nothing — because one point is
     // not a line and the sentence would be false about a runtime that did report.
-    useWorkspace.setState({ threads: { thr_one: thread() }, costSeries: {}, costStamps: {} });
+    useWorkspace.setState({ threads: { thr_one: thread() }, costPoints: {} });
     expect(only().card.tokensReported).toBe(false);
 
     cleanup();
-    useWorkspace.setState({ costSeries: { thr_one: [400] }, costStamps: { thr_one: [0] } });
+    useWorkspace.setState({ costPoints: { thr_one: [{ delta: 400, at: 0 }] } });
     const single = only().card;
     expect(single.tokensReported).toBe(true);
     expect(single.line).toBeNull();
@@ -228,14 +236,15 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
     // than letting a picture with an even axis be read as elapsed time.
     useWorkspace.setState({
       threads: { thr_one: thread() },
-      costSeries: { thr_one: [200, 400] },
-      costStamps: { thr_one: [0, 4000] },
+      costPoints: { thr_one: [{ delta: 200, at: 0 }, { delta: 400, at: 4000 }] },
     });
     expect(only().card.lineWhy).toContain("against the time each report arrived");
     expect(only().card.lineWhy).toContain("per turn");
 
     cleanup();
-    useWorkspace.setState({ costStamps: { thr_one: [0, Number.NaN] } });
+    useWorkspace.setState({
+      costPoints: { thr_one: [{ delta: 200, at: 0 }, { delta: 400, at: Number.NaN }] },
+    });
     expect(only().card.line!.axis).toBe("turns");
     expect(only().card.lineWhy).toContain("spacing is the readings rather than the clock");
   });
@@ -252,8 +261,7 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
           ],
         }),
       },
-      costSeries: { thr_one: [100, 800] },
-      costStamps: { thr_one: [0, 10_000] },
+      costPoints: { thr_one: [{ delta: 100, at: 0 }, { delta: 800, at: 10_000 }] },
     });
     expect(only().card.figure).toEqual({
       kind: "rate",
@@ -266,8 +274,7 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
       threads: {
         thr_one: thread({ events: [costEvent("2026-01-01T00:00:00Z", { total_cost_usd: 0.4 })] }),
       },
-      costSeries: {},
-      costStamps: {},
+      costPoints: {},
     });
     expect(only().card.figure.kind).toBe("cost");
     expect(only().card.figure.text).toBe("$0.40");

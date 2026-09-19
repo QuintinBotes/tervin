@@ -1700,3 +1700,109 @@ describe("two things this pass found and did not build, recorded so they are not
     ]);
   });
 });
+
+/**
+ * The per-file test counts `docs/COMPONENTS.md` prints for the Terminal surface, held
+ * against the folder.
+ *
+ * **They were printed and checked by nothing, and they had drifted by a third.** The
+ * document listed fifteen files totalling 115 while the folder held seventeen totalling
+ * 152, and two files — `tokenline.test.ts` and `threads.head.dom.test.tsx` — were not named
+ * at all. Nothing went red, for the same reason `contrast.test.ts`'s `BELOW_AA` census
+ * carries its own count: a number in prose and the thing it counts are edited by different
+ * hands at different times, and only an assertion makes them move together.
+ *
+ * Set equality and not a total, which is the half that matters. A total can be right while
+ * a file is missing and another is over-counted, and a new test file appearing unnamed is
+ * exactly the drift that happened here — the folder grew two files during one afternoon's
+ * work and the document did not notice either.
+ *
+ * `it(` at the head of a line is the count, which is how every file in this folder writes
+ * one. A `describe` block's own line is not a test and neither is a commented-out `it`, so
+ * neither is matched.
+ */
+describe("what docs/COMPONENTS.md says the Terminal surface tests", () => {
+  const FOLDER = join(SRC, "surfaces", "terminal");
+
+  /**
+   * The document's Terminal section alone, heading to the next heading.
+   *
+   * **The section bound is the whole correctness of this.** The scan below reads a short
+   * spelling — `` `usethreads.test.ts`: **21** `` without the folder in front of it —
+   * because the document drops the prefix after the first entry in a run. Run over the
+   * whole file that pattern matches every other surface's listing too, and six of the
+   * Agents surface's files arrived in the Terminal map as files the folder does not have.
+   * It failed against the committed tree as well; the first assertion merely threw first.
+   */
+  function terminalSection(): string {
+    const doc = readFileSync(join(SRC, "..", "..", "docs", "COMPONENTS.md"), "utf8");
+    const start = doc.indexOf("### Terminal surface: `surfaces/terminal/`");
+    expect(start, "docs/COMPONENTS.md no longer has a Terminal surface heading").toBeGreaterThan(
+      -1,
+    );
+    const next = doc.indexOf("\n### ", start + 1);
+    return next === -1 ? doc.slice(start) : doc.slice(start, next);
+  }
+
+  /** `` `name`: **N** `` as the document writes it, in either spelling. */
+  function documented(): Map<string, number> {
+    const section = terminalSection();
+    const out = new Map<string, number>();
+    for (const [, name, count] of section.matchAll(
+      /`surfaces\/terminal\/([\w.]+\.tsx?)`:\s*\*\*(\d+)(?:\s*tests?)?\*\*/g,
+    )) {
+      out.set(name!, Number(count));
+    }
+    for (const [, name, count] of section.matchAll(
+      /(?:^|;\s|\n)`([\w.]+\.(?:test\.ts|dom\.test\.tsx))`:\s*\*\*(\d+)(?:\s*tests?)?\*\*/g,
+    )) {
+      if (!out.has(name!)) out.set(name!, Number(count));
+    }
+    return out;
+  }
+
+  function actual(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const entry of readdirSync(FOLDER, { withFileTypes: true })) {
+      if (!entry.isFile() || !/\.test\.tsx?$/.test(entry.name)) continue;
+      const text = readFileSync(join(FOLDER, entry.name), "utf8");
+      out.set(entry.name, [...text.matchAll(/^\s*it\(/gm)].length);
+    }
+    return out;
+  }
+
+  it("names_every_test_file_in_the_folder_and_counts_each_one_right", () => {
+    const doc = documented();
+    const real = actual();
+
+    expect(
+      [...real.keys()].sort().filter((name) => !doc.has(name)),
+      `A test file in surfaces/terminal/ that docs/COMPONENTS.md does not name. A count ` +
+        `that is right about the files it lists and silent about the rest is the shape ` +
+        `this assertion exists to catch.`,
+    ).toEqual([]);
+
+    expect(
+      [...doc.keys()].sort().filter((name) => !real.has(name)),
+      `docs/COMPONENTS.md names a test file surfaces/terminal/ does not have.`,
+    ).toEqual([]);
+
+    const wrong = [...real.entries()]
+      .filter(([name, count]) => doc.get(name) !== count)
+      .map(([name, count]) => `${name}: document says ${doc.get(name)}, folder has ${count}`)
+      .sort();
+    expect(wrong, `A count in docs/COMPONENTS.md is not what the file holds.`).toEqual([]);
+  });
+
+  it("adds_up_to_the_total_the_document_prints_for_the_folder", () => {
+    const total = [...actual().values()].reduce((sum, n) => sum + n, 0);
+    // The section and not the document, for the reason `terminalSection` gives: another
+    // surface printing its own folder total would otherwise answer for this one.
+    const printed = /\*\*(\d+) in the folder\*\*/.exec(terminalSection())?.[1];
+    expect(
+      printed,
+      "docs/COMPONENTS.md stopped printing a folder total for surfaces/terminal/.",
+    ).toBeDefined();
+    expect(Number(printed), `The folder holds ${total} tests.`).toBe(total);
+  });
+});

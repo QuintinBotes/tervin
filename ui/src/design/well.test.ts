@@ -115,6 +115,32 @@ function tokensIn(body: string): string[] {
  */
 const AT_WELL_DEPTH = new Set(["--tervin-well", "--tervin-well-alt", "--tervin-well-line"]);
 
+/**
+ * The one token here that is drawn on the well's rules but not on the well.
+ *
+ * `--tervin-role-ink` is the glyph inside a filled role tile on a Block card's header. The
+ * tile is filled with the *role's* colour and the glyph stands on that, so neither rule
+ * below is asking the right question about it:
+ *
+ * - *Never out of the chrome* exists because Paper inverts — its ink is near-black and its
+ *   panels near-white, so a chrome colour on the well is invisible text or a light slab.
+ *   This token does not invert. It sits in `ROLE_COLOURS` beside the five role colours and
+ *   is the same `#0A0B0F` under all three chromes, for the reason argued there: a role is
+ *   the role's and not the chrome's.
+ * - *Lighter than the well* exists because a bar as dark as the well is a bar nobody can
+ *   see. This is not on the well; it is on cyan, green, violet, blue or grey, and
+ *   `contrast.test.ts`'s role-tile family measures it against all five. The narrowest is
+ *   the reviewer's violet at 4.65, over the 4.5 a label would need and well over the 3
+ *   a graphic does.
+ *
+ * **The five role colours are not here and do not need to be**, which is worth saying
+ * because it looks like an omission: `.block-card-avatar` takes its fill from
+ * `currentColor`, inherited off the `.glow-role-*` class, so no role colour is ever named
+ * in a rule this walk reads. That is also why this exemption is the first of its kind —
+ * the ink is the only half of the pair that has to be written down.
+ */
+const DRAWN_ON_A_ROLE = new Set(["--tervin-role-ink"]);
+
 describe("what the stylesheet draws on the well", () => {
   it("finds_the_rules_it_measures_so_a_renamed_class_cannot_pass_silently", () => {
     const rules = wellRules();
@@ -141,6 +167,7 @@ describe("what the stylesheet draws on the well", () => {
     for (const rule of wellRules()) {
       for (const name of tokensIn(rule.body)) {
         if (name.startsWith("--tervin-well")) continue;
+        if (DRAWN_ON_A_ROLE.has(name)) continue;
         // Spacing, type, radius and the user's mono face carry no colour, so they are
         // the same instruction under any chrome.
         if (!name.startsWith("--tervin-") || name === "--tervin-font-mono") continue;
@@ -165,7 +192,7 @@ describe("what the stylesheet draws on the well", () => {
         // A non-colour token — `--sp-3`, `--text-meta` — is not in the chrome's set at
         // all, and neither is anything `base.css` defines for itself.
         if (!value || !isHexColor(value)) continue;
-        if (AT_WELL_DEPTH.has(name)) continue;
+        if (AT_WELL_DEPTH.has(name) || DRAWN_ON_A_ROLE.has(name)) continue;
         expect(
           relativeLuminance(value),
           `${name} is ${value} under ${chrome.name}, which does not lift off the well at ` +

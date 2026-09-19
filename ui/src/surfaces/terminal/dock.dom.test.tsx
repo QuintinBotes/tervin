@@ -139,3 +139,110 @@ describe("the two controls that are one fact", () => {
     expect(options[1]!.getAttribute("aria-selected")).toBe("true");
   });
 });
+
+/**
+ * The arrangement finding 18 rebuilt, which nothing held until now.
+ *
+ * `Tervin.dc.html:309-333` draws this aside as four boxes stacked down it: a 44px head with
+ * the panel's name and its Live pill, a 36px ruled control band, the canvas, and the track
+ * ruled off below. Three of the four are inside Glow's `Graph`, and
+ * `design/glow/graph.dom.test.tsx` holds the band there against a caller that passes a
+ * marker — which is the component's half. **This is the dock's half, and it is a different
+ * claim**: that the real controls go *into* that band rather than into a row of the dock's
+ * own above the picture, and that the two boxes below the canvas carry the inset and the
+ * rule the design gives them. The glow agent that rebuilt `Dock.tsx` said plainly that
+ * nothing below the band was held by a test; these are those claims.
+ *
+ * **Arrangement rather than geometry.** The 44 and the 36 are `glow.css`'s and belong to the
+ * design tests that read the stylesheets as text; jsdom performs no layout and resolves no
+ * `var()`, so what a rendered dock can honestly answer is which box is where, what is inside
+ * it, and which declarations the dock itself wrote inline.
+ */
+describe("the four boxes down the aside", () => {
+  it("draws_the_head_the_control_band_and_the_canvas_in_that_order_above_the_track", () => {
+    // The order is the whole of finding 18. A control row above the panel, which is what
+    // this drew before, is a row with no height, no rule and no ground standing on a
+    // picture that has all three — and it puts a second rule where the design has one.
+    const view = render(<Dock />);
+    const panel = view.container.querySelector(".glow-graph-panel")!;
+    expect([...panel.children].map((box) => box.className)).toEqual([
+      "glow-graph-head",
+      "glow-graph-controls",
+      "glow-graph",
+    ]);
+
+    // And the dock's own three: the panel, the sentence where the design draws edges, and
+    // the track's box. Nothing of the dock's stands above the panel.
+    const dock = view.getByTestId("dock");
+    expect([...dock.children].map((box) => box.getAttribute("data-testid"))).toEqual([
+      null,
+      "dock-no-edges",
+      null,
+    ]);
+    expect(dock.children[0]).toBe(panel);
+    expect(dock.children[2]!.querySelector(".glow-timeline")).toBeTruthy();
+  });
+
+  it("hands_the_docks_own_controls_into_the_band_rather_than_drawing_a_row_of_its_own", () => {
+    // The switch and Auto-follow are the *dock's* controls and the design still puts them
+    // inside the picture's band, because the band is where what-you-can-do-to-the-picture
+    // lives. Asserted by containment rather than by presence: both were on screen before
+    // this change too, in a row that had none of the band's properties.
+    const view = render(<Dock />);
+    const band = view.container.querySelector(".glow-graph-controls")!;
+    expect(band.contains(view.getByTestId("dock-view"))).toBe(true);
+    expect(band.contains(view.getByRole("switch", { name: "Auto-follow" }))).toBe(true);
+
+    // The head keeps the panel's name and its state and carries no control at all, which is
+    // the other half of the same sentence: a control in the head is a control in a band
+    // that is not about the picture.
+    const head = view.container.querySelector(".glow-graph-head")!;
+    expect(head.querySelectorAll("button, [role='tab'], [role='switch']")).toHaveLength(0);
+    expect(head.textContent).toContain("Orchestration graph");
+  });
+
+  it("puts_reset_view_in_the_band_beside_them_rather_than_beside_the_panels_name", () => {
+    const view = render(<Dock />);
+    const reset = view.getByRole("button", { name: "Reset view" });
+    expect(view.container.querySelector(".glow-graph-controls")!.contains(reset)).toBe(true);
+    expect(view.container.querySelector(".glow-graph-head")!.contains(reset)).toBe(false);
+  });
+
+  it("orders_the_band_as_the_switch_then_the_word_then_the_switch_the_word_names", () => {
+    // `Tervin.dc.html:314-317`. The word came second here, which put a control before the
+    // label that says what it does; a reader tabbing through met a switch with no name
+    // ahead of it. Reset view is pushed right and is last whatever else is in the band.
+    const view = render(<Dock />);
+    const band = view.container.querySelector(".glow-graph-controls")!;
+    const order = [...band.querySelectorAll("[data-testid='dock-view'], .meta, .glow-toggle, .glow-graph-reset")];
+    expect(order.map((el) => el.getAttribute("data-testid") ?? el.className)).toEqual([
+      "dock-view",
+      "meta",
+      "glow-toggle is-selected",
+      "glow-graph-reset",
+    ]);
+  });
+
+  it("insets_the_edges_sentence_itself_because_the_bands_above_it_run_edge_to_edge", () => {
+    // The dock's own padding went with finding 18: the head and the band are the design's
+    // and they are ruled edge to edge, so a container inset would have inset them too.
+    // Everything that is not a band therefore carries its own, and this sentence is the
+    // first of the two that has to.
+    const view = render(<Dock />);
+    expect(view.getByTestId("dock").getAttribute("style")).not.toContain("padding");
+    expect(view.getByTestId("dock-no-edges").getAttribute("style")).toContain(
+      "padding: var(--sp-3) var(--sp-5) 0",
+    );
+  });
+
+  it("rules_the_track_off_the_canvas_above_it_and_insets_it_inside_that_rule", () => {
+    // `:333`, the last of the four boxes. The rule is what makes the track a section rather
+    // than the bottom of the canvas, and it is the dock's own declaration rather than a
+    // class, so this is the only place it can be read.
+    const view = render(<Dock />);
+    const track = view.getByTestId("dock").children[2]!;
+    const style = track.getAttribute("style") ?? "";
+    expect(style).toContain("border-top: 1px solid var(--tervin-line)");
+    expect(style).toContain("padding: var(--sp-4) var(--sp-5) var(--sp-5)");
+  });
+});

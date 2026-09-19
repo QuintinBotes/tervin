@@ -57,8 +57,7 @@ beforeEach(() => {
     surface: "terminal",
     threads: {},
     activeThreadId: null,
-    costSeries: {},
-    costStamps: {},
+    costPoints: {},
     pendingApprovals: [],
     keybindings: {},
     threadsLoaded: "loaded",
@@ -152,7 +151,7 @@ describe("what the card says about tokens when there are none", () => {
     // was built to say this sentence and the card's guard meant it never spoke.
     useWorkspace.setState({
       threads: { thr_head: thread({ events: [costEvent({ total_cost_usd: 0.5 })] }) },
-      costSeries: {},
+      costPoints: {},
     });
     const view = render(<ThreadsColumn />);
     expect(view.getByTestId("threads-no-tokens").textContent).toBe("no tokens reported");
@@ -164,8 +163,7 @@ describe("what the card says about tokens when there are none", () => {
     // tokens reported" over it would be false about a runtime that did report.
     useWorkspace.setState({
       threads: { thr_head: thread() },
-      costSeries: { thr_head: [400] },
-      costStamps: { thr_head: [0] },
+      costPoints: { thr_head: [{ delta: 400, at: 0 }] },
     });
     const view = render(<ThreadsColumn />);
     expect(view.queryByTestId("threads-no-tokens")).toBeNull();
@@ -180,8 +178,10 @@ describe("what the card says about tokens when there are none", () => {
         run: thread({ id: "run", state: "executing" }),
         bad: thread({ id: "bad", state: "failed" }),
       },
-      costSeries: { run: [100, 400], bad: [100, 400] },
-      costStamps: { run: [0, 1000], bad: [0, 1000] },
+      costPoints: {
+        run: [{ delta: 100, at: 0 }, { delta: 400, at: 1000 }],
+        bad: [{ delta: 100, at: 0 }, { delta: 400, at: 1000 }],
+      },
     });
     const view = render(<ThreadsColumn />);
     const strokes = [...view.getAllByTestId("threads-sparkline")].map((el) =>

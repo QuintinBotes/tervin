@@ -195,8 +195,15 @@ describe("the two wells against the chrome around them", () => {
     // none could be. Under Paper the well is still the floor of the chrome, because
     // Paper's well has not migrated to the design's white. Under Glow the page is below
     // its well by design, and so is the scrim drawn over the page and the ink a primary
-    // button's label punches through the accent as. All three are stated, so that any of
-    // them moving is a decision somebody makes here.
+    // button's label punches through the accent as. All of them are stated, so that any
+    // one moving is a decision somebody makes here.
+    //
+    // `--tervin-role-ink` is the fourth and the newest. It is the design's `#0A0B0F`, a
+    // shade under Glow's `#0D0E14` well, and being darker than the well is not a defect
+    // for it: it is never drawn on the well. It is the glyph inside a filled role tile,
+    // standing on cyan, green, violet, blue or grey, and `contrast.test.ts`'s role-tile
+    // family measures it against all five. `well.test.ts` exempts it from the same two
+    // rules, with the argument written out there.
     const below = (chromeId: string) => {
       const well = relativeLuminance(written(chromeId).get("--tervin-well")!);
       return colours(chromeId)
@@ -212,6 +219,7 @@ describe("the two wells against the chrome around them", () => {
     ).toEqual([
       "--tervin-accent-ink",
       "--tervin-bg",
+      "--tervin-role-ink",
       "--tervin-scrim",
       "--tervin-well-alt",
     ]);
@@ -228,12 +236,20 @@ describe("the two wells against the chrome around them", () => {
       "--tervin-hover",
       "--tervin-panel",
       "--tervin-raised",
+      "--tervin-role-ink",
       "--tervin-scrim",
       "--tervin-well-alt",
       "--tervin-well-line",
     ]);
 
-    // Paper's, and it is one name: the floor a program drops to. Its scrim is the same
+    // Paper's, and it is still one name: the floor a program drops to.
+    //
+    // **`--tervin-role-ink` is in Glow's list and Graphite's and not this one**, which
+    // looks inconsistent and is not. The ink is `#0A0B0F` under all three; what moves is
+    // the well. Paper's is `#0A0A0C` — the darkest ordinary well any chrome writes — so
+    // the same ink that sits a shade *under* Glow's `#0D0E14` sits a shade *over* this
+    // one. Nothing about the role tile changes: the glyph is on a role's colour under
+    // every chrome and is measured there. Its scrim is the same
     // near-black ink as the dark chromes' and is *not* here, which is the compositing
     // rule doing its job rather than an inconsistency: a translucent value is resolved
     // over the chrome's own page, and 42% of near-black over an off-white page is a light

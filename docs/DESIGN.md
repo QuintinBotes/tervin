@@ -220,6 +220,8 @@ divider colour: invisible under Graphite and a grid under Paper.
 **What the inside of the well is drawn with does not move with the chrome**, so a screenshot of output is
 the same artefact under any chrome and on either well. Ten properties, one value each:
 `--tervin-well-raised` `#141418`, `--tervin-well-hairline` `#19191B`, `--tervin-well-ink` `#F4F4F6`,
+`--tervin-role-ink` `#0A0B0F` (the glyph on a filled role tile, beside the five role colours in
+`ROLE_COLOURS` because both halves of that pair are the role's rather than the chrome's),
 `--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-muted` `#7C7E8C`, `--tervin-well-accent` `#8B5CF6`,
 `--tervin-well-running` `#22D3EE`, `--tervin-well-amber` `#F5B860`,
 `--tervin-well-card` `#101117`, `--tervin-well-green` `#4ADE80`, `--tervin-well-red` `#F0716B`,

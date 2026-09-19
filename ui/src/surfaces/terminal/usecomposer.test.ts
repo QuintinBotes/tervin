@@ -189,16 +189,62 @@ describe("the pickers that are drawn only where they can do something", () => {
   });
 
   it("names_the_route_and_never_a_profile_beside_a_button_that_reaches_no_agent", () => {
+    // `profileLine` was one field carrying `"{name} · {runtime_id}"` or, with nothing
+    // configured, the absence. The name half became a second copy of the picker's own
+    // face the moment the two sat in one band, so the field is two: the absence that
+    // stands where the control would be, and the runtime the picker does not name. The
+    // claim is unchanged — neither is drawn beside a button that reaches no agent.
     const result = over(null);
-    expect(result.current.profileLine).not.toBeNull();
+    expect(result.current.profileAbsence).not.toBeNull();
     expect(result.current.routeNote).toBeNull();
 
     act(() => result.current.onRoute("terminal"));
-    expect(result.current.profileLine).toBeNull();
+    expect(result.current.profileAbsence).toBeNull();
+    expect(result.current.profileRuntime).toBeNull();
     expect(result.current.routeNote).toContain("Nothing runs until you press Return there");
     // A directory sentence about an agent, beside a button that reaches none, is the
     // fake parity DESIGN.md rejects.
     expect(result.current.destination).toBeNull();
+  });
+
+  it("states_the_absence_rather_than_offering_a_chooser_over_an_empty_list", () => {
+    // The two halves of one rule, and they have to be asserted together: a picker with
+    // nothing in it is the silent disabled control the design system rejects, and an
+    // absence drawn nowhere is the fake parity beside it. `over(null)` leaves `agents`
+    // unset, which is a workspace whose profile file declared none.
+    const none = over(null);
+    expect(none.current.hasProfiles).toBe(false);
+    expect(none.current.profileAbsence).toBe("No agent profile configured");
+    expect(none.current.profileRuntime).toBeNull();
+
+    // And with one configured the picker is the control, its face carries the name, and
+    // what is drawn beside it is the one fact the face does not hold.
+    act(() => {
+      useWorkspace.setState({
+        agents: {
+          profiles: [
+            {
+              id: "p1",
+              name: "Claude Code",
+              runtime_id: "claude",
+              binary: "claude",
+              args: [],
+              env: {},
+              model: null,
+              permission_mode: null,
+              badge: null,
+              sensitive: false,
+            },
+          ],
+          profiles_path: "/Users/dev/.tervin/agents.toml",
+          tiers: {},
+        } as unknown as api.AgentsOverview,
+        activeProfileId: "p1",
+      });
+    });
+    expect(none.current.hasProfiles).toBe(true);
+    expect(none.current.profileAbsence).toBeNull();
+    expect(none.current.profileRuntime).toBe("claude");
   });
 });
 

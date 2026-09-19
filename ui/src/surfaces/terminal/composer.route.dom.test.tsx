@@ -265,6 +265,63 @@ describe("one composer, two explicit routes", () => {
     expect(api.threadStart).not.toHaveBeenCalled();
   });
 
+  it("keeps_every_control_in_one_band_with_the_send_and_reserves_no_empty_row", async () => {
+    // The composition the pair's own clause turns on, stated once so it is not rebuilt by
+    // accident. The design's whole composer is 64px and one row; ours was four rows and
+    // about two hundred, because it launches Threads and the design's prototype does not.
+    // The shape the owner settled is two: the prompt, and one band holding the route, the
+    // pickers, the switch and the primary — so the destination is in the same glance as
+    // the button that uses it rather than a row away from it.
+    //
+    // **And nothing under the band is drawn empty.** Two sentences earned rows of their
+    // own before this — the directory a send lands in, and the absence where an agent
+    // profile would be — and neither may become a `title`, because a fact that exists only
+    // in a tooltip is one a keyboard reader never reaches. What is refused is the third
+    // row standing there with nothing in it, which is what the assertion below measures.
+    const { container } = await openComposer();
+
+    const band = container.querySelector<HTMLElement>('[data-testid="composer-band"]');
+    expect(band, "the composer drew no band").not.toBeNull();
+
+    // Everything but the prompt, in the one element.
+    for (const testid of ["composer-route", "composer-send"]) {
+      const control = container.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
+      expect(control, `the composer has no ${testid}`).not.toBeNull();
+      expect(band!.contains(control!), `${testid} is outside the band`).toBe(true);
+    }
+    // The switch is found by the name a screen reader reads it by, because it draws no
+    // text of its own and a band that separated it from its words would be a control
+    // announced as "switch, on" with nothing saying of what.
+    const share = container.querySelector<HTMLElement>('[role="switch"]');
+    expect(share, "the composer drew no share switch").not.toBeNull();
+    expect(band!.contains(share!)).toBe(true);
+
+    // And the prompt is the row above rather than a member of the band.
+    expect(band!.contains(composer(container))).toBe(false);
+
+    /** Every element under the band, and whether it says anything. */
+    const under = () => {
+      const composerRoot = container.querySelector<HTMLElement>('[data-testid="composer"]')!;
+      const children = [...composerRoot.children] as HTMLElement[];
+      return children.slice(children.indexOf(band!) + 1);
+    };
+
+    // On the agent route the destination sentence is the one line under the band, and it
+    // names a directory rather than standing empty.
+    expect(under().map((el) => el.getAttribute("data-testid"))).toEqual([
+      "composer-destination",
+    ]);
+    for (const line of under()) expect(line.textContent?.trim()).not.toBe("");
+
+    // On the terminal route the destination has nothing to say and goes, rather than
+    // leaving the row behind it.
+    fireEvent.click(routeButton(container, "terminal"));
+    expect(under().map((el) => el.getAttribute("data-testid"))).toEqual([
+      "composer-route-note",
+    ]);
+    for (const line of under()) expect(line.textContent?.trim()).not.toBe("");
+  });
+
   it("keeps_the_pair_on_screen_with_the_box_whatever_the_route_and_whatever_is_typed", async () => {
     // The clause the rest of this file rests on and that nothing named: *no send happens
     // whose destination was not on screen*. It held only implicitly, as the thing every

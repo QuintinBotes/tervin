@@ -690,11 +690,18 @@ describe("the colour table docs/DESIGN.md publishes", () => {
   it("accounts_for_every_property_a_chrome_writes", () => {
     // The other direction, and the one that goes stale quietly: a token added to
     // `ChromeTokens` reaches the product with nothing in the specification saying it
-    // exists or what it is for. Six well-interior properties are named in a sentence
-    // under the table rather than in it, because they do not differ between the
-    // chromes and a row with two identical columns invites somebody to vary one.
+    // exists or what it is for. The properties that do not differ between the chromes are
+    // named in a sentence under the table rather than in it, because a row with two
+    // identical columns invites somebody to vary one.
+    //
+    // **Two families are chrome-invariant, not one.** The well's interior is the original
+    // case; `--tervin-role-ink` is the second, and it is invariant for its own reason
+    // rather than the well's — a role's colour is the role's, so the ink standing on it
+    // cannot be the chrome's. The five role *colours* are in the table already.
     const documented = new Set(ROWS.map((row) => row.property));
-    for (const [, name] of COLOURS.matchAll(/`(--tervin-well-[\w-]+)`/g)) documented.add(name!);
+    for (const [, name] of COLOURS.matchAll(/`(--tervin-(?:well|role)-[\w-]+)`/g)) {
+      documented.add(name!);
+    }
 
     const written = [...WRITES.values()].flatMap((map) => [...map.keys()]);
     const missing = [...new Set(written)].filter((property) => !documented.has(property));

@@ -11,8 +11,17 @@
  * decided where an agent wrote was not the one being read.
  *
  * 36.1 to 36.5 made the surfaces agree. This file asserts the thing that holds even if
- * they are made to disagree again: one sentence, in the last place the eye passes before
- * the button, naming the whole path.
+ * they are made to disagree again: one sentence, in the composer itself, naming the whole
+ * path.
+ *
+ * **It used to say "in the last place the eye passes before the button", and the composer
+ * is two rows now, so it does not.** The sentence is the line under the band the primary
+ * sits in rather than the row above it. That wording was about the sentence being *in the
+ * composer* rather than on the header, the rail or the pane footer — the four surfaces
+ * that disagreed — and it still is: a 150px composer is one glance, and the sentence is
+ * as adjacent to the button below it as it was above it. What has not moved is everything
+ * this file actually measures: the path in full, on its own line so nothing elides it, and
+ * derived from the expression the send reads.
  *
  * What is asserted here is deliberately more than "a line is present":
  *

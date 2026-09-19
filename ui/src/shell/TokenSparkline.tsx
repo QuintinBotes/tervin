@@ -5,7 +5,7 @@
  * line would say it reported zero, and those are different facts about the world. A Claude
  * Code hook reports no usage, an ACP agent may or may not, and a runtime can price the work
  * in dollars without counting tokens at all, so the line is drawn only where
- * `costSeries` has points, and drawn for nobody else. The Glow `Sparkline` writes "no
+ * `costPoints` has points, and drawn for nobody else. The Glow `Sparkline` writes "no
  * tokens reported" for a series it cannot draw, which is right inside a chart and wrong in
  * a 56px band: the bar's own rule is that a field with nothing behind it draws no element.
  *
@@ -21,7 +21,7 @@
  */
 
 import { Sparkline } from "../design/glow";
-import { useWorkspace, type ThreadView } from "../lib/store";
+import { useWorkspace, type CostPoint, type ThreadView } from "../lib/store";
 import { deckGroup } from "../lib/threadstate";
 
 /**
@@ -45,19 +45,25 @@ const HEIGHT = 20;
  */
 function runningTokens(
   threads: Record<string, ThreadView>,
-  costSeries: Record<string, number[]>,
+  costPoints: Record<string, CostPoint[]>,
 ): number[] | null {
   const live = Object.entries(threads)
     .filter(([, thread]) => deckGroup(thread.state) === "working")
-    .map(([id]) => costSeries[id])
-    .filter((series): series is number[] => Array.isArray(series) && series.length > 0);
+    .map(([id]) => costPoints[id])
+    .filter((points): points is CostPoint[] => Array.isArray(points) && points.length > 0);
   if (live.length === 0) return null;
 
-  const length = Math.max(...live.map((series) => series.length));
+  // The deltas alone, and the stamps beside them deliberately unread. This band has 40
+  // pixels and no axis of any kind, so the one thing it can honestly say is the shape of
+  // what is being spent; `surfaces/terminal/tokenline.ts` is where a reading's own moment
+  // is drawn, in a box that has room to be wrong about it.
+  const length = Math.max(...live.map((points) => points.length));
   const summed = new Array<number>(length).fill(0);
-  for (const series of live) {
-    const offset = length - series.length;
-    for (let i = 0; i < series.length; i++) summed[offset + i] = (summed[offset + i] ?? 0) + series[i]!;
+  for (const points of live) {
+    const offset = length - points.length;
+    for (let i = 0; i < points.length; i++) {
+      summed[offset + i] = (summed[offset + i] ?? 0) + points[i]!.delta;
+    }
   }
   if (summed.length < 2) return null;
 
@@ -71,9 +77,9 @@ function runningTokens(
 
 export function TokenSparkline() {
   const threads = useWorkspace((s) => s.threads);
-  const costSeries = useWorkspace((s) => s.costSeries);
+  const costPoints = useWorkspace((s) => s.costPoints);
 
-  const series = runningTokens(threads, costSeries);
+  const series = runningTokens(threads, costPoints);
   if (!series) return null;
 
   return (

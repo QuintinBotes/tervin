@@ -883,10 +883,33 @@ that is the one shell primitive this surface keeps**: Glow's `Field` is a single
 `<input>` and a prompt is routinely a paragraph, so the box opens at three lines and grows to
 twenty-four. It opened at six until the design pass: the mockup's own composer is a
 single-line input in a 44px row, and six empty lines made the second largest thing on the
-Terminal surface a blank rectangle. `PathComplete` is mounted above it unchanged. The staged attachments are drawn
-above the box with a count and a removal each, because `attachmentsFor` sends every one of
+Terminal surface a blank rectangle. `PathComplete` is mounted above it unchanged.
+
+**It is two rows: the prompt, and one band under it holding everything else** — the route,
+the profile picker, the model picker where one is offered, the share switch, and the
+primary at the far end, at the band rung rather than the form's so the tallest thing in the
+row is the design's own 32px send. The design's whole composer is 64px and one row
+(`Tervin.dc.html:254-261`), and the four rows this replaced were not drift: ours launches
+Threads and the mockup's launches nothing, so deleting the profile, the model and the
+isolation switch to reach 64 would have been deleting capability to match a picture. The
+band wraps rather than eliding the switch's label, because at the design's 1280 with both
+side columns open the centre is about 576 wide and a switch whose words are cut off is a
+control nobody can read.
+
+**Under the band, each line is drawn only where it has something to say.** The staged
+attachments with a count and a removal each, because `attachmentsFor` sends every one of
 them with the next prompt and a staging area the reader cannot see is the honesty rule's
-last clause failing one step back.
+last clause failing one step back; the runtime's turn-limit sentence; the held prompts;
+and the destination — the directory this send lands in, named in full, on a line of its own
+because the band elides and a path with its end cut off is the half that says which of two
+checkouts it is. That sentence is also what explains the switch above it. **Two facts in
+the band take a line of their own rather than a slot in the row**, and `terminal.css` does
+it with one rule: a disabled control's `.glow-reason`, which `Button` renders as its own
+next sibling, and the runtime's account of why its model cannot be chosen, which is 79
+characters on ACP. **Where no profile is configured the absence takes the picker's place**
+in the band, because a chooser over an empty list is the silent disabled control the design
+system rejects — and it is text rather than a `title`, because a fact that exists only in a
+tooltip is one a keyboard reader never reaches.
 
 `useComposer()` owns the route, the at-sign completion, the send-label machine, the held
 prompts, the staged attachments, the destination sentence and `abbreviatePath`, `describe`,
@@ -923,14 +946,15 @@ kinds the Timeline has a word for, its bounds come from the events rather than a
 scrubbing takes Auto-follow off because a playhead in the past over a live graph is two
 moments side by side.
 
-`surfaces/terminal/terminal.dom.test.tsx`: **6 tests**; `threads.card.dom.test.tsx`: **9**;
-`threads.groups.dom.test.tsx`: **9**; `threads.rename.dom.test.tsx`: **5**;
-`threads.interrupted.dom.test.tsx`: **5**; `threads.chrome.dom.test.tsx`: **2**;
-`composer.route.dom.test.tsx`: **5**; `composer.destination.dom.test.tsx`: **9**;
-`composer.continue.dom.test.tsx`: **7**; `composer.queue.dom.test.tsx`: **7**;
-`composer.turnactive.dom.test.tsx`: **3**; `dock.dom.test.tsx`: **4**;
-`usethreads.test.ts`: **15**; `usecomposer.test.ts`: **18**; `usefleet.test.ts`: **11**.
-**115 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+`surfaces/terminal/terminal.dom.test.tsx`: **7 tests**; `threads.card.dom.test.tsx`: **11**;
+`threads.groups.dom.test.tsx`: **9**; `threads.head.dom.test.tsx`: **9**;
+`threads.rename.dom.test.tsx`: **5**; `threads.interrupted.dom.test.tsx`: **5**;
+`threads.chrome.dom.test.tsx`: **2**; `composer.route.dom.test.tsx`: **6**;
+`composer.destination.dom.test.tsx`: **9**; `composer.continue.dom.test.tsx`: **7**;
+`composer.queue.dom.test.tsx`: **7**; `composer.turnactive.dom.test.tsx`: **3**;
+`dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **21**;
+`usecomposer.test.ts`: **19**; `usefleet.test.ts`: **12**.
+**152 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own
@@ -1216,7 +1240,10 @@ describes, and it opens Review. `gitchip.dom.test.tsx`: 5 tests.
 ### TokenSparkline: the shape of what is being spent, where a runtime said
 
 `TokenSparkline()`, no props. The Glow `Sparkline` at the design's **40 by 20**, over the sum of the
-running Threads' `costSeries` normalised against its own peak. **It draws no element at all** when
+running Threads' `costPoints` deltas normalised against its own peak. The moment beside each delta
+is deliberately unread here: 40 pixels carry no axis, so the honest reading is the shape of what is
+being spent, and a reading's own moment is drawn on the Threads card instead. **It draws no element
+at all** when
 nothing is running, when nothing running reported tokens, or when one reading has arrived: the
 library's "no tokens reported" sentence is right inside a chart and wrong in a band, where a field
 with nothing behind it draws nothing.

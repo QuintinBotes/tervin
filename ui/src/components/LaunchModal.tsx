@@ -19,7 +19,21 @@ interface LaunchModalProps {
   taskId: string | null;
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
-  onLaunched: (task: api.Task) => void;
+  /**
+   * The Task the host filed, and the Role it was launched under where the preview named
+   * one.
+   *
+   * **The Role travels because nothing else carries its name.** A `Task` has a `role_id`
+   * and the board's listing has nothing else; the only place a Role's *name* exists on this
+   * side is `LaunchPreview.roles`, which is this component's alone. Ruling R5 will not draw
+   * an id as a label — an empty or invented label is a claim — so without this argument the
+   * one link between a Task's Role and the Thread it launched has no word to carry.
+   *
+   * Resolved against `task.role_id`, which is the host's record of what was launched,
+   * rather than against the draft's `roleId`, which is what was asked for. `null` where the
+   * Task names no Role, and where it names one this window's preview did not list.
+   */
+  onLaunched: (task: api.Task, role: api.LaunchRole | null) => void;
   /** A failed attempt may still have started a Thread; reread the Board's facts. */
   onFailure?: () => void;
 }
@@ -95,7 +109,10 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
     try {
       const task = await api.taskLaunch({ ...draft, previewId: preview.preview_id });
       if (mine !== generation.current || !sameProject()) return;
-      onLaunched(task);
+      onLaunched(
+        task,
+        preview.roles.find((entry) => entry.id === task.role_id) ?? null,
+      );
       onClose();
     } catch (error: unknown) {
       if (mine !== generation.current || !sameProject()) return;

@@ -10,7 +10,7 @@
  * a finished Thread's history all draw no element.
  *
  * The series comes out of the store the way it does in the product, by appending real
- * `cost.updated` events through `appendThreadEvent`, rather than by writing `costSeries`
+ * `cost.updated` events through `appendThreadEvent`, rather than by writing `costPoints`
  * directly: the delta arithmetic is the half that can be wrong, and a test that set the
  * series by hand would be drawing a picture of its own fixture.
  */
@@ -73,7 +73,7 @@ function line(): SVGElement | null {
 }
 
 beforeEach(() => {
-  useWorkspace.setState({ threads: {}, costSeries: {} });
+  useWorkspace.setState({ threads: {}, costPoints: {} });
 });
 
 afterEach(() => {
@@ -158,7 +158,7 @@ describe("the token sparkline", () => {
       useWorkspace.getState().appendThreadEvent(costUpdated("thr_1", { total_cost_usd: 0.42 })),
     );
 
-    expect(useWorkspace.getState().costSeries.thr_1).toBeUndefined();
+    expect(useWorkspace.getState().costPoints.thr_1).toBeUndefined();
     expect(line()).toBeNull();
   });
 
@@ -175,20 +175,20 @@ describe("the token sparkline", () => {
     useWorkspace.setState({ threads: { thr_1: thread({ state: "completed" }) } });
     report("thr_1", [100, 260, 400]);
 
-    expect(useWorkspace.getState().costSeries.thr_1).toHaveLength(3);
+    expect(useWorkspace.getState().costPoints.thr_1).toHaveLength(3);
     expect(line()).toBeNull();
   });
 
   it("forgets_a_threads_series_when_the_thread_itself_is_forgotten", async () => {
     // **A leak that was invisible by construction, which is the kind that survives a
-    // review.** Every reader of `costSeries` starts from `threads` and looks the series up
+    // review.** Every reader of `costPoints` starts from `threads` and looks the series up
     // by id, so an orphaned key draws nothing, changes nothing and shows up nowhere; a
     // window left open for a day forgetting Threads as it goes simply kept every one of
     // their series. Asserted on the store rather than through the component for the same
     // reason: there is nothing on screen that could ever have said so.
     useWorkspace.setState({ threads: { thr_1: thread() } });
     report("thr_1", [100, 260]);
-    expect(useWorkspace.getState().costSeries.thr_1).toHaveLength(2);
+    expect(useWorkspace.getState().costPoints.thr_1).toHaveLength(2);
 
     // The host answers with how many events it removed, which nothing here reads.
     vi.spyOn(api, "threadForget").mockResolvedValue(2);
@@ -196,7 +196,7 @@ describe("the token sparkline", () => {
       await useWorkspace.getState().forgetThread("thr_1");
     });
 
-    expect(useWorkspace.getState().costSeries).toEqual({});
+    expect(useWorkspace.getState().costPoints).toEqual({});
   });
 
   it("keeps_a_series_that_a_failed_delete_put_its_thread_back_for", async () => {
@@ -212,7 +212,7 @@ describe("the token sparkline", () => {
     });
 
     expect(useWorkspace.getState().threads.thr_1).toBeTruthy();
-    expect(useWorkspace.getState().costSeries.thr_1).toHaveLength(2);
+    expect(useWorkspace.getState().costPoints.thr_1).toHaveLength(2);
   });
 
   it("keeps_deltas_rather_than_totals_and_bounds_them_at_sixty_points", () => {
@@ -224,8 +224,8 @@ describe("the token sparkline", () => {
       Array.from({ length: 70 }, (_, i) => (i + 1) * 100),
     );
 
-    const series = useWorkspace.getState().costSeries.thr_1!;
-    expect(series).toHaveLength(60);
-    expect(series.every((point) => point === 100)).toBe(true);
+    const points = useWorkspace.getState().costPoints.thr_1!;
+    expect(points).toHaveLength(60);
+    expect(points.every((point) => point.delta === 100)).toBe(true);
   });
 });

@@ -3768,7 +3768,10 @@ kbd {
 }
 
 .block-card-avatar > svg {
-  color: var(--tervin-well);
+  /* The role's ink, not the well's. A Block card sits in the well, but the glyph stands on
+     the role's fill, so it must not follow the alt-screen swap the way the accent bar
+     below deliberately does. */
+  color: var(--tervin-role-ink);
 }
 
 /*

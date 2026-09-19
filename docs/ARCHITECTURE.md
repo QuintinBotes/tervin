@@ -904,13 +904,18 @@ identity lives.
 
 ### A token series is deltas, and a Thread with no series reported nothing
 
-The window keeps `costSeries: Record<ThreadId, number[]>` beside the Threads, appended in
+The window keeps `costPoints: Record<ThreadId, { delta, at }[]>` beside the Threads, appended in
 `appendThreadEvent` whenever a `cost.updated` carries a token field: the point is the *difference*
-against the newest snapshot already on that Thread, clamped at zero, bounded to the last sixty. Two
-decisions are load-bearing. Deltas rather than totals, because a running total only ever climbs and a
+against the newest snapshot already on that Thread, clamped at zero, stamped with the event's own
+clock, bounded to the last sixty. Three decisions are load-bearing. Deltas rather than totals,
+because a running total only ever climbs and a
 line through it is the same line for an agent that has stopped and one halfway through a large file.
-And a Thread appears in the map only once a runtime has reported tokens, so an absent key means
-*nothing was reported* rather than zero. A Claude Code hook reports no usage, and a runtime can
+A Thread appears in the map only once a runtime has reported tokens, so an absent key means
+*nothing was reported* rather than zero. And the delta and its moment are one reading rather than
+two arrays read by index, because a `cost.updated` arrives once per *turn* — so a six-minute turn
+and a ten-second one each contribute one point, and a picture that spaces them evenly is claiming a
+sampling interval nobody measured. A stamp that would not parse is kept as `NaN` beside the delta it
+belongs to; the reader puts the whole series back on even spacing and says which axis it got. A Claude Code hook reports no usage, and a runtime can
 price the work in dollars without counting tokens. The top bar's sparkline rests entirely on that
 distinction: it draws the sum of the running Threads' series and draws nothing at all when there is
 none, because a flat line at zero is a measurement and "nobody reported one" is not.

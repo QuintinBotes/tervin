@@ -73,7 +73,7 @@ beforeEach(() => {
     threads: {},
     activeThreadId: null,
     pendingApprovals: [],
-    costSeries: {},
+    costPoints: {},
     tasks: [],
     keybindings: {},
     threadsLoaded: "loaded",

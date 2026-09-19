@@ -1,5 +1,6 @@
 /*
- * The Terminal surface's own rules: the Threads column's band, its list and its card.
+ * The Terminal surface's own rules: the Threads column's band, its list and its card, the
+ * composer's band, and the dock's ground.
  *
  * Everything here is a value `Tervin.dc.html`'s Terminal artboard sets and the shared
  * component cannot, because the component is drawn on four other surfaces to different
@@ -128,6 +129,66 @@
  */
 .threads-elapsed {
   color: var(--tervin-ink-2);
+}
+
+/*
+ * The composer's band, `Tervin.dc.html:254`: everything but the prompt, in one row.
+ *
+ * The design's whole composer is 64px and one row, a text input and a send button. Ours
+ * was four rows and about two hundred, because it is a launcher rather than a message
+ * box and the profile, the model and the share switch are what start a Thread. The shape
+ * the owner settled is two rows: the prompt at its three-line floor, and this band.
+ *
+ * It wraps, and that is a decision rather than a default. At the design's own 1280 with
+ * both side columns open the centre is about 576 wide, and the controls that may not give
+ * way — a two-option `Segmented`, a switch, and a primary carrying a word — already spend
+ * most of it. The alternative was eliding the switch's label, which is a control nobody
+ * can read, so the band reflows instead and no fact is cut.
+ */
+.composer-band {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  column-gap: var(--dc-2);
+  row-gap: var(--sp-2);
+}
+
+/*
+ * The primary at the far end, which is where the design draws it.
+ *
+ * `flex: 1 1 0` rather than a fixed rung: it is space and not a control, so it collapses
+ * to nothing the moment the row is full and the band wraps around it.
+ */
+.composer-band-gap {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/*
+ * A sentence in the band takes a line of its own; a control shares the first one.
+ *
+ * Two of these exist and neither has a width a row can hold: a disabled control's reason,
+ * which `Button` renders as its own next sibling rather than inside itself, and the
+ * runtime's account of why its model cannot be chosen, which is 79 characters on ACP. The
+ * `order` is what keeps them under the controls while leaving them in the reading order
+ * they belong in — beside the control they are about — and neither element is focusable,
+ * which is the condition that makes reordering a flex line safe to do at all.
+ */
+.composer-band > .glow-reason,
+.composer-band > .composer-reason {
+  order: 1;
+  flex: 1 1 100%;
+}
+
+/*
+ * The switch and its words are one item, so a band that reflows never splits them.
+ *
+ * `.glow-toggle` draws no text at all: separated from its label across two lines it is a
+ * switch announced as "switch, on" with nothing saying of what.
+ */
+.composer-share {
+  flex: 0 0 auto;
 }
 
 /*

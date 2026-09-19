@@ -1676,6 +1676,31 @@ export function keyContextFor(target: Element | null, state: WorkspaceState): Ke
  */
 const MAX_MIRRORED_TASKS = 64;
 
+/**
+ * One `cost.updated`: how many tokens it added, and when the runtime said so.
+ *
+ * @see WorkspaceState.costPoints, which holds these per Thread and bounds them.
+ */
+export interface CostPoint {
+  /**
+   * Tokens this snapshot added over the one before it, clamped at zero.
+   *
+   * A delta and never a total: see {@link WorkspaceState.costPoints}.
+   */
+  delta: number;
+  /**
+   * When the runtime said it, in epoch milliseconds, or `NaN` where its stamp would not
+   * parse.
+   *
+   * **`NaN` rather than dropping the point**, because the delta beside it *was* observed
+   * and losing a measurement to keep a clock tidy is the wrong trade. What is not honest is
+   * a repair: an interpolated stamp is a moment nobody observed. The reader decides — see
+   * `surfaces/terminal/tokenline.ts`, which puts the whole series back on even spacing and
+   * says on the card which axis it got.
+   */
+  at: number;
+}
+
 interface WorkspaceState {
   // layout
   surface: Surface;
@@ -2223,7 +2248,7 @@ interface WorkspaceState {
    */
   heldThreadEvents: Record<string, HeldThreadEvents>;
   /**
-   * How many tokens each `cost.updated` added, per Thread, oldest first.
+   * What each `cost.updated` added and when it said so, per Thread, oldest first.
    *
    * Deltas rather than totals, because the shape a sparkline draws is the *rate*: a
    * running total only ever climbs, so a line through it is the same line for an agent
@@ -2234,33 +2259,19 @@ interface WorkspaceState {
    * runtime may report money without tokens, and neither of those is a series of zeroes.
    * An absent key is *nothing was reported*, and the interface draws no line for it.
    *
-   * Written by {@link WorkspaceState.appendThreadEvent} and read by the top bar. Not
-   * derived from `threads[id].events` at render time, although it could be: the events are
-   * appended to on every message, so a reader deriving the series would walk a Thread's
-   * whole timeline on each frame of output.
+   * Written by {@link WorkspaceState.appendThreadEvent} and read by the top bar and by the
+   * Threads column. Not derived from `threads[id].events` at render time, although it could
+   * be: the events are appended to on every message, so a reader deriving the series would
+   * walk a Thread's whole timeline on each frame of output.
+   *
+   * **One array of pairs rather than two arrays read by index**, which is handover H-C of
+   * the terminal redesign. The stamp arrived in a second map of the same keys, the same
+   * lengths and the same bound, kept in step by hand in two places — the append below and
+   * the pruning in `forgetThread` — because the top bar's reader belonged to another task
+   * at the time and could not change shape in the same commit. Nothing was ever read apart,
+   * and a pairing an invariant has to maintain is one a type can hold instead.
    */
-  costSeries: Record<string, number[]>;
-  /**
-   * When each point in {@link WorkspaceState.costSeries} arrived, in epoch milliseconds.
-   *
-   * Same key, same length, same bound, and written by the same function in the same
-   * statement, which is what stops the two disagreeing about which reading is which.
-   *
-   * **It exists because the series' horizontal axis was never measured.** A `cost.updated`
-   * arrives once per *turn* — Claude Code at its `result` message, Codex on
-   * `TurnCompleted`, the local adapter once the SSE drains, never at all on ACP — so a
-   * six-minute turn contributes one point and a ten-second turn contributes one point, and
-   * a line drawn through them with even spacing says the two took the same time. Ruling R8
-   * of the terminal redesign is what asked for the stamp: the picture is allowed to plot
-   * tokens per turn against elapsed time, and it is not allowed to plot them against an
-   * axis nobody measured.
-   *
-   * A stamp that could not be parsed is kept as `NaN` rather than dropped, because the
-   * delta beside it *was* observed and the two arrays are read by index. The reader is
-   * what decides what to do with an unreadable one; see `surfaces/terminal/tokenline.ts`,
-   * which falls back to even spacing for the whole series and says so.
-   */
-  costStamps: Record<string, number[]>;
+  costPoints: Record<string, CostPoint[]>;
   activeThreadId: string | null;
   /**
    * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
@@ -4443,30 +4454,25 @@ function previousTokens(events: api.TervinEvent[]): number | null {
  * point in a series drawn as a rate is a picture of tokens being given back.
  */
 function withCostPoint(
-  series: Record<string, number[]>,
-  stamps: Record<string, number[]>,
+  points: Record<string, CostPoint[]>,
   threadId: string,
   events: api.TervinEvent[],
   event: api.TervinEvent,
-): { costSeries: Record<string, number[]>; costStamps: Record<string, number[]> } | null {
+): { costPoints: Record<string, CostPoint[]> } | null {
   const total = tokensInSnapshot(event.payload);
   if (total === null) return null;
   const before = previousTokens(events);
   const delta = Math.max(0, total - (before ?? 0));
-  const kept = [...(series[threadId] ?? []), delta].slice(-COST_SERIES_POINTS);
   // The event's own clock rather than the window's. A reading is timed by when the
   // runtime said it, and `Date.now()` here would time it by when this window happened to
   // process it — which is the same number on a live Thread and a different one entirely
   // for a batch of held events released at once.
   //
-  // Unparseable stays `NaN` and keeps its slot: the delta beside it was observed, the two
-  // arrays are read by index, and dropping the point to keep the clock tidy would lose a
-  // measurement to protect a decoration. See {@link WorkspaceState.costStamps}.
-  const timed = [...(stamps[threadId] ?? []), Date.parse(event.ts)].slice(-COST_SERIES_POINTS);
-  return {
-    costSeries: { ...series, [threadId]: kept },
-    costStamps: { ...stamps, [threadId]: timed },
-  };
+  // Unparseable stays `NaN` and keeps its slot; see {@link CostPoint.at}.
+  const kept = [...(points[threadId] ?? []), { delta, at: Date.parse(event.ts) }].slice(
+    -COST_SERIES_POINTS,
+  );
+  return { costPoints: { ...points, [threadId]: kept } };
 }
 
 /** Hold an event for a Thread the window has not been told about yet. */
@@ -4651,8 +4657,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
 
   threads: {},
   heldThreadEvents: {},
-  costSeries: {},
-  costStamps: {},
+  costPoints: {},
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
@@ -4955,26 +4960,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // which is a smaller lie than a row that lingers with no account of itself.
     const kept = get().threads[threadId];
     // The token series goes with the row, and it is worth saying why it was not going
-    // before: every reader of `costSeries` starts from `threads` and looks the series up
+    // before: every reader of `costPoints` starts from `threads` and looks the series up
     // by id, so an orphaned key draws nothing, changes nothing and shows up nowhere. It is
     // a leak that is invisible by construction, which is the kind that survives a review,
     // and a window left open for a day forgetting Threads as it goes keeps every one of
     // their series.
-    const keptSeries = get().costSeries[threadId];
-    const keptStamps = get().costStamps[threadId];
+    const keptPoints = get().costPoints[threadId];
     set((s) => {
       const next = { ...s.threads };
       delete next[threadId];
-      const series = { ...s.costSeries };
-      delete series[threadId];
-      // The stamps go with the series they are read by index against; one map cleared
-      // without the other is the pair disagreeing about which reading is which.
-      const stamps = { ...s.costStamps };
-      delete stamps[threadId];
+      const points = { ...s.costPoints };
+      delete points[threadId];
       return {
         threads: next,
-        costSeries: series,
-        costStamps: stamps,
+        costPoints: points,
         activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
       };
     });
@@ -4986,14 +4985,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (kept) {
         set((s) => ({
           threads: { ...s.threads, [threadId]: kept },
-          costSeries:
-            keptSeries === undefined
-              ? s.costSeries
-              : { ...s.costSeries, [threadId]: keptSeries },
-          costStamps:
-            keptStamps === undefined
-              ? s.costStamps
-              : { ...s.costStamps, [threadId]: keptStamps },
+          costPoints:
+            keptPoints === undefined
+              ? s.costPoints
+              : { ...s.costPoints, [threadId]: keptPoints },
         }));
       }
       get().pushNotice(describeError(e));
@@ -5012,8 +5007,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }
     set({
       threads: {},
-      costSeries: {},
-      costStamps: {},
+      costPoints: {},
       activeThreadId: null,
       threadsLoaded: "loaded",
     });
@@ -7140,11 +7134,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // event first would measure it against itself.
       //
       // Null where the snapshot reported no tokens at all, and the spread then writes
-      // neither map — which is what keeps an absent key meaning *nothing was reported*
-      // rather than *nothing was spent*.
+      // nothing — which is what keeps an absent key meaning *nothing was reported* rather
+      // than *nothing was spent*.
       const cost =
         event.payload.type === "cost.updated"
-          ? withCostPoint(s.costSeries, s.costStamps, event.thread_id, existing.events, event)
+          ? withCostPoint(s.costPoints, event.thread_id, existing.events, event)
           : null;
 
       return {

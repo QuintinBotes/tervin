@@ -18,12 +18,20 @@
  * produces are compared for a series whose stamps are uniform, so the one term that
  * differs cannot quietly become two.
  *
- * **The axis is reported rather than assumed.** Three things put a series back on the even
- * spacing — a stamp that would not parse, a stamps array that does not line up with the
- * series, and a whole series inside one millisecond — and each of them is a real answer
- * rather than an error: the line is still every reading that was taken, it is just no
- * longer a claim about when. The caller is told which it got so the card can say so.
+ * **The axis is reported rather than assumed.** Two things put a series back on the even
+ * spacing — a stamp that would not parse, and a whole series inside one millisecond — and
+ * each of them is a real answer rather than an error: the line is still every reading that
+ * was taken, it is just no longer a claim about when. The caller is told which it got so
+ * the card can say so.
+ *
+ * There used to be a third, and it is gone because it became unwritable rather than because
+ * it stopped mattering. The store held the deltas and their stamps in two maps read by
+ * index, so a pair of different lengths was a real state and this module refused an axis
+ * from it; handover H-C collapsed the two into one array of `{ delta, at }`, and a pairing
+ * that cannot be expressed needs no guard. The type holds it now.
  */
+
+import type { CostPoint } from "../../lib/store";
 
 /** The line, and what its horizontal axis turned out to be. */
 export interface TokenLine {
@@ -39,29 +47,27 @@ export interface TokenLine {
 /**
  * The line for one Thread, or null where there is nothing a line could be drawn through.
  *
- * @param series token deltas, oldest first, as the store recorded them
- * @param stamps when each of those arrived, in epoch milliseconds, same length
+ * @param points the readings the store recorded for this Thread, oldest first
  * @param w the box's width in user units
  * @param h the box's height in user units
  */
 export function tokenLine(
-  series: readonly number[] | undefined,
-  stamps: readonly number[] | undefined,
+  points: readonly CostPoint[] | undefined,
   w: number,
   h: number,
 ): TokenLine | null {
   // One reading is not a line, and the arithmetic below divides by `n - 1`. The absence is
   // the caller's to describe: a single point is *tokens were reported*, which is a
   // different sentence from *no tokens were reported*.
-  if (!series || series.length < 2) return null;
+  if (!points || points.length < 2) return null;
 
   // Against the series' own tallest point rather than a fixed ceiling, which is
   // `TokenSparkline`'s reason and is unchanged here: there is no number of tokens per turn
   // that means "full", so the only honest vertical scale is the one the data brings.
-  const peak = Math.max(...series);
-  const values = series.map((value) => (peak > 0 ? value / peak : 0));
+  const peak = Math.max(...points.map((point) => point.delta));
+  const values = points.map((point) => (peak > 0 ? point.delta / peak : 0));
 
-  const xs = elapsedFractions(stamps, series.length);
+  const xs = elapsedFractions(points);
   return {
     axis: xs === null ? "turns" : "time",
     d: values
@@ -85,15 +91,14 @@ export function tokenLine(
  * series pinned to `Date.now()` is timed by when this window read it rather than by when
  * the runtime said it.
  */
-function elapsedFractions(stamps: readonly number[] | undefined, points: number): number[] | null {
-  // Read by index, so a stamps array of a different length is not a clock with gaps in it
-  // — it is two arrays nobody can pair up.
-  if (!stamps || stamps.length !== points) return null;
-  if (!stamps.every((at) => Number.isFinite(at))) return null;
-  const first = stamps[0]!;
-  const span = stamps[stamps.length - 1]! - first;
+function elapsedFractions(points: readonly CostPoint[]): number[] | null {
+  // One unreadable stamp takes the whole axis, not just its own point: the alternative is
+  // placing the readings around it, which is a picture built on a moment nobody observed.
+  if (!points.every((point) => Number.isFinite(point.at))) return null;
+  const first = points[0]!.at;
+  const span = points[points.length - 1]!.at - first;
   // Zero span is every reading inside one millisecond, which is real on a replayed or
   // held batch; a negative one is a clock that went backwards. Neither is an axis.
   if (!(span > 0)) return null;
-  return stamps.map((at) => (at - first) / span);
+  return points.map((point) => (point.at - first) / span);
 }

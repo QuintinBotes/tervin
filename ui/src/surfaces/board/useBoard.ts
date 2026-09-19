@@ -181,7 +181,13 @@ export interface BoardView {
   pendingLaunch: { id: string; source: "menu" | "card" | "drag" } | null;
   launchCard: (id: string, source: "menu" | "card" | "drag") => void;
   cancelLaunch: () => void;
-  launched: (task: api.Task) => void;
+  /**
+   * A launch landed: re-read, move the keyboard, and remember what the Role was called.
+   *
+   * The Role is the modal's to report because the name exists nowhere else on this side;
+   * see `LaunchModal`'s own `onLaunched` and the note on `roleNames` below.
+   */
+  launched: (task: api.Task, role: api.LaunchRole | null) => void;
   /** Put the dialog away, writing nothing at all. */
   cancelDelete: () => void;
   /** Perform the delete the dialog is about. */
@@ -351,6 +357,27 @@ export function useBoard(): BoardView {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [launching, setLaunching] = useState<BoardView["pendingLaunch"]>(null);
   const [focus, setFocus] = useState<BoardFocus | null>(null);
+  /**
+   * What each Role this window has watched a launch use is called, by id.
+   *
+   * **It is here because the board's own listing carries ids and no names.** A `TaskCard`
+   * has `task.role_id`, and the only command on this side that answers with a Role's name
+   * is `launch_preview`, which is a per-Task consent snapshot that does git work — not
+   * something to call to read a label. So the name arrives the one way it is honestly
+   * available: the modal reports the Role it launched under, out of the preview the host
+   * composed and the person consented to, and this remembers it.
+   *
+   * **What that makes it is a record of observations, never a lookup table.** A Role this
+   * window has never seen the host name is absent, the link below writes nothing for it,
+   * and ruling R5 then has the card draw no role word at all. That is the honest state and
+   * it is the ordinary one: a Thread from a previous window, or one somebody started in the
+   * composer, has no Role on it and never acquires a word here.
+   *
+   * It goes when the project does, with the cards, because Role ids are the board's and the
+   * board is the project's. A Role renamed after a launch keeps the name this window was
+   * told, which is what it observed; the next launch under it corrects the record.
+   */
+  const [roleNames, setRoleNames] = useState<Record<string, string>>({});
 
   /**
    * The project the cards on screen are of, compared during render.
@@ -388,6 +415,10 @@ export function useBoard(): BoardView {
     setDeletingId(null);
     setLaunching(null);
     setFocus(null);
+    // Role ids belong to the board they were read from, and a board is a project's. Two
+    // projects' Roles sharing an id would otherwise label one project's Thread with the
+    // other's word.
+    setRoleNames({});
   }
 
   /**
@@ -460,6 +491,49 @@ export function useBoard(): BoardView {
     void switches;
     void read();
   }, [read, project, switches]);
+
+  /**
+   * Carry each Task's Role onto the Thread it launched. Ruling R5's one link.
+   *
+   * Nothing in the event vocabulary carries a Role — a runtime has never heard of one — so
+   * the fact exists in exactly one place, the board's own `task.role_id`, and has to be put
+   * on the Thread by hand. **This surface is the seam and not the launch**, because a launch
+   * returns a `Task` and the Thread arrives later, through `thread://launched` and
+   * `upsertThread`: writing at the moment of consent would write onto a Thread that is not
+   * there yet. The board re-reads on every change and this hook is subscribed to `threads`,
+   * so whichever of the two lands second is what runs this.
+   *
+   * **A name this window watched the host give, or nothing.** `roleNames` above is the whole
+   * of what may be drawn as a word; a Task whose Role this window cannot name writes no
+   * link, and R5 then has the card draw no role element rather than a grey placeholder.
+   *
+   * Idempotent on purpose, since writing `threads` is what re-runs it: a link already on the
+   * Thread is not written again, and a pass with nothing to write touches no state at all.
+   */
+  useEffect(() => {
+    const links = cards.flatMap((entry) => {
+      const { thread_id: threadId, role_id: roleId } = entry.task;
+      if (threadId === null || roleId === null) return [];
+      const name = roleNames[roleId];
+      return name === undefined ? [] : [{ threadId, role: { id: roleId, name } }];
+    });
+    if (links.length === 0) return;
+    useWorkspace.setState((s) => {
+      const next = { ...s.threads };
+      let wrote = false;
+      for (const link of links) {
+        const held = next[link.threadId];
+        // Absent is the ordinary case rather than an error: the Task claims a Thread the
+        // moment it launches, and this window may never have been told about that Thread —
+        // it can belong to another window, or have been forgotten since.
+        if (!held) continue;
+        if (held.role?.id === link.role.id && held.role.name === link.role.name) continue;
+        next[link.threadId] = { ...held, role: link.role };
+        wrote = true;
+      }
+      return wrote ? { threads: next } : {};
+    });
+  }, [cards, roleNames, threads]);
 
   /**
    * Whether the project is still the one this closure was built for.
@@ -844,8 +918,14 @@ export function useBoard(): BoardView {
     pendingLaunch: launching && cards.some((entry) => entry.task.id === launching.id) ? launching : null,
     launchCard,
     cancelLaunch: () => setLaunching(null),
-    launched: (task) => {
+    launched: (task, role) => {
       if (!sameProject()) return;
+      // Before the read, so the first pass of the link effect above already has the word.
+      if (role !== null) {
+        setRoleNames((known) =>
+          known[role.id] === role.name ? known : { ...known, [role.id]: role.name },
+        );
+      }
       void read().then(() => {
         if (!sameProject()) return;
         // Moving columns remounts the card, so the modal's old element cannot receive

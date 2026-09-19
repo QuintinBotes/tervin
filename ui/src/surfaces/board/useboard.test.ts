@@ -356,6 +356,122 @@ describe("what one card says", () => {
   });
 });
 
+/**
+ * Ruling R5's one link, from the side that writes it.
+ *
+ * Nothing in the event vocabulary carries a Role, so a Thread only ever has one because
+ * this hook put it there. Two facts have to meet for that: the board's `task.role_id`,
+ * which is on every card it reads, and the Role's *name*, which exists on this side only
+ * in a launch preview. The second is why `launched` carries the Role — and it is also why
+ * every claim below about *not* writing one matters more than the claim about writing it.
+ * The absence is the ordinary state and R5 draws nothing for it.
+ */
+describe("the role a launch puts on its Thread", () => {
+  /** A Role as the host's launch preview names one. */
+  function role(id: string, name: string): api.LaunchRole {
+    return { id, name, colour: "#22D3EE", default_mode: "single_agent" };
+  }
+
+  it("carries_the_role_a_launch_reported_onto_the_thread_that_launch_started", async () => {
+    const launched = card("a", "in_progress", { role_id: "role_x", thread_id: "thr_x" });
+    const view = await board([launched]);
+    await act(async () => {
+      useWorkspace.setState({ threads: { thr_x: thread("thr_x", "executing") } });
+    });
+
+    await act(async () => {
+      view.result.current.launched(launched.task, role("role_x", "Tester"));
+    });
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().threads.thr_x?.role).toEqual({
+        id: "role_x",
+        name: "Tester",
+      }),
+    );
+  });
+
+  it("writes_the_role_onto_a_thread_that_arrives_after_the_task_claimed_it", async () => {
+    // Why this seam and not the launch modal. `task_launch` answers with a `Task`; the
+    // Thread reaches this window separately, through `thread://launched` and `upsertThread`,
+    // and often after. A write made at the moment of consent would land on nothing and the
+    // card would never carry a word.
+    const launched = card("a", "in_progress", { role_id: "role_x", thread_id: "thr_x" });
+    const view = await board([launched]);
+    await act(async () => {
+      view.result.current.launched(launched.task, role("role_x", "Reviewer"));
+    });
+    expect(useWorkspace.getState().threads.thr_x, "the fixture stopped posing the question")
+      .toBeUndefined();
+
+    await act(async () => {
+      useWorkspace.setState({ threads: { thr_x: thread("thr_x", "executing") } });
+    });
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().threads.thr_x?.role).toEqual({
+        id: "role_x",
+        name: "Reviewer",
+      }),
+    );
+  });
+
+  it("writes_no_role_at_all_where_this_window_has_never_heard_the_role_named", async () => {
+    // **The commonest case, and the one R5 is actually about.** A card read back from a
+    // board this window did not launch from carries `role_id` and nothing else: the id is
+    // not a label, and the board's own listing has no names in it. So nothing is written,
+    // and `usethreads.test.ts` is where the consequence — no role element on the card — is
+    // held. Writing `{ id, name: role_id }` here would put an internal identifier on screen
+    // as if it were a word somebody chose.
+    await board([card("a", "in_progress", { role_id: "role_x", thread_id: "thr_x" })]);
+    await act(async () => {
+      useWorkspace.setState({ threads: { thr_x: thread("thr_x", "executing") } });
+    });
+
+    expect(useWorkspace.getState().threads.thr_x?.role ?? null).toBeNull();
+  });
+
+  it("writes_nothing_onto_the_thread_of_a_task_that_names_no_role", async () => {
+    const launched = card("a", "in_progress", { role_id: null, thread_id: "thr_x" });
+    const view = await board([launched]);
+    await act(async () => {
+      useWorkspace.setState({ threads: { thr_x: thread("thr_x", "executing") } });
+    });
+
+    // A launch under no Role, which is every launch this tree can currently make: nothing
+    // in the product creates a Role, so `preview.roles` is empty and the modal reports null.
+    await act(async () => {
+      view.result.current.launched(launched.task, null);
+    });
+
+    expect(useWorkspace.getState().threads.thr_x?.role ?? null).toBeNull();
+  });
+
+  it("forgets_the_role_names_it_learned_when_the_project_moves", async () => {
+    // Role ids are the board's and a board is a project's, so a name learned here is a
+    // claim about this project only. Two projects whose Roles share an id would otherwise
+    // label one project's Thread with the other project's word.
+    const here = card("a", "in_progress", { role_id: "role_x", thread_id: "thr_x" });
+    const view = await board([here]);
+    await act(async () => {
+      view.result.current.launched(here.task, role("role_x", "Tester"));
+    });
+
+    vi.mocked(api.taskList).mockResolvedValue([
+      card("z", "in_progress", { role_id: "role_x", thread_id: "thr_z" }),
+    ]);
+    await act(async () => {
+      openProject("/other");
+    });
+    await waitFor(() => expect(view.result.current.loaded).toBe(true));
+    await act(async () => {
+      useWorkspace.setState({ threads: { thr_z: thread("thr_z", "executing") } });
+    });
+
+    expect(useWorkspace.getState().threads.thr_z?.role ?? null).toBeNull();
+  });
+});
+
 describe("the column feet", () => {
   it("opens_review_from_its_foot_while_the_other_two_explain_why_they_cannot_create", async () => {
     const view = await board([card("a", "backlog")]);

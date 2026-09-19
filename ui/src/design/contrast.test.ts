@@ -1155,14 +1155,20 @@ describe("the chrome's text at the size it is drawn", () => {
     {
       name: "the role tile",
       why:
-        "One ink on five grounds, and the ink is a ground everywhere else. The v3 Block " +
-        "card fills a role's tile with the role's own colour and punches the glyph out " +
-        "of it, so what a reader sees as the mark is the well showing through a hole. " +
-        "That is a real pair and nothing else measures it: the well family's grounds are " +
-        "the surfaces text sits on, and this ink sits on a role instead. A glyph is a " +
-        "graphic, so 1.4.11's 3:1 is the floor rather than 4.5, and the narrowest of the " +
-        "five clears it with room.",
-      inks: ["--tervin-well"],
+        "One ink on five grounds, and both halves are the role's rather than the " +
+        "chrome's. A role tile is filled with the role's own colour and the glyph is " +
+        "drawn on it in `--tervin-role-ink`, so neither side of this pair moves when a " +
+        "chrome does — which is why the ink lives beside the five colours in " +
+        "`ROLE_COLOURS` and reads the same under all three.\n\n" +
+        "It was `--tervin-well` and that cleared too, but a ground used as an ink is a " +
+        "coupling nobody could have stated: the glyph would have changed colour whenever " +
+        "a well moved, and on a Block card it would have followed the alt-screen swap. " +
+        "`--tervin-accent-ink` is the other candidate and is worse — white under " +
+        "Graphite and Paper, about 1.7:1 on the coder's cyan.\n\n" +
+        "A glyph is a graphic, so 1.4.11's 3:1 is the floor rather than 4.5. The " +
+        "narrowest of the five is the reviewer's violet at 4.65, which clears the " +
+        "stricter one anyway.",
+      inks: ["--tervin-role-ink"],
       surfaces: [
         "--tervin-role-planner",
         "--tervin-role-coder",
@@ -1184,9 +1190,8 @@ describe("the chrome's text at the size it is drawn", () => {
         "as an ink as well as a ground, and that is the one entry worth pausing on: the " +
         "role tile is filled with the role's colour and its glyph is punched out of it, " +
         "so what reads as ink is the ground showing through a hole. Measured, because a " +
-        "hole in a violet tile is the narrowest of the five at 4.55 — measured in the " +
-        "role-tile family below rather than here, because on these grounds the well " +
-        "would be measured against itself.\n\n" +
+        "glyph on a role tile is measured in the role-tile family below rather than " +
+        "here, because its ink and its grounds are both the role's.\n\n" +
         "The state word is *not* a sixth ink here. It is drawn in " +
         "`var(--block-card-status)`, a local property the card sets per status, so what " +
         "this scan sees is that name and not the four tokens behind it. " +
@@ -1426,9 +1431,11 @@ describe("the chrome's text at the size it is drawn", () => {
     // The glyph punched out of a filled role tile, measured on the five role colours
     // rather than on a well: see the role-tile family above. The narrowest is the
     // planner's violet, and a glyph is a graphic, so 3:1 is its floor.
-    // Paper's is not the same number: it writes its own five role colours, and its
-    // narrowest is the reviewer's rather than the planner's.
-    "--tervin-well": { glow: 4.55, graphite: 4.55, paper: 4.67 },
+    // The same under all three, and that is the point rather than a coincidence: the ink
+    // and the five grounds are all `ROLE_COLOURS`, so no chrome can move this pair. It
+    // read 4.55/4.55/4.67 while the ink was `--tervin-well`, and the spread was the well
+    // varying underneath a mark that had nothing to do with it.
+    "--tervin-role-ink": { glow: 4.65, graphite: 4.65, paper: 4.65 },
     // `WELL_INTERIOR.wellAcc` is Glow's own `#8B5CF6` since the v3 fidelity pass, and no
     // longer `BRAND.accent`'s `#625CFF` — a violet no chrome wrote, which measured 3.93
     // here and dragged six more pairs under AA on the ordinary and alternate wells. Those
@@ -1813,7 +1820,7 @@ describe("the chrome's text at the size it is drawn", () => {
       // one ink on five grounds, plus `wellMuted` and `well` reaching the card and the
       // raised bar. A glyph punched out of a filled tile is a pair nothing measured before
       // the Block card drew one.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(63);
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(64);
       expect(familyPairs(chrome)).toHaveLength(68);
     }
   });

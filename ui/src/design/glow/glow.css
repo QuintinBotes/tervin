@@ -1399,9 +1399,14 @@
 }
 
 /* `> svg` outranks `.glow-role-*` on the same element, and that specificity is the whole
-   mechanism: without it the glyph inherits the fill it is standing in and vanishes. */
+   mechanism: without it the glyph inherits the fill it is standing in and vanishes.
+   `--tervin-role-ink` and not `--tervin-well`: the glyph stands on the *role's* colour,
+   which is the same under every chrome, so an ink taken from a ground would have moved
+   the glyph whenever a well did, for a reason nobody could state. It is also not
+   `--tervin-accent-ink`, which is white under Graphite and Paper and lands near 1.7:1 on
+   the coder's cyan. */
 .glow-role-tile > svg {
-  color: var(--tervin-well);
+  color: var(--tervin-role-ink);
 }
 
 /*

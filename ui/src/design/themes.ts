@@ -425,6 +425,14 @@ export interface ChromeTokens {
    * a module constant so that a chrome which one day cannot carry them says so in the
    * only place a chrome says anything.
    */
+  /**
+   * The ink on a filled role tile — the glyph, punched out of the role's own colour.
+   *
+   * Chrome-invariant like the five role colours themselves, and argued where they are
+   * defined. Never `accentInk`, which inverts between the chromes while a role's colour
+   * does not.
+   */
+  roleInk: string;
   rolePlanner: string;
   /** See `rolePlanner`. */
   roleCoder: string;
@@ -619,6 +627,22 @@ export const GLOW_CHROME_ID = "glow";
  * the same value today and either may move without the other.
  */
 const ROLE_COLOURS = {
+  /**
+   * The ink drawn *on* a role's own colour: the glyph punched out of a filled role tile.
+   *
+   * Here rather than beside the chrome's inks, and for the reason the five below are here:
+   * the grounds it is measured against are the role's and not the chrome's, so an ink that
+   * varied per chrome would be answering a question nobody asked. `--tervin-accent-ink`
+   * was the obvious candidate and is wrong — it is `#0A0B0F` under Glow and white under
+   * Graphite and Paper, which on `roleCoder`'s cyan is about 1.7:1 against the 3:1 a
+   * graphic needs.
+   *
+   * `#0A0B0F` is the design's own, and the narrowest of the five pairs is the reviewer's
+   * violet at 4.65 — over the 4.5 a small label would need, on a mark that only needs 3.
+   * It replaced `--tervin-well`, which cleared too but is a *ground*: the glyph would have
+   * changed colour when a well moved, for no reason anybody could have stated.
+   */
+  roleInk: "#0A0B0F",
   rolePlanner: "#5B8DEF",
   roleCoder: "#22D3EE",
   roleTester: "#4ADE80",
@@ -1757,6 +1781,7 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   scrim: true,
   diffAdd: true,
   diffDel: true,
+  roleInk: true,
   rolePlanner: true,
   roleCoder: true,
   roleTester: true,
@@ -2052,6 +2077,7 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   set("--tervin-scrim", t.scrim);
   set("--tervin-diff-add", t.diffAdd);
   set("--tervin-diff-del", t.diffDel);
+  set("--tervin-role-ink", t.roleInk);
   set("--tervin-role-planner", t.rolePlanner);
   set("--tervin-role-coder", t.roleCoder);
   set("--tervin-role-tester", t.roleTester);

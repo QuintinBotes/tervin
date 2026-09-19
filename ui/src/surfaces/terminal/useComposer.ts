@@ -757,6 +757,15 @@ export function useComposer() {
     profileLabel: t("thread.profile.label"),
     profileWhy: t("thread.profile.why"),
     profileValue: profile?.id ?? null,
+    /**
+     * Whether the profile picker has anything to offer.
+     *
+     * `profile` is the first row when nothing is chosen, so an absent one means the file
+     * declared none at all — a picker with an empty list, which is the silent disabled
+     * control the design system rejects. The band draws the absence sentence below in its
+     * place rather than a chooser with nothing in it.
+     */
+    hasProfiles: profiles.length > 0,
     profileGroups: [
       {
         label: t("thread.profile.label"),
@@ -791,7 +800,7 @@ export function useComposer() {
     shareLabel: t("thread.share"),
     shareWhy: t("thread.share.why") + (continuesThread ? t("thread.appliesToNext") : ""),
 
-    // The line above the button: where this send lands, or what a fill does.
+    // The line under the band: where this send lands, or what a fill does.
     destination:
       route === "agent"
         ? sendDestination(
@@ -805,12 +814,22 @@ export function useComposer() {
       route === "terminal"
         ? "Types this at the focused pane's prompt. Nothing runs until you press Return there."
         : null,
-    profileLine:
-      route === "agent"
-        ? profile
-          ? `${profile.name} · ${profile.runtime_id}`
-          : t("thread.profile.none")
-        : null,
+    /**
+     * The absence where a profile picker would be, and it is half of what `profileLine`
+     * was.
+     *
+     * That field said `"{name} · {runtime_id}"` or, with nothing configured, the absence.
+     * The name half became a second copy of what the picker's own face already draws the
+     * moment the two sat in one band, so what is left is the two facts the picker cannot
+     * say: that there is nothing to pick, and which runtime the chosen one runs on. They
+     * are split because they are drawn in different places — the absence stands where the
+     * control would be, the runtime stands beside the control that is there — and because
+     * one of them is the honesty rule's own case. It is never a `title`: an absence
+     * nobody hovers over is an absence nobody is told about.
+     */
+    profileAbsence: route === "agent" && !profile ? t("thread.profile.none") : null,
+    /** The runtime under the chosen profile. The picker's face carries only the name. */
+    profileRuntime: route === "agent" && profile ? profile.runtime_id : null,
     // Agent route only: routed at the terminal, sending fills a pane and neither holds nor
     // waits, so a note about the agent's turn would describe a button that is not there.
     note: route === "agent" ? composerNote : null,
