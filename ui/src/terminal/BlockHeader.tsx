@@ -16,16 +16,17 @@
  *
  * **Three deviations from the design file, each because of where this is drawn.**
  *
- * - **The state is a dot and a word, not the 20px pill.** `--h-20` does not fit inside a
- *   terminal row, which at the appearance default is a little over eighteen pixels, so a
- *   pill on the scale would push the row's own text out of the box it is drawn in. Glow's
- *   `Pill` is also chrome-coloured and this row is on the well, where a chrome colour is
- *   near-black ink under Paper. The word is the statement either way, which is the design's
- *   own rule for a state; what is given up is the border and the fill around it.
- * - **The role avatar and label are drawn only for a Block a Thread ran.** Nothing in the
- *   event vocabulary carries a role yet, which is the same reason `useThreads.ts` gives
- *   where it draws `custom` for every Thread, and a command you typed needs no badge saying
- *   you typed it.
+ * - **The state pill is the row's height rather than the design's 20px.** R4 decides it:
+ *   a terminal row at the appearance default is 18.2px and the design's figure cannot be
+ *   met inside the grid, so the pill — its border, its 6px corner, the dot and the word —
+ *   is sized to the row it is drawn on. The height is the stylesheet's; what is here is
+ *   the composition it needs.
+ * - **The role pair is drawn only where a role is known, which is nowhere yet.** R5: a
+ *   role is a claim about what an agent is for. Phase 3 put a `role_id` on a Task and
+ *   nothing carries it onto the Thread the Task launched, so `role` is null for every
+ *   Block today and this row draws no element for it. The grey `agent` that used to stand
+ *   in for it is gone: an empty label is a claim, and the honest answer is the absence of
+ *   the element.
  * - **The duration is absent while the command is running.** A Block that has not ended has
  *   no duration, and a figure counting up in the corner of every row of output is motion
  *   beside text somebody is reading.
@@ -42,6 +43,7 @@ import { memo } from "react";
 import type { BlockStatus } from "../lib/api";
 import { formatDuration } from "../lib/time";
 import { IconChevron, RoleIcon } from "../design/glow/icons";
+import type { BlockRole } from "./blockcards";
 
 /**
  * The word each status reads as.
@@ -99,8 +101,19 @@ export interface BlockHeaderProps {
   /** How long it took, or null while it is still running or if nothing reported one. */
   durationMs: number | null;
   collapsed: boolean;
-  /** A Thread ran this command. See the module comment. */
+  /**
+   * A Thread ran this command.
+   *
+   * Observed, and the row draws nothing from it. It stays in the interface because it is
+   * the one fact about authorship the event vocabulary carries and because the pane hands
+   * it over; what it is not is a role. See `role` and the module comment.
+   */
   agent: boolean;
+  /**
+   * The role behind this Block, or null where none is known — which is every Block until
+   * a Task's `role_id` reaches the Thread it launched. Null draws no element.
+   */
+  role?: BlockRole | null;
   /**
    * The Block's own first row was trimmed out of the buffer before it ended.
    *
@@ -132,7 +145,7 @@ export const BlockHeader = memo(function BlockHeader({
   status,
   durationMs,
   collapsed,
-  agent,
+  role = null,
   beganBeforeScrollback,
   rows,
   filledRows,
@@ -141,8 +154,13 @@ export const BlockHeader = memo(function BlockHeader({
   const word = STATE_WORD[status];
   const note = beganBeforeScrollback ? trimmedNote(rows) : null;
   const fill = filledRows === null ? null : fillNote(filledRows, rows);
+  // The two ways a card is nothing but this row, and one answer for both because the card
+  // is shaped the same either way: the body is under a curtain, or there is no body. The
+  // box that draws the card's other three edges is over rows this row already covers, so
+  // the row closes the card itself — see `.block-card-header[data-closed]`.
+  const closed = collapsed || rows <= 1;
   return (
-    <div className="block-card-header" data-status={status}>
+    <div className="block-card-header" data-status={status} data-closed={closed || undefined}>
       <button
         type="button"
         className="block-card-toggle"
@@ -157,12 +175,19 @@ export const BlockHeader = memo(function BlockHeader({
         <IconChevron size={11} className={collapsed ? "block-card-chevron" : "block-card-chevron is-open"} />
       </button>
 
-      {agent && (
-        <span className="block-card-avatar" aria-hidden="true">
-          <RoleIcon role="custom" size={11} />
+      {/* The role pair, in the role's own colour. The colour arrives as `.glow-role-*`,
+          which is a class that sets `color`, so the avatar fills in `currentColor` and
+          the label reads it: a colour literal here would be a role colour written twice,
+          and a `--tervin-role-*` read inside a `.block-card-*` rule is what
+          `design/well.test.ts` refuses on the well. Both elements or neither. */}
+      {role !== null && (
+        <span className={`block-card-avatar glow-role-${role.icon}`} aria-hidden="true">
+          <RoleIcon role={role.icon} size={11} />
         </span>
       )}
-      {agent && <span className="block-card-role">agent</span>}
+      {role !== null && (
+        <span className={`block-card-role glow-role-${role.icon}`}>{role.label}</span>
+      )}
 
       <span className="block-card-command truncate" title={command}>
         {command}

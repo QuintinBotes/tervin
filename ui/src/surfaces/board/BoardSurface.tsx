@@ -37,9 +37,10 @@ import { Modal } from "../../design/glow/Modal";
 import { Panel } from "../../design/glow/Panel";
 import { Pill } from "../../design/glow/Pill";
 import { StatChip } from "../../design/glow/StatChip";
+import { IconAgents, IconSpecs, IconWarning } from "../../design/glow/icons";
 import { beginBoardDrag, type BoardDragTarget } from "../../lib/boarddrag";
 import { COLUMNS } from "../../lib/board";
-import { useBoard, type BoardCardView, type BoardColumnView, type BoardView } from "./useBoard";
+import { useBoard, type BoardCardView, type BoardColumnView, type BoardStat, type BoardView } from "./useBoard";
 import "./board.css";
 
 /**
@@ -51,6 +52,20 @@ import "./board.css";
  */
 const COLUMN_BASIS = "340px";
 const COLUMN_FLOOR = "300px";
+
+/**
+ * The glyph in a stat chip's disc, chosen here because the mockup leaves its own a slot.
+ *
+ * `Tervin.dc.html` line 119 draws `<path d="{{ s.icon }}">` and the file carries no table
+ * behind that name, so the three glyphs are this surface's choice out of the set
+ * `design/glow/icons.tsx` already holds: what is being counted, said once in a picture
+ * beside the same fact in words. 18px is the size the design draws them at.
+ */
+function StatGlyph({ glyph }: { glyph: BoardStat["glyph"] }) {
+  if (glyph === "agents") return <IconAgents size={18} />;
+  if (glyph === "specs") return <IconSpecs size={18} />;
+  return <IconWarning size={18} />;
+}
 
 function BoardTaskCard({ card, menuDismissal, onLaunch }: { card: BoardCardView; menuDismissal: number; onLaunch: () => void }) {
   return (
@@ -89,9 +104,11 @@ function BoardTaskCard({ card, menuDismissal, onLaunch }: { card: BoardCardView;
           />
         </div>
 
-        <p className="meta" style={{ margin: 0 }}>
-          {card.description}
-        </p>
+        {/* The design's 12px `--ink2` at line 137, not the metadata rung's muted: this is
+            the two-line body of every card on the board and `.meta` made all of it a grey
+            meant for a timestamp. `glow.css` clamps it to two lines, which the mockup does
+            too. */}
+        <p className="glow-card-desc">{card.description}</p>
 
         {/* Decision 8: no criteria, no bar. Guarded here rather than inside `Bar`, which
             draws "no acceptance criteria written" at a zero denominator, which is true and not
@@ -137,7 +154,7 @@ function BoardColumn({ column, reason, refusalSpace, menuDismissal, launchCard }
         gap: "var(--sp-5)",
       }}
     >
-      <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
+      <div className="row board-column-head">
         <h2
           className="truncate"
           data-testid="board-column-title"
@@ -145,12 +162,13 @@ function BoardColumn({ column, reason, refusalSpace, menuDismissal, launchCard }
         >
           {column.title}
         </h2>
-        {/* The count, as a label rather than a control. `kind="key"` is the one chip in
-            the library that is a span in the mono face, which is what the design draws
-            here; the two chips that are buttons would put a focus stop in the tab order
-            on a number nobody can press. */}
+        {/* The count, as a label rather than a control: a span in the mono face, where the
+            two chips that are buttons would put a focus stop in the tab order on a number
+            nobody can press. `kind="count"` rather than `key`, because a task key is
+            machine vocabulary and a number is not: the tag's uppercase and its 0.06em do
+            nothing to `12` and left it a grey dimmer than the name beside it. */}
         <span data-testid="board-column-count">
-          <Chip kind="key" label={column.count} />
+          <Chip kind="count" label={column.count} />
         </span>
       </div>
 
@@ -167,15 +185,20 @@ function BoardColumn({ column, reason, refusalSpace, menuDismissal, launchCard }
         <BoardTaskCard key={card.id} card={card} menuDismissal={menuDismissal} onLaunch={() => launchCard(card.id, "card")} />
       ))}
 
-      {/* Review now answers the gate a drop created; the other feet keep their reasons. */}
-      <Button
-        variant="ghost"
-        onClick={column.add.onPress ?? (() => {})}
-        {...(column.add.because ? { disabled: true, disabledReason: column.add.because } : { disabled: false })}
-        testId="board-column-add"
-      >
-        {column.add.label}
-      </Button>
+      {/* Review now answers the gate a drop created; the other feet keep their reasons.
+          The wrapper is what makes the foot full width and dashed: `board.css` holds both,
+          and neither belongs on the library's ghost button, which is a control anywhere
+          else in the product. */}
+      <div className="board-column-add">
+        <Button
+          variant="ghost"
+          onClick={column.add.onPress ?? (() => {})}
+          {...(column.add.because ? { disabled: true, disabledReason: column.add.because } : { disabled: false })}
+          testId="board-column-add"
+        >
+          {column.add.label}
+        </Button>
+      </div>
     </section>
   );
 }
@@ -195,7 +218,9 @@ function BoardColumns({ board }: { board: BoardView }) {
       ref={root}
       className="row"
       data-testid="board-columns"
-      style={{ flex: "none", gap: "var(--sp-7)", alignItems: "stretch" }}
+      // `flex-start`, which is line 125. Stretched, a short column drew its dashed foot at
+      // the bottom of the tallest one, with a column of empty space above it.
+      style={{ flex: "none", gap: "var(--sp-7)", alignItems: "flex-start" }}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary || cancel.current) return;
         const target = event.target;
@@ -358,19 +383,27 @@ export function BoardSurface() {
       data-testid="board-surface"
       style={{
         gap: "var(--sp-7)",
-        padding: "var(--sp-4)",
+        // The design's `20px 20px 24px` at line 102. It was `--sp-4` on all four sides,
+        // which is halved on three edges and 14px short on the fourth, so every column and
+        // every chip was pushed into the chrome. 24 is not a rung and `--sp-9` is 26: two
+        // pixels more air at the foot of a scrolling region is the one place a rung may
+        // round up, because nothing is aligned to it.
+        padding: "var(--sp-8) var(--sp-8) var(--sp-9)",
         minWidth: 0,
         minHeight: 0,
         overflow: "auto",
       }}
     >
-      <header className="col" style={{ flex: "none", gap: "var(--sp-2)", minWidth: 0 }}>
+      {/* The design draws one row here, a 22px title and nothing else. This keeps the
+          kicker and the one line because they are the product's surface header and seven
+          other surfaces wear them; what left is the fourth element, an instruction
+          paragraph no other surface has, which is now one `.meta` line at the foot. */}
+      <header className="col" style={{ flex: "none", gap: "var(--sp-1)", minWidth: 0 }}>
         <span className="label">{board.kicker}</span>
         <h1 className="surface-title" ref={heading} tabIndex={-1} data-testid="board-heading">
           {board.title}
         </h1>
         <p className="surface-line">{board.line}</p>
-        <p className="meta">Start agent run, Command/Ctrl+Enter on a card, or a drop into In progress opens a preview and fetches the configured remote.</p>
       </header>
 
       {/* The strip, drawn whenever the read has answered: three chips of the design's five,
@@ -379,7 +412,10 @@ export function BoardSurface() {
         <div
           className="row"
           data-testid="board-stats"
-          style={{ flex: "none", gap: "var(--sp-5)", flexWrap: "wrap" }}
+          // The root's gap is 16 and the design gives this one strip 20, at line 116: the
+          // one gap on the surface it deliberately made larger, because the strip and the
+          // columns are two regions rather than two rows of one.
+          style={{ flex: "none", gap: "var(--sp-5)", flexWrap: "wrap", marginBottom: "var(--sp-1)" }}
         >
           {board.stats.map((chip) =>
             chip.tone === "cyan" || chip.tone === "amber" ? (
@@ -389,9 +425,16 @@ export function BoardSurface() {
                 value={chip.value}
                 label={chip.label}
                 live={chip.live}
+                icon={<StatGlyph glyph={chip.glyph} />}
               />
             ) : (
-              <StatChip key={chip.label} tone={chip.tone} value={chip.value} label={chip.label} />
+              <StatChip
+                key={chip.label}
+                tone={chip.tone}
+                value={chip.value}
+                label={chip.label}
+                icon={<StatGlyph glyph={chip.glyph} />}
+              />
             ),
           )}
         </div>

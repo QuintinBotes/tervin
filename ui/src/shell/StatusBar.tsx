@@ -18,12 +18,13 @@
  * `zsh · proj` to somebody standing somewhere else.
  *
  * **What the design draws here and this does not.** The design's own bar carries a
- * runtime version, a package manager version, and CPU and RAM updated each second. None
- * of the four has a source in this tree: nothing reads `node --version`, and the
- * `system_load` command that would feed the last two is phase 5's. A version drawn from
- * nothing is the shape of claim the honesty rule exists to refuse, so the four are
- * absent, and the isolation indicator between them draws the one tier Tervin can
- * currently observe.
+ * runtime version, a package manager version, and CPU and RAM updated each second.
+ * Neither version has a source in this tree — nothing reads `node --version` — and a
+ * version drawn from nothing is the shape of claim the honesty rule exists to refuse, so
+ * the two are absent and the isolation indicator between them draws the one tier Tervin
+ * can currently observe. The two figures are here since phase 5, over `system_load`, and
+ * they are read on a timer rather than each second, for the reason beside
+ * [`MACHINE_POLL_MS`].
  *
  * **What the rail drew and this does not.** The surface dock, which is navigation and is the
  * shell's rail and tab row. Everything else the rail carried is here, and the route from a
@@ -46,6 +47,7 @@ import {
   railGitHasNews,
   withChord,
 } from "../App";
+import * as api from "../lib/api";
 import { Button, Chip } from "../design/glow";
 import { disclosureRailLabel, disclosureRailTitle } from "../lib/disclosure";
 import { formatChord } from "../lib/keymap";
@@ -214,13 +216,23 @@ export function StatusBar() {
         flex: "none",
         padding: "0 var(--sp-5)",
         gap: "var(--sp-7)",
-        // The floor's two halves: a rule above and a fill of its own. `--tervin-raised`
-        // rather than the design's translucent page, because a flat chrome has nothing
-        // behind this band to show through and because a floor is not the brightest
-        // surface in the room, which is the rule `app.zones.dom.test.tsx` holds this band
-        // to and the status rail before it.
+        // The floor's two halves: a rule above and a fill of its own.
+        //
+        // Opaque rather than the design's translucent value, because a flat chrome has
+        // nothing behind this band to show through — that part has always been right. What
+        // it named was the wrong one of the two opaque candidates. The design composites
+        // its page, 10/11/15 at seven tenths, over `--well: #0D0E14` and lands on
+        // `#0B0C10`, which is Glow's page to within a step per channel: the design's band
+        // *is* the page, showing through. `--tervin-raised` is `#0E0F16` under Glow, one step
+        // *above* the well it sits under where the design is two below it, and a floor
+        // that is lighter than the thing above it reads as a shelf.
+        //
+        // `app.zones.dom.test.tsx` holds what is left of the old claim — that this is not
+        // the brightest surface any chrome paints — and now holds the one that replaced
+        // "separated from the page": separated from the *well*, which is what this band is
+        // under since it stopped being a footer across the window.
         borderTop: "1px solid var(--tervin-line)",
-        background: "var(--tervin-raised)",
+        background: "var(--tervin-bg)",
         // The chrome's mono, not the terminal's: this is machine vocabulary in furniture,
         // and `--font-mono` is whatever face the user chose for their shell.
         fontFamily: "var(--font-meta)",
@@ -467,9 +479,251 @@ export function StatusBar() {
         {disclosureRailLabel(s.disclosure)}
       </span>
 
+      {/* The design puts these two at the far right of the strip, past everything else
+          it draws. Here that is the end of the fields, before the two controls: a
+          control that moved because a number grew a digit would be a control you have
+          to find again, and these are the only fields on the band that change without
+          anything happening. */}
+      <MachineLoad />
+
       <ReturnLink />
       <InspectorToggle keymap={keymap} />
     </div>
+  );
+}
+
+/**
+ * How often the machine is asked what it is doing.
+ *
+ * The design updates these two each second. A reading is two subprocesses on the host —
+ * `ps` over the whole process table and `vm_stat` — measured at 27ms together on a
+ * ten-core machine, so a reading a second is a continuous 2.7% of one core spent
+ * measuring, which is a status bar that moves the number it reports. At five seconds
+ * that cost is a twentieth of it.
+ *
+ * Five rather than two for a reason that is about the figure and not only about the
+ * cost: `ps` reports a decaying average over up to a minute of real time, so asking
+ * faster redraws an estimate that has not finished moving. Five seconds is inside the
+ * time a person spends noticing a build has gone slow and outside the time the
+ * underlying average takes to answer at all.
+ */
+export const MACHINE_POLL_MS = 5000;
+
+/**
+ * The two figures the design draws at the right of the strip, and the claim each one
+ * expands into.
+ *
+ * **A share is an attribution, and Tervin may only make the one it observed.** The host
+ * walks the process tree down from this window, so what is counted is every pane this
+ * window opened and every agent started in one; where that walk can have missed
+ * something — panes held by a daemon, a line of `ps` that could not be read — the host
+ * says so and this says "at least" instead of stating a total. Where nothing Tervin
+ * started is running there is no share element at all, because `0%` reads as a
+ * measurement of something that is there.
+ *
+ * **It draws nothing at all until the first reading arrives**, which is the band's rule
+ * everywhere else: a slot holding `—` is a gap in a line read left to right, and a slot
+ * holding the last figure it had is a measurement of a moment that has passed.
+ *
+ * Mounted from inside the band, which is drawn under the Terminal well and nowhere else,
+ * so the timer exists exactly while the figures are on screen. It stops again while the
+ * window is hidden: a window behind another one is a window nobody is reading this line
+ * in, and the reading would still cost what it costs.
+ *
+ * No colour on either figure, where the design draws one cyan and one violet. Accent as
+ * text has one exception in this product and it is a file path; two numbers that are the
+ * same kind of fact as the rest of the line are drawn the same way as the rest of the
+ * line.
+ */
+function MachineLoad() {
+  const [load, setLoad] = useState<api.SystemLoad | null>(null);
+  // Hover expands both, as the design's own strip does. Scoped to the pair rather than
+  // to the whole band: the band is a line somebody crosses with the pointer on the way
+  // to the inspector button, and text that grows under a moving pointer moves the thing
+  // being aimed at.
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setInterval> | undefined;
+
+    function readNow() {
+      api
+        .systemLoad()
+        .then((next) => {
+          if (live) setLoad(next);
+        })
+        .catch((e: unknown) => {
+          // Not a refusal from the platform — this is the IPC boundary itself failing,
+          // which is a different sentence and still a sentence. The last figure is
+          // dropped rather than left on screen: it was true five seconds ago and says
+          // nothing about now.
+          if (live) setLoad(unreachable(e));
+        });
+    }
+
+    function start() {
+      if (timer !== undefined) return;
+      readNow();
+      timer = setInterval(readNow, MACHINE_POLL_MS);
+    }
+    function stop() {
+      if (timer === undefined) return;
+      clearInterval(timer);
+      timer = undefined;
+    }
+
+    // Read on the way back rather than waiting out the interval, so a window brought
+    // forward does not show a figure taken before it was hidden.
+    const onVisibility = () => (document.hidden ? stop() : start());
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      live = false;
+      stop();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  if (!load) return null;
+
+  // Both halves refuse together whenever it is the process table that failed, which is
+  // every refusal the host has today. One sentence then, rather than the same sentence
+  // twice in a line that is one line.
+  if (
+    load.cpu.state === "refused" &&
+    load.memory.state === "refused" &&
+    load.cpu.reason === load.memory.reason
+  ) {
+    return (
+      <span className="truncate" data-testid="bar-load-refused" title={load.cpu.reason}>
+        {load.cpu.reason}
+      </span>
+    );
+  }
+
+  return (
+    // No test id of its own, and that is a rule rather than an omission:
+    // `design/columns.test.ts` reads this file for `bar-*` ids and holds each of them to
+    // truncating with a `title`, because each of them is a field. This is not a field, it
+    // is where the pointer is noticed, and the two fields inside it carry both.
+    <span
+      style={{
+        display: "flex",
+        // The band's own gap, so the pair reads as two fields of it rather than as a
+        // group that was added later.
+        gap: "var(--sp-7)",
+        // Without this the pair refuses to shrink and the fields to its left are the
+        // ones the ellipsis reaches first.
+        minWidth: 0,
+      }}
+      onMouseEnter={() => setExpanded(true)}
+      onMouseLeave={() => setExpanded(false)}
+    >
+      <Figure label="CPU" testId="bar-cpu" reading={load.cpu} expanded={expanded} kind="cpu" />
+      <Figure label="RAM" testId="bar-ram" reading={load.memory} expanded={expanded} kind="memory" />
+    </span>
+  );
+}
+
+/** What a failed `invoke` says, in the shape a refusal from the host arrives in. */
+function unreachable(e: unknown): api.SystemLoad {
+  const reason = `Tervin could not ask this machine for its load: ${
+    e instanceof Error ? e.message : String(e)
+  }`;
+  return { cpu: { state: "refused", reason }, memory: { state: "refused", reason } };
+}
+
+/** The machine's own figure, in whole percent, which is what the design draws. */
+function machinePercent(value: number): string {
+  return `${Math.round(value)}%`;
+}
+
+/**
+ * A share, which is printed to two places while it is below one percent.
+ *
+ * The honesty rule decides the exception rather than the design: a shell pane sitting at
+ * a hundredth of a core is a process that is running, and rounding it to `0%` is the
+ * zero an absent share exists to avoid, one field along.
+ */
+function sharePercent(value: number): string {
+  if (value >= 1) return `${Math.round(value)}%`;
+  return `${value.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")}%`;
+}
+
+/**
+ * One figure: the machine's, and on hover what part of it Tervin started.
+ *
+ * The expansion is the design's sentence — `34%, agents 8% of 34%` — with the subject
+ * corrected to what is actually counted. The set is every process this window started,
+ * which is its panes and whatever is running in them, so "agents" would be a claim about
+ * a `vim` as much as about a Claude. "at least" is the floor and is never printed for a
+ * walk that found everything.
+ *
+ * **Its test id is a prop, so `design/columns.test.ts` does not see these two fields.**
+ * That scan reads this file for a literal `data-testid="bar-…"` and holds each one it
+ * finds to truncating with a title; two fields drawn by one component are written once
+ * and are invisible to it. The rule still applies and is asserted instead by
+ * `both_figures_truncate_and_keep_the_whole_claim_reachable` in `statusbar.dom.test.tsx`,
+ * over the rendered band rather than over the source.
+ */
+function Figure({
+  label,
+  testId,
+  reading,
+  expanded,
+  kind,
+}: {
+  label: string;
+  testId: string;
+  reading: api.LoadReading;
+  expanded: boolean;
+  kind: "cpu" | "memory";
+}) {
+  if (reading.state === "refused") {
+    return (
+      <span className="truncate" data-testid={testId} title={reading.reason}>
+        {reading.reason}
+      </span>
+    );
+  }
+
+  const machine = machinePercent(reading.percent);
+  const share = reading.share;
+  const mine = share ? sharePercent(share.percent) : null;
+  const words =
+    share && mine
+      ? `${label} ${machine}, Tervin ${share.floor ? "at least " : ""}${mine} of ${machine}`
+      : `${label} ${machine}`;
+
+  const measures =
+    kind === "cpu"
+      ? `${machine} of this machine's processors are in use.`
+      : `${machine} of this machine's memory is in use: active, wired and compressed.`;
+  // The denominator is written out here as well as in the expansion, because the
+  // expansion is the field that truncates: "34%, Tervin 8%…" at a narrow window would
+  // have dropped the "of 34%", which is the part that makes the share a claim rather
+  // than a number.
+  const counted = `${share?.processes} ${share?.processes === 1 ? "process" : "processes"}`;
+  const attributed =
+    share && mine
+      ? kind === "cpu"
+        ? `${mine} of that ${machine} is the ${counted} Tervin started: this window's panes and whatever is running in them. Tervin's own window is not among them.`
+        : `${mine} of that ${machine} is the resident memory of the ${counted} Tervin started. Resident memory counts a page in every process that has it mapped, so what those processes share is counted more than once.`
+      : "Nothing Tervin started is running, so none of this figure is Tervin's.";
+
+  return (
+    <span
+      className="truncate"
+      data-testid={testId}
+      // The whole claim, always, whether or not the figure is expanded: the expansion is
+      // a pointer gesture and this line is read by people and by screen readers who are
+      // making no gesture at all.
+      title={[measures, attributed, share?.floor].filter(Boolean).join("\n")}
+    >
+      {expanded ? words : `${label} ${machine}`}
+    </span>
   );
 }
 

@@ -41,15 +41,18 @@
  * a helper that could quietly agree with a mistake.
  */
 
-import { beforeAll, beforeEach, afterEach, describe, expect, it } from "vitest";
-import { act, cleanup, render } from "@testing-library/react";
+import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type * as api from "../lib/api";
+// A value import rather than a type one since the band gained the machine's own load:
+// that is the one field here with a source outside the store, and it is spied on rather
+// than reached.
+import * as api from "../lib/api";
 import { useWorkspace, type Pane, type Tab, type ThreadView } from "../lib/store";
 import { DEFAULT_DISCLOSURE } from "../lib/disclosure";
 import { leaf } from "../lib/panes";
-import { StatusBar } from "./StatusBar";
+import { MACHINE_POLL_MS, StatusBar } from "./StatusBar";
 
 const THREAD = "thr_bar";
 
@@ -233,6 +236,13 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // Every test here mounts the band, and the band asks the host what the machine is
+  // doing. Answered with a promise that never settles unless the test settles it, so a
+  // test about the git slot is not also a test about an IPC call it did not make, and so
+  // no assertion in this file depends on whether that call happened to have landed.
+  // `restoreMocks` in `vite.config.ts` puts it back after each one.
+  vi.spyOn(api, "systemLoad").mockReturnValue(new Promise<api.SystemLoad>(() => {}));
+
   useWorkspace.setState({
     // The bar is drawn under the Terminal well and nowhere else, so every claim below
     // starts from the surface that has one. The claim about the other eleven is its own
@@ -1023,4 +1033,249 @@ describe("the band's route into the Thread the pane is running", () => {
       );
     }
   });
+});
+
+/**
+ * The machine's own load, which is the one field on this band with a source outside the
+ * store.
+ *
+ * The figures are the design's: `34%` and `41%`, expanding to `34%, agents 8% of 34%`.
+ * What the host actually answers is the argument these tests are about — a share is an
+ * attribution and not a measurement, so the claims below are about the difference
+ * between "8% of 34%", "at least 8% of 34%", no share at all, and no figure at all.
+ *
+ * `api.systemLoad` is spied on rather than reached. The reading itself is Rust and is
+ * tested against this machine in `crates/tervin-app/src/system_load.rs`; what is under
+ * test here is which sentence each answer becomes.
+ */
+describe("the machine's own load on the band", () => {
+  /** A figure the host observed, with or without a share of it. */
+  function observed(percent: number, share: api.LoadShare | null): api.LoadReading {
+    return { state: "observed", percent, share };
+  }
+
+  /** The design's own strip: a third of the processors and two fifths of the memory. */
+  function machineLoad(over: Partial<api.SystemLoad> = {}): api.SystemLoad {
+    return {
+      cpu: observed(34, { percent: 8, processes: 3, floor: null }),
+      memory: observed(41, { percent: 12, processes: 3, floor: null }),
+      ...over,
+    };
+  }
+
+  /** The band, with one answer from the host already delivered. */
+  async function withLoad(load: api.SystemLoad): Promise<HTMLElement> {
+    vi.spyOn(api, "systemLoad").mockResolvedValue(load);
+    const el = bar();
+    // The read is issued on mount and answers on a microtask; nothing is drawn before it
+    // lands, which is its own claim below.
+    await act(async () => {});
+    return el;
+  }
+
+  /**
+   * Put the pointer on the pair, the way React hears it.
+   *
+   * On one of the figures rather than on what wraps them, because the wrapper carries no
+   * test id: `design/columns.test.ts` holds every `bar-*` id in this file to truncating
+   * with a title, and the wrapper is a hover region rather than a field. React
+   * synthesises `onMouseEnter` up the chain from a `mouseover`, so this is the wrapper
+   * hearing it. `mouseEnter` is not: React listens for the delegated pair.
+   */
+  function hover(el: HTMLElement): void {
+    fireEvent.mouseOver(el.querySelector('[data-testid="bar-cpu"]')!);
+  }
+
+  /** And take it away again. */
+  function unhover(el: HTMLElement): void {
+    fireEvent.mouseOut(el.querySelector('[data-testid="bar-cpu"]')!);
+  }
+
+  it("draws_the_two_figures_and_expands_each_into_its_share_under_the_pointer", async () => {
+    const el = await withLoad(machineLoad());
+
+    // At rest the design draws the machine and nothing else: the share is the answer to
+    // a question, and a line that answers questions nobody asked is a line nobody reads.
+    expect(slot(el, "bar-cpu")).toBe("CPU 34%");
+    expect(slot(el, "bar-ram")).toBe("RAM 41%");
+
+    hover(el);
+    // The design's sentence, with the subject it can actually support: the set counted is
+    // every process this window started, which is its panes as much as the agents in
+    // them, so the word is Tervin's rather than "agents".
+    expect(slot(el, "bar-cpu")).toBe("CPU 34%, Tervin 8% of 34%");
+    expect(slot(el, "bar-ram")).toBe("RAM 41%, Tervin 12% of 41%");
+    // Against the machine total and not on a scale of its own, which is the whole of why
+    // the host puts both on one denominator.
+    expect(slot(el, "bar-cpu")).toContain("of 34%");
+    // And the denominator survives the ellipsis. This field truncates at the narrowest
+    // window the config permits, and "34%, Tervin 8%…" would drop the one part that makes
+    // the share a claim rather than a number, so the whole sentence is in the title too.
+    expect(el.querySelector('[data-testid="bar-cpu"]')!.getAttribute("title")).toContain(
+      "8% of that 34%",
+    );
+
+    unhover(el);
+    expect(slot(el, "bar-cpu")).toBe("CPU 34%");
+  });
+
+  it("a_share_that_could_not_enumerate_descendants_is_drawn_as_a_floor", async () => {
+    // What the host says when panes are held by a daemon: it walked what it could reach
+    // and knows it did not reach everything.
+    const floor =
+      "Panes are held by the pane supervisor, which is not a child of this window.";
+    const el = await withLoad(
+      machineLoad({
+        cpu: observed(34, { percent: 8, processes: 3, floor }),
+        memory: observed(41, { percent: 12, processes: 3, floor }),
+      }),
+    );
+
+    hover(el);
+    // "at least 8% of 34%" and "8% of 34%" are different claims, and only the first may
+    // be drawn from a walk that missed something.
+    expect(slot(el, "bar-cpu")).toBe("CPU 34%, Tervin at least 8% of 34%");
+    expect(slot(el, "bar-ram")).toBe("RAM 41%, Tervin at least 12% of 41%");
+    // And why, without a hover: the reason the walk fell short is on the field itself.
+    expect(el.querySelector('[data-testid="bar-cpu"]')!.getAttribute("title")).toContain(floor);
+  });
+
+  it("no_agent_running_draws_no_share_rather_than_zero", async () => {
+    const el = await withLoad(
+      machineLoad({ cpu: observed(34, null), memory: observed(41, null) }),
+    );
+
+    hover(el);
+    // The machine figure and nothing after it. `0%` here would be a measurement of
+    // something that is not there, and the reader has no way to tell one from the other.
+    expect(slot(el, "bar-cpu")).toBe("CPU 34%");
+    expect(slot(el, "bar-ram")).toBe("RAM 41%");
+    expect(el.textContent).not.toContain("0%");
+    expect(el.querySelector('[data-testid="bar-cpu"]')!.getAttribute("title")).toContain(
+      "Nothing Tervin started is running",
+    );
+  });
+
+  it("a_refused_reading_says_so_instead_of_drawing_a_figure", async () => {
+    const reason = "ps could not be run (No such file or directory), so this machine's load is unread.";
+    const el = await withLoad({
+      cpu: { state: "refused", reason },
+      memory: { state: "refused", reason },
+    });
+
+    // No figure, no dash, no gap: the sentence takes the place of both fields, once,
+    // because both halves refuse together whenever it is the process table that failed.
+    expect(el.querySelector('[data-testid="bar-cpu"]')).toBeNull();
+    expect(el.querySelector('[data-testid="bar-ram"]')).toBeNull();
+    expect(slot(el, "bar-load-refused")).toBe(reason);
+    expect(el.textContent).not.toContain("%");
+  });
+
+  it("says_which_half_refused_when_only_one_of_them_did", async () => {
+    // `vm_stat` failing while `ps` answers. One sentence for both would be attributing a
+    // memory failure to the CPU figure that was read perfectly well.
+    const reason = "vm_stat exited with 1, so this machine's memory is unread.";
+    const el = await withLoad(
+      machineLoad({ memory: { state: "refused", reason } }),
+    );
+
+    expect(slot(el, "bar-cpu")).toBe("CPU 34%");
+    expect(slot(el, "bar-ram")).toBe(reason);
+    expect(el.querySelector('[data-testid="bar-load-refused"]')).toBeNull();
+  });
+
+  it("draws_nothing_at_all_until_the_machine_has_answered", () => {
+    // The default spy never settles, which is the state between mount and the first
+    // reading. A slot holding a dash is a gap in a line read left to right, and one
+    // holding a figure nothing has produced yet is worse than that.
+    const el = bar();
+    expect(el.querySelector('[data-testid="bar-cpu"]')).toBeNull();
+    expect(el.querySelector('[data-testid="bar-ram"]')).toBeNull();
+    expect(el.querySelector('[data-testid="bar-load-refused"]')).toBeNull();
+  });
+
+  it("a_share_below_one_percent_is_not_rounded_away_to_a_zero", async () => {
+    // An idle shell pane, which is the ordinary case rather than an edge one: it is a
+    // process Tervin started and it is using a hundredth of a core. `0%` for it would be
+    // the same zero the absent share above exists to avoid.
+    const el = await withLoad(
+      machineLoad({ cpu: observed(12, { percent: 0.04, processes: 1, floor: null }) }),
+    );
+
+    hover(el);
+    expect(slot(el, "bar-cpu")).toBe("CPU 12%, Tervin 0.04% of 12%");
+    // One process, named as one, because "1 processes" is the sort of thing a reader
+    // stops on.
+    expect(el.querySelector('[data-testid="bar-cpu"]')!.getAttribute("title")).toContain(
+      "1 process Tervin started",
+    );
+  });
+
+  it("both_figures_truncate_and_keep_the_whole_claim_reachable", async () => {
+    // `design/columns.test.ts` makes this claim about every field of the band, by reading
+    // the source for a literal `data-testid="bar-…"`. These two are drawn by one component
+    // from a prop, so that scan cannot see them and the same rule is asserted here over
+    // the rendered band instead. It matters most for exactly these two: the expansion is
+    // the longest thing this line says, and an ellipsis through it would drop the
+    // denominator that makes the share a claim.
+    const floor = "Panes are held by the pane supervisor.";
+    for (const load of [
+      machineLoad(),
+      machineLoad({ cpu: observed(34, { percent: 8, processes: 3, floor }) }),
+      machineLoad({ cpu: observed(34, null), memory: observed(41, null) }),
+      machineLoad({ memory: { state: "refused", reason: "vm_stat would not answer." } }),
+    ]) {
+      const el = await withLoad(load);
+      for (const id of ["bar-cpu", "bar-ram"]) {
+        const field = el.querySelector(`[data-testid="${id}"]`)!;
+        expect(field.className, `${id} does not truncate`).toContain("truncate");
+        expect(field.getAttribute("title"), `${id} has nothing to read the value from`)
+          .toBeTruthy();
+      }
+      cleanup();
+    }
+  });
+
+  it("stops_reading_the_machine_while_the_window_is_not_visible", async () => {
+    vi.useFakeTimers();
+    try {
+      const asked = vi.spyOn(api, "systemLoad").mockResolvedValue(machineLoad());
+      render(<StatusBar />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(asked).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MACHINE_POLL_MS);
+      });
+      expect(asked).toHaveBeenCalledTimes(2);
+
+      // Behind another window. The figures are still on screen in the sense that the DOM
+      // has them, and nobody is reading them, and the reading costs what it costs.
+      visible(false);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MACHINE_POLL_MS * 4);
+      });
+      expect(asked).toHaveBeenCalledTimes(2);
+
+      // Forward again, and read at once rather than waiting out the interval: a window
+      // brought to the front must not show a figure taken before it went away.
+      visible(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(asked).toHaveBeenCalledTimes(3);
+    } finally {
+      visible(true);
+      Reflect.deleteProperty(document, "hidden");
+      vi.useRealTimers();
+    }
+  });
+
+  /** Put the window in front of or behind another one, the way the browser reports it. */
+  function visible(shown: boolean): void {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => !shown });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
 });

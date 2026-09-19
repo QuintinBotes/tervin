@@ -818,8 +818,10 @@ and the model, `Toggle` for the shared worktree, `Chip` per staged attachment, g
 `Button`s for the held prompts and the attachment removals, and a primary `Button` whose
 label is a claim about what the press does. **Its text entry is a raw `<textarea>`, and
 that is the one shell primitive this surface keeps**: Glow's `Field` is a single-line
-`<input>` and a prompt is routinely a paragraph, so the box opens at six lines and grows to
-twenty-four. `PathComplete` is mounted above it unchanged. The staged attachments are drawn
+`<input>` and a prompt is routinely a paragraph, so the box opens at three lines and grows to
+twenty-four. It opened at six until the design pass: the mockup's own composer is a
+single-line input in a 44px row, and six empty lines made the second largest thing on the
+Terminal surface a blank rectangle. `PathComplete` is mounted above it unchanged. The staged attachments are drawn
 above the box with a count and a removal each, because `attachmentsFor` sends every one of
 them with the next prompt and a staging area the reader cannot see is the honesty rule's
 last clause failing one step back.

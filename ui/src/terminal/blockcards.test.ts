@@ -257,6 +257,44 @@ describe("opening a Block's card", () => {
     term.dispose();
   });
 
+  it("hangs_the_cards_box_and_its_accent_bar_off_that_one_decoration", async () => {
+    // R1's claim, asserted on the element rather than argued: the decoration that is
+    // already the Block's height *is* the card's box, and the border, the corner and the
+    // running glow are a second child of it. Nothing new is registered for them — the
+    // count of decorations a card costs is what it was.
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\nout\r\nout\r\n`);
+    openCard(term, "block-1", term.registerMarker(-3)!, meta("make"));
+    extendCard("block-1", 3);
+    await frames();
+
+    const element = cardsOn(term)[0]!.accent!.element!;
+    expect(element, "xterm made no element for the card's box").not.toBeNull();
+    // The box first, so the bar paints over it. That is what the design's `overflow:
+    // hidden` does to a 3px child at the card's own left edge, and a reversed order would
+    // put the card's border through the middle of the bar.
+    expect([...element.children].map((child) => child.className)).toEqual([
+      "block-card-box",
+      "block-card-accent",
+    ]);
+
+    // The grid's width, in cells, published for the box to reach the right edge with. A
+    // decoration is one cell wide here; the card is the pane wide, and the only figure
+    // that survives a font-size change is a multiple of xterm's own measured cell.
+    expect(element.style.getPropertyValue("--block-card-cols")).toBe(String(term.cols));
+    // Live while it runs, and only then. The bloom is drawn off this and off nothing
+    // else, because a glow on an idle card is the one thing docs/DESIGN.md refuses
+    // outright.
+    expect(element.hasAttribute("data-live")).toBe(true);
+    expect(element.dataset.status).toBe("running");
+
+    closeCard("block-1", "succeeded", 20, null);
+    await frames();
+    expect(element.hasAttribute("data-live")).toBe(false);
+    expect(element.dataset.status).toBe("succeeded");
+    term.dispose();
+  });
+
   it("registers_nothing_for_a_marker_the_terminal_has_already_disposed", async () => {
     const { term } = terminal();
     await write(term, "before\r\n");
@@ -285,6 +323,146 @@ describe("opening a Block's card", () => {
     const card = cardsOn(term)[0]!;
     expect(card.tints).toEqual([]);
     expect(card.header).not.toBeNull();
+    term.dispose();
+  });
+});
+
+/**
+ * The grounds a diff's own rows are painted on.
+ *
+ * The design draws an added line on `rgba(74,222,128,0.14)` and a removed one on
+ * `rgba(240,113,107,0.14)` (`Tervin.dc.html:485-491`). A row tint is already a
+ * `backgroundColor` decoration on that row, so a row that is a diff line can carry the
+ * design's ground without anything new being registered for it. R6 refused the other half
+ * of the same finding — the per-line clock — because nothing in the tree times a line.
+ *
+ * `difflines.test.ts` holds the grammar. What is held here is the wiring: real diff bytes
+ * into a real terminal, and the colour read back off the very options object the registry
+ * handed `registerDecoration`.
+ */
+describe("a diff's rows inside a Block", () => {
+  /** The three channels of a `#RRGGBB`, as numbers. */
+  function rgb(hex: string): [number, number, number] {
+    return [
+      Number.parseInt(hex.slice(1, 3), 16),
+      Number.parseInt(hex.slice(3, 5), 16),
+      Number.parseInt(hex.slice(5, 7), 16),
+    ];
+  }
+
+  /** How far one colour travelled from a ground towards a state colour, per channel. */
+  function travelled(ground: string, drawn: string, state: string): number[] {
+    const [gr, gg, gb] = rgb(ground);
+    const [dr, dg, db] = rgb(drawn);
+    const [sr, sg, sb] = rgb(state);
+    return [
+      [gr, dr, sr],
+      [gg, dg, sg],
+      [gb, db, sb],
+      // A channel the ground and the state agree on cannot report a ratio, and dropping it
+      // is not a gap: the other two decide the claim and a zero denominator would be an
+      // answer this arithmetic never had.
+    ]
+      .filter(([g, , s]) => g !== s)
+      .map(([g, d, s]) => (d! - g!) / (s! - g!));
+  }
+
+  function property(name: string): string {
+    return document.documentElement.style.getPropertyValue(name).trim();
+  }
+
+  it("grounds_a_diffs_added_and_removed_rows_and_leaves_every_other_row_alone", async () => {
+    const { term } = terminal();
+    // What `git diff --no-color` writes, in order. The two rows before the hunk header
+    // open with the very characters the ground keys off, which is the case that decides
+    // whether this is an observation or a guess about a leading `-`.
+    const diff = [
+      "diff --git a/a.txt b/a.txt",
+      "@@ -1,3 +1,3 @@",
+      " context",
+      "-gone",
+      "+here",
+    ];
+    await write(
+      term,
+      `${PROMPT_START}$ ${PROMPT_END}git diff\r\n${OUTPUT_START}${diff.join("\r\n")}\r\n`,
+    );
+    openCard(term, "block-1", term.registerMarker(-(diff.length + 1))!, meta("git diff"));
+    extendCard("block-1", diff.length + 1);
+    closeCard("block-1", "succeeded", 20, null);
+
+    const grounds = cardsOn(term)[0]!.tints.map((tint) => tint.backgroundColor!);
+    expect(grounds).toHaveLength(diff.length + 1);
+    const card = property("--tervin-well-card");
+    // The prompt row, the `diff --git` line, the hunk header and the context line: the
+    // card's own fill and nothing else. A ground on the `diff --git` row would be Tervin
+    // colouring a file name as a change to it.
+    expect(grounds.slice(0, 4)).toEqual([card, card, card, card]);
+
+    // And the two rows that are the change. Read as *how far the ground moved towards the
+    // state colour*, which is the design's 14% measured rather than the module's own
+    // arithmetic restated: the composite is opaque because xterm's `backgroundColor` takes
+    // `#RRGGBB` and the renderer masks any alpha off regardless.
+    for (const ratio of travelled(card, grounds[4]!, property("--tervin-well-red"))) {
+      expect(ratio).toBeCloseTo(0.14, 2);
+    }
+    for (const ratio of travelled(card, grounds[5]!, property("--tervin-well-green"))) {
+      expect(ratio).toBeCloseTo(0.14, 2);
+    }
+    expect(grounds[4]).not.toBe(grounds[5]);
+    term.dispose();
+  });
+
+  it("reads_a_row_again_once_it_is_no_longer_the_row_the_cursor_is_on", async () => {
+    // The row a tint is registered on is the row the cursor is on, and a program writes it
+    // a character at a time: an empty row at the frame the tint is registered in is a diff
+    // line at the next one. Without the second read the ground would be decided by whether
+    // a frame happened to land mid-line.
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}git diff\r\n${OUTPUT_START}@@ -1,2 +1,2 @@\r\n`);
+    openCard(term, "block-1", term.registerMarker(-2)!, meta("git diff"));
+    extendCard("block-1", 3);
+
+    const card = property("--tervin-well-card");
+    // Three rows, and the third of them is the cursor's: empty, inside the hunk, so a
+    // context line as far as anything can see.
+    expect(cardsOn(term)[0]!.tints.map((t) => t.backgroundColor)).toEqual([card, card, card]);
+
+    await write(term, "+here\r\n");
+    extendCard("block-1", 4);
+
+    const grounds = cardsOn(term)[0]!.tints.map((tint) => tint.backgroundColor!);
+    expect(grounds).toHaveLength(4);
+    expect(grounds[2], "the row was left with the ground it had while it was empty").not.toBe(card);
+    for (const ratio of travelled(card, grounds[2]!, property("--tervin-well-green"))) {
+      expect(ratio).toBeCloseTo(0.14, 2);
+    }
+    // And one tint per row still, which is what makes the re-read a correction rather than
+    // a second decoration on the same row.
+    expect(new Set(grounds).size).toBeLessThanOrEqual(2);
+    term.dispose();
+  });
+
+  it("starts_every_block_outside_every_hunk_so_one_commands_diff_cannot_tint_the_next", async () => {
+    // The scan is per card, because a hunk is inside one command's output. A `-` on the
+    // first row of the command after a `git diff` is a character, not a removal.
+    const { term } = terminal();
+    await write(
+      term,
+      `${PROMPT_START}$ ${PROMPT_END}git diff\r\n${OUTPUT_START}@@ -1,2 +1,2 @@\r\n-gone\r\n`,
+    );
+    openCard(term, "block-1", term.registerMarker(-3)!, meta("git diff"));
+    extendCard("block-1", 3);
+    closeCard("block-1", "succeeded", 20, null);
+
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}ls -l\r\n${OUTPUT_START}-rw-r--r-- a.txt\r\n`);
+    openCard(term, "block-2", term.registerMarker(-2)!, meta("ls -l"));
+    extendCard("block-2", 2);
+    closeCard("block-2", "succeeded", 20, null);
+
+    const card = property("--tervin-well-card");
+    const second = cardsOn(term).find((c) => c.blockId === "block-2")!;
+    expect(second.tints.map((tint) => tint.backgroundColor)).toEqual([card, card]);
     term.dispose();
   });
 });
@@ -338,6 +516,28 @@ describe("closing and collapsing", () => {
     // And expanding takes it away again.
     collapse("block-1");
     expect(cardsOn(term)[0]!.curtain).toBeNull();
+    term.dispose();
+  });
+
+  it("takes_the_cards_box_and_bar_off_the_rows_a_collapse_has_just_covered", async () => {
+    // The curtain covers the body and this is the other half of the same statement, on
+    // the other element: a border around rows that are hidden, or a bar down their side,
+    // is the card drawing a body it has just put away. The header keeps the bar for its
+    // own row and closes the card there.
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\nout\r\nout\r\n`);
+    openCard(term, "block-1", term.registerMarker(-3)!, meta("make"));
+    extendCard("block-1", 3);
+    await frames();
+
+    const element = cardsOn(term)[0]!.accent!.element!;
+    expect(element.hasAttribute("data-collapsed")).toBe(false);
+
+    collapse("block-1", true);
+    expect(element.hasAttribute("data-collapsed")).toBe(true);
+
+    collapse("block-1", false);
+    expect(element.hasAttribute("data-collapsed")).toBe(false);
     term.dispose();
   });
 

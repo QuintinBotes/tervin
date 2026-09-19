@@ -591,15 +591,22 @@ describe("the accent as a fill", () => {
     //
     // **A second seam joined it with Glow, and it is the same seam under a chrome whose
     // page sits below its well.** Glow's `bg` is `#0A0B0F` and its `well` is `#0D0E14`,
-    // so the rule between them at `#232530` divides two near-identical near-blacks and the
-    // `line`/`well` step measures 1.2649:1 against a floor of 1.2914:1. It misses by 0.03,
-    // which is a smaller margin than Graphite's 0.05, and it is here for the same reason:
-    // the entry carries its measured value, so any further erosion fails rather than being
-    // renumbered. The chip is the one control in the product that draws a whole chrome's
-    // worth of surfaces in 26 pixels, and it is the first place a chrome with a very short value
-    // range shows that it has one.
+    // so the rule between them divides two near-identical near-blacks. It is here for the
+    // same reason as Graphite's: the entry carries its measured value, so any further
+    // erosion fails rather than being renumbered. The chip is the one control in the
+    // product that draws a whole chrome's worth of surfaces in 26 pixels, and it is the
+    // first place a chrome with a very short value range shows that it has one.
+    //
+    // **Glow's number moved when `line` took the mockup's single border, and the miss got
+    // smaller rather than larger.** `#232530` was +3/+4/+11 off `rgba(255,255,255,0.09)`
+    // over the page, so the rule was bluer and lighter than anything the design draws;
+    // `#202125` is that border resolved. Both halves of this comparison moved with it,
+    // because the floor *is* `bg` against `line`: the floor fell 1.2914 to 1.2229 and the
+    // seam 1.2649 to 1.1978, so the gap went from 0.027 to 0.025. That is the one shape
+    // of renumbering this entry allows: the reference colour itself changed, and the
+    // seam did not erode against it.
     const BELOW_THE_RULE: Record<string, number> = {
-      "glow line/well": 1.2649,
+      "glow line/well": 1.1978,
       "graphite line/well": 1.3063,
     };
 

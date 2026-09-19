@@ -189,13 +189,22 @@ export function sendDestination(
 /**
  * How tall the composer starts, in lines.
  *
- * Six is the floor, because a task worth giving an agent is rarely one line. Twenty-four
- * is the ceiling, because the well above it is the thing a reader is trying to see.
- * Counted rather than measured with a `scrollHeight` dance, which needs a layout pass per
- * keystroke: a wrapped line is undercounted, which errs toward a box slightly too short.
+ * Three is the floor and twenty-four is the ceiling, because the well above it is the
+ * thing a reader is trying to see. Counted rather than measured with a `scrollHeight`
+ * dance, which needs a layout pass per keystroke: a wrapped line is undercounted, which
+ * errs toward a box slightly too short.
+ *
+ * **The floor was six and the argument for it was that a task worth giving an agent is
+ * rarely one line.** That is still true and is why this is three rather than one: the
+ * design's own composer, `Tervin.dc.html` line 258, is a single-line `<input>` in a 44px
+ * row, and the whole of what the mockup puts under the well is 64px against the 180-odd
+ * this opened at. What the six bought was room for a paragraph *before* it was typed; the
+ * box grows on every newline, it is `resize: vertical`, and a reader who is about to write
+ * a paragraph is looking at the box rather than at the well. What it cost was the second
+ * largest thing on the Terminal surface being empty.
  */
 export function composerRows(prompt: string): number {
-  return Math.min(24, Math.max(6, prompt.split("\n").length + 1));
+  return Math.min(24, Math.max(3, prompt.split("\n").length + 1));
 }
 
 export function useComposer() {

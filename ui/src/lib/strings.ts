@@ -941,6 +941,8 @@ export const STRINGS = {
   "thread.model.why": "Which model a Thread starts with.{scope}",
   "thread.effort.label": "Effort",
   "thread.effort.why": "How much reasoning to spend.{scope}",
+  "thread.effort.perModel":
+    "This runtime publishes reasoning levels per model. Choose a model to see the ones it accepts.",
   "thread.startMode.label": "Start mode",
   "thread.startMode.why": "Which mode a Thread starts in.{scope}",
   "thread.startMode.default": "Start mode: default",

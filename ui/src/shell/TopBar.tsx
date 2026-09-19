@@ -44,7 +44,6 @@ import { Tabs, TopBar as GlowTopBar, type TabItem } from "../design/glow";
 // happen.
 import { finishedElsewhere, OFF_SCREEN, waitingPhrase, TAB_SURFACES } from "../App";
 import wordmark from "../assets/tervin-logo.png";
-import { SearchGlyph } from "../components/Mark";
 import { Bell } from "./Bell";
 import { DefaultAgentChip } from "./DefaultAgentChip";
 import { GitChip } from "./GitChip";
@@ -154,11 +153,14 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
           onClick={() => s.setPalette(true)}
           style={{ width: "100%", maxWidth: PALETTE_PILL, height: "var(--h-44)" }}
         >
-          <SearchGlyph />
+          {/* The cap first and no magnifier, which is line 65. The glyph was a picture of
+              searching next to the word "Search", and putting it at the head pushed the
+              chord to the far end of a 480px control where it read as a footnote to a
+              placeholder rather than as the way in. */}
+          {paletteChord && <kbd>{paletteChord}</kbd>}
           <span className="grow truncate dim" style={{ textAlign: "left" }}>
             Search commands
           </span>
-          {paletteChord && <kbd>{paletteChord}</kbd>}
         </button>
       }
       right={

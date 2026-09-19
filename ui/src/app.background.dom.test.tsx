@@ -190,14 +190,31 @@ async function secondTab(): Promise<string> {
   return pane.id;
 }
 
+/**
+ * Every tab marker in the strip.
+ *
+ * The marker is a bracketed glyph rather than a coloured dot since the v3 design pass:
+ * colour as the only statement of a state is on the instant-reject list and a 5px dot was
+ * exactly that. What the two readers below select on is the sentence it carries, which is
+ * the same sentence they were already asserting; the shape and the colour are held
+ * together in `app.zones.dom.test.tsx`, where the vocabulary is.
+ */
+function markers(container: HTMLElement): Element[] {
+  return [...container.querySelectorAll('[role="tab"] [data-tab-activity]')];
+}
+
 /** Tabs whose strip entry is showing the running marker. */
 function runningTabs(container: HTMLElement): Element[] {
-  return [...container.querySelectorAll('[role="tab"] .dot-teal')];
+  return markers(container).filter((el) =>
+    (el.getAttribute("title") ?? "").startsWith("Still running:"),
+  );
 }
 
 /** Tabs carrying a result that has not been looked at. */
 function finishedTabs(container: HTMLElement): Element[] {
-  return [...container.querySelectorAll('[role="tab"] .dot-unread')];
+  return markers(container).filter((el) =>
+    (el.getAttribute("title") ?? "").startsWith("Finished ("),
+  );
 }
 
 beforeAll(() => {
@@ -300,7 +317,10 @@ describe("the tab a running command is in", () => {
 
     const done = finishedTabs(container);
     expect(done).toHaveLength(1);
-    expect(done[0]!.className).toContain("dot-red");
+    // The shape and the colour, because the shape is what a reader who cannot tell red
+    // from green has. `✗` is the failed rung of the vocabulary in `App.tsx`.
+    expect(done[0]!.textContent).toBe("[✗]");
+    expect(done[0]!.className).toContain("tone-red");
     expect(done[0]!.getAttribute("title")).toBe("Finished (failed): sleep 30 && echo done");
   });
 

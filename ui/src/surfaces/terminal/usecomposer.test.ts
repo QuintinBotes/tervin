@@ -265,8 +265,13 @@ describe("the sentences the composer is built from", () => {
     expect(describeChoice(choices, "none", "")).toBeUndefined();
   });
 
-  it("opens_the_box_at_six_lines_and_stops_growing_at_twenty_four", () => {
-    expect(composerRows("")).toBe(6);
+  it("opens_the_box_at_three_lines_and_stops_growing_at_twenty_four", () => {
+    // Three from six: the design draws a single-line composer in a 44px row and the whole
+    // of what it puts under the well is 64px. Three keeps this product's claim that a
+    // prompt is a paragraph rather than a line, and the box still grows on every newline.
+    expect(composerRows("")).toBe(3);
+    expect(composerRows("a\nb")).toBe(3);
+    expect(composerRows("a\nb\nc")).toBe(4);
     expect(composerRows("a\n".repeat(100))).toBe(24);
   });
 

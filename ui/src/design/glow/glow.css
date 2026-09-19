@@ -100,7 +100,7 @@
 /*
  * The frame everything else sits in: the design's glass, its border and its corner.
  *
- * `--tervin-glass` under Glow is `panel` at 0.72 and under the flat chromes is the panel
+ * `--tervin-glass` under Glow is `panel` at 0.82 and under the flat chromes is the panel
  * itself, so this rule is one recipe for three chromes and no component ever asks which
  * one is on. The blur is separate for the same reason the design gives: blur over a flat
  * background is invisible, so it is opt-in per panel rather than a property of the class.
@@ -159,6 +159,27 @@
   box-shadow: var(--tervin-elevation-1);
   transition: border-color var(--motion-fast) var(--ease),
     box-shadow var(--motion-fast) var(--ease);
+}
+
+/*
+ * The card's own body copy: the design's 12px secondary ink, clamped to two lines.
+ *
+ * `Tervin.dc.html` line 137. It drew as `.meta`, which is 11.5px in `--muted`, the rung
+ * meant for a timestamp, and this is the two-line description under every task on the
+ * board, so the surface read as grey for a reason that had nothing to do with its
+ * material. The size was near enough; the colour was a step too far down.
+ *
+ * The clamp is the mockup's own and is what keeps a card the height the column reserves
+ * for it. `-webkit-line-clamp` with `-webkit-box` is the only form of this that works in
+ * WebKit, which is the engine this product runs on.
+ */
+.glow-card-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--text-secondary);
+  color: var(--tervin-ink-2);
 }
 
 /*
@@ -416,6 +437,25 @@
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/*
+ * The count beside a column's name: the same rung, and none of the tag's typography.
+ *
+ * `Tervin.dc.html` line 128 draws it in the mono face at the metadata rung in `--ink2`,
+ * with no transform and no tracking. It drew as a `key` and took that tag's uppercase and
+ * 0.06em, which do nothing at all to `12` and left the number a grey dimmer than the rest
+ * of the header it sits in. The height is 20 rather than the mockup's 24, which is the one
+ * figure here not taken from it: see the note in `Chip.tsx`.
+ */
+.glow-chip.is-count {
+  height: var(--h-20);
+  padding: 0 var(--sp-3);
+  color: var(--tervin-ink-2);
+  font-family: var(--font-meta);
+  font-size: var(--text-meta);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .glow-chip.is-filter:hover:not(.is-selected) {
@@ -2150,17 +2190,27 @@
  * are literals with the design's own figures. 96 is what fits a 40px badge over a 24px
  * number with the padding the design draws; 240 is the width at which five of them wrap to
  * two rows on a laptop rather than to five.
+ *
+ * **The corner is the panel's 12 and not the card's 10, which is the mockup's own split.**
+ * `Tervin.dc.html` line 118 draws this chip at 12 and the task card at line 130 at 10, so
+ * the strip is a row of panels and the columns below it hold cards. The rest of that line
+ * is here too and was not: 14px over 16px of padding, `--e1`, and the backdrop filter both
+ * `.glow-panel.is-glass` and `.glow-card` already carry. The blur is the same argument the
+ * card makes one rule up: the design draws it on every state of this component, and
+ * `design/chrome.test.ts` names `.glow-stat` as glass beside the card for that reason.
  */
 .glow-stat {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--dc-5);
   min-width: 240px;
   height: 96px;
-  padding: 0 var(--sp-8);
+  padding: var(--dc-5) var(--sp-7);
   border: 1px solid var(--tervin-glass-border);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-panel);
   background: var(--tervin-glass);
+  backdrop-filter: var(--tervin-glass-blur);
+  box-shadow: var(--tervin-elevation-1);
   flex: 1 1 240px;
 }
 
@@ -2185,13 +2235,20 @@
 }
 
 /*
- * The badge: a tinted disc, never an icon in a coloured circle.
+ * The badge: a tinted disc, and the one thing in this product that is a glyph in a circle.
  *
- * `CLAUDE.md` rejects an icon in a coloured circle as decoration and admits exactly this
- * shape, a tinted badge carrying a number, which is what makes the count legible at a
- * glance rather than making the chip look important. 14% is the design's tint for a filled
- * disc, the same one `.glow-chip-badge` takes, and the note at `.glow-pill` argues why it is
- * not that element's 7.8%.
+ * `CLAUDE.md` rejects *an icon in a coloured circle as decoration* and admits this shape by
+ * name in the same breath: "a stat chip badge is tinted, and glows only while its count is
+ * live". 14% is the design's tint for a filled disc, the same one `.glow-chip-badge` takes,
+ * and the note at `.glow-pill` argues why it is not that element's 7.8%.
+ *
+ * **The count used to be in here and is not any more, which was a real defect rather than a
+ * preference.** At 24px a three-digit figure is about 43px wide and the disc is 40, so
+ * `Blocked` at 100 clipped its own leading digit. The mockup puts the figure beside the
+ * disc and over its label, at line 120, and the disc holds the glyph that says which of
+ * five chips in a row this is. That is not decoration: it is the only thing distinguishing
+ * them at a glance, and the disc cannot be empty either, because a bare tinted circle is
+ * colour as the only statement of anything, which the same list rejects.
  */
 .glow-stat-badge {
   display: grid;
@@ -2226,27 +2283,48 @@
 }
 
 /*
- * The figure, in tabular mono at 24/600.
+ * The figure over its label, which is the block the disc sits beside.
+ *
+ * `min-width: 0` because the label is `nowrap` and this block is a flex child: without it a
+ * long label pushes the sparkline off the chip rather than being elided.
+ */
+.glow-stat-figures {
+  display: block;
+  min-width: 0;
+}
+
+/*
+ * The figure, tabular at 24/600, in the interface face.
  *
  * Tabular because these chips sit in a row and a count that changes from 9 to 10 must not
  * move the label under it. 24px is above every rung on the type scale and is the design's,
  * which is what makes this the one number on the surface a reader takes in first.
+ *
+ * **Geist Sans and not the mono face**, which is the mockup's own reading: line 120 sets no
+ * `font-family` at all, so the figure inherits the interface face while the metadata rung
+ * under a task card keeps the mono. A count of agents is a quantity a person reads, not a
+ * string a machine produced, and `docs/DESIGN.md` puts that question on the string rather
+ * than on the size. `letter-spacing` is the same -0.02em `.surface-title` takes: the two
+ * largest sizes on the surface, tracked the way the mockup tracks them.
  */
 .glow-stat-value {
   display: block;
-  font-family: var(--font-meta);
   font-size: 24px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   color: var(--tervin-ink);
   line-height: 1.1;
 }
 
 .glow-stat-label {
   display: block;
-  margin-top: var(--sp-1);
+  margin-top: var(--sp-0);
   font-size: var(--text-secondary);
   color: var(--tervin-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /*

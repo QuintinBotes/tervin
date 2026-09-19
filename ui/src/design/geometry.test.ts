@@ -41,6 +41,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CHROMES } from "./themes";
 import { relativeLuminance } from "./contrast";
+import { LIVE_STATE_SELECTORS, withoutNegations } from "./live";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -281,17 +282,30 @@ describe("the one shadow", () => {
     // a rule that reached for another rung directly would fail the loop below rather than
     // pass because the vocabulary grew.
     const chrome = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    const shadows = [...chrome.matchAll(/box-shadow:\s*([^;]+);/g)].map((m) =>
-      m[1]!.replace(/\s+/g, " ").trim(),
-    );
+    // Kept with its selector, because the third shape below is legal only under one.
+    const rules = [...chrome.matchAll(/([^{}]+)\{([^}]*?)box-shadow:\s*([^;]+);/g)].map((m) => ({
+      selector: m[1]!.replace(/\s+/g, " ").trim(),
+      value: m[3]!.replace(/\s+/g, " ").trim(),
+    }));
 
-    expect(shadows.length, "base.css declares no box-shadow at all").toBeGreaterThan(0);
-    for (const value of shadows) {
+    expect(rules.length, "base.css declares no box-shadow at all").toBeGreaterThan(0);
+    for (const { selector, value } of rules) {
+      // The third shape, and it is not an elevation: **a state bloom.** A Block's card
+      // glows while its command runs, which DESIGN.md's *gradient and glow encode state
+      // and focus only* permits and this test used to forbid by reading every `box-shadow`
+      // as a claim about height. A bloom is not height: it has no offset, it is the
+      // state's own colour, and it is drawn on something live. All three of those are
+      // checked, because any one of them alone would license an ambient glow — which is
+      // the instant reject the narrower reading was reaching for.
+      const bloom =
+        /^0 0 \d+px color-mix\(in srgb, var\(--[\w-]+\) \d+%, transparent\)$/.test(value) &&
+        LIVE_STATE_SELECTORS.some((live) => withoutNegations(selector).includes(live));
       expect(
-        value === "var(--shadow-overlay)" || value.startsWith("inset "),
-        `base.css declares "${value}". The one elevation this sheet draws is ` +
-          `--shadow-overlay on an overlay; anything else that casts must be an inset ` +
-          `line, and a second raised surface is a decision docs/DESIGN.md forbids.`,
+        value === "var(--shadow-overlay)" || value.startsWith("inset ") || bloom,
+        `base.css declares "${value}" on "${selector}". The one elevation this sheet ` +
+          `draws is --shadow-overlay on an overlay; anything else that casts must be an ` +
+          `inset line or a zero-offset state bloom under a live-state selector, and a ` +
+          `second raised surface is a decision docs/DESIGN.md forbids.`,
       ).toBe(true);
     }
 
@@ -362,6 +376,11 @@ describe("the one shadow", () => {
       ".glow-panel.is-elevated-2 → --tervin-elevation-2",
       ".glow-panel.is-elevated-3 → --tervin-elevation-3",
       ".glow-select-list → --tervin-elevation-3",
+      // The Board's stat chip, at the card's rung and for the card's reason: it is a pane
+      // lying on the page, and `Tervin.dc.html` line 118 gives it `--e1` exactly as line
+      // 130 gives one to a task card. Not a fourth *rung*, but a thirteenth reader of the
+      // three that exist.
+      ".glow-stat → --tervin-elevation-1",
       ".glow-toast → --tervin-elevation-3",
     ]);
   });

@@ -1,10 +1,20 @@
 /**
- * Four chips at two rungs, and only one of them is a control.
+ * Five chips at two rungs, and only one of them is a control.
  *
  * A **filter** is pressed: it narrows a list and it says whether it is on. A **stat** is a
  * count with an optional shape beside it. A **runtime tag** and a **task key** are labels:
  * `CC`, `AUTH-101`, machine vocabulary in the chrome's mono face, and neither is
- * something a person can act on.
+ * something a person can act on. A **count** is the fifth and is a label too: the number
+ * beside a column's name.
+ *
+ * **The count is its own kind because a number is not machine vocabulary.** It drew as a
+ * `key` and inherited that tag's uppercase and its 0.06em, which do nothing to `12` and
+ * make it a shade of grey quieter than the design's: `Tervin.dc.html` line 128 sets this
+ * chip in `--ink2` at the metadata rung with no transform and no tracking. Its height is
+ * the one figure not taken from there. The mockup draws 24 and the six control rungs in
+ * this product are 20, 28, 32, 36, 44 and 56, so it takes the 20 it already had rather
+ * than adding a seventh rung for one chip; `docs/DESIGN.md` argues why the rungs are
+ * shared, and four pixels on a label inside a 44px band is the cheaper of the two.
  *
  * **That difference decides the element, not just the class.** A tag rendered as a button
  * is a focus stop in the tab order that does nothing when it is reached, and a pointer
@@ -19,8 +29,8 @@
 
 import { Sparkline } from "./Sparkline";
 
-/** Which of the four this chip is. */
-export type ChipKind = "filter" | "stat" | "runtime" | "key";
+/** Which of the five this chip is. */
+export type ChipKind = "filter" | "stat" | "runtime" | "key" | "count";
 
 export interface ChipProps {
   kind: ChipKind;
@@ -65,7 +75,7 @@ export function Chip({ kind, label, title, selected, badge, live, sparkline, onP
     </>
   );
 
-  if (kind === "runtime" || kind === "key") {
+  if (kind === "runtime" || kind === "key" || kind === "count") {
     return <span className={classes.join(" ")}>{body}</span>;
   }
 

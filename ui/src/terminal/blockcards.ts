@@ -58,6 +58,9 @@
 
 import type { IDecoration, IDecorationOptions, IMarker, Terminal } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
+import type { Role } from "../design/glow/icons";
+import { DIFF_SCAN_START, scanDiffRow } from "./difflines";
+import type { DiffKind, DiffScan } from "./difflines";
 import { frontTrimEvidence, frontTrimmed, watchFrontTrims } from "./fronttrim";
 
 /**
@@ -129,19 +132,42 @@ export const MAX_CARDS = 500;
  */
 export const MAX_ROW_TINTS = 2_000;
 
+/**
+ * The role a Block's Thread was launched under, where one is known.
+ *
+ * The design's header opens on a role avatar and a role label in the role's own colour
+ * (`Tervin.dc.html:221-222`, the five pinned at `:413-419`). R5 decides who may carry
+ * one: a role is a claim about what an agent is for, phase 3 put a `role_id` on a Task
+ * and nothing yet carries it onto the Thread the Task launched, so this is `null` for
+ * every Block today and the header draws **no element at all** for it. An empty label or
+ * a grey `agent` would be the claim made quietly instead of loudly.
+ */
+export interface BlockRole {
+  /** Which of the design's five glyphs and colours the role is drawn in. */
+  icon: Role;
+  /** The role's own name, as whoever defined the role wrote it. */
+  label: string;
+}
+
 /** What the registry was told about a Block when its card was opened. */
 export interface CardMeta {
   command: string;
   /**
    * A Thread ran this command, rather than somebody typing it.
    *
-   * The design's header opens on a role avatar and a role label. Nothing in the event
-   * vocabulary carries a role yet. `useThreads.ts` says the same thing where it draws
-   * `custom` for every Thread. So what is drawn here is the one fact Tervin has, which
-   * is whether an agent was behind the command at all. A command you typed gets no badge
-   * saying you typed it.
+   * Observed from `BlockSummary.thread_id` and kept because it is the one fact about
+   * authorship the event vocabulary carries. It draws nothing on its own: under R5 the
+   * header's role pair is decided by `role` below, and "an agent, we cannot say which"
+   * is not a role.
    */
   agent: boolean;
+  /**
+   * The role behind this Block, or null where none is known.
+   *
+   * Optional because the caller that has the answer does not exist yet: see `BlockRole`.
+   * Absent and explicitly null are the same answer and both draw nothing.
+   */
+  role?: BlockRole | null;
   /**
    * The marker this card is opened on lives on the normal buffer.
    *
@@ -207,6 +233,8 @@ export interface CardView {
   blockId: string;
   command: string;
   agent: boolean;
+  /** The role behind this Block, or null where none is known. See `BlockRole`. */
+  role: BlockRole | null;
   status: BlockStatus;
   durationMs: number | null;
   collapsed: boolean;
@@ -261,6 +289,17 @@ interface Held {
 
 interface Tint extends Held {
   marker: IMarker;
+  /**
+   * The diff scan's state entering this row, so the row can be read a second time.
+   *
+   * The last tint of a growing card is registered on the row the cursor is on, which may
+   * hold nothing yet and hold `+ const x = 1` a frame later. `settleLastRow` reads it
+   * again from here rather than from the start of the Block, which is what keeps the
+   * re-read a constant rather than a walk.
+   */
+  enter: DiffScan;
+  /** The `backgroundColor` this row was registered with: the card's fill, or a diff's. */
+  ground: string;
 }
 
 interface Card {
@@ -341,6 +380,14 @@ interface Card {
   curtainMarker: IMarker | null;
   curtainRows: number;
   tints: Tint[];
+  /**
+   * The diff scan's state entering the first row this card has not read yet.
+   *
+   * Per card, because a hunk is inside one command's output and the command after it
+   * starts outside every hunk. Kept here rather than derived, because deriving it means
+   * reading every row of the Block again on every frame that adds one.
+   */
+  diffScan: DiffScan;
   /**
    * The bound took this card's rows, and they are not coming back.
    *
@@ -459,6 +506,66 @@ function chromeColour(name: string): string | null {
 }
 
 /**
+ * The alpha the design tints a diff row with, over whatever ground the row is on.
+ *
+ * The design's green at 14% and its red at 14%, at `Tervin.dc.html:485-491`, and the same
+ * alpha is already in `themes.ts` as `diffAdd` and `diffDel`. Those two are
+ * `color-mix(... , transparent)` and cannot be used here: `IDecorationOptions.background
+ * Color` takes `#RRGGBB` and the renderer masks the alpha byte off regardless
+ * (`CellColorResolver`, which shifts the colour right by eight bits and masks it). So the
+ * composite is done here, over the card's own fill, which is what the row would otherwise
+ * have been painted.
+ */
+const DIFF_GROUND_ALPHA = 0.14;
+
+/**
+ * One colour laid over another at an alpha, as the `#RRGGBB` xterm insists on.
+ *
+ * Computed rather than pinned, so that the two tokens it reads stay the authority: the
+ * design's literal falls out of it the moment `--tervin-well-green` is the design's green
+ * and `--tervin-well-card` is the design's card, and a table of composites here would be
+ * a second copy of both free to drift from them.
+ */
+function over(top: string, alpha: number, bottom: string): string {
+  const channel = (at: number): string => {
+    const a = Number.parseInt(top.slice(at, at + 2), 16);
+    const b = Number.parseInt(bottom.slice(at, at + 2), 16);
+    return Math.round(b + (a - b) * alpha)
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+/**
+ * The ground one row of a Block is painted with: the card's fill, or a diff's.
+ *
+ * Falls back to the card's fill when the chrome has written no state colour, rather than
+ * to a literal: a diff row drawn in a colour nothing declared is a row claiming a fact in
+ * a colour the reader cannot map back to anything.
+ */
+function groundFor(kind: DiffKind, card: string): string {
+  if (!kind) return card;
+  const state = chromeColour(kind === "add" ? "--tervin-well-green" : "--tervin-well-red");
+  return state ? over(state, DIFF_GROUND_ALPHA, card) : card;
+}
+
+/**
+ * Read one row of a Block and answer the diff scan's state after it.
+ *
+ * `translateToString(true)` allocates the row, which is a string per row of output. It is
+ * paid on the same path that already registers a marker and a decoration for that row —
+ * both of which cost more — and it is paid once per row rather than once per frame,
+ * because a row is only read when its tint is registered and once again when it stops
+ * being the row the cursor is on.
+ */
+function readDiffRow(term: Terminal, line: number, enter: DiffScan): DiffScan {
+  const row = term.buffer.active.getLine(line);
+  if (!row) return { inHunk: enter.inHunk, last: null };
+  return scanDiffRow(enter, row.translateToString(true), row.isWrapped);
+}
+
+/**
  * A marker on an absolute buffer line, or null.
  *
  * `registerMarker` counts from the terminal's own cursor rather than from the top of the
@@ -492,6 +599,10 @@ function disposeTints(card: Card): void {
   }
   tints -= card.tints.length;
   card.tints = [];
+  // Back to the state a Block's first row is read in, because the rows that carried the
+  // scan this far have gone. Without it the next row registered on this card would be
+  // read as though it were still inside whatever hunk the evicted rows ended in.
+  card.diffScan = DIFF_SCAN_START;
 }
 
 function disposeCard(card: Card): void {
@@ -813,6 +924,7 @@ export function openCard(
     curtainMarker: null,
     curtainRows: 0,
     tints: [],
+    diffScan: DIFF_SCAN_START,
     tintsDropped: false,
   };
 
@@ -998,6 +1110,11 @@ export function closeCard(
   paintStatus(card);
   if (marker && !marker.isDisposed && marker.line >= 0) setEnd(card, marker);
   else if (marker && !marker.isDisposed) marker.dispose();
+  // The Block's last row stops being the row the cursor is on here, and this is the last
+  // moment anything looks at it: no frame will grow this card again. Without it a diff
+  // whose final row arrived in the same frame as the close keeps the ground it had while
+  // that row was still empty.
+  refreshTints(card);
   notify();
 }
 
@@ -1012,6 +1129,9 @@ export function collapse(blockId: string, collapsed?: boolean): void {
   if (!card) return;
   card.collapsed = collapsed ?? !card.collapsed;
   refreshCurtain(card);
+  // The curtain covers the rows; this takes the card's box and bar off them, which is the
+  // other half of the same statement and lives on a different element.
+  paintStatus(card);
   notify();
 }
 
@@ -1024,6 +1144,9 @@ export function cardsOn(term: Terminal): CardView[] {
       blockId: card.blockId,
       command: card.meta.command,
       agent: card.meta.agent,
+      // Absent and null are one answer, so a caller that has no role to give says nothing
+      // rather than choosing between two spellings of the same silence.
+      role: card.meta.role ?? null,
       status: card.status,
       durationMs: card.durationMs,
       collapsed: card.collapsed,
@@ -1069,7 +1192,7 @@ export function disposeCardsOn(term: Terminal): void {
 }
 
 /**
- * The accent bar: one decoration a cell wide and the Block tall, painting no cell.
+ * The card's box: one decoration a cell wide and the Block tall, painting no cell.
  *
  * The height is the Block's row count rather than a pixel figure, because there is no way
  * to ask a decoration for a height in pixels and a number computed here would be stale
@@ -1077,11 +1200,23 @@ export function disposeCardsOn(term: Terminal): void {
  * keeps doing so on every refresh since 6.0.0's #5088, which is the fix that makes
  * this shape work at all: under 5.5 the element kept its first size forever.
  *
+ * **That is why this element is the card and not only its accent bar.** It is already
+ * registered over the Block's whole row span and already tracks its real pixel height, so
+ * the border, the corner and the running glow the design draws (`Tervin.dc.html:216`,
+ * `:602-603`) are a *second child* of it rather than a mechanism of their own. Nothing
+ * about the terminal changes for them: scrollback stays inside xterm and nothing that
+ * moves per frame enters React.
+ *
+ * Two children rather than one box with a bar drawn on its edge, and the order is load
+ * bearing: `.block-card-box` is appended first so the bar paints over it, which is what
+ * the design's `overflow: hidden` does to a 3px flex child at the card's own left edge.
+ *
  * No `backgroundColor`, deliberately. The bar has to be three pixels rather than a cell,
  * and a decoration that coloured cells would repaint column zero of every row of the
- * Block, over glyphs the program drew. So the colour is on a child element in the
+ * Block, over glyphs the program drew. So the colour is on the child elements in the
  * stylesheet, offset into the pane's own padding, and the decoration is only the box that
- * follows the rows.
+ * follows the rows. The card's *fill* is the row tints for the same reason: a filled
+ * element here would paint over the output.
  *
  * Re-registered rather than resized: nothing on an `IDecoration` can be changed after
  * registration except the overview ruler's options.
@@ -1099,12 +1234,11 @@ function refreshAccent(card: Card): void {
   card.accentRows = card.rows;
   card.accent?.decoration.onRender((element) => {
     element.classList.add("block-card-accent-slot");
-    // The status as an attribute rather than a colour: the stylesheet keys the fill off
-    // it, so the bar is drawn out of the well's own tokens under every chrome and this
-    // module writes no colour of its own. Re-set on every render because the element may
-    // not have existed when the status last moved.
-    element.dataset.status = card.status;
+    paintCardState(card, element);
     if (element.firstElementChild) return;
+    const box = document.createElement("span");
+    box.className = "block-card-box";
+    element.appendChild(box);
     const bar = document.createElement("span");
     bar.className = "block-card-accent";
     element.appendChild(bar);
@@ -1112,10 +1246,36 @@ function refreshAccent(card: Card): void {
   paintStatus(card);
 }
 
+/**
+ * Publish onto the element everything the stylesheet keys the card's paint off.
+ *
+ * Three things and none of them a colour: the status the bar and the border are drawn
+ * from, whether the Block is live, and how many columns wide the grid is.
+ *
+ * **The column count is here because a decoration one cell wide has to draw a card the
+ * width of the pane.** The element's own width is xterm's measured cell, so the box
+ * reaches the right edge as `calc(100% * cols)` and stays relative to that measurement
+ * through a font-size change, which a pixel figure written from here would not. Re-set on
+ * every render, which is also the refresh a resize produces.
+ *
+ * `data-live` rather than reading the status in the glow's own selector: a bloom is
+ * permitted on something live and on nothing else, and the attribute is what says which
+ * of the five statuses that is in the one place the answer is known.
+ */
+function paintCardState(card: Card, element: HTMLElement): void {
+  element.dataset.status = card.status;
+  element.toggleAttribute("data-live", card.status === "running");
+  // A collapsed card is its header and nothing else, so the box and the bar over the rows
+  // the curtain has just covered are not drawn. The header cannot answer this for them:
+  // it is a different decoration on a different element.
+  element.toggleAttribute("data-collapsed", card.collapsed);
+  element.style.setProperty("--block-card-cols", String(card.term.cols));
+}
+
 /** Publish the Block's status onto the element the stylesheet keys its colours off. */
 function paintStatus(card: Card): void {
   const element = card.accent?.decoration.element;
-  if (element) element.dataset.status = card.status;
+  if (element) paintCardState(card, element);
 }
 
 /**
@@ -1132,36 +1292,89 @@ function paintStatus(card: Card): void {
  * decoration get nothing.
  */
 function refreshTints(card: Card): void {
+  if (card.tintsDropped) return;
+  const colour = chromeColour("--tervin-well-card");
+  if (!colour) return;
+  // Before anything is appended, because the row this reads is the one the next row's
+  // scan state comes out of.
+  settleLastRow(card, colour);
   // Never more of the budget than the budget holds. A Block longer than `MAX_ROW_TINTS` is
   // one no policy can fill whole, and registering its rows anyway means registering them,
   // counting them, and then walking the list to throw them and everybody else's away; the
   // ceiling's own comment argues why the answer is the first rows of the asking card rather
   // than none of anybody's.
   const wanted = Math.min(card.rows, MAX_ROW_TINTS);
-  if (card.tintsDropped || card.tints.length >= wanted) return;
-  const colour = chromeColour("--tervin-well-card");
-  if (!colour) return;
+  if (card.tints.length >= wanted) return;
   const start = card.start.line;
   if (start < 0) return;
 
   for (let row = card.tints.length; row < wanted; row++) {
     const marker = row === 0 ? card.start : markerAt(card.term, start + row);
     if (!marker) break;
+    const enter = card.diffScan;
+    const exit = readDiffRow(card.term, start + row, enter);
+    const ground = groundFor(exit.last, colour);
     const tint = register(card.term, {
       marker,
       x: 0,
       width: card.term.cols,
       height: 1,
       layer: "bottom",
-      backgroundColor: colour,
+      backgroundColor: ground,
     });
     if (!tint) {
       if (marker !== card.start) marker.dispose();
       break;
     }
-    card.tints.push({ ...tint, marker });
+    card.tints.push({ ...tint, marker, enter, ground });
+    card.diffScan = exit;
     tints += 1;
   }
+}
+
+/**
+ * Read the last row this card filled a second time, now that it may have stopped moving.
+ *
+ * The row a tint is registered on is the row the cursor is on, and a program writes it a
+ * character at a time: `+ const x = 1` is an empty row at the frame the tint is registered
+ * in and a diff line at the next one. So the newest row is read again on the next pass —
+ * the frame that adds a row below it, or the close that seals the Block — and its ground
+ * corrected. Nothing older is re-read, because a row with another row under it has been
+ * written.
+ *
+ * Nothing on an `IDecoration` can be changed after registration, so a correction is a
+ * dispose and a fresh registration on the same marker. It is not a leak of the bound: the
+ * count is unchanged, because one row still holds one tint.
+ */
+function settleLastRow(card: Card, colour: string): void {
+  const tint = card.tints[card.tints.length - 1];
+  if (!tint || tint.marker.isDisposed || tint.marker.line < 0) return;
+  const exit = readDiffRow(card.term, tint.marker.line, tint.enter);
+  // The state the next row enters with, whether or not this row's own ground moved: a
+  // `@@` that arrived after the tint did still opens the hunk the rows below it are in.
+  card.diffScan = exit;
+  const ground = groundFor(exit.last, colour);
+  if (ground === tint.ground) return;
+  tint.decoration.dispose();
+  const again = register(card.term, {
+    marker: tint.marker,
+    x: 0,
+    width: card.term.cols,
+    height: 1,
+    layer: "bottom",
+    backgroundColor: ground,
+  });
+  if (!again) {
+    // The marker died between the two calls. The row keeps no fill rather than a handle to
+    // a decoration that has been disposed, and the bound gets its place back.
+    card.tints.pop();
+    if (tint.marker !== card.start) tint.marker.dispose();
+    tints -= 1;
+    return;
+  }
+  tint.decoration = again.decoration;
+  tint.options = again.options;
+  tint.ground = ground;
 }
 
 /**

@@ -67,13 +67,50 @@ describe("the Block card's header", () => {
     expect(document.querySelector(".block-card-duration")).toBeNull();
   });
 
-  it("draws_the_role_pair_only_for_a_block_a_thread_ran", () => {
-    draw({ agent: true });
-    expect(screen.getByText("agent")).toBeTruthy();
+  it("draws_the_role_pair_only_where_a_role_is_known", () => {
+    // **This test used to be `draws_the_role_pair_only_for_a_block_a_thread_ran` and its
+    // claim is overturned by R5.** It required the word `agent` in grey for every Block a
+    // Thread ran, which is not a role: it is "an agent, and we cannot say which". A role
+    // is now drawn from a role or not at all, and the colour comes from the role's own
+    // class rather than from anything this row writes.
+    draw({ role: { icon: "tester", label: "Tester" } });
+    const label = screen.getByText("Tester");
+    expect(label.className).toContain("glow-role-tester");
     // The avatar is a picture beside the word rather than the word itself, which is why
-    // it is hidden from the accessibility tree.
+    // it is hidden from the accessibility tree. It carries the same class, because the
+    // design fills it with the role's colour and it fills in `currentColor`.
     const avatar = document.querySelector(".block-card-avatar");
     expect(avatar?.getAttribute("aria-hidden")).toBe("true");
+    expect(avatar?.className).toContain("glow-role-tester");
+  });
+
+  it("draws_no_role_element_at_all_for_a_block_that_has_no_role_behind_it", () => {
+    // A Thread ran it and nothing said what for. The absence of the element is the
+    // answer: an empty label is a claim, and a grey `agent` is a word that was never true
+    // of the five roles the design names.
+    draw({ agent: true, role: null });
+    expect(document.querySelector(".block-card-role")).toBeNull();
+    expect(document.querySelector(".block-card-avatar")).toBeNull();
+    expect(document.body.textContent).not.toContain("agent");
+  });
+
+  it("closes_the_card_on_this_row_when_there_is_no_body_under_it", () => {
+    // The card's other three edges are drawn over the rows below the header, and a Block
+    // that is only its own prompt row has none — nor has a collapsed one, whose rows are
+    // under a curtain. Both mark the row, because the stylesheet closes the card here in
+    // exactly the same way for both.
+    draw({ rows: 1 });
+    expect(document.querySelector(".block-card-header")?.getAttribute("data-closed")).toBe("true");
+
+    cleanup();
+    document.body.innerHTML = "";
+    draw({ rows: 40, collapsed: true });
+    expect(document.querySelector(".block-card-header")?.getAttribute("data-closed")).toBe("true");
+
+    cleanup();
+    document.body.innerHTML = "";
+    draw({ rows: 40, collapsed: false });
+    expect(document.querySelector(".block-card-header")?.getAttribute("data-closed")).toBeNull();
   });
 
   it("gives_the_keyboard_and_the_pointer_one_control_and_says_which_way_it_is", () => {

@@ -2931,6 +2931,13 @@ fn findings_for(
 /// refusal sentence, shared by the preview and the submit path (ruling AC).
 const ISOLATION_UNMET: &str =
     "Phase 4 adds Container and gVisor isolation; this build launches only in a worktree.";
+/// The same fact, short enough to sit inside a segment.
+///
+/// `Segmented` draws an unmet option's reason on its own face, which is right, and a
+/// control that wide cannot hold a sentence: two segments each showed the full one,
+/// clipped, saying the same thing twice. The segment carries the short form and the
+/// modal states the sentence once underneath.
+const ISOLATION_SEGMENT_UNMET: &str = "Phase 4";
 const COST_BASIS: &str =
     "Phase 4 adds pricing sources and cost estimates; this build has no pricing table.";
 
@@ -3318,8 +3325,18 @@ pub fn preview_launch(
         preview_id: uuid::Uuid::new_v4().to_string(), task_id:task.id.clone(), task_title:task.title.clone(), task_key:task.key.clone(),
         profile_id:Some(profile.id.clone()), profiles:profile_views, roles, model, role_id, isolation, branch,
         base_branch:base.name.clone(), base_sha, base_choices:branches.iter().map(|b| b.name.clone()).collect(), fetch_note,
-        mounts:vec![format!("Worktree: {worktree}. Working directory: {}. Direct host access; no container mounts or container sandbox.", working_directory.display())], worktree,
-        cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_UNMET.into()) }).collect(),
+        mounts:{
+            // The working directory is the worktree in every launch this build makes, so
+            // naming the path twice in one breath was one fact wearing two labels and a
+            // paragraph nobody could scan. Say it once, and say so when they differ.
+            let wd = working_directory.display().to_string();
+            if wd == worktree {
+                vec![format!("Worktree, and the working directory: {worktree}"), "Direct host access; no container mounts or container sandbox.".into()]
+            } else {
+                vec![format!("Worktree: {worktree}"), format!("Working directory: {wd}"), "Direct host access; no container mounts or container sandbox.".into()]
+            }
+        }, worktree,
+        cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_SEGMENT_UNMET.into()) }).collect(),
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
     }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
 }

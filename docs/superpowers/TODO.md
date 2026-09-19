@@ -208,7 +208,7 @@ items are at the end of the note.
 - [ ] Overview surface. open.
 - [ ] Insights surface with `insights_series`. open.
 - [ ] Configurable stat chips: Cost this week, Average cycle time. open.
-- [ ] Status bar with `system_load`, machine and agents' share. open.
+- [x] Status bar with `system_load`, machine and agents' share. done 2026-09-19, "The status bar reads the machine, and says which part of the figure Tervin started". `crates/tervin-app/src/system_load.rs` is the reading — `ps` over the whole process table and `vm_stat`, both macOS's own, with the share walked down from this process — and `ui/src/shell/StatusBar.tsx` draws `CPU 34%` and `RAM 41%`, expanding under the pointer into the design's second claim. Three decisions the honesty rule made rather than the design: the word is **Tervin** and not "agents", because the set counted is every process this window started and a `vim` in a pane is not an agent; a walk that could have missed something says **"at least"**, which is `Share::floor` and is filled both by a daemon holding panes and by a line of `ps` that would not parse; and a lost process table refuses **both** figures, because a figure carries a share and the only share a failed walk could report is "none", which is a claim about the machine and not about the failure. The interval is 5s with its reasoning beside it: a reading is 27ms of subprocess, and `ps`'s `%cpu` is a decaying average over up to a minute, so a faster poll redraws an estimate that has not finished moving. It stops while the window is hidden.
 
 ## Phase 6: the coordinator and dispatch (spec 7, 9)
 

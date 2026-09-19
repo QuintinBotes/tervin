@@ -26,8 +26,9 @@
 pub mod identify;
 
 use crate::runtime::{
-    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
-    PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
+    AgentRuntime, AgentSession, Attachment, Discovery, LaunchChoice, LaunchConfig, LaunchOptions,
+    LaunchedSession, PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    SessionMode,
 };
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -297,6 +298,8 @@ pub struct LocalModelRuntime {
     /// what was there. It could: the variable the user named is not set.
     api_key_env: Option<String>,
     client: reqwest::Client,
+    /// Choices reuse the existing probe; opening a composer sends no request.
+    observed_models: Mutex<Vec<String>>,
 }
 
 impl LocalModelRuntime {
@@ -306,6 +309,7 @@ impl LocalModelRuntime {
             api_key: None,
             api_key_env: None,
             client: reqwest::Client::new(),
+            observed_models: Mutex::new(Vec::new()),
         }
     }
 
@@ -452,6 +456,8 @@ impl LocalModelRuntime {
     /// there, "nothing is listening" and "Tervin could not tell" are different things
     /// to put in front of a user, and only one of them was observed.
     pub async fn probe(&self) -> ProbeOutcome {
+        // A failed refresh must not keep offering the previous server's catalogue.
+        self.observed_models.lock().clear();
         let response = match self
             .authorized(self.client.get(self.url("models")))
             .timeout(PROBE_TIMEOUT)
@@ -479,7 +485,11 @@ impl LocalModelRuntime {
         }
 
         match response.json::<Value>().await {
-            Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
+            Ok(body) => {
+                let models = parse_model_list(&body);
+                *self.observed_models.lock() = models.clone();
+                ProbeOutcome::Answered(models)
+            }
             Err(e) => self.undecided(e.to_string()),
         }
     }
@@ -761,9 +771,30 @@ impl AgentRuntime for LocalModelRuntime {
         Self::static_capabilities()
     }
 
+    fn launch_options(&self) -> LaunchOptions {
+        let shown = identify::without_credentials(&self.endpoint.base_url);
+        let mut models: Vec<_> = self
+            .observed_models
+            .lock()
+            .iter()
+            .map(|model| LaunchChoice::new(model, model).with_note(&shown))
+            .collect();
+        if !models.is_empty() {
+            // The empty value clears an override; it is not an enumerated model.
+            models.insert(
+                0,
+                LaunchChoice::new("", "Profile default").with_note(&shown),
+            );
+        }
+        LaunchOptions {
+            models,
+            ..LaunchOptions::default()
+        }
+    }
+
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        // A model is chosen, not discovered mid-conversation: fixing it at launch
-        // keeps a Thread's answers attributable to one model.
+        // Keep the request stable across turns. The endpoint's response decides
+        // which model the session can report.
         let model = match config.model.clone() {
             Some(model) => model,
             None => self.models().await?.into_iter().next().ok_or_else(|| {
@@ -926,6 +957,8 @@ impl AgentSession for LocalSession {
             ));
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
+        // A new turn may be routed differently; only its answer can name its model.
+        self.shared.cost.lock().model = None;
 
         // Attachments become visible prompt text. Nothing implicit is sent: a local
         // endpoint feels safe enough that including scrollback would be tempting,
@@ -1032,7 +1065,7 @@ impl AgentSession for LocalSession {
     fn session_metadata(&self) -> SessionMetadata {
         SessionMetadata {
             resume_id: None,
-            model: Some(self.shared.model.clone()),
+            model: self.shared.cost.lock().model.clone(),
             permission_mode: None,
             runtime_version: None,
             tools: Vec::new(),
@@ -1156,11 +1189,18 @@ async fn stream_turn(
                 continue;
             };
 
+            if let Some(model) = value
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|model| !model.trim().is_empty())
+            {
+                shared.cost.lock().model = Some(model.to_string());
+            }
+
             if let Some(usage) = value.get("usage").filter(|u| !u.is_null()) {
                 let mut cost = shared.cost.lock();
                 cost.input_tokens = usage.get("prompt_tokens").and_then(Value::as_u64);
                 cost.output_tokens = usage.get("completion_tokens").and_then(Value::as_u64);
-                cost.model = Some(shared.model.clone());
                 // No `total_cost_usd`: a model on your own machine has no price, and
                 // inventing one would be worse than leaving it blank.
             }

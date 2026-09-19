@@ -80,6 +80,28 @@ function costEvent(snapshot: Record<string, unknown>): api.TervinEvent {
   } as unknown as api.TervinEvent;
 }
 
+describe("the role a card names", () => {
+  it("draws_no_role_word_at_all_for_a_thread_that_has_no_role_behind_it", () => {
+    // Ruling R5, as the element rather than as the decision. A Thread started by typing in
+    // the composer has no role, and a grey "Custom" beside it would be Tervin answering a
+    // question nobody asked it: an empty label is a claim. The avatar stays, because a
+    // mark is not a word and the profile and runtime are named beside it in full.
+    useWorkspace.setState({ threads: { thr_deck: thread() } });
+    const view = render(<ThreadsColumn />);
+    expect(view.queryByTestId("threads-role")).toBeNull();
+    expect(view.getByTestId("threads-who").textContent).toBe("claude-code");
+  });
+
+  it("draws_it_where_the_task_that_launched_the_thread_carried_one", () => {
+    useWorkspace.setState({
+      threads: { thr_deck: thread({ role: { id: "tester", name: "Tester" } }) },
+    });
+    const view = render(<ThreadsColumn />);
+    expect(view.getByTestId("threads-role").textContent).toBe("Tester");
+    expect(view.getByTestId("threads-who").textContent).toBe("Tester · claude-code");
+  });
+});
+
 describe("what the column says about stopping an agent", () => {
   it("says_it_in_a_word_on_every_row_rather_than_only_where_the_answer_is_no", () => {
     // Both halves, because a marker that appears only in the bad case is one a reader has

@@ -75,6 +75,7 @@ beforeEach(() => {
     activeThreadId: null,
     pendingApprovals: [],
     costSeries: {},
+    costStamps: {},
     notices: [],
     dismissedNotices: [],
     agents: null,
@@ -154,8 +155,11 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
   });
 
   it("measures_a_rate_between_two_snapshots_and_reports_none_from_one", () => {
-    // A difference over an interval, both ends observed. The deltas are the store's, the
-    // stamps are the events', and neither alone is a rate.
+    // A difference over an interval, both ends observed. Unchanged as a claim; what moved
+    // under it is where the interval comes from. It used to be recovered by walking the
+    // Thread's events backwards for two `cost.updated` stamps while the delta came off
+    // `costSeries` — two sources for one reading. Ruling R8 put the stamp in the series
+    // beside the delta it belongs to, so the fixture now builds the pair the store builds.
     useWorkspace.setState({
       threads: {
         thr_one: thread({
@@ -166,6 +170,7 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
         }),
       },
       costSeries: { thr_one: [100, 800] },
+      costStamps: { thr_one: [Date.parse("2026-01-01T00:00:00Z"), Date.parse("2026-01-01T00:00:10Z")] },
     });
     expect(only().card.rate).toBe("80 tok/s");
 
@@ -175,20 +180,128 @@ describe("what a card can say about a Thread, and what it refuses to", () => {
         thr_one: thread({ events: [costEvent("2026-01-01T00:00:00Z", { input_tokens: 100 })] }),
       },
       costSeries: { thr_one: [100] },
+      costStamps: { thr_one: [Date.parse("2026-01-01T00:00:00Z")] },
     });
     expect(only().card.rate).toBeNull();
   });
 
-  it("normalises_a_series_against_its_own_tallest_point_and_refuses_a_single_one", () => {
+  it("plots_the_series_against_its_own_tallest_point_and_refuses_a_single_reading", () => {
+    // This was `normalises_a_series_against_its_own_tallest_point_and_refuses_a_single_one`
+    // and it is the same claim about the same data: the card exposed the normalised points
+    // and now exposes the line built from them, because the horizontal axis became a
+    // reading of the stamps rather than a count of the readings. The normalisation itself
+    // is `tokenline.ts`'s and `tokenline.test.ts` holds it against the design's own path
+    // function; what is asserted here is that the card still refuses to draw one point.
     useWorkspace.setState({
       threads: { thr_one: thread() },
       costSeries: { thr_one: [200, 400, 100] },
+      costStamps: { thr_one: [0, 1000, 2000] },
     });
-    expect(only().card.sparkline).toEqual([0.5, 1, 0.25]);
+    const line = only().card.line!;
+    expect(line.axis).toBe("time");
+    // 0.5, 1 and 0.25 of the box's height, which is the same normalisation as before.
+    expect(line.d).toBe("M0.0 8.0 L22.0 1.0 L44.0 11.5");
 
     cleanup();
-    useWorkspace.setState({ costSeries: { thr_one: [400] } });
-    expect(only().card.sparkline).toBeNull();
+    useWorkspace.setState({ costSeries: { thr_one: [400] }, costStamps: { thr_one: [0] } });
+    expect(only().card.line).toBeNull();
+  });
+
+  it("tells_a_runtime_that_reported_nothing_apart_from_one_that_reported_once", () => {
+    // The two absences the column draws differently, and the distinction R8 asks for: a
+    // Thread whose runtime sent no token count at all gets the design's *no tokens
+    // reported*, and one that sent a single reading gets nothing — because one point is
+    // not a line and the sentence would be false about a runtime that did report.
+    useWorkspace.setState({ threads: { thr_one: thread() }, costSeries: {}, costStamps: {} });
+    expect(only().card.tokensReported).toBe(false);
+
+    cleanup();
+    useWorkspace.setState({ costSeries: { thr_one: [400] }, costStamps: { thr_one: [0] } });
+    const single = only().card;
+    expect(single.tokensReported).toBe(true);
+    expect(single.line).toBeNull();
+  });
+
+  it("says_the_line_is_per_turn_rather_than_a_rate_and_names_the_axis_it_got", () => {
+    // R8's second clause. The line is one point per turn whatever else is true of it, and
+    // a card that could not read its own clock says the spacing is the readings rather
+    // than letting a picture with an even axis be read as elapsed time.
+    useWorkspace.setState({
+      threads: { thr_one: thread() },
+      costSeries: { thr_one: [200, 400] },
+      costStamps: { thr_one: [0, 4000] },
+    });
+    expect(only().card.lineWhy).toContain("against the time each report arrived");
+    expect(only().card.lineWhy).toContain("per turn");
+
+    cleanup();
+    useWorkspace.setState({ costStamps: { thr_one: [0, Number.NaN] } });
+    expect(only().card.line!.axis).toBe("turns");
+    expect(only().card.lineWhy).toContain("spacing is the readings rather than the clock");
+  });
+
+  it("draws_one_figure_beside_the_line_and_prefers_the_rate_to_the_price", () => {
+    // The design's slot at `:186` holds one figure, not two: `t.rate ? tok/s : $cost`. Ours
+    // adds the third case its prototype leaves empty — a runtime that reported neither.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          events: [
+            costEvent("2026-01-01T00:00:00Z", { input_tokens: 100, total_cost_usd: 0.4 }),
+            costEvent("2026-01-01T00:00:10Z", { input_tokens: 900, total_cost_usd: 0.9 }),
+          ],
+        }),
+      },
+      costSeries: { thr_one: [100, 800] },
+      costStamps: { thr_one: [0, 10_000] },
+    });
+    expect(only().card.figure).toEqual({
+      kind: "rate",
+      text: "80 tok/s",
+      why: "Measured between the last two usage snapshots this runtime sent. Not an average of the run.",
+    });
+
+    cleanup();
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({ events: [costEvent("2026-01-01T00:00:00Z", { total_cost_usd: 0.4 })] }),
+      },
+      costSeries: {},
+      costStamps: {},
+    });
+    expect(only().card.figure.kind).toBe("cost");
+    expect(only().card.figure.text).toBe("$0.40");
+
+    cleanup();
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    expect(only().card.figure.text).toBe("not reported");
+  });
+});
+
+describe("the role a card may name, and the four in five it may not", () => {
+  it("names_a_role_only_where_the_thread_carries_one_and_draws_no_word_otherwise", () => {
+    // Ruling R5. A Thread launched from a Task with a role has one; a Thread started by
+    // typing in the composer has none, and an empty role label is a claim. The glyph falls
+    // back to the neutral fifth, which is a mark rather than a word: nothing on the card
+    // says this agent is a Custom one.
+    useWorkspace.setState({ threads: { thr_one: thread() } });
+    expect(only().card.role).toEqual({ icon: "custom", name: null });
+
+    cleanup();
+    useWorkspace.setState({
+      threads: { thr_one: thread({ role: { id: "reviewer", name: "Reviewer" } }) },
+    });
+    expect(only().card.role).toEqual({ icon: "reviewer", name: "Reviewer" });
+  });
+
+  it("draws_a_role_the_design_has_no_glyph_for_with_the_fifth_and_keeps_its_own_name", () => {
+    // Roles are rows in the board's database, so somebody can create one this product has
+    // never heard of. The name is theirs and is drawn; the glyph is the neutral one,
+    // because inventing a mark for it would be Tervin illustrating a claim it cannot read.
+    useWorkspace.setState({
+      threads: { thr_one: thread({ role: { id: "archaeologist", name: "Archaeologist" } }) },
+    });
+    expect(only().card.role).toEqual({ icon: "custom", name: "Archaeologist" });
   });
 });
 

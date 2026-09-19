@@ -1667,8 +1667,25 @@ function LaunchPickers({
   const s = useWorkspace();
   const options = profile ? s.agents?.launch_options[profile.runtime_id] : undefined;
   const models = options?.models ?? [];
-  const efforts = options?.efforts ?? [];
   const modes = options?.modes ?? [];
+
+  /**
+   * The efforts that apply to one model.
+   *
+   * A model's own list wins where the runtime publishes one — Codex names a different
+   * set of reasoning levels for each model in its catalogue, and two of the ones it
+   * ships disagree. An empty list on the model row is not "this model has no efforts":
+   * it means the runtime-wide list is still the answer, which is what Claude Code's is.
+   */
+  const effortsFor = (model: string) => {
+    const own = models.find((m) => m.value === model)?.efforts ?? [];
+    return own.length > 0 ? own : (options?.efforts ?? []);
+  };
+  const efforts = effortsFor(s.activeModel);
+  // Whether this runtime hangs levels on its models at all. It is the difference
+  // between "no effort list exists here" and "no model is named yet, so which list
+  // applies cannot be known" — and only the second has a sentence to say.
+  const perModelEfforts = models.some((m) => (m.efforts?.length ?? 0) > 0);
 
   if (models.length === 0 && efforts.length === 0 && modes.length === 0) return null;
 
@@ -1683,7 +1700,17 @@ function LaunchPickers({
       {models.length > 0 && (
         <select
           value={models.some((m) => m.value === s.activeModel) ? s.activeModel : ""}
-          onChange={(e) => s.setActiveModel(e.target.value)}
+          onChange={(e) => {
+            const next = e.target.value;
+            s.setActiveModel(next);
+            // The effort list follows the model, so a choice the new model does not
+            // accept cannot be left standing. The select below would already fall back
+            // to the empty row for display, and the composer would still send the old
+            // value — an effort this model was never offered.
+            if (s.activeEffort && !effortsFor(next).some((x) => x.value === s.activeEffort)) {
+              s.setActiveEffort("");
+            }
+          }}
           aria-label={t("thread.model.label")}
           title={describe(models, s.activeModel) ?? t("thread.model.why", { scope })}
         >
@@ -1708,6 +1735,17 @@ function LaunchPickers({
             </option>
           ))}
         </select>
+      )}
+
+      {/* The honest absence, and the reason it is a sentence rather than an empty or
+          disabled control. Where the runtime names levels per model, no model named
+          means no list can be known — the set depends on which model the profile
+          picks, and this side cannot see that. A disabled select would say the same
+          thing silently, which is the one thing this product refuses outright. */}
+      {efforts.length === 0 && perModelEfforts && (
+        <span className="meta" data-testid="thread-effort-per-model">
+          {t("thread.effort.perModel")}
+        </span>
       )}
 
       {/* Plan mode is the reason this one has to be here rather than only on a

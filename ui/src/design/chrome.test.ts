@@ -95,6 +95,10 @@ function written(chromeId: string): Map<string, string> {
  */
 const NOT_A_COLOUR = new Map<string, string>([
   ["--tervin-glass-blur", "a filter function: blur and saturate, or none"],
+  // A blend mode. The design's wordmark is dark art on a near-black rectangle with no
+  // true alpha, so the chrome says how it sits on its own ground rather than the asset
+  // being keyed, which was tried twice and lost colour in both directions.
+  ["--tervin-mark-blend", "a blend mode: screen on a dark chrome, normal on a light one"],
   ["--tervin-gradient", "a gradient under Glow and a flat accent under the others"],
   ["--tervin-glow-cyan", "a box-shadow"],
   ["--tervin-glow-violet", "a box-shadow"],
@@ -371,7 +375,21 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
     return out;
   }
 
-  const SHEETS = sheetsUnder(DESIGN);
+  /**
+   * **Every stylesheet the app ships, not only the design system's.**
+   *
+   * This read `sheetsUnder(DESIGN)` and so enforced the rule over `ui/src/design/` alone,
+   * while four sheets sat outside it — `components/launch.css`, `surfaces/board/board.css`,
+   * `surfaces/history/history.css` and `surfaces/terminal/terminal.css`. A surface could
+   * cast an ambient glow from its own sheet and nothing here would have read the file.
+   *
+   * It is the same defect `CLAUDE.md` names about the surface list, one level down: the
+   * claim is about the product and the scan was about a directory, and the two came apart
+   * silently the first time somebody put a stylesheet somewhere reasonable.
+   * `design/motion.test.ts` already walked `ui/src` for exactly this reason and its own
+   * comment says so; the two scans read the same corpus now.
+   */
+  const SHEETS = sheetsUnder(join(DESIGN, ".."));
 
   /**
    * The selectors a gradient, a glow or a blur may appear under.
@@ -400,6 +418,11 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
   const GLASS = [
     ".glow-panel",
     ".glow-card",
+    // The Board's stat chip, which the mockup draws on the same fill and with the same
+    // `backdrop-filter` as the task card at line 118. It is here for the card's reason
+    // rather than for a new one: it is not a modifier a caller opts into, because every
+    // state of it in the component sheet carries the blur.
+    ".glow-stat",
     ".glow-modal",
     ".glow-toast",
     ".glow-kebab",
@@ -458,7 +481,21 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
   }
 
   it("a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector", () => {
-    expect(SHEETS.length, "no stylesheet was read at all").toBeGreaterThan(1);
+    // **The corpus, by name.** `length > 1` was the only guard here and it passed for as
+    // long as this scan read `ui/src/design/` alone — two sheets in, four surfaces'
+    // sheets out, and a clean result either way. Naming them is what makes the *scope* of
+    // the rule a claim rather than a side effect of where the walker was pointed: a new
+    // stylesheet fails here until somebody adds it deliberately, and narrowing the walker
+    // back to `design/` fails here too.
+    expect([...SHEETS.map((s) => s.name)].sort()).toEqual([
+      "components/launch.css",
+      "design/base.css",
+      "design/fonts.css",
+      "design/glow/glow.css",
+      "surfaces/board/board.css",
+      "surfaces/history/history.css",
+      "surfaces/terminal/terminal.css",
+    ]);
     expect(
       SHEETS.flatMap(offences),
       `A stylesheet paints a gradient, casts a glow or blurs a backdrop on an element ` +

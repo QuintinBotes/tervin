@@ -161,7 +161,8 @@ import {
   sealCard,
   subscribeCards,
 } from "../terminal/blockcards";
-import type { CardView } from "../terminal/blockcards";
+import type { BlockRole, CardView } from "../terminal/blockcards";
+import { ROLE_ICONS, type Role } from "../design/glow/icons";
 // The sentinel that separates a scrollback trim from the other ways a marker dies. Armed
 // here as well as in `blockcards.ts`, because it is only evidence about the trims that
 // happen after it is registered and a Block's own marker must never be the older of the two.
@@ -4246,9 +4247,22 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         command: block.command,
         // The one thing the payload says about who ran it. See `CardMeta.agent`.
         agent: block.thread_id !== null,
+        // The role behind the Thread that ran this, or null. R5: a role is drawn only
+        // where one is known, and a shell command you typed has none.
+        role: blockRole(block.thread_id),
         onNormalBuffer,
       });
       if (ended && endLine !== null) sealCard(term, endLine);
+    }
+
+    /** The role behind a Thread, in the header's own vocabulary, or null. */
+    function blockRole(threadId: string | null): BlockRole | null {
+      if (threadId === null) return null;
+      const role = useWorkspace.getState().threads[threadId]?.role ?? null;
+      if (role === null) return null;
+      // A role the design has no glyph for is drawn with the fifth, which is what
+      // `custom` is for. The label is still the role's own name.
+      return { icon: role.id in ROLE_ICONS ? (role.id as Role) : "custom", label: role.name };
     }
 
     /**
@@ -5465,6 +5479,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               durationMs={card.durationMs}
               collapsed={card.collapsed}
               agent={card.agent}
+              role={card.role}
               beganBeforeScrollback={card.beganBeforeScrollback}
               rows={card.rows}
               // Null unless the row-tint ceiling has decided this card's fill, which is

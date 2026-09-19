@@ -98,13 +98,13 @@ is not this one.
 | Property | Glow | Graphite | Paper | Use |
 |---|---|---|---|---|
 | `--tervin-bg` | `#0A0B0F` | `#08080A` | `#FAFAFC` | App background |
-| `--tervin-panel` | `#12131A` | `#0D0D10` | `#FFFFFF` | Panels and surfaces. Under Glow this is the opaque colour under the glass |
+| `--tervin-panel` | `#171922` | `#0D0D10` | `#FFFFFF` | Panels and surfaces. Under Glow this is the opaque colour under the glass |
 | `--tervin-raised` (`panel2`) | `#0E0F16` | `#0A0A0C` | `#F4F4F7` | Popovers, hovered controls, a selected row, the status bar |
-| `--tervin-line` | `#232530` | `#28282A` | `#DBDBDD` | Dividers between regions |
+| `--tervin-line` | `#202125` | `#28282A` | `#DBDBDD` | Dividers between regions |
 | `--tervin-hairline` (`line2`) | `#1B1C25` | `#19191B` | `#ECECED` | Borders inside lists and panels |
 | `--tervin-ink` | `#F2F3F7` | `#F4F4F6` | `#12121A` | Primary text |
 | `--tervin-ink-2` | `#B8BAC6` | `#C6C6CE` | `#3B3B48` | Secondary body text |
-| `--tervin-muted` | `#7C7E8C` | `#8D8D99` | `#63636E` | Labels, metadata |
+| `--tervin-muted` | `#7E808E` | `#8D8D99` | `#63636E` | Labels, metadata |
 | `--tervin-dim` | `#6B6D7A` | `#80808B` | `#6E6E79` | Timestamps, keyboard hints, placeholder text |
 | `--tervin-accent` (`acc`) | `#8B5CF6` | `#625CFF` | `#4442D0` | Focus, selection, primary action, the far stop of the mark's gradient |
 | `--tervin-accent-hi` | `#A78BFA` | `#8B84FF` | `#3534B4` | Hover on accent *text*: a link, a file path |
@@ -121,8 +121,8 @@ is not this one.
 | `--tervin-well` | `#0D0E14` | `#0F0E13` | `#0A0A0C` | The terminal well |
 | `--tervin-well-alt` | `#050506` | `#050506` | `#050506` | The well while a program owns the grid |
 | `--tervin-well-line` | `#0D0E14` | `#0D0D10` | `#0A0A0C` | The well's outline |
-| `--tervin-glass` | `rgba(18,19,26,0.72)` | `#0D0D10` | `#FFFFFF` | The panel fill, with its alpha. Opaque under the flat chromes |
-| `--tervin-glass-border` | `rgba(255,255,255,0.08)` | `#19191B` | `#ECECED` | The idle border of a glass surface |
+| `--tervin-glass` | `rgba(23,25,34,0.82)` | `#0D0D10` | `#FFFFFF` | The panel fill, with its alpha. Opaque under the flat chromes |
+| `--tervin-glass-border` | `rgba(255,255,255,0.09)` | `#19191B` | `#ECECED` | The idle border of a glass surface |
 | `--tervin-scrim` | `rgba(6,6,9,0.55)` | `rgba(4,4,6,0.42)` | `rgba(4,4,6,0.42)` | The wash behind a modal |
 | `--tervin-diff-add` | `color-mix(in srgb, #4ADE80 14%, transparent)` | `color-mix(in srgb, #4ADE80 14%, transparent)` | `color-mix(in srgb, #137A40 14%, transparent)` | An added diff row |
 | `--tervin-diff-del` | `color-mix(in srgb, #F0716B 14%, transparent)` | `color-mix(in srgb, #D77D79 14%, transparent)` | `color-mix(in srgb, #A4504C 14%, transparent)` | A removed diff row |
@@ -143,6 +143,7 @@ same function, and `chrome.test.ts` skips each by name rather than by pattern.
 | `--tervin-glow-cyan` | `0 0 24px rgba(34,211,238,0.35)` | `none` | `none` | What a running element casts |
 | `--tervin-glow-violet` | `0 0 24px rgba(139,92,246,0.35)` | `none` | `none` | What a selected or focused element casts |
 | `--tervin-glow-amber` | `0 0 18px rgba(245,184,96,0.30)` | `none` | `none` | What a waiting or pending chip casts |
+| `--tervin-mark-blend` | `screen` | `screen` | `normal` | How the wordmark image sits on the chrome's own ground |
 | `--tervin-mark-glow` | `0.9` | `0` | `0` | How much of the mark's blurred copy of itself shows at rest |
 | `--tervin-mark-glow-hover` | `1` | `0` | `0` | The same while the pointer is on the mark |
 | `--tervin-elevation-1` | `0 1px 2px rgba(0,0,0,0.4)` | `none` | `none` | A card at rest |
@@ -219,8 +220,9 @@ divider colour: invisible under Graphite and a grid under Paper.
 **What the inside of the well is drawn with does not move with the chrome**, so a screenshot of output is
 the same artefact under any chrome and on either well. Ten properties, one value each:
 `--tervin-well-raised` `#141418`, `--tervin-well-hairline` `#19191B`, `--tervin-well-ink` `#F4F4F6`,
-`--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-accent` `#625CFF`, `--tervin-well-amber` `#D5AB68`,
-`--tervin-well-card` `#12131A`, `--tervin-well-green` `#4ADE80`, `--tervin-well-red` `#D77D79`,
+`--tervin-well-ink-2` `#C6C6CE`, `--tervin-well-muted` `#7C7E8C`, `--tervin-well-accent` `#8B5CF6`,
+`--tervin-well-running` `#22D3EE`, `--tervin-well-amber` `#F5B860`,
+`--tervin-well-card` `#101117`, `--tervin-well-green` `#4ADE80`, `--tervin-well-red` `#F0716B`,
 `--tervin-well-path` `#22D3EE`.
 They sit in the chrome table even though no chrome varies them, because that is the set
 `chrome.test.ts` measures and a well-interior colour defined outside it could go below the floor
@@ -465,11 +467,25 @@ contrast warning never disables Save.** A theme that is hard to read is the user
 control that refuses without saying why is the silent disabled control this document rejects.
 
 **What a chrome must clear to ship**, measured rather than asserted. All three put `ink` on panel at
-AAA, 16.99 under Glow, 17.67 under Graphite and 18.63 under Paper, and `muted` on panel at AA, 4.68,
-5.92 and 5.93. Glow's is taken on the composited glass rather than on the opaque token, because its
-panel carries an alpha and a ratio read off the hex would be a claim about a surface nobody sees; at
-4.68 it clears AA by 0.18 and is the narrowest floor of the three, which is the design's third grey
-being a step quieter than either flat chrome's. Every palette's own foreground clears AAA on every
+AAA, 16.24 under Glow, 17.67 under Graphite and 18.63 under Paper. Two of the three put `muted` on
+panel at AA, 5.92 and 5.93, and **Glow clears it at 4.60 on an ink two steps off the design's.**
+Glow's pair is taken on the composited glass rather than on the opaque token, because its panel
+carries an alpha and a ratio read off the hex would be a claim about a surface nobody sees.
+
+**The design's own pair misses, and the ink is the half that moved.** `Tervin.dc.html` line 15
+writes `--panel: rgba(23,25,34,0.82)` and `--mut: #7C7E8C`, and those two on that page measure
+4.4752 against the 4.50 the size requires. This document used to record that miss and argue it could
+not be fixed without leaving the design, on the grounds that a brighter grey would be a third ink the
+design does not have. That was wrong about the size of the fix: `#7E808E` is two steps per channel,
+reads 4.5998, and is not a colour anybody can tell apart from `#7C7E8C` at any size drawn here.
+
+Which half moves is the argument. The panel is a large field the reader is looking at, and its fill
+is what made a card read as the page — the written specification's darker `rgba(18,19,26,0.72)`
+cleared AA at 4.68 by not being the design, composited six values off the page where the mockup's is
+eleven. The ink is a hairline of text whose entire job is this ratio. So the pixel stays the
+design's and the ink goes where it does its work. `contrast.test.ts`'s `CHROME_FLOORS` carries
+`mutedClearsAA` as data and asserts it in both directions, so a chrome that drops under reddens
+there. Every palette's own foreground clears AAA on every
 ground a chrome paints, both wells under each of the three, narrowest 12.20 on Graphite's ordinary
 well, which is the lightest ground of them all. `contrast.test.ts` holds all of those. Eighteen
 *palette* entries are below AA large and are named there rather than hidden behind a lowered
@@ -478,21 +494,24 @@ in the picker. Only `tervin-contrast` makes a contrast claim in words, and that 
 sixteen slots alone: it leads the fifteen on its weakest slot under every chrome, at 5.98, 5.96 and
 6.14.
 
-**Every text colour is measured at the size it is drawn, and five of them do not reach AA.** No rung on
+**Every text colour is measured at the size it is drawn, and six of them do not reach AA.** No rung on
 the type scale reaches WCAG's large-text allowance, since the top of it is the 22px surface title at
 600 with the section at 17 under it: 24px is the allowance, 18.67px is the bold form of it and 600 is
 not the weight the standard means by bold. So 4.5:1 is the bar at every size and `requiredRatio`
 derives that rather than assuming it.
-Twenty-eight pairs fall under it, twelve under Glow, eight under Graphite and eight under Paper, in
-five groups by ink. `contrast.test.ts`'s `BELOW_AA` is the list and it asserts these counts against
-itself, so this paragraph cannot drift from it the way it did for a release:
+Thirty-two pairs fall under it, fourteen under Glow, nine under Graphite and nine under Paper, in
+six groups by ink. `contrast.test.ts`'s `BELOW_AA` is the list and it asserts these counts against
+itself. **This paragraph had drifted from it anyway and the drift is worth naming**: it read
+"twenty-eight ... in five groups" over a thirty-one-entry list, and the well-accent bullet below read
+nine where the list held twelve. The counts are asserted against the array in the test file and
+nothing asserts them here, so the list is the authority and these are a reading of it:
 
 - `--tervin-accent` as text at 3.93 to 4.48:1, **eight** pairs, five under Graphite and three under
   Glow. The chrome surfaces a link, `.tone-teal` or a focus ring lands on. Both accents are violet
   and both land in the marginal band; under Paper the same hue is darker and measures 6.52.
-- `--tervin-well-accent` at 3.93 to 4.36:1, **nine** pairs, three under each chrome. One finding
+- `--tervin-well-accent` at 3.93 to 4.36:1, **twelve** pairs, four under each chrome. One finding
   rather than three: the well's interior is one pinned set for every chrome, so the accent inside
-  the well produces the same three misses three times over.
+  the well produces the same four misses three times over. The fourth surface is the Block card.
 - `--tervin-dim` at 3.55 to 3.83:1, **five** pairs, **Glow** only, drawn at the 10.5px floor by `kbd`,
   which is the last rule in the sheet that draws it there now that `.nav-badge` has gone with the
   dock. It is a third grey chosen to recede, and it recedes further than the rule allows.
@@ -506,11 +525,17 @@ itself, so this paragraph cannot drift from it the way it did for a release:
   primary button's own label on its hover fill. It clears AA on the resting fill, so the miss is a
   state rather than the control, and Graphite had the same miss and fixed it by taking its label
   white.
+- `--tervin-muted` on `--tervin-panel` at 4.48:1, **one** pair, **Glow** only, and the newest. It
+  arrived when `panel` took the mockup's `rgba(23,25,34,0.82)` in place of the written
+  specification's darker `rgba(18,19,26,0.72)`. This is the **opaque** reading and it is
+  bookkeeping: the same pair on the composited glass, which is what a reader actually receives, is
+  4.60 and clears. It stays listed because the opaque token is what a reader of `ChromeTokens`
+  sees, and a number that misses should be findable there.
 
 They are **reported, not corrected**, which is this document's own rule about contrast applied to
 the chrome, and because the values are the design's own, so re-picking them is the design
 authority's call. The narrowest pair that *passes* is the 10.5px section label on `panel2`, at
-4.75:1 under Glow, 5.40 under Paper and 6.03 under Graphite. None of the five has been looked at by
+4.75:1 under Glow, 5.40 under Paper and 6.03 under Graphite. None of the six has been looked at by
 eye.
 
 ## Type
@@ -773,15 +798,16 @@ and big rounded containers are forbidden: separate with a hairline and space. No
 this position, because a hex here is either a value some chrome writes, in which case the table
 above owns it, or a number nobody can check.
 
-**Elevation is three rungs and twelve rules read them.** `base.css` raises exactly one thing:
+**Elevation is three rungs and thirteen rules read them.** `base.css` raises exactly one thing:
 `--shadow-overlay` on `.overlay-surface`, which is each chrome's `--tervin-elevation-3`. The other
-eleven are the Glow library's, in `ui/src/design/glow/glow.css`, and they are what the two lower
-rungs were written for: a card rests at rung 1 and lifts to rung 2 under the pointer, a panel takes
+twelve are the Glow library's, in `ui/src/design/glow/glow.css`, and they are what the two lower
+rungs were written for: a card rests at rung 1 and lifts to rung 2 under the pointer, the Board's
+stat chip rests at rung 1 beside it, a panel takes
 whichever of the three `.is-elevated-N` asks for, and the modal, the toast, the kebab and the
 select's list are all at rung 3 because all four have left the page. There is no fourth rung for
 *over an overlay*, and there should not be: elevation says a surface has left the page, and a scale
 ranking three things that have all left it would be measuring stacking order rather than material.
-`geometry.test.ts` enumerates all twelve with the rung each raises to, because which surfaces are
+`geometry.test.ts` enumerates all thirteen with the rung each raises to, because which surfaces are
 raised and to what is the question a reviewer has and a count is not. The flat chromes state
 `0 24px 60px rgba(4,4,6,0.28)`, where `rgb(4,4,6)` sits below the alt-screen well and is the same ink
 their scrim is drawn from, so an overlay's wash and its edge are one material at two alphas; Glow

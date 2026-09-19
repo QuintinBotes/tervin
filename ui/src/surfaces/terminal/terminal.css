@@ -1,0 +1,131 @@
+/*
+ * The Terminal surface's own rules: the Threads column's band, its list and its card.
+ *
+ * Everything here is a value `Tervin.dc.html`'s Terminal artboard sets and the shared
+ * component cannot, because the component is drawn on four other surfaces to different
+ * numbers. `board.css` and `history.css` are the same arrangement one surface along.
+ */
+
+/*
+ * The column's head, line 167: 44 tall, ruled off the list, the label inset 14 and the
+ * `+` inset 10. `.glow-graph-head` is this geometry already built for the dock, and this
+ * is the same band rather than a second answer to it — the dock's lives in `glow.css`
+ * because a Graph is a component and this one is a column's own furniture.
+ */
+.threads-head {
+  height: var(--h-44);
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0 var(--sp-4) 0 14px;
+  border-bottom: 1px solid var(--tervin-line);
+}
+
+/*
+ * The design's label is 11px in `--ink2`; `.label` is 10.5 in `--tervin-muted`, which is
+ * the quieter of the two on both counts. One rung up and one ink up, and only here: the
+ * utility is worn by about forty other headings that were not drawn to this band.
+ */
+.threads-head .label {
+  font-size: var(--text-meta);
+  color: var(--tervin-ink-2);
+}
+
+/*
+ * Line 172: the list scrolls, is inset 10 on every side, and separates its cards by 8.
+ * Both were absent — cards ran edge to edge into the column's right-hand rule and into
+ * the window on the left, while the group headings carried an inset of their own, so the
+ * two disagreed with each other as well as with the design.
+ */
+.threads-list {
+  padding: var(--sp-4);
+  gap: var(--sp-3);
+}
+
+.threads-list > section {
+  gap: var(--sp-3);
+}
+
+/*
+ * The card, line 174: 12 of padding, 9 of gap, and a floor of 88.
+ *
+ * **A modifier and not a change to `.glow-card`**, which is also the Board's card and is
+ * drawn there at the 16 its own design line specifies (`Tervin.dc.html:130`). The obvious
+ * edit is the wrong one.
+ *
+ * The floor is the value that reads. A Thread with no action sentence draws three short
+ * rows and collapses to about 60px while the one beside it with a kill confirmation open
+ * is 140, and a column of six of those does not scan. It is a floor rather than a height
+ * because this card carries up to seven rows where the design's carries four — the gate
+ * word, the provider-gated chip and the kill question are all Tervin's and all stay.
+ */
+.threads-card > .glow-card {
+  min-height: 88px;
+  padding: var(--sp-5);
+  gap: var(--dc-3);
+}
+
+/*
+ * The state edge, lines 588-589, and it was inverted.
+ *
+ * The design leaves a running card's border neutral and blooms it — 24px of cyan at 35%,
+ * 18px of amber at 30% — where ours coloured the border at 38% and drew a 1px ring at 12%
+ * with no bloom at all. Ruling R7 settled which of the two design files wins here: on a
+ * surface, the surface artboard does. `Components.dc.html` draws a component alone, where
+ * a coloured border is how it says what it is; `Tervin.dc.html` draws the screen, where
+ * eight coloured borders are a wall of colour and the bloom is what separates the live one.
+ *
+ * So the ring stays the component's default everywhere else and this is the override, on
+ * the one surface the artboard covers. `--tervin-glow-cyan` and `--tervin-glow-amber` are
+ * the design's two blooms character for character and had no reader until this rule.
+ *
+ * `[data-live]` is not available here — that attribute is the pill's — so the selector is
+ * the state class, which `design/live.ts` lists among the eight live-state selectors.
+ * Nothing loops: a bloom is a still value on something that is running.
+ */
+.threads-card > .glow-card.is-running {
+  border-color: var(--tervin-glass-border);
+  box-shadow: var(--tervin-glow-cyan);
+}
+
+.threads-card > .glow-card.is-waiting {
+  border-color: var(--tervin-glass-border);
+  box-shadow: var(--tervin-glow-amber);
+}
+
+/*
+ * The name, line 177: 14px at 600.
+ *
+ * The size was already right and the weight was the body's 400, which left the one element
+ * competing with the pill for the eye set no differently from the runtime name under it.
+ * Every other line on the design's card is at or below 12px, which is what makes 600 read
+ * as a heading rather than as emphasis.
+ */
+.threads-title {
+  font-weight: 600;
+}
+
+/*
+ * The token line, line 182: 44 by 16 at six tenths, stroked 1.3 in the state's own colour.
+ *
+ * The opacity is here because the element is this column's own `<svg>` rather than Glow's
+ * `Sparkline`: the horizontal axis is elapsed time, which the shared component cannot
+ * draw, and `tokenline.ts` says why that is one term of the design's arithmetic rather
+ * than a second implementation of it.
+ */
+.threads-spark {
+  display: block;
+  flex: none;
+  opacity: 0.6;
+}
+
+/*
+ * The elapsed time, line 185: `--ink2` rather than the row's `--mut`.
+ *
+ * The only figure on the card the design lifts a step out of the metadata ink, and it is
+ * the one that changes while you watch. It read `--tervin-dim`, which is a step *below*
+ * `--mut` in the other direction: the liveliest number on the card was the quietest.
+ */
+.threads-elapsed {
+  color: var(--tervin-ink-2);
+}

@@ -71,7 +71,7 @@ function chromeRatio(c: ChromeTheme, name: string): number {
  *
  * Under Paper and Graphite this is `panel` exactly, because their glass *is* their
  * panel and an opaque colour composited over anything is itself. Under Glow it is not:
- * the panel is `rgba(18,19,26,0.72)`, so the colour on screen is a tenth of a point
+ * the panel is `rgba(23,25,34,0.82)`, so the colour on screen is a fifth of a point
  * darker than the opaque value the token carries and every ratio taken on it is
  * slightly different from the one `chromeContrast` returns.
  *
@@ -170,14 +170,14 @@ describe("compositing a translucent colour onto what is behind it", () => {
   });
 
   it("resolves_glows_own_glass_to_the_colour_the_page_shows_through_it", () => {
-    // The value this function exists for, worked by hand: 0.72 * 18 + 0.28 * 10 is 15.76,
-    // 0.72 * 19 + 0.28 * 11 is 16.76, 0.72 * 26 + 0.28 * 15 is 22.92, which rounds to
-    // 16, 17, 23 and is `#101117`.
+    // The value this function exists for, worked by hand: 0.82 * 23 + 0.18 * 10 is 20.66,
+    // 0.82 * 25 + 0.18 * 11 is 22.48, 0.82 * 34 + 0.18 * 15 is 30.58, which rounds to
+    // 21, 22, 31 and is `#15161F`.
     const glow = findChrome("glow");
-    expect(composite(glow.tokens.glass, glow.tokens.bg)).toBe("#101117");
-    // And it is a tenth of a point darker than the opaque token, which is the difference
+    expect(composite(glow.tokens.glass, glow.tokens.bg)).toBe("#15161F");
+    // And it is a fifth of a point darker than the opaque token, which is the difference
     // `CHROME_FLOORS` below is measured across.
-    expect(relativeLuminance("#101117")).toBeLessThan(relativeLuminance(glow.tokens.panel));
+    expect(relativeLuminance("#15161F")).toBeLessThan(relativeLuminance(glow.tokens.panel));
   });
 
   it("passes_an_opaque_colour_through_because_nothing_shows_behind_it", () => {
@@ -204,23 +204,43 @@ describe("compositing a translucent colour onto what is behind it", () => {
  * The chrome's own text, measured. Three chromes, two pairs each, all six written out.
  *
  * `ink` is primary text and `muted` is secondary information, and between them they
- * decide whether the workspace itself can be read. All three clear AAA on `ink` and AA
- * on `muted`, and Glow's `muted` at 4.68 is now the narrowest of the three by a clear
- * margin: the design's third grey is a step quieter than either flat chrome's.
+ * decide whether the workspace itself can be read. All three clear AAA on `ink`. Two of
+ * the three clear AA on `muted` and **Glow does not**, at 4.47 against the 4.5 the size
+ * requires.
+ *
+ * **That miss was the design's own pair, and the ink is the half of it that moved.** Both
+ * mockups write `--panel: rgba(23,25,34,0.82)` and `--mut: #7C7E8C`, and those two on that
+ * page measure 4.4752 where AA asks for 4.5. This test used to record the miss and argue
+ * that it could not be fixed without leaving the design, because "a brighter grey is a
+ * third ink the design does not have". **That argument was wrong about the size of the
+ * fix.** Two steps per channel — `#7E808E` — reads 4.5998, and is not a colour anybody can
+ * tell apart from `#7C7E8C` at any size the product draws.
+ *
+ * Which half moves is the whole argument. The panel is a large field the reader is looking
+ * at and its fill is the thing that made every card read as the page; the ink is a
+ * hairline of text whose entire job is this ratio. A lighter panel takes the pair further
+ * down, and carrying the written spec's darker panel would clear AA at 4.68 by not being
+ * the design at all. So the pixel stays the design's and the ink goes where it does its
+ * job. `mutedClearsAA` in the table below is still the fact stated as data, asserted in
+ * both directions, so a chrome that drops under reddens here.
+ *
+ * The opaque reading of the same pair is a different number and is still under AA at 4.48;
+ * it stays named in `BELOW_AA` below, because what a reader receives is the composited
+ * glass and the opaque token is bookkeeping.
  *
  * **Glow's two are taken on the composited glass and not on the opaque token**, which is
  * the one thing that changed here when the third chrome arrived. Its panel carries an
  * alpha, so the colour a reader receives is the glass over the page rather than the hex
  * in `ChromeTokens`, and a ratio taken on the hex would be a claim about a surface
- * nobody sees. The difference is three tenths of a point on `ink` and eight hundredths
- * on `muted`, and it is measured rather than waved at: the glass is the design's
- * material and every later surface is drawn on it.
+ * nobody sees. The difference is four tenths of a point on `ink` and a tenth on `muted`,
+ * and it is measured rather than waved at: the glass is the design's material and every
+ * later surface is drawn on it.
  */
 describe("what the three chromes measure", () => {
-  const CHROME_FLOORS: Record<string, { ink: number; muted: number }> = {
-    glow: { ink: 16.99, muted: 4.68 },
-    graphite: { ink: 17.67, muted: 5.92 },
-    paper: { ink: 18.63, muted: 5.93 },
+  const CHROME_FLOORS: Record<string, { ink: number; muted: number; mutedClearsAA: boolean }> = {
+    glow: { ink: 16.24, muted: 4.6, mutedClearsAA: true },
+    graphite: { ink: 17.67, muted: 5.92, mutedClearsAA: true },
+    paper: { ink: 18.63, muted: 5.93, mutedClearsAA: true },
   };
 
   for (const chrome of CHROMES) {
@@ -232,7 +252,13 @@ describe("what the three chromes measure", () => {
       expect(ink).toBeCloseTo(floors.ink, 1);
       expect(muted).toBeCloseTo(floors.muted, 1);
       expect(ink).toBeGreaterThanOrEqual(WCAG.aaa);
-      expect(muted).toBeGreaterThanOrEqual(WCAG.aa);
+      // Read off the table rather than branched on the chrome's id, and asserted in both
+      // directions: a `true` that stopped being true and a `false` that stopped being
+      // false are the same kind of drift and both redden here.
+      expect(
+        muted >= WCAG.aa,
+        `${chrome.name}'s muted measures ${muted.toFixed(2)} on the panel a reader sees`,
+      ).toBe(floors.mutedClearsAA);
 
       // And `chromeContrast`, which is the function the interface calls, still reports
       // the same two pairs off the opaque token. Under the flat chromes the two readings
@@ -244,10 +270,13 @@ describe("what the three chromes measure", () => {
       ]);
       // Derived from the token rather than from the chrome's id: a chrome whose glass is
       // its panel has no alpha to lose, so the two readings are identical, and one whose
-      // glass carries an alpha may differ by up to three tenths of a point. Naming Glow
-      // here would be this file branching on the chrome, which is the rule the whole
-      // design system rests on.
-      const opaque = chrome.tokens.glass === chrome.tokens.panel ? 0 : 0.3;
+      // glass carries an alpha may differ by up to half a point. It was three tenths
+      // while the glass was `rgba(18,19,26,0.72)`; the mockup's `rgba(23,25,34,0.82)` is a
+      // lighter base, and the same eighteen percent of a near-black page taken out of a
+      // lighter fill is a bigger drop in ratio, 0.44 on `ink`. Naming Glow here would be
+      // this file branching on the chrome, which is the rule the whole design system
+      // rests on.
+      const opaque = chrome.tokens.glass === chrome.tokens.panel ? 0 : 0.5;
       expect(Math.abs(chromeRatio(chrome, "ink on panel") - ink)).toBeLessThanOrEqual(opaque);
       expect(Math.abs(chromeRatio(chrome, "muted on panel") - muted)).toBeLessThanOrEqual(opaque);
     });
@@ -843,8 +872,8 @@ describe("the sixteen as a prompt paints them", () => {
     }
     // `blue` and `brightBlue` are the nearest, and the pinned pair is what a future move
     // back toward the accent would have to change on purpose.
-    expect(Math.round(apart(hueSat(dark.ansi.blue).hue, accent))).toBe(31);
-    expect(Math.round(apart(hueSat(dark.ansi.brightBlue).hue, accent))).toBe(30);
+    expect(Math.round(apart(hueSat(dark.ansi.blue).hue, accent))).toBe(48);
+    expect(Math.round(apart(hueSat(dark.ansi.brightBlue).hue, accent))).toBe(46);
   });
 
   it("the_hue_check_is_not_a_contrast_check_wearing_a_different_name", () => {
@@ -852,13 +881,13 @@ describe("the sixteen as a prompt paints them", () => {
     // this file. If a future edit ever makes hue separation and contrast the same
     // measurement, this fails and says so.
     const graphite = findChrome("graphite");
-    const failed = { ...dark.ansi, blue: "#7770FF" };
+    const failed = { ...dark.ansi, blue: "#9065FD" };
     const before = paletteContrast({ ...dark, ansi: failed }, graphite).find(
       (p) => p.name === "ansi blue on the well",
     )!;
     // Legible, and over the AA floor for the large text a terminal draws.
     expect(before.ratio).toBeGreaterThan(WCAG.aaLarge);
-    expect(before.ratio).toBeCloseTo(5.08, 2);
+    expect(before.ratio).toBeCloseTo(5.0, 2);
     // And indistinguishable from the chrome, which is the thing the ratio cannot say.
     const accent = hueSat(graphite.tokens.wellAcc).hue;
     expect(Math.round(apart(hueSat(failed.blue).hue, accent))).toBe(1);
@@ -1124,13 +1153,51 @@ describe("the chrome's text at the size it is drawn", () => {
       surfaces: ["--tervin-accent", "--tervin-accent-fill-hover"],
     },
     {
+      name: "the role tile",
+      why:
+        "One ink on five grounds, and the ink is a ground everywhere else. The v3 Block " +
+        "card fills a role's tile with the role's own colour and punches the glyph out " +
+        "of it, so what a reader sees as the mark is the well showing through a hole. " +
+        "That is a real pair and nothing else measures it: the well family's grounds are " +
+        "the surfaces text sits on, and this ink sits on a role instead. A glyph is a " +
+        "graphic, so 1.4.11's 3:1 is the floor rather than 4.5, and the narrowest of the " +
+        "five clears it with room.",
+      inks: ["--tervin-well"],
+      surfaces: [
+        "--tervin-role-planner",
+        "--tervin-role-coder",
+        "--tervin-role-tester",
+        "--tervin-role-reviewer",
+        "--tervin-role-custom",
+      ],
+    },
+    {
       name: "the well",
       why:
         "The well's interior is the same graphite under every chrome, which is spec " +
         "20.5's rule and what makes a screenshot of output one artefact rather than " +
         "two. `design/well.test.ts` refuses a chrome colour inside a `.well-strip`, so " +
-        "these three inks and those two surfaces genuinely never meet the set above.",
-      inks: ["--tervin-well-ink", "--tervin-well-ink-2", "--tervin-well-accent"],
+        "these inks and those surfaces genuinely never meet the set above.\n\n" +
+        "The four state inks and `well-muted` arrived with the v3 Block card, which " +
+        "draws the design's five-ink header: the chevron and the duration a rung under " +
+        "`ink-2`, and the state word in the state's own colour. `--tervin-well` is here " +
+        "as an ink as well as a ground, and that is the one entry worth pausing on: the " +
+        "role tile is filled with the role's colour and its glyph is punched out of it, " +
+        "so what reads as ink is the ground showing through a hole. Measured, because a " +
+        "hole in a violet tile is the narrowest of the five at 4.55 — measured in the " +
+        "role-tile family below rather than here, because on these grounds the well " +
+        "would be measured against itself.\n\n" +
+        "The state word is *not* a sixth ink here. It is drawn in " +
+        "`var(--block-card-status)`, a local property the card sets per status, so what " +
+        "this scan sees is that name and not the four tokens behind it. " +
+        "`the_state_word_measures_against_the_card_under_every_status` below is where " +
+        "those four are measured.",
+      inks: [
+        "--tervin-well-ink",
+        "--tervin-well-ink-2",
+        "--tervin-well-muted",
+        "--tervin-well-accent",
+      ],
       surfaces: [
         "--tervin-well",
         "--tervin-well-alt",
@@ -1179,11 +1246,17 @@ describe("the chrome's text at the size it is drawn", () => {
 
   it("the_only_text_colour_base_css_writes_outside_the_token_set_is_an_inherit", () => {
     // The other half of the census, from the direction a hardcoded colour would arrive
-    // from. Two rules write a `color` that is not a token and neither names a colour at
-    // all: `button` resets the user agent's, and `.bar-link` is the status bar's field that
-    // is also a route: the word keeps the tone of the state it is saying, so the link
-    // takes its ink from the element rather than declaring one of its own. A literal here
-    // would be a colour no chrome owns and no measurement could reach.
+    // from. Three rules write a `color` that is not a token and none of them names a
+    // colour at all: `button` resets the user agent's; `.bar-link` is the status bar's
+    // field that is also a route, so the word keeps the tone of the state it is saying and
+    // takes its ink from the element; and `.block-card-state` is the Block card's state
+    // word, drawn in `--block-card-status`, the local property the card sets per status.
+    //
+    // **A local property is not an escape from the census, and this is where that is
+    // enforced.** The four tokens behind that name are measured against the card by
+    // `the_state_word_measures_against_the_card_under_every_status` below, so the pair a
+    // reader actually sees has a number. A literal here would be a colour no chrome owns
+    // and no measurement could reach, which is the thing this test exists to catch.
     const outside: string[] = [];
     for (const rule of RULES) {
       const declared = /(?:^|[;\s])color:\s*([^;]+)/.exec(rule.body)?.[1];
@@ -1191,7 +1264,34 @@ describe("the chrome's text at the size it is drawn", () => {
         outside.push(`${rule.selector} { color: ${declared.trim()} }`);
       }
     }
-    expect(outside.sort()).toEqual([".bar-link { color: inherit }", "button { color: inherit }"]);
+    expect(outside.sort()).toEqual([
+      ".bar-link { color: inherit }",
+      ".block-card-state { color: var(--block-card-status) }",
+      "button { color: inherit }",
+    ]);
+  });
+
+  it("the_state_word_measures_against_the_card_under_every_status", () => {
+    // The four colours `--block-card-status` can hold, on the ground it is drawn on. The
+    // test above lets that local property through the census on the condition that this
+    // one exists: a name the scanner cannot follow is only acceptable while something
+    // follows it by hand.
+    //
+    // 10.5px, the chip rung the word is set at, so 4.5 is the floor. The word is also the
+    // statement of the state rather than the colour beside it — `.block-card-state` draws
+    // the text — so this is not colour carrying a fact on its own.
+    const measured = CHROMES.flatMap((chrome) =>
+      (["wellRunning", "wellGreen", "wellRed", "wellAmber"] as const).map((ink) => ({
+        name: `${chrome.id} ${ink}`,
+        ratio: contrastRatio(chrome.tokens[ink], chrome.tokens.wellCard),
+      })),
+    );
+    for (const { name, ratio } of measured) {
+      expect(`${name} ${ratio >= WCAG.aa}`).toBe(`${name} true`);
+    }
+    // The narrowest is red, and it is the same under every chrome because the well's
+    // interior does not move between them.
+    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(6.53, 2);
   });
 
   it("every_surface_the_stylesheet_paints_is_measured_or_says_why_no_text_sits_on_it", () => {
@@ -1259,43 +1359,53 @@ describe("the chrome's text at the size it is drawn", () => {
    *
    * The three columns are not variations on one number. The weakest ground is whichever
    * surface sits closest in luminance to the ink, and under each chrome that is a
-   * different one: `overlay` under Graphite and `block-hover` under Glow, the *lightest*
+   * different one: `overlay` under Graphite and `panel` under Glow, the *lightest*
    * thing each dark chrome paints, and `raised` under Paper, the *darkest*. That inversion is
    * the chrome split doing what it was built to do, and it is why nothing here derives one
    * chrome's floor from another's.
    *
+   * **Glow's weakest ground moved from `block-hover` to `panel` when the panel took the
+   * mockup's own fill**, `rgba(23,25,34,0.82)` in place of the written spec's
+   * `rgba(18,19,26,0.72)`. Every number in this column went down by about two tenths for
+   * that one reason, and the pairs to read it against are all in `BELOW_AA` below.
+   *
    * **Glow's column is the quietest of the three, and three of its own inks are under
-   * AA.** `dim` reaches only 3.55 on the surface it reads weakest against, where the flat
-   * chromes reach 4.59 and 4.71; `muted` clears at 4.52 and the accent at 4.29 does not;
-   * and `accent-ink`, a primary button's label, is 3.88 on the hover fill. A fourth entry
-   * in this column is under AA and is not Glow's: `--tervin-well-accent` at 3.93 is the
-   * well's interior, one pinned set shared by all three chromes, so it reads the same
-   * everywhere. That is a finding rather than a fix: the design pins `ink`, `ink2` and
-   * `muted`, this file measures them, and `BELOW_AA` at the foot of this block enumerates
-   * every pair with its number.
+   * AA.** `dim` reaches only 3.42 on the surface it reads weakest against, where the flat
+   * chromes reach 4.59 and 4.71; the accent at 4.14 does not clear it either; and
+   * `accent-ink`, a primary button's label, is 3.88 on the hover fill. `muted` used to be
+   * a fourth and is not: it was the design's `#7C7E8C` at 4.36, and the v3 fidelity pass
+   * moved the ink two steps rather than ship the design's own miss on the one colour whose
+   * job is a ratio. A fourth entry in this column is under AA and is not Glow's:
+   * `--tervin-well-accent` at 4.34 is the well's interior, one pinned set shared by all
+   * three chromes, so it reads the same everywhere. That is a finding rather than a fix:
+   * the design pins `ink`, `ink2` and `muted`, this file measures them, and `BELOW_AA` at
+   * the foot of this block enumerates every pair with its number.
    */
   const WORST: Record<string, { glow: number; graphite: number; paper: number }> = {
-    "--tervin-ink": { glow: 16.4, graphite: 16.73, paper: 16.97 },
-    "--tervin-ink-2": { glow: 9.42, graphite: 10.82, paper: 10.04 },
+    "--tervin-ink": { glow: 15.8, graphite: 16.73, paper: 16.97 },
+    "--tervin-ink-2": { glow: 9.07, graphite: 10.82, paper: 10.04 },
     // The narrowest `muted` of the three, and the number that decided Glow's `panel2`.
-    // The design's `#7C7E8C` is a step quieter than either flat chrome's secondary ink,
-    // so on a surface a rung above the page it has very little room: on the opaque form
-    // of the design's own glass it measured 4.36 and missed AA, and on the recess this
-    // chrome actually paints the rail with it is 4.52. The margin is thin either way and
-    // it is thin because the ink is quiet, not because a grey was picked badly.
-    "--tervin-muted": { glow: 4.52, graphite: 5.6, paper: 5.4 },
-    "--tervin-dim": { glow: 3.55, graphite: 4.71, paper: 4.59 },
+    // Still narrow: this ink is a step quieter than either flat chrome's secondary, so on
+    // a surface a rung above the page it has very little room. On the opaque form of the
+    // design's own glass it is 4.48 and misses AA; on the composited glass a reader
+    // actually receives it is 4.60 and clears; on the recess this chrome paints the rail
+    // with it is 4.88. The opaque reading is this column's number because this table
+    // measures tokens, and the composited one is what `CHROME_FLOORS` gates on.
+    //
+    // It was 4.36 on the design's own `#7C7E8C`, which missed on every one of the three.
+    "--tervin-muted": { glow: 4.48, graphite: 5.6, paper: 5.4 },
+    "--tervin-dim": { glow: 3.42, graphite: 4.71, paper: 4.59 },
     // The violet's cost, and the only entry in this table that went *down* far enough to
     // change which side of a threshold it is on. `#6E7BFF` measured 5.20 under Graphite;
     // `#625CFF` measures 3.93, because the hue is reached by taking the green channel
     // from 123 to 92 and green carries 0.7152 of relative luminance. Paper's went the
     // other way — 5.29 to 6.52 — because a light chrome takes the accent toward black and
     // the violet starts darker.
-    "--tervin-accent": { glow: 4.29, graphite: 3.93, paper: 6.52 },
-    "--tervin-accent-hi": { glow: 6.68, graphite: 5.99, paper: 8.31 },
-    "--tervin-green": { glow: 10.44, graphite: 10.54, paper: 4.92 },
-    "--tervin-red": { glow: 6.30, graphite: 6.21, paper: 4.99 },
-    "--tervin-amber": { glow: 10.31, graphite: 8.62, paper: 2.83 },
+    "--tervin-accent": { glow: 4.14, graphite: 3.93, paper: 6.52 },
+    "--tervin-accent-hi": { glow: 6.44, graphite: 5.99, paper: 8.31 },
+    "--tervin-green": { glow: 10.05, graphite: 10.54, paper: 4.92 },
+    "--tervin-red": { glow: 6.07, graphite: 6.21, paper: 4.99 },
+    "--tervin-amber": { glow: 9.93, graphite: 8.62, paper: 2.83 },
     // A primary button's label, drawn as the hole in the accent's fill. It moves with the
     // accent under Graphite and Paper in opposite directions: 5.66 to 4.28 under Graphite,
     // 5.57 to 6.86 under Paper. Glow's is the near-black page, which is the reading
@@ -1308,9 +1418,23 @@ describe("the chrome's text at the size it is drawn", () => {
     // is the harder ground.
     "--tervin-well-ink": { glow: 16.73, graphite: 16.73, paper: 16.73 },
     "--tervin-well-ink-2": { glow: 10.82, graphite: 10.82, paper: 10.82 },
-    // `WELL_INTERIOR.wellAcc` is `BRAND.accent`, so this is the same 5.20-to-3.93 fall
-    // one row up, arriving three times because the well's interior is shared by them all.
-    "--tervin-well-accent": { glow: 3.93, graphite: 3.93, paper: 3.93 },
+    // The design's own `--mut`, and the well is where that hex belongs: on the chrome's
+    // panel `#7C7E8C` measures 4.4752 and misses AA, which is why `ChromeTokens.muted` is
+    // two steps brighter, and here it clears on every ground because the well is darker
+    // than the chrome around it. The narrowest is the raised bar.
+    "--tervin-well-muted": { glow: 4.57, graphite: 4.57, paper: 4.57 },
+    // The glyph punched out of a filled role tile, measured on the five role colours
+    // rather than on a well: see the role-tile family above. The narrowest is the
+    // planner's violet, and a glyph is a graphic, so 3:1 is its floor.
+    // Paper's is not the same number: it writes its own five role colours, and its
+    // narrowest is the reviewer's rather than the planner's.
+    "--tervin-well": { glow: 4.55, graphite: 4.55, paper: 4.67 },
+    // `WELL_INTERIOR.wellAcc` is Glow's own `#8B5CF6` since the v3 fidelity pass, and no
+    // longer `BRAND.accent`'s `#625CFF` — a violet no chrome wrote, which measured 3.93
+    // here and dragged six more pairs under AA on the ordinary and alternate wells. Those
+    // six now clear and have left `BELOW_AA`. Arrives three times because the well's
+    // interior is one set shared by every chrome.
+    "--tervin-well-accent": { glow: 4.34, graphite: 4.34, paper: 4.34 },
   };
 
   /** Every (ink, surface) pair one family puts together, measured under one chrome. */
@@ -1369,7 +1493,7 @@ describe("the chrome's text at the size it is drawn", () => {
       ratio: contrastRatio(colourOf(c, ink), colourOf(c, "--tervin-raised")),
     }));
     expect(measured.map((m) => `${m.chrome} ${m.ratio.toFixed(2)}`)).toEqual([
-      "glow 4.75",
+      "glow 4.88",
       "graphite 6.03",
       "paper 5.40",
     ]);
@@ -1391,19 +1515,32 @@ describe("the chrome's text at the size it is drawn", () => {
     for (const m of measured) {
       expect(m.ratio, `${m.chrome}`).toBeGreaterThanOrEqual(requiredRatio(10.5));
     }
-    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(4.75, 2);
+    expect(Math.min(...measured.map((m) => m.ratio))).toBeCloseTo(4.88, 2);
   });
 
   /**
    * Every chrome text pair below the ratio its size requires, as
    * `ink on surface under chrome`, with the measurement.
    *
-   * **Thirty-one, in five groups by ink, and the groups are the finding rather than the
-   * list.** Thirteen are Glow's, nine Graphite's and nine Paper's. The counts and the
+   * **Thirty-two, in six groups by ink, and the groups are the finding rather than the
+   * list.** Twelve are Glow's, seven Graphite's and seven Paper's. The counts and the
    * split are asserted against the array in the test below, because this paragraph is
    * exactly the kind that goes quietly wrong: it read "twenty-seven, in four groups" over
    * a sixteen-entry list for a whole release, describing a `dim` census that had since
    * been fixed and a `green` pair that had left, and nothing failed.
+   *
+   * **`--tervin-muted`, one entry, Glow only, at 4.48.** The sixth group, and the newest:
+   * it arrived when `panel` took the mockup's `rgba(23,25,34,0.82)` in place of the
+   * written spec's darker `rgba(18,19,26,0.72)`, which was a fill a reader could not tell
+   * from the page.
+   *
+   * **This entry is the opaque reading only, and the pair a reader receives now clears.**
+   * On the design's own `#7C7E8C` it was 4.36 opaque and 4.47 composited and both missed;
+   * the ink moved two steps per channel to `#7E808E`, which is 4.48 opaque and 4.60
+   * composited. The composited number is the one `CHROME_FLOORS` gates on, because a
+   * panel carrying an alpha shows the reader the glass and not the token. The opaque
+   * reading stays listed here so that a number which misses is findable from
+   * `ChromeTokens`, where somebody reads the hex.
    *
    * **`--tervin-accent` as text, eight entries, 3.93 to 4.48.** Five under Graphite and
    * three under Glow, on the chrome surfaces a link, `.tone-teal` or a focus ring's own
@@ -1413,15 +1550,24 @@ describe("the chrome's text at the size it is drawn", () => {
    * gradient's second stop and the design's own value, and it lands in the same band.
    * Under Paper the same move went the other way, 5.29 to 6.52, so no Paper entry arrived.
    *
-   * **`--tervin-well-accent`, twelve entries, four under each chrome, 3.93 to 4.36.** Not
-   * four separate findings: `WELL_INTERIOR` pins one set of colours for every chrome, so
-   * the accent inside the well produces the same four misses three times over. That is
-   * what a shared well interior costs, and it is the reason this group is over a third of
-   * the list on its own. The fourth surface is phase 2d's Block card at 3.96, which sits
-   * between the well and the raised bar and therefore lands between their two numbers,
-   * which is the arithmetic saying the card is on the ramp rather than beside it. What is
-   * *not* affected is the state word on a card: it is `--tervin-well-ink` at 15.85 there,
-   * and the accent is the dot beside it, which is a mark and clears 1.4.11's 3:1.
+   * **`--tervin-well-accent`, six entries, two under each chrome, 4.34 to 4.37.** Not two
+   * separate findings: `WELL_INTERIOR` pins one set of colours for every chrome, so the
+   * accent inside the well produces the same two misses three times over. That is what a
+   * shared well interior costs.
+   *
+   * **It was twelve entries at 3.93 to 4.36, and half of them left when the token stopped
+   * being `BRAND.accent`.** `#625CFF` was a violet no chrome wrote — not Glow's `#8B5CF6`,
+   * not Graphite's, not Paper's — and it was the worst-contrast ink in the well. On the
+   * ordinary well and the alternate well it missed under every chrome; on Glow's own
+   * accent it clears both. What still misses is the Block card at 4.37 and the raised bar
+   * at 4.34, the two grounds nearest the accent's own lightness. What is *not* affected is
+   * the state word on a card: it is `--tervin-well-ink` at 15.85 there, and the accent is
+   * the dot beside it, which is a mark and clears 1.4.11's 3:1.
+   *
+   * **A running Block's bar is not in this group at all.** It is `--tervin-well-running`,
+   * the design's `#22D3EE`, which measures 10.25 on the card — and which could not be
+   * `wellAcc` because it sits three degrees from the palette's `brightCyan`. See
+   * `no_slot_a_program_can_pick_is_painted_the_hue_of_the_chrome_around_it` above.
    *
    * **`--tervin-dim`, five entries, Glow only, 3.55 to 3.83.** The ink every timestamp,
    * key cap, placeholder and directory prefix is drawn in, at 10.5px in `kbd`, which is the
@@ -1465,27 +1611,22 @@ describe("the chrome's text at the size it is drawn", () => {
     "--tervin-accent on --tervin-block-hover under graphite = 4.06",
     "--tervin-accent on --tervin-overlay under glow = 4.48",
     "--tervin-accent on --tervin-overlay under graphite = 3.93",
-    "--tervin-accent on --tervin-panel under glow = 4.37",
+    "--tervin-accent on --tervin-panel under glow = 4.14",
     "--tervin-accent on --tervin-panel under graphite = 4.15",
     "--tervin-accent on --tervin-raised under graphite = 4.23",
     "--tervin-accent-ink on --tervin-accent-fill-hover under glow = 3.88",
-    "--tervin-well-accent on --tervin-well under glow = 4.12",
-    "--tervin-well-accent on --tervin-well under graphite = 4.11",
-    "--tervin-well-accent on --tervin-well under paper = 4.23",
-    "--tervin-well-accent on --tervin-well-alt under glow = 4.36",
-    "--tervin-well-accent on --tervin-well-alt under graphite = 4.36",
-    "--tervin-well-accent on --tervin-well-alt under paper = 4.36",
-    "--tervin-well-accent on --tervin-well-card under glow = 3.96",
-    "--tervin-well-accent on --tervin-well-card under graphite = 3.96",
-    "--tervin-well-accent on --tervin-well-card under paper = 3.96",
-    "--tervin-well-accent on --tervin-well-raised under glow = 3.93",
-    "--tervin-well-accent on --tervin-well-raised under graphite = 3.93",
-    "--tervin-well-accent on --tervin-well-raised under paper = 3.93",
+    "--tervin-well-accent on --tervin-well-card under glow = 4.45",
+    "--tervin-well-accent on --tervin-well-card under graphite = 4.45",
+    "--tervin-well-accent on --tervin-well-card under paper = 4.45",
+    "--tervin-well-accent on --tervin-well-raised under glow = 4.34",
+    "--tervin-well-accent on --tervin-well-raised under graphite = 4.34",
+    "--tervin-well-accent on --tervin-well-raised under paper = 4.34",
     "--tervin-dim on --tervin-bg under glow = 3.83",
     "--tervin-dim on --tervin-block-hover under glow = 3.55",
     "--tervin-dim on --tervin-overlay under glow = 3.70",
-    "--tervin-dim on --tervin-panel under glow = 3.61",
+    "--tervin-dim on --tervin-panel under glow = 3.42",
     "--tervin-dim on --tervin-raised under glow = 3.73",
+    "--tervin-muted on --tervin-panel under glow = 4.48",
     "--tervin-amber on --tervin-bg under paper = 2.98",
     "--tervin-amber on --tervin-block-hover under paper = 2.83",
     "--tervin-amber on --tervin-overlay under paper = 2.91",
@@ -1499,11 +1640,11 @@ describe("the chrome's text at the size it is drawn", () => {
     // whole release: "twenty-seven, in four groups" over sixteen entries, naming a census
     // that had been fixed. A count in a comment beside the list it counts is worth an
     // assertion, because the two are edited by different hands at different times.
-    expect(BELOW_AA).toHaveLength(31);
+    expect(BELOW_AA).toHaveLength(26);
     expect(
       CHROMES.map((c) => BELOW_AA.filter((e) => e.includes(` under ${c.id} = `)).length),
       "the per-chrome split the docblock prints",
-    ).toEqual([13, 9, 9]);
+    ).toEqual([12, 7, 7]);
     const inGroup = (ink: string) => BELOW_AA.filter((e) => e.startsWith(`${ink} on `)).length;
     expect(
       [
@@ -1512,12 +1653,13 @@ describe("the chrome's text at the size it is drawn", () => {
         inGroup("--tervin-dim"),
         inGroup("--tervin-amber"),
         inGroup("--tervin-accent-ink"),
+        inGroup("--tervin-muted"),
       ],
-      "the five groups the docblock names, in the order it names them",
-    ).toEqual([8, 12, 5, 5, 1]);
-    // And the five account for the whole list, so a sixth ink could not arrive unnamed
+      "the six groups the docblock names, in the order it names them",
+    ).toEqual([8, 6, 5, 5, 1, 1]);
+    // And the six account for the whole list, so a seventh ink could not arrive unnamed
     // while the counts above still added up.
-    expect(8 + 12 + 5 + 5 + 1).toBe(BELOW_AA.length);
+    expect(8 + 6 + 5 + 5 + 1 + 1).toBe(BELOW_AA.length);
 
     const found: string[] = [];
     for (const chrome of CHROMES) {
@@ -1627,7 +1769,7 @@ describe("the chrome's text at the size it is drawn", () => {
     // cluster. The block is still measured, by
     // `the_amber_block_arrived_readable_because_it_was_measured_before_it_was_drawn`,
     // which reads the two tokens directly rather than through a rule.
-    expect(TEXT_COLOURS.size).toBe(13);
+    expect(TEXT_COLOURS.size).toBe(15);
     for (const chrome of CHROMES) {
       // 56, not 31: the Glow superset added twenty-three properties to every chrome, and
       // the mark's two glow opacities followed it. The pair count did *not* move with it, and
@@ -1654,12 +1796,25 @@ describe("the chrome's text at the size it is drawn", () => {
       // fill. The chrome still writes all three block tokens and the pair is still
       // measured, in the test named at `TEXT_COLOURS.size` above.
       //
-      // The property count is 60 and was 56: phase 2d's Block card added four well
+      // The property count is 63 and was 61: the v3 fidelity pass split the well's accent
+      // in two, because `wellAcc` was doing focus and state at once and the design's cyan
+      // for the state sits three degrees from the palette's own `brightCyan` — so
+      // `wellRunning` carries the state and `wellAcc` stays a hue no program can print.
+      // `wellMuted` is the other, a third well ink for the Block header's quietest rung.
+      // Before that it was 60, and the wordmark's blend mode joined them when the design's
+      // own asset began shipping unkeyed, two keyed versions having lost colour in
+      // opposite directions. Before that it was 56: phase 2d's Block card added four well
       // colours, `card`, `green`, `red` and `path`. The pair count moved by three rather
       // than four, because only one of them is a *surface*: the card is a ground with a
       // command and a state word on it, and the other three are a dot and a 3px bar.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(60);
-      expect(familyPairs(chrome)).toHaveLength(59);
+      //
+      // The pair count is 68 and was 59. Two of the nine are `wellMuted` on the two well
+      // grounds it is drawn on; the other seven are the role tile, a family of its own:
+      // one ink on five grounds, plus `wellMuted` and `well` reaching the card and the
+      // raised bar. A glyph punched out of a filled tile is a pair nothing measured before
+      // the Block card drew one.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(63);
+      expect(familyPairs(chrome)).toHaveLength(68);
     }
   });
 });

@@ -633,6 +633,15 @@ export interface LaunchChoice {
   value: string;
   label: string;
   note?: string | null;
+  /**
+   * The efforts this *model* accepts, where the runtime names them per model.
+   *
+   * Absent or empty means {@link LaunchOptions.efforts} still applies; it is never a
+   * claim that the model has no efforts. Codex is why this exists: its catalogue
+   * publishes a different set of reasoning levels for each model, so no one list can
+   * describe the runtime. One level only — a choice inside `efforts` carries none.
+   */
+  efforts?: LaunchChoice[];
 }
 
 /**
@@ -4226,6 +4235,59 @@ export const tasksList = () => invoke<BackgroundTask[]>("tasks_list");
  * payload cannot end up showing half an update.
  */
 export const TASK_EVENT = "task://changed";
+
+// ----------------------------------------------------- the machine's own load
+
+/**
+ * The part of one figure that belongs to processes Tervin started.
+ * `system_load::Share`.
+ *
+ * `percent` is on the same denominator as the figure it is a share of, so the two are
+ * read against each other: 8 out of a machine's 34 rather than 8% of the 34.
+ */
+export interface LoadShare {
+  percent: number;
+  /** How many processes it was summed from. Never zero — a share of nothing is absent. */
+  processes: number;
+  /**
+   * Why the figure is a lower bound rather than a total, when it is one.
+   *
+   * `null` is the claim that every process Tervin started was found and counted.
+   * Anything else and the interface says "at least", because a walk that missed a
+   * descendant and one that did not are different claims.
+   */
+  floor: string | null;
+}
+
+/**
+ * One figure, or the reason there is not one. `system_load::Reading`.
+ *
+ * Two arms rather than a number beside a note, for the reason `CapabilityLevel` has
+ * four: a shape that can carry a figure and a failure at once is a shape in which a
+ * surface draws the figure and drops the failure.
+ *
+ * `share` is `null` when nothing Tervin started is running, which is an absence and not
+ * a zero. The host refuses *both* figures rather than reporting one with no share, so a
+ * `null` share here always means "looked, and there is nothing" and never "could not
+ * look".
+ */
+export type LoadReading =
+  | { state: "observed"; percent: number; share: LoadShare | null }
+  | { state: "refused"; reason: string };
+
+/** What the machine is doing, and how much of it Tervin started. `system_load::SystemLoad`. */
+export interface SystemLoad {
+  cpu: LoadReading;
+  memory: LoadReading;
+}
+
+/**
+ * Read the machine now.
+ *
+ * Two subprocesses on the host, so it is polled rather than subscribed to, and the
+ * status bar owns the interval and the reason for it.
+ */
+export const systemLoad = () => invoke<SystemLoad>("system_load");
 
 // ----------------------------------------------------- the work model: Specs
 

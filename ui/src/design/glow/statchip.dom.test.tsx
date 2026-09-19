@@ -48,37 +48,57 @@ function rule(selector: string): string {
   return found[1]!.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * A stand-in for whatever glyph a caller passes, so these tests assert the slot rather
+ * than one surface's choice of icon. `icons.tsx` draws every real one the same way: a
+ * stroked `<svg>` in `currentColor`.
+ */
+function Glyph() {
+  return <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden="true" />;
+}
+
 /** The design's own twelve-point sample, so the sparkline is a real one. */
 const SERIES = [0.4, 0.62, 0.35, 0.7, 0.5, 0.78, 0.44, 0.66, 0.52, 0.82, 0.6, 0.74];
 
 describe("the Glow stat chip", () => {
   it("draws_the_count_the_label_and_the_tone_it_was_given", () => {
     const { container } = render(
-      <StatChip tone="cyan" value="12" label="Agents active" series={SERIES} />,
+      <StatChip tone="cyan" value="12" label="Agents active" series={SERIES} icon={<Glyph />} />,
     );
     expect(container.querySelector(".glow-stat")!.className).toContain("is-cyan");
     expect(container.querySelector(".glow-stat-value")!.textContent).toBe("12");
     expect(container.querySelector(".glow-stat-label")!.textContent).toBe("Agents active");
   });
 
-  it("keeps_the_count_inside_the_badge_so_the_disc_is_a_colour_on_a_number", () => {
-    // `CLAUDE.md` rejects an icon in a coloured circle as decoration and admits exactly this
-    // shape, a tinted badge carrying a number. A glyph in there would be decoration on top
-    // of a figure that already says everything.
-    const { container } = render(<StatChip tone="green" value="8" label="Specs approved" />);
+  it("puts_the_glyph_in_the_disc_and_the_figure_beside_it_over_its_label", () => {
+    // **This test used to assert the opposite and the reason it did no longer holds.** It
+    // read `keeps_the_count_inside_the_badge_so_the_disc_is_a_colour_on_a_number`, on the
+    // argument that a glyph in the disc would be decoration on a figure that already said
+    // everything. What that missed is arithmetic: the figure is 24px and the disc is 40, so
+    // a three-digit count is about 43px wide and clipped its own leading digit. The mockup
+    // stacks the figure over the label beside the disc at line 120, and `CLAUDE.md` admits a
+    // tinted stat-chip badge by name in the same sentence that rejects decoration.
+    const { container } = render(
+      <StatChip tone="green" value="100" label="Specs approved" icon={<Glyph />} />,
+    );
     const badge = container.querySelector(".glow-stat-badge")!;
-    expect(badge.querySelector(".glow-stat-value")!.textContent).toBe("8");
-    expect(badge.querySelector("svg")).toBeNull();
+    expect(badge.querySelector("svg")).not.toBeNull();
+    expect(badge.querySelector(".glow-stat-value")).toBeNull();
+    // And it is not announced, because the label is the same fact in words.
+    expect(badge.getAttribute("aria-hidden")).toBe("true");
+    const figures = container.querySelector(".glow-stat-figures")!;
+    expect(figures.querySelector(".glow-stat-value")!.textContent).toBe("100");
+    expect(figures.querySelector(".glow-stat-label")!.textContent).toBe("Specs approved");
   });
 
   it("glows_only_while_the_count_is_live", () => {
-    const still = render(<StatChip tone="amber" value="3" label="Blocked" />);
+    const still = render(<StatChip tone="amber" value="3" label="Blocked" icon={<Glyph />} />);
     expect(still.container.querySelector(".glow-stat-badge")!.hasAttribute("data-live")).toBe(
       false,
     );
     cleanup();
 
-    const live = render(<StatChip tone="amber" value="3" label="Blocked" live />);
+    const live = render(<StatChip tone="amber" value="3" label="Blocked" live icon={<Glyph />} />);
     expect(live.container.querySelector(".glow-stat-badge")!.hasAttribute("data-live")).toBe(true);
   });
 
@@ -86,13 +106,15 @@ describe("the Glow stat chip", () => {
     // Two different facts about the world: a runtime that reported nothing and a runtime
     // that reported zeroes. A flat line for both would be the interface claiming a
     // measurement nobody took.
-    const drawn = render(<StatChip tone="cyan" value="12" label="Agents active" series={SERIES} />);
+    const drawn = render(<StatChip tone="cyan" value="12" label="Agents active" series={SERIES} icon={<Glyph />} />);
     const svg = drawn.container.querySelector("svg.glow-sparkline")!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 60 24");
     cleanup();
 
-    const absent = render(<StatChip tone="cyan" value="12" label="Agents active" series={null} />);
-    expect(absent.container.querySelector("svg")).toBeNull();
+    const absent = render(<StatChip tone="cyan" value="12" label="Agents active" series={null} icon={<Glyph />} />);
+    // The chip's own glyph is an `<svg>` too, so the question is about the slot rather
+    // than about the document: no sparkline was drawn there.
+    expect(absent.container.querySelector("svg.glow-sparkline")).toBeNull();
     expect(absent.container.querySelector(".glow-sparkline-absent")!.textContent).toBe(
       "no tokens reported",
     );
@@ -102,7 +124,7 @@ describe("the Glow stat chip", () => {
     // `null` is "this runtime reported nothing", which is worth saying. An absent prop is
     // "this chip does not have a history", which is worth nothing at all, and the two must
     // not draw the same thing.
-    const { container } = render(<StatChip tone="neutral" value="4m 12s" label="Cycle time" />);
+    const { container } = render(<StatChip tone="neutral" value="4m 12s" label="Cycle time" icon={<Glyph />} />);
     expect(container.querySelector(".glow-stat-spark")).toBeNull();
     expect(container.querySelector(".glow-sparkline-absent")).toBeNull();
   });
@@ -123,7 +145,18 @@ describe("the Glow stat chip", () => {
     expect(value).toContain("font-size: 24px");
     expect(value).toContain("font-weight: 600");
     expect(value).toContain("font-variant-numeric: tabular-nums");
+    // The interface face and the mockup's own tracking, which is the pair `.surface-title`
+    // takes: no `font-family` at all on line 120, and -0.02em on both of the two largest
+    // sizes a surface draws.
+    expect(value).not.toContain("font-family");
+    expect(value).toContain("letter-spacing: -0.02em");
     expect(rule(".glow-stat-label")).toContain("font-size: var(--text-secondary)");
+    // The rest of line 118, which this chip did not have: the panel's corner rather than
+    // the card's, 14 over 16 of padding, the first elevation rung and the glass blur.
+    expect(chip).toContain("border-radius: var(--radius-panel)");
+    expect(chip).toContain("padding: var(--dc-5) var(--sp-7)");
+    expect(chip).toContain("box-shadow: var(--tervin-elevation-1)");
+    expect(chip).toContain("backdrop-filter: var(--tervin-glass-blur)");
   });
 
   it("has_a_glow_rule_for_exactly_the_three_tones_that_have_a_glow_token", () => {

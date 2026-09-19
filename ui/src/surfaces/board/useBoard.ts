@@ -44,6 +44,15 @@ export interface BoardStat {
   value: string;
   label: string;
   /**
+   * Which glyph goes in the disc, as a name rather than an element.
+   *
+   * A hook decides the words on a surface and never the pictures, so this is the name of
+   * the thing being counted and `BoardSurface` maps it to one of `icons.tsx`'s glyphs.
+   * The mockup leaves its own `s.icon` a slot with nothing behind it, so the three are
+   * chosen at the call site and said here.
+   */
+  glyph: "agents" | "specs" | "blocked";
+  /**
    * Whether the count is still moving, which is the only thing that makes a badge glow.
    *
    * `CLAUDE.md` rejects an ambient glow on anything idle, so this is true only where
@@ -274,6 +283,13 @@ const FIXED_ABSENCES: BoardAbsence[] = [
   {
     what: "The orchestration graph and timeline",
     because: "The right dock is phase 5 of the v3 build.",
+  },
+  {
+    what: "The stat chips' sparklines",
+    because:
+      "Nothing records what any of these three counts was an hour ago, so a line " +
+      "through them would be a shape nobody measured. StatChip draws one where a " +
+      "caller has a series, and this caller has none.",
   },
 ];
 
@@ -756,13 +772,13 @@ export function useBoard(): BoardView {
   const stats: BoardStat[] = [
     // Threads this window holds, not cards in progress. The label says "agents", and an
     // agent is a thing that is running somewhere this window can see.
-    { tone: "cyan", value: String(working), label: "Agents active", live: working > 0 },
+    { tone: "cyan", value: String(working), label: "Agents active", glyph: "agents", live: working > 0 },
     ...(specProblem === null
-      ? [{ tone: "green" as const, value: String(approved), label: "Specs approved" }]
+      ? [{ tone: "green" as const, value: String(approved), label: "Specs approved", glyph: "specs" as const }]
       : []),
     // No `live`. A blocked card is stopped, and a glow on a count of stopped things is
     // exactly the ambient glow on something idle that the instant rejects name.
-    { tone: "amber", value: String(blocked), label: "Blocked" },
+    { tone: "amber", value: String(blocked), label: "Blocked", glyph: "blocked" },
   ];
 
   const absences: BoardAbsence[] = [

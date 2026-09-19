@@ -50,11 +50,15 @@ pub const DEFAULT_BINARY: &str = "codex";
 /// the ones that explain a failure.
 const MAX_DIAGNOSTICS: usize = 40;
 
-pub struct CodexRuntime;
+pub struct CodexRuntime {
+    catalogue: Mutex<Vec<crate::runtime::LaunchChoice>>,
+}
 
 impl CodexRuntime {
     pub fn new() -> Self {
-        Self
+        Self {
+            catalogue: Mutex::new(Vec::new()),
+        }
     }
 
     fn identity_for(version: Option<String>) -> AgentIdentity {
@@ -62,6 +66,132 @@ impl CodexRuntime {
         identity.version = version;
         identity
     }
+
+    async fn refresh_catalogue(&self, program: &str) -> Option<String> {
+        self.catalogue.lock().clear();
+        match read_catalogue(program).await {
+            Ok(models) => {
+                *self.catalogue.lock() = models;
+                None
+            }
+            Err(reason) => Some(format!(
+                "Could not enumerate Codex models: {reason} A profile's model still reaches the CLI."
+            )),
+        }
+    }
+}
+
+// Discovery already runs several probes in parallel. Allow 1.5 seconds for this
+// local subprocess (measured at 14 ms), then drop and kill it rather than delay
+// the whole discovery wave for a CLI that never answers.
+const CATALOGUE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+#[derive(serde::Deserialize)]
+struct Catalogue {
+    models: Vec<CatalogueModel>,
+}
+
+#[derive(serde::Deserialize)]
+struct CatalogueModel {
+    slug: String,
+    display_name: String,
+    description: String,
+    visibility: String,
+    /// Optional because a catalogue that names no default for a model is a thing the
+    /// empty row has to be able to say, rather than a level invented to fill the note.
+    #[serde(default)]
+    default_reasoning_level: Option<String>,
+    /// Defaulted for the same reason: a model the catalogue lists no levels for gets no
+    /// effort picker at all, which is not the same as one whose levels went unread.
+    #[serde(default)]
+    supported_reasoning_levels: Vec<CatalogueReasoningLevel>,
+}
+
+#[derive(serde::Deserialize)]
+struct CatalogueReasoningLevel {
+    effort: String,
+    description: String,
+}
+
+/// The catalogue writes a level in lower case (`xhigh`); a picker row is a label.
+fn effort_label(effort: &str) -> String {
+    let mut chars = effort.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// One model's efforts, in the catalogue's own order, behind an empty row.
+///
+/// The empty row is there for the reason the model list has one: an empty selection
+/// means "override nothing", and without a row for it a native select shows its first
+/// real effort for a state that is not that. It names the level the catalogue reports as
+/// this model's default rather than selecting it, because what runs with no override is
+/// whatever `config.toml` and the profile already set, which the catalogue cannot see.
+fn effort_choices(model: &CatalogueModel) -> Vec<crate::runtime::LaunchChoice> {
+    if model.supported_reasoning_levels.is_empty() {
+        return Vec::new();
+    }
+    let names_default = match model.default_reasoning_level.as_deref() {
+        Some(level) => format!("Codex's catalogue names {level} as this model's default."),
+        None => "Codex's catalogue names no default for this model.".to_string(),
+    };
+    let mut choices = vec![crate::runtime::LaunchChoice::new("", "Model default")
+        .with_note(format!("Nothing is overridden. {names_default}"))];
+    choices.extend(model.supported_reasoning_levels.iter().map(|level| {
+        crate::runtime::LaunchChoice::new(level.effort.as_str(), effort_label(&level.effort))
+            .with_note(level.description.as_str())
+    }));
+    choices
+}
+
+fn parse_catalogue(bytes: &[u8]) -> std::result::Result<Vec<crate::runtime::LaunchChoice>, String> {
+    let catalogue: Catalogue = serde_json::from_slice(bytes)
+        .map_err(|error| format!("Invalid catalogue JSON: {error}."))?;
+    let models: Vec<_> = catalogue
+        .models
+        .into_iter()
+        .filter(|model| model.visibility == "list")
+        .map(|model| {
+            let efforts = effort_choices(&model);
+            crate::runtime::LaunchChoice::new(model.slug, model.display_name)
+                .with_note(model.description)
+                .with_efforts(efforts)
+        })
+        .collect();
+    if models.is_empty() {
+        Err("The CLI returned no visible models; Tervin could not establish a catalogue.".into())
+    } else if models.iter().any(|model| model.value.trim().is_empty()) {
+        Err("The CLI returned a model with no slug.".into())
+    } else {
+        Ok(models)
+    }
+}
+
+async fn read_catalogue(
+    program: &str,
+) -> std::result::Result<Vec<crate::runtime::LaunchChoice>, String> {
+    let output = tokio::time::timeout(
+        CATALOGUE_TIMEOUT,
+        Command::new(program)
+            // The CLI documents --bundled as skipping refresh. Discovery must not
+            // contact a provider, even when its cached catalogue has expired.
+            .args(["debug", "models", "--bundled"])
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| "`codex debug models --bundled` exceeded its 1500 ms budget.".to_string())?
+    .map_err(|error| format!("`codex debug models --bundled` could not start: {error}."))?;
+    if !output.status.success() {
+        return Err(format!(
+            "`codex debug models --bundled` failed ({}).",
+            output.status
+        ));
+    }
+    parse_catalogue(&output.stdout)
 }
 
 impl Default for CodexRuntime {
@@ -169,6 +299,10 @@ impl AgentRuntime for CodexRuntime {
             Err(_) => (false, None),
         };
 
+        if let Some(note) = self.refresh_catalogue(&program).await {
+            notes.push(note);
+        }
+
         // `Located` owns the wording: whether Codex is absent, or installed somewhere
         // this process's PATH does not reach, or unknown because the login shell would
         // not answer, are three different things to tell the reader. Withheld when the
@@ -204,15 +338,24 @@ impl AgentRuntime for CodexRuntime {
     }
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        let mut models = self.catalogue.lock().clone();
+        if !models.is_empty() {
+            // An empty selection leaves the profile/config in charge. Without this
+            // row the native select would display its first model for that state.
+            models.insert(
+                0,
+                crate::runtime::LaunchChoice::new("", "Profile default")
+                    .with_note("Whatever the profile or the CLI's own configuration selects."),
+            );
+        }
         crate::runtime::LaunchOptions {
             observed_termination: tervin_core::CapabilityLevel::Supported,
-            // No list. `codex --help` says `--model` "will use config default or show
-            // selection", and the CLI publishes no enumerable set — so a picker here
-            // would be Tervin's guess at a catalogue, stale by the next release. An
-            // empty list draws no control, which is the honest answer; a profile's own
-            // `model` still reaches `--model`.
-            models: Vec::new(),
-            efforts: effort_choices(),
+            models,
+            // Empty is the true statement here rather than a missing control: Codex's
+            // catalogue defines efforts per model — two of its visible models accept
+            // different sets — so there is no one list for the runtime. Each model row
+            // carries its own, and `LaunchChoice::efforts` is where they are read.
+            efforts: Vec::new(),
             // `codex exec` has no plan-mode flag and no permission mode to choose before
             // a session. Its sandbox is decided by its own config, which
             // `native_permission_bridge` already states rather than a control implying
@@ -332,32 +475,6 @@ struct TurnProcess {
 /// Split out from the spawn so the exact argv is assertable. The shape a follow-up turn
 /// takes is the part that is easy to get wrong: `resume` is a subcommand of `exec`, and
 /// it accepts a strict subset of `exec`'s options.
-/// The reasoning efforts `codex` accepts, and the reason this list has to be exact.
-///
-/// Read out of the shipped binary rather than guessed: the five names are stored
-/// adjacent in it as `minimallowmediumhighxhigh`, which is what a Rust enum's variant
-/// names look like in a stripped binary. The same method the Claude adapter's
-/// `effort_choices` used, and for a sharper version of the same reason.
-///
-/// **Codex does not reject an unknown value — it echoes it.** `codex -c
-/// model_reasoning_effort=bogus exec` starts a session and prints `reasoning effort:
-/// bogus` in its own header, so a typo is not merely accepted quietly: it is reflected
-/// back looking exactly like a real setting. A free-text field here would let a
-/// misspelling read as correct in the runtime's own output, which is the silent
-/// mismatch Tervin exists to make visible. So this is a closed list.
-pub fn effort_choices() -> Vec<crate::runtime::LaunchChoice> {
-    use crate::runtime::LaunchChoice;
-    vec![
-        LaunchChoice::new("", "Profile default")
-            .with_note("Whatever `~/.codex/config.toml` already sets."),
-        LaunchChoice::new("minimal", "Minimal").with_note("Least thinking, least cost."),
-        LaunchChoice::new("low", "Low"),
-        LaunchChoice::new("medium", "Medium"),
-        LaunchChoice::new("high", "High"),
-        LaunchChoice::new("xhigh", "Extra high").with_note("Most thinking, and the slowest."),
-    ]
-}
-
 fn turn_args(
     resume: Option<&str>,
     model: Option<&str>,
@@ -650,7 +767,8 @@ impl AgentSession for CodexHandle {
         let state = self.inner.state.lock();
         SessionMetadata {
             resume_id: state.thread_id.clone(),
-            model: self.inner.model.clone(),
+            // `exec --json` has not reported a model. A launch request is no report.
+            model: None,
             // Fixed at launch and not changeable, which `set_permission_mode` refuses.
             permission_mode: Some("codex sandbox".to_string()),
             runtime_version: None,
@@ -776,28 +894,321 @@ mod effort_tests {
     }
 
     #[test]
-    fn every_offered_effort_is_one_the_binary_names() {
-        // The list is closed because `codex` does not reject an unknown value — it
-        // echoes it. `-c model_reasoning_effort=bogus` starts a session and prints
-        // `reasoning effort: bogus` in its own header, so a typo would read as a real
-        // setting in the runtime's own output. These five are the names stored adjacent
-        // in the shipped binary as `minimallowmediumhighxhigh`.
-        let choices = effort_choices();
-        let offered: Vec<&str> = choices
-            .iter()
-            .map(|c| c.value.as_str())
-            .filter(|v| !v.is_empty())
-            .collect();
-        assert_eq!(offered, ["minimal", "low", "medium", "high", "xhigh"]);
-        // And the empty one, which is the default and must stay first so the picker
-        // opens on "change nothing".
-        assert_eq!(effort_choices()[0].value, "");
+    fn codex_does_not_offer_one_effort_list_for_every_model() {
+        assert!(CodexRuntime::new().launch_options().efforts.is_empty());
+    }
+
+    /// The shape `codex debug models --bundled` returns, trimmed to the fields Tervin
+    /// reads and to two of the models the installed binary lists. Their level sets
+    /// genuinely differ — `gpt-5.6-luna` takes `max` and `gpt-5.5` does not — which is
+    /// the fact that makes one runtime-wide list impossible rather than merely awkward.
+    const CATALOGUE_WITH_LEVELS: &str = r#"{"models":[
+        {"slug":"gpt-5.6-luna","display_name":"GPT-5.6-Luna","description":"Everyday work.",
+         "visibility":"list","default_reasoning_level":"medium",
+         "supported_reasoning_levels":[
+           {"effort":"low","description":"Fast responses with lighter reasoning"},
+           {"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},
+           {"effort":"high","description":"Greater reasoning depth for complex problems"},
+           {"effort":"xhigh","description":"Extra high reasoning depth for complex problems"},
+           {"effort":"max","description":"Maximum reasoning depth for the hardest problems"}]},
+        {"slug":"gpt-5.5","display_name":"GPT-5.5","description":"The generation before it.",
+         "visibility":"list","default_reasoning_level":"medium",
+         "supported_reasoning_levels":[
+           {"effort":"low","description":"Fast responses with lighter reasoning"},
+           {"effort":"medium","description":"Balances speed and reasoning depth for everyday tasks"},
+           {"effort":"high","description":"Greater reasoning depth for complex problems"},
+           {"effort":"xhigh","description":"Extra high reasoning depth for complex problems"}]}
+    ]}"#;
+
+    fn luna() -> crate::runtime::LaunchChoice {
+        parse_catalogue(CATALOGUE_WITH_LEVELS.as_bytes())
+            .expect("the fixture is the catalogue's own shape")
+            .into_iter()
+            .find(|model| model.value == "gpt-5.6-luna")
+            .expect("the fixture lists it")
+    }
+
+    #[test]
+    fn a_codex_model_carries_the_efforts_the_catalogue_lists_for_it() {
+        let model = luna();
+        // Behind the empty row, in the catalogue's own order, with the catalogue's own
+        // description on each. Nothing here is a list written in this repository.
+        assert_eq!(
+            model
+                .efforts
+                .iter()
+                .map(|effort| (effort.value.as_str(), effort.label.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("", "Model default"),
+                ("low", "Low"),
+                ("medium", "Medium"),
+                ("high", "High"),
+                ("xhigh", "Xhigh"),
+                ("max", "Max"),
+            ]
+        );
+        assert_eq!(
+            model.efforts[3].note.as_deref(),
+            Some("Greater reasoning depth for complex problems")
+        );
+        // One level: an effort row never carries efforts of its own, and a reader that
+        // descended into one would be reading a structure nothing produces.
+        assert!(model.efforts.iter().all(|effort| effort.efforts.is_empty()));
+    }
+
+    #[test]
+    fn a_models_default_reasoning_level_is_named_rather_than_preselected() {
+        let model = luna();
+        let default = &model.efforts[0];
+        // An empty value is "override nothing", which is not the same as sending the
+        // catalogue's default: `config.toml` and the profile are what actually decide,
+        // and neither is visible from here. So the row names the level and stops.
+        assert_eq!(default.value, "");
+        assert!(
+            default
+                .note
+                .as_deref()
+                .is_some_and(|note| note.contains("medium")),
+            "{default:?}"
+        );
+        assert_ne!(model.efforts[2].value, "");
+    }
+
+    #[test]
+    fn an_effort_a_model_does_not_accept_is_not_offered_for_it() {
+        let models = parse_catalogue(CATALOGUE_WITH_LEVELS.as_bytes()).unwrap();
+        let levels = |slug: &str| {
+            models
+                .iter()
+                .find(|model| model.value == slug)
+                .unwrap()
+                .efforts
+                .iter()
+                .map(|effort| effort.value.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(levels("gpt-5.6-luna").contains(&"max".to_string()));
+        assert!(!levels("gpt-5.5").contains(&"max".to_string()));
+        assert_ne!(levels("gpt-5.6-luna"), levels("gpt-5.5"));
+    }
+
+    #[test]
+    fn a_model_the_catalogue_lists_no_levels_for_claims_none_of_its_own() {
+        // Neither field is present here. Empty means "the runtime-wide list still
+        // applies", so inventing an empty default row would turn that silence into a
+        // claim that the model has exactly one effort and it is "change nothing".
+        let models = parse_catalogue(
+            br#"{"models":[{"slug":"silent","display_name":"Silent","description":"No levels named.","visibility":"list"}]}"#,
+        )
+        .unwrap();
+        assert!(models[0].efforts.is_empty());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_models_offered_are_exactly_the_real_binarys_visible_catalogue() {
+        let Some(binary) = tervin_core::binaries::which(DEFAULT_BINARY) else {
+            return;
+        };
+        // Wider than discovery's 1.5-second budget so the reference read can survive
+        // a loaded test host, while a hung installed binary still cannot stall the suite.
+        let output = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            Command::new(binary)
+                .args(["debug", "models", "--bundled"])
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .expect("the real catalogue probe must finish")
+        .expect("the real Codex must start");
+        assert!(output.status.success(), "{output:?}");
+        let body: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let expected: Vec<_> = body["models"]
+            .as_array()
+            .expect("Codex must report its catalogue")
+            .iter()
+            .filter(|model| model["visibility"] == "list")
+            .map(|model| {
+                crate::runtime::LaunchChoice::new(
+                    model["slug"].as_str().unwrap(),
+                    model["display_name"].as_str().unwrap(),
+                )
+                .with_note(model["description"].as_str().unwrap())
+            })
+            .collect();
+        assert!(
+            !expected.is_empty(),
+            "the installed catalogue offered nothing"
+        );
+        let runtime = CodexRuntime::new();
+        runtime.discover().await;
+        let offered = runtime.launch_options().models;
+        assert_eq!(offered[0].value, "");
+        // Compared without the efforts, which the reference above does not build: the
+        // claim here is about which models are offered, and the claim about which
+        // efforts travel with each is the assertion below.
+        let named: Vec<_> = offered[1..]
+            .iter()
+            .map(|choice| {
+                let mut bare = choice.clone();
+                bare.efforts = Vec::new();
+                bare
+            })
+            .collect();
+        assert_eq!(named, expected);
+
+        // Every visible model the installed binary lists carries that model's own
+        // levels, in the binary's order, behind the empty row. Read out of the same
+        // JSON the adapter parsed, so a level the catalogue names and Tervin drops is a
+        // failure here rather than an absence nobody sees.
+        for model in body["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|model| model["visibility"] == "list")
+        {
+            let slug = model["slug"].as_str().unwrap();
+            let row = offered
+                .iter()
+                .find(|choice| choice.value == slug)
+                .unwrap_or_else(|| panic!("{slug} is missing from the picker"));
+            let mut want = vec![String::new()];
+            want.extend(
+                model["supported_reasoning_levels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|level| level["effort"].as_str().unwrap().to_string()),
+            );
+            assert_eq!(
+                row.efforts
+                    .iter()
+                    .map(|effort| effort.value.clone())
+                    .collect::<Vec<_>>(),
+                want,
+                "{slug}"
+            );
+        }
+        // And the runtime still names no single list, because the models disagree.
+        assert!(runtime.launch_options().efforts.is_empty());
+    }
+
+    const CATALOGUE: &str = r#"{"models":[
+        {"slug":"listed","display_name":"Listed","description":"Visible model",
+         "visibility":"list","supported_in_api":false},
+        {"slug":"internal","display_name":"Internal","description":"Hidden model",
+         "visibility":"hide","supported_in_api":true}
+    ]}"#;
+
+    #[test]
+    fn catalogue_visibility_decides_the_rows_not_api_availability() {
+        let models = parse_catalogue(CATALOGUE.as_bytes()).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].value, "listed");
+        assert_eq!(models[0].label, "Listed");
+        assert_eq!(models[0].note.as_deref(), Some("Visible model"));
+    }
+
+    #[test]
+    fn an_unrecognised_or_empty_catalogue_is_not_a_successful_empty_picker() {
+        for body in [
+            "not json",
+            "{}",
+            r#"{"models":[]}"#,
+            r#"{"models":[{"slug":"missing-fields"}]}"#,
+            r#"{"models":[{"slug":"hidden","display_name":"Hidden","description":"",
+                "visibility":"hide"}]}"#,
+            r#"{"models":[{"slug":" ","display_name":"Broken","description":"",
+                "visibility":"list"}]}"#,
+        ] {
+            let error = parse_catalogue(body.as_bytes()).expect_err(body);
+            assert!(!error.trim().is_empty(), "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_catalogue_refresh_explains_itself_and_removes_stale_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = CodexRuntime::new();
+        let binary = fake_codex(dir.path(), &[CATALOGUE], 0);
+        assert_eq!(runtime.refresh_catalogue(&binary).await, None);
+        assert_eq!(runtime.launch_options().models[1].value, "listed");
+        for (body, status) in [("broken", 0), (CATALOGUE, 2), (r#"{"models":[]}"#, 0)] {
+            fake_codex(dir.path(), &[body], status);
+            let note = runtime.refresh_catalogue(&binary).await.unwrap();
+            assert!(note.contains("Could not enumerate Codex models"), "{note}");
+            assert!(
+                note.contains("profile's model still reaches the CLI"),
+                "{note}"
+            );
+            assert!(runtime.launch_options().models.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn the_catalogue_probe_uses_bundled_mode_and_closes_stdin() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = fake_codex(dir.path(), &[], 0);
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\n[ \"$*\" = 'debug models --bundled' ] || exit 2\n\
+                 if read -r line; then exit 3; fi\nprintf '%s\\n' {}\n",
+                shell_quote(CATALOGUE)
+            ),
+        )
+        .unwrap();
+        assert_eq!(read_catalogue(&binary).await.unwrap()[0].value, "listed");
+    }
+
+    #[tokio::test]
+    async fn the_catalogue_probe_times_out_and_kills_the_process_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("outlived-probe");
+        let binary = fake_codex(dir.path(), &[], 0);
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\nsleep 2\nprintf alive > {}\nprintf '%s\\n' {}\n",
+                shell_quote(&marker.display().to_string()),
+                shell_quote(CATALOGUE)
+            ),
+        )
+        .unwrap();
+        let note = CodexRuntime::new()
+            .refresh_catalogue(&binary)
+            .await
+            .unwrap();
+        assert!(note.contains("1500 ms budget"), "{note}");
+        // The child would write at two seconds if dropping the timed-out future
+        // forgot to kill it. Wait beyond that point to check cleanup, not just return.
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        assert!(!marker.exists(), "the timed-out subprocess kept running");
+    }
+
+    #[tokio::test]
+    async fn a_requested_codex_model_is_not_a_report_from_the_session() {
+        let runtime = CodexRuntime::new();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            std::env::temp_dir().display().to_string(),
+        );
+        config.model = Some("a-model-the-cli-decides-about".into());
+        let launched = runtime.launch(config).await.unwrap();
+        assert_eq!(launched.session.session_metadata().model, None);
+        for resume in [None, Some("existing-session")] {
+            let args = turn_args(resume, Some("a-model-the-cli-decides-about"), None, "hi");
+            let model_flag = args.iter().position(|arg| arg == "--model").unwrap();
+            assert_eq!(args[model_flag + 1], "a-model-the-cli-decides-about");
+        }
+    }
 
     #[test]
     fn the_permission_capability_says_tervin_cannot_gate_codex() {

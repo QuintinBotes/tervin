@@ -1069,34 +1069,42 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
     // than as a class, which is still honest: the treatment is one conditional and
     // naming it would put a class in `base.css` that only ever matches one element.
     //
-    // The claim used to be that a tab carries *no* chrome at all, and half of it stands:
-    // an unselected tab paints nothing, which is what stops the row from being a strip
-    // of buttons competing with the well below it. What changed is the selected one. It
-    // now takes the well's own fill and a rule on three sides, with the fourth left
-    // transparent, so that the strip and the rectangle under it read as one shape — with
-    // three tabs open and the panes hidden behind another surface, weight alone left them
-    // as two unrelated rows. Every colour it names is the well's or the chrome's rule
-    // token; nothing here introduces a fill of its own.
+    // The claim used to be that a tab carries *no* chrome at all; then that an unselected
+    // tab paints nothing while the selected one takes the well's fill, a rule on three
+    // sides and a 12px corner. **The v3 design pass overturned the second half of that
+    // and this is the third statement of it.** `Tervin.dc.html:203` rules *every* tab on
+    // one edge, draws no corner anywhere in the strip, and marks the selected one with
+    // the well's fill and a 2px gradient on the edge that faces the well. So the rule is
+    // unconditional and no longer a selection mark, the corner is gone — 12px was
+    // `--radius-panel` on a 29px control — and the mark is a child element rather than a
+    // border, because a border changes the box the tabs after it are laid out in.
     const app = SOURCES.find((s) => s.name === "App.tsx")!;
     const tag = openingTag(app.text, app.text.indexOf('role="tab"'));
     expect(tag).toMatch(/background: selected \? "var\(--tervin-well\)" : "transparent"/);
-    expect(tag).toMatch(/fontFamily: "var\(--font-mono\)"/);
-    // Four side colours and no `border` shorthand. The shorthand is what a browser and
-    // CSSOM disagree about the moment one side differs — see the zones test, which reads
-    // these back off a mounted tab — so the form is pinned here as well as the values.
+
+    // The rule is a name, and the name is where the four strip positions are resolved: a
+    // literal here would be a rule that cannot follow the strip down the side of the
+    // window. Written as a longhand, because a `border` shorthand holding a `var()` is
+    // what a browser and CSSOM disagree about the moment one side differs — see the zones
+    // test, which reads this back off a mounted tab.
+    expect(tag).toMatch(/\.\.\.tabRule,/);
     expect(tag).not.toMatch(/\bborder: /);
-    for (const side of ["Top", "Right", "Bottom", "Left"]) {
-      expect(tag, `the tab's ${side.toLowerCase()} edge`).toMatch(
-        new RegExp(`border${side}Color:`),
-      );
-    }
-    // The corner is a name, and the name is where the three strip positions are resolved.
-    // A literal here would be a corner that cannot follow the strip to the bottom edge.
-    expect(tag).toMatch(/borderRadius: tabCorner/);
-    // Selection is still weight and colour as well as fill, and the weight still costs no
-    // layout: a monospaced face draws 600 on the same advance as 400. A state carried by
-    // a background alone would be a state told by colour, which the brief refuses.
-    expect(tag).toMatch(/fontWeight: selected \? 600 : 400/);
+    expect(app.text).toMatch(
+      /const tabRule = vertical\s*\n\s*\? \{ borderBottom: "1px solid var\(--tervin-line\)" \}\s*\n\s*: \{ borderRight: "1px solid var\(--tervin-line\)" \};/,
+    );
+
+    // No corner, in any of the four positions.
+    expect(tag).not.toMatch(/borderRadius/);
+
+    // And no weight, which went with the label's face. Selection was 600 and cost no
+    // layout because the label was monospaced; the design sets a size and no family, so
+    // the label is the interface's proportional face now and 600 would change the tab's
+    // width — moving every tab after it when the selection moved, under a pointer that
+    // had not. What is left saying which tab it is: the well's fill above, the well's
+    // ink, and the 2px mark, which is a position rather than a colour.
+    expect(tag).not.toMatch(/fontWeight/);
+    expect(tag).not.toMatch(/fontFamily/);
+    expect(tag).toMatch(/color: selected \? "var\(--tervin-well-ink\)" : "var\(--tervin-muted\)"/);
   });
 });
 

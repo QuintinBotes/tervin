@@ -1934,6 +1934,32 @@ function insertionLine(before: boolean, vertical: boolean): string {
 }
 
 /**
+ * The shape a finished Block's status takes on a tab.
+ *
+ * Beside `toneForStatus` in spirit and deliberately not inside it: that function answers
+ * what colour the status is and is read by four other call sites, three of which draw a
+ * dot and have no room for three characters. The two are used together here, so a status
+ * whose colour and whose shape disagreed would be visible in one place.
+ *
+ * `interrupted` is the one that needed thought. It is not a failure — a command somebody
+ * stopped is a command that did what it was told — so it takes neither ✓ nor ✗, and the
+ * tilde is the shape of a thing that stopped part way. Anything the Block engine reports
+ * that is none of these keeps the resting brackets rather than being guessed at.
+ */
+function statusGlyph(status: api.BlockStatus): string {
+  switch (status) {
+    case "succeeded":
+      return "[✓]";
+    case "failed":
+      return "[✗]";
+    case "interrupted":
+      return "[~]";
+    default:
+      return "[ ]";
+  }
+}
+
+/**
  * Zone 3's tab row.
  *
  * `trailing` is the one thing in this strip that is not a workspace tab, and it exists
@@ -2067,24 +2093,46 @@ export function TabStrip({
   const vertical = position === "left" || position === "right";
 
   /**
-   * The selected tab's corner, and which of its four edges is left open.
+   * The edge of a tab that faces the well, which is where the selection mark goes.
    *
-   * A tab wearing the well's fill is the near end of the well, so the edge that faces
-   * the well carries no rule and the two corners on that edge are square — the shape
-   * continues rather than stopping and starting again a pixel later. Which edge that is
-   * follows the strip: the well is below a `top` strip and above a `bottom` one.
+   * `Tervin.dc.html:206` draws the selected tab's mark as a 2px bar of `--grad` along its
+   * bottom, with the well immediately below it. The four strip positions are that one
+   * arrangement rotated, so the mark follows the well rather than being pinned to
+   * `bottom`: a mark on the far edge would point away from the thing it is claiming.
    *
-   * A vertical strip keeps all four corners and all four edges. A tab down the side of
-   * the window does not adjoin the well along an edge at all, so an opening in its
-   * border would be a hole rather than a join.
+   * The corner this used to compute is gone. The design draws none anywhere in the strip
+   * (`:201`, `:203`), and what was here was `--radius-panel` — 12px, a *panel's* corner on
+   * a 29px control, which is the same defect the parent change list names on the palette
+   * pill. The comment that stood at the call site said `8px 8px 0 0` while the code wrote
+   * 12, which is how long a corner nobody could account for had been there.
    */
-  const tabCorner = vertical
-    ? "var(--radius-panel)"
-    : position === "bottom"
-      ? "0 0 var(--radius-panel) var(--radius-panel)"
-      : "var(--radius-panel) var(--radius-panel) 0 0";
-  /** The side of a selected tab the well continues through, and `null` where none does. */
-  const openEdge = vertical ? null : position === "bottom" ? "top" : "bottom";
+  const wellEdge =
+    position === "bottom"
+      ? "top"
+      : position === "left"
+        ? "right"
+        : position === "right"
+          ? "left"
+          : "bottom";
+
+  /**
+   * The rule between two tabs, on the strip's own axis.
+   *
+   * A 1px right border per tab, in the design's one border colour, is its separation
+   * (`Tervin.dc.html:203`), and
+   * it is on every tab rather than on the selected one: the line is what says *these are
+   * two tabs*, and a line that appeared with a selection would be a mark as well as an
+   * edge. It replaces a 5px gap plus a rule on three sides of the selected tab — with a
+   * gap, a ruled tab reads as a box floating in a bar; abutting and ruled, the row reads
+   * as the design's, which is one band divided.
+   *
+   * Written as a longhand rather than a `border` shorthand with three overrides, which is
+   * the arrangement this replaces and which serialises to nothing at all through CSSOM as
+   * soon as one longhand disagrees with the shorthand holding a `var()`.
+   */
+  const tabRule = vertical
+    ? { borderBottom: "1px solid var(--tervin-line)" }
+    : { borderRight: "1px solid var(--tervin-line)" };
 
   /** What `+` does, which is a preference rather than a decision. */
   function addNew() {
@@ -2135,32 +2183,30 @@ export function TabStrip({
               minHeight: 0,
               overflow: "auto",
               padding: "var(--sp-2) 0",
-              // The bottom rung. It was a bare 1, which is a hairline's width used as a
-              // gap — the one value on this axis that reads as a rule somebody forgot
-              // to colour rather than as space between two tabs.
-              gap: "var(--sp-0)",
+              // No gap, because the tabs are ruled now. It was `--sp-0`, 2px, and before
+              // that a bare 1 — a hairline's width used as a gap, which is the one value
+              // on this axis that reads as a rule somebody forgot to colour. A real rule
+              // is what the design uses and what this carries, so the space it stood in
+              // for is not wanted beside it.
+              gap: 0,
             }
           : {
               height: "var(--tabstrip-h)",
               flex: "none",
               padding: "0 var(--sp-3)",
-              // Five, which is the redesign's own gap between two tabs. It was zero, and
-              // zero is what made this row read as one bar with divisions in it rather
-              // than as tabs standing on the well: the active tab's three ruled sides had
-              // its neighbour's transparent border pressed against them, so the shape the
-              // fill and the corners describe had nothing around it to be a shape
-              // *against*.
-              gap: "var(--dc-1)",
-              // The tabs are shorter than the strip and stand on its lower edge, which is
-              // the edge the well begins at. That is what makes the selected tab and the
-              // well one surface: its transparent bottom border meets the well's top with
-              // no gap, and the pixel of strip left above every tab is what the shape is
-              // read against. Centred — which is what `.row` gives — they floated, and the
-              // join the open edge exists for was a join to nothing.
-              //
-              // A `bottom` strip is the same argument upside down: the well is above it,
-              // so the tabs stand on their *top* edge and `openEdge` is already `"top"`.
-              alignItems: position === "bottom" ? "flex-start" : "flex-end",
+              // Nothing between two tabs but the rule each one carries, which is the
+              // design's strip (`Tervin.dc.html:201` sets no gap and `:203` rules every
+              // tab). It was `--dc-1`, five, and the five was there because the tabs had
+              // no rules: the selected tab's three ruled sides had its neighbour's
+              // transparent border pressed against them, so the shape its fill described
+              // had nothing around it to be a shape *against*. A rule is that something.
+              gap: 0,
+              // The tabs fill the band. That is what makes the selected tab and the well
+              // one surface: its fill runs the whole height of the strip and meets the
+              // well's top edge, with the 2px mark sitting exactly on the join. They used
+              // to be a rung shorter and stood on that edge with a pixel of shoulder above
+              // them, which is a second line a pixel away from the one that matters.
+              alignItems: "stretch",
             }
       }
     >
@@ -2199,6 +2245,39 @@ export function TabStrip({
                   : anyExited
                     ? "A pane in this tab has exited"
                     : undefined;
+        /**
+         * The same ladder as a shape and a colour, in that order.
+         *
+         * **A glyph rather than the 5px dot this replaces.** The dot said five things in
+         * five colours and no shape, which is `CLAUDE.md`'s instant reject — colour as
+         * the only statement of a state — and the sentence above it lived in `title` and
+         * `aria-label`, where nobody looking at the screen could read it. The design's own
+         * tab marker is a bracketed mono glyph (`Tervin.dc.html:204`) and the brackets are
+         * why it survives at 10.5px: they give the mark an outline to be read against.
+         * The colour stays as a second channel; what it no longer is, is the only one.
+         *
+         * **The fact is activity, and it is not the design's.** The design's glyph is the
+         * porcelain's — `[!?]` for modified and untracked, amber while dirty
+         * (`:476-478`, `:594`) — and that fact is already on screen, once, in the top
+         * bar's git chip at the same three characters. A tab here is a pane tree rather
+         * than a repository: several can sit in one worktree, and a pane that has `cd`-ed
+         * out of the project sits in none, so a dirty mark per tab is one fact drawn N
+         * times. What is per-tab, and has nowhere else to be said, is the bell, the
+         * command still running, the one that just finished and the pane that exited.
+         *
+         * A resting tab draws `[ ]`: the slot is the width of every other glyph, so the
+         * row does not move when a command ends, and empty brackets say *nothing to
+         * report* where a green dot said something.
+         */
+        const mark = anyBell
+          ? { glyph: "[!]", tone: "amber" }
+          : running.length > 0
+            ? { glyph: "[…]", tone: "teal" }
+            : finished
+              ? { glyph: statusGlyph(finished.status), tone: toneForStatus(finished.status) }
+              : anyExited
+                ? { glyph: "[×]", tone: "muted" }
+                : { glyph: "[ ]", tone: "muted" };
         // The same one-slot argument, for a program's OSC 9;4 progress.
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
         const shown = tabDisplayTitle(tab, s.panes);
@@ -2221,8 +2300,8 @@ export function TabStrip({
                 // The same box the tab occupies, so committing or cancelling does not
                 // shuffle every tab after it sideways — height and inset both, which is
                 // why they moved together when the tab's did.
-                height: vertical ? "var(--tabstrip-h)" : "var(--h-28)",
-                padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-6)",
+                height: "var(--tabstrip-h)",
+                padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
                 flex: "none",
                 minWidth: 0,
                 // No fill behind the field. It had one while the selected tab had one
@@ -2386,63 +2465,53 @@ export function TabStrip({
             onBlur={() => setHovered((id) => (id === tab.id ? null : id))}
             className="row"
             style={{
-              // One rung shorter than the strip in the horizontal arrangement, so the tab
-              // stands on the well's edge with the strip showing above it — see
-              // `alignItems` on the strip. A vertical strip has no well edge to stand on
-              // and its tabs fill their rung.
-              height: vertical ? "var(--tabstrip-h)" : "var(--h-28)",
-              // 13px, which is the redesign's inset for a tab. It was 11 — `.btn`'s own,
-              // chosen so a tab lined up with the buttons in the bar above it — and the
-              // bar it was lining up with has since moved to the footer. What is beside a
-              // tab now is another tab, and at 11 with a 5px gap between them the labels
-              // ran together into one word.
-              padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-6)",
+              // The strip's own height, in both arrangements: the tab *is* the band, which
+              // is what lets its fill meet the well with nothing in between.
+              height: "var(--tabstrip-h)",
+              // 12px, which is the design's inset for a tab (`Tervin.dc.html:203`). It was
+              // 13, and 11 before that — `.btn`'s own, chosen so a tab lined up with the
+              // buttons in the bar above it, which has since moved to the footer.
+              padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
               gap: "var(--sp-2)",
               flex: "none",
-              // Selection is weight, colour, the well's own fill and a rule around three
-              // of its four sides.
+              // The selection mark is absolutely positioned against this box.
+              position: "relative",
+              // Selection is weight, colour, the well's own fill and a 2px gradient on the
+              // edge that faces the well — the design's four (`Tervin.dc.html:593-595`).
               //
-              // It was weight and colour alone, and the argument for that was a good one
-              // — the label is monospaced, so 600 costs no width and nothing reserves
-              // space for a mark that is not there. What the redesign adds is not
-              // decoration on top of it: the fill is `--tervin-well`, the colour of the
-              // rectangle directly below the strip, and the bottom edge is left
-              // transparent so the two are one shape. That is the tab saying *this is
-              // the well you are looking at*, which weight cannot say — with three tabs
-              // open and the panes hidden behind another surface, weight alone left the
-              // strip and the canvas as two unrelated rows.
-              //
-              // Vertical strips keep the fill and lose the seam: a tab down the left
-              // side of the window does not adjoin the well along an edge, so an opening
-              // in its border would be a hole rather than a join.
+              // It was weight and colour alone, and the argument for that was a good one:
+              // nothing reserves space for a mark that is not there. What the fill adds is
+              // not decoration on top of it — `--tervin-well` is the colour of the
+              // rectangle directly below the strip, so the tab says *this is the well you
+              // are looking at*, which weight cannot say. With three tabs open and the
+              // panes behind another surface, weight alone left the strip and the canvas
+              // as two unrelated rows.
               background: selected ? "var(--tervin-well)" : "transparent",
-              // One colour per side rather than a `border` shorthand and an override.
-              // The two forms paint identically and read differently to CSSOM: a
-              // shorthand holding a `var()` becomes a pending substitution the moment one
-              // of its longhands disagrees, and every property it covers then serialises
-              // as an empty string — so the three ruled sides would be asserted against
-              // nothing and would pass however they were drawn.
-              //
-              // An unselected tab carries the same 1px in `transparent`, so gaining and
-              // losing the rule does not move the tabs after it sideways.
-              borderWidth: "1px",
-              borderStyle: "solid",
-              borderTopColor:
-                selected && openEdge !== "top" ? "var(--tervin-line)" : "transparent",
-              borderRightColor: selected ? "var(--tervin-line)" : "transparent",
-              borderBottomColor:
-                selected && openEdge !== "bottom" ? "var(--tervin-line)" : "transparent",
-              borderLeftColor: selected ? "var(--tervin-line)" : "transparent",
-              // `8px 8px 0 0` in the horizontal strip, which is the redesign's tab
-              // corner: the two corners that meet the well are square because the well
-              // continues through them.
-              borderRadius: tabCorner,
+              // The rule between two tabs, which every tab carries: see `tabRule`. It
+              // replaces a reserved 1px on all four sides plus three coloured ones on the
+              // selected tab, an arrangement that existed to keep the tabs from shuffling
+              // when a selection moved. Nothing shuffles now because nothing is
+              // conditional.
+              ...tabRule,
               // Ink out of the well when the tab is wearing the well's fill, and out of
               // the chrome when it is not. Under Paper those are different colours and
               // the chrome's is near-black, which on the well is unreadable.
               color: selected ? "var(--tervin-well-ink)" : "var(--tervin-muted)",
-              fontWeight: selected ? 600 : 400,
-              fontFamily: "var(--font-mono)",
+              // No face of its own, so the label inherits the interface sans. It was
+              // `--font-mono`, which is the face the user picked for their *shell*: a tab
+              // is chrome and the design sets a size and no family here. The marker below
+              // keeps a mono face, and says why.
+              //
+              // **The weight went with the face, and it had to.** Selection was 600 and
+              // the argument for it was that a monospaced label draws 600 on the same
+              // advance as 400, so the mark cost no layout. In a proportional face it
+              // does: the tab gaining the weight and the tab losing it both change width,
+              // and every tab after them slides — under a pointer that has not moved,
+              // when the switch came from a chord. The design sets no weight either
+              // (`Tervin.dc.html:203`, `:593`). What says which tab is selected is the
+              // well's fill, the well's ink and the 2px mark below, and the mark is a
+              // position rather than a colour.
+              //
               // The control rung rather than the metadata one. A tab is the largest text
               // in zone 3 and the thing the eye lands on first; at 11.5 it was set in the
               // size the recording note at the other end of the row is set in, and the
@@ -2457,34 +2526,48 @@ export function TabStrip({
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
             }}
           >
-            {/* One slot, four things it can say, in the order they need answering.
+            {/* One slot, five things it can say, in the order they need answering.
                 A bell outranks the rest: it is a program asking for someone now, and it
                 is cleared by selecting the tab. A running command outranks a finish,
                 which outranks an exit — the exit is a state the tab will stay in and can
                 be read whenever, while the running one changes under you and the finish
-                is news. Green is the resting state.
+                is news.
 
-                The finished rung takes the Block's own status colour, undimmed, so the
-                tab and the row in History cannot say different things about the same
-                command. It is cleared the same way the bell is: by putting the pane where
-                it happened back on screen. */}
+                The finished rung takes the Block's own status colour and the glyph that
+                goes with it, so the tab and the row in History cannot say different
+                things about the same command. It is cleared the same way the bell is: by
+                putting the pane where it happened back on screen.
+
+                `role="img"` only where there is a sentence to be the name of: an `img`
+                with no name is listed by a rotor and identifies nothing, and a resting
+                tab's brackets are punctuation a screen reader should not read out. */}
             <span
-              className={`dot ${
-                anyBell
-                  ? "dot-amber"
-                  : running.length > 0
-                    ? "dot-teal"
-                    : finished
-                      ? `dot-${toneForStatus(finished.status)} dot-unread`
-                      : anyExited
-                        ? "dot-muted"
-                        : "dot-green"
-              }`}
-              style={{ width: 5, height: 5, flex: "0 0 5px" }}
+              data-tab-activity
+              className={`tone-${mark.tone}`}
+              style={{
+                flex: "none",
+                // The chrome's own mono, not the terminal's. `--font-mono` is whatever
+                // face the user chose for their shell and the vocabulary here includes
+                // ✓ and ✗, neither of which a shell font is required to carry.
+                fontFamily: "var(--font-meta)",
+                fontSize: "var(--text-chip)",
+                // Three advances of the chrome's own mono, held whatever is in them.
+                // ✓ and ✗ are absent from both bundled faces — `design/glyphs.test.ts`
+                // records which — so they fall to the system face and arrive at a
+                // different advance from the brackets around them. Without a fixed slot
+                // the tab's label would move a pixel or two the moment a command
+                // finished, which is the same treatment and the same reason the close ✕
+                // at the other end of this tab is given a 14px box.
+                width: "3ch",
+                textAlign: "center",
+              }}
               role={activity ? "img" : undefined}
               aria-label={activity}
+              aria-hidden={activity ? undefined : true}
               title={activity}
-            />
+            >
+              {mark.glyph}
+            </span>
             <span
               className="truncate"
               // Named in full on hover, because the strip truncates and a pinned name is
@@ -2569,6 +2652,32 @@ export function TabStrip({
             >
               ✕
             </span>
+            {/* The design's active mark: 2px of `--grad` along the edge that faces the
+                well (`Tervin.dc.html:206`). A gradient on a *selected* element is what
+                `DESIGN.md` permits — gradient and glow encode state and focus, and this
+                is both — and it is drawn as a child rather than as a border because a
+                border changes the box every tab after this one is laid out in, which is
+                the same reason the insertion line is a shadow.
+
+                `aria-hidden` because the mark restates `aria-selected`, which the tab
+                already carries. */}
+            {selected && (
+              <span
+                data-tab-mark
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  // The two axes the bar does not run along, so one declaration covers
+                  // all four positions: a horizontal strip's mark spans the tab's width
+                  // and a vertical strip's spans its height.
+                  ...(wellEdge === "top" || wellEdge === "bottom"
+                    ? { left: 0, right: 0, height: 2 }
+                    : { top: 0, bottom: 0, width: 2 }),
+                  [wellEdge]: 0,
+                  background: "var(--tervin-gradient)",
+                }}
+              />
+            )}
           </button>
         );
       })}
@@ -2590,20 +2699,38 @@ export function TabStrip({
           style={{
             // The tab's box, whatever the tab's box currently is: this entry's whole
             // claim is that it is in the same row as the tabs, and a rung of its own
-            // would say the opposite on the one axis the eye reads a row by.
-            height: vertical ? "var(--tabstrip-h)" : "var(--h-28)",
-            padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-6)",
+            // would say the opposite on the one axis the eye reads a row by. The rule
+            // and the mark come with the box for the same reason.
+            height: "var(--tabstrip-h)",
+            padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
             gap: "var(--sp-2)",
             flex: "none",
+            position: "relative",
             background: "transparent",
+            ...tabRule,
             color: trailing.selected ? "var(--tervin-ink)" : "var(--tervin-muted)",
-            fontWeight: trailing.selected ? 600 : 400,
-            fontFamily: "var(--font-mono)",
             fontSize: "var(--text-control)",
             justifyContent: "flex-start",
           }}
         >
           {trailing.label}
+          {/* The same mark the tabs wear, because this entry's claim is that it is one of
+              them. No well fill under it: it is not a pane, so there is no well to be the
+              near end of, and the mark and the ink are the whole of its selection. */}
+          {trailing.selected && (
+            <span
+              data-tab-mark
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                ...(wellEdge === "top" || wellEdge === "bottom"
+                  ? { left: 0, right: 0, height: 2 }
+                  : { top: 0, bottom: 0, width: 2 }),
+                [wellEdge]: 0,
+                background: "var(--tervin-gradient)",
+              }}
+            />
+          )}
         </button>
       )}
 

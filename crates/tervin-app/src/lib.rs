@@ -38,6 +38,7 @@ pub mod origin;
 pub mod pane_agents;
 pub mod ports;
 pub mod state;
+pub mod system_load;
 pub mod tasks;
 pub mod tmux_cc;
 pub mod trigger_capture;
@@ -1157,6 +1158,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::threads_forget_all,
             // background work
             commands::tasks_list,
+            commands::system_load,
             // the work model: a Spec is its file and its review state
             work::spec_list,
             work::spec_read,

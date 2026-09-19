@@ -2240,6 +2240,27 @@ interface WorkspaceState {
    * whole timeline on each frame of output.
    */
   costSeries: Record<string, number[]>;
+  /**
+   * When each point in {@link WorkspaceState.costSeries} arrived, in epoch milliseconds.
+   *
+   * Same key, same length, same bound, and written by the same function in the same
+   * statement, which is what stops the two disagreeing about which reading is which.
+   *
+   * **It exists because the series' horizontal axis was never measured.** A `cost.updated`
+   * arrives once per *turn* — Claude Code at its `result` message, Codex on
+   * `TurnCompleted`, the local adapter once the SSE drains, never at all on ACP — so a
+   * six-minute turn contributes one point and a ten-second turn contributes one point, and
+   * a line drawn through them with even spacing says the two took the same time. Ruling R8
+   * of the terminal redesign is what asked for the stamp: the picture is allowed to plot
+   * tokens per turn against elapsed time, and it is not allowed to plot them against an
+   * axis nobody measured.
+   *
+   * A stamp that could not be parsed is kept as `NaN` rather than dropped, because the
+   * delta beside it *was* observed and the two arrays are read by index. The reader is
+   * what decides what to do with an unreadable one; see `surfaces/terminal/tokenline.ts`,
+   * which falls back to even spacing for the whole series and says so.
+   */
+  costStamps: Record<string, number[]>;
   activeThreadId: string | null;
   /**
    * Prompts Tervin is holding, per Thread, because the runtime would refuse them.
@@ -2562,6 +2583,21 @@ export interface ThreadView {
   capabilities: api.Capabilities | null;
   permissions: api.PermissionState | null;
   info: api.ThreadInfo | null;
+  /**
+   * The role the Task that launched this Thread was given, or null where none is known.
+   *
+   * Phase 3 gave a Task a `role_id` and a launch a `LaunchRole`; nothing in the event
+   * vocabulary carries a role, so this is the one link between the two and it is written
+   * by the launch rather than derived from a runtime id. Ruling R5: a role is a claim
+   * about what an agent is *for*, and a Thread started by typing in the composer has
+   * none — so null is the ordinary answer and the surfaces draw the absence rather than a
+   * fifth role meaning "we could not say".
+   *
+   * Optional rather than required, deliberately: every `ThreadView` in the tree is built
+   * by a literal, and a required field would make a Thread with no role unwritable
+   * instead of merely unlabelled.
+   */
+  role?: { id: string; name: string } | null;
   /**
    * The pane this Thread is being observed in, for a session the user started
    * themselves rather than one Tervin launched.
@@ -4408,16 +4444,29 @@ function previousTokens(events: api.TervinEvent[]): number | null {
  */
 function withCostPoint(
   series: Record<string, number[]>,
+  stamps: Record<string, number[]>,
   threadId: string,
   events: api.TervinEvent[],
-  payload: Record<string, unknown>,
-): Record<string, number[]> {
-  const total = tokensInSnapshot(payload);
-  if (total === null) return series;
+  event: api.TervinEvent,
+): { costSeries: Record<string, number[]>; costStamps: Record<string, number[]> } | null {
+  const total = tokensInSnapshot(event.payload);
+  if (total === null) return null;
   const before = previousTokens(events);
   const delta = Math.max(0, total - (before ?? 0));
   const kept = [...(series[threadId] ?? []), delta].slice(-COST_SERIES_POINTS);
-  return { ...series, [threadId]: kept };
+  // The event's own clock rather than the window's. A reading is timed by when the
+  // runtime said it, and `Date.now()` here would time it by when this window happened to
+  // process it — which is the same number on a live Thread and a different one entirely
+  // for a batch of held events released at once.
+  //
+  // Unparseable stays `NaN` and keeps its slot: the delta beside it was observed, the two
+  // arrays are read by index, and dropping the point to keep the clock tidy would lose a
+  // measurement to protect a decoration. See {@link WorkspaceState.costStamps}.
+  const timed = [...(stamps[threadId] ?? []), Date.parse(event.ts)].slice(-COST_SERIES_POINTS);
+  return {
+    costSeries: { ...series, [threadId]: kept },
+    costStamps: { ...stamps, [threadId]: timed },
+  };
 }
 
 /** Hold an event for a Thread the window has not been told about yet. */
@@ -4603,6 +4652,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   threads: {},
   heldThreadEvents: {},
   costSeries: {},
+  costStamps: {},
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
@@ -4911,14 +4961,20 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // and a window left open for a day forgetting Threads as it goes keeps every one of
     // their series.
     const keptSeries = get().costSeries[threadId];
+    const keptStamps = get().costStamps[threadId];
     set((s) => {
       const next = { ...s.threads };
       delete next[threadId];
       const series = { ...s.costSeries };
       delete series[threadId];
+      // The stamps go with the series they are read by index against; one map cleared
+      // without the other is the pair disagreeing about which reading is which.
+      const stamps = { ...s.costStamps };
+      delete stamps[threadId];
       return {
         threads: next,
         costSeries: series,
+        costStamps: stamps,
         activeThreadId: s.activeThreadId === threadId ? null : s.activeThreadId,
       };
     });
@@ -4934,6 +4990,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             keptSeries === undefined
               ? s.costSeries
               : { ...s.costSeries, [threadId]: keptSeries },
+          costStamps:
+            keptStamps === undefined
+              ? s.costStamps
+              : { ...s.costStamps, [threadId]: keptStamps },
         }));
       }
       get().pushNotice(describeError(e));
@@ -4950,7 +5010,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       get().pushNotice(describeError(e));
       return;
     }
-    set({ threads: {}, costSeries: {}, activeThreadId: null, threadsLoaded: "loaded" });
+    set({
+      threads: {},
+      costSeries: {},
+      costStamps: {},
+      activeThreadId: null,
+      threadsLoaded: "loaded",
+    });
   },
 
   loadRecentThreads: async () => {
@@ -6783,10 +6849,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   refreshAgents: async () => {
-    // Two calls, deliberately not one. What the user configured is read from disk and
-    // is on screen before anything is probed; what is installed takes a subprocess per
-    // agent and may be slow or fail. Fetched together, one failed probe took the
-    // profiles down with it and the user was told they had none.
+    // Profiles reach the screen before discovery, which may be slow or fail. Fetched
+    // together, one failed probe took the profiles down with it and the user was
+    // told they had none.
     if (!(await get().refreshAgentProfiles())) return;
 
     try {
@@ -6814,6 +6879,17 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           ? { agentsDiscovery, activeProfileId: null, activeModel: "", activeEffort: "", activeMode: "" }
           : { agentsDiscovery };
       });
+      // Discovery fills the adapters' catalogues. Read them through the existing
+      // overview, but merge only launch choices: reselecting a profile here would
+      // restore a default discovery just cleared. Ignore this overview's response
+      // if profiles or discovery changed while it was being read.
+      const previousAgents = get().agents;
+      const overview = await api.agentsOverview();
+      set((st) =>
+        previousAgents && st.agents === previousAgents && st.agentsDiscovery === agentsDiscovery
+          ? { agents: { ...previousAgents, launch_options: overview.launch_options } }
+          : {},
+      );
     } catch (e) {
       // Said, not swallowed — but the profiles above stay exactly where they are.
       get().pushNotice(describeError(e));
@@ -7062,14 +7138,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The token series, appended before the event joins the timeline: what this
       // snapshot adds is measured against the newest one already there, and adding the
       // event first would measure it against itself.
-      const costSeries =
+      //
+      // Null where the snapshot reported no tokens at all, and the spread then writes
+      // neither map — which is what keeps an absent key meaning *nothing was reported*
+      // rather than *nothing was spent*.
+      const cost =
         event.payload.type === "cost.updated"
-          ? withCostPoint(s.costSeries, event.thread_id, existing.events, event.payload)
-          : s.costSeries;
+          ? withCostPoint(s.costSeries, s.costStamps, event.thread_id, existing.events, event)
+          : null;
 
       return {
         notices,
-        costSeries,
+        ...(cost ?? {}),
         threads: {
           ...s.threads,
           [event.thread_id]: { ...existing, events: [...existing.events, event] },

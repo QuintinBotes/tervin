@@ -15,23 +15,14 @@
 
 import { Button } from "../../design/glow/Button";
 import { Card, type CardState } from "../../design/glow/Card";
+import { Chip } from "../../design/glow/Chip";
 import { Empty } from "../../design/glow/Empty";
 import { Kebab } from "../../design/glow/Kebab";
 import { Pill } from "../../design/glow/Pill";
 import { Sparkline } from "../../design/glow/Sparkline";
-import { RoleIcon } from "../../design/glow/icons";
-import { useThreads } from "./useThreads";
-
-/**
- * The card's sparkline box, in pixels.
- *
- * 60 by 18: the Glow stat chip's width with two pixels off its height, because this one
- * sits in a card's meta line rather than beside a number of its own. An `<svg>`'s width and
- * height are attributes on the element, so a component drawing a path has to be told the
- * box it draws into.
- */
-const SPARK_W = 60;
-const SPARK_H = 18;
+import { IconPlus, RoleIcon } from "../../design/glow/icons";
+import { SPARK_H, SPARK_W, useThreads } from "./useThreads";
+import "./terminal.css";
 
 export function ThreadsColumn() {
   const threads = useThreads();
@@ -42,8 +33,32 @@ export function ThreadsColumn() {
       role="region"
       aria-label={threads.label}
       data-testid="threads-column"
-      style={{ minWidth: 0, minHeight: 0, gap: "var(--sp-2)" }}
+      style={{ minWidth: 0, minHeight: 0 }}
     >
+      {/* The head the design opens the column with (`Tervin.dc.html:167-171`): the word,
+          the total, and the way to start another. The column had none of the three — the
+          name existed only as this region's `aria-label`, the count existed only per
+          group, and `thread.new` was drawn **only** inside the empty state, so the route
+          to a second Thread vanished from the column the moment there was a first. */}
+      <header className="row threads-head">
+        <span className="label" data-testid="threads-heading">
+          {threads.label}
+        </span>
+        <Chip kind="count" label={String(threads.total)} title={threads.totalWhy} />
+        <span style={{ marginLeft: "auto" }}>
+          <Button
+            variant="ghost"
+            size="band"
+            testId="threads-new"
+            label={threads.newThread}
+            title={threads.newThreadWhy}
+            onClick={threads.onNewThread}
+          >
+            <IconPlus />
+          </Button>
+        </span>
+      </header>
+
       {(threads.filtering || threads.storedCount > 0) && (
         <div className="row" style={{ gap: "var(--dc-2)", padding: "var(--sp-2) var(--sp-3)" }}>
           {threads.filtering ? (
@@ -133,10 +148,14 @@ export function ThreadsColumn() {
         </div>
       )}
 
-      <div className="col grow" style={{ overflow: "auto", minHeight: 0, gap: "var(--sp-2)" }}>
+      {/* The inset and the 8px separation are `terminal.css`'s `.threads-list`, which is
+          the design's line 172. The group headings used to carry an inset of their own and
+          the cards none, so the two disagreed with each other as well as with the design;
+          the container carries it now and the rows carry nothing. */}
+      <div className="col grow threads-list" style={{ overflow: "auto", minHeight: 0 }}>
         {threads.groups.map((group) => (
-          <section key={group.id} className="col" style={{ gap: "var(--sp-2)" }}>
-            <div className="row" style={{ gap: "var(--dc-2)", padding: "0 var(--sp-3)" }}>
+          <section key={group.id} className="col">
+            <div className="row" style={{ gap: "var(--dc-2)" }}>
               {/* A heading rather than a styled span, because the rotor is how a
                   VoiceOver user finds where they are in a long list. Level two: this is a
                   region inside the surface and not the top of the window. */}
@@ -165,6 +184,7 @@ export function ThreadsColumn() {
             {group.cards.map((card) => (
               <div
                 key={card.id}
+                className="threads-card"
                 data-threads-card={card.id}
                 data-testid="threads-card"
                 // Middle button opens without focus, which is what the design's "in the
@@ -191,12 +211,18 @@ export function ThreadsColumn() {
                   {...({ state: card.card } as { state: Exclude<CardState, "disabled"> })}
                 >
                   <div className="row" style={{ gap: "var(--dc-2)", alignItems: "flex-start" }}>
-                    {/* The avatar, in the role's own colour. `custom` for every Thread
-                        until phase 3 gives one a role: the hook says why. */}
-                    <RoleIcon role={card.role} />
+                    {/* The avatar, in the role's own colour where a role is known and in
+                        the neutral fifth where none is. Ruling R5 is about the *word*: the
+                        name below is drawn only where a Thread carries a role, so nothing
+                        here says what an agent is for unless somebody said it. */}
+                    <RoleIcon role={card.role.icon} />
                     <div className="col grow" style={{ minWidth: 0, gap: "var(--sp-0)" }}>
                       {card.renaming === null ? (
-                        <span className="truncate" data-testid="threads-title" title={card.title}>
+                        <span
+                          className="truncate threads-title"
+                          data-testid="threads-title"
+                          title={card.title}
+                        >
                           {card.title}
                         </span>
                       ) : (
@@ -231,11 +257,34 @@ export function ThreadsColumn() {
                         data-testid="threads-who"
                         title={card.whereTitle}
                       >
+                        {/* The role's own name, and only where one is known. R5: an empty
+                            role label is a claim, so a Thread nobody launched from a Task
+                            with a role draws no role word at all rather than a grey
+                            `Custom` that would be Tervin answering for somebody. */}
+                        {card.role.name && (
+                          <span data-testid="threads-role">{card.role.name}</span>
+                        )}
+                        {card.role.name && " · "}
                         {card.who}
                         {card.where && " · "}
                         {card.where && <span className="mono">{card.where}</span>}
                       </span>
                     </div>
+                    {/* The state, at the head of the card beside the name, which is where
+                        `Tervin.dc.html` line 178 puts it: a column of six Threads is read
+                        by scanning one edge, and the state was on the second row under a
+                        name, so the edge said nothing. The word is always drawn and the
+                        colour only reinforces it. The observed suffix stays on the state,
+                        where the five surfaces that draw it agree character for character,
+                        and `useThreads` is what composes it: a marker built at a call site
+                        is one a call site can leave off. */}
+                    <span
+                      data-testid="threads-state"
+                      title={card.gate.why}
+                      style={{ marginLeft: "auto", flex: "none" }}
+                    >
+                      <Pill state={card.pill.state} label={card.pill.label} />
+                    </span>
                     {/* The press that opens the menu must not also open the Thread: a
                         card is pressable and the kebab is inside it, so without this the
                         act of asking what the actions are would perform one of them. */}
@@ -248,14 +297,6 @@ export function ThreadsColumn() {
                   </div>
 
                   <div className="row" style={{ gap: "var(--dc-2)", flexWrap: "wrap", alignItems: "center" }}>
-                    {/* The word is always drawn and the colour only reinforces it. The
-                        observed suffix stays on the state, where the five surfaces that
-                        draw it agree character for character, and `useThreads` is what
-                        composes it: a marker built at a call site is one a call site can
-                        leave off. */}
-                    <span data-testid="threads-state" title={card.gate.why}>
-                      <Pill state={card.pill.state} label={card.pill.label} />
-                    </span>
                     {/* Whether an answer here would actually stop anything, as a word on
                         every card rather than only on the ones where the answer is no: a
                         marker that appears only in the bad case is one a reader has to
@@ -293,39 +334,79 @@ export function ThreadsColumn() {
                     </span>
                   )}
 
-                  <div className="row" style={{ gap: "var(--dc-2)", alignItems: "center", flexWrap: "wrap" }}>
-                    {/* Drawn only where the runtime reported tokens. The absence is the
-                        claim: a flat line would say it reported zero. */}
-                    {card.sparkline && (
-                      <span data-testid="threads-sparkline">
-                        <Sparkline
-                          series={card.sparkline}
+                  {/* The design's line 181: the shape, then the elapsed time pushed right,
+                      then one figure. Three elements where this row drew four. */}
+                  <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
+                    {/* Drawn only where the runtime reported more than one reading, and in
+                        the state's own colour rather than in the accent, which is the same
+                        defect `terminal-change-list` finding 1 names one level down: a
+                        running Thread's own line was violet.
+
+                        The `<svg>` is written here rather than composed from Glow's
+                        `Sparkline` because its horizontal axis is elapsed time, which that
+                        component cannot draw — see `tokenline.ts`, which is the design's
+                        own arithmetic with one term changed and a test binding the two. */}
+                    {card.line && (
+                      <span data-testid="threads-sparkline" title={card.lineWhy}>
+                        <svg
+                          className="threads-spark"
                           width={SPARK_W}
                           height={SPARK_H}
-                          colour="var(--tervin-accent)"
+                          viewBox={`0 0 ${SPARK_W} ${SPARK_H}`}
+                          // The shape carries nothing a reader could not get from the
+                          // figure beside it, and announcing a path is twelve unnamed
+                          // coordinates. `Sparkline` makes the same call for the same
+                          // reason; the sentence above it is what a reader is given.
+                          aria-hidden="true"
+                          focusable="false"
+                        >
+                          <path
+                            d={card.line.d}
+                            fill="none"
+                            stroke={card.stateColour}
+                            strokeWidth={1.3}
+                            strokeLinejoin="round"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </span>
+                    )}
+                    {/* The design's own sentence for a runtime that reported nothing
+                        (`Tervin.dc.html:183`), said by the component that owns it so the
+                        column and the top bar cannot word it differently. Only where
+                        *nothing* arrived: a single reading is tokens reported and too few
+                        to draw, and calling that "no tokens reported" would be false. */}
+                    {!card.tokensReported && (
+                      <span data-testid="threads-no-tokens">
+                        <Sparkline
+                          series={null}
+                          width={SPARK_W}
+                          height={SPARK_H}
+                          colour={card.stateColour}
                         />
                       </span>
                     )}
                     {card.elapsed && (
-                      <span className="mono meta dim tabular" data-testid="threads-elapsed">
+                      <span
+                        className="mono meta tabular threads-elapsed"
+                        data-testid="threads-elapsed"
+                        style={{ marginLeft: "auto", flex: "none" }}
+                      >
                         {card.elapsed}
                       </span>
                     )}
-                    {card.rate && (
-                      <span
-                        className="mono meta dim tabular"
-                        data-testid="threads-rate"
-                        title={card.rateWhy}
-                      >
-                        {card.rate}
-                      </span>
-                    )}
+                    {/* One figure, the design's `th.rate` at `:584`: the rate where a
+                        runtime reported one, the price where it reported that instead, and
+                        the absence in words where it reported neither. The testid follows
+                        which of the two it is, so a test asking whether a rate was drawn
+                        still gets a straight answer. */}
                     <span
                       className="mono meta tabular"
-                      data-testid="threads-cost"
-                      title={card.costWhy}
+                      data-testid={`threads-${card.figure.kind}`}
+                      title={card.figure.why}
+                      style={{ flex: "none", ...(card.elapsed ? {} : { marginLeft: "auto" }) }}
                     >
-                      {card.cost ?? "not reported"}
+                      {card.figure.text}
                     </span>
                   </div>
 

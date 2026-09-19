@@ -32,11 +32,24 @@ import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { abbreviatePath, describeOutcome } from "./useComposer";
+import { tokenLine, type TokenLine } from "./tokenline";
 import type { CardState } from "../../design/glow/Card";
 import type { EmptyRoute } from "../../design/glow/Empty";
 import type { KebabItem } from "../../design/glow/Kebab";
 import type { PillState } from "../../design/glow/Pill";
-import type { Role } from "../../design/glow/icons";
+import { ROLE_ICONS, type Role } from "../../design/glow/icons";
+
+/**
+ * The card's token line box, in pixels.
+ *
+ * 44 by 16, which is `Tervin.dc.html:182` exactly. It was 60 by 18 — the Glow stat chip's
+ * width with two pixels off its height — chosen for a chip rather than for this card's
+ * meta line. Here rather than in `ThreadsColumn` because the path is built here: an
+ * `<svg>`'s width and height are attributes on the element, so the two have to agree, and
+ * two copies of a number that must agree is one copy too many.
+ */
+export const SPARK_W = 44;
+export const SPARK_H = 16;
 
 /**
  * The groups the column draws, in the order it draws them.
@@ -91,14 +104,52 @@ const PILL_FOR: Record<DeckGroup, PillState> = {
 };
 
 /**
- * The role a card's avatar is drawn in, until phase 3 gives a Thread a role of its own.
+ * The colour the design draws a card's line, its bloom and its pill in, per group.
  *
- * `custom` for everything, and the reason is the honesty rule rather than laziness: a role
- * is a claim about what an agent is for, nothing in the event vocabulary carries one yet,
- * and picking `coder` off a runtime id would be Tervin inventing the fact the icon draws.
- * The profile is what the card names in words beside it, which is what a reader can act on.
+ * `Tervin.dc.html:420-427`'s `ST` table, which gives every state one colour and reads it
+ * three ways. The tokens are the chrome's rather than the well's — this column is chrome —
+ * and they are the same five `.glow-pill` already reaches for, so the pill's ink and the
+ * line's stroke cannot disagree about what running looks like.
+ *
+ * A token reference rather than a literal: `design/geometry.test.ts` refuses a colour
+ * written in a component, and a surface that hard-coded the design's `#22D3EE` would be
+ * one chrome switch away from being wrong.
  */
-const ROLE_UNTIL_PHASE_3: Role = "custom";
+const STATE_COLOUR: Record<DeckGroup, string> = {
+  waiting: "var(--tervin-amber)",
+  working: "var(--tervin-role-coder)",
+  failed: "var(--tervin-red)",
+  done: "var(--tervin-green)",
+  idle: "var(--tervin-muted)",
+};
+
+/**
+ * The role a card's avatar is drawn in where the Thread carries none.
+ *
+ * `custom` is the design's fifth role and its neutral grey, and it is drawn here as a
+ * *glyph* and never as a label: ruling R5 refuses an empty role label because an empty
+ * label is a claim, and the card obeys that by naming a role in words only where
+ * `ThreadView.role` answers. The tile itself stays, because the card's first row is built
+ * around it and the profile and runtime are named beside it in words — which is the fact
+ * Tervin actually has. Nothing on screen says this Thread's role is Custom.
+ */
+const ROLE_WITHOUT_ONE: Role = "custom";
+
+/**
+ * What the card says the token line is, in each of the two axes it can have.
+ *
+ * Ruling R8's second clause, drawn rather than assumed: a `cost.updated` arrives once per
+ * turn, so this line is tokens per turn and must not be read as a rate. Literals here
+ * rather than in `strings.ts` for the reason the column's four empty sentences are
+ * literals: they are claims about this one picture, and the pair only makes sense read
+ * together.
+ */
+const LINE_WHY_TIME =
+  "Tokens reported per turn, plotted against the time each report arrived. A runtime " +
+  "reports once a turn, so these are every reading there is rather than a sample.";
+const LINE_WHY_TURNS =
+  "Tokens reported per turn, one point per reading. The times they arrived could not be " +
+  "read, so the spacing is the readings rather than the clock.";
 
 /**
  * What this Thread has been observed costing, and null where nothing has said.
@@ -126,24 +177,6 @@ function observedCost(thread: ThreadView): string | null {
 }
 
 /**
- * The series normalised to 0..1, or null where the runtime reported no tokens.
- *
- * `costSeries` holds the deltas the store recorded from `cost.updated`, so an absent key
- * means *nothing was reported* rather than *nothing was spent*, and a single point is not
- * a line: the arithmetic that draws one divides by `length - 1`. Both cases answer null
- * and the card then draws no sparkline at all.
- *
- * Against the tallest point rather than a fixed ceiling, for `TokenSparkline`'s reason:
- * there is no number of tokens per turn that means "full", so the only honest vertical
- * scale is the series' own.
- */
-function tokenShape(series: number[] | undefined): number[] | null {
-  if (!series || series.length < 2) return null;
-  const peak = Math.max(...series);
-  return series.map((value) => (peak > 0 ? value / peak : 0));
-}
-
-/**
  * How fast tokens are arriving, measured between the last two snapshots that arrived.
  *
  * **Never averaged over the Thread's life and never extrapolated.** A rate over the whole
@@ -152,21 +185,19 @@ function tokenShape(series: number[] | undefined): number[] | null {
  * would be a live reading of a Thread that has gone quiet. So this is one difference over one
  * interval, both ends observed, and null the moment either end is missing.
  *
- * The deltas come from `costSeries` and the interval from the `cost.updated` events those
- * deltas were folded out of, which is why both are read here rather than one being
- * derived from the other: the series carries no stamps and the events carry no deltas.
+ * **Both ends now come from the same place.** This used to take the delta off `costSeries`
+ * and walk `thread.events` backwards for the two timestamps, because the series carried no
+ * stamps — two sources for one reading, and a whole timeline re-walked per card per frame.
+ * Ruling R8 put the stamp in the series beside the delta it belongs to, so the number and
+ * the line drawn above it are now measured from one array.
  */
-function tokenRate(thread: ThreadView, series: number[] | undefined): string | null {
-  if (!series || series.length === 0) return null;
-  const stamps: number[] = [];
-  for (let i = thread.events.length - 1; i >= 0 && stamps.length < 2; i--) {
-    const event = thread.events[i];
-    if (event?.payload.type !== "cost.updated") continue;
-    const at = Date.parse(event.ts);
-    if (Number.isFinite(at)) stamps.push(at);
-  }
+function tokenRate(series: number[] | undefined, stamps: number[] | undefined): string | null {
+  if (!series || series.length === 0 || !stamps || stamps.length !== series.length) return null;
   if (stamps.length < 2) return null;
-  const seconds = (stamps[0]! - stamps[1]!) / 1000;
+  const last = stamps[stamps.length - 1]!;
+  const before = stamps[stamps.length - 2]!;
+  if (!Number.isFinite(last) || !Number.isFinite(before)) return null;
+  const seconds = (last - before) / 1000;
   // Two snapshots inside one millisecond divide by zero, and a clock that went backwards
   // is not an interval. Either is an absence rather than a number to round.
   if (!(seconds > 0)) return null;
@@ -179,7 +210,17 @@ function tokenRate(thread: ThreadView, series: number[] | undefined): string | n
 export interface ThreadCard {
   id: string;
   title: string;
-  role: Role;
+  /**
+   * The glyph the avatar draws, and the role's own name where one is known.
+   *
+   * Ruling R5: `name` is null for every Thread nobody launched from a Task with a role,
+   * which is most of them, and the card draws no role word at all in that case. The glyph
+   * falls back to `custom` — see {@link ROLE_WITHOUT_ONE} — because a neutral mark is not
+   * a claim and a missing tile would leave the card's first row built around an absence.
+   */
+  role: { icon: Role; name: string | null };
+  /** The colour this card's state is drawn in: its line, its bloom and its pill. */
+  stateColour: string;
   /** The profile's name, or the runtime id where no profile answers for it. */
   who: string;
   /** Where it is working and what that directory is, or null where nothing has said. */
@@ -210,14 +251,34 @@ export interface ThreadCard {
    * looking for a mistake needs to know which of the two they are looking at.
    */
   interrupted: boolean;
-  /** Normalised token points, or null where the runtime reported none. */
-  sparkline: number[] | null;
+  /**
+   * The token line, or null where there is nothing a line could be drawn through.
+   *
+   * Null covers two different facts and {@link ThreadCard.tokensReported} is what tells
+   * them apart: nothing reported, where the design's *no tokens reported* is drawn, and a
+   * single reading, where nothing is drawn because one point is not a line and the
+   * sentence would be false.
+   */
+  line: TokenLine | null;
+  /** Whether this runtime has reported any tokens at all. */
+  tokensReported: boolean;
+  /** What the line plots, which depends on whether its clock could be read. */
+  lineWhy: string;
   elapsed: string | null;
   rate: string | null;
   /** What the rate was measured between, so a reading nobody can decompose says how. */
   rateWhy: string;
   cost: string | null;
   costWhy: string;
+  /**
+   * The one figure the meta row draws, which is the design's single slot at `:186`.
+   *
+   * The rate where a runtime reported one, the cost where it priced the turn instead, and
+   * *not reported* where it did neither — which is ours rather than the design's, whose
+   * prototype draws an empty string. `kind` is what the column addresses it by, so a test
+   * asking whether a rate was drawn still gets a straight answer.
+   */
+  figure: { kind: "rate" | "cost"; text: string; why: string };
   deadline: { word: string; why: string } | null;
   providerGated: string | null;
   selected: boolean;
@@ -330,7 +391,12 @@ export function useThreads() {
       const last = [...thread.events].reverse().find((e) => e.payload.type !== "thread.state");
       const mine = s.pendingApprovals.filter((request) => request.thread_id === thread.id);
       const series = s.costSeries[thread.id];
+      const stamps = s.costStamps[thread.id];
+      // The design's own box, `Tervin.dc.html:182`. The path is built here rather than in
+      // the column because its horizontal axis is a reading of the data, not a style.
+      const line = tokenLine(series, stamps, SPARK_W, SPARK_H);
       const cost = observedCost(thread);
+      const rate = tokenRate(series, stamps);
       // Only while it is working or waiting: what a finished Thread took is a fact about
       // the past. Measured from the last event rather than from a start time, which is
       // the narrower claim this data supports, since a `ThreadView` has no `started_at`.
@@ -414,7 +480,17 @@ export function useThreads() {
       return {
         id: thread.id,
         title: thread.title,
-        role: ROLE_UNTIL_PHASE_3,
+        // R5's link, read rather than invented. `ThreadView.role` is written by a launch
+        // that had a `LaunchRole` in hand; every other way of starting a Thread leaves it
+        // null, and null draws a neutral glyph and no word.
+        role: {
+          icon:
+            thread.role && thread.role.id in ROLE_ICONS
+              ? (thread.role.id as Role)
+              : ROLE_WITHOUT_ONE,
+          name: thread.role?.name ?? null,
+        },
+        stateColour: STATE_COLOUR[group],
         who: profile?.name ?? thread.runtimeId,
         where: cwd
           ? `${placement ? `${placement.marker} · ` : ""}${abbreviatePath(cwd)}`
@@ -457,12 +533,27 @@ export function useThreads() {
             })
           : (last?.summary ?? null),
         interrupted: interrupted != null,
-        sparkline: tokenShape(series),
+        line,
+        // The series exists at all, which is a different question from whether it is long
+        // enough to draw. An absent key is *nothing was reported*; one point is a reading.
+        tokensReported: (series?.length ?? 0) > 0,
+        lineWhy: line?.axis === "turns" ? LINE_WHY_TURNS : LINE_WHY_TIME,
         elapsed,
-        rate: tokenRate(thread, series),
+        rate,
         rateWhy: t("threads.rate.why"),
         cost,
         costWhy: cost ? t("deck.cost.why") : t("deck.cost.none.why"),
+        // One figure, which is the design's `th.rate` at `:584` read out: the rate where
+        // there is one, the price where there is not, and — ours — the absence said in
+        // words where a runtime reported neither, rather than the empty string the
+        // prototype leaves in the slot.
+        figure: rate
+          ? { kind: "rate", text: rate, why: t("threads.rate.why") }
+          : {
+              kind: "cost",
+              text: cost ?? t("deck.cost.none"),
+              why: cost ? t("deck.cost.why") : t("deck.cost.none.why"),
+            },
         deadline: deadlineFor(mine, now),
         providerGated,
         selected: thread.id === s.activeThreadId,
@@ -567,6 +658,33 @@ export function useThreads() {
   return {
     label: t("threads.column.label"),
     groups,
+    /**
+     * The total, which the design's header chip carries (`Tervin.dc.html:169`).
+     *
+     * The *shown* list rather than every Thread, so the chip and the list agree while a
+     * filter is narrowing them; the group headings count within their own group, and a
+     * column holding two waiting and four working stated six nowhere at all.
+     */
+    total: shown.length,
+    totalWhy:
+      query === ""
+        ? `${shown.length} Thread${shown.length === 1 ? "" : "s"} in this project`
+        : t("deck.filter.count", { shown: shown.length, total: threads.length }),
+    newThread: "New Thread",
+    newThreadWhy: "Clears the composer's selection so the next prompt starts a Thread.",
+    /**
+     * Start a Thread, from the header rather than only from the empty state.
+     *
+     * The same pair of calls `runAction("thread.new")` and the command palette make, and
+     * they are made here rather than dispatched because a surface importing `App.tsx`
+     * would be a cycle. It is not a new capability: the chord has always existed and was
+     * drawn **only** inside the empty state, so the route to a second Thread disappeared
+     * from this column the moment there was a first.
+     */
+    onNewThread: () => {
+      s.startNewThread();
+      s.setSurface("agents");
+    },
     filtering: threads.length >= FILTER_FLOOR || query !== "",
     filter,
     onFilterChange: setFilter,

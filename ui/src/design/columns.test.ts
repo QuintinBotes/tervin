@@ -1746,13 +1746,17 @@ describe("the top bar, at the narrowest window the config permits", () => {
     const rigid = topBarAtLabelFloors();
     const forThePill = usable - rigid;
 
-    // What the pill has to hold: the search glyph, the placeholder, the chord cap, the
-    // gaps between the three and the field's own inset. Below this it would elide its own
-    // placeholder, which is a control that stops saying what it is.
+    // What the pill has to hold: the chord cap, the placeholder, the one gap between them
+    // and the field's own inset. Below this it would elide its own placeholder, which is a
+    // control that stops saying what it is.
+    //
+    // **Two children and one gap, where this was three and two.** The magnifier left with
+    // the design pass: `Tervin.dc.html` line 65 draws the cap, then the placeholder, and no
+    // glyph at all, so the 14px this used to add for one is gone with it.
     const pillBox = boxOf(".searchfield");
     const gap = Number(/\.searchfield \{[\s\S]*?gap:\s*(\d+)px/.exec(BASE_CSS)![1]);
     const contents =
-      pillBox + 14 + width(SANS, "Search commands", rung("--text-secondary")) + kbdBox("⌘P") + gap * 2;
+      pillBox + width(SANS, "Search commands", rung("--text-secondary")) + kbdBox("⌘P") + gap;
 
     expect(
       forThePill,

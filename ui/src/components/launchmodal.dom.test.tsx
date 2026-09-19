@@ -162,3 +162,16 @@ it("a_runtime_without_observed_termination_is_unavailable_with_the_hosts_visible
   await flush();
   expect(read, "selecting an unavailable lifecycle requested another launch preview").toHaveBeenCalledTimes(1);
 });
+
+it("a_runtime_that_publishes_no_model_list_says_so_rather_than_opening_an_empty_picker", async () => {
+  // A picker with no rows is a silent disabled control: it opens onto nothing and says
+  // nothing about why. Where the host reports no models for a profile, the sentence goes
+  // where the picker would have been, and it names what the launch will use instead.
+  const silent = { ...preview().profiles[0]!, id: "silent", name: "Silent", models: [], default_model: null, note: null };
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ profile_id: "silent", model: null, profiles: [silent] }));
+  mount(); await flush();
+  expect(screen.queryByRole("button", { name: "Model" })).toBeNull();
+  expect(screen.getByRole("dialog").textContent).toContain(
+    "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default.",
+  );
+});

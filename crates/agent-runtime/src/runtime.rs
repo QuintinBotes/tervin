@@ -518,6 +518,14 @@ pub struct LaunchChoice {
     /// A caveat worth reading before choosing, such as what it costs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The efforts this *model* accepts, when the runtime can name them per model.
+    ///
+    /// Empty means the runtime-wide [`LaunchOptions::efforts`] still applies; it is not
+    /// a claim that the model has no efforts. One level only: a `LaunchChoice` sitting
+    /// in an `efforts` list never carries efforts of its own, and nothing reads past the
+    /// first level.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub efforts: Vec<LaunchChoice>,
 }
 
 impl LaunchChoice {
@@ -526,11 +534,17 @@ impl LaunchChoice {
             value: value.into(),
             label: label.into(),
             note: None,
+            efforts: Vec::new(),
         }
     }
 
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
+        self
+    }
+
+    pub fn with_efforts(mut self, efforts: Vec<LaunchChoice>) -> Self {
+        self.efforts = efforts;
         self
     }
 }

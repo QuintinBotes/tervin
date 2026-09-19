@@ -1771,6 +1771,46 @@ Neither producer can be asked partway through, so a task is `Running` with no nu
 finished with one, said out loud rather than papered over with an estimate. And `TaskKind` is a
 closed enum, short on purpose: a variant is added together with the code that produces it.
 
+## A share of the machine is an attribution, not a measurement
+
+`tervin-app/src/system_load.rs` answers one question — what is this machine doing, and how much of
+it is Tervin's doing — and almost all of it is about the second half. The first half is arithmetic
+over `/bin/ps` and `/usr/bin/vm_stat`. The second half is a claim about *whose* processes those
+are, and a claim is where this can go wrong quietly.
+
+**What counts as Tervin's is everything descended from this process.** Every pane the window opens
+and every agent an adapter launches is spawned here, so the descendants of `std::process::id` are
+exactly the processes Tervin started — and this process is not among them, because Tervin did not
+start Tervin. That is also what makes an absent share mean something: a window with no pane open
+has no descendants, so `Reading::Observed` carries `share: None` and the status bar draws no share
+element. A `0%` there would be a measurement of something that is not there, and a reader has no
+way to tell one from the other.
+
+**Two sets of processes are outside that subtree and both are said rather than absorbed.** Panes
+held by the pane supervisor are children of the *daemon*, and the daemon's other clients' panes
+cannot be told apart from this window's — counting them over-claims, ignoring them silently
+under-claims, so `Share::floor` is filled with `PANES_UNDER_A_SUPERVISOR` and the interface says
+"at least 8% of 34%" instead of "8% of 34%". The same field carries the other way a walk falls
+short: a line `ps` printed that could not be parsed might have been one of Tervin's, so
+`parse_row` takes all four fields or none and the count of what it refused is what turns a total
+into a floor. The webview's helper processes are the second set, started by launchd rather than by
+the app; they are not counted and do not make the figure a floor, because this is a figure about
+what Tervin *started* and not about Tervin's whole footprint.
+
+**A lost process table refuses both figures.** The memory figure is readable from `vm_stat` alone,
+but a figure carries a share, and the only share that could be reported without the table is
+`None` — which is the claim "nothing Tervin started is running", and nothing observed that. So the
+reading refuses with the reason rather than reporting a number beside a silence.
+
+The two figures sit on one denominator each so that "8% of 34%" is a comparison: CPU is the sum of
+`ps`'s per-process percentages over the logical processor count, and memory is active plus wired
+plus compressor-occupied over physical RAM, with the share the attributed processes' resident size
+over the same RAM. Resident size counts a page in every process that maps it, which the interface
+says in those words rather than implying a sum of private footprints. `ps`'s own `%cpu` is a
+decaying average over up to a minute of real time, which is the argument for `MACHINE_POLL_MS` in
+`ui/src/shell/StatusBar.tsx`: a reading costs 27ms of subprocess on a ten-core machine, and one a
+second would be a status bar spending 2.7% of a core to move the number it reports.
+
 ## macOS integration is a table of levels, not a panel of switches
 
 The mockup's Settings has a macOS tab with four groups and nineteen switches; this build has two

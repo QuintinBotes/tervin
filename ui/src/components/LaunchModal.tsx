@@ -149,14 +149,29 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
               onChange={(profileId) => change({ profileId, model: undefined })} />
           </label>
           <label className="launch-choice">Model
-            <Select label="Model" placeholder="Select a model" value={draft.model ?? preview.model} searchable
+            {(profile?.models ?? []).length === 0 ? (
+              // An empty picker is a silent disabled control: it opens onto nothing and
+              // says nothing, which is the defect this product rejects by name. Where a
+              // runtime publishes no list, its own sentence goes where the picker would be.
+              <p className="glow-reason">{profile?.note ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
+            ) : (
+<Select label="Model" placeholder="Select a model" value={draft.model ?? preview.model} searchable
               groups={[{ label: profile?.name ?? "Models", rows: (profile?.models ?? []).map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
               onChange={(model) => change({ model })} />
+                      )}
           </label>
           <label className="launch-choice">Role recorded on the Task
-            <Select label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
+            {preview.roles.length === 0 ? (
+              // Same rule as the model picker above: no rows means a sentence, never an
+              // empty panel. Roles are rows in the board database and nothing in this tree
+              // creates one yet, so saying that is more use than a control that opens onto
+              // nothing.
+              <p className="glow-reason">No roles are defined in this project, so this launch records none.</p>
+            ) : (
+<Select label="Role" placeholder="Select a role" value={draft.roleId ?? preview.role_id}
               groups={[{ label: "Roles", rows: preview.roles.map((entry) => ({ ...row(entry.id, entry.name), colour: entry.colour })) }]}
               onChange={(roleId) => change({ roleId })} />
+                      )}
           </label>
           <label className="launch-choice">Base branch
             <Select label="Base branch" placeholder="Select a base branch" value={draft.baseBranch ?? preview.base_branch}
@@ -167,7 +182,12 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
         <div className="launch-choice"><Field kind="text" label="Branch" value={draft.branch ?? preview.branch} onChange={(branch) => change({ branch })} spellCheck={false} /></div>
         <div className="launch-choice"><span>Isolation</span><Segmented value={draft.isolation ?? preview.isolation}
           options={preview.isolation_options.map((entry) => ({ id: entry.value, label: entry.label, ...(entry.unmet ? { unmet: entry.unmet } : {}) }))}
-          onChange={(isolation) => change({ isolation: isolation as api.Isolation })} /></div>
+          onChange={(isolation) => change({ isolation: isolation as api.Isolation })} />
+          {preview.isolation_options.some((entry) => entry.unmet) ? (
+            // The segments carry "Phase 4" because a segment cannot hold a sentence, and
+            // two of them held the same clipped one. The sentence belongs here, once.
+            <p className="glow-reason">Phase 4 adds Container and gVisor isolation; this build launches only in a worktree.</p>
+          ) : null}</div>
         {profile?.conversational && <p className="meta">Conversational: this runtime writes no files.</p>}
         {profile && <p className="meta" data-located={profile.located?.kind}>
           {profile.runtime_id}

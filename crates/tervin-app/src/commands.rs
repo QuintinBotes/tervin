@@ -3225,10 +3225,9 @@ pub struct AgentsOverview {
     pub default_profile: Option<String>,
     /// What each runtime accepts at launch, keyed by runtime id.
     ///
-    /// Carried here rather than with discovery because the composer draws these
-    /// controls before anything has been probed, and a control that only appears
-    /// once a subprocess finishes is one the user will not find. It is also free:
-    /// every adapter declares this statically.
+    /// Static choices reach the composer before discovery. Adapters with observed
+    /// catalogues fill their caches during discovery, after which the window reads
+    /// this overview again. Reading choices here never launches a probe.
     pub launch_options: std::collections::BTreeMap<String, agent_runtime::LaunchOptions>,
     /// What each runtime is, keyed by runtime id, from the adapter's own declaration.
     ///
@@ -3265,8 +3264,8 @@ pub struct AgentsDiscovery {
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {
     let profiles = state.profiles.read().clone();
-    // Static declarations, so this stays a lock and a map with nothing spawned. One
-    // snapshot for both, because two would be two answers about one registry.
+    // Declarations and cached catalogues keep this a lock and a map with nothing
+    // spawned. One snapshot for both avoids two answers about one registry.
     let adapters = state.agents.read().snapshot();
     let launch_options = adapters
         .iter()
@@ -6445,6 +6444,34 @@ pub async fn path_index_rebuild(state: State<'_, Arc<AppState>>) -> Result<Index
 #[tauri::command]
 pub fn tasks_list(state: State<'_, Arc<AppState>>) -> Vec<tervin_core::task::Task> {
     state.tasks.list()
+}
+
+// ============================================================ system load
+
+/// What this machine is doing, and how much of it Tervin started.
+///
+/// The measurement is [`crate::system_load`]; what this adds is the one thing that
+/// module cannot know for itself. Panes held by a daemon are not children of this
+/// window, so under a supervisor the attribution is a floor and the module is told why
+/// rather than left to report a total it cannot support.
+///
+/// Off the async runtime, because the reading is two subprocesses and the module header
+/// above says nothing blocking runs there. Measured at 27ms a reading on a ten-core
+/// machine, which is also why the caller polls slowly.
+#[tauri::command]
+pub async fn system_load(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::system_load::SystemLoad> {
+    let unattributable = match state.terminals.status().kind {
+        crate::state::SupervisorKind::Daemon => {
+            Some(crate::system_load::PANES_UNDER_A_SUPERVISOR.to_string())
+        }
+        crate::state::SupervisorKind::Window => None,
+    };
+    // This process, because every pane this window opens and every agent an adapter
+    // launches is spawned from here: its descendants are exactly what Tervin started.
+    let tervin = std::process::id();
+    blocking(move || Ok(crate::system_load::read(tervin, unattributable))).await
 }
 
 // ======================================================== frontend logging

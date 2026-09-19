@@ -675,6 +675,25 @@ body,
   overflow: hidden;
 }
 
+/*
+ * The paragraph's own margin, removed once here rather than at each call site.
+ *
+ * The user agent gives `<p>` `margin: 1em 0`, and **adjoining margins do not collapse
+ * inside a flex container**, which every column in this product is. So each paragraph in a
+ * stack took its own 14px above and below *on top of* the container's `gap`, and the
+ * result was a heading block measuring 148px where the design draws 48. Roughly half the
+ * call sites already wrote `margin: 0` by hand and the other half did not, which is why
+ * the surfaces read as sloppy rather than as a scale with one rung too many: two
+ * paragraphs a hook apart were spaced differently for no reason a reader could name.
+ *
+ * Vertical rhythm here is a container's `gap`, never an element's own margin. A paragraph
+ * that genuinely wants space around it is a paragraph in a `.col` with a gap, and the two
+ * mechanisms disagreeing is the defect this rule ends.
+ */
+p {
+  margin: 0;
+}
+
 body {
   background: var(--tervin-bg);
   color: var(--tervin-ink);
@@ -1449,6 +1468,13 @@ select:focus {
  * place a count of readers cannot go stale.
  */
 .wordmark {
+  /*
+   * The design's own asset is dark art on a near-black rectangle with no true alpha. Two
+   * keyed versions were tried and both lost: toward white it ships pale, unpremultiplied
+   * it ships too bright. The chrome says how to sit on its own ground instead, which is
+   * the rule that a component never asks which chrome is on and a token always may.
+   */
+  mix-blend-mode: var(--tervin-mark-blend, normal);
   height: var(--wordmark-h);
   width: auto;
   display: block;
@@ -1514,7 +1540,8 @@ select:focus {
 .searchfield {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-3);
+  /* The design's 10 at line 65, between the chord cap and the placeholder. */
+  gap: var(--sp-4);
   /*
    * The one control in the bar that is not a chip, and the pill rung is what says so. At
    * 32 it was one more instrument in a row of identical ones; at 44 it is the thing the
@@ -1522,9 +1549,17 @@ select:focus {
    * beneath it are a narrowing of.
    */
   height: var(--h-44);
-  padding: 0 var(--sp-4);
+  padding: 0 var(--sp-5);
   border: 1px solid var(--tervin-line);
-  border-radius: var(--radius-panel);
+  /*
+   * A button's corner, not a panel's.
+   *
+   * This read `--radius-panel` and it is the one corner in the chrome that showed: 12 on a
+   * 44px control is visibly rounder and softer than the 8 the design draws at line 65, and
+   * next to the 6px chips either side of it the whole centre of the bar read as a different
+   * component family. A panel is a region of the app; this is a control in a band.
+   */
+  border-radius: var(--radius-button);
   background: var(--tervin-raised);
   color: var(--tervin-muted);
   font-size: var(--text-control);
@@ -3499,14 +3534,88 @@ kbd {
   pointer-events: none;
 }
 
+/*
+ * The two colours a Block's status decides, written once for both of its elements.
+ *
+ * The header and the accent slot are separate decorations and each carries the status as
+ * an attribute, so the mapping used to be written twice — once for the dot and once for
+ * the bar — and now has four readers: the dot, the bar, the pill and the header's own
+ * left edge. A fifth reader is a `var()` rather than a fifth table.
+ *
+ * `--block-card-status` is the state's own colour and `--block-card-edge` is the card's
+ * border. They are separate because the design keeps them separate
+ * (`Tervin.dc.html:602`): the border is neutral except while the Block is running, where
+ * it takes the running colour at 28%, and a border in the *state's* colour on every card
+ * would be the wall of colour R7 argues against one surface up.
+ *
+ * The two defaults are declared on the two elements' own rules below rather than on a
+ * shared one here, and that is not a style choice: `design/terminal-surfaces.test.ts`
+ * finds a rule by the first selector in the sheet that matches its name, so a second
+ * `.block-card-accent-slot { ... }` above the one carrying `pointer-events` is a rule
+ * that answers a question about the pointer with a colour.
+ */
+.block-card-header[data-status="running"],
+.block-card-accent-slot[data-status="running"] {
+  /* `--tervin-well-running` and not `--tervin-well-accent`: the two were one token until
+     the v3 fidelity pass split focus from state, and `themes.ts` says why the running
+     colour may be a cyan the focus hairline may not — a Block's bar is card furniture in
+     the gutter rather than a mark laid over a program's own rows. */
+  --block-card-status: var(--tervin-well-running);
+  /* The design's border while a Block runs (`Tervin.dc.html:602`) is the running colour
+     at 28%, composed from the well's own token because `design/well.test.ts` refuses a
+     chrome colour on the well. The alpha is the design's. */
+  --block-card-edge: color-mix(in srgb, var(--tervin-well-running) 28%, transparent);
+}
+
+.block-card-header[data-status="succeeded"],
+.block-card-accent-slot[data-status="succeeded"] {
+  --block-card-status: var(--tervin-well-green);
+}
+
+.block-card-header[data-status="failed"],
+.block-card-accent-slot[data-status="failed"] {
+  --block-card-status: var(--tervin-well-red);
+}
+
+.block-card-header[data-status="interrupted"],
+.block-card-accent-slot[data-status="interrupted"] {
+  --block-card-status: var(--tervin-well-amber);
+}
+
+/*
+ * The header row, which is also the card's top edge and its first three pixels of accent.
+ *
+ * **It draws the card's top because nothing else can.** The box below is on the bottom
+ * layer and this element is on the top one, so the header covers the box's first row
+ * whole — border, corner and all. Rather than fight that, the header *is* the top of the
+ * card: it reaches three pixels left to the card's own edge, carries the accent bar for
+ * its own row as a `border-left`, and rounds the two top corners the way the design's
+ * `overflow: hidden` rounds them over a 3px flex child.
+ *
+ * **The vertical padding is 0 where the design's is 8.** The design's header is 34px and
+ * this one is a terminal row, which at the appearance default is 18.2px: eight pixels
+ * above and below would leave two for everything in the row. The horizontal 12 and the
+ * 9px gap are the design's own and fit.
+ */
 .block-card-header {
+  --block-card-status: var(--tervin-well-ink-2);
+  --block-card-edge: var(--tervin-well-hairline);
   display: flex;
   align-items: center;
-  gap: var(--sp-2);
+  gap: var(--dc-3);
   height: 100%;
-  padding: 0 var(--sp-2);
+  /* Three pixels left of column zero, which is where the card's edge is: the accent bar
+     bleeds into the padding the pane draws around the grid rather than over the first
+     character of every row. `.block-card-accent` says the whole of why. */
+  margin-left: -3px;
+  width: calc(100% + 3px);
+  padding: 0 var(--sp-5);
   background: var(--tervin-well-card);
+  border-top: 1px solid var(--block-card-edge);
+  border-right: 1px solid var(--block-card-edge);
+  border-left: 3px solid var(--block-card-status);
   border-bottom: 1px solid var(--tervin-well-hairline);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
   font-family: var(--tervin-font-mono, monospace);
   font-size: var(--text-chip);
   color: var(--tervin-well-ink-2);
@@ -3514,7 +3623,31 @@ kbd {
   overflow: hidden;
 }
 
-/* The one control in the row, and the only thing in it a pointer can reach. */
+/*
+ * A card that is nothing but this row: collapsed, or a command that wrote no output.
+ *
+ * The box draws the other three edges over the rows under the header, and here there are
+ * none to draw them over — a collapsed Block's are behind a curtain and a one-row Block
+ * has none at all. So the row closes the card itself, which is also the shape the design
+ * draws a collapsed card in.
+ */
+.block-card-header[data-closed] {
+  border-radius: var(--radius-card);
+  border-bottom-color: var(--block-card-edge);
+}
+
+/*
+ * The one control in the row, and the only thing in it a pointer can reach.
+ *
+ * **It stays at the well's second ink where the design's chevron is a third rung, and
+ * the well has no third rung to move it to.** `Tervin.dc.html:220` draws this in `--mut`,
+ * one below the `--ink2` it puts the command on. The well's interior is pinned at two
+ * inks, and a third is not a declaration here: it is a token in `themes.ts` that every
+ * chrome has to write identically, plus a row in `design/contrast.test.ts`'s family table,
+ * because that file requires every colour this sheet draws text in to be a placed token
+ * and refuses a `color-mix` outright. Both files belong to somebody else; the edit is
+ * written out in `task-t2-report.md`.
+ */
 .block-card-toggle {
   pointer-events: auto;
   display: grid;
@@ -3523,7 +3656,9 @@ kbd {
   padding: 0;
   background: none;
   border: 0;
-  color: var(--tervin-well-ink-2);
+  /* A rung below `ink-2`: the design gives this row five inks and the chevron is the
+     quietest of them. `--tervin-well-muted` measures 4.68 on the card. */
+  color: var(--tervin-well-muted);
   cursor: pointer;
 }
 
@@ -3543,36 +3678,73 @@ kbd {
   transform: rotate(0deg);
 }
 
-/* The role avatar: a glyph in a box, drawn only for a Block a Thread ran. */
+/*
+ * The role avatar: a glyph on a tile, both in the role's own colour.
+ *
+ * The colour arrives on the element as `.glow-role-*`, because a role colour is the
+ * role's rather than the chrome's and `design/well.test.ts` refuses a `--tervin-role-*`
+ * read from a rule drawn on the well. One class, three readers: this border, the glyph
+ * inside it, which `RoleIcon` draws in `currentColor`, and the label beside it.
+ *
+ * **Outlined where the design fills the tile and punches the glyph out of it in the page
+ * colour** (`Tervin.dc.html:221`). The fill is one declaration; the glyph on top of it is
+ * not, because `design/contrast.test.ts` requires every colour this sheet draws text in
+ * to be a token placed in its family table, and the well's own colour — which is what the
+ * hole in a filled tile would be — is not in it. The row that table needs is written out
+ * in `task-t2-report.md`.
+ *
+ * **14px where the design's is 18.** The tile sits inside a terminal row, which at the
+ * appearance default is 18.2px and at a 12px font is 16.8px less the header's own two
+ * edges; an 18px tile would be taller than the box it is drawn in. The corner is the chip
+ * role's 6px rather than the design's 5, because a corner here is read from the scale.
+ */
 .block-card-avatar {
   display: grid;
   place-items: center;
   flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: var(--radius-chip);
-  border: 1px solid var(--tervin-well-hairline);
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  /* Filled with the role's own colour, with the glyph punched out of it rather than drawn
+     on it — which is why the fill is `currentColor` and the glyph is the well showing
+     through. `> svg` outranks `.glow-role-*`, and that specificity is what makes the
+     glyph the hole. The narrowest of the five pairs is the planner's violet at 4.55,
+     measured in `contrast.test.ts`; a glyph is a graphic and 1.4.11 asks 3:1. */
+  background: currentColor;
+  border: 0;
+}
+
+.block-card-avatar > svg {
+  color: var(--tervin-well);
 }
 
 /*
- * The role's word, in the design's own register: mono, uppercase, tracked out.
+ * The role's word, in the design's own register: mono, uppercase, tracked out, and in the
+ * role's colour.
  *
- * `--text-chip` is the floor `docs/DESIGN.md` publishes and this is a label rather than
- * body text, which is the distinction that makes the floor legitimate here.
+ * No `color` here: it comes from `.glow-role-*` on the element, for the reason the avatar
+ * gives. `--text-chip` is the floor `docs/DESIGN.md` publishes and this is a label rather
+ * than body text, which is the distinction that makes the floor legitimate here.
  */
 .block-card-role {
   flex: none;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--tervin-well-ink-2);
 }
 
-/* The command, which is the one thing in the row that gives way. */
+/*
+ * The command, which is the one thing in the row that gives way.
+ *
+ * A step below white, which is the design's `--ink2` (`Tervin.dc.html:223`) and is what
+ * makes the row read: everything in it was one of two greys and the command was the
+ * brightest thing there, so the state — the fact the eye is looking for — had nothing to
+ * stand out against.
+ */
 .block-card-command {
   flex: 1 1 auto;
   min-width: 0;
   font-size: var(--text-control);
-  color: var(--tervin-well-ink);
+  color: var(--tervin-well-ink-2);
 }
 
 /*
@@ -3588,64 +3760,155 @@ kbd {
   color: var(--tervin-well-ink-2);
 }
 
+/*
+ * How long the command took.
+ *
+ * `--text-meta` because the design writes 11.5px here and this used to inherit the row's
+ * 10.5px by setting no size at all — a rung small, on the one figure in the row that is
+ * a number somebody reads rather than a label they recognise. `tabular` is on the element.
+ * Its ink is the chevron's and is a rung above the design's for the reason written there.
+ */
 .block-card-duration {
   flex: none;
-  color: var(--tervin-well-ink-2);
+  font-size: var(--text-meta);
+  /* The same rung as the chevron, and for the same reason: see `.block-card-toggle`. */
+  color: var(--tervin-well-muted);
 }
 
 /*
- * The state: a dot and a word.
+ * The state: the design's pill, at the row's height rather than at the design's 20px.
  *
- * Not Glow's `Pill`, and both halves of that are about where this is drawn. The pill is
- * `--h-20` and a terminal row at the appearance default is a little over eighteen pixels,
- * so the control would be taller than the box; and the pill is coloured out of the chrome,
- * which on the well is the failure `design/well.test.ts` exists to refuse. The word is the
- * statement either way, which is the design's own rule for a state.
+ * **R4 decides the height and this is the whole of what it costs.** The design's pill is
+ * 20px in a 34px header; a terminal row here is 18.2px at the appearance default, so the
+ * figure cannot be met inside the grid and the pill takes the row instead — `stretch`
+ * with a pixel of air at each end. The 6px corner, the 7px of side padding, the 5px gap
+ * and the border in the state's colour at 35% are the design's.
+ *
+ * **The word is the well's own ink and not the state's colour**, which is the one place
+ * this row parts from `Tervin.dc.html:225`. `design/contrast.test.ts` requires every
+ * colour `base.css` draws text in to be a token placed in its family table and measured
+ * against every ground under every chrome; the three state colours are drawn as fills
+ * here and are not in it, so colouring the word means a row in that table rather than a
+ * declaration in this one. The border and the dot carry the colour meanwhile, and the
+ * word carries the state — which is the order `docs/DESIGN.md` asks for anyway.
+ *
+ * `line-height: 1` is what makes the fit predictable rather than a property of whichever
+ * mono face the user has installed: the word's line box is then exactly `--text-chip`,
+ * 10.5px, whatever the font's ascent and descent are. What the word sits in is the row
+ * less six — the header's two borders, this element's two margins and its two borders —
+ * so it has 16.4px at a 16px terminal font, 13.6px at 14px, 12.2px at the 13px default
+ * and **10.8px at 12px, which is 0.3px more than the word**. Below 12px it would meet the
+ * border, and the honest drawing there is R4's own fallback: the dot and the word with no
+ * box around them. `terminal/blockpill.test.ts` does that arithmetic over these
+ * declarations and fails when one of them moves; nothing has photographed a pixel of it,
+ * and `task-t2-report.md` says so.
  */
 .block-card-state {
   display: inline-flex;
   align-items: center;
-  gap: var(--sp-1);
+  align-self: stretch;
+  gap: var(--dc-1);
   flex: none;
+  margin: 1px 0;
+  padding: 0 var(--dc-2);
+  /* The word in the state's own colour, which is the fifth of the design's five inks in
+     this row. Not colour as the only statement of the state: the word is the statement
+     and the colour agrees with it. Measured against the card in `contrast.test.ts`, the
+     narrowest being red at 6.53. */
+  color: var(--block-card-status);
+  border: 1px solid color-mix(in srgb, var(--block-card-status) 35%, transparent);
+  border-radius: var(--radius-chip);
+  line-height: 1;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--tervin-well-ink);
 }
 
+/*
+ * The dot inside the pill, at the design's 6px rather than `.dot`'s own 5.
+ *
+ * Its colour is the word's, which is the one thing that has to be said twice here: the
+ * word carries the state and the dot repeats it in colour, which is what keeps this off
+ * `docs/DESIGN.md`'s list of things colour may not say on its own.
+ */
 .block-card-dot {
-  background: var(--tervin-well-ink-2);
-}
-
-.block-card-header[data-status="running"] .block-card-dot {
-  background: var(--tervin-well-accent);
-}
-
-.block-card-header[data-status="succeeded"] .block-card-dot {
-  background: var(--tervin-well-green);
-}
-
-.block-card-header[data-status="failed"] .block-card-dot {
-  background: var(--tervin-well-red);
-}
-
-.block-card-header[data-status="interrupted"] .block-card-dot {
-  background: var(--tervin-well-amber);
+  width: 6px;
+  height: 6px;
+  background: var(--block-card-status);
 }
 
 /*
- * The accent bar's element: one cell wide, the Block tall, and it paints nothing itself.
+ * The card's own element: one cell wide, the Block tall, and it paints nothing itself.
  *
- * The bar inside it is offset three pixels to the *left* of column zero, into the padding
- * the pane already draws around the grid. That is what keeps it out of the output: a
- * decoration has no margin to draw in, and a 3px bar at column zero covers the left third
- * of the first character on every row of the Block. xterm 6.0.0 removed the overflow that
- * used to clip a decoration outside the terminal (#5099), so the bleed reaches the pane's
- * own padding and stops at the well's edge, which is `overflow: hidden`.
+ * Two children hang off it and both escape its one cell of width. The bar is offset three
+ * pixels to the *left* of column zero, into the padding the pane already draws around the
+ * grid. That is what keeps it out of the output: a decoration has no margin to draw in,
+ * and a 3px bar at column zero covers the left third of the first character on every row
+ * of the Block. xterm 6.0.0 removed the overflow that used to clip a decoration outside
+ * the terminal (#5099), so the bleed reaches the pane's own padding and stops at the
+ * well's edge, which is `overflow: hidden`.
  */
 .block-card-accent-slot {
   pointer-events: none;
+  --block-card-status: var(--tervin-well-ink-2);
+  --block-card-edge: var(--tervin-well-hairline);
 }
 
+/*
+ * The card's border, corner and bloom, on the element that is already the Block's height.
+ *
+ * **This is the card's box and there is no other.** xterm sized the element it is inside
+ * in rows and re-multiplies that by its own measured cell on every refresh, so the box
+ * follows the Block through a font-size change without a pixel figure written anywhere.
+ * What it has to escape is the width: the element is one cell, the card is the pane, so
+ * the width is that cell times the grid's column count, which `blockcards.ts` publishes
+ * as `--block-card-cols` on every render. A percentage of the measured cell rather than a
+ * number of pixels, for the same reason the height is rows.
+ *
+ * **The top and bottom are inset a pixel, and only the bottom one shows.** A terminal's
+ * rows are contiguous and Tervin does not get to insert any, so the design's 12px between
+ * cards cannot exist; what separates two of them is this inset, inside the row band. The
+ * top inset is under the header, which is on the layer above and draws the card's top
+ * edge itself.
+ *
+ * **No fill.** The card's fill is the row tints, which colour cells *under* the glyphs;
+ * a background here would paint over the output, because a decoration's element is above
+ * them. The border is the one thing that can be drawn on this side of them and is thin
+ * enough that it is the design's line rather than a slab over somebody's text.
+ */
+.block-card-box {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  left: -3px;
+  width: calc(100% * var(--block-card-cols, 1) + 3px);
+  border: 1px solid var(--block-card-edge);
+  border-radius: var(--radius-card);
+}
+
+.block-card-accent-slot[data-live] .block-card-box {
+  box-shadow: 0 0 24px color-mix(in srgb, var(--tervin-well-running) 35%, transparent);
+}
+
+/*
+ * **The bloom the design puts on a running card is not drawn, and this is where it would
+ * go.** `Tervin.dc.html:603` casts `--shcy` — a 24px shadow of the running colour at 35%
+ * — on a Block while it runs, and the element above is the right one to carry it: the
+ * slot already publishes `data-live`, which `design/live.ts` lists as a live-state
+ * selector, so a glow here would be licensed by `chrome.test.ts`'s census rather than an
+ * exception to it.
+ *
+ * What refuses it is `design/geometry.test.ts`'s
+ * `elevation_is_three_tokens_and_only_an_overlay_carries_one_of_them`: this sheet may
+ * declare no `box-shadow` that is not `var(--shadow-overlay)` or an `inset` line. That
+ * rule is about a second raised surface rather than about a state glow, and glows in this
+ * product live in `design/glow/glow.css`, which a Block card is not composed from. Both
+ * files are somebody else's; `task-t2-report.md` carries the edit either way would need.
+ *
+ * Meanwhile the running card is not silent: its border takes `--tervin-well-running` at
+ * 28%, which is the other half of what the design draws at `:602`, and the bar, the dot
+ * and the pill's border all carry the same colour.
+ */
 .block-card-accent {
   position: absolute;
   top: 0;
@@ -3653,23 +3916,19 @@ kbd {
   left: -3px;
   width: 3px;
   border-radius: 2px;
-  background: var(--tervin-well-ink-2);
+  background: var(--block-card-status);
 }
 
-.block-card-accent-slot[data-status="running"] .block-card-accent {
-  background: var(--tervin-well-accent);
-}
-
-.block-card-accent-slot[data-status="succeeded"] .block-card-accent {
-  background: var(--tervin-well-green);
-}
-
-.block-card-accent-slot[data-status="failed"] .block-card-accent {
-  background: var(--tervin-well-red);
-}
-
-.block-card-accent-slot[data-status="interrupted"] .block-card-accent {
-  background: var(--tervin-well-amber);
+/*
+ * A collapsed card is the header and nothing else, so neither of these is drawn.
+ *
+ * The rows under the header are behind a curtain, and a border around them or a bar down
+ * their side would be the card claiming a body it has just hidden. The header keeps the
+ * bar for its own row as its `border-left` and closes the card there.
+ */
+.block-card-accent-slot[data-collapsed] .block-card-box,
+.block-card-accent-slot[data-collapsed] .block-card-accent {
+  display: none;
 }
 
 /*
@@ -3683,11 +3942,15 @@ kbd {
  *
  * `--tervin-well` and not `--tervin-well-card`, so a collapsed Block reads as the grid
  * closing over it rather than as a card with nothing in it.
+ *
+ * **The hairline under it is gone.** It marked where the collapsed Block's rows ended
+ * while the card had no box, and the card now closes at its own header: an edge twenty
+ * rows below a card that has already ended is a second, contradictory answer to where the
+ * Block stops.
  */
 .block-card-curtain {
   pointer-events: none;
   background: var(--tervin-well);
-  border-bottom: 1px solid var(--tervin-well-hairline);
 }
 
 /*
@@ -3920,7 +4183,7 @@ kbd {
 }
 
 /*
- * Which of two or four panes the keystrokes are going to.
+ * Which of two or four panes the keystrokes are going to, and only when there are two.
  *
  * `PaneTree` writes `data-focused` on the leaf and this rule is the whole of what it
  * looks like. It used to be an inline `outline` on the same element, which made
@@ -3943,8 +4206,20 @@ kbd {
  * `--h-20` rung off the top or bottom of this box, and there the ring crosses chrome
  * rather than the well and reads weaker under Paper. The well is the rest of the pane in
  * every case, which is the side of the trade worth having.
+ *
+ * **`[data-split]` in front of it, because a ring that distinguishes nothing is noise.**
+ * The sentence at the top of this note is the whole of what the ring says, and a window
+ * with one pane has nothing for it to say: it drew a violet rounded rectangle around the
+ * terminal in the state the product opens in, and that rectangle was the first thing the
+ * eye landed on where the design draws the content on the ground with no outline at all.
+ * `PaneTree` renders a single pane as a bare `PaneLeaf` and every pane in a split inside
+ * the `[data-split]` box a divider measures itself against, so the selector is the pane
+ * count already in the DOM rather than a second count to keep in step. What it does not
+ * narrow is a *zoomed* pane, which fills its split alone and keeps the ring: it is one
+ * visible pane with others still running behind it, which is a different fact from a
+ * window that has only one.
  */
-[data-pane][data-focused] {
+[data-split] [data-pane][data-focused] {
   outline: 1.5px solid var(--tervin-well-accent);
   outline-offset: -1px;
 }
@@ -4136,14 +4411,18 @@ kbd {
  * that happens to be big; every other heading role in this sheet is 600 and the size is
  * what separates them.
  *
- * No tracking, unlike `.title`. -0.01em at 16px is what stops a semibold line reading as
- * a web heading; at this rung the size is doing that work already, and a second adjustment
- * would be a value nobody could see chosen.
+ * **-0.02em, which is the mockup's own tracking and twice `.title`'s.** This rule carried
+ * none, on the argument that at 22px the size does the work `.title` needs -0.01em for.
+ * The mockup disagrees at exactly the two largest sizes it draws on a surface, the 22px
+ * heading at line 104 and the 24px stat figure at line 120, and tracks both at -0.02em.
+ * The argument was about a value nobody could see chosen; it turned out to be visible as
+ * its absence, which is the looser, less considered heading the owner was looking at.
  */
 .surface-title {
   margin: 0;
   font-size: var(--text-surface);
   font-weight: 600;
+  letter-spacing: -0.02em;
   text-wrap: pretty;
 }
 

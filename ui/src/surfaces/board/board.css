@@ -12,10 +12,44 @@
 }
 
 /* The design's 160ms is local to the target, with its ring behind a live selector.
-   Glow's accent is the violet stop; reading the token keeps all three chromes coherent. */
+   Glow's accent is the violet stop; reading the token keeps all three chromes coherent.
+
+   The padding is the design's own 10 at line 127, and it was absent. Cards sat flush with
+   the column's edge, so the drop-hot fill and ring below, which are otherwise faithful,
+   had no inset to read against and traced a card's edge instead of framing a column. */
 .board-column {
   border-radius: var(--radius-panel);
+  padding: var(--sp-4);
   transition: background-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+/* The header band: 44 at the least with 4px of its own inset, which is line 128. It had
+   no height at all and measured about 25, so nineteen pixels of air were missing above
+   every column's first card and the three names sat on top of their cards. 9px between
+   the name and its count is `--dc-3`, the redesign's half-step rung. */
+.board-column-head {
+  min-height: var(--h-44);
+  align-items: center;
+  gap: var(--dc-3);
+  padding: 0 var(--sp-1);
+}
+
+/* The foot: full width, dashed, and the height of a form control, which is line 156. It
+   was a ghost `Button` hugging its label at the left with a solid border, so it read as a
+   stray small button rather than as the end of a column. The dash is what says this row
+   adds one rather than doing something to what is already there.
+
+   The design's edge is `rgba(255,255,255,0.16)`, which is a white alpha and would be
+   invisible on a light chrome. `--tervin-line` is each chrome's own answer to the same
+   question and is what every other edge in this product reads. */
+.board-column-add {
+  display: flex;
+}
+
+.board-column-add > .glow-button {
+  width: 100%;
+  justify-content: center;
+  border-style: dashed;
 }
 
 .board-column[data-drop-hot="true"] {

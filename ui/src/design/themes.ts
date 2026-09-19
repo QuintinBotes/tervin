@@ -211,8 +211,39 @@ export interface ChromeTokens {
   wellInk: string;
   /** Secondary text on the well: a count, a label, a hint. */
   wellInk2: string;
-  /** The accent inside the well: a focused pane's hairline, the vi cursor, a live mark. */
+  /**
+   * The quietest text on the well: a Block's chevron, its duration, a gutter figure.
+   *
+   * `#7C7E8C` is the design's own `--mut`, and the well is where that hex belongs. On the
+   * chrome's panel the same value measures 4.4752 and misses AA, which is why
+   * `ChromeTokens.muted` is two steps brighter; on the Block card it is 4.68 and on the
+   * raised bar 4.57, because the well is a darker ground than the chrome around it. The
+   * two inks are not a duplicate of each other — they are the same ink measured against
+   * two different surfaces, and only one of them had to move.
+   */
+  wellMuted: string;
+  /**
+   * The accent inside the well: a focused pane's hairline, the vi cursor, the file-drop
+   * ring, and the two colours `searchPane` hands to xterm.js for a match.
+   *
+   * **Focus, and not state** — those were one token until the v3 fidelity pass and the
+   * split is what `wellRunning` below is. Every reader here draws a mark *over* somebody's
+   * program output, which is why `contrast.test.ts`'s
+   * `no_slot_a_program_can_pick_is_painted_the_hue_of_the_chrome_around_it` measures this
+   * token and not `acc`: a hairline a reader cannot tell from a `cyan` a program printed
+   * is a hairline that says nothing. It sits 31 degrees off the nearest palette slot.
+   */
   wellAcc: string;
+  /**
+   * A running Block's accent bar and its state dot.
+   *
+   * Separate from `wellAcc` because the design draws this cyan and the hue check refuses
+   * cyan for anything drawn over program output: `#22D3EE` is **three degrees** from the
+   * palette's `brightCyan` and four from its `cyan`. A Block's bar is Tervin's own card
+   * furniture in the gutter rather than a mark laid over a program's rows, so it can take
+   * a hue the hairline cannot.
+   */
+  wellRunning: string;
   /** The state colour inside the well: an unechoed read, a session that has stopped. */
   wellAmber: string;
   /**
@@ -239,7 +270,7 @@ export interface ChromeTokens {
   /**
    * A file path inside the well, which is the one thing here drawn in the accent's stead.
    *
-   * Cyan rather than `wellAcc`'s violet, because `CLAUDE.md`'s list of instant rejects
+   * Cyan rather than `wellAcc`'s `#8B5CF6`, because `CLAUDE.md`'s list of instant rejects
    * ends on the exception that makes this token necessary: *the one accent-as-text
    * exception is cyan on file paths*. A separate name rather than a second reader of a
    * role colour that happens to be the same cyan today: a role is the agent's and this is
@@ -348,6 +379,16 @@ export interface ChromeTokens {
    * chromes write `0` because a flat chrome never glows**, which is the same answer they
    * give the three `glow*` box-shadows, in the one form an SVG group can take it.
    */
+  /**
+   * How the wordmark image sits on the chrome's ground.
+   *
+   * The design's own asset is dark art on a near-black rectangle with no true alpha, so
+   * keying it out is lossy in both directions: keyed toward white it ships pale, and
+   * unpremultiplied it ships too bright. Both were tried. `screen` lets the near-black
+   * ground disappear into a dark chrome without touching the art, and Paper writes
+   * `normal` because screening onto a light ground would erase the mark instead.
+   */
+  markBlend: string;
   markGlow: string;
   /**
    * The same, while the pointer is on the mark: `1` under Glow and `0` under the others.
@@ -623,6 +664,10 @@ const FLAT_MATERIAL = {
   // The mark's glow, at rest and under the pointer, in the one form an opacity can say
   // `none`. Both are zero for the same reason the three box-shadows above are: a flat
   // chrome never glows, and it does not start glowing because a pointer arrived.
+  //
+  // `markBlend` is deliberately not here. It answers how dark the ground is rather than
+  // whether the chrome glows, and Graphite is flat and dark at once, so grouping it with
+  // the glows would have made every flat chrome stop screening.
   markGlow: "0",
   markGlowHover: "0",
   scrim: "rgba(4,4,6,0.42)",
@@ -663,19 +708,39 @@ const WELL_INTERIOR = {
   wellHairline: BRAND.hair,
   wellInk: BRAND.ink,
   wellInk2: BRAND.ink2,
-  wellAcc: BRAND.accent,
-  wellAmber: BRAND.amber,
+  wellMuted: "#7C7E8C",
+  // `BRAND.accent` was `#625CFF`: not Glow's accent, not any chrome's, a third violet
+  // nothing else in the product wrote, and against the Block card it measured 3.96 — the
+  // worst-contrast ink in the well and under AA. Glow's own accent is the same family,
+  // clears AA everywhere the old one did not, and keeps the 31 degrees off the nearest
+  // palette slot that the hue check requires.
+  wellAcc: "#8B5CF6",
+  // The design's cyan, and the reason it is not `wellAcc`: see `ChromeTokens.wellRunning`.
+  wellRunning: "#22D3EE",
+  // Amber and red are the design's too, so the four states come from one source rather
+  // than two. `wellGreen` did not move: `#4ADE80` already is the design's.
+  //
+  // All of them shared across the three chromes on purpose. The well is its own surface
+  // under every chrome — Paper's is `#0A0A0C` — so a state in the well does not change
+  // colour because the furniture around it did.
+  wellAmber: "#F5B860",
   // The design's own card fill, opaque. `Tervin.dc.html` line 216 draws a Block on
-  // `rgba(18, 19, 26, 0.55)`; 18/19/26 is `#12131A`, which is also Glow's `panel` and is
-  // a coincidence of the design's palette rather than a reference to it. The binding
+  // `rgba(18, 19, 26, 0.55)`; 18/19/26 is `#12131A`, which was Glow's `panel` while that
+  // token carried the written spec's value and is not the same colour as the mockup's
+  // `--panel`: a Block is a card in the well, not a panel on the page. The binding
   // ordering is the same one `wellRaised` states: it has to sit above the lightest well
   // any chrome writes, Graphite's `#0F0E13`, and below `wellRaised` so a strip drawn on
   // a card still lifts off it.
-  wellCard: "#12131A",
+  // `Tervin.dc.html:216` draws a Block on `rgba(18,19,26,0.55)` over the well, and this is
+  // that, composited over Glow's `#0D0E14`. It was `#12131A`, which took 18/19/26
+  // *uncomposited* and so was a step lighter than the card the design actually shows. The
+  // ordering this token's own argument defends still holds: above Graphite's `well` at
+  // `#0F0E13` and below `wellRaised` at `#141418`, so a strip drawn on a card still lifts.
+  wellCard: "#101117",
   // A Block ends one of two ways and the well had a colour for neither. `wellAmber` is
   // already spoken for by "Tervin stopped watching", which is a third thing.
   wellGreen: BRAND.green,
-  wellRed: BRAND.red,
+  wellRed: "#F0716B",
   // Glow's gradient begins on this cyan and `roleCoder` is the same value; neither is
   // what this means. See `ChromeTokens.wellPath`.
   wellPath: "#22D3EE",
@@ -690,10 +755,18 @@ export const CHROMES: ChromeTheme[] = [
     tokens: {
       bg: "#0A0B0F",
       // The opaque colour under the glass, and not a second surface: `glass` is this
-      // value at 0.72 over `bg`, so a measurement taken on `panel` is a measurement of
+      // value at 0.82 over `bg`, so a measurement taken on `panel` is a measurement of
       // the same field. The pair exists because a ratio needs an opaque colour and a
       // `backdrop-filter` needs an alpha, and one string cannot be both.
-      panel: "#12131A",
+      //
+      // **It was `#12131A` and the pair was at 0.72, which came from the written spec
+      // rather than from either mockup.** Both design files write
+      // `--panel: rgba(23,25,34,0.82)` at their first line. Composited over this page the
+      // spec's value lands on `#101117`, a step of +6/+6/+8 off the page; the mockup's
+      // lands on `#15161F`, +11/+11/+16. A card in the design is a pane lying on the page
+      // and ours was very nearly the page, which is what the owner was looking at. A
+      // colour is a pixel, so the mockup wins it.
+      panel: "#171922",
       // The four greys below, `overlay` and `blockHover` are not in the design files.
       // They are chosen here to sit one step from their neighbours, and
       // `contrast.test.ts` measures them: the design gives a page, a glass panel and
@@ -705,17 +778,29 @@ export const CHROMES: ChromeTheme[] = [
       // Chrome's `panel2` is a *recess*: `--tervin-raised` is what the CSS calls it and
       // 167 call sites read that name, but what it paints is the status rail and the
       // sunk band, and a rail is a floor. The obvious value here is `#171922`, which is
-      // the opaque form of the glass in the design's own component file and reads as the
-      // design's `--raised`. Taking it makes the floor the brightest surface Glow writes,
-      // which is what `never_makes_the_floor_the_brightest_surface_any_chrome_paints`
-      // caught the last time this mapping was made. It costs two contrast findings as
-      // well: `muted` on the rail measured 4.36 there and 4.75 here.
+      // the opaque form of the glass in both design files and is now `panel` itself.
+      // Taking it makes the floor the brightest surface Glow writes, which is what
+      // `never_makes_the_floor_the_brightest_surface_any_chrome_paints` caught the last
+      // time this mapping was made. It costs a contrast finding as well: `muted` on the
+      // rail measures 4.36 there and 4.75 here.
       panel2: "#0E0F16",
-      line: "#232530",
+      // The design draws one border and one only, `--bd: rgba(255,255,255,0.09)`, which
+      // over this page resolves to `#202125`. The old `#232530` was +3/+4/+11 off that,
+      // and the extra eleven steps of blue are why every hairline in the chrome read
+      // cooler than the mockup: this token is the top bar's bottom rule, the rail's right
+      // rule, a chip's edge, a ghost button's and the search field's.
+      line: "#202125",
       line2: "#1B1C25",
       ink: "#F2F3F7",
       ink2: "#B8BAC6",
-      muted: "#7C7E8C",
+      // The design's `--mut` is `#7C7E8C`, and on the panel a reader actually sees it
+      // measures 4.4752 where AA asks for 4.5. **Tervin does not ship the design's own
+      // miss on an ink whose entire job is a ratio.** Two steps per channel is 4.5998 and
+      // is not a colour anybody can tell apart from the design's at any size; a lighter
+      // panel would have taken it further down and the panel is the pixel the reader is
+      // looking at, so the ink is the half of the pair that moves. On the page it reads
+      // 5.03.
+      muted: "#7E808E",
       // A step below `muted`, chosen here rather than given: see `panel2`.
       dim: "#6B6D7A",
       // The gradient's second stop, drawn flat. Cyan is the first, and it is the running
@@ -734,7 +819,11 @@ export const CHROMES: ChromeTheme[] = [
       // The opaque base of the modal's `rgba(15,16,23,0.97)`. Chosen here rather than
       // given: see `panel2`.
       overlay: "#0F1017",
-      // One step above the panel it sits on. Chosen here rather than given: see `panel2`.
+      // One step above the Block card it sits on, which is the design's
+      // `rgba(18,19,26,0.55)` over the well and resolves to `#101117`. Not a step above
+      // `panel`: a Block is in the terminal well and never on a glass panel, and reading
+      // it against `panel` is what made this grey look like a recess the day the panel
+      // took the mockup's lighter value. Chosen here rather than given: see `panel2`.
       blockHover: "#14151D",
       // The amber block's fill and outline, chosen here rather than given: see `panel2`.
       // The design names one amber and no block, and the product draws a pending approval
@@ -755,9 +844,18 @@ export const CHROMES: ChromeTheme[] = [
       // The accent at roughly a third, the same proportion Graphite's pair holds.
       selection: "rgba(139,92,246,0.35)",
       selectionInactive: "rgba(139,92,246,0.18)",
-      // `panel` at 0.72, which is the design's own `rgba(18, 19, 26, 0.72)`.
-      glass: "rgba(18,19,26,0.72)",
-      glassBorder: "rgba(255,255,255,0.08)",
+      // `panel` at 0.82, which is `--panel` on line 15 of `Tervin.dc.html` and line 16 of
+      // `Components.dc.html`. **The two mockups agree and the written spec does not**:
+      // `2026-09-01-tervin-v3-source-spec.md` and the design prompt both carry
+      // `rgba(18, 19, 26, 0.72)`, which is what this token held. The spec wins on facts
+      // and the mockup wins on pixels, and a fill is a pixel.
+      glass: "rgba(23,25,34,0.82)",
+      // The design's one border, `--bd`, at the alpha both mockups write. The 0.08 this
+      // held came from the same written spec as the 0.72 above and was taken on the same
+      // reasoning, which was the wrong reasoning for a colour: over the panel it resolves
+      // to `#23242A` where the mockup's resolves to `#2A2B33`, so the card was dimmer
+      // inside and more weakly outlined at once.
+      glassBorder: "rgba(255,255,255,0.09)",
       glassBlur: "blur(20px) saturate(1.2)",
       gradient: "linear-gradient(135deg, #22D3EE 0%, #8B5CF6 100%)",
       glowCyan: "0 0 24px rgba(34,211,238,0.35)",
@@ -766,6 +864,7 @@ export const CHROMES: ChromeTheme[] = [
       // Section 15's own two figures for the mark: drawn at 0.9 at rest and in full when
       // the pointer is on it. This is the chrome the design was drawn in, so it is the one
       // chrome where the pair differs.
+      markBlend: "screen",
       markGlow: "0.9",
       markGlowHover: "1",
       // Deeper than the flat chromes' 0.42, because this scrim is cast on a near-black
@@ -867,6 +966,10 @@ export const CHROMES: ChromeTheme[] = [
       // The accent, because a flat chrome has one accent and no blend.
       gradient: BRAND.accent,
       ...FLAT_MATERIAL,
+      // Dark ground, so the wordmark's near-black rectangle disappears into it the way it
+      // does under Glow. After the spread, because the flat group is spread over whatever
+      // precedes it.
+      markBlend: "screen",
       // The 14% tint `docs/DESIGN.md` pins for a diff row, now a token rather than a
       // literal at the call site, written from this chrome's own state colours.
       diffAdd: "color-mix(in srgb, #4ADE80 14%, transparent)",
@@ -995,6 +1098,9 @@ export const CHROMES: ChromeTheme[] = [
       // of the two violets, which is what a fill on a light page wants.
       gradient: "#4442D0",
       ...FLAT_MATERIAL,
+      // A light ground: screening the wordmark onto it would erase the mark rather than its
+      // rectangle, which is the one direction this cannot go.
+      markBlend: "normal",
       // This chrome's own green and red at 14%, which are the deep pair a light page
       // needs rather than the values Graphite tints from.
       diffAdd: "color-mix(in srgb, #137A40 14%, transparent)",
@@ -1628,7 +1734,9 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   wellHairline: true,
   wellInk: true,
   wellInk2: true,
+  wellMuted: true,
   wellAcc: true,
+  wellRunning: true,
   wellAmber: true,
   wellCard: true,
   wellGreen: true,
@@ -1643,6 +1751,7 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   glowCyan: true,
   glowViolet: true,
   glowAmber: true,
+  markBlend: true,
   markGlow: true,
   markGlowHover: true,
   scrim: true,
@@ -1908,7 +2017,9 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   set("--tervin-well-hairline", t.wellHairline);
   set("--tervin-well-ink", t.wellInk);
   set("--tervin-well-ink-2", t.wellInk2);
+  set("--tervin-well-muted", t.wellMuted);
   set("--tervin-well-accent", t.wellAcc);
+  set("--tervin-well-running", t.wellRunning);
   set("--tervin-well-amber", t.wellAmber);
   // The four the Block card added. Written here with the rest of the interior rather
   // than in `base.css`, for the reason `WELL_INTERIOR` gives: `chrome.test.ts` measures
@@ -1935,6 +2046,7 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   // An opacity rather than a shadow, because the mark's glow is a blurred copy of the mark
   // itself and a box-shadow follows an element's box rather than its shape. `.tervin-mark`
   // in `base.css` is the one reader of each.
+  set("--tervin-mark-blend", t.markBlend);
   set("--tervin-mark-glow", t.markGlow);
   set("--tervin-mark-glow-hover", t.markGlowHover);
   set("--tervin-scrim", t.scrim);

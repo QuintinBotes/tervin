@@ -188,7 +188,10 @@ describe("the radius vocabulary the overlays read", () => {
     // reader asking which of the two things it had meant.
     expect(resolve("--radius-modal")).not.toBe(resolve("--radius-well"));
     expect(property("\\[data-pane\\]", "border-radius")).toBe("var(--radius-well)");
-    expect(property("\\[data-pane\\]\\[data-focused\\]", "outline")).toBe(
+    // `[data-split] ` in front of it: the ring marks which of two or four panes has the
+    // keyboard, and a window with one pane has nothing for it to distinguish. The rule's
+    // own note in `base.css` carries the argument.
+    expect(property("\\[data-split\\] \\[data-pane\\]\\[data-focused\\]", "outline")).toBe(
       "1.5px solid var(--tervin-well-accent)",
     );
   });

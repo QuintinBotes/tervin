@@ -87,7 +87,7 @@ const RGBA =
  * A translucent colour resolved against the colour behind it, as an opaque hex.
  *
  * Every ratio in this module needs two opaque colours, and the Glow chrome's panel is
- * not one: it is `rgba(18,19,26,0.72)` over the app background, with a blur behind it.
+ * not one: it is `rgba(23,25,34,0.82)` over the app background, with a blur behind it.
  * Nothing could measure it, so before this existed the honest options were to leave the
  * darkest chrome's most-drawn surface unmeasured or to pretend it was the opaque colour
  * underneath the alpha, which is a different colour and reads about a tenth of a point

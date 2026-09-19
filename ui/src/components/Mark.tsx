@@ -104,31 +104,3 @@ export function Mark({ size = 20 }: { size?: number }) {
   );
 }
 
-/**
- * The magnifier in the bar's search field.
- *
- * Here rather than in `App.tsx` because it is the second mark this product draws and the
- * first one lives here — and inline, rather than from an icon set, for the reason
- * `Mark` is inline: an artifact loads no external asset, and a glyph that is one circle
- * and one line does not need a dependency to draw it.
- *
- * `currentColor` and not a token, so it takes the colour of whatever it sits in. The
- * field dims it with the placeholder beside it, and the two must not drift apart.
- */
-export function SearchGlyph({ size = 13 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      // Decorative: the button it sits in is named, and a screen reader announcing
-      // "search image" before "Search or run anything" reads the same word twice.
-      aria-hidden="true"
-      style={{ flex: "none" }}
-    >
-      <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.4" />
-      <path d="M10.5 10.5 L14 14" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
-  );
-}

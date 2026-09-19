@@ -89,9 +89,13 @@ describe("the surface header, which is identical on all eight", () => {
     // this, and that file derives both sets rather than counting readers here.
     // `.wordmark` was the third reader and has left, because the wordmark is an image now.
     expect(declaration(".surface-title", "font-weight")).toBe("600");
-    // No tracking, unlike `.title`: at 22px the size is already doing the work -0.01em
-    // does at 16, and a second adjustment would be a value nobody could see chosen.
-    expect(declaration(".surface-title", "letter-spacing")).toBeNull();
+    // **-0.02em, where this used to assert no tracking at all.** The argument for none was
+    // that at 22px the size already does the work -0.01em does at 16, and that a second
+    // adjustment would be a value nobody could see chosen. `Tervin.dc.html` tracks exactly
+    // the two largest sizes it draws on a surface, the 22px heading at line 104 and the
+    // 24px stat figure at line 120, and tracks both at -0.02em. The value turned out to be
+    // visible as its absence rather than invisible as a choice.
+    expect(declaration(".surface-title", "letter-spacing")).toBe("-0.02em");
   });
 
   it("gives_the_one_line_of_explanation_a_measure_and_the_kicker_no_rule_of_its_own", () => {

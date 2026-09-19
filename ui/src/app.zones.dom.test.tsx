@@ -353,7 +353,7 @@ describe("the bar and the floor, and the asymmetry between them", () => {
 
     // The floor has one, and it is the only band that does.
     expect(chrome(floor).filter((d) => d.startsWith("background"))).toEqual([
-      "background: var(--tervin-raised)",
+      "background: var(--tervin-bg)",
     ]);
   });
 
@@ -416,18 +416,28 @@ describe("the bar and the floor, and the asymmetry between them", () => {
         `The status bar is painted the brightest surface \`${theme.name}\` writes.`,
       ).not.toEqual({ chrome: theme.name, brightest: railToken });
 
-      // And it is still separated from the page, in whichever direction that chrome
-      // moves — down under Paper, up under Graphite. Equal to `--tervin-bg` would be a
-      // band with a line above it and nothing under the line.
-      expect({ chrome: theme.name, same: surfaces[railToken!] === surfaces["--tervin-bg"] }).toEqual(
-        { chrome: theme.name, same: false },
-      );
+      // **The claim that used to be here was that the band is separated from the page,
+      // and it is overturned.** It read: "equal to `--tervin-bg` would be a band with a
+      // line above it and nothing under the line", and it was written when this band was
+      // a `<footer>` across the whole window, lying on the page. It is not that any more:
+      // it is inside the Terminal surface's centre column, and what it is under is the
+      // well. So the separation that matters is from the well, and that is what is
+      // measured. The design composites `rgba(10,11,15,0.7)` over `--well: #0D0E14` to
+      // `#0B0C10`, which is Glow's page to within a step per channel — the design's own
+      // band *is* the page showing through, and a flat chrome has nothing behind it to
+      // show through with.
+      expect({
+        chrome: theme.name,
+        same: surfaces[railToken!] === surfaces["--tervin-well"],
+      }).toEqual({ chrome: theme.name, same: false });
     }
 
     // And the token itself, because three chromes all happening to satisfy the two
-    // measurements above is not the same as the band being painted `panel2`, which is
-    // what Paper Chrome names and what a fourth chrome would have to honour.
-    expect(railToken).toBe("--tervin-raised");
+    // measurements above is not the same as the band being painted the page. It was
+    // `--tervin-raised` until the v3 design pass: under Glow that is `#0E0F16` against a
+    // `#0D0E14` well, one step *above* the thing it sits under where the design is two
+    // below it, which is a floor that reads as a shelf.
+    expect(railToken).toBe("--tervin-bg");
   });
 });
 
@@ -574,7 +584,7 @@ describe("zone 3, the terminal canvas", () => {
     expect(useWorkspace.getState().activeTabId).not.toBe(second);
   });
 
-  it("draws_a_tab_row_with_no_border_background_or_radius_on_any_of_its_four_sides", async () => {
+  it("draws_no_chrome_on_the_row_and_separates_two_tabs_with_a_rule_rather_than_a_gap", async () => {
     await mountApp();
     // A second tab, so that the loop below has an unselected one to look at. With one
     // tab open every tab in the row is the selected tab, the `continue` inside skips it,
@@ -614,80 +624,69 @@ describe("zone 3, the terminal canvas", () => {
       // toolbar the tabs are sitting in, and the well below is the subject of the zone.
       expect({ position, chrome: chrome(strip) }).toEqual({ position, chrome: [] });
 
-      // And every tab that is *not* the selected one, which is the half of the old
-      // claim that survives the redesign. What changed is the selected tab: it now
-      // wears the well's fill and a rule on three of its four sides, so that the strip
-      // and the rectangle below it read as one shape rather than two rows that happen
-      // to be adjacent. See `the_selected_tab_is_the_near_end_of_the_well` below for
-      // what it is allowed to draw. An unselected tab that grew chrome would be back to
-      // a row of buttons competing with the well for the eye.
+      // And no gap, in either arrangement: the rule between two tabs is the separation
+      // now, and a rule with five pixels of nothing on each side of it is a third thing
+      // in the row rather than an edge between two. `.row` declares a real 8px, so the
+      // zero here is cancelling something rather than restating a default.
+      expect({ position, gap: strip.style.gap }).toEqual({ position, gap: "0px" });
+
+      // And every tab that is *not* the selected one.
+      //
+      // **This claim was overturned by the v3 design pass and the old one is written out
+      // here so the change is legible.** It used to be that an unselected tab painted
+      // nothing at all — no fill and four transparent edges — while the selected one
+      // carried a 1px rule on three sides and a 12px panel corner, with the tabs held
+      // apart by a 5px gap. `Tervin.dc.html:203` draws the opposite arrangement: every
+      // tab carries `border-right: 1px solid var(--bd)`, the tabs abut, and there is no
+      // corner anywhere in the strip. The separator moved from the gap to the rule, which
+      // is why an unselected tab now paints one edge; what it still does not paint is a
+      // fill, which is the half of the old claim that was actually about competing with
+      // the well. A 12px panel corner on a 29px control was the other half and it was a
+      // defect on its own account, named in the parent change list against the palette
+      // pill.
       for (const tab of unselected) {
-        // Every colour it names is transparent, which is the claim: a tab that is not
-        // the one you are looking at paints no edge and no fill.
-        const style = (tab as HTMLElement).style;
-        expect({
-          position,
-          background: style.background,
-          sides: [
-            style.getPropertyValue("border-top-color"),
-            style.getPropertyValue("border-right-color"),
-            style.getPropertyValue("border-bottom-color"),
-            style.getPropertyValue("border-left-color"),
-          ],
-        }).toEqual({
+        expect({ position, background: (tab as HTMLElement).style.background }).toEqual({
           position,
           background: "transparent",
-          sides: ["transparent", "transparent", "transparent", "transparent"],
         });
 
-        // What is left after `chrome()` drops everything that paints nothing: a reserved
-        // 1px border and the corner, both carried by every tab whether or not it is
-        // selected. The border has to be reserved rather than absent, or gaining and
-        // losing the selected tab's rule would move the eleven tabs after it sideways;
-        // the corner rounds an edge that is transparent, so it rounds nothing. Neither
-        // is a colour, and a colour is the only thing that could compete with the well.
+        // One rule, on the strip's own axis, so that what separates two tabs is the same
+        // line whichever of the four sides the strip is on. No corner and no reserved
+        // border: every tab carries this edge whether or not it is selected, so gaining
+        // and losing a selection moves nothing sideways.
         expect({ position, chrome: chrome(tab) }).toEqual({
           position,
           chrome: [
-            "border-width: 1px",
-            "border-top-width: 1px",
-            "border-right-width: 1px",
-            "border-bottom-width: 1px",
-            "border-left-width: 1px",
-            "border-style: solid",
-            "border-top-style: solid",
-            "border-right-style: solid",
-            "border-bottom-style: solid",
-            "border-left-style: solid",
-            `border-radius: ${
-              position === "left" || position === "right"
-                ? "var(--radius-panel)"
-                : position === "bottom"
-                  ? "0 0 var(--radius-panel) var(--radius-panel)"
-                  : "var(--radius-panel) var(--radius-panel) 0 0"
-            }`,
+            `${
+              position === "left" || position === "right" ? "border-bottom" : "border-right"
+            }: 1px solid var(--tervin-line)`,
           ],
         });
       }
     }
   });
 
-  it("stands_its_tabs_on_the_edge_the_well_begins_at_and_floats_everything_else", async () => {
+  it("fills_the_strip_with_its_tabs_and_floats_everything_else", async () => {
     await mountApp();
 
     // The half of "the selected tab is the near end of the well" that is about position
-    // rather than about colour. The tab wears the well's fill, opens the border on the
-    // edge that faces the well, and squares the two corners on it — and all three of
-    // those describe a join that only exists if the tab is actually *touching* that
-    // edge. Centred in the strip it floated, and the open edge was an opening onto a
-    // pixel of chrome.
+    // rather than about colour. The tab wears the well's fill and carries the selection
+    // mark on the edge that faces the well, and both describe a join that only exists if
+    // the tab is actually *touching* that edge.
+    //
+    // **The tab used to be a rung shorter than the strip and stood on its lower edge,
+    // leaving a pixel of shoulder above it; that is overturned here.** The design's tab
+    // is the strip's own height (`Tervin.dc.html:201`, `:203` — 36 and 36) with the row
+    // stretched, so the fill runs the whole band and the 2px mark sits exactly on the
+    // line the well starts at. A shoulder is a second edge a pixel away from that line.
     const strip = tabRow();
-    expect(strip.style.alignItems).toBe("flex-end");
+    expect(strip.style.alignItems).toBe("stretch");
     const tab = strip.querySelector<HTMLElement>('[role="tab"]')!;
-    // Shorter than the strip, which is what leaves the shoulder above it. Written as the
-    // two rungs rather than as numbers, so a change to either fails here and in
-    // `design-doc.test.ts` together.
-    expect(tab.style.height).toBe("var(--h-28)");
+    // One rung for both, written as the token rather than as a number so that the strip
+    // and its tabs cannot move apart. The rung itself is 29 against the design's 36 and
+    // is `base.css`'s to move: `--pane-head-h`, `docs/DESIGN.md`'s Geometry table and
+    // `design/components.test.ts` all read it.
+    expect(tab.style.height).toBe("var(--tabstrip-h)");
     expect(strip.style.height).toBe("var(--tabstrip-h)");
 
     // And everything in the row that is not a tab is centred instead, because it has no
@@ -776,12 +775,26 @@ describe("zone 3, the terminal canvas", () => {
     expect(document.querySelector('[data-testid="explorer-column"]')).not.toBeNull();
   });
 
-  it("the_selected_tab_is_the_near_end_of_the_well_and_opens_the_edge_that_faces_it", async () => {
+  it("the_selected_tab_is_the_near_end_of_the_well_and_marks_the_edge_that_faces_it", async () => {
     await mountApp();
+    // A second tab, so the last assertion in the loop — that an unselected tab carries no
+    // mark — is a walk over something rather than over an empty list.
+    act(() => {
+      const store = useWorkspace.getState();
+      store.addTab();
+      store.addPane(pane("pane_unmarked"));
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelectorAll('[data-testid="pane-tab-strip"] [role="tab"]').length,
+      ).toBe(2),
+    );
 
-    for (const [position, open, corner] of [
-      ["top", "border-bottom-color", "var(--radius-panel) var(--radius-panel) 0 0"],
-      ["bottom", "border-top-color", "0 0 var(--radius-panel) var(--radius-panel)"],
+    for (const [position, edge] of [
+      ["top", "bottom"],
+      ["bottom", "top"],
+      ["left", "right"],
+      ["right", "left"],
     ] as const) {
       act(() =>
         useWorkspace.setState((s) => ({
@@ -796,31 +809,44 @@ describe("zone 3, the terminal canvas", () => {
       // background and the chrome's text would be unreadable in exactly one theme.
       expect(tab.style.background).toBe("var(--tervin-well)");
       expect(tab.style.color).toBe("var(--tervin-well-ink)");
-      expect(tab.style.borderRadius).toBe(corner);
-      // Three sides ruled, and the fourth open, because the well continues through it.
-      // Read one side at a time, which is how the tab writes them: a `border` shorthand
-      // holding a `var()` becomes a pending substitution as soon as one of its longhands
-      // disagrees, and CSSOM then serialises every property it covers as an empty string
-      // — so the three ruled sides would be asserted against nothing and would pass
-      // however they were actually drawn.
-      expect(tab.style.borderWidth).toBe("1px");
-      expect(tab.style.borderStyle).toBe("solid");
-      for (const side of [
-        "border-top-color",
-        "border-right-color",
-        "border-bottom-color",
-        "border-left-color",
-      ]) {
-        expect({ position, side, colour: tab.style.getPropertyValue(side) }).toEqual({
+      // No corner anywhere on it. The design draws none (`Tervin.dc.html:203`), and the
+      // 12px this used to carry was `--radius-panel` on a 29px control, which is a panel's
+      // corner on something that is not a panel.
+      expect({ position, corner: tab.style.borderRadius }).toEqual({ position, corner: "" });
+
+      // The 2px gradient along the edge that faces the well, which is the design's own
+      // active mark (`Tervin.dc.html:206`, `:595`). A gradient on a *selected* element is
+      // what `DESIGN.md` permits — state and focus only — and it is drawn as a child
+      // rather than as a border so that it does not change the box the tabs after it are
+      // laid out in.
+      const mark = tab.querySelector<HTMLElement>("[data-tab-mark]");
+      expect(mark, `the selected tab carries no mark with the strip on ${position}`).not.toBeNull();
+      expect({ position, fill: mark!.style.background }).toEqual({
+        position,
+        fill: "var(--tervin-gradient)",
+      });
+      // Two pixels thick across the strip's own axis, and pinned to the edge that faces
+      // the well. The thickness is a width down the side of the window and a height
+      // along the top or the bottom of it, which is the one arrangement rotated.
+      const thickness = position === "left" || position === "right" ? "width" : "height";
+      expect({ position, edge: mark!.style[edge], thick: mark!.style[thickness] }).toEqual({
+        position,
+        edge: "0px",
+        thick: "2px",
+      });
+
+      // And no unselected tab draws one, which is what makes it a mark rather than a
+      // decoration on the row.
+      for (const other of tabRow().querySelectorAll('[role="tab"][aria-selected="false"]')) {
+        expect({ position, marks: other.querySelectorAll("[data-tab-mark]").length }).toEqual({
           position,
-          side,
-          colour: side === open ? "transparent" : "var(--tervin-line)",
+          marks: 0,
         });
       }
     }
   });
 
-  it("says_which_tab_is_selected_in_weight_and_colour_as_well_as_in_the_fill", async () => {
+  it("says_which_tab_is_selected_without_changing_the_width_of_any_tab", async () => {
     await mountApp();
     act(() => {
       const store = useWorkspace.getState();
@@ -841,10 +867,16 @@ describe("zone 3, the terminal canvas", () => {
     const selected = tabs.filter((t) => t.getAttribute("aria-selected") === "true");
     expect(selected).toHaveLength(1);
 
-    // The fill is what joins the tab to the well; the weight and the colour are what
-    // say which tab is selected, and they are still here on their own account. A state
-    // carried by a background alone is a state told by colour, which `DESIGN.md`
-    // refuses — and a fill is exactly what a hovered row will one day also draw.
+    // The fill is what joins the tab to the well and the ink is what says which tab it
+    // is. **The weight that used to be the third channel is gone, and this is the claim
+    // that replaced it.** It was 600 on the selected tab and it cost no layout while the
+    // label was monospaced — 600 and 400 draw on one advance there. The label is the
+    // interface's proportional face now, which is the design's (`Tervin.dc.html:203`
+    // sets a size and no family, and `:593` sets no weight), and in a proportional face
+    // the weight is a width: the tab gaining it and the tab losing it would both change
+    // size on every switch, sliding every tab after them under a pointer that had not
+    // moved. A state told by colour alone is what `DESIGN.md` refuses, and that is not
+    // what is left — the 2px mark asserted above is a position, not a hue.
     for (const tab of tabs) {
       const isSelected = tab.getAttribute("aria-selected") === "true";
       expect({
@@ -853,10 +885,123 @@ describe("zone 3, the terminal canvas", () => {
         colour: tab.style.color,
       }).toEqual({
         selected: isSelected,
-        weight: isSelected ? "600" : "400",
+        weight: "",
         colour: isSelected ? "var(--tervin-well-ink)" : "var(--tervin-muted)",
       });
     }
+  });
+
+  it("says_what_a_tabs_panes_are_doing_in_a_shape_and_not_only_in_a_colour", async () => {
+    await mountApp();
+    const paneId = firstPaneId();
+    const marker = () =>
+      tabRow().querySelector<HTMLElement>('[role="tab"] [data-tab-activity]')!;
+    const read = () => ({
+      glyph: marker().textContent,
+      tone: marker().className,
+      said: marker().getAttribute("aria-label"),
+    });
+
+    // **Why this is a glyph and not the 5px dot it replaced.** The dot carried five
+    // states in five colours and no shape, which is `CLAUDE.md`'s "colour as the only
+    // statement of a state": the sentence existed in `title` and `aria-label` and nowhere
+    // a sighted reader could see it. The design's own tab marker is a bracketed mono
+    // glyph for exactly that reason — it is readable at 10.5px because the brackets give
+    // it an outline — and the colour is a second channel rather than the only one.
+    //
+    // **The fact it carries is activity, not worktree dirtiness.** The design's glyph is
+    // the porcelain's (`Tervin.dc.html:476-478`), and that fact is already on screen once,
+    // in the top bar's git chip, at the same `[!?]`. A tab is a pane tree rather than a
+    // repository — several tabs can sit in one worktree and a pane that has `cd`-ed out
+    // of the project sits in none — so a dirty mark per tab would be one fact drawn N
+    // times while the bell, the running command and the finish, which are per-tab and are
+    // news, had nowhere left to go.
+    expect(read(), "a resting tab").toEqual({
+      glyph: "[ ]",
+      tone: "tone-muted",
+      said: null,
+    });
+
+    // The ladder, in the order it is answered, each rung outranking the one below it.
+    act(() =>
+      useWorkspace.setState((s) => ({
+        panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, exited: true } },
+      })),
+    );
+    await waitFor(() =>
+      expect(read(), "a pane that has exited").toEqual({
+        glyph: "[×]",
+        tone: "tone-muted",
+        said: "A pane in this tab has exited",
+      }),
+    );
+
+    act(() =>
+      useWorkspace.setState({
+        finishedBlocks: {
+          [paneId]: { blockId: "b1", paneId, command: "pnpm test", status: "failed" },
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(read(), "a command that failed out of sight").toEqual({
+        glyph: "[✗]",
+        tone: "tone-red",
+        said: "Finished (failed): pnpm test",
+      }),
+    );
+
+    act(() =>
+      useWorkspace.setState({
+        finishedBlocks: {
+          [paneId]: { blockId: "b1", paneId, command: "pnpm test", status: "succeeded" },
+        },
+      }),
+    );
+    await waitFor(() => expect(read().glyph, "a command that succeeded").toBe("[✓]"));
+    expect(read().tone).toBe("tone-green");
+
+    act(() =>
+      useWorkspace.setState({
+        runningBlocks: {
+          b2: { blockId: "b2", paneId, command: "cargo build", startedAt: 1 },
+        },
+      }),
+    );
+    await waitFor(() =>
+      expect(read(), "a command still running").toEqual({
+        glyph: "[…]",
+        tone: "tone-teal",
+        said: "Still running: cargo build",
+      }),
+    );
+
+    act(() =>
+      useWorkspace.setState((s) => ({
+        panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, bell: true } },
+      })),
+    );
+    await waitFor(() =>
+      expect(read().glyph, "a program ringing the bell outranks the rest").toBe("[!]"),
+    );
+    expect(read().tone).toBe("tone-amber");
+  });
+
+  it("sets_a_tab_label_in_the_interface_face_and_its_marker_in_the_chromes_own_mono", async () => {
+    await mountApp();
+    const tab = tabRow().querySelector<HTMLElement>('[role="tab"]')!;
+
+    // The design's tab label inherits the sheet's sans (`Tervin.dc.html:203` sets a size
+    // and no family); ours set `--font-mono`, which is the face the *user* chose for
+    // their shell. A tab is chrome, and chrome is not drawn in the terminal's face.
+    expect(tab.style.fontFamily, "the tab label is still in the terminal's face").toBe("");
+    expect(tab.style.fontSize).toBe("var(--text-control)");
+
+    // The marker beside it is machine vocabulary and stays monospaced, in the chrome's
+    // own mono rather than the terminal's: the glyph vocabulary includes ✓ and ✗, and a
+    // user's shell font is not required to have either.
+    const marker = tab.querySelector<HTMLElement>("[data-tab-activity]")!;
+    expect(marker.style.fontFamily).toBe("var(--font-meta)");
   });
 
   it("bounds_the_well_and_gives_the_pane_box_the_same_corner", async () => {

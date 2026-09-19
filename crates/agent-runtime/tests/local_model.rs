@@ -35,6 +35,7 @@ enum Behaviour {
 
 struct Endpoint {
     base_url: String,
+    behaviour: Arc<tokio::sync::Mutex<Behaviour>>,
     /// How many chat completions were requested, for multi-turn assertions.
     turns: Arc<AtomicUsize>,
     /// The request bodies received, so the conversation sent can be inspected.
@@ -56,17 +57,19 @@ async fn endpoint(models: &[&str], behaviour: Behaviour) -> Endpoint {
 
     let turns = Arc::new(AtomicUsize::new(0));
     let bodies = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let behaviour = Arc::new(tokio::sync::Mutex::new(behaviour));
 
     {
         let turns = turns.clone();
         let bodies = bodies.clone();
+        let behaviour = behaviour.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     break;
                 };
                 let model_json = model_json.clone();
-                let behaviour = behaviour.clone();
+                let behaviour = behaviour.lock().await.clone();
                 let turns = turns.clone();
                 let bodies = bodies.clone();
 
@@ -169,6 +172,7 @@ async fn endpoint(models: &[&str], behaviour: Behaviour) -> Endpoint {
 
     Endpoint {
         base_url: format!("http://127.0.0.1:{port}/v1"),
+        behaviour,
         turns,
         bodies,
     }
@@ -233,6 +237,184 @@ fn text_of(events: &[TervinEvent]) -> String {
 }
 
 // ---------------------------------------------------------------------- tests
+
+#[tokio::test]
+async fn local_launch_choices_reuse_observed_models_and_name_the_scrubbed_endpoint() {
+    let server = probe_server(
+        0,
+        vec![("/v1/models", models_body(&["qwen3-8b", "org/llama-3.3"]))],
+    )
+    .await;
+    let shown = format!("http://127.0.0.1:{}/v1", server.port);
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://someone:hunter2@127.0.0.1:{}/v1", server.port),
+    );
+    assert!(runtime.launch_options().models.is_empty());
+    assert!(server.paths().await.is_empty());
+    assert!(runtime.discover().await.available);
+    let paths = server.paths().await;
+
+    let choices = runtime.launch_options().models;
+    assert_eq!(
+        choices
+            .iter()
+            .map(|row| row.value.as_str())
+            .collect::<Vec<_>>(),
+        ["", "qwen3-8b", "org/llama-3.3"]
+    );
+    assert_eq!(choices[0].label, "Profile default");
+    for choice in choices {
+        if !choice.value.is_empty() {
+            assert_eq!(choice.label, choice.value);
+        }
+        assert_eq!(choice.note.as_deref(), Some(shown.as_str()));
+    }
+    assert_eq!(
+        server.paths().await,
+        paths,
+        "reading choices sent a request"
+    );
+    server.stop().await;
+    assert_eq!(runtime.launch_options().models.len(), 3);
+}
+
+#[tokio::test]
+async fn local_model_choices_replace_the_previous_probe_and_clear_after_failed_refreshes() {
+    let server = probe_server(0, vec![("/v1/models", models_body(&["first"]))]).await;
+    let port = server.port;
+    let runtime = LocalModelRuntime::custom(
+        "test-local",
+        "Test model",
+        format!("http://127.0.0.1:{port}/v1"),
+    );
+    assert!(runtime.discover().await.available);
+    assert_eq!(runtime.launch_options().models[1].value, "first");
+    server.stop().await;
+
+    // A valid replacement, an HTTP error, a malformed body and an empty list
+    // all replace what the previous probe observed rather than preserving it.
+    for routes in [
+        Vec::new(),
+        vec![("/v1/models", "not JSON".into())],
+        vec![("/v1/models", models_body(&[]))],
+    ] {
+        let server = probe_server(port, vec![("/v1/models", models_body(&["second"]))]).await;
+        assert!(runtime.discover().await.available);
+        let choices = runtime.launch_options().models;
+        assert_eq!(choices.len(), 2);
+        assert_eq!(choices[1].value, "second");
+        server.stop().await;
+
+        let server = probe_server(port, routes).await;
+        assert!(!runtime.discover().await.available);
+        assert!(runtime.launch_options().models.is_empty());
+        server.stop().await;
+    }
+
+    let server = probe_server(port, vec![("/v1/models", models_body(&["last"]))]).await;
+    assert!(runtime.discover().await.available);
+    assert_eq!(runtime.launch_options().models.len(), 2);
+    server.stop().await;
+    assert!(!runtime.discover().await.available);
+    assert!(runtime.launch_options().models.is_empty());
+}
+
+#[tokio::test]
+async fn local_session_reports_no_model_before_the_endpoint_reports_one() {
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", "http://127.0.0.1:1");
+    let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
+    config.model = Some("requested-alias".into());
+    let launched = runtime.launch(config).await.expect("launch failed");
+    assert_eq!(launched.session.session_metadata().model, None);
+}
+
+#[tokio::test]
+async fn local_session_uses_the_sse_model_report_and_sends_an_unknown_requested_alias() {
+    let reported = "data: {\"model\":\"served-model\",\"choices\":[]}\n\n";
+    let (head, tail) = reported.split_at(reported.len() / 2);
+    let endpoint = endpoint(
+        &["loaded"],
+        Behaviour::Stream(vec![
+            head.into(),
+            tail.into(),
+            "data: {\"model\":null,\"choices\":[]}\n\n".into(),
+            "data: {\"model\":\" \",\"choices\":[]}\n\n".into(),
+            delta("done"),
+            "data: {\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\n".into(),
+            "data: [DONE]\n\n".into(),
+        ]),
+    )
+    .await;
+    let runtime = LocalModelRuntime::custom("test-local", "Test model", &endpoint.base_url);
+    let mut config = LaunchConfig::new(ThreadId::new(), "/tmp").with_prompt("hi");
+    config.model = Some("unknown-requested-alias".into());
+    let mut launched = runtime.launch(config).await.expect("launch failed");
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the turn never ended");
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("served-model")
+    );
+    let bodies = endpoint.bodies.lock().await;
+    let request: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert_eq!(request["model"], "unknown-requested-alias");
+    let cost = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::CostUpdated { snapshot } => Some(snapshot),
+            _ => None,
+        })
+        .expect("no cost.updated");
+    assert_eq!(cost.model.as_deref(), Some("served-model"));
+}
+
+#[tokio::test]
+async fn local_session_forgets_the_previous_model_report_when_a_new_turn_says_nothing() {
+    let endpoint = endpoint(
+        &["loaded"],
+        Behaviour::Stream(vec![
+            "data: {\"model\":\"served-model\",\"choices\":[]}\n\n".into(),
+            delta("first answer"),
+            "data: [DONE]\n\n".into(),
+        ]),
+    )
+    .await;
+    let mut launched = launch(&endpoint, "hi").await;
+    let _ = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the first turn never ended");
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("served-model")
+    );
+
+    *endpoint.behaviour.lock().await = Behaviour::Stream(vec![
+        delta("second answer"),
+        "data: {\"usage\":{\"prompt_tokens\":4,\"completion_tokens\":2}}\n\n".into(),
+        "data: [DONE]\n\n".into(),
+    ]);
+    launched
+        .session
+        .send_input("again".into(), Vec::new())
+        .await
+        .unwrap();
+    assert_eq!(launched.session.session_metadata().model, None);
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut launched))
+        .await
+        .expect("the second turn never ended");
+    assert_eq!(launched.session.session_metadata().model, None);
+    let cost = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::CostUpdated { snapshot } => Some(snapshot),
+            _ => None,
+        })
+        .expect("no cost.updated");
+    assert_eq!(cost.model, None);
+}
 
 #[tokio::test]
 async fn discovery_reports_the_models_the_server_actually_has() {
@@ -358,7 +540,7 @@ async fn token_counts_are_reported_but_no_price_is_invented() {
         "a local model has no price: {:?}",
         cost.total_cost_usd
     );
-    assert_eq!(cost.model.as_deref(), Some("m"));
+    assert_eq!(cost.model, None, "the endpoint sent no model report");
 }
 
 #[tokio::test]
