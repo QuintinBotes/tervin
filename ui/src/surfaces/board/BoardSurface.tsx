@@ -272,6 +272,17 @@ function BoardColumns({ board }: { board: BoardView }) {
           key={column.id}
           column={column}
           reason={targets.find((target) => target.column.id === column.id)?.reason ?? null}
+          // **This reserves real height at rest and the Board shows a gap for it**, about
+          // 114px between every column's head and its first card, photographed at 1440 on
+          // 2026-09-20. Reserving it only during a drag was tried and is worse: the space
+          // would then *appear* at pointerdown and push the cards out from under the
+          // pointer, which is what `pickup_uses_reserved_refusal_space_…` exists to forbid.
+          //
+          // The fix is to stop it participating in flow at all — `onOver`'s own comment
+          // says a refusal "remains a sentence in the header", and an absolutely positioned
+          // sentence near the head needs no reservation. Recorded in
+          // `docs/superpowers/TODO.md` rather than taken here, because it is a layout
+          // change to a surface the design has moved on.
           refusalSpace={board.refuseColumn(COLUMNS[0]!, "in_review")}
           menuDismissal={menuDismissal}
           launchCard={board.launchCard}

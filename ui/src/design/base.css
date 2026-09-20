@@ -3599,7 +3599,10 @@ kbd {
 /* ------------------------------------------------------- the Block card, form A */
 
 /*
- * The four elements xterm hands back for a Block, and what each of them may be.
+ * The three elements xterm hands back for a Block, and what each of them may be.
+ *
+ * Four until 2026-09-20, when the collapse went and took its curtain with it. R17 in
+ * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is the record.
  *
  * `ui/src/terminal/blockcards.ts` registers the decorations and adds these classes from
  * `onRender`; every rule here is about an element the terminal owns and this stylesheet
@@ -3617,10 +3620,13 @@ kbd {
 /*
  * The header's own element, which is the decoration xterm made.
  *
- * `pointer-events: none` is the whole reason the header is not one button the way the
- * design draws it. This element covers a real row of a real terminal, so a control across
- * its width would mean a drag that began on the prompt row selected nothing; the chevron
- * below turns them back on for itself and nothing else does.
+ * `pointer-events: none`, and since 2026-09-20 nothing inside it turns them back on. This
+ * element covers a real row of a real terminal, so anything here that took a press would
+ * mean a drag that began on the prompt row selected nothing. The one thing that used to was
+ * the collapse chevron, and R17 in
+ * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is why it is gone: a decoration
+ * cannot take a row's height away, so the fold it offered was a curtain over rows that kept
+ * their height and reclaimed no space at all.
  */
 .block-card-header-slot {
   pointer-events: none;
@@ -3714,8 +3720,8 @@ kbd {
   margin-left: calc(-3px - var(--block-card-gutter));
   width: calc(100% + 3px + var(--block-card-gutter) + var(--sp-7));
   /* Twelve from the card's inner edge, which is the design's header inset and is measured
-     from the accent rather than from column zero — so the chevron sits above the gutter and
-     not above the output, which is exactly where `Tervin.dc.html:219` draws it. */
+     from the accent rather than from column zero — so the row's first element sits above the
+     gutter and not above the output, which is where `Tervin.dc.html:219` insets it. */
   padding: 0 var(--sp-5);
   background: var(--tervin-well-card);
   border-top: 1px solid var(--block-card-edge);
@@ -3731,58 +3737,17 @@ kbd {
 }
 
 /*
- * A card that is nothing but this row: collapsed, or a command that wrote no output.
+ * A card that is nothing but this row: a command that wrote no output.
  *
  * The box draws the other three edges over the rows under the header, and here there are
- * none to draw them over — a collapsed Block's are behind a curtain and a one-row Block
- * has none at all. So the row closes the card itself, which is also the shape the design
- * draws a collapsed card in.
+ * none to draw them over. So the row closes the card itself. It used to have a second
+ * reader — a collapsed Block, whose rows were behind a curtain — and that reader went with
+ * the collapse on 2026-09-20; the rule stays because a one-row Block is the case it was
+ * always also about.
  */
 .block-card-header[data-closed] {
   border-radius: var(--radius-card);
   border-bottom-color: var(--block-card-edge);
-}
-
-/*
- * The one control in the row, and the only thing in it a pointer can reach.
- *
- * **It stays at the well's second ink where the design's chevron is a third rung, and
- * the well has no third rung to move it to.** `Tervin.dc.html:220` draws this in `--mut`,
- * one below the `--ink2` it puts the command on. The well's interior is pinned at two
- * inks, and a third is not a declaration here: it is a token in `themes.ts` that every
- * chrome has to write identically, plus a row in `design/contrast.test.ts`'s family table,
- * because that file requires every colour this sheet draws text in to be a placed token
- * and refuses a `color-mix` outright. Both files belong to somebody else; the edit is
- * written out in `task-t2-report.md`.
- */
-.block-card-toggle {
-  pointer-events: auto;
-  display: grid;
-  place-items: center;
-  flex: none;
-  padding: 0;
-  background: none;
-  border: 0;
-  /* A rung below `ink-2`: the design gives this row five inks and the chevron is the
-     quietest of them. `--tervin-well-muted` measures 4.68 on the card. */
-  color: var(--tervin-well-muted);
-  cursor: pointer;
-}
-
-/*
- * The chevron, pointing at the body when the body is there.
- *
- * A rotation rather than a second glyph, which is what `IconChevron`'s own comment asks
- * for: one path, and the state is the transform. `--motion-fast` because this is the
- * shortest rung and the thing being timed is 90 degrees of an 11px glyph.
- */
-.block-card-chevron {
-  transform: rotate(-90deg);
-  transition: transform var(--motion-fast) ease;
-}
-
-.block-card-chevron.is-open {
-  transform: rotate(0deg);
 }
 
 /*
@@ -3876,12 +3841,14 @@ kbd {
  * `--text-meta` because the design writes 11.5px here and this used to inherit the row's
  * 10.5px by setting no size at all — a rung small, on the one figure in the row that is
  * a number somebody reads rather than a label they recognise. `tabular` is on the element.
- * Its ink is the chevron's and is a rung above the design's for the reason written there.
  */
 .block-card-duration {
   flex: none;
   font-size: var(--text-meta);
-  /* The same rung as the chevron, and for the same reason: see `.block-card-toggle`. */
+  /* `--tervin-well-muted`, the well's own quietest ink and where `Tervin.dc.html:223` puts
+     this figure. It measures 4.68 on the card. The same rung carries the per-row time in
+     `.block-card-time`; it carried the collapse chevron too, until that control went on
+     2026-09-20. */
   color: var(--tervin-well-muted);
 }
 
@@ -4036,7 +4003,21 @@ kbd {
 .block-card-box {
   position: absolute;
   top: 3px;
-  bottom: 3px;
+  /*
+   * **Negative, and this is the whole of the foot the design draws.** The design gives a
+   * Block's body 12px under its last line (`Tervin.dc.html:229`). A card here is bound to
+   * the grid, and the row under its last one is the next prompt — so the only space that
+   * can be taken is the leading: the few pixels between a row's band and its glyphs.
+   *
+   * Reclaiming this card's own 3px inset and two of the next row's leading is what is
+   * available. Past that the border crosses the prompt's ascenders, which is the same
+   * ceiling and the same reason as the 3px between cards — R1, measured against
+   * descenders rather than reasoned about.
+   *
+   * **It wants R4's check before it is trusted at every size**: leading is a fraction of
+   * the cell, so what clears at 14px may not at 12. Photographed at 14 only.
+   */
+  bottom: -2px;
   /* The same two edges the header takes, and for the same reason: the accent, the stamp
      gutter, and the pane's trailing padding. The three terms are `--block-card-gutter`'s
      own docblock. */
@@ -4098,40 +4079,6 @@ kbd {
 }
 
 /*
- * A collapsed card is the header and nothing else, so neither of these is drawn.
- *
- * The rows under the header are behind a curtain, and a border around them or a bar down
- * their side would be the card claiming a body it has just hidden. The header keeps the
- * bar for its own row as its `border-left` and closes the card there.
- */
-.block-card-accent-slot[data-collapsed] .block-card-box,
-.block-card-accent-slot[data-collapsed] .block-card-accent {
-  display: none;
-}
-
-/*
- * The curtain over a collapsed Block's body.
- *
- * Opaque, because the rows are still in the buffer at their full height and covering them
- * is the only collapse a single terminal instance has. `pointer-events: none` so a drag
- * still selects the text underneath; what it cannot do is let that selection show, which is
- * what a card drawn as a terminal of its own would have bought; `docs/PERFORMANCE.md`
- * records what that cost instead.
- *
- * `--tervin-well` and not `--tervin-well-card`, so a collapsed Block reads as the grid
- * closing over it rather than as a card with nothing in it.
- *
- * **The hairline under it is gone.** It marked where the collapsed Block's rows ended
- * while the card had no box, and the card now closes at its own header: an edge twenty
- * rows below a card that has already ended is a second, contradictory answer to where the
- * Block stops.
- */
-.block-card-curtain {
-  pointer-events: none;
-  background: var(--tervin-well);
-}
-
-/*
  * When Tervin received one row of a Block, drawn on that row's own tint.
  *
  * **What it says, said here as well as at its writer, because a reader of this sheet is
@@ -4158,11 +4105,12 @@ kbd {
  * width to decide whether the figure fits.
  *
  * **It takes pointer events, where `.block-card-header-slot` above refuses them, and the
- * difference is what each of them is.** The header carries a control, and a control across
- * a terminal row means a drag that began on the prompt row selected nothing. This carries
- * a `title`, which is the sentence that says the figure is an arrival and not the
- * program's own clock — and a `title` on an element nothing can hover is a claim with no
- * reader. Nothing here stops an event: xterm registers its `mousedown` on `.xterm`, which
+ * difference is what each of them is.** The header is drawn across a terminal row somebody
+ * drags a selection through, and anything on it that took a press would swallow that drag.
+ * This is outside the grid and carries a `title`, which is the sentence that says the figure
+ * is an arrival and not the program's own clock — and a `title` on an element nothing can
+ * hover is a claim with no reader. Nothing here stops an event either: xterm registers its
+ * `mousedown` on `.xterm`, which
  * is an ancestor of every decoration, so the press bubbles and a selection starting on
  * these columns behaves as it does over a bare row. It is also outside the grid now, so a
  * press on it was never over a cell to begin with.

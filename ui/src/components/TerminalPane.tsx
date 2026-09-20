@@ -155,7 +155,6 @@ import {
   cardsOn,
   cardsVersion,
   closeCard,
-  collapse,
   disposeCardsOn,
   openCard,
   sealCard,
@@ -2962,16 +2961,16 @@ interface ContextMenuState {
    * The finished Block the press landed in, or null for the live shell.
    *
    * An id rather than the terminal, so nothing holds a `Terminal` in React state: the menu
-   * outlives a frame and a card can be collapsed while it is open, and an id resolves to
-   * whatever is there when a row is actually run.
+   * outlives a frame and a card can be re-anchored or disposed while it is open, and an id
+   * resolves to whatever is there when a row is actually run.
    */
   blockId: string | null;
   /**
    * Why this menu can act on no rows, or null.
    *
-   * Set only for a card with nothing drawn under its header, which is a collapsed Block or
-   * one whose rows were never captured. It is drawn on the row it dims, because a dim
-   * control with no reason is what the design rejects by name.
+   * Set only for a card with nothing drawn under its header, which is a Block whose rows
+   * were never captured. It is drawn on the row it dims, because a dim control with no
+   * reason is what the design rejects by name.
    */
   absent: string | null;
   /**
@@ -4276,7 +4275,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       }
       // The same marker, read a second way. `handles.marks` is the navigation index
       // that Command-Up and Command-Down walk and `lib/blocknav` reads; the card
-      // registry is keyed by Block id and knows about status, rows and a collapse.
+      // registry is keyed by Block id and knows about status and rows.
       // Kept apart rather than merged, so a change to how a Block is drawn cannot take the
       // chord's index with it.
       openCardForStart(block, marker, onNormalBuffer, ordinal);
@@ -5572,7 +5571,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           A portal per card rather than a component tree of its own, because the element is
           the decoration's and this is the only way React may write into one. The list is
           published by the registry through `useSyncExternalStore`, and it changes when a
-          Block starts, ends, collapses or scrolls into view for the first time, and never
+          Block starts, ends, grows or scrolls into view for the first time, and never
           on the `onRender` that fires for every decoration on every frame, which is what
           keeps the invariant: what changes per frame does not live in React.
         */}
@@ -5582,7 +5581,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               command={card.command}
               status={card.status}
               durationMs={card.durationMs}
-              collapsed={card.collapsed}
               agent={card.agent}
               role={card.role}
               beganBeforeScrollback={card.beganBeforeScrollback}
@@ -5592,7 +5590,6 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               // registry is holding, and the ceiling is the only thing that makes it
               // differ from the Block's rows once the card has caught up with its output.
               filledRows={card.fillBounded ? card.tints.length : null}
-              onToggle={() => collapse(card.blockId)}
             />,
             card.element!,
             card.blockId,

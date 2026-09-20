@@ -19,7 +19,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import {
@@ -1371,7 +1371,15 @@ describe("a Block becoming a card in a mounted pane", () => {
     expect(cards()[0]!.status).toBe("running");
   });
 
-  it("collapses_and_expands_from_the_header_without_touching_the_buffer", async () => {
+  it("draws_a_header_with_nothing_in_it_a_press_can_land_on", async () => {
+    // **This replaces `collapses_and_expands_from_the_header_without_touching_the_buffer`,
+    // and the claim is inverted rather than dropped.** That test clicked the header's
+    // chevron and asserted a curtain went up over the rows with the buffer untouched. R17
+    // in `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` deleted the control: a
+    // decoration cannot take a row's height away, so the curtain hid a finished command's
+    // output and reclaimed none of the space it occupied. What is held here now is that the
+    // header the pane really portals carries no control at all, which is what keeps a drag
+    // that begins on the prompt row reaching the grid.
     await atAPrompt();
     emit("block://started", summary({}));
     output("seq 2\r\n" + COMMAND_START);
@@ -1380,24 +1388,15 @@ describe("a Block becoming a card in a mounted pane", () => {
     emit("block://finished", summary({ status: "succeeded", exit_code: 0, duration_ms: 40 }));
     await waitFor(() => expect(cards()[0]!.rows).toBeGreaterThan(2));
 
-    const before = buffer();
-    const toggle = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid="block-card-toggle"]');
-      if (!el) throw new Error("the card's header drew no collapse control");
+    const header = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(".block-card-header");
+      if (!el) throw new Error("the pane portalled no header into the decoration");
       return el;
     });
-
-    fireEvent.click(toggle);
-    await waitFor(() => expect(cards()[0]!.collapsed).toBe(true));
-    // A curtain over the rows, and the rows still in the buffer behind it. That is the
-    // only collapse a single terminal instance has, and the cost the deleted prototype was
-    // measured against: `docs/PERFORMANCE.md` records what the alternative cost instead.
-    expect(cards()[0]!.curtain).not.toBeNull();
-    expect(buffer()).toBe(before);
-
-    fireEvent.click(toggle);
-    await waitFor(() => expect(cards()[0]!.collapsed).toBe(false));
-    expect(cards()[0]!.curtain).toBeNull();
+    expect(header.textContent).toContain("pnpm test");
+    expect(header.querySelectorAll("button, a, input, select, textarea, [tabindex]")).toHaveLength(
+      0,
+    );
   });
 
   /**

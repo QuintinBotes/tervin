@@ -2090,7 +2090,8 @@ spell.
 
 The v3 design draws each command as a glass card: an accent bar down its side, an 18px header row
 with a role, a command, a duration and a status pill, a tinted body, a collapse, and file paths in
-cyan. Decision 37 of the specification is *decorations first, measured, with the two-instance
+cyan. **The collapse is the one of those this tree does not draw**, and the second bullet below is
+why. Decision 37 of the specification is *decorations first, measured, with the two-instance
 variant as the second prototype*, and this is the first of the two and the one that ships: the owner
 chose it on the measurements on 2026-09-13 and the second was deleted, so there is no setting between
 them any more. It is `ui/src/terminal/blockcards.ts`, `BlockHeader.tsx` and `pathdecorations.ts`.
@@ -2101,10 +2102,10 @@ glyph canvases at `z-index` 6 or 7. A registration that *also* carries `backgrou
 `foregroundColor` overrides the colour of the cells on the marker's own row, inside the renderer,
 under the glyphs. `height` is read in exactly one place in xterm's tree and that place is the
 element's pixel height, so it does nothing at all to the colour override: painting a card behind N
-rows is N decorations on N markers, each at `width: term.cols`. The header, the accent bar and the
-curtain are the first mechanism; the card's fill and the cyan paths are the second.
+rows is N decorations on N markers, each at `width: term.cols`. The header and the accent bar are
+the first mechanism; the card's fill and the cyan paths are the second.
 
-**Four things it cannot do, and what is drawn instead.**
+**Four things it cannot do, and what is drawn instead — or, in one case, not drawn at all.**
 
 - **It cannot insert vertical space.** There is no row between two buffer lines, so the header is
   drawn *over* the row the shell wrote its prompt on, which is the row `block://started` marks. The
@@ -2112,12 +2113,21 @@ curtain are the first mechanism; the card's fill and the cyan paths are the seco
   does not stay is *visible*: `.block-card-header` is opaque `--tervin-well-card` across
   `width: term.cols` on the top layer, so a selection that covers the command line is painted over
   while it is drawn. The text can still be selected, copied, searched and serialised; it cannot be
-  seen while the card is there, which is the same cost the curtain pays one row down.
-- **It cannot take a row's height away.** A collapse is a curtain: one opaque top-layer element over
-  the rows under the header, in the well's own colour, `pointer-events: none` so a drag through it
-  still selects. What it cannot do is let that selection *show*, because it is painted over it. That
-  is the cost form A pays and form B does not, and the header above pays the same one over the
-  command line whether or not the Block is collapsed.
+  seen while the card is there.
+- **It cannot take a row's height away, and that is why a Block card has no collapse.** The only
+  fold a decoration can draw is a curtain: one opaque top-layer element over the rows under the
+  header, in the well's own colour, with those rows still in the buffer at their full height behind
+  it. So collapsing a finished command hid its output and reclaimed none of the space it occupied,
+  leaving a tall empty rectangle in the well. The card carried a chevron for it until 2026-09-20 and
+  no longer does: a control that offers a fold this mechanism cannot perform is fake feature parity,
+  and the honest answer is the absence of the control. **This is a deliberate divergence from the
+  design file**, whose chevron works because its Block is a DOM box with a height of its own. R17 in
+  `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is the ruling, and `docs/PERFORMANCE.md`'s
+  section "The glass well, form C" is the measured cost of taking that box: a grid that went from
+  10,011 rows to 11, a selection that cannot cross the boundary on WebGL at all, two search indexes
+  where the product searches one, and vi-mode stopping at the boundary. What the deletion buys is the
+  header row — nothing in it takes the pointer, so a drag that begins on the prompt row selects as it
+  does with no card there.
 - **It cannot carry an alpha, a gradient or a blur.** `backgroundColor` is documented as `#RRGGBB`
   only, and the renderer masks the alpha byte off regardless. The card's fill is therefore flat, at
   `--tervin-well-card`.
@@ -2171,7 +2181,8 @@ been deleted is worse than no measurement, so the subject is written down.
 count above the live shell; the header was an ordinary DOM row on `--h-32` rather than a box drawn
 over a terminal line, and a collapse unmounted the instance, so the rows really stopped taking
 height. Those two were the whole of what it bought, and they are exactly the two things a decoration
-cannot do, which is also why they are still written as costs in the decorations subsection above.
+cannot do — which is why the first is still written as a cost in the decorations subsection above,
+and why the second is written there as a deletion rather than as a cost.
 
 **Nothing was removed from the live terminal's scrollback**, which was the phase's ruling and is what
 decided the rest of it. The rows were *copied* into the card and left where they were, so three of

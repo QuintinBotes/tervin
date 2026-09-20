@@ -6,12 +6,17 @@
  * The header does not live in the React tree that renders it: it is drawn into a DOM
  * element xterm created for a decoration, through `createPortal`. So this mounts it the
  * same way rather than rendering it directly, which is what makes the pointer-events claim
- * checkable at all: the split is between the element the portal writes into and the one
- * control inside it, and a direct render would put the header in a container this test
- * invented.
+ * checkable at all: the claim is about the element the portal writes into, and a direct
+ * render would put the header in a container this test invented.
+ *
+ * **Since 2026-09-20 that claim has no exception in it.** The row carried one control, the
+ * collapse chevron, and R17 in `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md`
+ * deleted it: a decoration cannot take a row's height away, so the fold it offered was a
+ * curtain over rows that kept theirs and reclaimed no space. What is asserted below is now
+ * the stronger form — **no** element in this row is a control.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createPortal } from "react-dom";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BlockHeader } from "./BlockHeader";
@@ -24,25 +29,22 @@ function draw(props: Partial<BlockHeaderProps> = {}) {
   const host = document.createElement("div");
   host.className = "block-card-header-slot";
   document.body.appendChild(host);
-  const onToggle = props.onToggle ?? vi.fn();
   render(
     createPortal(
       <BlockHeader
         command="pnpm test"
         status="running"
         durationMs={null}
-        collapsed={false}
         agent={false}
         beganBeforeScrollback={false}
         rows={4}
         filledRows={null}
         {...props}
-        onToggle={onToggle}
       />,
       host,
     ),
   );
-  return { host, onToggle };
+  return { host };
 }
 
 describe("the Block card's header", () => {
@@ -96,54 +98,31 @@ describe("the Block card's header", () => {
 
   it("closes_the_card_on_this_row_when_there_is_no_body_under_it", () => {
     // The card's other three edges are drawn over the rows below the header, and a Block
-    // that is only its own prompt row has none — nor has a collapsed one, whose rows are
-    // under a curtain. Both mark the row, because the stylesheet closes the card here in
-    // exactly the same way for both.
+    // that is only its own prompt row has none to draw them over, so the row closes the
+    // card itself. A collapsed Block was the second reader of this and went with the
+    // collapse on 2026-09-20; a command that wrote no output is the case that is left.
     draw({ rows: 1 });
     expect(document.querySelector(".block-card-header")?.getAttribute("data-closed")).toBe("true");
 
     cleanup();
     document.body.innerHTML = "";
-    draw({ rows: 40, collapsed: true });
-    expect(document.querySelector(".block-card-header")?.getAttribute("data-closed")).toBe("true");
-
-    cleanup();
-    document.body.innerHTML = "";
-    draw({ rows: 40, collapsed: false });
+    draw({ rows: 40 });
     expect(document.querySelector(".block-card-header")?.getAttribute("data-closed")).toBeNull();
   });
 
-  it("gives_the_keyboard_and_the_pointer_one_control_and_says_which_way_it_is", () => {
-    const { onToggle } = draw({ collapsed: false });
-    const toggle = screen.getByTestId("block-card-toggle");
-
-    // The command is the control's name. A pane holds a column of these and eleven
-    // controls all named "collapse" is a list a screen reader cannot tell apart.
-    expect(toggle.getAttribute("aria-label")).toBe("pnpm test");
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-
-    fireEvent.click(toggle);
-    expect(onToggle).toHaveBeenCalledTimes(1);
-
-    cleanup();
-    draw({ collapsed: true });
-    expect(screen.getByTestId("block-card-toggle").getAttribute("aria-expanded")).toBe("false");
-  });
-
-  it("puts_one_control_in_the_row_so_a_drag_through_the_rest_still_selects", () => {
-    // Half of the pointer-events split, and the half a stylesheet cannot state: nothing in
-    // this row is a control except the chevron. The other half is the rules themselves,
-    // `pointer-events: none` on the slot and `auto` on the toggle, and it is asserted in
-    // `design/terminal-surfaces.test.ts`'s
-    // `takes_the_pointer_only_where_the_one_control_is_and_nowhere_else`, over `base.css`
-    // as text. **It cannot be asserted here**: `vitest.config.ts` leaves `css` off, so
-    // jsdom applies no stylesheet at all and `getComputedStyle` would report the initial
-    // value for every element in this file whatever the sheet says.
+  it("puts_no_control_in_the_row_at_all_so_a_drag_through_it_still_selects", () => {
+    // Half of the pointer-events claim, and the half a stylesheet cannot state: **nothing**
+    // in this row is a control. It used to read "nothing except the chevron", and R17
+    // deleted the exception with the chevron — the fold it offered was a curtain over rows
+    // that kept their height, which reclaimed no space. The other half is the rule itself,
+    // `pointer-events: none` on the slot, asserted in `design/terminal-surfaces.test.ts`'s
+    // `takes_the_pointer_nowhere_in_the_row_because_nothing_in_it_is_a_control`, over
+    // `base.css` as text. **It cannot be asserted here**: `vitest.config.ts` leaves `css`
+    // off, so jsdom applies no stylesheet at all and `getComputedStyle` would report the
+    // initial value for every element in this file whatever the sheet says.
     const { host } = draw({ agent: true, status: "failed", durationMs: 90 });
     const interactive = host.querySelectorAll("button, a, input, select, textarea, [tabindex]");
-    expect([...interactive].map((el) => el.getAttribute("data-testid"))).toEqual([
-      "block-card-toggle",
-    ]);
+    expect([...interactive].map((el) => el.getAttribute("data-testid"))).toEqual([]);
   });
 
   it("lets_a_press_on_the_row_reach_the_terminal_underneath_it", () => {

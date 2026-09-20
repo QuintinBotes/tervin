@@ -404,7 +404,14 @@ export type WellForm = "a" | "b" | "c";
 export interface WellRun {
   /** Which form's section this row belongs to. */
   form: WellForm;
-  /** The row in that form's part of `PERFORMANCE.md`: 1 through 7 for A, 1 through 4 for B. */
+  /**
+   * The row in that form's part of `PERFORMANCE.md`: 1 through 7 for A, 1 through 4 for B.
+   *
+   * Form A's (7) is no longer written by anything: it measured the Block card's collapse
+   * chevron, which R17 deleted on 2026-09-20 along with its scenario. The readings already
+   * in `well.json` keep the number, which is the whole reason this is a value rather than a
+   * position in a list.
+   */
   measurement: number;
   /** What the row claims, in the scenario's own words. */
   title: string;
@@ -453,7 +460,7 @@ export function readWellRuns(file = wellResultFile): WellRun[] {
  * Append one scenario's reading and answer with the file as it now stands.
  *
  * Appends rather than overwrites, so a spec run twice collects both runs and the second
- * cannot quietly replace a reading the first took. The seven rows are seven scenarios and
+ * cannot quietly replace a reading the first took. Form A's rows are one scenario each and
  * they are written by seven separate calls.
  */
 export function appendWellRun(run: WellRun, file = wellResultFile): WellResultFile {

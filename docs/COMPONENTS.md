@@ -985,8 +985,8 @@ and the top bar's default-agent chip all read.
 
 ### BlockHeader: `.block-card-header`, in `ui/src/terminal/`
 
-`BlockHeader({ command, status, durationMs, collapsed, agent, beganBeforeScrollback, rows,
-onToggle })`. The glass well draws a Block as decorations, and this is the one piece of it
+`BlockHeader({ command, status, durationMs, agent, role, beganBeforeScrollback, rows,
+filledRows })`. The glass well draws a Block as decorations, and this is the one piece of it
 that is a React component: `blockcards.ts` registers a top-layer decoration on the row the
 shell wrote its prompt on, and `TerminalPane` portals this into the element xterm makes for
 it. The second prototype, deleted on 2026-09-13, drew this same component as an ordinary row
@@ -999,8 +999,8 @@ tightest, is already taller than a row at the appearance default. The pinned fig
 ones that are *not* the row: the role avatar is an **18** square at a **5px** corner, filled
 with the role's own colour and the glyph punched out of it in `--tervin-role-ink` — it was a
 14 at `--radius-chip` with a `--tervin-well-hairline` edge until the v3 fidelity pass, and
-this sentence said so for a day after the stylesheet stopped drawing it. The chevron and the
-role glyph are **11** each, and the accent
+this sentence said so for a day after the stylesheet stopped drawing it. The role glyph is
+**11**, and the accent
 bar `blockcards.ts` draws beside the card is **3** wide at a 2px corner, drawn in the pane's
 own padding rather than over the first character of every row.
 
@@ -1039,19 +1039,26 @@ because nothing observed a count: a marker disposed by a trim reports no line, a
 sentence of its own for anything else: a Block a full-screen program held the grid during
 gets no card at all, which `docs/ARCHITECTURE.md` argues where the four answers are.
 
-**The row is not the control.** The design makes the whole header a collapse button; here it
-is drawn over a live terminal row, so the chevron is the only `<button>`, the slot carries
-`pointer-events: none` and the toggle `auto`. The control's accessible name is the command
-rather than "collapse", because a pane holds a column of these.
-`design/terminal-surfaces.test.ts`'s
-`takes_the_pointer_only_where_the_one_control_is_and_nowhere_else` holds the rules and
-`terminal/blockheader.dom.test.tsx`: **10 tests** holds the component, including that a press
-on the row is neither swallowed nor cancelled on its way to the grid.
-`terminal/blockcards.test.ts`: **17**; `terminal/pathdecorations.test.ts`: **8**;
-`components/terminal-blockcards.dom.test.tsx`: **17**; `terminal/wellb.dom.test.tsx`: **21**.
-Every figure is what a run reports rather than the `it(` blocks in the file, which is why the
-third is one more than the file appears to hold: one of its cases is an `it.each` over two
-arms.
+**The row is not a control, and since 2026-09-20 it holds none.** The design makes the whole
+header a collapse button. This row drew that collapse as a single chevron `<button>` — the
+slot at `pointer-events: none` and the toggle at `auto` — and the button is gone. R17 in
+`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is the ruling: a decoration cannot
+take a row's height away, so the only fold form A could draw was a curtain over rows that kept
+theirs, which hid a finished command's output and reclaimed none of the space it had. A control
+that offers a fold the architecture cannot perform is the fake feature parity `docs/DESIGN.md`
+refuses by name. **This is a deliberate divergence from the design file**, whose chevron works
+because its Block is a DOM box with a height of its own; `docs/PERFORMANCE.md`'s "The glass
+well, form C" is what taking that box would cost.
+
+What the deletion buys is the whole row: `pointer-events: none` on the slot with nothing
+turning it back on, so a drag that begins on the prompt row selects exactly as it does with no
+card there. `design/terminal-surfaces.test.ts`'s
+`takes_the_pointer_nowhere_in_the_row_because_nothing_in_it_is_a_control` holds the rules and
+`terminal/blockheader.dom.test.tsx`: **15 tests** holds the component, including that no
+element in the row is focusable and that a press on it is neither swallowed nor cancelled on
+its way to the grid. `terminal/blockcards.test.ts`: **27**;
+`terminal/pathdecorations.test.ts`: **8**; `components/terminal-blockcards.dom.test.tsx`:
+**32**. Every figure is what a run reports rather than the `it(` blocks in the file.
 
 ---
 

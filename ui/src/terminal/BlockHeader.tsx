@@ -2,17 +2,23 @@
  * The Block card's header, drawn over the row the shell put its prompt on.
  *
  * `Tervin.dc.html` lines 217 to 224 draw it: a collapse chevron, a role avatar and label,
- * the command, the duration and a status pill. This is that row, at the one height it can
- * have, which is a terminal row's. The element it renders into is xterm's, handed over by
- * `blockcards.ts` through a portal, and every measurement in it is relative because the row
- * is the user's font size times their line height and no constant here knows what that is.
+ * the command, the duration and a status pill. This is that row without the chevron, at the
+ * one height it can have, which is a terminal row's. The element it renders into is xterm's,
+ * handed over by `blockcards.ts` through a portal, and every measurement in it is relative
+ * because the row is the user's font size times their line height and no constant here knows
+ * what that is.
  *
- * **Pointer events split, and the split is the whole reason the row is not one button.**
- * The design makes the entire header the collapse control. Here the header is drawn *over*
- * a real row of a real terminal, and a full-width control on it would mean a drag that
- * began on the prompt row selected nothing. So the chevron takes the clicks and the rest of
- * the row is `pointer-events: none`, which leaves a selection starting on the prompt row
- * working exactly as it does with no card there at all.
+ * **Nothing in this row is a control, and that is a deletion rather than an omission.** The
+ * design makes the entire header a collapse control and this row carried a chevron for it.
+ * Form A cannot perform that collapse: a Block's rows are xterm's and a terminal's rows are
+ * contiguous, so hiding them is a curtain drawn over rows that keep their height — a finished
+ * command left a tall empty rectangle where its output had been. A control that promises a
+ * fold the architecture cannot do is fake parity, so it is gone. R17 in
+ * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is the record of that decision and
+ * `docs/PERFORMANCE.md`'s "The glass well, form C" is the measurement of the alternative that
+ * would have made the fold real. What the deletion buys is the whole row: every element here
+ * is under `pointer-events: none`, so a drag that begins on the prompt row selects exactly as
+ * it does with no card there at all.
  *
  * **Three deviations from the design file, each because of where this is drawn.**
  *
@@ -42,7 +48,7 @@
 import { memo } from "react";
 import type { BlockStatus } from "../lib/api";
 import { formatDuration } from "../lib/time";
-import { IconChevron, RoleIcon } from "../design/glow/icons";
+import { RoleIcon } from "../design/glow/icons";
 import type { BlockRole } from "./blockcards";
 
 /**
@@ -100,7 +106,6 @@ export interface BlockHeaderProps {
   status: BlockStatus;
   /** How long it took, or null while it is still running or if nothing reported one. */
   durationMs: number | null;
-  collapsed: boolean;
   /**
    * A Thread ran this command.
    *
@@ -137,44 +142,27 @@ export interface BlockHeaderProps {
    * zero is a real answer inside that: the card's fill was evicted whole.
    */
   filledRows: number | null;
-  onToggle: () => void;
 }
 
 export const BlockHeader = memo(function BlockHeader({
   command,
   status,
   durationMs,
-  collapsed,
   role = null,
   beganBeforeScrollback,
   rows,
   filledRows,
-  onToggle,
 }: BlockHeaderProps) {
   const word = STATE_WORD[status];
   const note = beganBeforeScrollback ? trimmedNote(rows) : null;
   const fill = filledRows === null ? null : fillNote(filledRows, rows);
-  // The two ways a card is nothing but this row, and one answer for both because the card
-  // is shaped the same either way: the body is under a curtain, or there is no body. The
-  // box that draws the card's other three edges is over rows this row already covers, so
-  // the row closes the card itself — see `.block-card-header[data-closed]`.
-  const closed = collapsed || rows <= 1;
+  // A card that is nothing but this row, which since the collapse went is one thing rather
+  // than two: a command that wrote no output. The box that draws the card's other three
+  // edges is over rows this row already covers, so the row closes the card itself — see
+  // `.block-card-header[data-closed]`.
+  const closed = rows <= 1;
   return (
     <div className="block-card-header" data-status={status} data-closed={closed || undefined}>
-      <button
-        type="button"
-        className="block-card-toggle"
-        data-testid="block-card-toggle"
-        // The command rather than "collapse", because a pane holds a column of these and
-        // a screen reader hearing "collapse" eleven times has been told nothing. The word
-        // for the action is in `aria-expanded`, which is what the control is for.
-        aria-label={command}
-        aria-expanded={!collapsed}
-        onClick={onToggle}
-      >
-        <IconChevron size={11} className={collapsed ? "block-card-chevron" : "block-card-chevron is-open"} />
-      </button>
-
       {/* The role pair, in the role's own colour. The colour arrives as `.glow-role-*`,
           which is a class that sets `color`, so the avatar fills in `currentColor` and
           the label reads it: a colour literal here would be a role colour written twice,

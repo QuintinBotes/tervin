@@ -611,22 +611,25 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
  * Every other surface in this file is an element Tervin lays over the grid and positions
  * itself. A card's header is an element **xterm** made, for a decoration, over a row of a
  * real terminal that the user can still select, copy and search. That is what makes the
- * pointer-events split a claim worth holding here rather than a detail of the component:
- * the design draws the whole header as one collapse control, and a full-width control on a
- * live prompt row would mean a drag that began there selected nothing.
+ * pointer-events claim worth holding here rather than as a detail of the component: the
+ * design draws the whole header as one collapse control, and a full-width control on a live
+ * prompt row would mean a drag that began there selected nothing.
+ *
+ * **The card had exactly one control until 2026-09-20 and now has none.** R17 in
+ * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` deleted the collapse: a
+ * decoration cannot take a row's height away, so the chevron's fold was a curtain over rows
+ * that kept theirs and reclaimed no space at all. The census below is unchanged in shape and
+ * stronger in what it asserts — the answer is the empty list.
  */
 describe("the Block card's header, over a row somebody can still select", () => {
-  it("takes_the_pointer_only_where_the_one_control_is_and_nowhere_else", () => {
+  it("takes_the_pointer_nowhere_in_the_row_because_nothing_in_it_is_a_control", () => {
     // The element xterm hands over. `pointer-events: none` on it is what lets a press pass
     // through to the terminal underneath, which is where a selection starts.
     expect(rule(".block-card-header-slot").get("pointer-events")).toBe("none");
-    // And the one control turns them back on for itself. Written on the button rather than
-    // on the row, because the row is the part that has to stay transparent to a drag.
-    expect(rule(".block-card-toggle").get("pointer-events")).toBe("auto");
 
-    // Nothing else in the card does. Asserted over the sheet rather than over the two
-    // rules above, so a third `.block-card-*` rule that quietly took the pointer back is a
-    // failure here rather than a selection that stops working on the prompt row.
+    // And nothing inside it takes them back. Asserted over the sheet rather than over the
+    // rule above, so a `.block-card-*` rule that quietly took the pointer is a failure here
+    // rather than a selection that stops working on the prompt row.
     const takers: string[] = [];
     for (const [, selector, body] of CSS.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
       const name = selector!.trim();
@@ -636,17 +639,15 @@ describe("the Block card's header, over a row somebody can still select", () => 
     }
     expect(
       takers,
-      `A rule in the Block card takes the pointer. Exactly one element in that row may: ` +
-        `the collapse control. Everything else is drawn over a live terminal row, and a ` +
-        `drag that begins on it has to reach the grid.`,
-    ).toEqual([".block-card-toggle"]);
+      `A rule in the Block card takes the pointer. Nothing in that row may: every element ` +
+        `in it is drawn over a live terminal row, and a drag that begins on one has to ` +
+        `reach the grid. The collapse chevron was the one exception and R17 deleted it.`,
+    ).toEqual([]);
   });
 
-  it("draws_the_curtain_and_the_accent_bar_where_no_pointer_can_reach_them_either", () => {
-    // The two elements that cover rows rather than sitting on one. Both are `none`, so a
-    // selection through a collapsed Block still works even though it cannot be *seen*
-    // while the curtain is up, which is the cost a collapse pays in a single terminal.
-    expect(rule(".block-card-curtain").get("pointer-events")).toBe("none");
+  it("draws_the_accent_bar_where_no_pointer_can_reach_it_either", () => {
+    // The element that covers rows rather than sitting on one. `none`, so a selection that
+    // runs down a card's body reaches the grid exactly as it does beside the card.
     expect(rule(".block-card-accent-slot").get("pointer-events")).toBe("none");
   });
 });

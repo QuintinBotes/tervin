@@ -326,12 +326,22 @@ modules to evaluate here, and none of the 177,214 came out of them.
 
 Form A is phase 2d's first prototype of the Block well: every Block drawn as a card out of
 xterm.js decorations, one bottom-layer `backgroundColor` decoration per row of output, a
-top-layer header portalled over the row the Block starts on, an accent bar the height of the
-Block, and a curtain when it is collapsed. `ui/src/terminal/blockcards.ts` is the whole of
-it and `docs/ARCHITECTURE.md` says where it sits.
+top-layer header portalled over the row the Block starts on, and an accent bar the height of
+the Block. `ui/src/terminal/blockcards.ts` is the whole of it and `docs/ARCHITECTURE.md` says
+where it sits.
+
+**It had a curtain too, for a collapse, and both were deleted on 2026-09-20.** A decoration
+cannot take a row's height away, so the curtain hid a finished command's output and reclaimed
+none of the space it occupied. R17 in
+`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is the ruling and cites the form C
+section below for the alternative. **Row (7) measured that control**, and the reading stays
+where it is as the record of what was observed on the build that had it — the same way form
+B's numbers stay below. It is the one row of the seven that is no longer re-takable, and its
+scenario has gone from `tests/e2e/well.e2e.ts` with the control.
 
 Seven measurements were asked for. **Six were taken, one was not**, and this section says
-which is which at the row rather than in a footnote. The scenarios are
+which is which at the row rather than in a footnote. **Six of the seven scenarios are still in
+the tree**: row (7)'s went with the control it clicked. The scenarios are
 `tests/e2e/well.e2e.ts`, the arithmetic and the file layout under them are
 `tests/e2e/well.ts`, and `tests/e2e/well.test.ts` holds that arithmetic to its claims
 without a window.
@@ -426,7 +436,7 @@ is named where it appears.
 | **(4)** selection, copy, search and IME under the header | four observations in the running window | copy **passes**, search **passes**, the IME view is **covered** by the header, and the drag is **not taken** |
 | **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | Re-taken on `64badfd`, screen unlocked: dispose **0 ms** (0–0), re-register **1 ms** (1–1), the reflow itself **5 ms** (3–9). Locked-screen floor, kept as history: dispose under 1 ms, re-register 1 ms (1–3), reflow 18 ms (4–52) |
 | **(6)** 60 fps of `yes` at twelve panes | frame deltas over ten seconds | Re-taken on `64badfd`, screen unlocked: **taken**. 1,721 real animation-frame deltas over the flood, median **17 ms**, worst **855 ms**, **41.6%** under the 16.7 ms budget. The pumped-work floor underneath those frames was 11.5 ms median (7.0–13.5), 26.0 ms at worst. Locked-screen run, kept as history: **not taken**, no real frame was served at all; its pumped-work floor was 1 ms median, 32 ms at worst |
-| **(7)** the header's click reaching its button | a real click on the chevron, then the terminal's selection | **passes**: `aria-expanded` went true to false and the selection stayed empty |
+| **(7)** the header's click reaching its button | a real click on the chevron, then the terminal's selection | **passes**: `aria-expanded` went true to false and the selection stayed empty. **The subject was deleted on 2026-09-20** (R17): the header has no control any more, and this row is history rather than a re-takable measurement |
 
 ### (1) There is no blur to time
 
@@ -1091,15 +1101,29 @@ a separate finding.
 
 ### (7) The chevron takes the click and the terminal keeps its selection
 
-A real WebDriver click on the header's collapse control, which is the one interactive
+> **The control this measured is not in the tree.** It was deleted on 2026-09-20 under R17
+> in `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md`, and its scenario went with it,
+> so this row cannot be re-taken. Everything below is what was read on the build that had the
+> chevron, kept for the same reason form B's numbers are kept: a measurement whose subject has
+> been deleted is worse than no measurement unless the deletion is written down beside it.
+
+A real WebDriver click on the header's collapse control, which was then the one interactive
 element in the row. `aria-expanded` went from `true` to `false` and back on the second
 click, `term.getSelection()` was empty before and after, and `document.elementFromPoint` at
 the middle of the control answers the SVG inside the button rather than anything behind it.
-**Passes.**
+**Passed.**
 
 One observation beside it: no curtain element existed after the collapse, because the Block
-was one row tall. `refreshCurtain` draws nothing for a Block that is only its own row, which
-is correct, and the Block was one row tall because of the marker defect (4) records.
+was one row tall. `refreshCurtain` drew nothing for a Block that is only its own row, which
+was correct, and the Block was one row tall because of the marker defect (4) records.
+
+**What the deletion does to the claim this row was making.** The question was whether a
+control drawn over a live terminal row could take a click without eating the drag beside it,
+and the answer was yes. The card has no control at all now, so the question has no subject
+and the stronger property holds by construction: `pointer-events: none` on the header slot
+with nothing turning it back on. That is asserted over `base.css` as text in
+`design/terminal-surfaces.test.ts` rather than in a window, and **no e2e run has been taken
+against the header since the control went.**
 
 ### The three readings `ade4c31` left unmeasured
 
@@ -1440,7 +1464,9 @@ reading's population may be well under the one its scenario asked for.
 > ships: a measurement is the reason a decision was made, and deleting it would leave the
 > decision with nothing behind it. Nothing below describes the product as it now is; read
 > "The glass well, form A" above for that. No number here can be re-taken either, because
-> `tests/e2e/well.e2e.ts` now holds form A's seven rows and nothing else.
+> `tests/e2e/well.e2e.ts` holds form A's rows and form C's and nothing of form B's. Form A's
+> row (7) is in the same position since 2026-09-20: the control it measured was deleted and
+> its scenario went with it, so six of form A's seven are re-takable.
 
 Form B was phase 2d's second prototype of the Block well: every finished Block drawn in a
 read-only xterm instance of its own above the live shell, with the header an ordinary row
@@ -1783,7 +1809,8 @@ measurements actually establish, in one place:
   runs. The finding weighs for form A only if it reproduces, and two runs of five do not
   settle that.
 - **What each one gives up in the interface.** Form A's header shares a row with the
-  shell's own text and its collapse is a curtain over rows that keep their height. Form B
+  shell's own text, and the collapse it drew as a curtain over rows that kept their height was
+  deleted on 2026-09-20 rather than kept — so form A has no collapse at all. Form B
   gets a header row and a real collapse, and pays with the rows held twice: a search counts
   them twice, and a Block short enough to fit is on screen twice.
 

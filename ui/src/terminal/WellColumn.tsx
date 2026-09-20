@@ -47,13 +47,11 @@ export const BlockCardC = memo(function BlockCardC({ card }: { card: CardC }) {
           command={card.command}
           status={card.status as BlockStatus}
           durationMs={card.durationMs}
-          collapsed={false}
           agent={false}
           role={null}
           beganBeforeScrollback={false}
           rows={card.rows.length}
           filledRows={null}
-          onToggle={() => {}}
         />
       </div>
       <div className="wellc-rows">

@@ -1,5 +1,17 @@
 /**
- * The seven measurements behind `docs/PERFORMANCE.md`'s section "The glass well, form A".
+ * Six of the seven measurements behind `docs/PERFORMANCE.md`'s section "The glass well,
+ * form A".
+ *
+ * ## Row (7) is not here, and its number is not reused
+ *
+ * It clicked the header's collapse chevron and read the terminal's selection back. That
+ * control was deleted on 2026-09-20 under R17 in
+ * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` — a decoration cannot take a row's
+ * height away, so the fold it offered was a curtain over rows that kept theirs — and a
+ * scenario that clicks something the product does not draw is a red suite rather than a
+ * measurement. The reading it took is still in `PERFORMANCE.md` at row (7), marked as the
+ * record of a build that had the control and as the one row of the seven that cannot be
+ * re-taken. Rows are numbered as that section numbers them, so nothing here becomes a (7).
  *
  * ## One form now, and the artefact still says which
  *
@@ -12,13 +24,14 @@
  *
  * Form A draws every Block as a card out of xterm.js decorations: one bottom-layer
  * `backgroundColor` decoration per row, a top-layer header over the shell's own prompt
- * row, an accent bar the height of the Block, and a curtain when it is collapsed. What
+ * row, and an accent bar the height of the Block. What
  * that costs is not a thing anybody can reason about from the source, because the cost
  * lives in `BufferDecorationRenderer._doRefreshDecorations`, which walks **every**
  * decoration on the terminal on **every** rendered viewport change. These scenarios are
  * how the section's numbers were taken.
  *
- * The rows are numbered as `PERFORMANCE.md` numbers them, 1 through 7, and each scenario
+ * The rows are numbered as `PERFORMANCE.md` numbers them, 1 through 7 with (7) absent for
+ * the reason above, and each scenario
  * appends its own reading to `artifacts/e2e/well/well.json` through `appendWellRun`. A
  * reading that could not be taken is `notTaken(reason)` and never an estimate. Two of the
  * seven are observations rather than timings, which is how the brief asked for them: (3)
@@ -1352,11 +1365,17 @@ describe("The glass well, form A, measured", () => {
       });
 
       // And the keyboard goes back into a terminal, which is the other thing this spec
-      // changes about the window for everyone after it. Row 7 ends on a real click on the
-      // header's chevron, and a click on a button is DOM focus leaving the terminal, so
-      // xterm drops the `focus` class that `pane.ts`'s `typeInPane` resolves through.
-      // Measured rather than reasoned: run straight after this spec, `persistence.e2e.ts`
-      // failed its own `before` hook with "no terminal pane had keyboard focus".
+      // changes about the window for everyone after it. Measured rather than reasoned: run
+      // straight after this spec, `persistence.e2e.ts` failed its own `before` hook with
+      // "no terminal pane had keyboard focus".
+      //
+      // **The cause that measurement found is gone and this stays.** It was row 7's real
+      // click on the header's chevron: a click on a button is DOM focus leaving the terminal,
+      // so xterm dropped the `focus` class that `pane.ts`'s `typeInPane` resolves through.
+      // R17 deleted that control and its scenario on 2026-09-20. What has not been re-run is
+      // this spec followed by `persistence.e2e.ts`, so whether anything else in here still
+      // takes the focus is unobserved — and a restore that is cheap and unconditional is the
+      // honest answer to an unobserved question.
       //
       // After the globals above and before the assertions below, so that a window this
       // cannot re-focus still gets its animation frame back.
@@ -2303,71 +2322,6 @@ describe("The glass well, form A, measured", () => {
     await pump(4);
   });
 
-  it("(7) takes a click on the header's control without starting a selection", async () => {
-    await runInNamedPane(pane, "printf 'collapse me\\n'");
-    await waitForBlock("printf 'collapse me\\n'", 60_000);
-    await pump(8);
-
-    const before = hooked ? await selectionText() : "";
-    const toggles = await $$(
-      `[data-pane="${pane}"] [data-testid="block-card-toggle"]`,
-    ).getElements();
-    expect(toggles.length).toBeGreaterThan(0);
-    // The newest card, which is the one this scenario just made: the pane holds a column
-    // of these and the first in the document is whatever is furthest up the screen.
-    const toggle = toggles[toggles.length - 1]!;
-    const overTheChevron = await browser.execute(function (paneId: string) {
-      const button = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          `[data-pane="${paneId}"] [data-testid="block-card-toggle"]`,
-        ),
-      ).pop();
-      if (!button) return { at: "nothing", pointerEvents: null as string | null };
-      const box = button.getBoundingClientRect();
-      const under = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-      return {
-        at:
-          under === null
-            ? "nothing"
-            : `${under.tagName.toLowerCase()}.${
-                typeof under.className === "string"
-                  ? under.className.trim().split(/\s+/).join(".")
-                  : ""
-              }`,
-        pointerEvents: getComputedStyle(button).pointerEvents,
-      };
-    }, pane);
-
-    const expandedBefore = await toggle.getAttribute("aria-expanded");
-    await toggle.click();
-    await pump(4);
-    const expandedAfter = await toggle.getAttribute("aria-expanded");
-    const after = hooked ? await selectionText() : "";
-    const curtains = await $$(`[data-pane="${pane}"] .block-card-curtain`).getElements();
-
-    // And back, so the pane is left the way it was found.
-    await toggle.click();
-    await pump(4);
-
-    record(
-      7,
-      "the header's control takes a click without starting a selection",
-      taken({
-        expanded_before: expandedBefore,
-        expanded_after: expandedAfter,
-        curtains_after_the_click: curtains.length,
-        what_is_under_the_pointer_at_the_chevron: overTheChevron,
-        selection_before: before,
-        selection_after: after,
-        selection_stayed_empty: hooked ? after.length === 0 : null,
-        selection_readable: hooked,
-      }),
-    );
-
-    expect(expandedBefore).toBe("true");
-    expect(expandedAfter).toBe("false");
-    if (hooked) expect(after).toBe("");
-  });
 });
 
 /**

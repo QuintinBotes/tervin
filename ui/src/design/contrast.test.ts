@@ -1185,8 +1185,10 @@ describe("the chrome's text at the size it is drawn", () => {
         "two. `design/well.test.ts` refuses a chrome colour inside a `.well-strip`, so " +
         "these inks and those surfaces genuinely never meet the set above.\n\n" +
         "The four state inks and `well-muted` arrived with the v3 Block card, which " +
-        "draws the design's five-ink header: the chevron and the duration a rung under " +
-        "`ink-2`, and the state word in the state's own colour. `--tervin-well` is here " +
+        "draws the design's header: the duration a rung under `ink-2`, the per-row time " +
+        "on that same rung, and the state word in the state's own colour. The chevron was " +
+        "a third reader of `well-muted` until the collapse was deleted on 2026-09-20 " +
+        "(R17). `--tervin-well` is here " +
         "as an ink as well as a ground, and that is the one entry worth pausing on: the " +
         "role tile is filled with the role's colour and its glyph is punched out of it, " +
         "so what reads as ink is the ground showing through a hole. Measured, because a " +

@@ -41,9 +41,16 @@
  *   owns with it and leaves nothing behind in the registry;
  * - a marker at `-1` registers nothing, which is the state a marker registered on the
  *   alternate screen is in the moment `vim` exits;
- * - a collapse draws one curtain over the rows below the header and takes no height;
  * - the number of row tints is bounded, and past the bound the oldest card's rows are
  *   dropped rather than the newest card's refused.
+ *
+ * **A collapse used to be the fourth of those and is not a claim any more.** A decoration
+ * cannot take a row's height away, so the only fold form A could draw was a curtain over
+ * rows that kept theirs — which hid a finished command's output and left the space it
+ * occupied empty. The control and the curtain went on 2026-09-20 rather than go on offering
+ * a fold this mechanism cannot perform; R17 in
+ * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is the ruling and
+ * `docs/PERFORMANCE.md`'s "The glass well, form C" is the measured alternative it refuses.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,7 +63,6 @@ import {
   MAX_ROW_TINTS,
   cardsOn,
   closeCard,
-  collapse,
   disposeAll,
   extendCard,
   openCard,
@@ -653,7 +659,7 @@ describe("when each of a Block's rows reached this window", () => {
   });
 });
 
-describe("closing and collapsing", () => {
+describe("closing", () => {
   it("carries_the_status_the_shell_reported_onto_the_card", async () => {
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}false\r\n`);
@@ -666,79 +672,6 @@ describe("closing and collapsing", () => {
     expect(card.durationMs).toBe(1_250);
     term.dispose();
   });
-
-  it("draws_a_curtain_over_the_rows_below_the_header_and_takes_no_row_away", async () => {
-    const { term } = terminal();
-    await write(term, `${PROMPT_START}$ ${PROMPT_END}seq 5\r\n1\r\n2\r\n3\r\n4\r\n5\r\n`);
-    openCard(term, "block-1", term.registerMarker(-6)!, meta("seq 5"));
-    extendCard("block-1", 6);
-    closeCard("block-1", "succeeded", 12, null);
-
-    const before = term.buffer.active.length;
-    collapse("block-1");
-    await frames();
-
-    const card = cardsOn(term)[0]!;
-    expect(card.collapsed).toBe(true);
-    // One element over the five rows under the header, above the selection so it covers
-    // them, and it colours no cell: a curtain is a thing drawn over rows, not a change to
-    // what is in them. The height is measured against the header's own row, so the claim
-    // is "the whole Block less its header" rather than a pixel figure.
-    const curtain = card.curtain!;
-    expect(curtain, "the collapse registered no curtain").not.toBeNull();
-    expect(curtain.layer).toBe("top");
-    expect(curtain.heightPx).toBe(card.header!.heightPx! * 5);
-    expect(curtain.widthPx).toBe(card.header!.widthPx);
-    // The recorded argument again: no override, so nothing under it is recoloured and the
-    // rows are covered rather than changed.
-    expect(curtain.backgroundColor).toBeNull();
-    expect(curtain.foregroundColor).toBeNull();
-
-    // The rows are still in the buffer, which is the whole of what a curtain is: copy,
-    // search and `serialize` all read this and none of them is told a Block is collapsed.
-    expect(term.buffer.active.length).toBe(before);
-    expect(term.buffer.active.getLine(card.startLine + 3)?.translateToString(true)).toBe("3");
-
-    // And expanding takes it away again.
-    collapse("block-1");
-    expect(cardsOn(term)[0]!.curtain).toBeNull();
-    term.dispose();
-  });
-
-  it("takes_the_cards_box_and_bar_off_the_rows_a_collapse_has_just_covered", async () => {
-    // The curtain covers the body and this is the other half of the same statement, on
-    // the other element: a border around rows that are hidden, or a bar down their side,
-    // is the card drawing a body it has just put away. The header keeps the bar for its
-    // own row and closes the card there.
-    const { term } = terminal();
-    await write(term, `${PROMPT_START}$ ${PROMPT_END}make\r\nout\r\nout\r\n`);
-    openCard(term, "block-1", term.registerMarker(-3)!, meta("make"));
-    extendCard("block-1", 3);
-    await frames();
-
-    const element = cardsOn(term)[0]!.accent!.element!;
-    expect(element.hasAttribute("data-collapsed")).toBe(false);
-
-    collapse("block-1", true);
-    expect(element.hasAttribute("data-collapsed")).toBe(true);
-
-    collapse("block-1", false);
-    expect(element.hasAttribute("data-collapsed")).toBe(false);
-    term.dispose();
-  });
-
-  it("draws_no_curtain_for_a_block_that_is_only_its_own_prompt_row", async () => {
-    const { term } = terminal();
-    await write(term, `${PROMPT_START}$ ${PROMPT_END}true\r\n`);
-    openCard(term, "block-1", markHere(term), meta("true"));
-    closeCard("block-1", "succeeded", 3, null);
-    collapse("block-1");
-    // There is nothing under the header to cover, and a zero-height decoration is one
-    // xterm would refuse: `_verifyPositiveIntegers` throws on it.
-    expect(cardsOn(term)[0]!.curtain).toBeNull();
-    expect(cardsOn(term)[0]!.collapsed).toBe(true);
-    term.dispose();
-  });
 });
 
 describe("what the registry gives back to the terminal", () => {
@@ -748,7 +681,6 @@ describe("what the registry gives back to the terminal", () => {
     const marker = term.registerMarker(-3)!;
     openCard(term, "block-1", marker, meta("ls"));
     extendCard("block-1", 4);
-    collapse("block-1");
 
     await frames();
     const drawn = elements(host).length;

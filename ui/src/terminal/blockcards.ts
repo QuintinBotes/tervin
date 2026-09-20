@@ -5,7 +5,10 @@
  * body and a collapse. `docs/research/2026-09-01-terminal-renderer-options.md` read the
  * decoration API against its own source and established what that costs in the terminal
  * Tervin already ships, and section 11 of the v3 specification made it decision 37's
- * first prototype. This module is that prototype's whole surface.
+ * first prototype. This module is that prototype's whole surface — the collapse excepted,
+ * and R17 in `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` is why it is not
+ * here: the fold the design draws is one this mechanism cannot perform, and the curtain
+ * that stood in for it is gone rather than kept as a control that promises it.
  *
  * **A decoration is two unrelated things and this uses both.** Every registration makes a
  * DOM element inside `.xterm-decoration-container`, positioned over the grid and above
@@ -13,7 +16,7 @@
  * `foregroundColor` additionally overrides the colour of the cells on *the marker's own
  * row*, inside the renderer, under the glyphs. The tint is the second kind, one per row,
  * because `height` is read in exactly one place in xterm's tree and that place is the
- * element's pixel height. The header, the accent bar and the curtain are the first kind.
+ * element's pixel height. The header and the accent bar are the first kind.
  *
  * **What a decoration cannot do, and what this does instead.**
  *
@@ -22,11 +25,16 @@
  *   on, which is the row `block://started` marks. The prompt text stays in the buffer and
  *   is still what copy, search and `serialize` return. It does not stay visible: the
  *   header is opaque and full width on the top layer, so a selection covering the command
- *   line is painted over exactly as one under a curtain is.
- * - It cannot take a row's height away. A collapse is therefore a curtain: one opaque
- *   element over the rows under the header, in the well's own colour, with the rows still
- *   in the buffer behind it. A selection under a curtain is invisible while it is drawn,
- *   which is the cost, and `pointer-events: none` is what keeps the drag itself working.
+ *   line is painted over exactly as one under a card's header is.
+ * - It cannot take a row's height away, **and that is why there is no collapse**. A
+ *   decoration can only draw a curtain over the rows: one opaque element in the well's own
+ *   colour, with the rows still in the buffer at their full height behind it. So collapsing
+ *   a finished command hid its output and reclaimed none of the space it occupied, leaving a
+ *   tall empty rectangle in the well — which the owner photographed on 2026-09-20. A chevron
+ *   offering a fold this cannot perform is the fake feature parity `docs/DESIGN.md` rejects
+ *   by name, so the control and the curtain both went on 2026-09-20. The alternative is a
+ *   finished Block drawn as DOM, whose height is its own; it was built and measured, and
+ *   `docs/PERFORMANCE.md`'s "The glass well, form C" is what it costs.
  * - It cannot carry an alpha or a gradient. `backgroundColor` takes `#RRGGBB`, and the
  *   renderer masks the alpha byte off anyway (`CellColorResolver`, `rgba >> 8 &
  *   RGB_MASK`). So the card's fill is flat, and the glass the design draws it in lives on
@@ -251,7 +259,6 @@ export interface CardView {
   role: BlockRole | null;
   status: BlockStatus;
   durationMs: number | null;
-  collapsed: boolean;
   /** Rows this Block occupies, its own prompt row included. At least one. */
   rows: number;
   /**
@@ -285,7 +292,6 @@ export interface CardView {
   times: (number | null)[];
   header: DecorationView | null;
   accent: DecorationView | null;
-  curtain: DecorationView | null;
   /**
    * The element xterm drew the header decoration into, or null.
    *
@@ -435,15 +441,11 @@ interface Card {
   beganBeforeScrollback: boolean;
   status: BlockStatus;
   durationMs: number | null;
-  collapsed: boolean;
   rows: number;
   header: Held | null;
   element: HTMLElement | null;
   accent: Held | null;
   accentRows: number;
-  curtain: Held | null;
-  curtainMarker: IMarker | null;
-  curtainRows: number;
   tints: Tint[];
   /**
    * The diff scan's state entering the first row this card has not read yet.
@@ -833,12 +835,8 @@ function disposeCard(card: Card): void {
   disposeTints(card);
   card.header?.decoration.dispose();
   card.accent?.decoration.dispose();
-  card.curtain?.decoration.dispose();
-  card.curtainMarker?.dispose();
   card.header = null;
   card.accent = null;
-  card.curtain = null;
-  card.curtainMarker = null;
   card.element = null;
   if (card.end && !card.end.isDisposed) card.end.dispose();
   card.end = null;
@@ -970,7 +968,6 @@ function reanchorCard(card: Card): void {
   card.header = null;
   card.element = null;
   card.accentRows = 0;
-  card.curtainRows = 0;
   pruneTints(card);
   if (!openHeader(card)) {
     disposeCard(card);
@@ -985,7 +982,6 @@ function reanchorCard(card: Card): void {
   // times with them; anything re-created from here draws no clock. The card goes on
   // stamping ordinary growth, because `extendCard` passes the frame it grew in.
   refreshTints(card, null);
-  if (card.collapsed) refreshCurtain(card);
   enforceBounds(card);
   notify();
 }
@@ -1137,15 +1133,11 @@ export function openCard(
     beganBeforeScrollback: false,
     status: "running",
     durationMs: null,
-    collapsed: false,
     rows: 1,
     header: null,
     element: null,
     accent: null,
     accentRows: 0,
-    curtain: null,
-    curtainMarker: null,
-    curtainRows: 0,
     tints: [],
     diffScan: DIFF_SCAN_START,
     tintsDropped: false,
@@ -1183,7 +1175,6 @@ export function extendCard(blockId: string, rows: number): void {
   // the rows in it did arrive together. This is the path the times come down on: the
   // grower calls it from `onRender` for each frame that puts the cursor on a new row.
   refreshTints(card, Date.now());
-  if (card.collapsed) refreshCurtain(card);
   enforceBounds(card);
   notify();
 }
@@ -1195,7 +1186,7 @@ export function extendCard(blockId: string, rows: number): void {
  * marked while the finish event was still in flight has already grown to the cursor, and
  * the rows past the mark belong to the command after it. The tints are the only handle
  * that has to be taken back by hand, because they are one decoration per row and are only
- * ever appended; the accent bar and the curtain are re-registered from `card.rows`.
+ * ever appended; the accent bar is re-registered from `card.rows`.
  */
 function setRows(card: Card, rows: number): void {
   if (rows === card.rows) return;
@@ -1212,7 +1203,6 @@ function setRows(card: Card, rows: number): void {
   // The rows a shell's own `133;D` reveals this card to have, which is a mark in the byte
   // stream and so arrives with the bytes rather than behind them.
   refreshTints(card, Date.now());
-  if (card.collapsed) refreshCurtain(card);
   enforceBounds(card);
 }
 
@@ -1348,23 +1338,6 @@ export function closeCard(
   notify();
 }
 
-/**
- * Draw or take away the curtain over a Block's body.
- *
- * A toggle with no argument, because the header's chevron is a toggle and a second
- * spelling of the same state is a second thing to keep in step.
- */
-export function collapse(blockId: string, collapsed?: boolean): void {
-  const card = cards.get(blockId);
-  if (!card) return;
-  card.collapsed = collapsed ?? !card.collapsed;
-  refreshCurtain(card);
-  // The curtain covers the rows; this takes the card's box and bar off them, which is the
-  // other half of the same statement and lives on a different element.
-  paintStatus(card);
-  notify();
-}
-
 /** Every card on one terminal, oldest first. */
 export function cardsOn(term: Terminal): CardView[] {
   const out: CardView[] = [];
@@ -1379,7 +1352,6 @@ export function cardsOn(term: Terminal): CardView[] {
       role: card.meta.role ?? null,
       status: card.status,
       durationMs: card.durationMs,
-      collapsed: card.collapsed,
       rows: card.rows,
       beganBeforeScrollback: card.beganBeforeScrollback,
       // The two ways the ceiling decides a card's fill, read rather than remembered: the
@@ -1392,7 +1364,6 @@ export function cardsOn(term: Terminal): CardView[] {
       times: card.tints.map((tint) => tint.at),
       header: viewOf(card.header),
       accent: viewOf(card.accent),
-      curtain: viewOf(card.curtain),
       element: card.element,
     });
   }
@@ -1496,10 +1467,6 @@ function refreshAccent(card: Card): void {
 function paintCardState(card: Card, element: HTMLElement): void {
   element.dataset.status = card.status;
   element.toggleAttribute("data-live", card.status === "running");
-  // A collapsed card is its header and nothing else, so the box and the bar over the rows
-  // the curtain has just covered are not drawn. The header cannot answer this for them:
-  // it is a different decoration on a different element.
-  element.toggleAttribute("data-collapsed", card.collapsed);
   element.style.setProperty("--block-card-cols", String(card.term.cols));
 }
 
@@ -1634,46 +1601,4 @@ function settleLastRow(card: Card, colour: string): void {
   // time is re-hung on the registration that replaced it. Without this a diff row that
   // arrived a frame after its tint loses its time for the life of the Block.
   watchRowTime(card.term, tint);
-}
-
-/**
- * The curtain: one opaque element over the rows under the header, or none.
- *
- * A top layer so it covers, no colour so it changes no cell, and `pointer-events: none`
- * in the stylesheet so a drag through it still selects the text underneath. What it
- * cannot do is let that selection *show*, because it is painted over it; that is the cost
- * of a collapse in a single terminal instance, and `docs/PERFORMANCE.md` records what the
- * alternative cost instead.
- *
- * Nothing is drawn for a Block that is only its own prompt row: there is no row under the
- * header to cover, and `Terminal.registerDecoration` throws on a height of zero
- * (`_verifyPositiveIntegers`, "This API only accepts positive integers").
- */
-function refreshCurtain(card: Card): void {
-  const rows = card.rows - 1;
-  if (card.collapsed && rows > 0 && card.curtainRows === rows && card.curtain) return;
-  card.curtain?.decoration.dispose();
-  card.curtain = null;
-  card.curtainMarker?.dispose();
-  card.curtainMarker = null;
-  card.curtainRows = 0;
-  if (!card.collapsed || rows <= 0 || card.start.line < 0) return;
-
-  const marker = markerAt(card.term, card.start.line + 1);
-  if (!marker) return;
-  const curtain = register(card.term, {
-    marker,
-    x: 0,
-    width: card.term.cols,
-    height: rows,
-    layer: "top",
-  });
-  if (!curtain) {
-    marker.dispose();
-    return;
-  }
-  card.curtainMarker = marker;
-  card.curtain = curtain;
-  card.curtainRows = rows;
-  curtain.decoration.onRender((element) => element.classList.add("block-card-curtain"));
 }

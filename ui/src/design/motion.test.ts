@@ -954,12 +954,17 @@ describe("what the stylesheet is allowed to animate", () => {
     // files rather than of decisions.
     expect(SHEETS.length).toBeGreaterThanOrEqual(3);
     expect(ROOT.size).toBeGreaterThan(40);
-    // Twenty-four with phase 2d's, and the twenty-fourth is the Block card's chevron:
-    // one path rotated for the collapsed state, timed at `--motion-fast`, which is what
-    // `IconChevron`'s own comment asks a caller to do rather than draw a second glyph.
-    // Phase 3's Board target adds the twenty-fifth: its fill and inset ring share the
-    // mockup's 160ms transition, pinned in board.dom.test.tsx.
-    expect(TRANSITIONS.length).toBe(25);
+    // Twenty-four with phase 2d's, and the twenty-fourth was the Block card's chevron: one
+    // path rotated for the collapsed state, timed at `--motion-fast`. Phase 3's Board target
+    // added the twenty-fifth, its fill and inset ring sharing the mockup's 160ms transition,
+    // pinned in board.dom.test.tsx.
+    //
+    // **Twenty-four again since 2026-09-20, and the one that went is the chevron's.** R17 in
+    // `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` deleted the Block card's
+    // collapse — a decoration cannot take a row's height away, so the fold was a curtain over
+    // rows that kept theirs — and the rotation went with the glyph. That is the count moving
+    // *down*, which is the direction an equality is here to make visible either way.
+    expect(TRANSITIONS.length).toBe(24);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
     // Eleven keyframes, and the walk reaches inside every one. `@keyframes` nests, so a

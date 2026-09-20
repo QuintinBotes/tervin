@@ -42,8 +42,24 @@
    The design's edge is `rgba(255,255,255,0.16)`, which is a white alpha and would be
    invisible on a light chrome. `--tervin-line` is each chrome's own answer to the same
    question and is what every other edge in this product reads. */
+/*
+ * The refused foot: the dashed control, and under it the sentence saying why.
+ *
+ * **A column, and that is the whole of a defect this shipped with.** `Button` draws
+ * `disabledReason` as text *beside* the control — deliberately, because a `title` is
+ * unreachable from a keyboard and absent on a touch device. In a `row` the sentence became
+ * a flex sibling of a button already taking `width: 100%`, so it was squeezed to nothing,
+ * wrapped one word per line, and overflowed out of the column and over the card in the
+ * column beside it. Photographed on the Board at 1440 before it was found.
+ *
+ * Nothing caught it because jsdom lays nothing out: every test here asserts the sentence is
+ * *present* and reachable, which it was, at about eleven pixels wide.
+ */
 .board-column-add {
   display: flex;
+  flex-direction: column;
+  gap: var(--dc-2);
+  align-items: stretch;
 }
 
 .board-column-add > .glow-button {
