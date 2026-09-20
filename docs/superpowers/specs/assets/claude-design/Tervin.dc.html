@@ -127,7 +127,7 @@ a{color:#22D3EE;text-decoration:none}a:hover{color:#8B5CF6}
 <div onDragOver="{{ c.over }}" onDragLeave="{{ c.leave }}" onDrop="{{ c.drop }}" style="width:{{ colW }};flex:none;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:12px;transition:background 160ms,box-shadow 160ms;background:{{ c.bg }};box-shadow:{{ c.ring }}">
 <div style="min-height:44px;display:flex;align-items:center;gap:9px;padding:0 4px"><span style="font-size:17px;font-weight:600">{{ c.title }}</span><span style="height:24px;min-width:24px;border-radius:6px;display:grid;place-items:center;padding:0 7px;font-family:var(--mono);font-size:11.5px;color:var(--ink2);border:1px solid var(--bd)">{{ c.count }}</span><sc-if value="{{ c.refused }}" hint-placeholder-val="{{ false }}"><span style="margin-left:auto;font-size:11px;color:var(--mut);text-align:right;line-height:1.3;max-width:150px">{{ c.refusedWhy }}</span></sc-if></div>
 <sc-for list="{{ c.cards }}" as="cd" hint-placeholder-count="3">
-<div draggable="{{ true }}" onDragStart="{{ cd.dragStart }}" onDragEnd="{{ cd.dragEnd }}" tabindex="0" style="border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;cursor:grab;position:relative;background:var(--panel);backdrop-filter:var(--glass);transition:box-shadow 180ms,border-color 180ms;border:{{ cd.border }};box-shadow:{{ cd.shadow }};opacity:{{ cd.opacity }}">
+<div draggable="{{ true }}" onDragStart="{{ cd.dragStart }}" onDragEnd="{{ cd.dragEnd }}" onClick="{{ cd.open }}" tabindex="0" title="{{ cd.openTitle }}" style="border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;cursor:grab;position:relative;background:var(--panel);backdrop-filter:var(--glass);transition:box-shadow 180ms,border-color 180ms;border:{{ cd.border }};box-shadow:{{ cd.shadow }};opacity:{{ cd.opacity }}">
 <div style="display:flex;align-items:center;gap:8px;min-width:0">
 <span title="{{ cd.roleLabel }}" style="width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:600;background:{{ cd.tileBg }};color:{{ cd.roleColor }}">{{ cd.roleLetter }}</span>
 <span style="flex:none;height:20px;display:inline-grid;place-items:center;padding:0 6px;border-radius:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut);border:1px solid var(--bd)">{{ cd.key }}</span>
@@ -222,6 +222,8 @@ a{color:#22D3EE;text-decoration:none}a:hover{color:#8B5CF6}
 <span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;flex:none;color:{{ bk.roleColor }}">{{ bk.role }}</span>
 <span style="font-size:12.5px;font-family:var(--mono);color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ bk.summary }}</span>
 <span style="margin-left:auto;flex:none;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut)">{{ bk.duration }}</span>
+<span title="{{ bk.cpTitle }}" style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut);border:1px solid var(--bd)">{{ bk.cp }}</span>
+<sc-if value="{{ bk.canRewind }}" hint-placeholder-val="{{ false }}"><span onClick="{{ bk.rewind }}" role="button" tabindex="0" title="Set every later Block aside and put the composer back here. The worktree is not touched." style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:'Geist',sans-serif;font-size:11px;font-weight:500;color:var(--vi);border:1px solid rgba(139,92,246,.4);cursor:pointer">Rewind here</span></sc-if>
 <span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:{{ bk.stateColor }};border:1px solid {{ bk.stateBorder }};box-shadow:{{ bk.stateGlow }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ bk.stateColor }};animation:{{ bk.dotAnim }}"></span>{{ bk.status }}</span>
 </button>
 <sc-if value="{{ bk.open }}" hint-placeholder-val="{{ true }}">
@@ -281,7 +283,7 @@ a{color:#22D3EE;text-decoration:none}a:hover{color:#8B5CF6}
 <sc-if value="{{ pn.empty }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px;color:var(--mut);padding:8px 0">{{ pn.emptyText }}</div></sc-if>
 <div style="display:flex;flex-direction:column;gap:8px">
 <sc-for list="{{ pn.rows }}" as="rw" hint-placeholder-count="3">
-<div style="display:flex;align-items:center;gap:12px;border:1px solid {{ rw.border }};border-radius:10px;padding:10px 12px;background:{{ rw.bg }};box-shadow:{{ rw.glow }}">
+<div onClick="{{ rw.go }}" style="display:flex;align-items:center;gap:12px;border:1px solid {{ rw.border }};border-radius:10px;padding:10px 12px;background:{{ rw.bg }};box-shadow:{{ rw.glow }};cursor:{{ rw.cursor }};transition:border-color 160ms">
 <sc-if value="{{ rw.hasIcon }}" hint-placeholder-val="{{ false }}"><span style="width:24px;height:24px;border-radius:7px;flex:none;display:grid;place-items:center;background:{{ rw.iconBg }};color:#0A0B0F"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{{ rw.icon }}"></path></svg></span></sc-if>
 <sc-if value="{{ rw.hasTag }}" hint-placeholder-val="{{ false }}"><span style="flex:none;height:20px;display:inline-grid;place-items:center;padding:0 7px;border-radius:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:{{ rw.tagColor }};border:1px solid {{ rw.tagBorder }}">{{ rw.tag }}</span></sc-if>
 <div style="min-width:0;flex:1">
@@ -306,29 +308,90 @@ a{color:#22D3EE;text-decoration:none}a:hover{color:#8B5CF6}
 
 <sc-if value="{{ dockOpen }}" hint-placeholder-val="{{ true }}">
 <aside style="border-left:1px solid var(--bd);display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;background:rgba(13,14,20,0.5);backdrop-filter:var(--glass)">
-<div style="height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--bd)">
-<span style="font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2);white-space:nowrap">Orchestration graph</span>
-<sc-if value="{{ graphLive }}" hint-placeholder-val="{{ true }}"><span style="flex:none;height:20px;display:inline-flex;align-items:center;gap:5px;border-radius:6px;padding:0 7px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--cy);border:1px solid rgba(34,211,238,.4);box-shadow:var(--shcy)"><span style="width:6px;height:6px;border-radius:50%;background:var(--cy);animation:pulse 1.4s ease-in-out infinite"></span>Live</span></sc-if>
-<button onClick="{{ toggleDock }}" title="Collapse dock" style="margin-left:auto;width:24px;height:24px;display:grid;place-items:center;color:var(--mut);flex:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+<div style="height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;border-bottom:1px solid var(--bd)">
+<div style="height:28px;display:flex;border:1px solid var(--bd);border-radius:6px;overflow:hidden;flex:none"><sc-for list="{{ graphViews }}" as="gv" hint-placeholder-count="3"><button onClick="{{ gv.pick }}" title="{{ gv.tip }}" style="height:26px;padding:0 10px;font-size:11.5px;font-weight:500;white-space:nowrap;color:{{ gv.color }};background:{{ gv.bg }}">{{ gv.label }}</button></sc-for></div>
+<sc-if value="{{ graphLive }}" hint-placeholder-val="{{ true }}"><span title="Following new events as they arrive" style="flex:none;width:7px;height:7px;border-radius:50%;background:var(--cy);box-shadow:var(--shcy);animation:pulse 1.4s ease-in-out infinite"></span></sc-if>
+<button onClick="{{ resetView }}" title="Reset the view to fit, {{ zoomPct }} now" aria-label="Reset the view to fit" style="margin-left:auto;width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:6px;color:var(--mut)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9V4h5M21 15v5h-5M21 9V4h-5M3 15v5h5"></path></svg></button>
+<button onClick="{{ toggleDock }}" title="Collapse dock" style="width:26px;height:26px;display:grid;place-items:center;color:var(--mut);flex:none"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
 </div>
-<div style="flex:none;height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--bd)">
-<div style="height:28px;display:flex;border:1px solid var(--bd);border-radius:6px;overflow:hidden;flex:none"><sc-for list="{{ graphViews }}" as="gv" hint-placeholder-count="2"><button onClick="{{ gv.pick }}" style="height:26px;padding:0 10px;font-size:11.5px;font-weight:500;color:{{ gv.color }};background:{{ gv.bg }}">{{ gv.label }}</button></sc-for></div>
-<span style="font-size:12px;color:var(--ink2);margin-left:4px">Auto-follow</span>
-<button onClick="{{ toggleFollow }}" role="switch" aria-checked="{{ autoFollow }}" aria-label="Auto-follow" style="width:34px;height:18px;border-radius:9px;position:relative;flex:none;transition:background 180ms;background:{{ followTrack }}"><span style="position:absolute;top:2px;width:14px;height:14px;border-radius:50%;transition:left 180ms;left:{{ followX }};background:{{ followThumb }};box-shadow:{{ followGlow }}"></span></button>
-<button onClick="{{ resetView }}" style="margin-left:auto;height:28px;padding:0 9px;border:1px solid var(--bd);border-radius:6px;font-size:11.5px;color:var(--ink2)">Reset view</button>
+<sc-if value="{{ hasAlerts }}" hint-placeholder-val="{{ true }}">
+<div style="flex:none;border-bottom:1px solid var(--bd)">
+<button onClick="{{ toggleAlerts }}" style="width:100%;height:34px;display:flex;align-items:center;gap:9px;padding:0 12px;background:rgba(245,184,96,0.04)">
+<span style="width:6px;height:6px;border-radius:50%;flex:none;background:var(--am)"></span>
+<span style="font-size:11.5px;color:var(--am);white-space:nowrap">{{ alertSummary }}</span>
+<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="var(--am)" stroke-width="1.8" style="margin-left:auto;flex:none;transition:transform 160ms;transform:{{ alertChev }}"><path d="M4 6l4 4 4-4"></path></svg>
+</button>
+<sc-if value="{{ alertsOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;border-top:1px solid rgba(255,255,255,0.05)">
+<sc-for list="{{ alerts }}" as="al" hint-placeholder-count="2">
+<button onClick="{{ al.go }}" style="min-height:34px;display:flex;align-items:flex-start;gap:9px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.04);background:{{ al.bg }}">
+<span style="width:6px;height:6px;border-radius:50%;flex:none;margin-top:5px;background:{{ al.color }}"></span>
+<span style="font-size:11.5px;line-height:1.35;color:var(--ink2);min-width:0;text-align:left">{{ al.text }}</span>
+</button>
+</sc-for>
 </div>
-<div onMouseDown="{{ graphDown }}" onWheel="{{ graphWheel }}" style="flex:1;min-height:0;position:relative;overflow:hidden;cursor:{{ graphCursor }};background-image:radial-gradient(circle,rgba(255,255,255,.045) 1px,transparent 1px);background-size:22px 22px">
+</sc-if>
+</div>
+</sc-if>
+<div style="flex:1;min-height:0;position:relative;display:flex">
+<div data-graph-canvas="1" onMouseDown="{{ graphDown }}" onWheel="{{ graphWheel }}" style="flex:1;min-width:0;min-height:0;position:relative;overflow:hidden;cursor:{{ graphCursor }};background-image:radial-gradient(circle,rgba(255,255,255,.045) 1px,transparent 1px);background-size:22px 22px">
 <sc-if value="{{ graphEmpty }}" hint-placeholder-val="{{ false }}"><div style="position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:var(--mut)">No agents running</div></sc-if>
 <svg width="100%" height="100%" style="position:absolute;inset:0;display:block">
 <g transform="{{ graphTransform }}">
-<sc-for list="{{ clusters }}" as="cl" hint-placeholder-count="2"><g><rect x="{{ cl.x }}" y="{{ cl.y }}" width="{{ cl.w }}" height="{{ cl.h }}" rx="12" fill="rgba(255,255,255,0.018)" stroke="rgba(255,255,255,0.09)" stroke-width="1" stroke-dasharray="3 4"></rect><text x="{{ cl.lx }}" y="{{ cl.ly }}" font-size="10" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="#7C7E8C">{{ cl.label }}</text></g></sc-for>
-<sc-for list="{{ graphEdges }}" as="e" hint-placeholder-count="4"><g><path d="{{ e.d }}" fill="none" stroke="{{ e.stroke }}" stroke-width="2" stroke-linecap="round" marker-end="{{ e.marker }}" style="opacity:{{ e.opacity }};stroke-dasharray:{{ e.dash }};animation:{{ e.anim }}"></path><text x="{{ e.lx }}" y="{{ e.ly }}" text-anchor="middle" font-size="9.5" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="{{ e.stroke }}" opacity="0.9">{{ e.label }}</text></g></sc-for>
-<sc-for list="{{ graphNodes }}" as="n" hint-placeholder-count="5"><g style="cursor:pointer" onClick="{{ n.click }}"><circle cx="{{ n.cx }}" cy="{{ n.cy }}" r="{{ n.r }}" fill="{{ n.fill }}" stroke="{{ n.stroke }}" stroke-width="{{ n.sw }}" style="filter:{{ n.filter }}"></circle><text x="{{ n.cx }}" y="{{ n.ty }}" text-anchor="middle" font-size="11" font-weight="500" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="#F2F3F7">{{ n.tag }}</text><text x="{{ n.cx }}" y="{{ n.ly }}" text-anchor="middle" font-size="12" font-weight="{{ n.weight }}" font-family="Geist, sans-serif" fill="#F2F3F7">{{ n.role }}</text><text x="{{ n.cx }}" y="{{ n.sy }}" text-anchor="middle" font-size="10.5" font-family="Geist, sans-serif" fill="#7C7E8C">{{ n.caption }}</text></g></sc-for>
+<sc-for list="{{ clusters }}" as="cl" hint-placeholder-count="2"><rect x="{{ cl.x }}" y="{{ cl.y }}" width="{{ cl.w }}" height="{{ cl.h }}" rx="12" fill="rgba(255,255,255,0.018)" stroke="rgba(255,255,255,0.09)" stroke-width="1" stroke-dasharray="3 4"></rect></sc-for>
+<sc-for list="{{ graphEdges }}" as="e" hint-placeholder-count="4"><path d="{{ e.d }}" fill="none" stroke="{{ e.stroke }}" stroke-width="2" stroke-linecap="round" marker-end="{{ e.marker }}" style="opacity:{{ e.opacity }};stroke-dasharray:{{ e.dash }};animation:{{ e.anim }}"><title>{{ e.label }}</title></path></sc-for>
+<sc-for list="{{ graphNodes }}" as="n" hint-placeholder-count="5">
+<g style="cursor:pointer;opacity:{{ n.dim }}" onClick="{{ n.click }}">
+<sc-if value="{{ n.flagged }}" hint-placeholder-val="{{ false }}"><path d="{{ n.haloD }}" fill="none" stroke="{{ n.flagColor }}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.8"></path></sc-if>
+<path d="{{ n.d }}" fill="{{ n.fill }}" stroke="{{ n.stroke }}" stroke-width="{{ n.sw }}" style="filter:{{ n.filter }}"></path>
+</g>
+</sc-for>
 </g>
 </svg>
+<div style="position:absolute;inset:0;pointer-events:none">
+<sc-for list="{{ clusterLabels }}" as="cll" hint-placeholder-count="2">
+<div style="position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--mut);opacity:.85;left:{{ cll.left }};top:{{ cll.top }};width:{{ cll.width }}">{{ cll.label }}</div>
+</sc-for>
+<sc-for list="{{ tagLabels }}" as="tl" hint-placeholder-count="5">
+<div style="position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.06em;pointer-events:none;opacity:{{ tl.dim }};color:{{ tl.color }};left:{{ tl.left }};top:{{ tl.top }}">{{ tl.tag }}</div>
+</sc-for>
+<sc-for list="{{ edgeLabels }}" as="ell" hint-placeholder-count="4">
+<div style="position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;padding:1px 4px;border-radius:4px;background:rgba(10,11,15,0.82);color:{{ ell.color }};left:{{ ell.left }};top:{{ ell.top }}">{{ ell.label }}</div>
+</sc-for>
+<sc-for list="{{ nodeLabels }}" as="nl" hint-placeholder-count="5">
+<div>
+<div onClick="{{ nl.click }}" title="{{ nl.title }}" aria-label="{{ nl.title }}" style="position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:auto;cursor:pointer;width:{{ nl.hitW }};height:{{ nl.hitW }};left:{{ nl.left }};top:{{ nl.hitTop }}"></div>
+</div>
+</sc-for>
+</div>
+</div>
+
+
+<sc-if value="{{ inspectorOpen }}" hint-placeholder-val="{{ false }}">
+<div data-graph-sheet="1" style="position:absolute;left:0;right:0;bottom:0;max-height:48%;overflow-y:auto;border-top:1px solid var(--bd);padding:12px;background:rgba(10,11,15,0.94);backdrop-filter:var(--glass);box-shadow:0 -12px 32px rgba(0,0,0,0.45)">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+<span style="height:20px;display:inline-grid;place-items:center;padding:0 7px;border-radius:6px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;flex:none;color:{{ insKindColor }};border:1px solid {{ insKindBorder }}">{{ insKind }}</span>
+<span style="font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">{{ insTitle }}</span>
+<button onClick="{{ closeInspector }}" aria-label="Close" style="margin-left:auto;width:22px;height:22px;flex:none;display:grid;place-items:center;border-radius:6px;color:var(--mut)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+</div>
+<sc-if value="{{ insHasFlag }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;gap:8px;border:1px solid {{ insFlagBorder }};border-radius:8px;padding:8px 10px;margin-bottom:10px;background:{{ insFlagBg }}">
+<span style="width:6px;height:6px;border-radius:50%;flex:none;margin-top:5px;background:{{ insFlagColor }}"></span>
+<span style="font-size:11.5px;line-height:1.4;color:var(--ink2)">{{ insFlagText }}</span>
+</div>
+</sc-if>
+<div style="display:flex;flex-direction:column;gap:3px">
+<sc-for list="{{ insRows }}" as="ir" hint-placeholder-count="6">
+<div style="display:flex;gap:10px;font-size:12px;line-height:1.6"><span style="flex:none;width:112px;color:var(--mut)">{{ ir.k }}</span><span style="min-width:0;font-family:{{ ir.font }};color:{{ ir.color }}">{{ ir.v }}</span></div>
+</sc-for>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:11px">
+<sc-for list="{{ insActions }}" as="ia" hint-placeholder-count="2"><button onClick="{{ ia.run }}" style="height:30px;padding:0 12px;border-radius:7px;font-size:12px;font-weight:500;white-space:nowrap;color:{{ ia.color }};border:1px solid {{ ia.border }}">{{ ia.label }}</button></sc-for>
+</div>
+</div>
+</sc-if>
 </div>
 <div style="flex:none;border-top:1px solid var(--bd);padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px">
-<div style="display:flex;align-items:center;gap:8px"><span style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink2)">Timeline</span><span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--mut)">{{ tlReadout }}</span></div>
 <div onMouseDown="{{ scrubDown }}" style="height:48px;position:relative;cursor:ew-resize;display:flex;align-items:center">
 <div style="position:absolute;left:0;right:0;height:3px;border-radius:2px;background:rgba(255,255,255,.08)"></div>
 <div style="position:absolute;left:0;height:3px;border-radius:2px;background:var(--grad);width:{{ tlPct }}"></div>
@@ -337,10 +400,10 @@ a{color:#22D3EE;text-decoration:none}a:hover{color:#8B5CF6}
 <div style="position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--mut);pointer-events:none"><sc-for list="{{ tlTicks }}" as="tk" hint-placeholder-count="6"><span>{{ tk.label }}</span></sc-for></div>
 </div>
 <div style="display:flex;align-items:center;gap:8px">
-<button onClick="{{ togglePlay }}" aria-label="{{ playLabel }}" style="width:32px;height:32px;border-radius:8px;display:grid;place-items:center;border:1px solid var(--bd);color:var(--ink)"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="{{ playIcon }}"></path></svg></button>
-<button onClick="{{ cycleSpeed }}" style="height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--bd);font-family:var(--mono);font-size:11.5px;color:var(--ink2)">{{ speed }}</button>
+<button onClick="{{ togglePlay }}" aria-label="{{ playLabel }}" title="{{ playLabel }}" style="width:28px;height:28px;border-radius:7px;display:grid;place-items:center;border:1px solid var(--bd);color:var(--ink);flex:none"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="{{ playIcon }}"></path></svg></button>
+<button onClick="{{ cycleSpeed }}" title="Playback speed" style="height:28px;padding:0 9px;border-radius:7px;border:1px solid var(--bd);font-family:var(--mono);font-size:11px;color:var(--mut);flex:none">{{ speed }}</button>
 <span style="margin-left:auto;font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--ink2)">{{ tlStamp }}</span>
-<button onClick="{{ goLive }}" style="height:28px;display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:0 9px;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:{{ liveColor }};border:1px solid {{ liveBorder }};box-shadow:{{ liveGlow }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ liveColor }}"></span>{{ liveLabel }}</button>
+<button onClick="{{ goLive }}" title="Jump to the newest event" style="height:28px;display:inline-flex;align-items:center;gap:6px;border-radius:7px;padding:0 9px;font-size:11.5px;font-weight:500;flex:none;color:{{ liveColor }};border:1px solid {{ liveBorder }}"><span style="width:6px;height:6px;border-radius:50%;background:{{ liveColor }}"></span>{{ liveLabel }}</button>
 </div>
 </div>
 </aside>
@@ -467,7 +530,7 @@ class Component extends DCLogic {
   state = {
     surface: "board", railExpanded: false, dock: true, tick: 0, boardEmpty: false, compact: false,
     bell: false, palette: null, paletteQuery: "", paletteSel: 0, modal: null, toasts: [],
-    graph: { tx: 8, ty: 6, k: 0.86, dragging: false }, view: "threads",
+    graph: { dx: 0, dy: 0, dk: 1, dragging: false }, gw: 360, gh: 360, insH: 0, view: "trace", sel: null, problems: false, alertsOpen: false,
     timeline: { pos: 1, playing: false, speed: "1x", live: true },
     dragCard: null, dragOver: null, kebab: null,
     threadsEmpty: false, activeThread: "t1", activeTab: "tab1", route: "Agent", composer: "@gemini-cli ", mention: true,
@@ -478,18 +541,18 @@ class Component extends DCLogic {
       { id: "tab3", label: "ui-dist", glyph: "[!]", dirty: true },
     ],
     blocks: [
-      { id: "b1", role: "tester", summary: "cargo test -p rules-engine", status: "done", duration: "12.4s", open: false, lines: [
+      { id: "b1", cp: "cp_4f2c1a0", role: "tester", summary: "cargo test -p rules-engine", status: "done", duration: "12.4s", open: false, lines: [
         { ts: "10:41:52", text: "running 74 tests" },
         { ts: "10:42:04", text: "test result: ok. 74 passed, 0 failed, 0 ignored", color: "#4ADE80" },
       ] },
-      { id: "b2", role: "coder", summary: "apply patch, crates/rules-engine/src/classify.rs", status: "done", duration: "3.1s", open: true, lines: [
+      { id: "b2", cp: "cp_9a71e3b", role: "coder", summary: "apply patch, crates/rules-engine/src/classify.rs", status: "done", duration: "3.1s", open: true, lines: [
         { ts: "10:42:11", text: "crates/rules-engine/src/classify.rs", color: "#22D3EE" },
         { ts: "10:42:11", text: "+    Risk::High => self.gate.defer(cmd, reason),", color: "#4ADE80", bg: "rgba(74,222,128,0.14)" },
         { ts: "10:42:11", text: "+    Risk::Critical => self.gate.deny(cmd, reason),", color: "#4ADE80", bg: "rgba(74,222,128,0.14)" },
         { ts: "10:42:11", text: "-    _ => self.gate.allow(cmd),", color: "#F0716B", bg: "rgba(240,113,107,0.14)" },
         { ts: "10:42:12", text: "3 insertions, 1 deletion" },
       ] },
-      { id: "b3", role: "coder", summary: "pnpm exec vitest run ui/src/design", status: "running", duration: "running", open: true, lines: [
+      { id: "b3", cp: "cp_live", role: "coder", summary: "pnpm exec vitest run ui/src/design", status: "running", duration: "running", open: true, lines: [
         { ts: "10:42:31", text: "RUN  v4.1.11 /Users/quintin/Projects/tervin" },
         { ts: "10:42:33", text: " ok  ui/src/design/tokens.test.ts, 41 tests", color: "#4ADE80" },
         { ts: "10:42:36", text: " ok  ui/src/design/type-floor.test.ts, 19 tests", color: "#4ADE80" },
@@ -497,12 +560,12 @@ class Component extends DCLogic {
       ] },
     ],
     threads: [
-      { id: "t1", name: "Claude Code", tag: "CC", role: "coder", status: "running", action: "Editing crates/rules-engine/src/classify.rs", t: 134, cost: 0.41, rate: 1842, task: "k1", iso: "Worktree", tokens: true, deadline: null, spark: seedA(22, 0.55) },
-      { id: "t2", name: "Codex CLI", tag: "CDX", role: "tester", status: "running", action: "cargo test -p terminal-core, 148 of 212 done", t: 63, cost: null, rate: 812, task: "k2", iso: "Container", tokens: true, deadline: null, spark: seedA(22, 0.4) },
-      { id: "t3", name: "Gemini CLI", tag: "ACP", role: "reviewer", status: "waiting", action: "Asked to run rm -rf ui-dist, classified High", t: 45, cost: 0.08, rate: 0, task: "k1", iso: "Worktree", tokens: true, deadline: "acp", spark: seedA(22, 0.28) },
-      { id: "t4", name: "Claude Code", tag: "CC", role: "planner", status: "waiting", action: "Asked to write .tervin/policy.yaml, classified High", t: 3, cost: 0.66, rate: 0, task: "k3", iso: "Container", tokens: true, deadline: "hook", spark: seedA(22, 0.62) },
-      { id: "t5", name: "qwen3-coder 30b", tag: "LM", role: "coder", status: "done", action: "Answered in the Thread, wrote no files", t: 171, cost: null, rate: 0, task: "k4", iso: "Worktree", tokens: false, deadline: null, spark: [] },
-      { id: "t6", name: "Codex CLI", tag: "CDX", role: "tester", status: "failed", action: "wdio tauri service timed out after 120s", t: 192, cost: null, rate: 0, task: "k2", iso: "Container", tokens: true, deadline: null, spark: seedA(22, 0.2) },
+      { id: "t1", name: "Claude Code", tag: "CC", role: "coder", status: "running", action: "Editing crates/rules-engine/src/classify.rs", t: 134, cost: 0.41, rate: 1842, task: "k1", iso: "Worktree", tokens: true, deadline: null, spark: seedA(22, 0.55), t0: 0.04, tokIn: 8410, tokOut: 3902, finish: "still running", tool: { cmd: "cargo test -p rules-engine", exit: "0", dur: "12.4s", note: "74 passed, 0 failed", state: "done", t0: 0.18 } },
+      { id: "t2", name: "Codex CLI", tag: "CDX", role: "tester", status: "running", action: "cargo test -p terminal-core, 148 of 212 done", t: 63, cost: null, rate: 812, task: "k2", iso: "Container", tokens: true, deadline: null, spark: seedA(22, 0.4), t0: 0.10, tokIn: null, tokOut: null, finish: "none yet", tool: { cmd: "pnpm wdio run e2e/wdio.conf.ts", exit: "none, still open", dur: "6m 41s and counting", note: "last stdout 4m 02s ago", state: "stalled", t0: 0.26 } },
+      { id: "t3", name: "Gemini CLI", tag: "ACP", role: "reviewer", status: "waiting", action: "Asked to run rm -rf ui-dist, classified High", t: 45, cost: 0.08, rate: 0, task: "k1", iso: "Worktree", tokens: true, deadline: "acp", spark: seedA(22, 0.28), t0: 0.34, tokIn: 2140, tokOut: 410, finish: "tool_calls", gate: { cmd: "rm -rf ui-dist", risk: "High", verdict: "refused by you", answered: "41s", hash: "9f2c41a", state: "failed", t0: 0.51 } },
+      { id: "t4", name: "Claude Code", tag: "CC", role: "planner", status: "waiting", action: "Asked to write .tervin/policy.yaml, classified High", t: 3, cost: 0.66, rate: 0, task: "k3", iso: "Container", tokens: true, deadline: "hook", spark: seedA(22, 0.62), t0: 0.02, tokIn: 14208, tokOut: 2140, finish: "stop", gate: { cmd: "write .tervin/policy.yaml", risk: "High", verdict: "no verdict yet", answered: "3s ago", hash: "pending", state: "waiting", t0: 0.96 } },
+      { id: "t5", name: "qwen3-coder 30b", tag: "LM", role: "coder", status: "done", action: "Answered in the Thread, wrote no files", t: 171, cost: null, rate: 0, task: "k4", iso: "Worktree", tokens: false, deadline: null, spark: [], t0: 0.60, tokIn: null, tokOut: null, finish: "stop" },
+      { id: "t6", name: "Codex CLI", tag: "CDX", role: "tester", status: "failed", action: "wdio tauri service timed out after 120s", t: 192, cost: null, rate: 0, task: "k2", iso: "Container", tokens: true, deadline: null, spark: seedA(22, 0.2), t0: 0.72, tokIn: null, tokOut: null, finish: "error", tool: { cmd: "wdio --spec e2e/baseline.ts", exit: "1", dur: "120s", note: "timed out", state: "failed", t0: 0.80 } },
     ],
     cards: [
       { id: "k1", key: "AUTH-101", title: "Glow chrome tokens", desc: "A cyan to violet token set gated behind its own selector, validated by the suite the shipped chromes face.", col: "progress", role: "coder", rt: "CC", spec: "clarifying", crit: 2, critN: 5, status: "waiting", deadline: "acp", files: 6, tests: "18 passed, 0 failed", cost: 0.41, t: 134, overlap: "3 files also changed by Reviewer on AUTH-107", port: 3001 },
@@ -516,6 +579,14 @@ class Component extends DCLogic {
   };
 
   componentDidMount() {
+    this._m = setInterval(() => {
+      const el = document.querySelector("[data-graph-canvas]");
+      if (!el) return;
+      const r = el.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+      const sheet = document.querySelector("[data-graph-sheet]");
+      const ih = sheet ? Math.round(sheet.getBoundingClientRect().height) : 0;
+      if (w && h && (Math.abs(w - this.state.gw) > 2 || Math.abs(h - this.state.gh) > 2 || Math.abs(ih - this.state.insH) > 2)) this.setState({ gw: w, gh: h, insH: ih });
+    }, 400);
     this._t = setInterval(() => this.setState((s) => {
       const threads = s.threads.map((t) => t.status !== "running" ? t : ({ ...t, t: t.t + 1, rate: Math.max(90, Math.round(t.rate + (Math.random() - 0.5) * 180)), spark: t.spark.slice(1).concat([clamp(t.spark[t.spark.length - 1] + (Math.random() - 0.5) * 0.34, 0.06, 0.94)]) }));
       let tl = s.timeline;
@@ -526,7 +597,7 @@ class Component extends DCLogic {
     window.addEventListener("mousemove", this._mm = (e) => this._move(e));
     window.addEventListener("mouseup", this._mu = () => { this._scrub = null; if (this.state.graph.dragging) this.setState((p) => ({ graph: { ...p.graph, dragging: false } })); });
   }
-  componentWillUnmount() { clearInterval(this._t); window.removeEventListener("keydown", this._k); window.removeEventListener("mousemove", this._mm); window.removeEventListener("mouseup", this._mu); }
+  componentWillUnmount() { clearInterval(this._t); clearInterval(this._m); window.removeEventListener("keydown", this._k); window.removeEventListener("mousemove", this._mm); window.removeEventListener("mouseup", this._mu); }
   _key(e) {
     const meta = e.metaKey || e.ctrlKey;
     if (meta && e.key.toLowerCase() === "k") { e.preventDefault(); this.setState({ palette: true, paletteQuery: "", paletteSel: 0 }); return; }
@@ -535,10 +606,33 @@ class Component extends DCLogic {
     if (e.key === "Escape") this.setState({ palette: null, modal: null, bell: false, kebab: null });
   }
   _move(e) {
-    if (this.state.graph.dragging) this.setState((p) => ({ graph: { ...p.graph, tx: p.graph.tx + e.movementX, ty: p.graph.ty + e.movementY } }));
+    if (this.state.graph.dragging) this.setState((p) => ({ graph: { ...p.graph, dx: p.graph.dx + e.movementX, dy: p.graph.dy + e.movementY } }));
     if (this._scrub) { const r = this._scrub.getBoundingClientRect(); const pos = clamp((e.clientX - r.left) / r.width, 0, 1); this.setState((p) => ({ timeline: { ...p.timeline, pos, live: pos > 0.995, playing: false } })); }
   }
   _go(id) { if (id) this.setState({ surface: id, bell: false, kebab: null }); }
+  // One selection, shared by every pane. Picking a Thread anywhere picks it everywhere.
+  _open(id, surface) {
+    const t = this.state.threads.find((x) => x.id === id);
+    this.setState({ sel: id, activeThread: id, surface: surface || "terminal", bell: false, kebab: null });
+    if (t) this._toast("Following " + t.name + " across every pane", "#22D3EE", "Graph", () => this.setState({ surface: "board", view: "threads", sel: id }));
+  }
+  _openTask(cardId) {
+    const c = this.state.cards.find((x) => x.id === cardId);
+    if (!c) return;
+    const t = this.state.threads.find((x) => x.task === cardId);
+    if (t) this._open(t.id);
+    else { this.setState({ selCard: cardId, surface: "board", kebab: null }); }
+  }
+  _rewind(blockId) {
+    const b = this.state.blocks.find((x) => x.id === blockId);
+    if (!b) return;
+    const i = this.state.blocks.findIndex((x) => x.id === blockId);
+    const kept = this.state.blocks.slice(0, i + 1);
+    const dropped = this.state.blocks.length - kept.length;
+    const prev = this.state.blocks;
+    this.setState({ blocks: kept });
+    this._toast("Rewound to " + b.cp + ". " + dropped + " later block" + (dropped === 1 ? "" : "s") + " set aside, the worktree is unchanged", "#8B5CF6", "Undo", () => this.setState({ blocks: prev }));
+  }
   _toast(text, color, label, act) {
     const id = "z" + Math.random().toString(36).slice(2);
     this.setState((s) => ({ toasts: s.toasts.concat([{ id, text, color, actionLabel: label || "OK", action: act || (() => {}) }]) }));
@@ -598,6 +692,9 @@ class Component extends DCLogic {
       const st = ST[b.status], role = ROLES[b.role];
       return { ...pill(st), role: role.label, roleColor: role.color, roleIcon: role.icon,
         summary: b.summary, status: st.label, duration: b.duration, open: b.open,
+        cp: b.cp, cpTitle: "Checkpoint " + b.cp + ", written when this Block finished",
+        canRewind: b.status !== "running",
+        rewind: (e) => { e.stopPropagation(); this._rewind(b.id); },
         accent: st.color, barAnim: b.status === "running" ? "pulse 1.2s ease-in-out infinite" : "none",
         border: b.status === "running" ? "1px solid rgba(34,211,238,.28)" : "1px solid var(--bd)",
         shadow: b.status === "running" ? "var(--shcy)" : "none",
@@ -717,6 +814,8 @@ class Component extends DCLogic {
             opacity: s.dragCard === c.id ? "0.45" : "1",
             border: isRunning ? "1px solid rgba(34,211,238,.38)" : c.status === "waiting" ? "1px solid rgba(245,184,96,.26)" : "1px solid var(--bd)",
             shadow: isRunning ? "0 0 0 1px rgba(34,211,238,.12), var(--e1)" : "var(--e1)",
+            open: () => this._openTask(c.id),
+            openTitle: s.threads.some((t) => t.task === c.id) ? "Open this Task's Thread in the Terminal" : "No agent has run on this Task yet",
             dragStart: () => this.setState({ dragCard: c.id, kebab: null }),
             dragEnd: () => this.setState({ dragCard: null, dragOver: null }),
             kebab: (e) => { e.stopPropagation(); this.setState({ kebab: s.kebab === c.id ? null : c.id }); },
@@ -736,20 +835,240 @@ class Component extends DCLogic {
 
     // Graph dock
     V.graphLive = s.timeline.live && running > 0;
-    V.graphViews = ["Threads", "Roles"].map((l) => ({ label: l, pick: () => this.setState({ view: l.toLowerCase() }), color: s.view === l.toLowerCase() ? "#0A0B0F" : "var(--mut)", bg: s.view === l.toLowerCase() ? "var(--grad)" : "transparent" }));
+    V.graphViews = [
+      { l: "Trace", tip: "Every recorded event: agents, the tools they ran, the gate's verdicts, and where work joined" },
+      { l: "Threads", tip: "Agents only, one node per Thread" },
+      { l: "Roles", tip: "One node per role, agents folded together" },
+    ].map((o) => ({ label: o.l, tip: o.tip, pick: () => this.setState({ view: o.l.toLowerCase(), sel: null }),
+      color: s.view === o.l.toLowerCase() ? "#0A0B0F" : "var(--mut)", bg: s.view === o.l.toLowerCase() ? "var(--grad)" : "transparent" }));
     V.autoFollow = true; V.followTrack = "var(--grad)"; V.followX = "18px"; V.followThumb = "#F2F3F7"; V.followGlow = "var(--shvi)";
     V.toggleFollow = () => this._toast("Auto-follow off, the view stays where you put it", "#8B5CF6", "Undo");
+    V.alertsOpen = s.alertsOpen;
+    V.alertChev = s.alertsOpen ? "rotate(180deg)" : "rotate(0deg)";
+    V.toggleAlerts = () => this.setState({ alertsOpen: !s.alertsOpen });
     const g = s.graph;
-    V.graphTransform = "translate(" + g.tx + "," + g.ty + ") scale(" + g.k + ")";
     V.graphCursor = g.dragging ? "grabbing" : "grab";
     V.graphDown = () => this.setState({ graph: { ...g, dragging: true } });
-    V.graphWheel = (e) => { e.preventDefault(); this.setState({ graph: { ...g, k: clamp(g.k * (e.deltaY > 0 ? 0.92 : 1.08), 0.4, 2.2) } }); };
-    V.resetView = () => this.setState({ graph: { tx: 8, ty: 6, k: 0.86, dragging: false } });
+    V.graphWheel = (e) => { e.preventDefault(); this.setState({ graph: { ...g, dk: clamp(g.dk * (e.deltaY > 0 ? 0.92 : 1.08), 0.35, 3) } }); };
+    V.resetView = () => this.setState({ graph: { dx: 0, dy: 0, dk: 1, dragging: false } });
+
     const at = s.timeline.pos;
     const visible = s.threads.filter((t) => t.status !== "done" || at > 0.6);
     V.graphEmpty = visible.length === 0;
 
-    if (s.view === "threads") {
+    // shapes
+    const circleD = (x, y, r) => "M" + (x - r) + " " + y + " a" + r + " " + r + " 0 1 0 " + (2 * r) + " 0 a" + r + " " + r + " 0 1 0 " + (-2 * r) + " 0";
+    const rectD = (x, y, w, h, r) => { const l = x - w / 2, t = y - h / 2; return "M" + (l + r) + " " + t + " H" + (l + w - r) + " a" + r + " " + r + " 0 0 1 " + r + " " + r + " V" + (t + h - r) + " a" + r + " " + r + " 0 0 1 " + (-r) + " " + r + " H" + (l + r) + " a" + r + " " + r + " 0 0 1 " + (-r) + " " + (-r) + " V" + (t + r) + " a" + r + " " + r + " 0 0 1 " + r + " " + (-r) + " Z"; };
+    const diamondD = (x, y, r) => "M" + x + " " + (y - r) + " L" + (x + r) + " " + y + " L" + x + " " + (y + r) + " L" + (x - r) + " " + y + " Z";
+    const hexD = (x, y, r) => { const h = r * 0.62; return "M" + (x - r) + " " + y + " L" + (x - r * 0.5) + " " + (y - h) + " L" + (x + r * 0.5) + " " + (y - h) + " L" + (x + r) + " " + y + " L" + (x + r * 0.5) + " " + (y + h) + " L" + (x - r * 0.5) + " " + (y + h) + " Z"; };
+
+    const dot = (label, c) => ({ label, d: circleD(6, 6, 5), fill: c + "3D", stroke: c });
+    V.legend = s.view === "trace" ? [
+      { label: "Agent", d: circleD(6, 6, 5), fill: "rgba(34,211,238,0.24)", stroke: "#22D3EE" },
+      { label: "Tool call", d: rectD(6, 6, 11, 8, 2), fill: "rgba(184,186,198,0.18)", stroke: "#B8BAC6" },
+      { label: "Gate", d: diamondD(6, 6, 5.5), fill: "rgba(245,184,96,0.2)", stroke: "#F5B860" },
+      { label: "Join", d: hexD(6, 6, 5.5), fill: "rgba(139,92,246,0.2)", stroke: "#8B5CF6" },
+      { label: "You", d: circleD(6, 6, 5), fill: "none", stroke: "#F2F3F7" },
+    ] : s.view === "threads"
+      ? [dot("Planner", ROLES.planner.color), dot("Coder", ROLES.coder.color), dot("Tester", ROLES.tester.color), dot("Reviewer", ROLES.reviewer.color)]
+      : [dot("Running", "#22D3EE"), dot("Waiting on you", "#F5B860"), dot("Idle", "#7C7E8C")];
+    V.viewNote = s.view === "trace"
+      ? "Every recorded event. Click a node for its detail."
+      : s.view === "threads"
+      ? "One node per live Thread. Click a node for its detail."
+      : "One node per role, agents folded together.";
+
+    let fitPts = [];
+    let laneW = 176;
+    if (s.view === "trace") {
+      // Generated from the Threads themselves, filtered by where the playhead sits.
+      const at2 = s.timeline.pos;
+      const GROUPS = [];
+      s.threads.forEach((t) => {
+        let g = GROUPS.find((x) => x.task === t.task);
+        if (!g) { g = { task: t.task, threads: [] }; GROUPS.push(g); }
+        g.threads.push(t);
+      });
+      const shownG = GROUPS.slice(0, 3);
+      const COLW = 118, X0 = 74;
+      laneW = COLW;
+      const TN = [];
+      const TE = [];
+      const cardOf = (k) => s.cards.find((c) => c.id === k);
+      shownG.forEach((grp, gi) => {
+        const cx = X0 + gi * COLW;
+        let y = 96;
+        grp.threads.forEach((t) => {
+          if (t.t0 > at2) return;
+          const role = ROLES[t.role];
+          const stalled = t.status === "running" && t.rate < 200;
+          TN.push({ id: t.id, kind: "agent", thread: t.id, x: cx, y, tag: t.tag, role: role.label,
+            caption: t.action.slice(0, 18), state: stalled ? "stalled" : t.status,
+            meter: t.tokens && t.rate ? t.rate.toLocaleString() + " tok/s" : null,
+            flag: stalled ? "stalled" : null,
+            flagText: "No tokens for 4m 02s. Nothing failed; a stall is only visible as an absence, so Tervin names it.",
+            rows: [["Runtime", t.tag === "CC" ? "Claude Code 2.1" : t.tag === "CDX" ? "Codex CLI, managed pane" : t.tag === "ACP" ? "Gemini CLI 0.9" : "LM Studio", 1],
+              ["Tokens", t.tokIn ? t.tokIn.toLocaleString() + " in  " + t.tokOut.toLocaleString() + " out" : "not reported by this runtime", t.tokIn ? 1 : 0],
+              ["Finish reason", t.finish, t.finish === "still running" || t.finish === "none yet" ? 0 : 1],
+              ["Elapsed", fmtDur(t.t), 1],
+              ["Cost", t.cost != null ? "$" + t.cost.toFixed(2) : "not reported by this runtime", t.cost != null ? 1 : 0],
+              ["Isolation", t.iso, 1]] });
+          y += 78;
+          if (t.tool && t.tool.t0 <= at2) {
+            const tid = t.id + "_tool";
+            TN.push({ id: tid, kind: "tool", thread: t.id, x: cx, y, tag: t.tool.cmd.split(" ")[0],
+              role: t.tool.cmd.split(" ").slice(0, 2).join(" "),
+              meter: t.tool.exit === "0" ? "exit 0, " + t.tool.dur : t.tool.note,
+              caption: t.tool.exit === "0" ? "exit 0, " + t.tool.dur : t.tool.note, state: t.tool.state,
+              flag: t.tool.state === "stalled" ? "bottleneck" : null,
+              flagText: "The longest open span in this run. It is the reason the agent above it has not moved.",
+              rows: [["Command", t.tool.cmd, 1], ["Exit code", t.tool.exit, t.tool.exit === "none, still open" ? 0 : 1],
+                ["Duration", t.tool.dur, 1], ["Result", t.tool.note, 1]] });
+            TE.push({ a: t.id, b: tid, kind: "calls", label: "ran" });
+            y += 78;
+          }
+          if (t.gate && t.gate.t0 <= at2) {
+            const gid = t.id + "_gate";
+            const pending = t.gate.state === "waiting";
+            TN.push({ id: gid, kind: pending ? "you" : "gate", thread: t.id, x: cx, y, tag: pending ? "Q" : "",
+              tag: pending ? "Q" : "gate", role: pending ? "You" : "Gate", meter: pending ? "decision open" : "refused",
+              caption: pending ? "decision open" : "refused", state: t.gate.state,
+              flag: pending ? "deadline" : null,
+              flagText: "This request expires in about three and a half seconds and then fails open. The hook holds the clock, not Tervin.",
+              rows: [["Command", t.gate.cmd, 1], ["Classified", t.gate.risk, 1], ["Verdict", t.gate.verdict, pending ? 0 : 1],
+                ["Answered in", t.gate.answered, 1], ["Deadline kind", DEADLINE[t.deadline] || "none", t.deadline ? 1 : 0],
+                ["Ledger", t.gate.hash, t.gate.hash === "pending" ? 0 : 1]] });
+            TE.push({ a: t.tool && t.tool.t0 <= at2 ? t.id + "_tool" : t.id, b: gid, kind: pending ? "blocked" : "gate", label: pending ? "no verdict yet" : "deferred" });
+            y += 78;
+          }
+        });
+        grp.threads.forEach((t, i) => {
+          if (i === 0 || t.t0 > at2) return;
+          const prev = grp.threads[i - 1];
+          if (prev.t0 > at2) return;
+          TE.push({ a: prev.id, b: t.id, kind: "handoff", label: "handoff" });
+        });
+      });
+      const byId = {};
+      TN.forEach((n) => { byId[n.id] = n; });
+      const EK = {
+        spawn: { c: "#8B5CF6", dash: "4 5", live: false, m: "url(#ah)" },
+        handoff: { c: "#22D3EE", dash: "8 6", live: true, m: "url(#ahc)" },
+        calls: { c: "#22D3EE", dash: "8 6", live: true, m: "url(#ahc)" },
+        gate: { c: "#F5B860", dash: "4 5", live: false, m: "url(#ah)" },
+        blocked: { c: "#F0716B", dash: "2 4", live: false, m: "url(#ah)" },
+        join: { c: "#8B5CF6", dash: "4 5", live: false, m: "url(#ah)" },
+      };
+      const RAD = { agent: 30, tool: 24, gate: 22, join: 20, you: 26 };
+      V.clusters = shownG.map((grp, gi) => {
+        const mine = TN.filter((n) => grp.threads.some((t) => t.id === n.thread));
+        if (!mine.length) return null;
+        const top = Math.min.apply(null, mine.map((n) => n.y)) - 46;
+        const bot = Math.max.apply(null, mine.map((n) => n.y)) + 40;
+        const card = cardOf(grp.task);
+        return { x: String(X0 + gi * COLW - 53), y: String(top), w: "106", h: String(bot - top),
+          lx: String(X0 + gi * COLW - 44), ly: String(top + 16), rlx: X0 + gi * COLW - 44, rly: top + 16,
+          label: card ? card.key : grp.task };
+      }).filter(Boolean);
+      fitPts = TN.map((nd) => ({ x: nd.x, y: nd.y, r: (RAD[nd.kind] || 30) })).concat(
+        V.clusters.map((c) => ({ x: parseFloat(c.x) + parseFloat(c.w) / 2, y: parseFloat(c.y) + parseFloat(c.h) / 2, rx: parseFloat(c.w) / 2 + 6, ry: parseFloat(c.h) / 2 + 6 })));
+      const flagged = TN.filter((n) => n.flag);
+      const ownerOf = (tid) => { const t = s.threads.find((x) => x.id === tid); return t ? t.tag + " " + t.name : ""; };
+      V.graphNodes = TN.map((n) => {
+        const st = ST[n.state] || ST.paused;
+        const stalled = n.state === "stalled";
+        const color = stalled ? "#F5B860" : st.color;
+        const live = (n.state === "running" || n.state === "waiting") && s.timeline.live;
+        const r = RAD[n.kind];
+        const base = n.kind === "agent" ? ROLES[(n.role || "").toLowerCase()] : null;
+        const tint = base ? base.color : n.kind === "gate" ? "#F5B860" : n.kind === "join" ? "#8B5CF6" : "#B8BAC6";
+        const d = n.kind === "tool" ? rectD(n.x, n.y, 78, 38, 8)
+          : n.kind === "gate" ? diamondD(n.x, n.y, r)
+          : n.kind === "join" ? hexD(n.x, n.y, r)
+          : circleD(n.x, n.y, r);
+        const halo = n.kind === "tool" ? rectD(n.x, n.y, 90, 50, 10)
+          : n.kind === "gate" ? diamondD(n.x, n.y, r + 7)
+          : n.kind === "join" ? hexD(n.x, n.y, r + 7)
+          : circleD(n.x, n.y, r + 6);
+        const sel = s.sel === n.id;
+        return { d, haloD: halo, cx: String(n.x), rx: n.x, ry: n.y, rr: r, kind: n.kind, selected: sel,
+          fill: n.kind === "you" ? "rgba(242,243,247,0.06)" : tint + "26",
+          stroke: sel ? "#F2F3F7" : live || n.flag ? color : "rgba(255,255,255,0.18)",
+          sw: sel ? "2.5" : live || n.flag ? "2" : "1",
+          filter: live && !n.flag ? "drop-shadow(0 0 10px " + color + "aa)" : "none",
+          flagged: !!n.flag, flagColor: n.flag === "deadline" ? "#F0716B" : "#F5B860",
+          tag: n.tag, tagSize: "11", tagColor: n.kind === "tool" || n.kind === "gate" ? "#B8BAC6" : "#F2F3F7",
+          ty: String(n.y + (n.kind === "tool" ? -1 : 4)),
+          role: n.role, ly: String(n.y + r + 18),
+          caption: n.caption, sy: String(n.y + r + (n.kind === "tool" ? 18 : 33)),
+          hasMeter: !!(n.meter || (n.kind === "agent" && n.thread)), meterColor: n.kind === "agent" && n.meter ? color : "#7C7E8C",
+          my: String(n.y + r + 48),
+          meter: n.meter || (n.kind === "agent" && n.thread ? ownerOf(n.thread) : ""),
+          weight: live ? "600" : "500",
+          dim: s.problems && !n.flag ? "0.22" : "1",
+          click: () => this.setState({ sel: sel ? null : n.id }) };
+      });
+      V.graphEdges = TE.map((e) => {
+        const a = byId[e.a], b = byId[e.b];
+        const ra = RAD[a.kind], rb = RAD[b.kind];
+        const k = EK[e.kind];
+        const my = (a.y + b.y) / 2;
+        return { d: "M" + a.x + " " + (a.y + ra) + " C" + a.x + " " + my + "," + b.x + " " + my + "," + b.x + " " + (b.y - rb - 2),
+          stroke: k.c, marker: k.m, opacity: k.live ? "0.95" : "0.45", dash: k.dash,
+          anim: k.live && s.timeline.live ? "dash 1.2s linear infinite" : "none",
+          label: e.label, lx: String((a.x + b.x) / 2), ly: String(my - 4), rlx: (a.x + b.x) / 2, rly: my - 4 };
+      });
+
+      V.alerts = flagged.map((n) => ({
+        text: n.flag === "stalled" ? "Tester has produced no output for 4m 02s. Nothing failed; it is waiting on a tool that is waiting on nothing."
+          : n.flag === "bottleneck" ? "wdio e2e is the longest open span in this run, six times the next."
+          : "A gate request expires in about 3.5s and then fails open.",
+        color: n.flag === "deadline" ? "#F0716B" : "#F5B860",
+        bg: n.flag === "deadline" ? "rgba(240,113,107,0.05)" : "rgba(245,184,96,0.04)",
+        go: () => this.setState({ sel: n.id }) }));
+      V.hasAlerts = flagged.length > 0;
+      V.alertSummary = flagged.length + (flagged.length === 1 ? " node needs a look" : " nodes need a look");
+      V.problemLabel = s.problems ? "Showing " + flagged.length + " flagged" : "Flagged only";
+      V.problemTip = "Dim every node Tervin has not flagged";
+      V.problemColor = s.problems ? "#0A0B0F" : "var(--am)";
+      V.problemBorder = s.problems ? "transparent" : "rgba(245,184,96,.4)";
+      V.problemBg = s.problems ? "var(--am)" : "transparent";
+      V.toggleProblems = () => this.setState({ problems: !s.problems });
+
+      const sn = byId[s.sel];
+      V.inspectorOpen = !!sn;
+      if (sn) {
+        const KC = { agent: "#22D3EE", tool: "#B8BAC6", gate: "#F5B860", join: "#8B5CF6", you: "#F2F3F7" };
+        V.insKind = sn.kind === "you" ? "You" : sn.kind;
+        V.insKindColor = KC[sn.kind];
+        V.insKindBorder = KC[sn.kind] + "66";
+        V.insTitle = sn.kind === "tool" ? sn.tag : sn.role + " · " + sn.caption;
+        V.insHasFlag = !!sn.flag;
+        V.insFlagText = sn.flagText || "";
+        V.insFlagColor = sn.flag === "deadline" ? "#F0716B" : "#F5B860";
+        V.insFlagBorder = sn.flag === "deadline" ? "rgba(240,113,107,.35)" : "rgba(245,184,96,.3)";
+        V.insFlagBg = sn.flag === "deadline" ? "rgba(240,113,107,0.05)" : "rgba(245,184,96,0.04)";
+        const owner = s.threads.find((x) => x.id === sn.thread);
+        const ownerRow = ["Thread", owner ? owner.tag + " " + owner.name + ", " + ROLES[owner.role].label : "none", owner ? 1 : 0];
+        V.insRows = [ownerRow].concat(sn.rows).map((r) => ({ k: r[0], v: r[1], font: "var(--mono)", color: r[2] ? "var(--ink2)" : "var(--mut)" }));
+        V.insActions = [
+          { label: owner ? "Open " + owner.name : "Open in Terminal", color: "var(--cy)", border: "rgba(34,211,238,.4)", run: () => this._open(sn.thread || "t1") },
+          { label: "Show in Threads view", color: "var(--ink2)", border: "var(--bd)", run: () => this.setState({ view: "threads", sel: sn.thread || null }) },
+          { label: "Full trail", color: "var(--ink2)", border: "var(--bd)", run: () => this._go("runs") },
+        ];
+        V.closeInspector = () => this.setState({ sel: null });
+      }
+    } else if (s.view === "threads") {
+      const stalledT = visible.filter((t) => t.status === "running" && t.rate < 200);
+      V.alerts = stalledT.map((t) => ({ text: t.name + " has reported no tokens for 4m 02s. Nothing failed.", color: "#F5B860", bg: "rgba(245,184,96,0.04)", go: () => this.setState({ sel: t.id }) }));
+      V.hasAlerts = V.alerts.length > 0;
+      V.alertSummary = V.alerts.length + (V.alerts.length === 1 ? " Thread needs a look" : " Threads need a look");
+      V.problemLabel = s.problems ? "Showing waiting" : "Waiting only";
+      V.problemTip = "Dim every Thread that is not waiting on you";
+      V.problemColor = s.problems ? "#0A0B0F" : "var(--am)";
+      V.problemBorder = s.problems ? "transparent" : "rgba(245,184,96,.4)";
+      V.problemBg = s.problems ? "var(--am)" : "transparent";
+      V.toggleProblems = () => this.setState({ problems: !s.problems });
       const POS = { t1: [104, 86], t3: [104, 216], t2: [280, 86], t6: [280, 216], t4: [192, 344] };
       V.clusters = [
         { x: 30, y: 36, w: 148, h: 232, lx: 42, ly: 56, label: "SPEC glow-chrome" },
@@ -759,12 +1078,18 @@ class Component extends DCLogic {
       V.graphNodes = Object.keys(POS).filter((id) => visible.some((t) => t.id === id)).map((id) => {
         const t = s.threads.find((x) => x.id === id), st = ST[t.status], role = ROLES[t.role];
         const active = (t.status === "running" || t.status === "waiting") && s.timeline.live;
-        return { cx: String(POS[id][0]), cy: String(POS[id][1]), r: active ? "30" : "28",
-          fill: role.color + "26", stroke: active ? st.color : "rgba(255,255,255,0.18)", sw: active ? "2" : "1",
-          filter: active ? "drop-shadow(0 0 10px " + st.color + "aa)" : "none",
-          tag: t.tag, role: role.label, caption: t.action.slice(0, 20),
-          ty: String(POS[id][1] + 4), ly: String(POS[id][1] + 48), sy: String(POS[id][1] + 63),
-          weight: active ? "600" : "500", click: () => this._go("terminal") };
+        const r = active ? 30 : 28, sel = s.sel === t.id, stale = t.status === "running" && t.rate < 200;
+        return { d: circleD(POS[id][0], POS[id][1], r), haloD: circleD(POS[id][0], POS[id][1], r + 6), cx: String(POS[id][0]), rx: POS[id][0], ry: POS[id][1], rr: r, kind: "agent", selected: sel,
+          fill: role.color + "26",
+          stroke: sel ? "#F2F3F7" : active ? st.color : "rgba(255,255,255,0.18)", sw: sel ? "2.5" : active ? "2" : "1",
+          filter: active && !stale ? "drop-shadow(0 0 10px " + st.color + "aa)" : "none",
+          flagged: stale, flagColor: "#F5B860", tagSize: "11", tagColor: "#F2F3F7",
+          dim: s.problems && t.status !== "waiting" ? "0.22" : "1",
+          hasMeter: true, meterColor: t.tokens ? st.color : "#7C7E8C", my: String(POS[id][1] + r + 48),
+          meter: t.tokens ? (t.rate ? t.rate.toLocaleString() + " tok/s" : (t.cost != null ? "$" + t.cost.toFixed(2) : "idle")) : "no tokens reported",
+          tag: t.tag, role: role.label, caption: fmtDur(t.t) + " · " + st.label.toLowerCase(),
+          ty: String(POS[id][1] + 4), ly: String(POS[id][1] + r + 18), sy: String(POS[id][1] + r + 33),
+          weight: active ? "600" : "500", click: () => this.setState({ sel: sel ? null : t.id, activeThread: t.id }) };
       });
       const edge = (a, b, liveE, label) => {
         const pa = nodeAt(a), pb = nodeAt(b);
@@ -773,10 +1098,46 @@ class Component extends DCLogic {
         return { d: "M" + pa[0] + " " + (pa[1] + 30) + " C" + pa[0] + " " + my + "," + pb[0] + " " + my + "," + pb[0] + " " + (pb[1] - 32),
           stroke: liveE ? "#22D3EE" : "#8B5CF6", marker: liveE ? "url(#ahc)" : "url(#ah)",
           opacity: liveE ? "0.95" : "0.4", dash: liveE ? "8 6" : "4 5", anim: liveE && s.timeline.live ? "dash 1.2s linear infinite" : "none",
-          label, lx: String((pa[0] + pb[0]) / 2), ly: String(my - 5) };
+          label, lx: String((pa[0] + pb[0]) / 2), ly: String(my - 5), rlx: (pa[0] + pb[0]) / 2, rly: my - 5 };
       };
       V.graphEdges = [edge("t1", "t3", true, "handoff"), edge("t2", "t6", false, "results"), edge("t1", "t2", false, "artifacts"), edge("t3", "t4", true, "task 2/5")].filter(Boolean);
+      fitPts = Object.keys(POS).filter((id) => visible.some((t) => t.id === id)).map((id) => ({ x: POS[id][0], y: POS[id][1], r: 30 }));
+      const tn = s.threads.find((x) => x.id === s.sel);
+      V.inspectorOpen = !!tn;
+      if (tn) {
+        const tst = ST[tn.status], trole = ROLES[tn.role];
+        V.insKind = "Thread"; V.insKindColor = trole.color; V.insKindBorder = trole.color + "66";
+        V.insTitle = tn.name + " · " + trole.label;
+        V.insHasFlag = tn.status === "running" && tn.rate < 200;
+        V.insFlagColor = "#F5B860"; V.insFlagBorder = "rgba(245,184,96,.3)"; V.insFlagBg = "rgba(245,184,96,0.04)";
+        V.insFlagText = "No tokens reported for 4m 02s. Nothing has failed; a stall is only visible as an absence, so Tervin names it rather than letting the elapsed time climb quietly.";
+        V.insRows = [
+          ["Runtime", tn.tag === "CC" ? "Claude Code 2.1" : tn.tag === "CDX" ? "Codex CLI, managed pane" : tn.tag === "ACP" ? "Gemini CLI 0.9" : "LM Studio", 1],
+          ["State", tst.label, 1],
+          ["Doing", tn.action, 1],
+          ["Elapsed", fmtDur(tn.t), 1],
+          ["Tokens", tn.tokens ? tn.rate.toLocaleString() + " tok/s" : "not reported by this runtime", tn.tokens ? 1 : 0],
+          ["Cost", tn.cost != null ? "$" + tn.cost.toFixed(2) : "not reported by this runtime", tn.cost != null ? 1 : 0],
+          ["Isolation", tn.iso, 1],
+          ["Deadline kind", tn.deadline ? DEADLINE[tn.deadline] : "none, not waiting on you", tn.deadline ? 1 : 0],
+        ].map((r) => ({ k: r[0], v: r[1], font: "var(--mono)", color: r[2] ? "var(--ink2)" : "var(--mut)" }));
+        V.insActions = [
+          { label: "Open in Terminal", color: "var(--cy)", border: "rgba(34,211,238,.4)", run: () => { this.setState({ activeThread: tn.id }); this._go("terminal"); } },
+          { label: "Full trail", color: "var(--ink2)", border: "var(--bd)", run: () => this._go("runs") },
+        ];
+        V.closeInspector = () => this.setState({ sel: null });
+      }
     } else {
+      const waitRoles = Object.keys(ROLES).filter((rk) => visible.some((t) => t.role === rk && t.status === "waiting"));
+      V.alerts = waitRoles.map((rk) => ({ text: ROLES[rk].label + " has a decision open. Work behind this role does not move until you answer.", color: "#F5B860", bg: "rgba(245,184,96,0.04)", go: () => this.setState({ sel: "r_" + rk }) }));
+      V.hasAlerts = V.alerts.length > 0;
+      V.alertSummary = V.alerts.length + (V.alerts.length === 1 ? " role needs a look" : " roles need a look");
+      V.problemLabel = s.problems ? "Showing waiting" : "Waiting only";
+      V.problemTip = "Dim every role with nothing waiting on you";
+      V.problemColor = s.problems ? "#0A0B0F" : "var(--am)";
+      V.problemBorder = s.problems ? "transparent" : "rgba(245,184,96,.4)";
+      V.problemBg = s.problems ? "var(--am)" : "transparent";
+      V.toggleProblems = () => this.setState({ problems: !s.problems });
       const RP = { planner: [192, 86], coder: [104, 210], tester: [280, 210], reviewer: [192, 334] };
       V.clusters = [];
       V.graphNodes = Object.keys(RP).map((rk) => {
@@ -784,27 +1145,100 @@ class Component extends DCLogic {
         const active = mine.some((t) => t.status === "running" || t.status === "waiting") && s.timeline.live;
         const st = mine.some((t) => t.status === "waiting") ? ST.waiting : ST.running;
         const role = ROLES[rk];
-        return { cx: String(RP[rk][0]), cy: String(RP[rk][1]), r: active ? "30" : "28",
-          fill: role.color + "26", stroke: active ? st.color : "rgba(255,255,255,0.18)", sw: active ? "2" : "1",
-          filter: active ? "drop-shadow(0 0 10px " + st.color + "aa)" : "none",
+        const r = active ? 30 : 28, sel = s.sel === "r_" + rk;
+        const waits = mine.some((t) => t.status === "waiting");
+        const rate = mine.filter((t) => t.tokens).reduce((a, t) => a + t.rate, 0);
+        const cost = mine.reduce((a, t) => a + (t.cost || 0), 0);
+        const anyCost = mine.some((t) => t.cost != null);
+        return { d: circleD(RP[rk][0], RP[rk][1], r), haloD: circleD(RP[rk][0], RP[rk][1], r + 6), cx: String(RP[rk][0]), rx: RP[rk][0], ry: RP[rk][1], rr: r, kind: "agent", selected: sel,
+          fill: role.color + "26",
+          stroke: sel ? "#F2F3F7" : active ? st.color : "rgba(255,255,255,0.18)", sw: sel ? "2.5" : active ? "2" : "1",
+          filter: active && !waits ? "drop-shadow(0 0 10px " + st.color + "aa)" : "none",
+          flagged: waits, flagColor: "#F5B860", tagSize: "11", tagColor: "#F2F3F7",
+          dim: s.problems && !waits ? "0.22" : "1",
+          hasMeter: true, meterColor: rate ? st.color : "#7C7E8C", my: String(RP[rk][1] + r + 48),
+          meter: rate ? rate.toLocaleString() + " tok/s" : anyCost ? "$" + cost.toFixed(2) : "no tokens reported",
           tag: mine.map((t) => t.tag).join(" ") || "none", role: role.label,
-          caption: mine.length === 1 ? "1 task" : mine.length + " tasks",
-          ty: String(RP[rk][1] + 4), ly: String(RP[rk][1] + 48), sy: String(RP[rk][1] + 63),
-          weight: active ? "600" : "500", click: () => this._go("agents") };
+          caption: (mine.length === 1 ? "1 agent" : mine.length + " agents") + (waits ? " · 1 waiting" : ""),
+          ty: String(RP[rk][1] + 4), ly: String(RP[rk][1] + r + 18), sy: String(RP[rk][1] + r + 33),
+          weight: active ? "600" : "500", click: () => this.setState({ sel: sel ? null : "r_" + rk }) };
       });
+      const selRole = s.sel && s.sel.indexOf("r_") === 0 ? s.sel.slice(2) : null;
+      V.inspectorOpen = !!selRole;
+      if (selRole) {
+        const mine = visible.filter((t) => t.role === selRole);
+        const role = ROLES[selRole];
+        const anyCost = mine.some((t) => t.cost != null);
+        V.insKind = "Role"; V.insKindColor = role.color; V.insKindBorder = role.color + "66";
+        V.insTitle = role.label + " · " + (mine.length === 1 ? "1 agent" : mine.length + " agents");
+        V.insHasFlag = mine.some((t) => t.status === "waiting");
+        V.insFlagColor = "#F5B860"; V.insFlagBorder = "rgba(245,184,96,.3)"; V.insFlagBg = "rgba(245,184,96,0.04)";
+        V.insFlagText = "One agent in this role is waiting on your decision. Everything downstream of it is idle until you answer.";
+        V.insRows = [
+          ["Default mode", role.mode, 1],
+          ["Agents", mine.map((t) => t.tag + " " + t.name).join(", ") || "none", mine.length ? 1 : 0],
+          ["Running", String(mine.filter((t) => t.status === "running").length), 1],
+          ["Waiting on you", String(mine.filter((t) => t.status === "waiting").length), 1],
+          ["Tokens", mine.some((t) => t.tokens) ? mine.filter((t) => t.tokens).reduce((a, t) => a + t.rate, 0).toLocaleString() + " tok/s combined" : "not reported by these runtimes", mine.some((t) => t.tokens) ? 1 : 0],
+          ["Cost", anyCost ? "$" + mine.reduce((a, t) => a + (t.cost || 0), 0).toFixed(2) + ", where reported" : "not reported by these runtimes", anyCost ? 1 : 0],
+          ["Isolation", Array.from(new Set(mine.map((t) => t.iso))).join(", ") || "none", mine.length ? 1 : 0],
+        ].map((r) => ({ k: r[0], v: r[1], font: "var(--mono)", color: r[2] ? "var(--ink2)" : "var(--mut)" }));
+        V.insActions = [
+          { label: "Filter Agents by role", color: "var(--cy)", border: "rgba(34,211,238,.4)", run: () => this._go("agents") },
+          { label: "Full trail", color: "var(--ink2)", border: "var(--bd)", run: () => this._go("runs") },
+        ];
+        V.closeInspector = () => this.setState({ sel: null });
+      }
       const redge = (a, b, liveE, label) => {
         const pa = RP[a], pb = RP[b], my = (pa[1] + pb[1]) / 2;
         return { d: "M" + pa[0] + " " + (pa[1] + 30) + " C" + pa[0] + " " + my + "," + pb[0] + " " + my + "," + pb[0] + " " + (pb[1] - 32),
           stroke: liveE ? "#22D3EE" : "#8B5CF6", marker: liveE ? "url(#ahc)" : "url(#ah)",
           opacity: liveE ? "0.95" : "0.4", dash: liveE ? "8 6" : "4 5", anim: liveE && s.timeline.live ? "dash 1.2s linear infinite" : "none",
-          label, lx: String((pa[0] + pb[0]) / 2), ly: String(my - 5) };
+          label, lx: String((pa[0] + pb[0]) / 2), ly: String(my - 5), rlx: (pa[0] + pb[0]) / 2, rly: my - 5 };
       };
       V.graphEdges = [redge("planner", "coder", true, "2 handoffs"), redge("coder", "reviewer", true, "1 handoff"), redge("tester", "reviewer", false, "1 handoff")];
+      fitPts = Object.keys(RP).map((rk) => ({ x: RP[rk][0], y: RP[rk][1], r: 30 }));
     }
+
+    // One fit, shared by first paint and Reset, so they cannot drift apart.
+    const PADX = 16, PADT = 16, PADB = 16;
+    let fit = { k: 1, tx: 0, ty: 0 };
+    if (fitPts.length) {
+      const xs0 = fitPts.map((p) => p.x - (p.rx || p.r) - PADX), xs1 = fitPts.map((p) => p.x + (p.rx || p.r) + PADX);
+      const ys0 = fitPts.map((p) => p.y - (p.ry || p.r) - PADT), ys1 = fitPts.map((p) => p.y + (p.ry || p.r) + PADB);
+      const x0 = Math.min.apply(null, xs0), x1 = Math.max.apply(null, xs1);
+      const y0 = Math.min.apply(null, ys0), y1 = Math.max.apply(null, ys1);
+      const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0);
+      const vh = Math.max(140, s.gh - (s.insH || 0));
+      const k = clamp(Math.min(s.gw / bw, vh / bh), 0.2, 1.35);
+      fit = { k, tx: (s.gw - bw * k) / 2 - x0 * k, ty: (vh - bh * k) / 2 - y0 * k };
+    }
+    const K = fit.k * g.dk, TX = fit.tx + g.dx, TY = fit.ty + g.dy;
+    V.graphTransform = "translate(" + TX.toFixed(1) + "," + TY.toFixed(1) + ") scale(" + K.toFixed(3) + ")";
+    V.zoomPct = Math.round(K * 100) + "%";
+    // SVG <text> cannot hold a template hole (the runtime wraps it in a span, which SVG will not paint),
+    // so every label is an HTML overlay positioned from this same transform and held at a readable size.
+    const sx = (x) => (TX + x * K).toFixed(1) + "px";
+    const sy = (y) => (TY + y * K).toFixed(1) + "px";
+    V.nodeLabels = (V.graphNodes || []).map((nd) => ({
+      left: sx(nd.rx), top: sy(nd.ry + nd.rr + 7), dim: nd.dim, click: nd.click,
+      tag: nd.tag, tagColor: nd.tagColor, hasTag: !!nd.tag,
+      tagTop: sy(nd.ry - (nd.kind === "tool" ? 7 : 8)), tagLeft: sx(nd.rx),
+      role: nd.role, hasRole: !!nd.role, weight: nd.weight,
+      title: [nd.role, nd.caption, nd.meter].filter(Boolean).join(" · "),
+      width: Math.max(62, (laneW - 16) * K).toFixed(0) + "px",
+      hitW: Math.max(28, nd.rr * 2 * K).toFixed(0) + "px", hitTop: sy(nd.ry),
+      meter: nd.meter, hasMeter: nd.hasMeter && !!nd.meter && (nd.flagged || nd.selected), meterColor: nd.meterColor,
+    }));
+    V.edgeLabels = [];
+    V.tagLabels = (V.graphNodes || []).filter((nd) => nd.tag).map((nd) => ({
+      left: sx(nd.rx), top: sy(nd.ry - (nd.kind === "tool" ? 1 : 0)), tag: nd.tag, color: nd.tagColor, dim: nd.dim }));
+    V.clusterLabels = (V.clusters || []).map((c) => ({ left: sx(c.rlx), top: sy(c.rly - 10), label: c.label,
+      width: Math.max(60, (parseFloat(c.w) - 24) * K).toFixed(0) + "px" }));
 
     const tl = s.timeline, total = 768;
     V.tlPct = (tl.pos * 100).toFixed(1) + "%";
-    V.tlReadout = fmtDur(tl.pos * total) + " of " + fmtDur(total);
+    V.tlReadout = tl.live ? "live, " + fmtDur(total) + " so far" : fmtDur(tl.pos * total) + " of " + fmtDur(total);
     V.tlStamp = "10:" + String(Math.floor(tl.pos * 30) + 5).padStart(2, "0") + ":" + String(Math.floor((tl.pos * 1800) % 60)).padStart(2, "0");
     V.tlEvents = [{ t: 0.02, k: "start" }, { t: 0.14, k: "handoff" }, { t: 0.26, k: "completion" }, { t: 0.38, k: "start" }, { t: 0.51, k: "approval" }, { t: 0.63, k: "handoff" }, { t: 0.74, k: "failure" }, { t: 0.86, k: "completion" }, { t: 0.96, k: "start" }].map((e) => {
       const c = { start: "#22D3EE", handoff: "#8B5CF6", approval: "#F5B860", completion: "#4ADE80", failure: "#F0716B" }[e.k];
@@ -840,10 +1274,10 @@ class Component extends DCLogic {
     };
     const cur = SURF[s.surface] || SURF.overview;
     V.surfTitle = cur.title; V.surfBlurb = cur.blurb;
-    const row = (o) => Object.assign({ hasIcon: false, hasTag: false, hasSub: false, hasNote: false, hasBar: false, hasSpark: false, hasMeta: false, hasPill: false, buttons: [], border: "var(--bd)", bg: "transparent", glow: "none", weight: "500", font: "inherit", main: "", noteColor: "var(--mut)", metaColor: "var(--mut)" }, o);
+    const row = (o) => Object.assign({ hasIcon: false, hasTag: false, hasSub: false, hasNote: false, hasBar: false, hasSpark: false, hasMeta: false, hasPill: false, buttons: [], border: "var(--bd)", bg: "transparent", glow: "none", weight: "500", font: "inherit", main: "", noteColor: "var(--mut)", metaColor: "var(--mut)", go: null, cursor: "default" }, o, o && o.go ? { cursor: "pointer" } : {});
     const threadRow = (t) => {
       const st = ST[t.status], role = ROLES[t.role];
-      return row({ hasIcon: true, iconBg: role.color, icon: role.icon, hasTag: true, tag: t.tag, tagColor: "var(--mut)", tagBorder: "var(--bd)",
+      return row({ go: () => this._open(t.id), hasIcon: true, iconBg: role.color, icon: role.icon, hasTag: true, tag: t.tag, tagColor: "var(--mut)", tagBorder: "var(--bd)",
         main: t.name, hasSub: true, sub: t.action, hasNote: !!t.deadline, note: DEADLINE[t.deadline], noteColor: "#F5B860",
         hasSpark: t.tokens && t.spark.length > 1, spark: lineP(t.spark, 80, 24), sparkFill: areaP(t.spark, 80, 24), sparkColor: st.color, sparkGrad: GRAD[st.color] || "url(#gNe)",
         hasMeta: true, meta: fmtDur(t.t) + (t.cost != null ? "   $" + t.cost.toFixed(2) : ""), metaColor: "var(--ink2)",
@@ -901,6 +1335,14 @@ class Component extends DCLogic {
       ],
       runs: [
         { title: "Runs", titleColor: "var(--ink2)", rows: s.threads.map((t) => { const r = threadRow(t); r.main = "run_" + t.id.toUpperCase() + "  " + ROLES[t.role].label; return r; }) },
+        { title: "Checkpoints on run_T1", titleColor: "var(--vi)", hasAction: true, actLabel: "Rewind in Terminal", actColor: "var(--vi)", actBorder: "rgba(139,92,246,.4)", act: () => this._open("t1"),
+          rows: [
+            row({ go: () => this._open("t1"), font: "var(--mono)", hasTag: true, tag: "cp_4f2c1a0", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: "after cargo test -p rules-engine", hasSub: true, sub: "74 passed. Worktree clean at this point.", hasMeta: true, meta: "10:42:04" }),
+            row({ go: () => this._open("t1"), font: "var(--mono)", hasTag: true, tag: "cp_9a71e3b", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: "after apply patch classify.rs", hasSub: true, sub: "3 insertions, 1 deletion. The last point before the gate refused.", hasMeta: true, meta: "10:42:12" }),
+            row({ font: "var(--mono)", hasTag: true, tag: "live", tagColor: "#22D3EE", tagBorder: "rgba(34,211,238,.4)", main: "vitest run ui/src/design", hasSub: true, sub: "No checkpoint until this Block finishes.", hasMeta: true, meta: "running" }),
+          ] },
+        { title: "Replay", titleColor: "var(--ink2)", hasAction: true, actLabel: "Replay run_T1", actColor: "var(--cy)", actBorder: "rgba(34,211,238,.4)", act: () => this._toast("Replaying from the recorded trace. No model is called and no file is written.", "#22D3EE", "Trace", () => this._go("board")),
+          rows: [row({ main: "Replay is deterministic", hasSub: true, sub: "Tervin re-runs the recorded events in order. It calls no model and writes no file, so a replay proves what happened, not what would happen now." })] },
         { title: "Trace of run_T1", titleColor: "var(--cy)", hasAction: true, actLabel: "Copy as Markdown", actColor: "var(--cy)", actBorder: "rgba(34,211,238,.4)", act: () => this._toast("Trace copied as Markdown", "#22D3EE"),
           rows: [
             row({ font: "var(--mono)", hasTag: true, tag: "read", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: ".tervin/specs/glow-chrome.md", hasMeta: true, meta: "10:41:02" }),
@@ -934,7 +1376,13 @@ class Component extends DCLogic {
           row({ font: "var(--mono)", main: "ui/src/components/Ledger.tsx", hasTag: true, tag: "Reviewer", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", hasMeta: true, meta: "+19  -22", metaColor: "#4ADE80" }),
           row({ font: "var(--mono)", main: "docs/SECURITY.md", hasTag: true, tag: "Reviewer", tagColor: "#8B5CF6", tagBorder: "rgba(139,92,246,.4)", hasMeta: true, meta: "+7  -0", metaColor: "#4ADE80" }),
         ] },
-        { title: "Overlap", titleColor: "#F5B860", border: "rgba(245,184,96,.28)", bg: "rgba(245,184,96,0.04)", rows: [row({ font: "var(--mono)", main: "crates/rules-engine/src/chain.rs", hasSub: true, sub: "Also changed by Coder on Glow chrome tokens, still running" })] },
+        { title: "Overlap", titleColor: "#F5B860", border: "rgba(245,184,96,.28)", bg: "rgba(245,184,96,0.04)", rows: [row({ go: () => this._open("t1"), font: "var(--mono)", main: "crates/rules-engine/src/chain.rs", hasSub: true, sub: "Also changed by Coder on AUTH-101, still running. Merging this first will make that agent rebase." })] },
+        { title: "Merge queue", titleColor: "var(--vi)", border: "rgba(139,92,246,.3)", hasAction: true, actLabel: "Merge next", actColor: "var(--gr)", actBorder: "rgba(74,222,128,.45)", act: () => this._toast("AUTH-104 merged, squashed into main. AUTH-107 is rebasing.", "#4ADE80", "Ledger", () => this._go("ledger")),
+          rows: [
+            row({ hasTag: true, tag: "1", tagColor: "var(--gr)", tagBorder: "rgba(74,222,128,.4)", main: "AUTH-104  Context bundle format v2", hasSub: true, sub: "Approved by you. 42 passed, 0 failed.", hasPill: true, pill: "merging", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "pulse 1.6s ease-in-out infinite" }),
+            row({ hasTag: true, tag: "2", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: "AUTH-107  Ledger chain verifier", hasSub: true, sub: "Queued behind AUTH-104 because both touch chain.rs.", hasPill: true, pill: "queued", pillColor: "#7C7E8C", pillBorder: "var(--bd)", pillGlow: "none", pillAnim: "none" }),
+            row({ main: "Branches merge one at a time", hasSub: true, sub: "Two agents that touched the same file cannot merge in parallel. The queue rebases each branch on the one before it and reruns its tests." }),
+          ] },
         { title: "Other tabs", titleColor: "var(--mut)", rows: ["Graph, three agent lanes", "Conflicts, mid resolution between two agent branches", "Rebase, one squash pending", "Blame, naming the agent and its Task", "Stashes", "Pull requests, sends to github.com QuintinBotes/tervin", "Launchpad, dispatch an issue into a Task"].map((t) => row({ main: t, weight: "400" })) },
       ],
       ledger: [
@@ -986,6 +1434,24 @@ class Component extends DCLogic {
           row({ main: "Container image", hasSub: true, sub: "No image set. Tervin ships none." }),
           row({ font: "var(--mono)", main: "Mounts: the worktree, the runtime config directory, git identity as environment", hasSub: true, sub: "Nothing else is mounted." }),
           row({ main: "docker and runsc", hasSub: true, sub: "docker found. runsc runtime not reported by docker, so gVisor cannot be chosen." }),
+        ] },
+        { title: "Spend and tool limits", titleColor: "#F5B860", border: "rgba(245,184,96,.28)", rows: [
+          row({ main: "Cap per run", hasSub: true, sub: "An agent that reaches its cap pauses and asks. It does not stop silently.", hasMeta: true, meta: "$5.00", metaColor: "var(--ink2)" }),
+          row({ main: "Cap per day, whole workspace", hasSub: true, sub: "Counted only over runtimes that report cost. Codex and LM Studio report none, so their spend is not in this figure.", hasMeta: true, meta: "$40.00", metaColor: "var(--ink2)" }),
+          row({ main: "Wall clock per run", hasSub: true, sub: "A run past this is flagged as stalled on the graph rather than killed.", hasMeta: true, meta: "45 min", metaColor: "var(--ink2)" }),
+          row({ main: "Tools an agent may call without asking", hasSub: true, sub: "read, grep, test, build. Everything else goes through Tervin Rules.", hasMeta: true, meta: "4 of 11", metaColor: "var(--ink2)" }),
+        ] },
+        { title: "Unattended runs", titleColor: "var(--vi)", border: "rgba(139,92,246,.3)", hasAction: true, actLabel: "Add trigger", actColor: "var(--cy)", actBorder: "rgba(34,211,238,.4)", act: () => this._toast("A trigger needs a spec, an agent and a branch, same as a Task", "#22D3EE", "Board", () => this._go("board")),
+          rows: [
+            row({ hasTag: true, tag: "schedule", tagColor: "var(--vi)", tagBorder: "rgba(139,92,246,.4)", main: "Nightly at 02:00, run the approved backlog", hasSub: true, sub: "Headless. Verdicts wait for you in the morning; nothing merges unattended.", hasPill: true, pill: "on", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none" }),
+            row({ hasTag: true, tag: "webhook", tagColor: "var(--vi)", tagBorder: "rgba(139,92,246,.4)", main: "On a failing check on main, launch a Coder", hasSub: true, sub: "Fires from the GitHub App. The run still faces the gate.", hasPill: true, pill: "on", pillColor: "#4ADE80", pillBorder: "rgba(74,222,128,.4)", pillGlow: "none", pillAnim: "none" }),
+            row({ hasTag: true, tag: "webhook", tagColor: "var(--mut)", tagBorder: "var(--bd)", main: "On a review comment, reopen the Thread that wrote the line", hasSub: true, sub: "Off. Needs the GitHub App's review scope, which is not granted.", hasPill: true, pill: "off", pillColor: "#7C7E8C", pillBorder: "var(--bd)", pillGlow: "none", pillAnim: "none" }),
+            row({ main: "Loop guard", hasSub: true, sub: "At most 10 actions per rule per minute. A rule that trips the guard turns itself off and says so here." }),
+          ] },
+        { title: "Context", titleColor: "var(--ink2)", rows: [
+          row({ font: "var(--mono)", main: "AGENTS.md", hasSub: true, sub: "Read by every agent at the start of a run. 84 lines, last edited 3 days ago.", hasMeta: true, meta: "in repo", metaColor: "var(--ink2)" }),
+          row({ font: "var(--mono)", main: ".tervin/skills/", hasSub: true, sub: "6 skills promoted from past runs. A skill is a note that earned its place by being reused; Tervin never writes one without asking.", hasMeta: true, meta: "6 skills", metaColor: "var(--ink2)" }),
+          row({ main: "What an agent is told", hasSub: true, sub: "The spec, AGENTS.md, the skills you promoted, and the files it opened. Nothing from another Task's Thread." }),
         ] },
         { title: "Team", titleColor: "var(--mut)", rows: [], empty: true, emptyText: "No identity provider connected, nothing observed. SSO, SCIM and the role table stay unconfigured until a sign-in has happened." },
         { title: "Notifications", titleColor: "var(--ink2)", rows: [
