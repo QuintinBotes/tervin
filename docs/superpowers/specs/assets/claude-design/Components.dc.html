@@ -40,7 +40,13 @@ input{background:transparent;border:none;outline:none}
 <h1 style="margin:0 0 8px;font-size:34px;font-weight:600;letter-spacing:-0.025em">Component sheet</h1>
 <p style="margin:0;font-size:14px;color:var(--ink2);max-width:720px">Every component in every state of the matrix, on the Glow ground. Each of the twelve surfaces is composed from these and nothing else. A surface that needs something not here is a request to add it here, not a one off.</p>
 <p style="margin:10px 0 0;font-size:12.5px;color:var(--mut)">Gradient and glow encode state and focus only. Nothing idle carries either.</p>
+<div style="display:flex;align-items:center;gap:12px;margin-top:16px">
+<button onClick="{{ toggleScale }}" style="height:32px;padding:0 14px;border-radius:8px;font-size:12.5px;font-weight:500;white-space:nowrap;color:{{ scaleColor }};background:{{ scaleBg }};border:1px solid {{ scaleBorder }}">{{ scaleLabel }}</button>
+<span style="font-size:12px;color:var(--mut)">{{ scaleNote }}</span>
+</div>
 </header>
+
+<div style="transform-origin:top left;transform:{{ zoom }};width:{{ zoomW }};display:flex;flex-direction:column">
 
 <section style="border-top:1px solid var(--bd);padding:26px 0 8px">
 <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:18px"><h2 style="margin:0;font-size:17px;font-weight:600">Panel</h2><span style="font-size:12.5px;color:var(--mut)">Glass reads on overlays and the dock. Over the flat ground it is near opaque, and that is honest.</span></div>
@@ -232,11 +238,19 @@ input{background:transparent;border:none;outline:none}
 <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
 <sc-for list="{{ nodes }}" as="nd" hint-placeholder-count="4">
 <div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ nd.state }}</div>
-<svg width="150" height="120" viewBox="0 0 150 120" style="display:block"><circle cx="75" cy="44" r="{{ nd.r }}" fill="{{ nd.fill }}" stroke="{{ nd.stroke }}" stroke-width="{{ nd.sw }}" style="filter:{{ nd.filter }}"></circle><text x="75" y="48" text-anchor="middle" font-size="11" font-weight="500" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="#F2F3F7">{{ nd.tag }}</text><text x="75" y="90" text-anchor="middle" font-size="12" font-weight="{{ nd.weight }}" font-family="Geist, sans-serif" fill="#F2F3F7">{{ nd.role }}</text><text x="75" y="106" text-anchor="middle" font-size="10.5" font-family="Geist, sans-serif" fill="#7C7E8C">{{ nd.caption }}</text></svg></div>
+<div style="position:relative;width:150px;height:120px">
+<svg width="150" height="120" viewBox="0 0 150 120" style="display:block;position:absolute;inset:0"><circle cx="75" cy="44" r="{{ nd.r }}" fill="{{ nd.fill }}" stroke="{{ nd.stroke }}" stroke-width="{{ nd.sw }}" style="filter:{{ nd.filter }}"></circle></svg>
+<div style="position:absolute;left:75px;top:44px;transform:translate(-50%,-50%);font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.06em;color:var(--ink);white-space:nowrap">{{ nd.tag }}</div>
+<div style="position:absolute;left:0;right:0;top:78px;text-align:center;font-size:12px;line-height:1.2;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:{{ nd.weight }}">{{ nd.role }}</div>
+<div style="position:absolute;left:0;right:0;top:96px;text-align:center;font-size:10.5px;line-height:1.2;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ nd.caption }}</div>
+</div></div>
 </sc-for>
 <sc-for list="{{ edges }}" as="eg" hint-placeholder-count="2">
 <div style="display:flex;flex-direction:column;gap:9px"><div style="font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)">{{ eg.state }}</div>
-<svg width="200" height="120" viewBox="0 0 200 120" style="display:block"><path d="M10 74 C70 74, 130 40, 190 40" fill="none" stroke="{{ eg.stroke }}" stroke-width="2" stroke-linecap="round" marker-end="{{ eg.marker }}" style="opacity:{{ eg.opacity }};stroke-dasharray:{{ eg.dash }};animation:{{ eg.anim }}"></path><text x="100" y="48" text-anchor="middle" font-size="9.5" font-family="Geist Mono, monospace" letter-spacing="0.06em" fill="{{ eg.stroke }}" opacity="0.9">{{ eg.label }}</text></svg></div>
+<div style="position:relative;width:200px;height:120px">
+<svg width="200" height="120" viewBox="0 0 200 120" style="display:block;position:absolute;inset:0"><path d="M10 74 C70 74, 130 40, 190 40" fill="none" stroke="{{ eg.stroke }}" stroke-width="2" stroke-linecap="round" marker-end="{{ eg.marker }}" style="opacity:{{ eg.opacity }};stroke-dasharray:{{ eg.dash }};animation:{{ eg.anim }}"></path></svg>
+<div style="position:absolute;left:100px;top:42px;transform:translate(-50%,-50%);font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;white-space:nowrap;padding:1px 5px;border-radius:4px;background:rgba(10,11,15,0.82);color:{{ eg.stroke }}">{{ eg.label }}</div>
+</div></div>
 </sc-for>
 </div>
 </section>
@@ -292,6 +306,7 @@ input{background:transparent;border:none;outline:none}
 </section>
 
 </div>
+</div>
 
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1440,&quot;height&quot;:1000}}">
@@ -302,8 +317,18 @@ const SP = [0.4, 0.62, 0.35, 0.7, 0.5, 0.78, 0.44, 0.66, 0.52, 0.82, 0.6, 0.74];
 const path = (a, w, h) => a.map((v, i) => (i ? "L" : "M") + (i * (w / (a.length - 1))).toFixed(1) + " " + (h - 1 - v * (h - 2)).toFixed(1)).join(" ");
 
 class Component extends DCLogic {
+  state = { two: false };
   renderVals() {
     const V = {};
+    const two = this.state.two;
+    V.zoom = two ? "scale(2)" : "scale(1)";
+    V.zoomW = two ? "50%" : "100%";
+    V.scaleLabel = two ? "Viewing at 2x" : "Viewing at 1x";
+    V.scaleNote = two ? "Every state at twice size, for checking hairlines and 10.5px labels." : "Switch to 2x to check hairlines, focus rings and the 10.5px labels.";
+    V.scaleColor = two ? "#0A0B0F" : "var(--ink2)";
+    V.scaleBg = two ? G : "transparent";
+    V.scaleBorder = two ? "transparent" : "var(--bd)";
+    V.toggleScale = () => this.setState({ two: !two });
     const p = (state, label, color, glow, anim) => ({ state, label, color, fill: color + "14", border: color + "59", glow: glow || "none", anim: anim ? "pulse 1.6s ease-in-out infinite" : "none" });
 
     V.cards = [
