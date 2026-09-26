@@ -142,6 +142,14 @@ block2 = "0.6.2"
 # binary opens on an empty page waiting for vite at localhost:5173, and every
 # selector times out against `about:blank`.
 e2e = ["dep:tauri-plugin-wdio-webdriver", "tauri/custom-protocol"]
+# The same automation socket over the *dev server*: `custom-protocol` left off, so the
+# window loads `devUrl` and a UI edit reaches it through Vite without a Rust build. Worth
+# a feature because the other one embeds `ui-dist` at compile time, which makes every
+# stylesheet change a full recompile of this crate — 47 minutes on 2026-09-26 under a
+# loaded machine — and a design pass is a loop of stylesheet changes and photographs.
+# Needs `pnpm app` (or `pnpm dev`) serving on 5173, and is for looking, never for a
+# verdict: a frame taken here is of the source tree, not of what `pnpm e2e:build` ships.
+e2e-live = ["dep:tauri-plugin-wdio-webdriver"]
 
 [build-dependencies]
 tauri-build = { version = "2.6.3", features = ["codegen"] }

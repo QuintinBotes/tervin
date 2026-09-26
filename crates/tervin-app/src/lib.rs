@@ -900,7 +900,7 @@ pub fn run() -> anyhow::Result<()> {
     // that can click, type, and read the window, so it is gated on a feature that
     // is off by default rather than on `debug_assertions` — a developer running
     // `tauri dev` gets no automation socket either, only `pnpm e2e:build` does.
-    #[cfg(feature = "e2e")]
+    #[cfg(any(feature = "e2e", feature = "e2e-live"))]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
 
     // Watch the three hand-edited config files. Started here rather than in

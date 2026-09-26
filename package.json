@@ -22,6 +22,7 @@
     "e2e:build": "pnpm build && cargo build -p tervin-app --features e2e && node scripts/e2e-stamp.mjs",
     "e2e:debug": "pnpm e2e:build && wdio run tests/e2e/wdio.conf.ts --logLevel debug",
     "e2e:spec": "pnpm e2e:build && node scripts/e2e-spec.mjs",
+    "e2e:build:live": "cargo build -p tervin-app --features e2e-live && node scripts/e2e-stamp.mjs",
     "e2e:baseline": "node scripts/e2e-baseline.mjs"
   },
   "dependencies": {
