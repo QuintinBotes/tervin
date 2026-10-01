@@ -11,7 +11,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-dirs = "6.0.0"
+dirs = "7.0.0"
 
 [dev-dependencies]
 # Real directories with a real mode bit: `path.rs` resolves executables, and a

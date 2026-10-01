@@ -60,7 +60,7 @@ tauri-plugin-dialog = "2.7.2"
 # a system-wide chord without passing the code that decides what one does.
 tauri-plugin-global-shortcut = "2.3.2"
 async-trait.workspace = true
-dirs = "6.0.0"
+dirs = "7.0.0"
 # `src/open_files.rs` hashes an open file to decide whether what is on disk is still what
 # the panel opened. A cheap checksum would be faster and would trade a collision — which
 # here is a change that is never reported, and so an edit silently lost — against a cost

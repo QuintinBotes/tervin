@@ -6,7 +6,7 @@ license.workspace = true
 description = "Optional shell hooks (zsh, bash, fish, PowerShell, nushell) reporting prompt boundaries, commands, exit status, duration, cwd, and git context."
 
 [dependencies]
-dirs = "6.0.0"
+dirs = "7.0.0"
 serde.workspace = true
 thiserror.workspace = true
 
