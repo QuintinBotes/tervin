@@ -593,7 +593,12 @@ pub async fn open(
     shared.emit(events);
 
     if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
-        if let Err(e) = session.start_turn(prompt).await {
+        if let Err(e) = async {
+            session.claim_turn()?;
+            session.start_turn(prompt).await
+        }
+        .await
+        {
             let _ = session.shutdown_and_wait().await;
             return Err(e);
         }
@@ -938,6 +943,23 @@ fn emit_decided(shared: &Shared, action: &str, allowed: bool, reason: &str) {
     shared.emit(events);
 }
 
+/// Releases a turn claim that never got an answer, however the send ended.
+struct ClaimGuard<'a> {
+    turn: &'a parking_lot::Mutex<Option<String>>,
+    armed: bool,
+}
+
+impl Drop for ClaimGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let mut turn = self.turn.lock();
+            if turn.as_deref() == Some("") {
+                *turn = None;
+            }
+        }
+    }
+}
+
 /// One Codex Thread held open over the app-server.
 pub struct AppServerSession {
     shared: Arc<Shared>,
@@ -945,13 +967,41 @@ pub struct AppServerSession {
 }
 
 impl AppServerSession {
+    /// Claim the one turn this session runs, or say a turn is already running.
+    ///
+    /// Checked and claimed under one lock: two callers (the composer and a handoff send) that
+    /// both checked first and claimed later could both start a turn, and the second one's
+    /// refusal would arrive from the peer after its write, as "possibly sent". Claimed with no
+    /// id, which `start_turn` replaces once `turn/start` answers.
+    fn claim_turn(&self) -> Result<()> {
+        let mut turn = self.shared.active_turn.lock();
+        if turn.is_some() {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                runtime: "codex".into(),
+                feature: "a second prompt while a turn runs: steering is not wired yet".into(),
+            }));
+        }
+        *turn = Some(String::new());
+        Ok(())
+    }
+
+    /// Start the turn [`Self::claim_turn`] claimed.
+    ///
+    /// The claim is released by a guard, not by each error arm, so a send whose future is
+    /// dropped mid-request (a closed window, a cancelled task) cannot leave the session
+    /// refusing every later prompt. Released only while the claim still has no id: a turn
+    /// `turn/start` answered, or one already ended, is left to its own notifications. A send
+    /// dropped after its request was written may leave a turn running that this session no
+    /// longer counts; a prompt sent meanwhile is then refused by Codex after its write, as
+    /// possibly sent, which is the honest answer for it.
     async fn start_turn(&self, text: String) -> Result<Sent> {
-        let thread_id = self
-            .shared
-            .codex_thread
-            .lock()
-            .clone()
-            .ok_or_else(|| RuntimeError::not_sent(RuntimeError::SessionEnded))?;
+        let mut claim = ClaimGuard {
+            turn: &self.shared.active_turn,
+            armed: true,
+        };
+        let Some(thread_id) = self.shared.codex_thread.lock().clone() else {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        };
         // The one `user.prompted` for this prompt, before its write so no reply precedes it.
         // Codex's own `userMessage` echo is dropped by the normaliser, so this is the only one.
         let prompted = self.shared.normalizer.lock().event(
@@ -965,10 +1015,9 @@ impl AppServerSession {
         );
         let prompt_event = prompted.id.clone();
         self.shared.emit(vec![prompted]);
-        // In flight before the request goes, with no id yet: Codex may finish the whole
-        // turn before its answer to `turn/start` is read, and a turn marked running from
-        // that late answer would then never end, refusing every prompt after it.
-        *self.shared.active_turn.lock() = Some(String::new());
+        // Already in flight, with no id yet (`claim_turn`): Codex may finish the whole turn
+        // before its answer to `turn/start` is read, and a turn marked running from that late
+        // answer would then never end, refusing every prompt after it.
         let answer = match self
             .shared
             .request(
@@ -979,12 +1028,11 @@ impl AppServerSession {
             .await
         {
             Ok(answer) => answer,
-            Err(e) => {
-                *self.shared.active_turn.lock() = None;
-                // The prompt event is out, and the request may have been written.
-                return Err(RuntimeError::possibly_sent(e));
-            }
+            // The prompt event is out, and the request may have been written.
+            Err(e) => return Err(RuntimeError::possibly_sent(e)),
         };
+        // Answered: the turn is Codex's now, and its notifications end it.
+        claim.armed = false;
         if let Some(id) = answer.pointer("/turn/id").and_then(Value::as_str) {
             // Only a turn still waiting for its id takes it; one already ended stays ended.
             if let Some(turn) = self
@@ -1067,12 +1115,7 @@ impl AgentSession for AppServerSession {
                 feature: "attachments over the app-server: Tervin does not send them yet".into(),
             }));
         }
-        if self.shared.active_turn.lock().is_some() {
-            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
-                runtime: "codex".into(),
-                feature: "a second prompt while a turn runs: steering is not wired yet".into(),
-            }));
-        }
+        self.claim_turn()?;
         self.start_turn(content).await
     }
 

@@ -135,6 +135,8 @@ def note(method, params):
 
 def turn():
     note("turn/started", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "inProgress", "items": []}})
+    if scenario == "hold":
+        return
     note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "m1", "type": "agentMessage", "text": "Looking at the parser."}})
     if scenario == "approval":
         send({"jsonrpc": "2.0", "id": 500, "method": "item/commandExecution/requestApproval",
@@ -220,6 +222,8 @@ while True:
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
     elif method == "turn/start":
         log("PID %d" % os.getpid())
+        if scenario == "mute-turn":
+            continue
         send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_1", "status": "inProgress", "items": []}}})
         turn()
     elif mid is not None:
@@ -460,6 +464,76 @@ async fn a_thread_takes_its_second_prompt_in_the_same_child() {
         "a second turn must not be a second process"
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_prompts_at_once_start_one_turn_and_the_other_is_not_sent() {
+    // The composer and a handoff send can reach one session together. The turn is checked
+    // and claimed under one lock, so exactly one starts and the other is refused before any
+    // byte is written, which is the only refusal that lets a handoff keep its packet.
+    let Some(peer) = Peer::new() else { return };
+    for round in 0..30 {
+        // "hold": the first turn stays open, so a second prompt cannot succeed merely by
+        // arriving after the first one finished.
+        let _ = std::fs::remove_file(&peer.log);
+        let mut config = peer.config("hold");
+        config.prompt = None;
+        let launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out")
+            .expect("launch failed");
+        let session: std::sync::Arc<dyn agent_runtime::runtime::AgentSession> =
+            launched.session.into();
+        let (a, b) = (session.clone(), session.clone());
+        let one = tokio::spawn(async move { a.send_input("one".into(), Vec::new()).await });
+        let two = tokio::spawn(async move { b.send_input("two".into(), Vec::new()).await });
+        let results = [one.await.unwrap(), two.await.unwrap()];
+        let sent = results.iter().filter(|r| r.is_ok()).count();
+        assert_eq!(sent, 1, "round {round}: {results:?}");
+        let refused = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+        assert!(
+            matches!(
+                refused,
+                agent_runtime::runtime::RuntimeError::Dispatch {
+                    reached: agent_runtime::Reached::NotSent,
+                    ..
+                }
+            ),
+            "round {round}: {refused:?}"
+        );
+        let turns = peer
+            .received()
+            .iter()
+            .filter(|m| m["method"] == "turn/start")
+            .count();
+        assert_eq!(turns, 1, "round {round}: two turn/start requests went out");
+        let _ = session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
+async fn a_send_dropped_before_codex_answers_does_not_leave_the_session_refusing() {
+    // "mute-turn": the peer reads `turn/start` and never answers, so the send is still
+    // waiting when its future is dropped, the way a closed window or cancelled task drops it.
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("mute-turn");
+    config.prompt = None;
+    let launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    let session = launched.session;
+    let dropped = tokio::time::timeout(
+        Duration::from_millis(500),
+        session.send_input("x".into(), Vec::new()),
+    )
+    .await;
+    assert!(dropped.is_err(), "the peer answered: {dropped:?}");
+    assert!(
+        !session.turn_active(),
+        "a send that was dropped unanswered left its claim behind"
+    );
+    let _ = session.shutdown_and_wait().await;
 }
 
 #[tokio::test]
