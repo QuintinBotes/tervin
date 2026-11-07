@@ -1,0 +1,148 @@
+# Research: Codex app-server runtime adapter
+
+Phase 0 for [plan.md](plan.md). Sources are the tree on `v3-p4-models` and
+`docs/research/2026-11-03-factory/host-codex.md` (cited as "host-codex §N"). Nothing here was run
+against a model.
+
+## R1. Transport: one `codex app-server` child per Thread over stdio
+
+- **Decision**: spawn `<resolved binary> [extra_args] app-server` with `current_dir(cwd)`, stdin
+  and stdout piped, stderr piped into diagnostics, `kill_on_drop(true)`, environment through
+  `crate::runtime::apply_env`. Resolve the binary with `crate::path::spawn_name_for(&binary,
+  &config.env)` exactly as `codex/runtime.rs:379-389` does.
+- **Rationale**: the default listener is `stdio://` (`codex app-server --help`, host-codex §1);
+  one child per Thread is how the ACP adapter holds a session; `kill_on_drop` gives US2.7's "the
+  child dies with the Thread".
+- **Alternatives**: the daemon or `--listen unix://` (refused by the spec's edge case: shared
+  across clients, a TUI could answer approvals); `ws://` (documented experimental).
+
+## R2. JSON-RPC framing: reuse `acp::protocol`
+
+- **Decision**: build outgoing requests and notifications with
+  `crate::acp::protocol::Outgoing::{request, notification}` and parse every stdout line with
+  `crate::acp::protocol::classify` into `Incoming::{Response, Error, Request, Notification}`
+  (`acp/protocol.rs:36-140`, all `pub`). A pending-request map keyed by `u64` id with a
+  `oneshot` per request, as `acp/mod.rs` does in `request` and `request_response`.
+- **Rationale**: the envelope is plain JSON-RPC 2.0 for both protocols; a second parser would be
+  a second list of the same rules.
+- **Risk, unverified**: `classify` reads a string id only when it parses as `u64`
+  (`acp/protocol.rs:99-103`). If Codex sends a non-numeric string id on a server request, the
+  message would classify as a notification and go unanswered, which holds the turn. Codex's
+  server-request ids were not observed (host-codex §9). Mitigation in the plan: the app-server
+  session treats a message with both `method` and a non-numeric `id` as an unclassified request
+  and answers it with a JSON-RPC error carrying the original id, so the turn is never held
+  silently. The schema test (R9) asserts the id type when the schema names it.
+
+## R3. The arbiter must recognise Codex's tool names
+
+- **Decision**: in `crates/tervin-app/src/state.rs`, add `"shell"` to `SHELL_TOOLS` (`:2294`)
+  and map `"apply_patch"` to `ActionKind::FileWrite` in the `kind` match (`:2552-2557`). The
+  adapter always hands `input.command` as one string: when Codex sends an argv array it is joined
+  with `shell_words::join` (`shell-words` is already a dependency of `agent-runtime`,
+  `Cargo.toml:30`), and the original array is kept as `input.argv`.
+- **Rationale**: `shell_command` reads `input.command` as a string only for names in
+  `SHELL_TOOLS` (`state.rs:2306-2310`); anything else is rendered `{tool} {json}`, which the
+  classifier reads as a Low-risk program named after the tool (`state.rs:2286-2293`). That is a
+  gate that says "allowed" for `rm -rf`. Spec 022 US2 plans the same two entries; this spec cannot
+  ship US2 without them.
+- **Alternatives**: pass `tool_name: "execute"` from the adapter (the ACP precedent at
+  `acp/mod.rs:1618-1621`). Rejected because the spec and spec 022 both name `shell`, and the
+  Rules and Ledger would show an ACP word for a Codex action.
+- **Review**: this edits the approvals path, so it is inside FR-013's adversarial review (T005).
+
+## R4. Item mapping: one new entry point on `CodexNormalizer`
+
+- **Decision**: add `pub fn app_server_notification(&mut self, method: &str, params:
+  &serde_json::Value) -> Vec<TervinEvent>` to `codex/normalize.rs`. `item/started` and
+  `item/completed` deserialize `params.item` into the existing `Item` enum (camelCase is its
+  primary spelling, `normalize.rs:553-580`) and call the existing private `fn item(&mut self,
+  item: Item, completed: bool)` (`:256`); `item/commandExecution/outputDelta` becomes
+  `command.output`; `thread/tokenUsage/updated` becomes `cost.updated` with tokens and
+  `total_cost_usd: None` (the same disjoint-token rule as `:146-188`); `turn/plan/updated`
+  becomes `plan.proposed`; `turn/started` and `turn/completed` become the same state events
+  `Envelope::TurnStarted/TurnCompleted` produce; anything else, including an `Item` that fails to
+  deserialize, is `runtime.unclassified` with the raw params and counts in `unrecognised()`.
+- **Rationale**: the item vocabulary was already taken from `codex app-server
+  generate-json-schema` (`normalize.rs:20-22`); duplicating it would make two lists.
+- **Unverified**: the exact field names of `thread/tokenUsage/updated` in 0.163.0 (host-codex §9
+  says field lists may differ from `main`). Each field gets a `serde(alias)` and absence yields no
+  event rather than zeroes, the rule at `normalize.rs:146-148`.
+
+## R5. The gate's answers
+
+- **Decision**: `ArbiterDecision::Allow` → `{decision: "accept"}`; `Deny` → `{decision:
+  "decline"}`; `Unanswered` (only reachable when the arbiter's hold registry is dropped, since
+  `wait` is `None`) → `{decision: "cancel"}`; no arbiter → `{decision: "decline"}`; the user's
+  Stop or `interrupt()` while a request is open → `{decision: "cancel"}` and then
+  `turn/interrupt`. The three widening decisions have no code path that can produce them: the
+  answer type is a Rust enum with three variants (`Accept`, `Decline`, `Cancel`) serialised by
+  hand, and a unit test asserts the serialised set.
+- **Rationale**: host-codex §3.4 decision semantics; ruling 7; spec FR-004.
+- **Events**: before the arbiter is called, `permission.requested {interceptable: true}` and
+  `thread.state WaitingForPermission`; after, `permission.granted {authority: Tervin, scope:
+  "once"}` or `permission.denied {authority: Tervin}`. Built with the same shape as
+  `acp/normalize.rs:537-552` and `:424`. A later `commandExecution` item completing `declined`
+  whose `itemId` Tervin answered is not re-credited to Codex; one Tervin never answered keeps the
+  existing `ProviderNative` denial (`normalize.rs:354-363`).
+
+## R6. Capability upgrade evidence
+
+- **Decision**: the session holds `bridge_confirmed: AtomicBool`, set when a `serverRequest/resolved`
+  notification names a request id Tervin answered. `capabilities()` and `permissions()` read it,
+  following `claude/mod.rs:902-916`.
+- **Rationale**: answering is not proof Codex accepted the answer; `serverRequest/resolved` is
+  Codex's own acknowledgement (host-codex §3.5).
+
+## R7. Fallback to exec
+
+- **Decision**: `initialize` is awaited under `CATALOGUE_TIMEOUT`. On timeout, or on a spawn of
+  `app-server` that exits before answering, the child is killed and the launch runs today's
+  `start()` exec path unchanged; the returned session reports today's exec capability set and
+  `permissions()`. A JSON-RPC error to `thread/start` is not a fallback: the launch fails with the
+  error text (US1.3).
+- **Rationale**: an older binary without `app-server` is the case US1.4 names; a policy refusal is
+  the case US1.3 names, and falling back there would silently weaken the gate.
+- **Selection**: `LaunchConfig.permission_mode == Some("exec")` goes straight to the exec path.
+
+## R8. Steer, interrupt, resume, fork
+
+- **Decision**: `send_input` while `active_turn` is `Some` sends `turn/steer {threadId, input,
+  expectedTurnId}`; an error whose data or message names `activeTurnNotSteerable` is returned as
+  `RuntimeError::Protocol` carrying Codex's message. `interrupt()` sends `turn/interrupt {threadId,
+  turnId}` and kills the child only if no `turn/completed` arrives within `CATALOGUE_TIMEOUT`.
+  `resume(id, config)` sends `thread/resume` when `config.cwd` equals the thread's recorded cwd,
+  else `thread/fork`; both carry the R10 policy fields. The thread's recorded cwd comes from the
+  `thread/resume` or `thread/start` response's `thread.cwd` when present; when absent the adapter
+  resumes (unverified field, host-codex §3.3).
+
+## R9. Contract test against the installed binary
+
+- **Decision**: `the_codex_app_server_contract_tervin_depends_on_still_exists` runs `codex
+  app-server generate-json-schema --out <tempdir>` (a `tempfile::tempdir()`), reads every `.json`
+  file in it as text, and asserts each method name and decision string in
+  [contracts/app-server-wire.md](contracts/app-server-wire.md) appears. Returns early when
+  `tervin_core::binaries::which("codex")` is `None`.
+- **Unverified**: whether `generate-json-schema` writes anything outside `--out`. It was not run
+  during planning.
+
+## R10. Policy fields and the sandbox
+
+- **Decision**: every `thread/start`, `thread/resume`, `thread/fork` carries `approvalPolicy:
+  "on-request"`, `approvalsReviewer: "user"`, `sandbox: <mode>`, `serviceName: "tervin"`.
+  `<mode>` is `config.permission_mode` when it is `workspace-write` or `read-only`, else
+  `workspace-write`; `danger-full-access`, any `names_a_bypass` value, or any other unknown value
+  is refused at launch with `RuntimeError::Unsupported` naming the value. `set_permission_mode`
+  accepts the same two values and records a pending mode that the next `turn/start` carries as
+  `sandboxPolicy: {type: "readOnly"}` or `{type: "workspaceWrite"}`; `SessionMetadata
+  .permission_mode` moves on `turn/started` for that turn.
+- **Isolation**: the Board refuses `Container` and `Gvisor` today (`tervin-app/src/work.rs:3668`),
+  so `externalSandbox` is spec 008's and is not built here.
+
+## R11. Reviewer roles
+
+- **Decision**: in `crates/tervin-app/src/work.rs` at the Board launch (`:3935`), when the
+  profile's runtime is `codex`, the profile sets no `permission_mode`, and the selected Role's
+  `glyph` is `Some(RoleGlyph::Reviewer)`, set `config.permission_mode = Some("read-only")`.
+- **Unverified**: whether the selected Role is reachable at `:3935` without a second board read;
+  `LaunchPreview.role_id` is (`:3422`), and `board.roles(&task.project_root)` returns `Role` with
+  `glyph` (`tervin-work/src/model.rs:371`).

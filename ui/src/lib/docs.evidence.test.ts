@@ -48,10 +48,11 @@ function walk(extensions: string[], dir: string = REPO, found: string[] = []): s
  * for before they exist; a citation there is a requirement, not evidence, and the commit
  * that writes the test is the one that would turn this green, which is backwards.
  * `docs/research/` holds notes that quote other projects' identifiers, and a `snake_case`
- * name from libghostty's C header is not a test of Tervin's that went missing. The
+ * name from libghostty's C header is not a test of Tervin's that went missing. `specs/`
+ * holds spec-kit's feature specifications, which are the first kind of document again. The
  * scan over the shipped documents is unchanged.
  */
-const NOT_SHIPPED_DOCUMENTS = ["docs/superpowers/", "docs/research/"];
+const NOT_SHIPPED_DOCUMENTS = ["docs/superpowers/", "docs/research/", "specs/"];
 
 const MARKDOWN = walk([".md"]).filter(
   (path) => !NOT_SHIPPED_DOCUMENTS.some((dir) => relative(REPO, path).startsWith(dir)),
