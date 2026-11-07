@@ -15,6 +15,47 @@ Seven more decisions were recorded in 2b rather than left open. `deferralTarget`
 
 **The pixel authority arrived on 2026-09-02** under `specs/assets/claude-design/`: `Components.dc.html` is the component sheet of design update 3 section 1, `Tervin.dc.html` is the five-surface redesign with the launch modal, palette, dock and toasts, `tervin-logo.png` is the wordmark it draws, and `support.js` is the canvas runtime the two files render through (generated, not a design). Per spec section 1 those two files now win on pixels; the specification wins on facts. The Nocturne bundle in the same project is a different design system and is not imported.
 
+## 2026-11-03: the factory plan
+
+Phases 4-8, the design parity remainder, Muse as a third host, routing between hosts, the
+owner's tools and Tervin as the factory surface are now 33 spec-kit specs under `specs/`, each
+verified against the tree and the design on 2026-11-04, with the waves, leads and owner decisions
+in `plans/2026-11-03-v3-factory-plan.md`, the evidence in `../research/2026-11-03-factory/`, and
+one GitHub issue each (#96-#121, #123-#129) under the umbrella #122. The phase sections below stay the record of what
+landed; a spec's issue is where its work is tracked from here.
+
+On 2026-11-05 specs 027 to 033 gained spec-kit `plan.md`, `research.md`, `data-model.md`,
+`contracts/`, `quickstart.md` and `tasks.md`, and four slices landed, uncommitted, each marked in
+its own `tasks.md`:
+
+- [x] 033 US1: an ACP agent that answers any protocol version but 1, or none, is disconnected before
+  a session, and no request it sends before the version is agreed is acted on; the session records
+  the agreed version and Tervin's first answer. Reviewed adversarially by Codex; its five findings
+  are fixed and recorded in `specs/033-protocol-currency/research.md`.
+- [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
+  binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
+- [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until
+  the gate is wired, and falls back to `exec` only when `initialize` goes unanswered. The handshake
+  was observed live against codex-cli 0.163.0. The gate's plan is `specs/027-codex-app-server/review-gate.md`.
+- [x] A shipped defect in Tervin Rules, found while reviewing 027's gate: a command behind a wrapper
+  (`bash -c`, `env`, `nohup`, `timeout`, `xargs`, `find -exec`, `eval`, a loop body) was rated by
+  the wrapper, so `bash -c "rm -rf ~/Documents"` was Low for every agent. The classifier now reads
+  through wrappers, rates what it cannot read High, and policy allow and program rules see the
+  wrapped commands. Two adversarial Codex reviews; plan and findings in
+  `plans/2026-11-05-wrapper-classification.md`.
+- [x] 027 US2, the commands-only Codex gate: each command Codex asks to run outside its sandbox goes
+  to a person on the sheet, once (`Answering::HumanOnce`, its own reviewed plan in
+  `plans/2026-11-05-human-once.md`); file changes, network access and wider grants are declined.
+  Four rounds of adversarial review; observed live on codex-cli 0.163.0 declining a real request.
+- [x] 029 US1, the hold: a Claude tool call is held for a person for about a minute on 2.1.295 or later
+  (a few seconds before), and the UI says the call is denied when the hold runs out, which it always
+  was; it had said "proceeds".
+- [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
+  emits output before completion. Output now stays with the command that produced it.
+- [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
+  a task came back as a recorded refusal; a thirteenth, failing test was cut from the packet; a derived
+  exit code read as observed. All fixed with tests; the MVP itself waits on the review's amendments.
+
 ## Phase 1: deletions and the private repo (spec 12)
 
 Phase 1 verified 2026-09-02: `cargo test --workspace --no-fail-fast` reported 1973 passed, 0 failed, 0 ignored over 75 `test result` lines; `pnpm exec vitest run` reported "Test Files  282 passed (282)", "Tests  3874 passed (3874)"; typecheck clean, clippy clean, fmt clean. `docs/test-counts.json` records both halves.
