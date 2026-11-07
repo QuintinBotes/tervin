@@ -301,9 +301,12 @@ pub struct ContextBundle {
     pub carried_briefing: Option<String>,
     /// What this bundle does not contain, stated so nothing is assumed.
     pub omissions: Vec<String>,
-    /// Every part of the record left out, in the order it was left out, in the same words as
-    /// its `## Not included` line: the list caps of [`Self::from_events`], then the cuts of
-    /// [`Self::fit`]. Empty when the whole record is here.
+    /// Every part of this Thread's recorded events left out, in the order it was left out, in
+    /// the same words as its `## Not included` line: reasoning passages, output beyond the
+    /// excerpts, the list caps of [`Self::from_events`], then the cuts of [`Self::fit`]. Empty
+    /// when every recorded event is represented. `## Not included` also says what no packet
+    /// ever holds (scrollback, file contents, the environment) and what an earlier hop's
+    /// packet did not carry; those are not part of this Thread's record, so they are not here.
     #[serde(default)]
     pub cut: Vec<String>,
     /// `ceil(characters / 4)` of the prompt [`Self::fit`] rendered.
@@ -534,7 +537,7 @@ impl ContextBundle {
         // Say what was left out. A bundle that looks complete but is not is worse
         // than an obviously partial one.
         if reasoning_dropped > 0 {
-            bundle.omissions.push(format!(
+            bundle.left_out(format!(
                 "{reasoning_dropped} reasoning passage(s), which describe how the previous \
                  agent thought rather than what is true"
             ));
@@ -2048,6 +2051,62 @@ mod tests {
                 .unwrap();
             assert!(record.excerpt.is_some(), "{failing} lost its excerpt");
         }
+    }
+
+    #[test]
+    fn every_cut_applies_in_its_order_when_the_never_cut_parts_fill_the_packet() {
+        // A carried history near the limit keeps the packet over whatever else goes, so all
+        // five cuts apply, and each is named once, in order, with the right count.
+        let mut events = vec![event(EventPayload::UserPrompted {
+            text: format!(
+                "{BRIEFING_OPENING}\n\n{}",
+                "An earlier agent's edited notes.\n".repeat(230)
+            ),
+        })];
+        events.push(event(EventPayload::UserPrompted {
+            text: "t".repeat(3_000),
+        }));
+        for i in 0..10 {
+            events.push(event(EventPayload::FileRead {
+                path: format!("src/f{i:02}.rs"),
+                lines: None,
+            }));
+        }
+        for i in 0..10 {
+            events.extend(ran(&format!("step{i:02}"), &"x".repeat(300), 0));
+        }
+        events.push(event(EventPayload::AgentMessage {
+            text: "m".repeat(3_000),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        }));
+        let mut bundle = ContextBundle::from_events(&events);
+        bundle.task = Some("t".repeat(3_000));
+        bundle.fit();
+
+        let order = [
+            // Ten excerpts went to cut 1, then cut 2 dropped four of those commands: the
+            // count is over the commands still shown.
+            "excerpts of 6 commands",
+            "4 earlier commands",
+            "4 further files",
+            "the last message, cut at 1,000 characters",
+            "the task, cut at 1,200 characters; the Thread's first prompt holds the rest",
+        ];
+        let at: Vec<usize> = order
+            .iter()
+            .map(|line| {
+                bundle
+                    .cut
+                    .iter()
+                    .position(|c| c == line)
+                    .unwrap_or_else(|| panic!("{line} not in {:?}", bundle.cut))
+            })
+            .collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{:?}", bundle.cut);
+        assert_eq!(bundle.commands.len(), 6);
+        assert_eq!(bundle.files_touched.len(), 6);
+        assert!(bundle.over_ceiling_by.is_some());
     }
 
     #[test]

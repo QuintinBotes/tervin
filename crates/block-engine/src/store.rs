@@ -1488,22 +1488,26 @@ impl Store {
         limit: usize,
     ) -> Result<(Vec<tervin_core::TervinEvent>, usize)> {
         let conn = self.conn.lock();
-        let mut stmt = conn.prepare(
-            r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
-               FROM events WHERE thread_id = ?1 ORDER BY rowid ASC LIMIT ?2"#,
+        read_thread_events(&conn, thread_id, limit)
+    }
+
+    /// [`Self::thread_events_read`], and how many events the Thread has stored, from one hold
+    /// of the connection, so the count and the page describe the same instant. A packet built
+    /// from them can then name exactly what it left out of the record as it stood when it was
+    /// read; anything recorded later is after the packet, not missing from it.
+    pub fn thread_events_counted(
+        &self,
+        thread_id: &ThreadId,
+        limit: usize,
+    ) -> Result<(Vec<tervin_core::TervinEvent>, usize, usize)> {
+        let conn = self.conn.lock();
+        let (events, rows_read) = read_thread_events(&conn, thread_id, limit)?;
+        let stored: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM events WHERE thread_id = ?1",
+            params![thread_id.as_str()],
+            |r| r.get(0),
         )?;
-        let rows = stmt.query_map(params![thread_id.as_str(), limit as i64], |row| {
-            Ok(row_to_event(row))
-        })?;
-        let mut out = Vec::new();
-        let mut rows_read = 0;
-        for r in rows {
-            rows_read += 1;
-            if let Some(ev) = r? {
-                out.push(ev);
-            }
-        }
-        Ok((out, rows_read))
+        Ok((events, rows_read, stored as usize))
     }
 
     /// Which Thread changed which file, newest first.
@@ -1664,17 +1668,6 @@ impl Store {
     ///
     /// A trace's missing-history notice must not turn malformed JSON into a claim
     /// that the Thread row is gone.
-    /// How many events are stored for a Thread, readable or not.
-    pub fn thread_event_count(&self, id: &ThreadId) -> Result<usize> {
-        let conn = self.conn.lock();
-        let n: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM events WHERE thread_id = ?1",
-            params![id.as_str()],
-            |r| r.get(0),
-        )?;
-        Ok(n as usize)
-    }
-
     pub fn thread_exists(&self, id: &ThreadId) -> Result<bool> {
         let conn = self.conn.lock();
         Ok(conn.query_row(
@@ -2982,6 +2975,30 @@ fn row_to_event(row: &Row<'_>) -> Option<tervin_core::TervinEvent> {
         links,
         payload,
     })
+}
+
+/// One Thread's events in insertion order, at most `limit` rows, and how many rows were read.
+fn read_thread_events(
+    conn: &rusqlite::Connection,
+    thread_id: &ThreadId,
+    limit: usize,
+) -> Result<(Vec<tervin_core::TervinEvent>, usize)> {
+    let mut stmt = conn.prepare(
+        r#"SELECT id, thread_id, ts, runtime_id, summary, project, cwd, payload, links, raw_pointer
+           FROM events WHERE thread_id = ?1 ORDER BY rowid ASC LIMIT ?2"#,
+    )?;
+    let rows = stmt.query_map(params![thread_id.as_str(), limit as i64], |row| {
+        Ok(row_to_event(row))
+    })?;
+    let mut out = Vec::new();
+    let mut rows_read = 0;
+    for r in rows {
+        rows_read += 1;
+        if let Some(ev) = r? {
+            out.push(ev);
+        }
+    }
+    Ok((out, rows_read))
 }
 
 #[cfg(test)]

@@ -4986,29 +4986,28 @@ pub fn prepare_handoff(
     if !store.thread_exists(id)? {
         return Err(no_record());
     }
-    let (events, rows_read) = store.thread_events_read(id, HANDOFF_EVENT_LIMIT)?;
+    // The page and the count from one hold of the connection: the packet is the record as it
+    // stood at that instant, and it names exactly what of that record it does not hold. An
+    // event recorded afterwards is after the packet; a Thread still working says so itself.
+    let (events, rows_read, stored) = store.thread_events_counted(id, HANDOFF_EVENT_LIMIT)?;
     if events.is_empty() {
         return Err(no_record());
     }
     let mut bundle = agent_runtime::ContextBundle::from_events(&events);
-
-    // Counted, not inferred from the page: an unreadable row still uses up the limit, and an
-    // event recorded after the read is not in this packet either.
-    let stored = store.thread_event_count(id)?;
-    let missing = stored.saturating_sub(events.len());
-    if missing > 0 {
-        let unreadable = rows_read - events.len();
-        let line = match (unreadable, stored > rows_read) {
-            (0, _) => format!(
-                "{missing} recorded events after the first {HANDOFF_EVENT_LIMIT}, or recorded \
-                 while this packet was built; it was built from the oldest"
-            ),
-            (n, false) => format!("{n} recorded events Tervin could not read"),
-            (n, true) => format!(
-                "{missing} recorded events: {n} Tervin could not read, and the rest came after \
-                 the first {HANDOFF_EVENT_LIMIT} or while this packet was built"
-            ),
-        };
+    let unreadable = rows_read - events.len();
+    let beyond = stored - rows_read;
+    for line in [
+        (unreadable > 0).then(|| format!("{unreadable} recorded events Tervin could not read")),
+        (beyond > 0).then(|| {
+            format!(
+                "{beyond} recorded events after the first {HANDOFF_EVENT_LIMIT}; this packet was \
+                 built from the oldest"
+            )
+        }),
+    ]
+    .into_iter()
+    .flatten()
+    {
         bundle.omissions.push(line.clone());
         bundle.cut.push(line);
     }

@@ -217,3 +217,20 @@ as load: the load average was 55 to 77, it passed 5 of 5 alone and its file pass
 this stage does not touch `crates/agent-runtime/src/codex`. It is still a finding: under load the exit
 can be handled before the last stderr line is read, and the reason a person sees loses its cause
 (`docs/superpowers/feedback/2026-11-tervin.md`, 5).
+
+## Muse's review of `205f16f`: GO for stage 2, two conditions, both met
+
+- Events recorded between the count and the insert were unnamed: the page and the count now come
+  from one hold of the connection (`Store::thread_events_counted`), so the packet names exactly what
+  it left out of the record as it stood when it was read.
+- `cut` claimed to be everything left out: reasoning passages are in it now, and its documentation
+  says it covers this Thread's recorded events and not the standing statements (scrollback, earlier
+  hops) that `## Not included` also makes.
+- `put_back` is stage 2's (`docs/superpowers/plans/2026-11-07-028-stage2-send.md`).
+- The id test is renamed to what it proves; `every_cut_applies_in_its_order_when_the_never_cut_parts_fill_the_packet`
+  exercises all five cuts and their counts.
+
+Verified with the app-server fix beside it on the whole tree: fmt, clippy, lint and typecheck clean;
+vitest 5331 passed; cargo test 2408 passed, 1 failed: `shutdown_wait::acp_shutdown_waits_for_a_child_that_survives_eof_and_stops_its_writes`,
+recorded as load (load average about 55; 5 of 5 alone and its file 5 of 5; this change does not
+touch it; feedback file, entry 6).
