@@ -88,7 +88,7 @@ impl CodexNormalizer {
         self.unrecognised
     }
 
-    fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
+    pub(crate) fn event(&self, summary: impl Into<String>, payload: EventPayload) -> TervinEvent {
         // Stamped here as well as at the session's send, which is not redundant: this
         // type is public, and a second consumer of it would otherwise reproduce the
         // orphaning with nothing failing.
@@ -144,54 +144,10 @@ impl CodexNormalizer {
                 // Only when Codex actually reported usage. A cost event with zeroes reads
                 // as "this turn was free", which is a different claim from "not reported".
                 if let Some(usage) = usage {
-                    // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
-                    // counts it beside them, and `CostSnapshot`'s four token fields are
-                    // the Anthropic shape — disjoint, so that a reader adding them up
-                    // gets tokens processed rather than one bucket twice. The cached
-                    // prefix therefore comes out of the input count here, which is the
-                    // same `non_cached_input` codex-rs computes for its own display.
-                    // `saturating_sub` rather than `-`: a cached count larger than the
-                    // input count is not a shape Codex has produced, and if a release
-                    // ever does produce it the honest answer is zero fresh input, not a
-                    // number in the exabytes.
-                    let cached = usage.cached_input_tokens;
-                    let fresh_input = match (usage.input_tokens, cached) {
-                        (Some(total), Some(cached)) => Some(total.saturating_sub(cached)),
-                        // No input count to take it out of: reporting the cache read on
-                        // its own says what was observed and invents nothing.
-                        (input, _) => input,
-                    };
-                    out.push(self.event(
-                        match cached {
-                            // The same numbers as the snapshot, so a timeline row and
-                            // the status rail cannot describe one turn two ways.
-                            Some(cached) if cached > 0 => format!(
-                                "{} in, {} cache read, {} out",
-                                fresh_input.unwrap_or(0),
-                                cached,
-                                usage.output_tokens.unwrap_or(0)
-                            ),
-                            _ => format!(
-                                "{} in, {} out",
-                                fresh_input.unwrap_or(0),
-                                usage.output_tokens.unwrap_or(0)
-                            ),
-                        },
-                        EventPayload::CostUpdated {
-                            snapshot: tervin_core::events::CostSnapshot {
-                                input_tokens: fresh_input,
-                                output_tokens: usage.output_tokens,
-                                cache_read_tokens: cached,
-                                cache_write_tokens: None,
-                                // Codex reports tokens, not money. Deriving a figure from
-                                // a price list that changes would be worse than none.
-                                total_cost_usd: None,
-                                context_window: None,
-                                context_used: None,
-                                // Codex reports the model on the turn, not on usage.
-                                model: None,
-                            },
-                        },
+                    out.push(self.cost_event(
+                        usage.input_tokens,
+                        usage.cached_input_tokens,
+                        usage.output_tokens,
                     ));
                 }
                 out.push(self.event(
@@ -245,6 +201,269 @@ impl CodexNormalizer {
                     .to_string();
                 self.unrecognised += 1;
                 vec![self.unclassified(&kind, &value.to_string())]
+            }
+        }
+    }
+
+    /// A turn's or a thread's token counts as one `cost.updated`.
+    fn cost_event(
+        &self,
+        input_tokens: Option<u64>,
+        cached: Option<u64>,
+        output_tokens: Option<u64>,
+    ) -> TervinEvent {
+        // Codex counts the cached prefix *inside* `input_tokens`; Anthropic
+        // counts it beside them, and `CostSnapshot`'s four token fields are
+        // the Anthropic shape — disjoint, so that a reader adding them up
+        // gets tokens processed rather than one bucket twice. The cached
+        // prefix therefore comes out of the input count here, which is the
+        // same `non_cached_input` codex-rs computes for its own display.
+        // `saturating_sub` rather than `-`: a cached count larger than the
+        // input count is not a shape Codex has produced, and if a release
+        // ever does produce it the honest answer is zero fresh input, not a
+        // number in the exabytes.
+        let fresh_input = match (input_tokens, cached) {
+            (Some(total), Some(cached)) => Some(total.saturating_sub(cached)),
+            // No input count to take it out of: reporting the cache read on
+            // its own says what was observed and invents nothing.
+            (input, _) => input,
+        };
+        self.event(
+            match cached {
+                // The same numbers as the snapshot, so a timeline row and
+                // the status rail cannot describe one turn two ways.
+                Some(cached) if cached > 0 => format!(
+                    "{} in, {} cache read, {} out",
+                    fresh_input.unwrap_or(0),
+                    cached,
+                    output_tokens.unwrap_or(0)
+                ),
+                _ => format!(
+                    "{} in, {} out",
+                    fresh_input.unwrap_or(0),
+                    output_tokens.unwrap_or(0)
+                ),
+            },
+            EventPayload::CostUpdated {
+                snapshot: tervin_core::events::CostSnapshot {
+                    input_tokens: fresh_input,
+                    output_tokens,
+                    cache_read_tokens: cached,
+                    cache_write_tokens: None,
+                    // Codex reports tokens, not money. Deriving a figure from
+                    // a price list that changes would be worse than none.
+                    total_cost_usd: None,
+                    context_window: None,
+                    context_used: None,
+                    // Codex reports the model on the turn, not on usage.
+                    model: None,
+                },
+            },
+        )
+    }
+
+    /// The thread a `thread/start` answer named, as the start of the session.
+    pub fn app_server_thread(&mut self, thread_id: &str) -> Vec<TervinEvent> {
+        self.codex_session = Some(thread_id.to_string());
+        vec![self.event(
+            "Session started · codex app-server".to_string(),
+            EventPayload::ThreadStarted {
+                tier: tervin_core::Tier::Structured,
+                task_title: None,
+                resume_id: Some(thread_id.to_string()),
+            },
+        )]
+    }
+
+    /// One notification from `codex app-server`.
+    ///
+    /// The items are the same vocabulary `exec --json` carries, in the app-server's own
+    /// camelCase, so they go through the same mapping. Anything this build does not use
+    /// is kept as unclassified with its raw params and counted, as a line is.
+    pub fn app_server_notification(
+        &mut self,
+        method: &str,
+        params: &serde_json::Value,
+    ) -> Vec<TervinEvent> {
+        let raw = || params.to_string();
+        match method {
+            // The prompt Tervin sent, echoed back: already on the timeline as the user's.
+            "item/started" | "item/completed"
+                if params.pointer("/item/type").and_then(|v| v.as_str()) == Some("userMessage") =>
+            {
+                Vec::new()
+            }
+            "item/started" | "item/completed" => {
+                match params
+                    .get("item")
+                    .cloned()
+                    .map(serde_json::from_value::<Item>)
+                {
+                    Some(Ok(item)) => self.item(item, method == "item/completed"),
+                    _ => {
+                        self.unrecognised += 1;
+                        vec![self.unclassified(method, &raw())]
+                    }
+                }
+            }
+            "item/commandExecution/outputDelta" => {
+                let delta = params.get("delta").and_then(|v| v.as_str()).unwrap_or("");
+                if delta.is_empty() {
+                    return Vec::new();
+                }
+                vec![self.event(
+                    first_line(delta, 120),
+                    EventPayload::CommandOutput {
+                        // The app-server streams the command's combined output and does
+                        // not say which descriptor a chunk came from.
+                        stream: OutputStream::Stdout,
+                        excerpt: clamp(delta),
+                        block_id: None,
+                    },
+                )]
+            }
+            "thread/tokenUsage/updated" => {
+                // `total` is the thread's running count, which is what a snapshot is: the
+                // reader takes the difference between consecutive ones.
+                let total = params.pointer("/tokenUsage/total");
+                let count = |key: &str| total.and_then(|t| t.get(key)).and_then(|v| v.as_u64());
+                let (input, cached, output) = (
+                    count("inputTokens"),
+                    count("cachedInputTokens"),
+                    count("outputTokens"),
+                );
+                if input.is_none() && output.is_none() {
+                    return Vec::new();
+                }
+                vec![self.cost_event(input, cached, output)]
+            }
+            "turn/plan/updated" => {
+                let steps: Vec<tervin_core::events::PlanStep> = params
+                    .get("plan")
+                    .and_then(|p| p.as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s.get("step").and_then(|v| v.as_str()))
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| tervin_core::events::PlanStep {
+                        description: s.trim().to_string(),
+                        touches: Vec::new(),
+                    })
+                    .collect();
+                if steps.is_empty() {
+                    return Vec::new();
+                }
+                vec![self.event(
+                    format!("Plan, {} steps", steps.len()),
+                    EventPayload::PlanProposed {
+                        steps,
+                        raw_text: None,
+                    },
+                )]
+            }
+            // Reported from the `thread/start` answer instead, which every launch waits on;
+            // the status and resolution notices change nothing a reader sees yet.
+            "thread/started" | "thread/status/changed" | "serverRequest/resolved" => Vec::new(),
+            // Known and not drawn, each for a reason: a delta is the text the completed item
+            // carries whole; the account, rate-limit, remote-control and MCP start-up notices
+            // are about the user's Codex installation, not about this Thread's work. Observed
+            // on codex-cli 0.163.0, where they were 78 rows of noise in one turn.
+            "item/agentMessage/delta"
+            | "item/reasoning/textDelta"
+            | "item/reasoning/summaryTextDelta"
+            | "item/reasoning/summaryPartAdded"
+            | "item/plan/delta"
+            | "account/updated"
+            | "account/rateLimits/updated"
+            | "remoteControl/status/changed"
+            | "mcpServer/startupStatus/updated" => Vec::new(),
+            "warning" => {
+                let message = params
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Codex reported a warning and gave no message.")
+                    .to_string();
+                vec![self.event(
+                    first_line(&message, 120),
+                    EventPayload::DiagnosticDetected {
+                        diagnostic_id: tervin_core::DiagnosticId::new(),
+                        severity: Severity::Warning,
+                        message: clamp(&message),
+                        path: None,
+                        line: None,
+                        source: Some("codex".to_string()),
+                    },
+                )]
+            }
+            "thread/closed" => vec![self.event(
+                "Codex closed the thread".to_string(),
+                EventPayload::ThreadState {
+                    state: ThreadState::Disconnected,
+                },
+            )],
+            "error" => {
+                let message = params
+                    .pointer("/error/message")
+                    .or_else(|| params.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("Codex reported an error and gave no message.")
+                    .to_string();
+                vec![self.event(
+                    first_line(&message, 120),
+                    EventPayload::DiagnosticDetected {
+                        diagnostic_id: tervin_core::DiagnosticId::new(),
+                        severity: Severity::Error,
+                        message: clamp(&message),
+                        path: None,
+                        line: None,
+                        source: Some("codex".to_string()),
+                    },
+                )]
+            }
+            "turn/started" => vec![self.event(
+                "Working".to_string(),
+                EventPayload::ThreadState {
+                    state: ThreadState::Understanding,
+                },
+            )],
+            "turn/completed" => {
+                let turn = params.get("turn");
+                let status = turn.and_then(|t| t.get("status")).and_then(|v| v.as_str());
+                let duration_ms = turn
+                    .and_then(|t| t.get("durationMs"))
+                    .and_then(|v| v.as_u64());
+                match status {
+                    Some("failed") => {
+                        let reason = turn
+                            .and_then(|t| t.pointer("/error/message"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("The turn failed and the runtime gave no reason.")
+                            .to_string();
+                        vec![self.event(
+                            format!("Failed: {}", first_line(&reason, 120)),
+                            EventPayload::ThreadFailed {
+                                reason,
+                                recoverable: None,
+                            },
+                        )]
+                    }
+                    _ => vec![self.event(
+                        if status == Some("interrupted") {
+                            "Turn interrupted".to_string()
+                        } else {
+                            "Turn finished".to_string()
+                        },
+                        EventPayload::ThreadCompleted {
+                            result: None,
+                            duration_ms,
+                            cost: None,
+                        },
+                    )],
+                }
+            }
+            _ => {
+                self.unrecognised += 1;
+                vec![self.unclassified(method, &raw())]
             }
         }
     }
@@ -628,8 +847,26 @@ enum CommandStatus {
 struct Change {
     #[serde(default)]
     path: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "change_kind")]
     kind: ChangeKind,
+}
+
+/// `exec` writes a change's kind as a string; the app-server writes it as an object
+/// tagged by `type` (`{"type":"add"}`). Both are read, because a kind that fails to parse
+/// would lose the whole item and with it the file.
+fn change_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ChangeKind, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Repr {
+        Name(ChangeKind),
+        Tagged {
+            #[serde(rename = "type")]
+            kind: ChangeKind,
+        },
+    }
+    Ok(match Repr::deserialize(d)? {
+        Repr::Name(kind) | Repr::Tagged { kind } => kind,
+    })
 }
 
 #[derive(Debug, Deserialize, Default, Clone, Copy)]
@@ -952,6 +1189,143 @@ mod tests {
             }
             other => panic!("expected agent.message, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_app_server_file_change_with_a_tagged_kind_reaches_review() {
+        // codex-cli 0.163.0's schema: `kind` is `{"type": "add"}`, not `"add"`. Read as a
+        // string it would fail, and the item, and the file, would be lost.
+        let mut n = normalizer();
+        let params: serde_json::Value = serde_json::from_str(
+            r#"{"threadId":"t","turnId":"u","item":{"id":"f1","type":"fileChange","status":"completed","changes":[{"path":"/proj/a.rs","kind":{"type":"update","move_path":null},"diff":""},{"path":"/proj/b.rs","kind":{"type":"add"},"diff":""},{"path":"/proj/c.rs","kind":{"type":"delete"},"diff":""}]}}"#,
+        )
+        .unwrap();
+        let events = n.app_server_notification("item/completed", &params);
+        let kinds: Vec<FileChangeKind> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::FileChanged { change } => Some(change.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![
+                FileChangeKind::Modified,
+                FileChangeKind::Created,
+                FileChangeKind::Deleted
+            ]
+        );
+        assert_eq!(n.unrecognised(), 0);
+    }
+
+    #[test]
+    fn an_app_server_item_maps_through_the_same_item_vocabulary() {
+        let mut exec = normalizer();
+        let mut app = normalizer();
+        for item in [
+            r#"{"id":"m","type":"agentMessage","text":"Done."}"#,
+            r#"{"id":"c","type":"commandExecution","command":"cargo test","cwd":"/proj","status":"completed","exitCode":0,"durationMs":12,"aggregatedOutput":"ok"}"#,
+        ] {
+            let via_exec = exec.line(&format!(r#"{{"type":"item.completed","item":{item}}}"#));
+            let params: serde_json::Value =
+                serde_json::from_str(&format!(r#"{{"item":{item}}}"#)).unwrap();
+            let via_app = app.app_server_notification("item/completed", &params);
+            assert_eq!(kinds(&via_exec), kinds(&via_app), "{item}");
+            assert!(!via_app.is_empty());
+        }
+    }
+
+    #[test]
+    fn command_output_deltas_are_command_output() {
+        let mut n = normalizer();
+        let params = serde_json::json!({"threadId":"t","turnId":"u","itemId":"c","delta":"running 3 tests\n"});
+        let events = n.app_server_notification("item/commandExecution/outputDelta", &params);
+        assert_eq!(kinds(&events), vec!["command.output"]);
+    }
+
+    #[test]
+    fn token_usage_is_tokens_and_never_money() {
+        let mut n = normalizer();
+        let params = serde_json::json!({"threadId":"t","turnId":"u","tokenUsage":{
+            "last":{"inputTokens":10,"cachedInputTokens":0,"outputTokens":5,"reasoningOutputTokens":0,"totalTokens":15},
+            "total":{"inputTokens":120,"cachedInputTokens":100,"outputTokens":30,"reasoningOutputTokens":4,"totalTokens":150}}});
+        let events = n.app_server_notification("thread/tokenUsage/updated", &params);
+        match &events[..] {
+            [e] => match &e.payload {
+                EventPayload::CostUpdated { snapshot } => {
+                    // The running total, with the cached prefix taken out of input.
+                    assert_eq!(snapshot.input_tokens, Some(20));
+                    assert_eq!(snapshot.cache_read_tokens, Some(100));
+                    assert_eq!(snapshot.output_tokens, Some(30));
+                    assert_eq!(snapshot.total_cost_usd, None);
+                }
+                other => panic!("expected cost.updated, got {other:?}"),
+            },
+            other => panic!("expected one event, got {other:?}"),
+        }
+        let empty = serde_json::json!({"threadId":"t","turnId":"u","tokenUsage":{}});
+        assert!(n
+            .app_server_notification("thread/tokenUsage/updated", &empty)
+            .is_empty());
+    }
+
+    #[test]
+    fn turn_plan_updates_are_the_plan() {
+        let mut n = normalizer();
+        let params = serde_json::json!({"threadId":"t","turnId":"u","plan":[
+            {"step":"Read the parser","status":"completed"},{"step":"Add a test","status":"pending"}]});
+        let events = n.app_server_notification("turn/plan/updated", &params);
+        assert_eq!(kinds(&events), vec!["plan.proposed"]);
+    }
+
+    #[test]
+    fn a_failed_turn_is_a_failure_and_an_interrupted_one_is_not() {
+        let mut n = normalizer();
+        let failed = serde_json::json!({"threadId":"t","turn":{"id":"u","status":"failed","error":{"message":"quota"},"items":[]}});
+        let events = n.app_server_notification("turn/completed", &failed);
+        assert_eq!(kinds(&events), vec!["thread.failed"]);
+        let interrupted =
+            serde_json::json!({"threadId":"t","turn":{"id":"u","status":"interrupted","items":[]}});
+        let events = n.app_server_notification("turn/completed", &interrupted);
+        assert_eq!(kinds(&events), vec!["thread.completed"]);
+    }
+
+    #[test]
+    fn codexs_installation_notices_and_the_echoed_prompt_are_not_timeline_rows() {
+        let mut n = normalizer();
+        for method in [
+            "item/agentMessage/delta",
+            "account/rateLimits/updated",
+            "mcpServer/startupStatus/updated",
+            "remoteControl/status/changed",
+        ] {
+            assert!(
+                n.app_server_notification(method, &serde_json::json!({}))
+                    .is_empty(),
+                "{method}"
+            );
+        }
+        let echo = serde_json::json!({"item": {"id": "u1", "type": "userMessage", "content": []}});
+        assert!(n
+            .app_server_notification("item/completed", &echo)
+            .is_empty());
+        let warning = serde_json::json!({"message": "skill failed to load"});
+        assert_eq!(
+            kinds(&n.app_server_notification("warning", &warning)),
+            vec!["diagnostic.detected"]
+        );
+        assert_eq!(n.unrecognised(), 0, "none of these is unknown");
+    }
+
+    #[test]
+    fn an_unparseable_item_or_unknown_notification_is_unclassified_and_counted() {
+        let mut n = normalizer();
+        let unknown = n.app_server_notification("thread/somethingNew", &serde_json::json!({}));
+        assert_eq!(kinds(&unknown), vec!["runtime.unclassified"]);
+        let no_item = n.app_server_notification("item/completed", &serde_json::json!({}));
+        assert_eq!(kinds(&no_item), vec!["runtime.unclassified"]);
+        assert_eq!(n.unrecognised(), 2);
     }
 
     #[test]

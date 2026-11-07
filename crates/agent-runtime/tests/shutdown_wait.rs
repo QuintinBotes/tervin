@@ -244,6 +244,8 @@ else:
     let mut config = LaunchConfig::new(ThreadId::new(), dir.path().display().to_string())
         .with_prompt("first turn");
     config.binary = Some(binary.display().to_string());
+    // This fake speaks `codex exec`; the app-server is tested in `codex_app_server.rs`.
+    config.permission_mode = Some(agent_runtime::codex::runtime::EXEC_MODE.to_string());
     config.env = vec![(
         "FIXTURE_FINISH".into(),
         if finish { "yes" } else { "no" }.into(),

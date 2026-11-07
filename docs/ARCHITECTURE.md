@@ -759,6 +759,20 @@ produced `!Send` futures and a real deadlock risk, so `ThreadRuntime` holds `Arc
 A related trap, found by a test: two `lock()` calls in one struct literal deadlock, because the
 temporaries live to the end of the statement and `parking_lot` is not reentrant.
 
+### Codex has two transports, and only one of them asks
+
+A fresh Codex Thread is held open over `codex app-server` (`agent-runtime/src/codex/app_server.rs`),
+the JSON-RPC protocol Codex's own editors use, and only falls back to `codex exec --json` when the
+binary never answers `initialize`. The reason is the gate: `exec` is launched with approvals off and
+rejects every approval request itself, so nothing on that path can be asked, while the app-server
+asks its client before anything leaves the sandbox. Both paths feed one item mapping,
+`CodexNormalizer`, because the item vocabulary is the same one in two casings. Each command Codex asks
+to run outside its sandbox goes to a person through `Answering::HumanOnce`, and file changes, network
+access and wider grants are declined, because Tervin cannot confine where Codex writes. A resumed
+Thread is held open the same way with `thread/resume`. The fallback to `exec` is said in the session's
+diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
+only watch.
+
 ### `LaunchConfig.env` uses empty values as removals
 
 A profile clears account-selecting variables so an ambient value cannot decide which account runs.
@@ -2678,9 +2692,10 @@ not closing the child's stdin, leaking the agent process; command endings missin
 when nobody was watching; a cancelled model turn hanging forever when the server went quiet; partial
 escape sequences leaking into Block output.
 
-When something cannot be verified, it is written down as unverified rather than assumed: see the
-deferred Codex adapter, which is deferred *because* its event schema could not be checked against a
-real binary.
+When something cannot be verified, it is written down as unverified rather than assumed: the Codex
+app-server adapter was written against `codex app-server generate-json-schema` from the installed
+binary, and `the_codex_app_server_contract_tervin_depends_on_still_exists` holds every name it uses
+against whichever `codex` is installed, so a rename upstream fails a test rather than a Thread.
 
 ## Phase 3 added no events, and the surfaces read on demand
 

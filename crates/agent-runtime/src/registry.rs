@@ -138,10 +138,12 @@ impl RuntimeRegistry {
             None => ClaudeCodeRuntime::new(),
         }));
 
-        // Codex takes no arbiter, for the same reason a model endpoint does not: there is
-        // nothing to gate. `codex exec` never asks permission, so handing it an arbiter
-        // would imply a decision that never happens.
-        runtimes.push(Arc::new(crate::codex::CodexRuntime::new()));
+        // Codex's app-server asks before running a command its sandbox would block, and
+        // Tervin Rules answer, through a person. `exec`, its fallback, never asks.
+        runtimes.push(Arc::new(match arbiter.clone() {
+            Some(a) => crate::codex::CodexRuntime::new().with_arbiter(a),
+            None => crate::codex::CodexRuntime::new(),
+        }));
 
         for spec in known_acp_agents() {
             runtimes.push(Arc::new(match arbiter.clone() {

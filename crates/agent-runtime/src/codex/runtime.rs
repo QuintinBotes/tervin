@@ -52,13 +52,22 @@ const MAX_DIAGNOSTICS: usize = 40;
 
 pub struct CodexRuntime {
     catalogue: Mutex<Vec<crate::runtime::LaunchChoice>>,
+    /// Tervin Rules, consulted when the app-server asks before running a command. `exec`
+    /// never asks, so it never reaches this.
+    arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
 }
 
 impl CodexRuntime {
     pub fn new() -> Self {
         Self {
             catalogue: Mutex::new(Vec::new()),
+            arbiter: None,
         }
+    }
+
+    pub fn with_arbiter(mut self, arbiter: Arc<dyn crate::runtime::PermissionArbiter>) -> Self {
+        self.arbiter = Some(arbiter);
+        self
     }
 
     fn identity_for(version: Option<String>) -> AgentIdentity {
@@ -329,12 +338,12 @@ impl AgentRuntime for CodexRuntime {
             version: version.clone(),
             path: located.path().map(|p| p.display().to_string()),
             notes,
-            capabilities: codex_capabilities(),
+            capabilities: super::app_server::runtime_capabilities(self.arbiter.is_some()),
         }
     }
 
     fn capabilities(&self) -> Capabilities {
-        codex_capabilities()
+        super::app_server::runtime_capabilities(self.arbiter.is_some())
     }
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
@@ -365,16 +374,24 @@ impl AgentRuntime for CodexRuntime {
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, None).await
+        start(config, None, self.arbiter.clone()).await
     }
 
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
-        start(config, Some(resume_id.to_string())).await
+        start(config, Some(resume_id.to_string()), self.arbiter.clone()).await
     }
 }
 
+/// The permission mode that selects `codex exec` over the app-server: chosen, not
+/// fallen back to, so the session carries no fallback note.
+pub const EXEC_MODE: &str = "exec";
+
 /// Spawn one turn, and hand back the session that owns the rest of them.
-async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedSession> {
+async fn start(
+    config: LaunchConfig,
+    resume: Option<String>,
+    arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
+) -> Result<LaunchedSession> {
     let (tx, rx) = mpsc::unbounded_channel();
     let binary = config
         .binary
@@ -386,7 +403,22 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
     // reaches no npm-global or Homebrew directory. Against the profile's `PATH`
     // when it sets one, so pinning an install selects it rather than only being
     // handed to the process Tervin had already chosen.
-    let binary = crate::path::spawn_name_for(&binary, &config.env);
+    let program = crate::path::spawn_name_for(&binary, &config.env);
+
+    // A Thread, new or resumed, goes to the app-server, which asks before acting outside
+    // its sandbox; `exec` cannot be asked anything.
+    let mut fell_back = None;
+    // `exec` named as the mode is the explicit choice of the observed path.
+    let wants_exec = config.permission_mode.as_deref() == Some(EXEC_MODE);
+    if !wants_exec {
+        match super::app_server::open(&config, &binary, &program, arbiter, resume.as_deref())
+            .await?
+        {
+            super::app_server::Opened::Session(launched) => return Ok(launched),
+            super::app_server::Opened::Unavailable(why) => fell_back = Some(why),
+        }
+    }
+    let binary = program;
 
     let session = Arc::new(CodexSession {
         binary,
@@ -415,6 +447,17 @@ async fn start(config: LaunchConfig, resume: Option<String>) -> Result<LaunchedS
         turn: tokio::sync::Mutex::new(None),
         stopped: AtomicBool::new(false),
     });
+
+    if let Some(why) = fell_back {
+        session.state.lock().diagnostics.push(RuntimeDiagnostic {
+            severity: tervin_core::events::Severity::Warning,
+            message: format!(
+                "This codex did not answer as an app-server ({why}), so the Thread runs on \
+                 `codex exec`, which Tervin can observe and cannot gate."
+            ),
+            at: tervin_core::now(),
+        });
+    }
 
     // A Thread may start without a prompt — the composer is where the first one is typed.
     if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
@@ -1681,6 +1724,7 @@ mod tests {
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         config.binary = Some("codex-that-does-not-exist".to_string());
         config.prompt = Some("hello".to_string());
 
@@ -1702,10 +1746,11 @@ mod tests {
         // The composer is where the first prompt is often typed, so a Thread can exist
         // before there is anything to run.
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.expect("should launch");
         assert!(!launched.session.is_running());
         // Nothing has run, so Codex has issued no id to resume from yet.
@@ -1727,6 +1772,7 @@ mod tests {
         // Named so the resume that follows cannot reach a real Codex on this machine:
         // the claim under test is which refusal comes back, not what Codex would answer.
         config.binary = Some("codex-that-does-not-exist".to_string());
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime
             .resume("thread-from-an-earlier-turn", config)
             .await
@@ -1769,10 +1815,11 @@ mod tests {
         // and `send_input` has nothing to resume — so the composer must offer to start a
         // Thread rather than a control that can only fail.
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.expect("should launch");
         assert!(!launched.session.accepts_input());
     }
@@ -1780,10 +1827,11 @@ mod tests {
     #[tokio::test]
     async fn a_resumed_turn_refuses_attachments_and_says_why() {
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let error = launched
@@ -1804,10 +1852,11 @@ mod tests {
         // Reached when the first turn died before Codex announced an id. The message has
         // to say what to do, because there is no way to recover this session.
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let error = launched
@@ -1821,10 +1870,11 @@ mod tests {
     #[tokio::test]
     async fn changing_the_permission_mode_is_refused_with_a_reason() {
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let error = launched
@@ -1838,10 +1888,11 @@ mod tests {
     #[tokio::test]
     async fn the_permission_state_names_what_actually_decides() {
         let runtime = CodexRuntime::new();
-        let config = LaunchConfig::new(
+        let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
+        config.permission_mode = Some(EXEC_MODE.to_string());
         let launched = runtime.launch(config).await.unwrap();
 
         let permissions = launched.session.permissions();

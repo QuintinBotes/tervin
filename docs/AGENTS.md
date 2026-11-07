@@ -16,7 +16,7 @@ A practical guide to the part that is genuinely different from other terminals.
 | Claude Code's own features: hooks, plugins, subagents, skills | **Claude Code (direct)** | Its full feature set, plus a hook-based gate that can refuse actions. |
 | Nothing leaving your machine | **a local model** | Anything speaking the OpenAI dialect on an address you control. Tervin probes a set of loopback addresses and names each row after what answered there rather than after the port. Answers about your work; cannot act. |
 | An agent Tervin has never heard of | **Settings › Agents › Add an ACP agent** | Any ACP-speaking command becomes a full structured integration. |
-| Structured reading of Codex | **Codex** | `codex exec --json` is real JSONL: messages, commands, file changes and token counts arrive as data. Read-only: see below. |
+| OpenAI's Codex, asked before it leaves its sandbox | **Codex** | Held open over `codex app-server`: each command it asks to run outside its sandbox comes to you, to allow once or deny; file changes and network access it asks for are declined. What the sandbox allows runs unasked and is observed. See below. |
 | A tool with no protocol at all | **a managed pane** | Full terminal fidelity, no structured events, and the Bridge panel says so. |
 
 ## Codex
@@ -26,16 +26,32 @@ what Tervin can and cannot do with it *before* you accept, rather than after.
 
 ## Codex, and what it cannot do
 
-`codex exec --json` prints structured JSONL, so Tervin reads every message, command, file
-change and token count as data rather than scraping a screen. That makes it a strong
-integration for *reading*.
+A new Codex Thread runs over **`codex app-server`**, one process held open for the whole
+Thread, with `approvalPolicy: "on-request"` and the `workspace-write` sandbox, so Codex asks
+before running a command its sandbox would block. **Tervin puts each such command to you on the
+approval sheet, whole, to allow once or deny**: no rule, standing grant or low-risk shortcut
+answers it for you, and nothing standing is made from your answer, because here Tervin's answer
+is Codex's decision. File changes, network access and wider write grants Codex asks for are
+declined with the reason, because Tervin can check a path only before Codex writes it and cannot
+confine where Codex then does. What the sandbox allows runs without asking, and Tervin observes
+it. Observed on codex-cli 0.163.0: asked to escalate `printf 'hi' > file` out of a read-only
+sandbox, the request reached the sheet, was denied, and Codex stopped without writing the file.
+The gate reads as unproven in each session until Codex confirms a request you answered. A second
+prompt while a turn runs is refused until steering is wired.
+
+A resumed Thread is held open the same way, with `thread/resume` and the same policy, so it is
+gated as a new one is. When the binary does not answer as an app-server it runs on
+`codex exec --json` instead, and the session's diagnostics say so. `codex exec --json` prints
+structured JSONL, so Tervin reads every message, command, file change and token count as data
+rather than scraping a screen. That makes it a strong integration for *reading*.
 
 It is not steerable. `codex exec` is one non-interactive turn: there is no channel to send
 a follow-up down, and no permission request to answer, because the sandbox and approval
-policy are fixed by the flags it launched with. So **Tervin Rules cannot gate Codex**, and
-the capability strip says so rather than showing an approval control that would never fire.
+policy are fixed by the flags it launched with. So **Tervin Rules cannot gate Codex on
+`exec`**, and the capability strip says so rather than showing an approval control that would
+never fire.
 
-Each turn is a separate process: the first is `codex exec`, every follow-up is
+On `exec`, each turn is a separate process: the first is `codex exec`, every follow-up is
 `codex exec resume <thread_id>`. The conversation continues because Codex keeps its own
 context: nothing is held open in between, which is why multi-turn is reported as partial
 rather than supported.
@@ -471,20 +487,33 @@ no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request 
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
 the answer you give is the one the agent gets.
 
-The **hook** cannot. Its client gives up after five seconds and treats a hook that has not
-answered as a non-blocking error — which means the tool call proceeds — so Tervin holds
-one for three and a half seconds and lets go before that happens. That is long enough for
-somebody already looking at the approval sheet to press a key, and it is not long enough
-to read anything. Nobody answering is **not** recorded as a refusal: the audit row says
-the request went unanswered, the request stays in the pending set, and the agent is told
-to retry after you have answered it.
+The **hook** cannot wait that long, and how long it can depends on the release. On Claude Code
+2.1.295 or later its timeout is sixty seconds and a hook that runs out blocks the call, so Tervin
+holds the call for fifty-eight and a half seconds: long enough to read the command at the sheet.
+On an older release the client gives up after five seconds and treats a hook that has not
+answered as a non-blocking error, which would let the call through, so Tervin holds it for three
+and a half seconds and answers before that happens. When the hold runs out Tervin **denies the
+call** and the agent is told nobody answered in time. On an older release that denial has a
+second and a half to arrive; a machine slow enough to miss that lets the call through, because
+the runtime treats the late hook as no answer. Nobody answering is **not** recorded as a refusal:
+the audit row says the request went unanswered and the request stays in the pending set. A
+retry is a new request: answering the old one with a grant for the task or the workspace is what
+lets the retry through without asking again.
 
 ### What the hook gate cannot do
 
-Claude Code's hook gate **fails open**. Any exit code other than 2 is non-blocking, so
-if Tervin is unreachable the action proceeds. The hook writes
-`This tool call was NOT checked against Tervin Rules` to stderr rather than failing
-quietly, and it appears in the agent's transcript.
+On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
+`"onFailure": "block"` on its hook, so a hook that cannot reach Tervin, cannot start or
+times out is a denial rather than a pass. The version is read from the binary the launch is
+about to start, not the one discovery found, because a profile can pin another install.
+Observed on 2.1.318: with the socket removed, `touch` did not run and the runtime said it was
+"blocking because onFailure is \"block\"".
+
+On an **older release** the gate still **fails open**, and Tervin does not write the field
+there, because a hook field a runtime does not know could cost the whole hook. Any exit code
+other than 2 is non-blocking, so if Tervin is unreachable the action proceeds. Either way the
+hook writes `This tool call was NOT checked against Tervin Rules` to stderr rather than
+failing quietly, and it appears in the agent's transcript.
 
 Tervin also never answers `allow` through a hook: only `deny` or `defer`. Turning the
 gate on can only add refusals; it can never turn something the runtime would have asked
@@ -647,6 +676,14 @@ the gate cover them:
   others. If one is genuinely needed, attach it explicitly: the decision stays yours.
 - `terminal/*` commands go through Tervin Rules first, are spawned directly rather than
   through a shell, and are killed when the session ends.
+
+That argument holds for ACP version 1 only, so version 1 is the only one Tervin will read. An
+agent that answers `initialize` with any other version, or with none, is disconnected before a
+session starts, and the launch says which version it chose. Read as version 1, a version 2
+permission request carries no command and the gate would rate it harmless; under version 2 the
+agent also runs its own commands and writes its own files, which this argument does not cover.
+An agent that refuses version 1 outright is named with the versions it offered, and Tervin does
+not retry with one of them on its own.
 
 ## Attachments
 
