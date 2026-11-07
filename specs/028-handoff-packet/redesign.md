@@ -179,3 +179,48 @@ architecture change, planned and reviewed as its own step before 028 builds on i
    carried through the host's launch and send paths without being flattened, so `thread_handoff_send`
    puts a snapshot back only on `NotSent`.
 3. Then `thread_handoff_send` and the expanded preparation response, as revisions 1 to 4 describe.
+
+## Built (2026-11-07 and 08): every review finding of the four stages, and where it went
+
+Revision 5's interface was built first (`60de910`), then the handoff send in four stages. Each stage's
+plan holds its reviews in full, each finding with the test that holds its fix; this is the ledger of
+all of them, so this document records every one as the goal for the build requires.
+
+**Stage 1, Tervin owns a prepared packet** (`205f16f`, `3cf1a10`;
+`docs/superpowers/plans/2026-11-07-028-stage1-snapshots.md`). Codex, plan: no-go, 2 P1 (a retention
+path bypassing invalidation; events not proving a Thread exists) and 3 P2 (integration scope, losses
+outside `cut`, the excerpt count); then 1 P1 (the prune's check-after race) and 1 P2 (decode losses
+hiding the overflow). Codex, diff: no-go, 7 findings (the excerpt line's late length, the line bound
+outside `cut`, a second carried heading lost, a backslash lost per hop, quadratic carrying, one false
+shortfall sentence, a sentence about stage 2) and then 4 more (a test that could not see the ceiling,
+a remaining rescan, a second escaping asymmetry, a prune test that could not tell the race). Muse,
+commit: GO for stage 2 on two conditions (events recorded during preparation, `cut` incomplete) and
+two weak test names. All fixed, each with a test.
+
+**Stage 2, `thread_handoff_send`** (`558a93e`, `c7b0c7d`, `e585f0b`;
+`docs/superpowers/plans/2026-11-07-028-stage2-send.md`). Codex, plan: no-go, 2 P1 (a forgotten packet
+resurrected by a rename; the app-server's check-then-claim turn) and 4 P2; then 1 residual P1 (a
+dropped send leaving the app-server refusing forever) and 2 P2. Codex, diff: no-go, 3 P2 and 1 P3 (an
+unsaved receipt hiding a delivery; the receipt's identity from a replaceable registry; a Stop between
+launch and send; two weak tests); then 2 P2 (Threads whose record failed to save; an unannounced empty
+Thread) and the single-use test. Muse, commit: no-go, 1 P1 ("nothing sent" said of a possibly-sent
+send) and 3 lower (the command undriven, the queued case a double, the fixture seeing only text). All
+fixed, each with a test.
+
+**Stage 3, read-back trusts only the receipt** (`0456bbf`, `a64cd88`;
+`docs/superpowers/plans/2026-11-07-028-stage3-readback.md`). Codex, diff: no-go, 2 P1 (a multi-line
+agent name planting a line; the timeline folding a marked prompt into an unmarked one) and 2 P2 (a
+later receipt rewriting the first; an edited packet losing its receipt). Muse, commit: no-go, 1 P1 (a
+forged receipt sentence republished inside carried history) and 1 P3 (conflicting receipts last-wins).
+All fixed, each with a test.
+
+**Stage 4, the handoff window** (`321e08b`, `a9fa13e`;
+`docs/superpowers/plans/2026-11-07-028-stage4-modal.md`). Codex, diff: no-go, 4 P2 and 1 P3 (edits lost
+on a surface switch; an earlier send closing a newer window; a stale destination; focus not returned; a
+destination test not testing its claim); then 2 P2 and 1 P3 (a window trapped by a send that never
+returns; a dismissed window sending while animating out; resets and forgets). Muse, commit: no-go, 2 P2
+(inputs editable during a send; a late prepare replacing a newer window) and 2 P3 (answers untested;
+wording). All fixed, each with a test.
+
+Out of this build, and still this spec's: US2's test lines and observers, US4's foreign packets, the
+handoff edge in the Fleet graph, and the `## Packet` version line.
