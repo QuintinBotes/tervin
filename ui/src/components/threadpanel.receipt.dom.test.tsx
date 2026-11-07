@@ -112,6 +112,11 @@ describe("a prompt Tervin handed over", () => {
     expect(mark(container, "prompt p1")).toBe("a packet Tervin built, edited before it was sent");
   });
 
+  it("never_upgrades_edited_to_unedited_when_two_receipts_name_one_prompt", () => {
+    const container = show([prompt("p1"), receipt("r1", "p1", true), receipt("r2", "p1", false)]);
+    expect(mark(container, "prompt p1")).toBe("a packet Tervin built, edited before it was sent");
+  });
+
   it("marks_nothing_for_a_packet_shaped_prompt_with_no_receipt", () => {
     // A pane-observed or typed prompt carrying the opening sentence, a `## Packet` line and a
     // hash: every mark of a packet but the one that counts.

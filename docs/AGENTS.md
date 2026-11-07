@@ -600,17 +600,27 @@ configuration.
 read: the task, the plan, files touched, commands and exit codes, tests, open problems,
 and anything that was refused.
 
-It loads into the composer rather than sending. Pick who receives it, read it, edit it:
-nothing is shared until you submit.
+It opens in a window of its own rather than sending. The whole packet is there to read
+and edit, every byte of what will be sent; pick who receives it, a new Thread on one of your
+profiles or a Thread already running that can take a prompt (never the one it came from);
+then **Launch** or **Send**. Nothing is shared until you press one, and closing the window
+sends nothing.
 
-A strip above the composer says what is in it for as long as it is there — which Thread
-and which runtime it came from, the hop before that where there was one, every action
-that was stopped with the gate that stopped it and the agent it happened to, and what the
-bundle left out. Nothing in that strip is read back out of the briefing: it is the record
-`handoff.rs` built, so editing the text moves no count. What an edit does change is one
-word — the strip says **edited**, meaning the document and the record beside it no longer
-match. Emptying the box withdraws the strip, because there is then no briefing for it to
-be about.
+Beside the packet, the record says what is in it — which Thread and which runtime it came
+from, the hop before that where there was one, every action that was stopped with the gate
+that stopped it and the agent it happened to, how many of those came from before this
+Thread, and what the bundle left out — with the estimate, "about N tokens of 2,000", and
+any cuts. Nothing in that record is read back out of the text: it is the record `handoff.rs`
+built, so editing moves no count. What an edit does change is one word — **edited**,
+meaning the document and the record beside it no longer match. An emptied box cannot be
+sent, and says so.
+
+What the window says after the press is what Tervin knows. Handed over: the packet reached
+the agent's runtime, and whether it was edited. Queued: a local model's prompt is on its way
+and Tervin cannot confirm it arrived. Nothing was sent: the text stays as you edited it and
+the packet is still prepared, unless its Thread was forgotten meanwhile. May have been sent:
+the text stays, and the packet is used up, so pressing again would need a fresh one from
+Hand off.
 
 What a bundle leaves out, and says it left out:
 
@@ -635,8 +645,7 @@ newer ones have been prepared, or until its Thread is forgotten. Sending it goes
 own path rather than the composer's: the text arrives exactly as you left it, with nothing
 attached and no `@path` expanded. Tervin records that it handed the packet over, and whether
 you edited it, only when the bytes reached the agent's runtime; a send that may or may not have
-left is said to be exactly that. Hand off still opens the briefing in the composer until the
-packet's own window is built (spec 028 stage 4).
+left is said to be exactly that.
 
 On the receiving Thread, the prompt a packet arrived as is marked "a packet Tervin built and
 handed over unedited" (or "edited before it was sent"), and the next handoff from that Thread

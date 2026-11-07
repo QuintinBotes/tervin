@@ -169,11 +169,36 @@ function openComposer(): HTMLTextAreaElement {
   return found;
 }
 
-/** Every sentence in the notice rail. */
-function notices(): string[] {
-  return [...document.querySelectorAll('[data-testid="notice"]')].map(
-    (row) => row.textContent ?? "",
-  );
+/** The handoff window's box, where Hand off puts the packet (spec 028 stage 4). */
+function packetBox(): HTMLTextAreaElement | null {
+  return document.querySelector<HTMLTextAreaElement>('[data-testid="handoff-text"]');
+}
+
+/** One configured agent profile, so the window has somewhere to launch the packet. */
+function withAProfile(): void {
+  useWorkspace.setState({
+    agents: {
+      profiles: [
+        {
+          id: "p_claude",
+          name: "Claude Code",
+          runtime_id: "claude-code",
+          binary: "claude",
+          args: [],
+          env: {},
+          model: null,
+          permission_mode: null,
+          badge: null,
+          sensitive: false,
+        },
+      ],
+      default_profile: "p_claude",
+      launch_options: { "claude-code": { models: [], efforts: [], modes: [] } },
+      tiers: {},
+      profiles_path: "~/.config/tervin/agents.toml",
+      mcp_path: "~/.config/tervin/mcp.json",
+    } as unknown as api.AgentsOverview,
+  });
 }
 
 /** Mount the workspace on the Agents surface, with one Thread selected. */
@@ -225,41 +250,20 @@ async function lookAwayAndBack(): Promise<void> {
 }
 
 describe("the composer's draft", () => {
-  it("a_prepared_handoff_survives_switching_surface_and_back", async () => {
+  it("hand_off_opens_the_window_and_shares_nothing_until_the_press", async () => {
+    // Spec 39.1's claim, kept: preparing a handoff sends nothing anywhere. The packet is in
+    // the window, whole, and neither the composer nor any route out of this window was used.
+    const send = vi.spyOn(api, "threadHandoffSend");
     await openAgentsWithAThread();
     await handOff();
 
-    // Landed, whole, in the box the notice is about to name.
-    expect(openComposer().value).toBe(BRIEFING);
-
-    const said = notices().find((line) => line.includes("briefing for the next agent"));
-    expect(said).toBeDefined();
-    // Where it went, not only that it exists — the briefing is below the fold of the
-    // panel and going to look for it is what used to destroy it.
-    expect(said).toContain("composer");
-    // What it is, before what is in it. Nothing was distilled; the record was copied,
-    // and the line saying so is what stops the counts reading as a summary.
-    expect(said).toContain("copied from this Thread's record, not summarised");
-    expect(said).toContain(SUMMARY);
-    // The honest half, kept: preparing a handoff sends nothing anywhere.
-    expect(said).toContain("Nothing has been shared yet");
-
-    // Spec 39.1's other half, asserted as behaviour rather than as a sentence. The
-    // notice says nothing has been shared; this is what makes that true — no route out
-    // of this window was taken, and the only call was the one that built the briefing.
-    // A test that checked only the wording would go on passing if the text were sent.
+    expect(packetBox()?.value).toBe(BRIEFING);
     expect(api.threadSend).not.toHaveBeenCalled();
     expect(api.threadStart).not.toHaveBeenCalled();
-
-    await lookAwayAndBack();
-
-    expect(openComposer().value).toBe(BRIEFING);
-    // The slot was emptied when the briefing reached the draft, so what came back is
-    // the draft rather than the handoff being delivered a second time.
+    expect(send).not.toHaveBeenCalled();
+    // The composer is left as it was: the packet no longer lands there.
     expect(useWorkspace.getState().pendingHandoff).toBeNull();
-    // And coming back does not take the caret: a restored draft is not a new briefing,
-    // and the user is somewhere else by the time they return.
-    expect(document.activeElement).not.toBe(composer());
+    expect(useWorkspace.getState().composerDrafts[""] ?? "").not.toBe(BRIEFING);
   });
 
   it("a_typed_prompt_survives_switching_surface_and_back", async () => {
@@ -276,52 +280,55 @@ describe("the composer's draft", () => {
     expect(openComposer().value).toBe(typed);
   });
 
-  it("an_edit_to_a_briefing_is_not_overwritten_by_the_original_on_the_way_back", async () => {
+  it("an_edit_in_the_window_is_the_text_that_is_sent", async () => {
+    // The reason a handoff could ever be edited: what the person changed is what goes, and
+    // nothing puts the original back over it.
+    const send = vi.spyOn(api, "threadHandoffSend").mockResolvedValue({
+      thread_id: "thr_new",
+      prompt_event_id: "evt_1",
+      handed_over: true,
+      edited: true,
+      tokens_estimate: 1,
+      receipt_problem: null,
+    });
     await openAgentsWithAThread();
+    await act(async () => withAProfile());
     await handOff();
 
     const edited = `${BRIEFING}\n\nStart with the failing test, not the migration.`;
     await act(async () => {
-      fireEvent.change(openComposer(), { target: { value: edited } });
+      fireEvent.change(packetBox()!, { target: { value: edited } });
     });
-
-    await lookAwayAndBack();
-
-    // The reason a handoff lands in a composer at all. A fix that kept `pendingHandoff`
-    // until the prompt was sent would pass the first test in this file and fail here,
-    // by putting the original briefing back over the user's own words.
-    expect(openComposer().value).toBe(edited);
+    const launch = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (b) => b.textContent === "Launch",
+    );
+    await act(async () => {
+      fireEvent.click(launch!);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![1]).toBe(edited);
   });
 
-  it("a_briefing_lands_in_the_composer_that_can_reach_another_agent", async () => {
-    // The first fix moved the draft into the store and keyed it per Thread, which put it
-    // back on the one route a handoff has to take. A briefing is written for a *different*
-    // agent, and while the source Thread is selected the composer continues that Thread:
-    // `accepts_input` sends it to `api.threadSend(thread.id, …)` and the profile picker
-    // beside it changes nothing. Deselecting is the only way out, and under a per-Thread
-    // key that is what destroyed the briefing — `New Thread` read the empty slot and the
-    // text was stranded under an id nothing would show again.
+  it("the_window_never_offers_the_source_thread_as_where_the_packet_goes", async () => {
+    // A packet is written for a *different* agent. With the source Thread the only running
+    // one and no profile configured, there is nowhere to send it, and the window says so
+    // rather than offering the agent that wrote it.
     await openAgentsWithAThread();
+    await act(async () => {
+      const source = useWorkspace.getState().threads[THREAD_ID]!;
+      useWorkspace.setState({
+        threads: {
+          [THREAD_ID]: {
+            ...source,
+            info: { accepts_input: true, turn_active: false, running: true } as never,
+          },
+        },
+      });
+    });
     await handOff();
-
-    const drafts = useWorkspace.getState().composerDrafts;
-    expect(
-      useWorkspace.getState().activeThreadId,
-      "a briefing left with its source Thread can only be sent back to the agent that " +
-        "wrote it",
-    ).toBeNull();
-    expect(drafts[""]).toBe(BRIEFING);
-    expect(
-      drafts[THREAD_ID],
-      "a copy under the source Thread's key is a second draft nothing clears",
-    ).toBeUndefined();
-
-    // The keystroke the notice's own advice leads to, which used to empty the box.
-    await act(async () => useWorkspace.getState().startNewThread());
-    expect(openComposer().value).toBe(BRIEFING);
-
-    await lookAwayAndBack();
-    expect(openComposer().value).toBe(BRIEFING);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "No agent profile is configured and no running Thread can take a prompt.",
+    );
   });
 
   it("a_briefing_from_a_thread_observed_in_a_pane_is_drawn_somewhere", async () => {
@@ -338,9 +345,8 @@ describe("the composer's draft", () => {
 
     await handOff();
 
-    expect(openComposer().value).toBe(BRIEFING);
-    const said = notices().find((line) => line.includes("briefing for the next agent"));
-    expect(said).toContain("composer");
+    // The window is drawn whatever the source Thread is; it needs no composer of its own.
+    expect(packetBox()?.value).toBe(BRIEFING);
   });
 });
 
@@ -407,16 +413,9 @@ describe("a briefing that has already moved once", () => {
     await openAgentsWithAThread();
     await handOff();
 
-    const said = notices().find((line) => line.includes("briefing for the next agent"));
-    expect(said).toBeDefined();
+    const said = document.querySelector('[data-testid="handoff-carried"]')?.textContent ?? "";
     expect(said).toContain("One refusal in it came from Claude Code, before this Thread");
-    // The sentence that says nothing has left the machine stays after whatever is
-    // inserted before it. Ordering rather than a suffix match, because the rail's row
-    // carries its own dismiss control and `textContent` picks that up too.
-    expect(said?.indexOf("Nothing has been shared yet")).toBeGreaterThan(
-      said?.indexOf("before this Thread") ?? -1,
-    );
-    // And preparing a briefing that carries a chain is still preparing: no route out.
+    // And preparing a packet that carries a chain is still preparing: no route out.
     expect(api.threadSend).not.toHaveBeenCalled();
     expect(api.threadStart).not.toHaveBeenCalled();
   });
@@ -427,10 +426,8 @@ describe("a briefing that has already moved once", () => {
     await openAgentsWithAThread();
     await handOff();
 
-    const said = notices().find((line) => line.includes("briefing for the next agent"));
-    expect(said).toBeDefined();
-    expect(said).not.toContain("before this Thread");
-    expect(said).not.toContain("refusal");
+    expect(packetBox()?.value).toBe(BRIEFING);
+    expect(document.querySelector('[data-testid="handoff-carried"]')).toBeNull();
   });
 
   it("a_refusal_this_thread_hit_itself_is_not_reported_as_carried", async () => {
@@ -443,7 +440,9 @@ describe("a briefing that has already moved once", () => {
     await openAgentsWithAThread();
     await handOff();
 
-    const said = notices().find((line) => line.includes("briefing for the next agent"));
-    expect(said).not.toContain("before this Thread");
+    expect(packetBox()?.value).toBe(BRIEFING);
+    expect(document.querySelector('[data-testid="handoff-carried"]')?.textContent ?? "").not.toContain(
+      "before this Thread",
+    );
   });
 });

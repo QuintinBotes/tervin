@@ -133,6 +133,7 @@ export function resetWorkspace(): void {
     // to leave would be a hundred tests carrying one line about a default they are not
     // about.
     surface: "terminal",
+    handoffWindow: null,
     tabs: [],
     panes: {},
     activeTabId: null,

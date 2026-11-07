@@ -794,6 +794,11 @@ A prompt that opens like a packet, carries a `## Packet` line or a hash, or repe
 anyone can type, a pane's agent included, and earns nothing; a receipt does not promote a refusal lifted
 from that packet from claimed to observed either.
 
+The interface's only caller of `thread_handoff_send` is the handoff window (`HandoffModal` in
+`ui/src/components/ThreadPanel.tsx`), which shows the whole packet beside its record and calls nothing
+else, so no composer path, attachment or `@path` expansion can reach a packet. Hand off no longer goes
+through the composer; Specs pushing a plan to a new Thread still does, and carries no packet.
+
 ## Agent adapters
 
 `AgentRuntime` + `AgentSession` are the only interface. An adapter translates its runtime's dialect

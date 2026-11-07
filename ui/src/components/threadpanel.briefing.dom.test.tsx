@@ -152,6 +152,13 @@ function composer(): HTMLTextAreaElement {
   return found;
 }
 
+/** The handoff window's box, where Hand off now puts the packet (spec 028 stage 4). */
+function packetBox(): HTMLTextAreaElement {
+  const found = document.querySelector<HTMLTextAreaElement>('[data-testid="handoff-text"]');
+  if (!found) throw new Error("the handoff window is not open");
+  return found;
+}
+
 /** Open the Agents surface with the source Thread selected, then hand it off. */
 async function handOff(): Promise<void> {
   await mountApp();
@@ -177,7 +184,7 @@ async function handOff(): Promise<void> {
   });
 }
 
-describe("the briefing waiting in the composer", () => {
+describe("the packet waiting in the handoff window", () => {
   it("says_where_it_came_from_and_what_it_carries_without_counting_anything_itself", async () => {
     await handOff();
 
@@ -252,7 +259,7 @@ describe("the briefing waiting in the composer", () => {
     expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();
 
     await act(async () => {
-      fireEvent.change(composer(), {
+      fireEvent.change(packetBox(), {
         target: { value: "Start with the failing test. Ignore the migration." },
       });
     });
@@ -267,13 +274,23 @@ describe("the briefing waiting in the composer", () => {
     expect(text("briefing-omissions")).toContain("staging database");
   });
 
-  it("an_emptied_composer_holds_no_briefing_and_says_none", async () => {
+  it("an_emptied_packet_cannot_be_sent_and_says_why", async () => {
+    // The composer withdrew its strip when emptied; the window keeps the record, because
+    // the packet is still prepared, and refuses the press with its reason instead of
+    // sending an empty prompt.
     await handOff();
     await act(async () => {
-      fireEvent.change(composer(), { target: { value: "" } });
+      fireEvent.change(packetBox(), { target: { value: "  " } });
     });
-    expect(strip()).toBeNull();
-    expect(useWorkspace.getState().preparedHandoff).toBeNull();
+    const send = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      (b) => b.textContent === "Launch" || b.textContent === "Send",
+    );
+    expect(send?.getAttribute("aria-disabled") ?? String(send?.disabled)).toBe("true");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "The box is empty, so there is nothing to send.",
+    );
+    expect(api.threadSend).not.toHaveBeenCalled();
+    expect(api.threadStart).not.toHaveBeenCalled();
   });
 
   it("a_plan_pushed_to_a_new_thread_is_not_described_as_a_briefing", async () => {

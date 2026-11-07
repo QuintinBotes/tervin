@@ -18,9 +18,11 @@ import {
   describeError,
   NEW_THREAD_DRAFT,
   useWorkspace,
+  type HandoffWindow,
   type PreparedHandoff,
   type ThreadView,
 } from "../lib/store";
+import { Button, Modal, Select } from "../design/glow";
 import { containsPane } from "../lib/panes";
 import { protocolLine } from "../lib/protocol";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
@@ -493,7 +495,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     for (const e of thread?.events ?? []) {
       if (e.payload.type === "handoff.received") {
         const named = e.payload.prompt_event_id;
-        if (typeof named === "string") out.set(named, e.payload.edited === true);
+        // Two receipts for one prompt should not exist; if they do, "edited" is never
+        // upgraded to "unedited", the same rule `handoff.rs` applies.
+        if (typeof named === "string")
+          out.set(named, (out.get(named) ?? false) || e.payload.edited === true);
       }
     }
     return out;
@@ -2560,63 +2565,298 @@ function PreparedBriefing({
 function HandoffButton({ thread }: { thread: ThreadView }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const mine = s.handoffWindow?.from.id === thread.id ? s.handoffWindow : null;
+  // The last window this button showed, kept so the dialog can animate closed and hand the
+  // keyboard back to this button instead of vanishing with its state.
+  const shown = useRef<HandoffWindow | null>(mine);
+  if (mine) shown.current = mine;
 
   return (
-    <button
-      className="btn"
-      disabled={busy}
-      title={t("thread.handoff.why")}
-      onClick={() => {
-        setBusy(true);
-        void api
-          .threadHandoff(thread.id)
-          .then((handoff) => {
-            // Deselects this Thread as it delivers, which is what `prepareHandoff` is
-            // for: a briefing is written for another agent, and while this Thread is
-            // selected the composer continues *this* one.
-            //
-            // The record travels with the text, and everything in it comes from the
-            // answer rather than from anything re-read here. The title is the one field
-            // this side supplies, because it is Tervin's name for the Thread and not the
-            // bundle's — and it has to be taken now: `prepareHandoff` deselects, and a
-            // strip that looked the Thread up afterwards would be naming whatever was
-            // selected next.
-            s.prepareHandoff(handoff.prompt, {
-              fromThreadId: thread.id,
-              fromTitle: thread.title,
-              summary: handoff.summary,
-              bundle: handoff.bundle,
-              prompt: handoff.prompt,
-            });
-            // Where it went and what sending it will do, not only that it exists. The
-            // briefing lands in the composer at the foot of this panel; a notice
-            // stopping at "ready" sends the reader off to look for it, which is the one
-            // action that used to destroy it.
-            s.pushNotice(
-              // Says what a handoff *is* before it says what is in it. Nothing was
-              // summarised — the record was copied — and a line leading with counts
-              // reads as though something had been distilled, which is what it was
-              // reported as. The last sentence is the load-bearing one and stays last —
-              // the carried clause goes before it, not after.
-              //
-              // "read it, edit it if you like, pick an agent, then send" is gone. Every
-              // one of those four is a control on screen under the notice, and a line in
-              // the rail narrating a box the reader is looking at is the definition of a
-              // sentence skipped on the second reading. What it sat between are two
-              // claims and both stay: the route changed, and nothing has left this
-              // machine.
-              t("thread.handoff.notice", {
-                summary: handoff.summary,
-                carried: describeCarried(handoff.bundle) ?? "",
+    <>
+      <button
+        ref={button}
+        className="btn"
+        disabled={busy}
+        title={t("thread.handoff.why")}
+        onClick={() => {
+          setBusy(true);
+          void api
+            .threadHandoff(thread.id)
+            // The packet opens in a window of its own, where every byte of it is read,
+            // edited and sent to a chosen agent. It does not go through the composer: what
+            // is sent is what the window shows, with nothing attached and nothing expanded.
+            .then((handoff) =>
+              s.setHandoffWindow({
+                handoff,
+                from: { id: thread.id, title: thread.title },
+                text: handoff.prompt,
+                target: null,
+                sending: false,
+                problem: null,
               }),
-            );
-          })
-          .catch((e) => s.pushNotice(describeError(e)))
-          .finally(() => setBusy(false));
-      }}
+            )
+            .catch((e) => s.pushNotice(describeError(e)))
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? t("thread.handoff.preparing") : t("thread.handoff")}
+      </button>
+      {shown.current && (
+        <HandoffModal
+          window={mine ?? shown.current}
+          open={mine !== null}
+          returnFocusTo={button.current}
+        />
+      )}
+    </>
+  );
+}
+
+/** The estimate's rule, the host's own: characters divided by four, rounded up. */
+const tokensOf = (text: string) => Math.ceil([...text].length / 4);
+
+/** The ceiling the host cuts a packet to, in estimated tokens. */
+const PACKET_CEILING_TOKENS = 2_000;
+
+/**
+ * The handoff window: the whole packet, the record beside it, and one press that sends it.
+ *
+ * The packet is named to the host by the id `thread_handoff` issued and nothing else; whether
+ * it was edited is the host's measurement, and the receipt is the host's to write. This window
+ * calls `threadHandoffSend` and no other command, so nothing is attached and no `@path` is
+ * expanded: the box is every byte that goes.
+ *
+ * A failed send keeps the text exactly as edited. Whether the button stays live is the host's
+ * answer, not this window's guess: a packet that may have gone, or has expired, is used up and
+ * has to be prepared again, and the button says so rather than sending something new.
+ */
+function HandoffModal({
+  window: win,
+  open,
+  returnFocusTo,
+}: {
+  window: HandoffWindow;
+  open: boolean;
+  returnFocusTo: HTMLElement | null;
+}) {
+  const s = useWorkspace();
+  const { handoff, from, text, sending, problem } = win;
+  const snapshot = handoff.snapshot_id;
+
+  // Every write goes to the window it came from and no other: an answer that arrives after
+  // this window was replaced by a newer packet must not touch the newer one.
+  const update = (change: Partial<HandoffWindow>) => {
+    const current = useWorkspace.getState().handoffWindow;
+    if (current?.handoff.snapshot_id === snapshot) s.setHandoffWindow({ ...current, ...change });
+  };
+  // Whether this is still the open window: false once it has been closed, or replaced by a
+  // newer packet, including during the closing animation, when it is still drawn.
+  const current = () =>
+    open && useWorkspace.getState().handoffWindow?.handoff.snapshot_id === snapshot;
+  const close = () => {
+    // Allowed while a send is returning: a write to an agent has no deadline, and a window
+    // that cannot be closed until one ends could be held open for good. The send carries on;
+    // its answer arrives as a notice if the window is gone by then.
+    if (current()) s.setHandoffWindow(null);
+  };
+
+  const profiles = s.agents?.profiles ?? [];
+  // Running Threads that would take a prompt now, other than the one the packet came from.
+  const running = Object.values(s.threads).filter(
+    (thread) =>
+      thread.id !== from.id &&
+      !thread.storedOnly &&
+      thread.info?.accepts_input === true &&
+      thread.info?.turn_active !== true,
+  );
+  const rows = [
+    ...profiles.map((p) => ({
+      id: `profile:${p.id}`,
+      label: t("handoff.target.launch", { name: p.name }),
+    })),
+    ...running.map((thread) => ({
+      id: `thread:${thread.id}`,
+      label: t("handoff.target.thread", { title: thread.title }),
+    })),
+  ];
+  // The choice is checked against what is on offer now, on every render: a Thread that has
+  // stopped taking prompts since it was chosen is not a destination any more, and a send
+  // must never address a row the list no longer shows.
+  const target =
+    win.target !== null && rows.some((row) => row.id === win.target)
+      ? win.target
+      : (rows[0]?.id ?? null);
+  const launching = target?.startsWith("profile:") ?? false;
+
+  const tokens = tokensOf(text);
+  const over = tokens - PACKET_CEILING_TOKENS;
+  const prepared: PreparedHandoff = {
+    fromThreadId: from.id,
+    fromTitle: from.title,
+    summary: handoff.summary,
+    bundle: handoff.bundle,
+    prompt: handoff.prompt,
+  };
+
+  const destination: api.HandoffTarget | null =
+    target === null
+      ? null
+      : target.startsWith("profile:")
+        ? {
+            kind: "launch",
+            profile_id: target.slice("profile:".length),
+            cwd: null,
+            model: null,
+            effort: null,
+            permission_mode: null,
+            share_worktree: false,
+          }
+        : { kind: "thread", thread_id: target.slice("thread:".length) };
+
+  const unmet = sending
+    ? t("handoff.sending")
+    : text.trim() === ""
+      ? t("handoff.empty")
+      : problem?.packetGone
+        ? t("handoff.usedUp")
+        : destination === null
+          ? t("handoff.noDestination")
+          : null;
+
+  const send = () => {
+    // A window dismissed or replaced sends nothing, even while it is still animating out.
+    if (destination === null || unmet !== null || !current()) return;
+    const where = launching
+      ? (profiles.find((p) => `profile:${p.id}` === target)?.name ?? t("handoff.newThread"))
+      : (running.find((thread) => `thread:${thread.id}` === target)?.title ??
+        t("handoff.thatThread"));
+    update({ sending: true, problem: null });
+    void api
+      .threadHandoffSend(snapshot, text, destination)
+      .then((sent) => {
+        s.pushNotice(
+          [
+            sent.handed_over
+              ? t(sent.edited ? "handoff.sent.edited" : "handoff.sent.unedited", { where })
+              : t("handoff.sent.queued", { where }),
+            sent.receipt_problem ?? "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
+        update({ sending: false });
+        if (useWorkspace.getState().handoffWindow?.handoff.snapshot_id === snapshot) {
+          s.setHandoffWindow(null);
+        }
+      })
+      .catch((e: unknown) => {
+        const code = (e as { code?: string } | null)?.code ?? "";
+        // Closed while the send was returning: the window is gone, so its answer is said
+        // where every other answer is.
+        if (useWorkspace.getState().handoffWindow?.handoff.snapshot_id !== snapshot) {
+          s.pushNotice(describeError(e));
+          return;
+        }
+        update({
+          sending: false,
+          problem: {
+            message: describeError(e),
+            // The host has said the packet is used up: it may have gone, it expired, or
+            // its Thread was forgotten. A second press would send nothing it could stand
+            // behind.
+            packetGone:
+              code === "handoff_possibly_sent" ||
+              code === "handoff_expired" ||
+              code === "handoff_forgotten",
+          },
+        });
+      });
+  };
+
+  const primary = launching ? t("handoff.launch") : t("handoff.send");
+  return (
+    <Modal
+      open={open}
+      title={t("handoff.title")}
+      subtitle={from.title}
+      onClose={close}
+      returnFocusTo={returnFocusTo}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            {sending ? t("handoff.close") : t("handoff.cancel")}
+          </Button>
+          {unmet !== null ? (
+            <Button variant="primary" size="modal" onClick={send} disabled={true} disabledReason={unmet}>
+              {primary}
+            </Button>
+          ) : (
+            <Button variant="primary" size="modal" onClick={send}>
+              {primary}
+            </Button>
+          )}
+        </>
+      }
     >
-      {busy ? t("thread.handoff.preparing") : t("thread.handoff")}
-    </button>
+      <PreparedBriefing prepared={prepared} draft={text} />
+      {describeCarried(handoff.bundle) && (
+        // What the old notice said once, kept for as long as the window is open: somebody
+        // already tried this and was stopped, before this Thread.
+        <div className="meta" data-testid="handoff-carried">
+          {describeCarried(handoff.bundle)}
+        </div>
+      )}
+      <label className="meta" data-testid="handoff-target">
+        {t("handoff.target")}
+        <Select
+          label={t("handoff.target")}
+          placeholder={t("handoff.noDestination")}
+          value={target ?? ""}
+          groups={[
+            {
+              label: t("handoff.target"),
+              rows: rows.map((row) => ({
+                id: row.id,
+                label: row.label,
+                initial: row.label.slice(0, 1).toUpperCase(),
+                colour: "var(--tervin-accent)",
+              })),
+            },
+          ]}
+          onChange={(choice) => update({ target: choice })}
+        />
+      </label>
+      <textarea
+        data-testid="handoff-text"
+        className="field mono selectable"
+        aria-label={t("handoff.text")}
+        spellCheck={false}
+        rows={16}
+        value={text}
+        onChange={(e) => update({ text: e.target.value })}
+      />
+      <div className="meta" data-testid="handoff-estimate">
+        {handoff.cut.length > 0
+          ? t("handoff.estimate.cut", { n: tokens, cuts: handoff.cut.join(", ") })
+          : t("handoff.estimate", { n: tokens })}
+      </div>
+      {over > 0 && (
+        <div className="meta" data-testid="handoff-over">
+          {t("handoff.over", { n: over })}
+        </div>
+      )}
+      {sending && (
+        <p className="meta" role="status" data-testid="handoff-sending">
+          {t("handoff.sendingNote")}
+        </p>
+      )}
+      {problem && (
+        <p className="meta" role="alert" data-testid="handoff-problem">
+          {problem.message}
+        </p>
+      )}
+    </Modal>
   );
 }
 

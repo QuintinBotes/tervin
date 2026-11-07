@@ -5305,7 +5305,13 @@ where
 
 fn not_sent(cause: &str, kept: bool) -> CommandError {
     CommandError::new(
-        "handoff_not_sent",
+        // Two codes, so a window can tell "send again" from "prepare again" without reading
+        // the sentence.
+        if kept {
+            "handoff_not_sent"
+        } else {
+            "handoff_forgotten"
+        },
         if kept {
             format!("Nothing was sent: {cause}. The packet is still prepared.")
         } else {

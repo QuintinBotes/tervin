@@ -66,6 +66,10 @@ its own `tasks.md`:
 - [x] 028 stage 3, read-back trusts only the receipt (`plans/2026-11-07-028-stage3-readback.md`): the
   next packet and the timeline say "a packet Tervin built" only of the prompt a `handoff.received`
   names; forged lines, hashes, pane prompts and identical repeats earn nothing.
+- [x] 028 stage 4, the handoff window (`plans/2026-11-07-028-stage4-modal.md`): Hand off opens the whole
+  packet beside its record, the estimate and the cuts, sends through `threadHandoffSend` and nothing
+  else, keeps the text after a failure and says what each answer means. Spec 028's handoff send is
+  built; US2's test lines and observers, US4's foreign packets and the Fleet edge remain.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

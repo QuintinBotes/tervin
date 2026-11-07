@@ -2330,9 +2330,10 @@ export interface HandoffSent {
  *
  * The packet is named only by the id `threadHandoff` returned: the host measures whether
  * `text` was edited and writes the receipt itself. No attachments, no `@path` expansion. A
- * refusal's `code` says what happened to the packet: `handoff_not_sent` (nothing went; its
- * message says whether the packet is still prepared), `handoff_possibly_sent` (spent; whether
- * the agent received it is unknown), `handoff_expired`, `handoff_busy`.
+ * refusal's `code` says what happened to the packet: `handoff_not_sent` (nothing went, and the
+ * packet is still prepared), `handoff_forgotten` (nothing went, and the packet went with its
+ * Thread, forgotten meanwhile), `handoff_possibly_sent` (spent; whether the agent received it is
+ * unknown), `handoff_expired`, `handoff_busy`.
  */
 export const threadHandoffSend = (snapshotId: string, text: string, target: HandoffTarget) =>
   invoke<HandoffSent>("thread_handoff_send", { snapshotId, text, target });

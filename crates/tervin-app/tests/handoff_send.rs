@@ -385,7 +385,7 @@ async fn a_packet_whose_thread_is_forgotten_during_the_send_is_not_put_back() {
     .await
     .err()
     .expect("the send should have failed");
-    assert_eq!(error.code, "handoff_not_sent");
+    assert_eq!(error.code, "handoff_forgotten");
     assert!(error.message.contains("forgotten"), "{}", error.message);
     assert!(world.snapshots.take(&id).is_none());
 }

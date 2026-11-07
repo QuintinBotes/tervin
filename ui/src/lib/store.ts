@@ -2327,6 +2327,15 @@ interface WorkspaceState {
    * from before there is a Thread to key it to.
    */
   composerDrafts: Record<string, string>;
+  /**
+   * The handoff window that is open, with the text as edited, or null.
+   *
+   * In the store for the reason drafts are: Agents unmounts when another surface is chosen,
+   * and a packet someone is reading and editing must not be destroyed by looking elsewhere.
+   * One at a time, keyed by the Thread it came from so the window reopens on that Thread's
+   * panel and nowhere else.
+   */
+  handoffWindow: HandoffWindow | null;
 
   // rules
   pendingApprovals: api.ApprovalRequest[];
@@ -2718,6 +2727,19 @@ export interface PreparedHandoff {
    * restored the original would be the defect `pendingHandoff` was already fixed for.
    */
   prompt: string;
+}
+
+/** An open handoff window: the host's packet, where it came from, and the text as edited. */
+export interface HandoffWindow {
+  handoff: api.HandoffResponse;
+  from: { id: string; title: string };
+  text: string;
+  /** The destination chosen, as a select row id: `profile:<id>` or `thread:<id>`. */
+  target: string | null;
+  /** True while a send is returning; the window cannot be closed until it has. */
+  sending: boolean;
+  /** The host's answer to the last failed send, and whether it used the packet up. */
+  problem: { message: string; packetGone: boolean } | null;
 }
 
 /**
@@ -3754,6 +3776,8 @@ interface WorkspaceActions {
    * already, so a keystroke adds a write rather than a render.
    */
   setComposerDraft: (threadId: string | null, text: string) => void;
+  /** Open, edit or close the handoff window; `null` closes it. */
+  setHandoffWindow: (window: HandoffWindow | null) => void;
 
   stageAttachment: (attachment: Record<string, unknown>) => void;
   /**
@@ -4689,6 +4713,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   activeThreadId: null,
   queuedPrompts: {},
   composerDrafts: {},
+  handoffWindow: null,
 
   pendingApprovals: [],
   deferredApprovalId: null,
@@ -4994,6 +5019,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // and a window left open for a day forgetting Threads as it goes keeps every one of
     // their series.
     const keptPoints = get().costPoints[threadId];
+    // A handoff window prepared from this Thread goes with it: the host drops the packet when
+    // the Thread is forgotten, and a window still offering to send it would be offering a
+    // packet that no longer exists.
+    if (get().handoffWindow?.from.id === threadId) set({ handoffWindow: null });
     set((s) => {
       const next = { ...s.threads };
       delete next[threadId];
@@ -7532,6 +7561,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       if (rest.length === held.length) return {};
       return { queuedPrompts: { ...s.queuedPrompts, [threadId]: rest } };
     }),
+
+  setHandoffWindow: (handoffWindow) => set({ handoffWindow }),
 
   setComposerDraft: (threadId, text) =>
     set((s) => ({

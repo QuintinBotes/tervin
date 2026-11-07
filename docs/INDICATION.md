@@ -74,7 +74,7 @@ node -e '
 
 **Counts, as of the phase 1 re-sweep on 2026-09-02.** 33 asynchronous store actions · 42
 `.catch(() => {})` hits, of which 4 are this document's own back-references written into
-comments, so 38 live sites · 40 binding-free `catch {}` · 51 `disabled={…}` expressions,
+comments, so 38 live sites · 40 binding-free `catch {}` · 52 `disabled={…}` expressions,
 of which 1 is again a back-reference written into a comment, so 57 controls · 28 timers
 and 10 `requestAnimationFrame` calls · 420 distinct field names across the exported
 interfaces in `api.ts`.
@@ -297,8 +297,8 @@ to say, one control along.
 ## 5. Disabled controls
 
 `DESIGN.md` lists **silent disabled controls** as an instant reject, so every one of the
-51 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
-`title`. All 51 are below: 49 controls and, as in §1's `.catch` count, two comments
+52 `disabled={…}` expressions needs an adjacent sentence, a label that changes, or a
+`title`. All 52 are below: 50 controls and, as in §1's `.catch` count, two comments
 written at a site *about this grep*, which are listed because a reader who found one and
 no entry would not know whether it had been missed. Grouped where one component disables
 several controls on one condition, so the approval sheet's six buttons are one row here
@@ -368,6 +368,7 @@ settles it, and nobody has done that hover.
 | `shell/Identity.tsx` · the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn at the foot of the menu, "This build has no opener, so a link cannot be handed to your browser.", and joined to the first dimmed row by `aria-describedby`, which is the half proximity alone cannot buy. One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster, which is also where the scan learned to walk `ui/src/shell`. The count above still does not include these three, and the reason is the pattern rather than the directory: the refusal is a `disabled` field on a `KebabItem` handed to the Glow menu, not a `disabled={…}` attribute on an element, so grep 3 cannot see it. The row is here because the control is real, and the number is what the grep returns |
 | `SavedCommands` · Save | name or template is empty | as above | present |
 | `LaunchModal` · Launch agent, Cancel | the latest preview is pending or refused, or a launch attempt is in flight | Glow Button draws the host refusal or pending sentence beside the disabled control and joins it with `aria-describedby`; Cancel says the attempt is still returning | Task 12: two expressions; the model, cost and isolation absences remain visible without hover |
+| `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | Glow Button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
 | `ConnectionsPanel` · every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` · `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled`, which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded. The inheritance is made explicit rather than a new state |
 | `ConnectionsPanel` · check | that host is being probed, or a connection is opening | the label becomes "checking…" for the first; §4 for the second, which is the condition every other control in the row is dim on and which used to arrive through the button this one sat inside | present |
