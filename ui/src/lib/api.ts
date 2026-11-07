@@ -2269,6 +2269,11 @@ export interface ContextBundle {
   tokens_estimate: number;
   /** Set when the parts that are never cut are over the 2,000-token ceiling on their own. */
   over_ceiling_by: number | null;
+  /**
+   * Set only when this Thread began from a packet Tervin built and handed over: the prompt it
+   * absorbed is the one a `handoff.received` names. Never inferred from the text.
+   */
+  received_from_tervin: { edited: boolean } | null;
 }
 
 export interface HandoffResponse {

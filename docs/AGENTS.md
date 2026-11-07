@@ -638,6 +638,11 @@ you edited it, only when the bytes reached the agent's runtime; a send that may 
 left is said to be exactly that. Hand off still opens the briefing in the composer until the
 packet's own window is built (spec 028 stage 4).
 
+On the receiving Thread, the prompt a packet arrived as is marked "a packet Tervin built and
+handed over unedited" (or "edited before it was sent"), and the next handoff from that Thread
+says the same. The mark comes from Tervin's own record of the send and never from the text: a
+prompt that merely looks like a packet, or repeats one, is not marked.
+
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
 

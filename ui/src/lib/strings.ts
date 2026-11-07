@@ -1065,6 +1065,8 @@ export const STRINGS = {
   "thread.capability.labelNote": "{name}: {level}. {note}",
 
   "thread.event.repeated": "This happened {n} times in a row. The timestamp shown is the first.",
+  "thread.event.receipt.unedited": "a packet Tervin built and handed over unedited",
+  "thread.event.receipt.edited": "a packet Tervin built, edited before it was sent",
   "thread.event.risk.why": "Why this was flagged",
   "thread.event.observed": "Tervin observed this action but could not prevent it.",
 

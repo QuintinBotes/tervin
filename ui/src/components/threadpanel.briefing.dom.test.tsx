@@ -72,6 +72,7 @@ function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
     cut: [],
     tokens_estimate: 0,
     over_ceiling_by: null,
+    received_from_tervin: null,
     ...over,
   };
 }

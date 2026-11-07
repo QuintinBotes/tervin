@@ -57,7 +57,7 @@ pub mod runtime;
 pub use acp::{known_acp_agents, AcpAgentSpec, AcpRuntime};
 pub use claude::ClaudeCodeRuntime;
 pub use codex::{CodexNormalizer, CodexRuntime};
-pub use handoff::{CommandRecord, ContextBundle, Refusal, RefusedBy};
+pub use handoff::{CommandRecord, ContextBundle, ReceivedPacket, Refusal, RefusedBy};
 pub use instructions::{
     adoption_candidates, discover as discover_instructions, Discovered, InForce, InstructionFile,
     InstructionKind, McpAdoption, McpConfigFile, McpConfigKind, Readership, Scope,

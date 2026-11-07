@@ -480,6 +480,25 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
    */
   const diagnostics = thread?.info?.diagnostics ?? [];
 
+  /**
+   * The prompts Tervin handed over as packets, by the id a `handoff.received` names.
+   *
+   * The receipt is the only evidence: a prompt that reads like a packet, carries a `## Packet`
+   * line or a hash, or matches one exactly, is something anyone could have typed. Read over the
+   * whole stream, because the host stores a receipt whenever its write lands, which can be
+   * before the prompt it names.
+   */
+  const receipts = useMemo(() => {
+    const out = new Map<string, boolean>();
+    for (const e of thread?.events ?? []) {
+      if (e.payload.type === "handoff.received") {
+        const named = e.payload.prompt_event_id;
+        if (typeof named === "string") out.set(named, e.payload.edited === true);
+      }
+    }
+    return out;
+  }, [thread]);
+
   const visible = useMemo(() => {
     if (!thread) return [];
     return thread.events.filter((e) => {
@@ -518,14 +537,18 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
     const out: { event: (typeof visible)[number]; count: number }[] = [];
     for (const event of visible) {
       const last = out[out.length - 1];
-      if (last && sameEvent(last.event, event)) {
+      // A prompt a receipt names is never folded into its neighbours: the mark belongs to
+      // that one event, and a merged row would either spread it to an identical prompt that
+      // has none or hide it under one that does not.
+      const receipted = receipts.has(event.id) || (last !== undefined && receipts.has(last.event.id));
+      if (last && !receipted && sameEvent(last.event, event)) {
         last.count += 1;
       } else {
         out.push({ event, count: 1 });
       }
     }
     return out;
-  }, [visible]);
+  }, [visible, receipts]);
 
   /**
    * Does the next prompt belong to this Thread, or does it start a new one?
@@ -1010,7 +1033,14 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
         ) : (
           <>
             {grouped.map(({ event, count }) => (
-              <TimelineRow key={event.id} event={event} repeated={count} />
+              <TimelineRow
+                key={event.id}
+                event={event}
+                repeated={count}
+                receipt={
+                  event.payload.type === "user.prompted" ? receipts.get(event.id) : undefined
+                }
+              />
             ))}
             <div ref={endRef} />
           </>
@@ -2860,9 +2890,12 @@ const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
 function TimelineRow({
   event,
   repeated = 1,
+  receipt,
 }: {
   event: api.TervinEvent;
   repeated?: number;
+  /** For a prompt a `handoff.received` names: whether the packet was edited before it went. */
+  receipt?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const kind = event.payload.type;
@@ -2943,6 +2976,12 @@ function TimelineRow({
         >
           {event.summary}
         </span>
+        {receipt !== undefined && (
+          // Where the text came from and that it went; never that the agent read it.
+          <span className="meta" data-testid="thread-event-receipt" style={{ flex: "none" }}>
+            {t(receipt ? "thread.event.receipt.edited" : "thread.event.receipt.unedited")}
+          </span>
+        )}
         {repeated > 1 && (
           <span
             className="chip tabular"

@@ -63,6 +63,9 @@ its own `tasks.md`:
   `send_input`, a receipt only for `handed_over: true`, the packet back only on `NotSent` and only if
   its Thread was not forgotten meanwhile; `thread_start` split so the handoff launches with no prompt.
   The Codex app-server's turn claim made atomic and cancellation-safe on the way.
+- [x] 028 stage 3, read-back trusts only the receipt (`plans/2026-11-07-028-stage3-readback.md`): the
+  next packet and the timeline say "a packet Tervin built" only of the prompt a `handoff.received`
+  names; forged lines, hashes, pane prompts and identical repeats earn nothing.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

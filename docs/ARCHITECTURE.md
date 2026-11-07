@@ -785,6 +785,15 @@ transcript maps onto it, and it names the prompt event by id because the pump ma
 either order. `crates/tervin-app/tests/handoff_send.rs` holds the bytes and the receipt over a real ACP
 pipe and each other answer against a session double standing in for the runtime.
 
+**Read-back trusts the receipt and nothing else.** "A packet Tervin built and handed over unedited"
+is said of exactly the `user.prompted` a `handoff.received` names, by two readers that apply one rule:
+`ContextBundle::from_events`, which sets `received_from_tervin` and writes the sentence into the next
+packet's `## Where it got to`, and the Thread timeline, which marks that prompt's row. Both read the
+receipts over the whole stream first, because the host can store a receipt before the prompt it names.
+A prompt that opens like a packet, carries a `## Packet` line or a hash, or repeats one exactly is text
+anyone can type, a pane's agent included, and earns nothing; a receipt does not promote a refusal lifted
+from that packet from claimed to observed either.
+
 ## Agent adapters
 
 `AgentRuntime` + `AgentSession` are the only interface. An adapter translates its runtime's dialect
