@@ -37,7 +37,7 @@ pub mod transcript;
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchConfig, LaunchedSession, PermissionArbiter, PermissionState, Result, RuntimeDiagnostic,
-    RuntimeError, SessionMetadata,
+    RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -825,7 +825,11 @@ impl ClaudeSession {
 
 #[async_trait]
 impl AgentSession for ClaudeSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        // Refused before anything is emitted or written.
+        if !self.shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
         // Attachments become explicit prompt text so that what was shared is
         // visible in the transcript, not implied.
         let mut blocks: Vec<Value> = Vec::new();
@@ -844,11 +848,16 @@ impl AgentSession for ClaudeSession {
         }
         blocks.push(json!({ "type": "text", "text": content.clone() }));
 
+        // Emitted before the write, so a reply can never land on the timeline ahead of the
+        // prompt it answers; from here a failure may have sent something.
         let events = self
             .shared
             .normalizer
             .lock()
             .user_prompt(&content, &attachments);
+        let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
+            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
+        })?;
         self.shared.emit(events);
 
         self.write_line(&json!({
@@ -856,6 +865,11 @@ impl AgentSession for ClaudeSession {
             "message": { "role": "user", "content": blocks }
         }))
         .await
+        .map_err(RuntimeError::possibly_sent)?;
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {

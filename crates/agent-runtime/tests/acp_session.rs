@@ -1453,3 +1453,57 @@ async fn a_request_behind_a_refused_version_is_never_judged() {
         "the request must be refused, not answered: {reply}"
     );
 }
+
+// ------------------------------------------------------------- prompt identity
+
+#[tokio::test]
+async fn a_sent_prompt_names_the_one_event_it_produced() {
+    let fixture = Fixture::new();
+    let Some((_, mut session)) = run_scenario(&fixture, "basic", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    let sent = session
+        .session
+        .send_input("again".into(), Vec::new())
+        .await
+        .expect("a second prompt");
+    assert!(sent.handed_over);
+    let events = tokio::time::timeout(TIMEOUT, drain_until_settled(&mut session))
+        .await
+        .expect("the second turn never ended");
+    let prompted: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e.payload, EventPayload::UserPrompted { .. }))
+        .collect();
+    assert_eq!(prompted.len(), 1, "one send, one prompt event");
+    assert_eq!(prompted[0].id, sent.prompt_event);
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_refused_send_emits_no_prompt_and_says_not_sent() {
+    let fixture = Fixture::new();
+    let Some((_, mut session)) = run_scenario(&fixture, "basic", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    session.session.shutdown_and_wait().await.unwrap();
+    while session.events.try_recv().is_ok() {}
+    let error = session
+        .session
+        .send_input("too late".into(), Vec::new())
+        .await
+        .expect_err("an ended session takes nothing");
+    assert!(matches!(
+        error,
+        agent_runtime::runtime::RuntimeError::Dispatch {
+            reached: agent_runtime::runtime::Reached::NotSent,
+            ..
+        }
+    ));
+    let late: Vec<_> = std::iter::from_fn(|| session.events.try_recv().ok())
+        .filter(|e| matches!(e.payload, EventPayload::UserPrompted { .. }))
+        .collect();
+    assert!(late.is_empty(), "a refused send must not record a prompt");
+}

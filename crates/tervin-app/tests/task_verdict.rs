@@ -872,10 +872,11 @@ impl agent_runtime::runtime::AgentSession for EndDuringDelivery {
         &self,
         content: String,
         attachments: Vec<agent_runtime::runtime::Attachment>,
-    ) -> agent_runtime::runtime::Result<()> {
+    ) -> agent_runtime::runtime::Result<agent_runtime::runtime::Sent> {
         if self.1 {
-            self.0.send_input(content, attachments).await?;
-            self.0.shutdown_and_wait().await
+            let sent = self.0.send_input(content, attachments).await?;
+            self.0.shutdown_and_wait().await?;
+            Ok(sent)
         } else {
             self.0.shutdown_and_wait().await?;
             self.0.send_input(content, attachments).await
@@ -1326,8 +1327,11 @@ async fn an_ended_acp_pipe_refuses_delivery_before_returning_success() {
         .await;
     assert!(
         matches!(
-            result,
-            Err(agent_runtime::runtime::RuntimeError::SessionEnded)
+            &result,
+            Err(agent_runtime::runtime::RuntimeError::Dispatch {
+                reached: agent_runtime::runtime::Reached::NotSent,
+                cause,
+            }) if matches!(**cause, agent_runtime::runtime::RuntimeError::SessionEnded)
         ),
         "ACP reported successful dispatch to a pipe it knows has ended: {result:?}"
     );

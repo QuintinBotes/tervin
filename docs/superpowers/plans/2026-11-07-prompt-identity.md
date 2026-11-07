@@ -98,3 +98,31 @@ reports through a oneshot once `send()` resolves, and the body streams asynchron
 For a local model, `Sent` therefore means "the server answered the request", which is stronger than
 "handed to the transport", and the documents say so. A `send()` error before headers is `PossiblySent`,
 because the request may have reached the server.
+
+## Built (2026-11-07), and one change to amendment 3
+
+Built as planned in every adapter, with one deviation found by the existing test
+`three_threads_on_three_runtimes_run_at_the_same_time_without_crossing_streams`: making the local
+adapter's send wait for the response headers deadlocked a fixture server that holds its headers, and
+showed the real cost, that every local-model send would block on how long the server takes to start
+answering. So `Sent` carries `handed_over: bool`: true where the bytes were handed to the transport
+(Claude, ACP, both Codex paths), false for the local adapter, whose prompt is only queued when the
+call returns. A caller that must know, as 028's handoff will, reads `false` as possibly sent. Nothing
+claims a hand-over Tervin cannot establish, which is what amendment 3 was for.
+
+ACP refuses an ended session before emitting, the caveat the confirming review named. Tests:
+`a_sent_prompt_names_the_one_event_it_produced` and `a_refused_send_emits_no_prompt_and_says_not_sent`
+(ACP), `an_app_server_prompt_names_the_one_event_it_produced`,
+`a_local_prompt_is_queued_not_claimed_as_handed_over`,
+`a_shut_down_local_session_refuses_and_records_nothing`, `an_empty_codex_thread_takes_its_first_prompt`,
+and the updated `an_ended_acp_pipe_refuses_delivery_before_returning_success`. Not written: the
+concurrency cases (two sends at once, an immediate reply ordering test per adapter).
+
+Review of the built change (Codex): one P2, fixed. Two first prompts to an empty Codex `exec` Thread
+read "never started" before taking the spawn lock, so both could start a conversation. The choice of
+first turn, resume or refusal (`Resume::Next`) is now made inside `run_turn` under that lock. The test
+`two_first_prompts_at_once_start_one_conversation_not_two` holds the outcome only: with the decision
+moved back outside the lock it still passed, because the window needs a turn to exit and be reaped
+between the second prompt taking the lock and reading the state. The fix rests on its construction,
+and this says so. The review found the `handed_over` deviation honest and sufficient for 028, provided
+`handed_over: false` never yields a "handed over" receipt and only `NotSent` puts a snapshot back.

@@ -28,7 +28,7 @@
 use super::normalize::CodexNormalizer;
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
-    PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -443,6 +443,7 @@ async fn start(
             diagnostics: Vec::new(),
             running: false,
             last_exit: None,
+            started: false,
         }),
         turn: tokio::sync::Mutex::new(None),
         stopped: AtomicBool::new(false),
@@ -461,7 +462,10 @@ async fn start(
 
     // A Thread may start without a prompt — the composer is where the first one is typed.
     if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
-        session.clone().run_turn(prompt, resume).await?;
+        session
+            .clone()
+            .run_turn(prompt, resume.map_or(Resume::Fresh, Resume::Thread))
+            .await?;
     }
 
     Ok(LaunchedSession {
@@ -472,6 +476,17 @@ async fn start(
     })
 }
 
+/// Which conversation a turn continues.
+enum Resume {
+    /// A new one: the launch's first prompt, with no thread to resume.
+    Fresh,
+    /// The thread a resume named.
+    Thread(String),
+    /// Whatever the session has: its thread if Codex named one, a first turn if none has
+    /// run, and a refusal if one ran and named nothing. Decided under the spawn lock.
+    Next,
+}
+
 struct Shared {
     normalizer: CodexNormalizer,
     /// Codex's thread id, learned from the first `thread.started` and used to resume.
@@ -479,6 +494,10 @@ struct Shared {
     diagnostics: Vec<RuntimeDiagnostic>,
     running: bool,
     last_exit: Option<i32>,
+    /// Whether a turn has ever been spawned. A Thread launched with no prompt has not, and
+    /// its first prompt starts a fresh turn; one whose first turn ran and named no id
+    /// cannot be resumed.
+    started: bool,
 }
 
 struct CodexSession {
@@ -571,18 +590,38 @@ impl CodexSession {
     }
 
     /// Run one turn to completion, streaming its events.
-    async fn run_turn(self: Arc<Self>, prompt: String, resume: Option<String>) -> Result<()> {
+    async fn run_turn(self: Arc<Self>, prompt: String, resume: Resume) -> Result<Sent> {
         let mut turn = self.turn.lock().await;
         if self.stopped.load(Ordering::SeqCst) {
-            return Err(RuntimeError::SessionEnded);
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         if self.state.lock().running {
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".into(),
                 feature: "a second turn while one is running: `codex exec` runs one at a time"
                     .into(),
-            });
+            }));
         }
+        // Decided under the spawn lock, so two first prompts racing on an empty Thread cannot
+        // both see "never started" and fork it into two conversations.
+        let resume = match resume {
+            Resume::Fresh => None,
+            Resume::Thread(id) => Some(id),
+            Resume::Next => {
+                let state = self.state.lock();
+                match (state.thread_id.clone(), state.started) {
+                    (Some(id), _) => Some(id),
+                    (None, false) => None,
+                    (None, true) => {
+                        return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
+                            runtime: "codex".to_string(),
+                            feature: "continuing a session Codex never gave an id for; start a new Thread"
+                                .to_string(),
+                        }))
+                    }
+                }
+            }
+        };
         let mut command = Command::new(&self.binary);
         for arg in &self.extra_args {
             command.arg(arg);
@@ -611,13 +650,39 @@ impl CodexSession {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = command.spawn().map_err(|source| RuntimeError::Launch {
-            runtime: self.binary.clone(),
-            source,
+        // A spawn that failed ran nothing.
+        let mut child = command.spawn().map_err(|source| {
+            RuntimeError::not_sent(RuntimeError::Launch {
+                runtime: self.binary.clone(),
+                source,
+            })
         })?;
 
+        // The prompt is on the process's command line, so a spawned turn has it. Emitted here,
+        // before the readers start, so nothing the turn prints can precede it.
+        let prompted = {
+            let mut state = self.state.lock();
+            state.started = true;
+            state.normalizer.event(
+                prompt
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(120)
+                    .collect::<String>(),
+                tervin_core::EventPayload::UserPrompted {
+                    text: prompt.clone(),
+                },
+            )
+        };
+        let prompt_event = prompted.id.clone();
+        self.emit(prompted);
+
         let stdout = child.stdout.take().ok_or_else(|| {
-            RuntimeError::Protocol("codex produced no stdout to read".to_string())
+            RuntimeError::possibly_sent(RuntimeError::Protocol(
+                "codex produced no stdout to read".to_string(),
+            ))
         })?;
         let stderr = child.stderr.take();
 
@@ -743,7 +808,10 @@ impl CodexSession {
             });
         }
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 }
 
@@ -754,37 +822,30 @@ struct CodexHandle {
 
 #[async_trait]
 impl AgentSession for CodexHandle {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         if self.inner.stopped.load(Ordering::SeqCst) {
-            return Err(RuntimeError::SessionEnded);
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         if !attachments.is_empty() {
             // Said rather than silently dropped: `-i` applies to a first prompt, and a
             // resumed turn has no equivalent.
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".to_string(),
                 feature: "attachments on a resumed turn (`-i` applies to the first prompt only)"
                     .to_string(),
-            });
+            }));
         }
         if self.inner.state.lock().running {
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".to_string(),
                 feature: "a second turn while one is running: `codex exec` runs one at a time"
                     .to_string(),
-            });
+            }));
         }
 
-        // Without a thread id there is nothing to resume, which happens when the very
-        // first turn failed before Codex announced one.
-        let resume = self.inner.state.lock().thread_id.clone();
-        let resume = resume.ok_or_else(|| RuntimeError::Unsupported {
-            runtime: "codex".to_string(),
-            feature: "continuing a session Codex never gave an id for; start a new Thread"
-                .to_string(),
-        })?;
-
-        self.inner.clone().run_turn(content, Some(resume)).await
+        // Whether this is a first turn or a resume is decided inside `run_turn`, under the
+        // spawn lock.
+        self.inner.clone().run_turn(content, Resume::Next).await
     }
 
     async fn interrupt(&self) -> Result<()> {
@@ -877,7 +938,10 @@ impl AgentSession for CodexHandle {
     /// `is_running` is false the moment a turn ends and stays false however resumable the
     /// session is. Keyed on liveness, every prompt after the first forked a new Thread.
     fn accepts_input(&self) -> bool {
-        !self.inner.stopped.load(Ordering::SeqCst) && self.inner.state.lock().thread_id.is_some()
+        let state = self.inner.state.lock();
+        // A Thread that has run no turn takes its first prompt; after that, only one with an
+        // id to resume.
+        !self.inner.stopped.load(Ordering::SeqCst) && (state.thread_id.is_some() || !state.started)
     }
 
     /// The condition `send_input` refuses on, read before it is met rather than after.
@@ -1729,7 +1793,7 @@ mod tests {
         config.prompt = Some("hello".to_string());
 
         match runtime.launch(config).await {
-            Err(error @ RuntimeError::Launch { .. }) => {
+            Err(error) if matches!(error.cause(), RuntimeError::Launch { .. }) => {
                 let message = error.to_string();
                 assert!(
                     message.contains("codex-that-does-not-exist"),
@@ -1809,18 +1873,124 @@ mod tests {
         );
     }
 
+    /// A Codex `exec` session whose first turn ran and ended without naming a thread: a
+    /// fake `codex` that prints nothing and exits 1.
+    async fn first_turn_named_no_thread() -> (tempfile::TempDir, LaunchedSession) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let codex = dir.path().join("codex");
+        std::fs::write(&codex, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LaunchConfig::new(
+            tervin_core::ThreadId::new(),
+            dir.path().display().to_string(),
+        )
+        .with_prompt("hello");
+        config.binary = Some(codex.display().to_string());
+        config.permission_mode = Some(EXEC_MODE.to_string());
+        let launched = CodexRuntime::new()
+            .launch(config)
+            .await
+            .expect("should launch");
+        for _ in 0..100 {
+            if !launched.session.is_running() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        (dir, launched)
+    }
+
     #[tokio::test]
-    async fn a_codex_session_with_no_thread_id_does_not_pretend_to_accept_input() {
-        // The other half. Reached when the first turn died before Codex announced an id,
-        // and `send_input` has nothing to resume — so the composer must offer to start a
-        // Thread rather than a control that can only fail.
+    async fn two_first_prompts_at_once_start_one_conversation_not_two() {
+        // Both see an empty Thread; only one may start a conversation. This holds the outcome,
+        // and does not reproduce the race the decision under the spawn lock closes: that needs
+        // the first turn to exit and be reaped between the second prompt taking the lock and
+        // reading the state, a window too narrow to hit here. With the decision moved back
+        // outside the lock this test still passed, so the fix rests on its construction.
+        use std::os::unix::fs::PermissionsExt;
+        for round in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let codex = dir.path().join("codex");
+            let log = dir.path().join("launches");
+            std::fs::write(
+                &codex,
+                format!("#!/bin/sh\necho launch >> '{}'\nexit 1\n", log.display()),
+            )
+            .unwrap();
+            std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let mut config = LaunchConfig::new(
+                tervin_core::ThreadId::new(),
+                dir.path().display().to_string(),
+            );
+            config.binary = Some(codex.display().to_string());
+            config.permission_mode = Some(EXEC_MODE.to_string());
+            let launched = CodexRuntime::new()
+                .launch(config)
+                .await
+                .expect("should launch");
+            let (a, b) = tokio::join!(
+                launched.session.send_input("one".into(), Vec::new()),
+                launched.session.send_input("two".into(), Vec::new()),
+            );
+            assert_eq!(
+                [a.is_ok(), b.is_ok()].iter().filter(|ok| **ok).count(),
+                1,
+                "round {round}: {a:?} {b:?}"
+            );
+            for _ in 0..100 {
+                if !launched.session.is_running() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            let launches = std::fs::read_to_string(&log).unwrap_or_default();
+            assert_eq!(
+                launches.lines().count(),
+                1,
+                "round {round}: one conversation, not two"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_codex_thread_takes_its_first_prompt() {
+        // Launched with no prompt, no turn has run, so the first prompt starts one rather
+        // than being refused for want of a thread to resume.
         let runtime = CodexRuntime::new();
         let mut config = LaunchConfig::new(
             tervin_core::ThreadId::new(),
             std::env::temp_dir().display().to_string(),
         );
         config.permission_mode = Some(EXEC_MODE.to_string());
+        config.binary = Some("codex-that-does-not-exist".to_string());
         let launched = runtime.launch(config).await.expect("should launch");
+        assert!(launched.session.accepts_input());
+        // It tries to run the turn: the binary is missing, so the refusal is a spawn's.
+        let error = launched
+            .session
+            .send_input("first".into(), Vec::new())
+            .await
+            .expect_err("the binary is missing");
+        assert!(matches!(
+            error,
+            RuntimeError::Dispatch {
+                reached: crate::runtime::Reached::NotSent,
+                ..
+            }
+        ));
+        assert!(
+            matches!(error.cause(), RuntimeError::Launch { .. }),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_codex_session_with_no_thread_id_does_not_pretend_to_accept_input() {
+        // The other half. Reached when the first turn died before Codex announced an id,
+        // and `send_input` has nothing to resume — so the composer must offer to start a
+        // Thread rather than a control that can only fail.
+        let (_dir, launched) = first_turn_named_no_thread().await;
         assert!(!launched.session.accepts_input());
     }
 
@@ -1851,13 +2021,7 @@ mod tests {
     async fn continuing_without_a_thread_id_says_to_start_a_new_thread() {
         // Reached when the first turn died before Codex announced an id. The message has
         // to say what to do, because there is no way to recover this session.
-        let runtime = CodexRuntime::new();
-        let mut config = LaunchConfig::new(
-            tervin_core::ThreadId::new(),
-            std::env::temp_dir().display().to_string(),
-        );
-        config.permission_mode = Some(EXEC_MODE.to_string());
-        let launched = runtime.launch(config).await.unwrap();
+        let (_dir, launched) = first_turn_named_no_thread().await;
 
         let error = launched
             .session

@@ -38,7 +38,7 @@ pub mod protocol;
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState,
-    ProtocolFamily, ProtocolSeen, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    ProtocolFamily, ProtocolSeen, Result, RuntimeDiagnostic, RuntimeError, Sent, SessionMetadata,
     SessionMode,
 };
 use async_trait::async_trait;
@@ -1148,9 +1148,13 @@ impl AcpSession {
 
 #[async_trait]
 impl AgentSession for AcpSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         let shared = self.conn.shared.clone();
-        let session_id = shared.session_id()?;
+        // An ended session is refused before anything is emitted or written.
+        if !shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
+        let session_id = shared.session_id().map_err(RuntimeError::not_sent)?;
 
         // ACP runs one turn at a time. Queuing silently would reorder the
         // conversation; saying so lets the user interrupt first.
@@ -1159,13 +1163,21 @@ impl AgentSession for AcpSession {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(RuntimeError::Protocol(
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "the agent is still working on the previous turn; interrupt it first".into(),
-            ));
+            )));
         }
 
         let blocks = self.prompt_blocks(&content, &attachments);
+        // Emitted before the write so a reply cannot precede it; from here a failure may
+        // have sent something.
         let events = shared.normalizer.lock().user_prompt(&content, &attachments);
+        let Some(prompt_event) = crate::runtime::prompted(&events) else {
+            shared.turn_active.store(false, Ordering::SeqCst);
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
+                "no prompt event".into(),
+            )));
+        };
         shared.emit(events);
 
         let response = match self
@@ -1179,7 +1191,7 @@ impl AgentSession for AcpSession {
             Ok(response) => response,
             Err(error) => {
                 shared.turn_active.store(false, Ordering::SeqCst);
-                return Err(error);
+                return Err(RuntimeError::possibly_sent(error));
             }
         };
         // The frame reached the pipe before success is reported. Only the eventual
@@ -1212,7 +1224,10 @@ impl AgentSession for AcpSession {
             }
         });
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {

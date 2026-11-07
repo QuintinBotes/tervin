@@ -19,7 +19,8 @@ use super::runtime::codex_capabilities;
 use crate::acp::protocol::{classify, Incoming};
 use crate::runtime::{
     AgentSession, ArbiterDecision, ArbiterRequest, Attachment, LaunchConfig, LaunchedSession,
-    PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
+    SessionMetadata,
 };
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -944,13 +945,26 @@ pub struct AppServerSession {
 }
 
 impl AppServerSession {
-    async fn start_turn(&self, text: String) -> Result<()> {
+    async fn start_turn(&self, text: String) -> Result<Sent> {
         let thread_id = self
             .shared
             .codex_thread
             .lock()
             .clone()
-            .ok_or(RuntimeError::SessionEnded)?;
+            .ok_or_else(|| RuntimeError::not_sent(RuntimeError::SessionEnded))?;
+        // The one `user.prompted` for this prompt, before its write so no reply precedes it.
+        // Codex's own `userMessage` echo is dropped by the normaliser, so this is the only one.
+        let prompted = self.shared.normalizer.lock().event(
+            text.lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(120)
+                .collect::<String>(),
+            EventPayload::UserPrompted { text: text.clone() },
+        );
+        let prompt_event = prompted.id.clone();
+        self.shared.emit(vec![prompted]);
         // In flight before the request goes, with no id yet: Codex may finish the whole
         // turn before its answer to `turn/start` is read, and a turn marked running from
         // that late answer would then never end, refusing every prompt after it.
@@ -967,7 +981,8 @@ impl AppServerSession {
             Ok(answer) => answer,
             Err(e) => {
                 *self.shared.active_turn.lock() = None;
-                return Err(e);
+                // The prompt event is out, and the request may have been written.
+                return Err(RuntimeError::possibly_sent(e));
             }
         };
         if let Some(id) = answer.pointer("/turn/id").and_then(Value::as_str) {
@@ -982,7 +997,10 @@ impl AppServerSession {
                 *turn = id.to_string();
             }
         }
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
     }
 }
 
@@ -1038,22 +1056,22 @@ fn gate_capabilities(arbiter: bool, confirmed: bool) -> Capabilities {
 
 #[async_trait]
 impl AgentSession for AppServerSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
         if self.shared.stopped.load(Ordering::SeqCst) || !self.shared.running.load(Ordering::SeqCst)
         {
-            return Err(RuntimeError::SessionEnded);
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
         }
         if !attachments.is_empty() {
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".into(),
                 feature: "attachments over the app-server: Tervin does not send them yet".into(),
-            });
+            }));
         }
         if self.shared.active_turn.lock().is_some() {
-            return Err(RuntimeError::Unsupported {
+            return Err(RuntimeError::not_sent(RuntimeError::Unsupported {
                 runtime: "codex".into(),
                 feature: "a second prompt while a turn runs: steering is not wired yet".into(),
-            });
+            }));
         }
         self.start_turn(content).await
     }

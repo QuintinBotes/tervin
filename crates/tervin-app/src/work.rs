@@ -1429,10 +1429,13 @@ pub async fn give_verdict(
                     .await;
                 // A broken pipe can precede the adapter's reaper observation. Even
                 // a successful write can finish after the process's observed exit.
+                // Read through `Dispatch`, which a send now wraps its failures in, so the
+                // disconnection underneath is still what decides.
+                let cause = delivered.as_ref().err().map(|e| e.cause());
                 let disconnected = matches!(
-                    &delivered,
-                    Err(agent_runtime::runtime::RuntimeError::SessionEnded)
-                ) || matches!(&delivered, Err(agent_runtime::runtime::RuntimeError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::NotConnected));
+                    cause,
+                    Some(agent_runtime::runtime::RuntimeError::SessionEnded)
+                ) || matches!(cause, Some(agent_runtime::runtime::RuntimeError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::NotConnected));
                 if disconnected || !session_can_continue(session.as_ref()) {
                     let delivery_note = delivered
                         .as_ref()

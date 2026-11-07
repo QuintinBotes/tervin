@@ -962,3 +962,25 @@ fn what_codex_says_before_a_launch_is_the_gate_a_launch_gets() {
         other => panic!("installed is not observed: {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn an_app_server_prompt_names_the_one_event_it_produced() {
+    // Codex echoes the prompt as a `userMessage` item, which is dropped by name, so the
+    // adapter's own event is the only one.
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "basic").await.expect("launch failed");
+    drain(&mut launched).await;
+    let sent = launched
+        .session
+        .send_input("and the tests".into(), Vec::new())
+        .await
+        .expect("second prompt");
+    let events = drain(&mut launched).await;
+    let prompted: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e.payload, EventPayload::UserPrompted { .. }))
+        .collect();
+    assert_eq!(prompted.len(), 1);
+    assert_eq!(prompted[0].id, sent.prompt_event);
+    let _ = launched.session.shutdown_and_wait().await;
+}

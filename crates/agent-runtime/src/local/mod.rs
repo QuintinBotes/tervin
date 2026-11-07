@@ -27,8 +27,8 @@ pub mod identify;
 
 use crate::runtime::{
     AgentRuntime, AgentSession, Attachment, Discovery, LaunchChoice, LaunchConfig, LaunchOptions,
-    LaunchedSession, PermissionState, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
-    SessionMode,
+    LaunchedSession, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
+    SessionMetadata, SessionMode,
 };
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -945,16 +945,19 @@ pub struct LocalSession {
 
 #[async_trait]
 impl AgentSession for LocalSession {
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()> {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        if !self.shared.running.load(Ordering::SeqCst) {
+            return Err(RuntimeError::not_sent(RuntimeError::SessionEnded));
+        }
         if self
             .shared
             .turn_active
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Err(RuntimeError::Protocol(
+            return Err(RuntimeError::not_sent(RuntimeError::Protocol(
                 "the model is still answering; interrupt it first".into(),
-            ));
+            )));
         }
         self.shared.cancelled.store(false, Ordering::SeqCst);
         // A new turn may be routed differently; only its answer can name its model.
@@ -988,6 +991,9 @@ impl AgentSession for LocalSession {
             first_line(&content, 120),
             EventPayload::UserPrompted { text: content },
         ));
+        let prompt_event = crate::runtime::prompted(&events).ok_or_else(|| {
+            RuntimeError::not_sent(RuntimeError::Protocol("no prompt event".into()))
+        })?;
         self.shared.emit(events);
 
         self.shared.history.lock().push(ChatMessage {
@@ -1001,7 +1007,10 @@ impl AgentSession for LocalSession {
         let url = self.url.clone();
         let api_key = self.api_key.clone();
 
-        // Answered off-thread so the call returns as soon as the turn has started.
+        // Answered off-thread so the call returns as soon as the turn is queued. reqwest says
+        // a request was taken only when the response headers arrive, and waiting for them
+        // would tie every send to how long the server takes to start answering, so this
+        // returns `handed_over: false`: queued, not yet handed to the server.
         tokio::spawn(async move {
             // Raced against cancellation so an interrupt lands even while waiting for
             // the first byte, not only between chunks.
@@ -1041,7 +1050,10 @@ impl AgentSession for LocalSession {
             }
         });
 
-        Ok(())
+        Ok(Sent {
+            prompt_event,
+            handed_over: false,
+        })
     }
 
     async fn interrupt(&self) -> Result<()> {

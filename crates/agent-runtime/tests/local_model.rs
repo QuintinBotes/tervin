@@ -1179,3 +1179,48 @@ async fn an_unidentified_answer_on_a_port_macos_already_owns_says_it_is_probably
         endpoint.install_hint
     );
 }
+
+#[tokio::test]
+async fn a_local_prompt_is_queued_not_claimed_as_handed_over() {
+    // reqwest says a request was taken only when headers arrive, and the send does not wait
+    // for them, so it says queued rather than handed over, and names its one event.
+    let endpoint = endpoint(&["m"], Behaviour::Stream(vec![delta("hi")])).await;
+    let mut launched = launch(&endpoint, "first").await;
+    drain_until_settled(&mut launched).await;
+    let sent = launched
+        .session
+        .send_input("second".into(), Vec::new())
+        .await
+        .expect("second prompt");
+    assert!(!sent.handed_over, "queued is not handed over");
+    let events = drain_until_settled(&mut launched).await;
+    let prompted: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e.payload, EventPayload::UserPrompted { .. }))
+        .collect();
+    assert_eq!(prompted.len(), 1);
+    assert_eq!(prompted[0].id, sent.prompt_event);
+}
+
+#[tokio::test]
+async fn a_shut_down_local_session_refuses_and_records_nothing() {
+    let endpoint = endpoint(&["m"], Behaviour::Stream(vec![delta("hi")])).await;
+    let mut launched = launch(&endpoint, "first").await;
+    drain_until_settled(&mut launched).await;
+    launched.session.shutdown().await.unwrap();
+    while launched.events.try_recv().is_ok() {}
+    let error = launched
+        .session
+        .send_input("too late".into(), Vec::new())
+        .await
+        .expect_err("a shut-down session takes nothing");
+    assert!(matches!(
+        error,
+        agent_runtime::runtime::RuntimeError::Dispatch {
+            reached: agent_runtime::runtime::Reached::NotSent,
+            ..
+        }
+    ));
+    assert!(std::iter::from_fn(|| launched.events.try_recv().ok())
+        .all(|e| !matches!(e.payload, EventPayload::UserPrompted { .. })));
+}

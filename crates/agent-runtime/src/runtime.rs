@@ -43,6 +43,80 @@ pub enum RuntimeError {
     Io(#[from] std::io::Error),
     #[error("protocol error: {0}")]
     Protocol(String),
+    /// A send that failed, with how far it got. Classified by the phase it failed in, never
+    /// by the variant of `cause`: some runtimes return `SessionEnded` after their write.
+    #[error("{cause}{}", reached.suffix())]
+    Dispatch {
+        reached: Reached,
+        cause: Box<RuntimeError>,
+    },
+}
+
+/// How far a failed send got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reached {
+    /// Refused before any byte was written and before its `user.prompted` was emitted.
+    NotSent,
+    /// Failed at or after the write: the prompt may have reached the runtime.
+    PossiblySent,
+}
+
+impl Reached {
+    fn suffix(self) -> &'static str {
+        match self {
+            Self::NotSent => " (nothing was sent)",
+            Self::PossiblySent => " (the prompt may have reached the runtime)",
+        }
+    }
+}
+
+impl RuntimeError {
+    /// A refusal decided before anything was sent.
+    pub fn not_sent(cause: RuntimeError) -> Self {
+        Self::Dispatch {
+            reached: Reached::NotSent,
+            cause: Box::new(cause),
+        }
+    }
+
+    /// A failure at or after the write.
+    pub fn possibly_sent(cause: RuntimeError) -> Self {
+        Self::Dispatch {
+            reached: Reached::PossiblySent,
+            cause: Box::new(cause),
+        }
+    }
+
+    /// The error underneath any `Dispatch`, for a caller that recovers by kind.
+    pub fn cause(&self) -> &RuntimeError {
+        match self {
+            Self::Dispatch { cause, .. } => cause.cause(),
+            other => other,
+        }
+    }
+}
+
+/// The id of the `user.prompted` among a send's events: what [`Sent`] names.
+pub(crate) fn prompted(events: &[TervinEvent]) -> Option<tervin_core::EventId> {
+    events
+        .iter()
+        .find(|e| matches!(e.payload, tervin_core::EventPayload::UserPrompted { .. }))
+        .map(|e| e.id.clone())
+}
+
+/// A prompt sent to its runtime, and the one `user.prompted` event it produced.
+///
+/// Never a claim that the agent read it: a pipe accepting bytes is not a reader having
+/// read them, and an agent can drop input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sent {
+    pub prompt_event: tervin_core::EventId,
+    /// True when the bytes were handed to the runtime's transport before this returned:
+    /// a pipe write that completed, or a request the runtime answered. False when the
+    /// prompt was only queued, as the local adapter's is, so its HTTP request may still
+    /// fail to leave; a caller that must know reads false as possibly sent.
+    pub handed_over: bool,
 }
 
 pub type Result<T> = std::result::Result<T, RuntimeError>;
@@ -656,7 +730,11 @@ pub struct LaunchedSession {
 #[async_trait]
 pub trait AgentSession: Send + Sync {
     /// Send another turn of input.
-    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<()>;
+    ///
+    /// Refusals come first and are `Dispatch { NotSent }` with no event emitted; then the one
+    /// `user.prompted` is emitted and the bytes written, and a failure from there is
+    /// `Dispatch { PossiblySent }`.
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent>;
 
     /// Ask the agent to stop what it is doing.
     async fn interrupt(&self) -> Result<()>;

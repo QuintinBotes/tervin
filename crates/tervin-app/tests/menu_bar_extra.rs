@@ -76,8 +76,12 @@ struct HeldSession;
 
 #[async_trait::async_trait]
 impl AgentSession for HeldSession {
-    async fn send_input(&self, _content: String, _attachments: Vec<Attachment>) -> Result {
-        Err(RuntimeError::SessionEnded)
+    async fn send_input(
+        &self,
+        _content: String,
+        _attachments: Vec<Attachment>,
+    ) -> std::result::Result<agent_runtime::runtime::Sent, RuntimeError> {
+        Err(RuntimeError::not_sent(RuntimeError::SessionEnded))
     }
 
     async fn interrupt(&self) -> Result {
