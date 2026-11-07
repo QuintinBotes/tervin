@@ -155,3 +155,27 @@ R3.3 is built in `handoff.rs`: `Refusal.provenance`, `Provenance::Claimed` as th
 `Observed` only by `from_events`; tests
 `a_refusal_tervin_saw_is_observed_and_one_read_from_a_packet_stays_claimed` and
 `a_refusal_stored_without_provenance_reads_as_claimed`.
+
+## Confirming review of revision 4 (2026-11-07, Codex): no-go; what the build needs from the agent interface
+
+R3.1 and R3.2 stay open, and the reason is below the handoff module:
+
+- Claude, ACP and the local adapter emit `user.prompted` before `send_input` returns, Claude and ACP
+  before the write itself; both Codex adapters emit none (the app-server's echo is dropped by name), and
+  the host stores events asynchronously, so a lookup after the send can miss the event or find a
+  different, identical one.
+- The host flattens every launch and send error into a sentence, and `RuntimeError` cannot say whether a
+  prompt left the process: ACP's busy refusal is `Protocol`, Codex's `Protocol` and `SessionEnded` can
+  follow the write, `Io` carries no progress. Claude, ACP and the Codex app-server write the first
+  prompt before launch returns.
+
+**Revision 5 direction, a change to `AgentRuntime` / `AgentSession` across every adapter** (an
+architecture change, planned and reviewed as its own step before 028 builds on it):
+
+1. Sending a prompt returns the id of the `user.prompted` event it produced, and every adapter, both
+   Codex paths included, emits exactly one for each prompt it sends, created by the adapter at the
+   moment it hands the bytes over and returned to the caller rather than found later.
+2. A failed send says how far it got: a typed `Dispatch { reached: NotSent | PossiblySent, cause }`
+   carried through the host's launch and send paths without being flattened, so `thread_handoff_send`
+   puts a snapshot back only on `NotSent`.
+3. Then `thread_handoff_send` and the expanded preparation response, as revisions 1 to 4 describe.
