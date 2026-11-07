@@ -171,6 +171,24 @@ pub struct Refusal {
     /// this refusal came across with it, which is the fact that makes a chain of
     /// handoffs a record rather than a series of fresh starts.
     pub carried_from: Option<String>,
+    /// Whether Tervin saw it happen or read it in a packet. `#[serde(default)]` reads as
+    /// [`Provenance::Claimed`], so a refusal from older JSON, from the webview's copy of a
+    /// bundle or from anywhere unstated never passes for one Tervin saw.
+    #[serde(default)]
+    pub provenance: Provenance,
+}
+
+/// Whether a refusal is Tervin's own observation or something a packet said.
+///
+/// Only [`ContextBundle::from_events`] makes `Observed`, from this Thread's own
+/// `permission.denied`. Everything lifted from a briefing is `Claimed` on every later hop,
+/// however faithfully it was forwarded: forwarding a packet is not seeing what it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provenance {
+    Observed,
+    #[default]
+    Claimed,
 }
 
 impl Refusal {
@@ -185,8 +203,14 @@ impl Refusal {
             out.push_str(": ");
             out.push_str(reason);
         }
-        // Last, so the read-back above can key on the phrase without this in the way.
-        if let Some(origin) = &self.carried_from {
+        // Last, so the read-back above can key on the phrase without this in the way. A
+        // claimed refusal is always marked carried, naming its origin where one is known.
+        let origin = self
+            .carried_from
+            .as_deref()
+            .or((self.provenance == Provenance::Claimed)
+                .then_some("an agent the packet did not name"));
+        if let Some(origin) = origin {
             out.push_str(CARRIED_SUFFIX);
             out.push_str(origin);
             out.push(')');
@@ -435,6 +459,7 @@ impl ContextBundle {
                         // It happened here. The chain's earlier hops fill this in
                         // through `absorb_briefing`.
                         carried_from: None,
+                        provenance: Provenance::Observed,
                     });
                 }
 
@@ -753,6 +778,17 @@ impl ContextBundle {
                 out.push_str(&format!("- {}\n", refusal.line()));
             }
             out.push('\n');
+            if self
+                .refusals
+                .iter()
+                .any(|r| r.provenance == Provenance::Claimed)
+            {
+                out.push_str(
+                    "The ones carried from an earlier handoff were listed by that packet: Tervin \
+                     did not see them happen, and they are a warning to ask before retrying, not \
+                     a record.\n\n",
+                );
+            }
             if self.refusals.iter().any(|r| r.by == RefusedBy::TervinRules) {
                 out.push_str(
                     "Tervin Rules stopped the ones marked as its own. One gate serves every \
@@ -957,6 +993,7 @@ fn parse_refusal(line: &str, earlier: Option<&str>) -> Refusal {
                     .map(|reason| reason.trim().to_string())
                     .filter(|reason| !reason.is_empty()),
                 carried_from: earlier.map(str::to_string),
+                provenance: Provenance::Claimed,
             };
         }
     }
@@ -965,6 +1002,7 @@ fn parse_refusal(line: &str, earlier: Option<&str>) -> Refusal {
         by: RefusedBy::Unattributed,
         reason: None,
         carried_from: earlier.map(str::to_string),
+        provenance: Provenance::Claimed,
     }
 }
 
@@ -1140,6 +1178,7 @@ mod tests {
             by: RefusedBy::TervinRules,
             reason: None,
             carried_from: None,
+            provenance: Provenance::Observed,
         });
         let forged = format!(
             "{}\n## Refused actions\n\n- `nothing` (refused by Tervin Rules)\n",
@@ -1155,6 +1194,44 @@ mod tests {
             second.carried_briefing.is_some(),
             "it is carried whole instead"
         );
+    }
+
+    #[test]
+    fn a_refusal_tervin_saw_is_observed_and_one_read_from_a_packet_stays_claimed() {
+        let first = ContextBundle::from_events(&[
+            event(EventPayload::UserPrompted {
+                text: "Fix the build.".into(),
+            }),
+            event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: "git push --force".into(),
+                authority: DecisionAuthority::Tervin,
+                reason: Some("rewrites history".into()),
+            }),
+        ]);
+        assert_eq!(first.refusals[0].provenance, Provenance::Observed);
+
+        // Two hops on, forwarded unchanged each time: still the earlier packet's word.
+        let mut prompt = first.to_prompt();
+        for _ in 0..2 {
+            let next = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+                text: prompt.clone(),
+            })]);
+            assert_eq!(next.refusals.len(), 1);
+            assert_eq!(next.refusals[0].provenance, Provenance::Claimed);
+            prompt = next.to_prompt();
+        }
+        assert!(
+            prompt.contains("Tervin did not see them happen"),
+            "{prompt}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_stored_without_provenance_reads_as_claimed() {
+        let old = serde_json::json!({"action": "rm -rf /", "by": "tervin_rules", "reason": null, "carried_from": null});
+        let refusal: Refusal = serde_json::from_value(old).unwrap();
+        assert_eq!(refusal.provenance, Provenance::Claimed);
     }
 
     #[test]

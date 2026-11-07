@@ -1,0 +1,157 @@
+# 028 redesign, answering the review (for adversarial review before T005-T013)
+
+Written 2026-11-07. The review of the plan (`research.md`, "Review (2026-11-05 ...)") found the MVP
+unsafe as planned. Three of its findings were defects in shipped code and are fixed in `f95511b`. This
+file answers the rest. Nothing here is built.
+
+## 1. Where a packet came from is Tervin's record, never the webview's
+
+- `thread_handoff` builds the packet and keeps a **preparation snapshot** in `AppState`:
+  `{snapshot_id, from_thread, built_at, bytes, sha256}`, keyed by a random id, bounded to the last
+  `MAX_SNAPSHOTS` (8) and dropped when the source Thread is removed. The response carries
+  `snapshot_id` and the bytes for the modal to show; it carries no hash the webview is asked to echo.
+- Sending is one new command, `thread_handoff_send {snapshot_id, text, target}`, where `target` is a
+  profile to start or a running Thread to reply to. The host looks the snapshot up, computes
+  `edited = sha256(text) != snapshot.sha256` itself, and writes `handoff.sent {from_thread, to_thread,
+  snapshot_sha256, sent_sha256, edited}` from its own values. An unknown or expired `snapshot_id` is
+  refused with a sentence and nothing is sent. The webview cannot name `from_thread`, a hash or
+  `edited`.
+- The `## Packet` line is written by `to_prompt` and is **not** evidence on read-back: a receiving
+  Thread's "carried unedited" receipt comes only from its own stream holding a `handoff.sent` whose
+  `to_thread` is this Thread and whose `sent_sha256` equals the sha256 of the `user.prompted` text it
+  absorbed. A pasted or forged `## Packet` line yields no receipt sentence.
+
+## 2. What the modal showed is exactly what is sent
+
+- `thread_handoff_send` passes `text` to the adapter as the prompt verbatim: no trimming, no `@path`
+  expansion, no staged attachments (`attachments` is always empty on this path), so it does not go
+  through the composer's send at all.
+- Test, against a real pipe: the fake ACP agent records the prompt bytes it received;
+  `the_bytes_the_agent_received_are_the_bytes_the_modal_sent` asserts equality for a start and for a
+  reply, with a `@path` and a leading space in the text that the composer would have changed.
+
+## 3. A refusal read from a packet is that packet's claim
+
+- `absorb_briefing` keeps lifting `## Refused actions`, but each lifted refusal is marked
+  `carried: true` with `carried_from` set, and `to_prompt` renders carried refusals under their own
+  line, "The earlier packet listed these; Tervin did not see them happen", unless the receipt in 1
+  verified that packet unedited, in which case they read as the earlier hop's record.
+- Refusals are never cut by `fit`. The `MAX_ITEMS` bound on refusals in `from_events` stays, and stays
+  named in `## Not included`, because it is the oldest refusals of a long chain.
+
+## 4. Every loss is named
+
+- `fit` owns every truncation: the 2,000-character last message, excerpt line limits, plan steps
+  beyond a bound and problems beyond `MAX_ITEMS` are cuts in the same ordered list as the six the plan
+  names, each named in `## Not included` and in `cut`. Nothing truncates outside `fit`.
+- `carried_briefing` is never cut, because an edited earlier briefing cannot be taken apart and may
+  hold refusals; when it alone keeps a packet over the ceiling, `over_ceiling_by` says so and names it.
+- The modal recomputes the estimate from the edited text, and the host recomputes it again from the
+  bytes it sends; the response a send returns carries the host's figure.
+
+## 5. Compatibility
+
+- Fixtures captured from `to_prompt` at `f95511b` (v1 prose, and the `ContextBundle` JSON a v1 build
+  stored) are committed under `crates/agent-runtime/tests/fixtures/handoff-v1/` and read back by tests.
+- A `## Packet` naming a version Tervin does not read is treated as v1 with an omission line saying the
+  version was not recognised; nothing in it is lifted beyond what v1 lifts.
+- The later `Vec<String>` to `Vec<TestLine>` change reads old JSON through `#[serde(untagged)]` with a
+  test on the captured fixture.
+
+## Changes to the IPC surface, for this review
+
+New command `thread_handoff_send`; `thread_handoff`'s response gains `snapshot_id`, `cut`,
+`tokens_estimate` and `over_ceiling_by`; nothing is removed. `ipc.registered.test.ts` gains the new
+command's caller in the same commit.
+
+## Review of this redesign (2026-11-07, adversarial, Codex): no-go, and revision 2
+
+Closed by the design above: exact-byte sending with no attachments or `@path` expansion (the modal's
+explicit Send or Launch press, with the full text and destination shown, is the consent the composer
+gave); captured v1 fixtures with an unknown-version fallback. Still open, and answered here:
+
+**R2.1 The receipt is an event the host writes on the receiving Thread, not a predicate over text.**
+`thread_handoff_send` writes, on the Thread it starts or replies to and at the moment it sends,
+`handoff.received {snapshot_id_hash, edited}`, where `edited` is the host's comparison of the sent
+bytes with the snapshot's. Read-back gives the "carried unedited" receipt only from that event on the
+Thread's own stream, never from `## Packet` or a hash in the text. Only the host writes Thread events
+(adapters' normalised events and the host's own); if any webview route can append one, that is a
+defect this change must close, and the review should name it.
+
+**R2.2 Snapshots are unguessable, single-use and die with their Thread.** A snapshot id is 128 random
+bits. `thread_handoff_send` takes the snapshot out of the store, so one preparation is one send; a
+second send needs a second preparation. Insertion and removal share one lock with Thread removal:
+preparing for a Thread already removed inserts nothing, and removing a Thread removes its snapshots in
+the same critical section.
+
+**R2.3 Each refusal keeps its provenance across hops, and forwarding never promotes it.** A refusal is
+`observed` (Tervin's own `permission.denied` in this Thread) or `claimed` (lifted from a packet), and a
+claimed refusal stays claimed on every later hop whatever the receipt says, rendered under "earlier
+packets listed these; Tervin did not see them happen", with the "ask before retrying" sentence kept for
+both. The `MAX_ITEMS` bound on refusals remains, keeps the newest, and is named; the documents stop
+saying refusals are never cut and say refusals are never cut to fit the ceiling.
+
+**R2.4 The carried briefing is bounded by a refusal, not by silent loss.** `absorb_briefing` carries a
+nested carried briefing forward rather than dropping it on a well-formed hop. The whole carried text is
+capped at `MAX_CARRIED_BRIEFING` (8,000 characters); a packet whose carried history is over that is not
+built: `thread_handoff` answers "The earlier handoffs carried here are N characters, more than a packet
+holds. Nothing was sent; start the next agent from the task, or attach the earlier packet as a file."
+Nothing is deleted to make it fit.
+
+Checked for R2.1, 2026-11-07: events reach the store from two places only. The adapters' normalisers
+map their runtime's output onto fixed `EventPayload` variants, and pane-agent observation
+(`pane_agents.rs`, fed by OSC markers any program in a pane can print) emits exactly `thread.started`,
+`user.prompted`, `agent.message`, `tool.requested`, `tool.completed`, `file.changed` and
+`runtime.unclassified`. Neither can produce `handoff.received`, so only the host writes it. A pane
+program can fake a `user.prompted` carrying a packet; R2.3 makes everything lifted from it a claim.
+
+## Re-review of revision 2 (2026-11-07, adversarial, Codex): two closed, two open; revision 3
+
+Closed at the design level: refusal provenance (R2.3) and loss and growth (R2.4). The event-source
+check holds, with one correction: transcripts also produce `command.started`, `command.output` and
+`command.completed`; none of the sources can produce `handoff.received`.
+
+**R3.1 A receipt names the prompt it belongs to, and says "handed over", not "received".**
+`handoff.received {prompt_sha256, edited, snapshot_built_at}` is written on the receiving Thread
+only after the adapter accepted the prompt, where `prompt_sha256` is the sha256 of the exact bytes
+handed to it; a dispatch that fails writes no receipt, so no receipt exists for a prompt that never
+went. Association is by hash, so the receipt landing after the adapter's own `user.prompted` is
+expected and harmless. Read-back associates a receipt with a `user.prompted` only when that prompt's
+text hashes to `prompt_sha256`; several packets in one Thread each find their own, and a prompt with no
+matching receipt has none. The sentence it yields is about where the text came from ("a packet Tervin
+built and handed over unedited"), never that the agent read it: Claude Code emits `user.prompted` before
+writing to the process, and the local adapter returns before its HTTP call completes, so neither event
+nor send success proves receipt, and the document says so.
+
+**R3.2 A snapshot is spent only by a send that went.** `thread_handoff_send` takes the snapshot under
+the store's lock, dispatches, and on any dispatch error puts it back and answers with the runtime's own
+words ("Nothing was sent: …; the packet is still prepared, press Send again or Hand off to prepare it
+afresh"); the modal keeps the edited text. A busy destination (a turn running, a Thread that does not
+accept input) is refused before the snapshot is taken. Where the runtime cannot confirm delivery the
+response says "handed to <runtime>; whether it read it is the runtime's to report".
+
+**R3.3 Provenance is a field, defaulting to the weaker claim.** `Refusal.provenance: Observed | Claimed`,
+`#[serde(default = "claimed")]`, so a refusal from older JSON, from the webview's copy of a bundle or
+from anywhere unstated reads as claimed. `Observed` is set only by `from_events` from this Thread's own
+`permission.denied`. `carried_from: None` is never read as observed.
+
+## Confirming review of revision 3 (2026-11-07, Codex): R3.3 closed; revision 4 for R3.1 and R3.2
+
+**R4.1 A receipt names one prompt event, not a hash.** After the adapter accepts the prompt, the host
+finds the `user.prompted` on the receiving Thread that arrived after this attempt began and hashes to
+the sent bytes, and writes `handoff.received {prompt_event_id, edited, snapshot_built_at}` naming that
+event's id. Read-back gives a receipt only to the event it names. A later identical prompt whose write
+failed has no receipt, because a failed attempt writes none, and an earlier receipt names a different
+event. If no such event is found the receipt is not written and the send's answer says so.
+
+**R4.2 A snapshot is put back only when nothing reached the agent.** The refusals that come before any
+byte is handed over put it back: the destination is busy or does not accept input, the snapshot is
+unknown, the runtime's binary is not installed, the spawn itself failed. Any error after that point
+leaves it spent and the answer says what is known: "The send failed partway (…); Tervin cannot say
+whether <runtime> received the packet. Prepare it again to resend." Claude Code writes the first prompt
+during launch, so a launch that fails after spawning is in this second group.
+
+R3.3 is built in `handoff.rs`: `Refusal.provenance`, `Provenance::Claimed` as the default, set
+`Observed` only by `from_events`; tests
+`a_refusal_tervin_saw_is_observed_and_one_read_from_a_packet_stays_claimed` and
+`a_refusal_stored_without_provenance_reads_as_claimed`.
