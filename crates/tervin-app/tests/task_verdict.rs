@@ -692,6 +692,11 @@ while True: time.sleep(1)
             session: session.clone(),
             profile_id: "fixture".into(),
             runtime_id: "fixture".into(),
+            identity: tervin_core::AgentIdentity::new(
+                "fixture",
+                "Fixture",
+                tervin_core::Tier::Structured,
+            ),
             cwd: PathBuf::from(task.worktree.as_ref().unwrap()),
         },
     );
@@ -1108,6 +1113,11 @@ fn assert_admitted_lifecycle(kind: &str) {
                 session,
                 profile_id: "fixture".into(),
                 runtime_id: runtime.runtime_id().into(),
+                identity: tervin_core::AgentIdentity::new(
+                    "fixture",
+                    "Fixture",
+                    tervin_core::Tier::Structured,
+                ),
                 cwd: attempt.worktree.cwd.clone(),
             },
         );
@@ -1227,6 +1237,11 @@ async fn a_resumable_codex_thread_between_turns_receives_the_return_note() {
             session: session.clone(),
             profile_id: "fixture".into(),
             runtime_id: "codex".into(),
+            identity: tervin_core::AgentIdentity::new(
+                "fixture",
+                "Fixture",
+                tervin_core::Tier::Structured,
+            ),
             cwd: task.worktree.as_ref().unwrap().into(),
         },
     );

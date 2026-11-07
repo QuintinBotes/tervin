@@ -2296,6 +2296,42 @@ export interface HandoffResponse {
 export const threadHandoff = (threadId: string) =>
   invoke<HandoffResponse>("thread_handoff", { threadId });
 
+/** Who receives a handoff: a Thread started for it, or one already running. */
+export type HandoffTarget =
+  | {
+      kind: "launch";
+      profile_id: string | null;
+      cwd: string | null;
+      model: string | null;
+      effort: string | null;
+      permission_mode: string | null;
+      share_worktree: boolean;
+    }
+  | { kind: "thread"; thread_id: string };
+
+/** A handoff that left. `handed_over` false means queued: Tervin cannot confirm it arrived. */
+export interface HandoffSent {
+  thread_id: string;
+  prompt_event_id: string;
+  handed_over: boolean;
+  edited: boolean;
+  tokens_estimate: number;
+  /** Set when the bytes went but the receipt could not be saved. */
+  receipt_problem: string | null;
+}
+
+/**
+ * Send a prepared packet as the receiving agent's prompt, byte for byte.
+ *
+ * The packet is named only by the id `threadHandoff` returned: the host measures whether
+ * `text` was edited and writes the receipt itself. No attachments, no `@path` expansion. A
+ * refusal's `code` says what happened to the packet: `handoff_not_sent` (nothing went; its
+ * message says whether the packet is still prepared), `handoff_possibly_sent` (spent; whether
+ * the agent received it is unknown), `handoff_expired`, `handoff_busy`.
+ */
+export const threadHandoffSend = (snapshotId: string, text: string, target: HandoffTarget) =>
+  invoke<HandoffSent>("thread_handoff_send", { snapshotId, text, target });
+
 export const agentsAddAcp = (displayName: string, binary: string, args: string[]) =>
   invoke<Discovery>("agents_add_acp", { displayName, binary, args });
 

@@ -752,10 +752,10 @@ commit
 ## A prepared handoff packet is Tervin's record
 
 `tervin-app/src/handoff_snapshots.rs` keeps every packet `thread_handoff` builds, under an id of 128
-random bits, so that where a packet came from is never something the webview says. The send (spec 028
-stage 2) names the packet by that id and nothing else; it does not name a source Thread, a hash or
-whether the text was edited, and an id the webview was not given matches nothing. A snapshot is taken
-out when it is sent, so one preparation is one send, and at most eight are kept.
+random bits, so that where a packet came from is never something the webview says.
+`thread_handoff_send` names the packet by that id and nothing else; it does not name a source Thread, a
+hash or whether the text was edited, and an id the webview was not given matches nothing. A snapshot is
+taken out when it is sent, so one preparation is one send, and at most eight are kept.
 
 A packet dies with its Thread, and the mechanism is one lock rather than care at call sites. Forget,
 forget all and the retention prune each run inside it, and so does `prepare_handoff`, from its read of
@@ -766,9 +766,24 @@ invalidates by the ids its own transaction deleted (`Store::prune_events_reporti
 still-running pump can write a pruned Thread's row back before anyone asks which rows are missing.
 `crates/tervin-app/tests/handoff_snapshots.rs` holds each, against a real store.
 
-`handoff.received` is the receipt stage 2 writes after a send whose bytes reached the runtime. It is
-in the vocabulary now so that stage's IPC change is one command rather than a vocabulary change too.
-No adapter's normaliser, pane observation or transcript maps onto it, so only the host can write one.
+**A taken packet is tracked, not inferred.** `take` moves it into an in-flight set and hands the send a
+`Taken` token; forget, forget all and the prune remove it from that set too. It goes back only through
+`Taken::put_back`, which re-inserts it as the newest and only if it is still in flight, so a Thread
+forgotten during the send takes its packet with it even when a rename has written the Thread's row back.
+Any other end, a dropped token from a cancelled send included, spends it.
+
+`thread_handoff_send` refuses a busy or ended target before taking the packet, takes it, launches the
+receiving agent with no prompt (`launch_thread`, the body `thread_start` also calls, with `prompt:
+None`), and passes the text to `send_input` exactly, with no attachments and no `@path` expansion, which
+is why it does not go through `thread_send`. What happens next is the agent interface's answer, read
+literally: `Sent { handed_over: true }` writes the receipt, `handoff.received { prompt_event_id, edited,
+snapshot_built_at }`, on the receiving Thread; `handed_over: false` (a prompt the local adapter only
+queued) writes none and spends the packet; `Dispatch { NotSent }` puts the packet back; anything else is
+possibly sent, spends it and claims nothing. `edited` is the host's comparison of the bytes sent with
+the snapshot's. The receipt is the host's own event: no adapter's normaliser, pane observation or
+transcript maps onto it, and it names the prompt event by id because the pump may store the two in
+either order. `crates/tervin-app/tests/handoff_send.rs` holds the bytes and the receipt over a real ACP
+pipe and each other answer against a session double standing in for the runtime.
 
 ## Agent adapters
 

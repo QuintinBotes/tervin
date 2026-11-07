@@ -19,7 +19,7 @@
 use block_engine::{Store, StoreError};
 use parking_lot::{Mutex, MutexGuard};
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use tervin_core::{ThreadId, Timestamp};
 
 /// How many prepared packets are kept.
@@ -58,28 +58,97 @@ impl Snapshot {
 
 /// The prepared packets, behind the one lock every Thread deletion also takes.
 #[derive(Debug, Default)]
-pub struct HandoffSnapshots(Mutex<VecDeque<Snapshot>>);
+pub struct HandoffSnapshots(Mutex<Prepared>);
+
+/// Packets waiting to be sent, and the ones a send has taken and not yet finished with.
+///
+/// A taken packet is tracked rather than inferred: whether it may go back when its send does
+/// not leave is decided by whether its Thread was deleted *while it was out*, which a check of
+/// the Thread's row cannot answer, since a rename can write a forgotten Thread's row back.
+#[derive(Debug, Default)]
+pub struct Prepared {
+    ready: VecDeque<Snapshot>,
+    /// Snapshot id to the Thread it was built from, for every packet a send holds.
+    in_flight: HashMap<String, ThreadId>,
+}
+
+impl Prepared {
+    fn forget(&mut self, thread: &ThreadId) {
+        self.ready.retain(|s| &s.from_thread != thread);
+        self.in_flight.retain(|_, from| from != thread);
+    }
+}
 
 /// The snapshots, held. Everything that reads a Thread to prepare a packet, or deletes one,
 /// does so while holding this.
-pub struct Held<'a>(MutexGuard<'a, VecDeque<Snapshot>>);
+pub struct Held<'a>(MutexGuard<'a, Prepared>);
+
+/// A packet a send has taken. It goes back only through [`Taken::put_back`], and only if its
+/// Thread was not deleted while it was out; any other way it ends, dropped by a cancelled send
+/// included, spends it.
+#[derive(Debug)]
+pub struct Taken<'a> {
+    snapshots: &'a HandoffSnapshots,
+    snapshot: Snapshot,
+    /// Set once `put_back` has settled it, so dropping the token does nothing more.
+    settled: bool,
+}
+
+impl Taken<'_> {
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snapshot
+    }
+
+    /// Return the packet to the prepared set, as its newest member. `false` when its Thread
+    /// was deleted while the send held it, in which case it is gone.
+    pub fn put_back(mut self) -> bool {
+        self.settled = true;
+        let mut held = self.snapshots.guard();
+        if held.0.in_flight.remove(&self.snapshot.id).is_none() {
+            return false;
+        }
+        held.insert(self.snapshot.clone());
+        true
+    }
+
+    /// The send went, or may have: the packet is used up.
+    pub fn spend(self) {}
+}
+
+impl Drop for Taken<'_> {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.snapshots.0.lock().in_flight.remove(&self.snapshot.id);
+        }
+    }
+}
 
 impl HandoffSnapshots {
     pub fn guard(&self) -> Held<'_> {
         Held(self.0.lock())
     }
 
-    /// Remove and return a snapshot. `None` for an id never issued, already sent, evicted, or
-    /// whose Thread was deleted.
-    pub fn take(&self, id: &str) -> Option<Snapshot> {
-        self.guard().take(id)
+    /// Take a snapshot out for a send. `None` for an id never issued, already taken, evicted,
+    /// or whose Thread was deleted.
+    pub fn take(&self, id: &str) -> Option<Taken<'_>> {
+        let mut held = self.guard();
+        let at = held.0.ready.iter().position(|s| s.id == id)?;
+        let snapshot = held.0.ready.remove(at)?;
+        held.0
+            .in_flight
+            .insert(snapshot.id.clone(), snapshot.from_thread.clone());
+        Some(Taken {
+            snapshots: self,
+            snapshot,
+            settled: false,
+        })
     }
 
     /// Forget one Thread's record and its snapshots, as one step.
     pub fn forget_thread(&self, store: &Store, id: &ThreadId) -> Result<usize, StoreError> {
         let mut held = self.guard();
         let removed = store.forget_thread(id)?;
-        held.0.retain(|s| &s.from_thread != id);
+        held.0.forget(id);
         Ok(removed)
     }
 
@@ -87,7 +156,8 @@ impl HandoffSnapshots {
     pub fn forget_all(&self, store: &Store) -> Result<usize, StoreError> {
         let mut held = self.guard();
         let removed = store.forget_all_threads()?;
-        held.0.clear();
+        held.0.ready.clear();
+        held.0.in_flight.clear();
         Ok(removed)
     }
 
@@ -99,7 +169,9 @@ impl HandoffSnapshots {
     pub fn prune(&self, store: &Store, days: u32) -> Result<usize, StoreError> {
         let mut held = self.guard();
         let (removed, threads) = store.prune_events_reporting(days)?;
-        held.0.retain(|s| !threads.contains(&s.from_thread));
+        for thread in &threads {
+            held.0.forget(thread);
+        }
         Ok(removed)
     }
 }
@@ -107,23 +179,24 @@ impl HandoffSnapshots {
 impl Held<'_> {
     /// Keep a snapshot, evicting the oldest past [`MAX_SNAPSHOTS`].
     pub fn insert(&mut self, snapshot: Snapshot) {
-        self.0.push_back(snapshot);
-        while self.0.len() > MAX_SNAPSHOTS {
-            self.0.pop_front();
+        self.0.ready.push_back(snapshot);
+        while self.0.ready.len() > MAX_SNAPSHOTS {
+            self.0.ready.pop_front();
         }
     }
 
-    pub fn take(&mut self, id: &str) -> Option<Snapshot> {
-        let at = self.0.iter().position(|s| s.id == id)?;
-        self.0.remove(at)
-    }
-
+    /// How many packets are waiting to be sent.
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.0.ready.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.0.ready.is_empty()
+    }
+
+    /// How many packets a send holds right now.
+    pub fn in_flight(&self) -> usize {
+        self.0.in_flight.len()
     }
 }
 

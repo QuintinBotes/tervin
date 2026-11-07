@@ -69,9 +69,9 @@ fn a_prepared_packet_is_kept_exactly_and_taken_once() {
     let response = prepare_handoff(&store, &snapshots, &id).unwrap();
 
     let snapshot = snapshots.take(&response.snapshot_id).expect("kept");
-    assert_eq!(snapshot.text, response.prompt);
-    assert_eq!(snapshot.sha256, sha256_hex(&response.prompt));
-    assert_eq!(snapshot.from_thread, id);
+    assert_eq!(snapshot.snapshot().text, response.prompt);
+    assert_eq!(snapshot.snapshot().sha256, sha256_hex(&response.prompt));
+    assert_eq!(snapshot.snapshot().from_thread, id);
     assert!(
         snapshots.take(&response.snapshot_id).is_none(),
         "taken twice"

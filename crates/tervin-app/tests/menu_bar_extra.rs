@@ -206,6 +206,11 @@ impl Workspace {
                 session: Arc::new(HeldSession),
                 profile_id: "claude-code".to_string(),
                 runtime_id: "claude-code".to_string(),
+                identity: tervin_core::AgentIdentity::new(
+                    "fixture",
+                    "Fixture",
+                    tervin_core::Tier::Structured,
+                ),
                 cwd: std::path::PathBuf::from(&self.cwd),
             },
         );

@@ -59,6 +59,10 @@ its own `tasks.md`:
   snapshot under 128 random bits, single use, at most eight, removed with its Thread under one lock;
   the packet cut to 2,000 tokens in a named order with every loss in `cut`; a carried history never
   cut and refused over 8,000 characters; `handoff.received` in the vocabulary. Two review rounds.
+- [x] 028 stage 2, `thread_handoff_send` (`plans/2026-11-07-028-stage2-send.md`): the exact bytes over
+  `send_input`, a receipt only for `handed_over: true`, the packet back only on `NotSent` and only if
+  its Thread was not forgotten meanwhile; `thread_start` split so the handoff launches with no prompt.
+  The Codex app-server's turn claim made atomic and cancellation-safe on the way.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

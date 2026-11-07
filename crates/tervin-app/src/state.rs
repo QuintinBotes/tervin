@@ -71,6 +71,11 @@ pub struct ThreadRuntime {
     pub session: Arc<dyn AgentSession>,
     pub profile_id: String,
     pub runtime_id: String,
+    /// The agent this Thread was launched as. Held because the adapter registry can be
+    /// replaced under the same runtime id while this session runs, and the saved Thread row
+    /// may not exist when saving it failed at launch; a record of what is running here
+    /// answers from neither.
+    pub identity: tervin_core::AgentIdentity,
     /// The directory this Thread's edits land in — its worktree when it was given one,
     /// and the directory it was started in when it shares.
     ///

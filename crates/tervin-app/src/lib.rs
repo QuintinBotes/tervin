@@ -1137,6 +1137,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::thread_info,
             commands::thread_events,
             commands::thread_handoff,
+            commands::thread_handoff_send,
             commands::prompts_search,
             commands::history_retention,
             commands::history_set_retention,

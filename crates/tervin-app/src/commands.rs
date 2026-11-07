@@ -4502,8 +4502,21 @@ pub async fn thread_start(
     app: AppHandle,
     request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
+    let resolved = resolve_launch(&state, request.profile_id.as_deref())?;
+    let prompt = Some(request.prompt.clone());
+    launch_thread(state.inner(), &app, resolved, request, prompt, false).await
+}
+
+/// What a launch needs settled before anything is created: the profile, its secrets and an
+/// adapter for its runtime. Refusals here have touched nothing.
+pub(crate) struct ResolvedLaunch {
+    profile: agent_runtime::profile::AgentProfile,
+    runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
+}
+
+pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<ResolvedLaunch> {
     let profile = state
-        .profile(request.profile_id.as_deref())
+        .profile(profile_id)
         .ok_or_else(|| CommandError::new("no_profile", "No agent profile is configured."))?;
 
     // A profile names the secrets it needs and never holds their values. Absent
@@ -4545,6 +4558,21 @@ pub async fn thread_start(
             )
         })?;
 
+    Ok(ResolvedLaunch { profile, runtime })
+}
+
+/// The rest of [`thread_start`], for every caller that starts a Thread: placement, the launch
+/// and registration. `prompt` is what the agent is started with; `None` starts it waiting, which
+/// is how a handoff starts one, so that a launch failure always means nothing was sent.
+pub(crate) async fn launch_thread(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    resolved: ResolvedLaunch,
+    request: ThreadStartRequest,
+    prompt: Option<String>,
+    announce: bool,
+) -> Result<ThreadStartResponse> {
+    let ResolvedLaunch { profile, runtime } = resolved;
     let thread_id = ThreadId::new();
     let requested_cwd = request
         .cwd
@@ -4578,7 +4606,7 @@ pub async fn thread_start(
     // Named here rather than left to the adapter, which can only see `cwd` — and `cwd`
     // is the worktree by this point. See [`thread_project`].
     config.project = thread_project(Path::new(&requested_cwd));
-    config.prompt = Some(request.prompt.clone());
+    config.prompt = prompt.clone();
     config.attachments = attachments;
     // An empty selection means "whatever the profile or the CLI already chooses",
     // which is not the same as passing an empty flag value.
@@ -4618,17 +4646,17 @@ pub async fn thread_start(
     };
 
     let mut response = register_launched_thread(
-        state.inner(),
-        &app,
+        state,
+        app,
         profile,
         runtime.identity(),
         thread_id,
         request
             .task_title
-            .unwrap_or_else(|| first_line(&request.prompt)),
+            .unwrap_or_else(|| first_line(prompt.as_deref().unwrap_or_default())),
         placement,
         launched,
-        false,
+        announce,
     )
     .await?;
     response.attachment_notices = attachment_notices;
@@ -4664,7 +4692,7 @@ pub(crate) async fn register_launched_thread(
     }
 
     // Persist the Thread so it survives a restart.
-    let mut thread = tervin_core::thread::Thread::new(identity, cwd.clone(), title.clone());
+    let mut thread = tervin_core::thread::Thread::new(identity.clone(), cwd.clone(), title.clone());
     thread.id = thread_id.clone();
     thread.state = tervin_core::ThreadState::Starting;
     // Recorded on the Thread itself, so a restart can still say where a kept
@@ -4695,6 +4723,7 @@ pub(crate) async fn register_launched_thread(
             session: Arc::from(launched.session),
             profile_id: profile.id.clone(),
             runtime_id: profile.runtime_id.clone(),
+            identity: identity.clone(),
             // The placed directory, not the requested one: for an isolated Thread these
             // differ, and the one the agent is confined to is the one its edits land in.
             cwd: PathBuf::from(&cwd),
@@ -5064,6 +5093,279 @@ pub struct HandoffResponse {
     pub tokens_estimate: usize,
     /// Set when the parts that are never cut are over the ceiling on their own.
     pub over_ceiling_by: Option<usize>,
+}
+
+/// Who receives a handoff: a Thread started for it, or one already running.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HandoffTarget {
+    Launch {
+        profile_id: Option<String>,
+        cwd: Option<String>,
+        model: Option<String>,
+        effort: Option<String>,
+        permission_mode: Option<String>,
+        #[serde(default)]
+        share_worktree: bool,
+    },
+    Thread {
+        thread_id: String,
+    },
+}
+
+/// A handoff that left.
+#[derive(Debug, Serialize)]
+pub struct HandoffSent {
+    pub thread_id: String,
+    pub prompt_event_id: String,
+    /// True when the bytes were handed to the runtime's transport. False for a prompt the
+    /// runtime only queued (the local adapter), which Tervin cannot confirm arrived; no
+    /// receipt is written for it.
+    pub handed_over: bool,
+    /// The host's own comparison of the bytes sent with the packet it prepared.
+    pub edited: bool,
+    pub tokens_estimate: usize,
+    /// Set when the bytes were handed over but Tervin could not save the receipt saying so:
+    /// the delivery happened, and the record of it did not.
+    pub receipt_problem: Option<String>,
+}
+
+/// What [`deliver_handoff`] did, for the command to answer with and emit.
+pub struct HandoffDelivered {
+    pub sent: HandoffSent,
+    /// Written to the store already; the command also emits it to the window.
+    pub receipt: Option<tervin_core::TervinEvent>,
+}
+
+/// Send a prepared packet, exactly as shown and edited, as a new or running Thread's prompt.
+///
+/// No attachments, no `@path` expansion, no trimming: `text` goes to `send_input` as it came,
+/// which is why this does not go through `thread_send`. The packet is named by the id Tervin
+/// issued and nothing else; whether it was edited is measured here. A receipt is written only
+/// when the bytes were handed over, and the packet goes back only when nothing was sent and its
+/// Thread was not forgotten meanwhile.
+#[tauri::command]
+pub async fn thread_handoff_send(
+    state: State<'_, Arc<AppState>>,
+    app: AppHandle,
+    snapshot_id: String,
+    text: String,
+    target: HandoffTarget,
+) -> Result<HandoffSent> {
+    let state = state.inner();
+    // Refusals that touch nothing come first; the packet is not taken for them.
+    enum Ready {
+        Launch(ResolvedLaunch, Box<ThreadStartRequest>),
+        Running(
+            ThreadId,
+            Arc<dyn agent_runtime::AgentSession>,
+            tervin_core::AgentIdentity,
+        ),
+    }
+    let ready = match target {
+        HandoffTarget::Launch {
+            profile_id,
+            cwd,
+            model,
+            effort,
+            permission_mode,
+            share_worktree,
+        } => {
+            let resolved = resolve_launch(state, profile_id.as_deref())?;
+            Ready::Launch(
+                resolved,
+                Box::new(ThreadStartRequest {
+                    profile_id,
+                    cwd,
+                    prompt: String::new(),
+                    attachments: Vec::new(),
+                    model,
+                    effort,
+                    permission_mode,
+                    task_title: None,
+                    resume_id: None,
+                    share_worktree,
+                }),
+            )
+        }
+        HandoffTarget::Thread { thread_id } => {
+            let id = ThreadId::from_external(thread_id);
+            let (session, identity) = state
+                .threads
+                .read()
+                .get(&id)
+                .map(|t| (t.session.clone(), t.identity.clone()))
+                .ok_or_else(|| CommandError::new("no_thread", "That Thread is not running."))?;
+            if !session.accepts_input() || session.turn_active() {
+                return Err(CommandError::new(
+                    "handoff_busy",
+                    "That Thread is busy or has ended; nothing was sent.",
+                ));
+            }
+            Ready::Running(id, session, identity)
+        }
+    };
+
+    let Some(taken) = state.handoff_snapshots.take(&snapshot_id) else {
+        return Err(CommandError::new(
+            "handoff_expired",
+            "This packet is no longer prepared: it was sent, replaced by newer ones, or its \
+             Thread was forgotten. Nothing was sent; prepare it again.",
+        ));
+    };
+
+    let (to_thread, session, identity, launched) = match ready {
+        Ready::Launch(resolved, mut request) => {
+            let identity = resolved.runtime.identity();
+            let source = state
+                .store
+                .get_thread(&taken.snapshot().from_thread)
+                .ok()
+                .flatten()
+                .map(|t| t.task_title)
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| "an earlier Thread".to_string());
+            request.task_title = Some(format!("Handoff from {source}"));
+            // Announced whatever the send does next: a Thread started for a packet that then
+            // fails to go must still be visible, to be used or stopped.
+            let started = match launch_thread(state, &app, resolved, *request, None, true).await {
+                Ok(started) => started,
+                Err(e) => {
+                    let kept = taken.put_back();
+                    return Err(not_sent(&e.message, kept));
+                }
+            };
+            let session = match session_for(state, &started.thread_id) {
+                Ok(session) => session,
+                Err(_) => {
+                    let kept = taken.put_back();
+                    return Err(not_sent(
+                        "the new Thread was stopped before the packet was sent to it",
+                        kept,
+                    ));
+                }
+            };
+            (
+                ThreadId::from_external(started.thread_id),
+                session,
+                identity,
+                true,
+            )
+        }
+        Ready::Running(id, session, identity) => (id, session, identity, false),
+    };
+
+    let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
+        .await
+        .map_err(|mut e| {
+            if launched {
+                e.message.push_str(
+                    " A new Thread was started for it and is open, with nothing sent to it.",
+                );
+            }
+            e
+        })?;
+    if let Some(receipt) = &delivered.receipt {
+        let _ = app.emit("thread://event", receipt);
+    }
+    Ok(delivered.sent)
+}
+
+fn not_sent(cause: &str, kept: bool) -> CommandError {
+    CommandError::new(
+        "handoff_not_sent",
+        if kept {
+            format!("Nothing was sent: {cause}. The packet is still prepared.")
+        } else {
+            format!(
+                "Nothing was sent: {cause}. The packet went with its Thread, which was forgotten \
+                 meanwhile; prepare it again."
+            )
+        },
+    )
+}
+
+/// Steps after the packet is taken and the receiving session exists: the send, the receipt,
+/// and the packet's fate. Free of the window so it can be driven against a real pipe.
+pub async fn deliver_handoff(
+    store: &block_engine::Store,
+    taken: crate::handoff_snapshots::Taken<'_>,
+    session: &Arc<dyn agent_runtime::AgentSession>,
+    to_thread: &ThreadId,
+    identity: tervin_core::AgentIdentity,
+    text: String,
+) -> Result<HandoffDelivered> {
+    let edited = crate::handoff_snapshots::sha256_hex(&text) != taken.snapshot().sha256;
+    let built_at = taken.snapshot().built_at;
+    let tokens_estimate = text
+        .chars()
+        .count()
+        .div_ceil(agent_runtime::handoff::CHARS_PER_TOKEN);
+    match session.send_input(text, Vec::new()).await {
+        Ok(sent) => {
+            taken.spend();
+            let mut receipt_problem = None;
+            let receipt = if sent.handed_over {
+                let event = tervin_core::TervinEvent::new(
+                    identity,
+                    "Tervin handed over a packet it built".to_string(),
+                    tervin_core::EventPayload::HandoffReceived {
+                        prompt_event_id: sent.prompt_event.clone(),
+                        edited,
+                        snapshot_built_at: built_at,
+                    },
+                )
+                .with_thread(to_thread.clone());
+                match store.append_event(&event, None) {
+                    Ok(()) => Some(event),
+                    Err(e) => {
+                        receipt_problem = Some(format!(
+                            "The packet was handed over, but Tervin could not save the record of \
+                             it ({e}), so this Thread will not show it as a packet Tervin built."
+                        ));
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            Ok(HandoffDelivered {
+                sent: HandoffSent {
+                    thread_id: to_thread.to_string(),
+                    prompt_event_id: sent.prompt_event.to_string(),
+                    handed_over: sent.handed_over,
+                    edited,
+                    tokens_estimate,
+                    receipt_problem,
+                },
+                receipt,
+            })
+        }
+        Err(e) => {
+            let cause = e.cause().to_string();
+            match &e {
+                agent_runtime::runtime::RuntimeError::Dispatch {
+                    reached: agent_runtime::Reached::NotSent,
+                    ..
+                } => {
+                    let kept = taken.put_back();
+                    Err(not_sent(&cause, kept))
+                }
+                // Possibly sent, and anything unclassified with it: when in doubt, it may
+                // have gone, so the packet is spent and nothing claims it arrived.
+                _ => {
+                    taken.spend();
+                    Err(CommandError::new(
+                        "handoff_possibly_sent",
+                        format!(
+                            "The send failed partway ({cause}); Tervin cannot say whether the \
+                             agent received the packet. Prepare it again to resend."
+                        ),
+                    ))
+                }
+            }
+        }
+    }
 }
 
 /// Search past prompts and agent replies.

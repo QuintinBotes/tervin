@@ -630,8 +630,13 @@ after every cut, and it says by how much. A history of earlier handoffs over 8,0
 not cut either: Tervin refuses to build the packet and says to start the next agent from the task
 or attach the earlier packet as a file.
 
-Tervin keeps the packet it built, under an id only it issues, until eight newer ones have
-been prepared or its Thread is forgotten.
+Tervin keeps the packet it built, under an id only it issues, until it is sent, until eight
+newer ones have been prepared, or until its Thread is forgotten. Sending it goes through its
+own path rather than the composer's: the text arrives exactly as you left it, with nothing
+attached and no `@path` expanded. Tervin records that it handed the packet over, and whether
+you edited it, only when the bytes reached the agent's runtime; a send that may or may not have
+left is said to be exactly that. Hand off still opens the briefing in the composer until the
+packet's own window is built (spec 028 stage 4).
 
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
