@@ -35,7 +35,7 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
 
 /** A request as the host sends one: with a deadline, or with none. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
-  return {
+  const made: api.ApprovalRequest = {
     id: "req",
     action: "rm -rf ./build",
     kind: "command",
@@ -57,6 +57,13 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
     available_scopes: [{ scope: "once" }],
     ...over,
   } as api.ApprovalRequest;
+  // A hook request is made the length of its hold before it expires; an older runtime's
+  // hold is three and a half seconds, which is what these rows read back.
+  const until = Date.parse(made.holds_until ?? "");
+  if (Number.isFinite(until) && over.created_at === undefined) {
+    made.created_at = new Date(until - 3_500).toISOString();
+  }
+  return made;
 }
 
 function costEvent(ts: string, snapshot: Record<string, unknown>): api.TervinEvent {
@@ -334,7 +341,7 @@ describe("which deadline a waiting card is under", () => {
     });
     const { card } = only();
     expect(card.deadline!.word).toBe("held about 3.5 seconds");
-    expect(card.deadline!.why).toContain("then the tool call proceeds");
+    expect(card.deadline!.why).toContain("then the tool call is denied");
   });
 
   it("says_the_answer_no_longer_reaches_where_the_deadline_has_passed", () => {
@@ -343,7 +350,7 @@ describe("which deadline a waiting card is under", () => {
       pendingApprovals: [request({ holds_until: "2020-01-01T00:00:00Z" })],
     });
     const { card } = only();
-    expect(card.deadline!.word).toBe("too late to stop it");
+    expect(card.deadline!.word).toBe("not answered in time");
     expect(card.deadline!.why).toContain("still recorded");
   });
 

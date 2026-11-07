@@ -22,7 +22,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** A held request as the host sends one, with or without the hook's deadline on it. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
-  return {
+  const made = {
     id: "req",
     action: "rm -rf ./build",
     kind: "command",
@@ -44,6 +44,13 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
     available_scopes: [{ scope: "once" }],
     ...over,
   } as api.ApprovalRequest;
+  // A hook request is made the length of its hold before it expires; an older runtime's
+  // hold is three and a half seconds, which is what these rows read back.
+  const until = Date.parse(made.holds_until ?? "");
+  if (Number.isFinite(until) && over.created_at === undefined) {
+    made.created_at = new Date(until - 3_500).toISOString();
+  }
+  return made;
 }
 
 const NOW = Date.parse("2026-01-01T00:00:10Z");
@@ -72,7 +79,7 @@ describe("which deadline a held request is under", () => {
       request({ holds_until: new Date(NOW - 60_000).toISOString() }),
       NOW,
     );
-    expect(kind.word).toBe("too late to stop it");
+    expect(kind.word).toBe("not answered in time");
     // And the sentence behind it is the one that keeps the decision worth taking: it is
     // still recorded, still creates any grant asked for, and still meets the retry.
     expect(kind.why).toContain("still recorded");
@@ -93,8 +100,8 @@ describe("which deadline a held request is under", () => {
     // anything, and the order the two arrive in does not change the answer.
     const open = request({ id: "open", holds_until: null });
     const gone = request({ id: "gone", holds_until: new Date(NOW - 60_000).toISOString() });
-    expect(deadlineFor([open, gone], NOW)!.word).toBe("too late to stop it");
-    expect(deadlineFor([gone, open], NOW)!.word).toBe("too late to stop it");
+    expect(deadlineFor([open, gone], NOW)!.word).toBe("not answered in time");
+    expect(deadlineFor([gone, open], NOW)!.word).toBe("not answered in time");
   });
 
   it("prefers_the_hook_over_an_open_wait_where_both_are_still_answerable", () => {
@@ -114,7 +121,7 @@ describe("which deadline a held request is under", () => {
     // to be wrong, telling somebody their answer arrived too late when it did not is the
     // one that stops them answering at all.
     expect(deadlineKind(request({ holds_until: "not a date" }), NOW).word).toBe(
-      "held about 3.5 seconds",
+      "held about a few seconds",
     );
   });
 });

@@ -61,7 +61,7 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
 
 /** A request as the host sends one: with a deadline, or with none. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
-  return {
+  const made: api.ApprovalRequest = {
     id: "req",
     action: "rm -rf ./build",
     kind: "command",
@@ -83,6 +83,13 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
     available_scopes: [{ scope: "once" }],
     ...over,
   } as api.ApprovalRequest;
+  // A hook request is made the length of its hold before it expires; an older runtime's
+  // hold is three and a half seconds, which is what these rows read back.
+  const until = Date.parse(made.holds_until ?? "");
+  if (Number.isFinite(until) && over.created_at === undefined) {
+    made.created_at = new Date(until - 3_500).toISOString();
+  }
+  return made;
 }
 
 function seed(threads: ThreadView[], over: Record<string, unknown> = {}): void {
@@ -183,7 +190,7 @@ describe("which deadline a waiting answer is under", () => {
       pendingApprovals: [request({ holds_until: new Date(Date.now() - MINUTE).toISOString() })],
     });
     const { result } = renderHook(() => useAgents());
-    expect(result.current.decisions[0]!.deadline.word).toBe("too late to stop it");
+    expect(result.current.decisions[0]!.deadline.word).toBe("not answered in time");
     expect(result.current.decisions[0]!.tooLate).not.toBeNull();
     // The buttons stay: the decision is still recorded and still meets the agent's retry.
     expect(result.current.decisions[0]!.approve.disabled).toBeFalsy();
@@ -200,7 +207,7 @@ describe("which deadline a waiting answer is under", () => {
       ],
     });
     const { result } = renderHook(() => useAgents());
-    expect(result.current.rows[0]!.deadline?.word).toBe("too late to stop it");
+    expect(result.current.rows[0]!.deadline?.word).toBe("not answered in time");
   });
 
   it("draws_no_deadline_at_all_on_a_row_with_nothing_waiting", () => {

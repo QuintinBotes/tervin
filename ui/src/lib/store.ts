@@ -8156,22 +8156,39 @@ export interface BellItem {
  *
  * The two are a fact about the runtime and not a preference: an ACP agent and the
  * `can_use_tool` bridge block on the answer for as long as it takes, and Claude Code's
- * `PreToolUse` hook does not: `HOOK_TIMEOUT_SECS` gives the client five seconds and
- * `HOLD_BUDGET` holds the call for three and a half of them, after which the tool call
- * proceeds. `holds_until` is present on exactly the second kind, which is why it is what
- * this reads: the request carries no runtime name, and the deadline is the distinction.
+ * `PreToolUse` hook does not: Tervin holds the call for as long as the hook's timeout
+ * allows, about a minute on a runtime that blocks a failed hook and a few seconds on an
+ * older one, and then the call is **denied**, with the request left waiting. `holds_until`
+ * is present on exactly the second kind, which is why it is what this reads: the request
+ * carries no runtime name, and the deadline is the distinction.
  *
- * **Never a countdown and never an average.** "About 3.5 seconds" is what the hook does
- * every time; a number counting down would be Tervin narrating a race it has already lost
- * in most cases, and an average across the two kinds would describe neither.
+ * **Never a countdown and never an average.** The length is the hold the request was given;
+ * a number counting down would be Tervin narrating a race it has already lost in most
+ * cases, and an average across the two kinds would describe neither.
  */
 function deadlineSentence(request: api.ApprovalRequest, now: number): string {
   if (!request.holds_until) {
     return "The agent waits for as long as you take.";
   }
   return answerStillReaches(request, now)
-    ? "A Claude Code hook: held about 3.5 seconds, then the tool call proceeds."
+    ? t("threads.deadline.hook.why", { n: holdSeconds(request) })
     : t("inbox.tooLate");
+}
+
+/**
+ * How long a held request was held for, as a person reads it: whole seconds, or a half
+ * where the hold is short enough for the half to matter. Read off the request rather than
+ * a constant, because the hold depends on the runtime that asked.
+ *
+ * shortcut: `created_at` is stamped before the audit write and `holds_until` after it, so a
+ * slow write makes this read a little long; "about" carries that, and a hold length stored
+ * on the request would be exact if the difference ever matters.
+ */
+export function holdSeconds(request: api.ApprovalRequest): string {
+  const held =
+    (Date.parse(request.holds_until ?? "") - Date.parse(request.created_at)) / 1000;
+  if (!Number.isFinite(held) || held <= 0) return "a few";
+  return held < 10 ? String(Math.round(held * 2) / 2) : String(Math.round(held));
 }
 
 /**

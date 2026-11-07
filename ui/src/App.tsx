@@ -333,8 +333,8 @@ export const SURFACES: { id: Surface; label: string; tab: boolean }[] = [
   // the reason Board sits between the well and the agents rather than after them.
   { id: "board", label: "Board", tab: true },
   // The question this surface answers, *what is waiting on you*, is the one with a
-  // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits
-  // about three and a half seconds.
+  // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
+  // a minute, or a few seconds on an older release, before the call is denied.
   { id: "agents", label: "Agents", tab: true },
   // Specs, drawn by `surfaces/specs/SpecsSurface.tsx`, which is `PlanSurface` after
   // phase 3 moved it. The label is the surface the switcher names, because a row reading
@@ -1818,8 +1818,8 @@ export function badgeFor(
   // because an agent running is the ordinary state rather than a call for attention, and a
   // badge that is usually lit is one people stop reading. An agent that has stopped to ask
   // is the opposite: it is the one number in the bar with a clock on it, because an ACP
-  // agent waits as long as you take and a Claude Code hook waits about three and a half
-  // seconds.
+  // agent waits as long as you take and a Claude Code hook about a minute, or a few seconds
+  // on an older release.
   //
   // **Rows and not decisions, and the pair the badge names is what settles it.** The badge
   // sits on the rail beside the surface's name, so what it counts has to be what that

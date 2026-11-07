@@ -481,6 +481,11 @@ export interface ApprovalRequest {
   holds_until?: string | null;
   created_at: string;
   available_scopes: ApprovalScope[];
+  /**
+   * Asked under `Answering::HumanOnce`: only Allow once or Deny answers it. Absent on a
+   * request from a build that predates it, which reads as an ordinary request.
+   */
+  once_only?: boolean;
 }
 
 /** The sentence a widening shows. One per variant, never assembled from parts. */
@@ -864,6 +869,17 @@ export interface SessionMetadata {
    * UI shows no mode control rather than guessing at one.
    */
   modes: SessionMode[];
+  /** The protocol version this session's handshake settled on, as observed. */
+  protocol?: ProtocolSeen | null;
+}
+
+/** Mirrors `agent_runtime::ProtocolSeen`. */
+export interface ProtocolSeen {
+  family: "acp";
+  requested: string | null;
+  negotiated: string | null;
+  first_answer_at?: string | null;
+  last_session_at: string;
 }
 
 export type ThreadState =

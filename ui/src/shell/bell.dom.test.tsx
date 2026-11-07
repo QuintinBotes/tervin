@@ -7,8 +7,8 @@
  * can account for by opening the panel is a failure rather than a rounding; and **each
  * waiting row names the deadline it is under**, which is the fact a person cannot work out
  * from the row and the one the design's own table spells out: an ACP agent waits for as
- * long as you take, and a Claude Code hook is held about three and a half seconds and then
- * the tool call proceeds.
+ * long as you take, and a Claude Code hook is held for its hold, a few seconds or about a
+ * minute, and then the tool call is denied.
  *
  * The list is derived rather than stored, which is what the last test is about: nothing
  * writes a notification anywhere, so answering a request removes its row by arithmetic
@@ -23,7 +23,7 @@ import { Bell } from "./Bell";
 
 /** A request as the rules engine hands one over, with only what the bell reads set. */
 function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
-  return {
+  const made: api.ApprovalRequest = {
     id: "req_1",
     action: "rm -rf ./build",
     kind: "command",
@@ -45,6 +45,13 @@ function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
     available_scopes: [],
     ...over,
   };
+  // A hook request is made the length of its hold before it expires; an older runtime's
+  // hold is three and a half seconds, which is what these rows read back.
+  const until = Date.parse(made.holds_until ?? "");
+  if (Number.isFinite(until) && over.created_at === undefined) {
+    made.created_at = new Date(until - 3_500).toISOString();
+  }
+  return made;
 }
 
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -161,7 +168,7 @@ describe("what a row says", () => {
     // second and a half of margin) and not a figure counting down towards a race Tervin
     // has usually already lost.
     expect(row.textContent).toContain("3.5 seconds");
-    expect(row.textContent).toContain("the tool call proceeds");
+    expect(row.textContent).toContain("the tool call is denied");
   });
 
   it("says_a_passed_deadline_no_longer_reaches_the_agent_and_still_records_the_answer", () => {

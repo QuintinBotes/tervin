@@ -643,6 +643,11 @@ export const STRINGS = {
   "approval.notConfirmed.unavailable":
     "Tervin could not ask for a fingerprint, so nothing was decided. The action has not run and the request is still waiting. Settings → macOS → Security and system says what this Mac reported, and turning off “Require a fingerprint” there answers these in the sheet again.",
 
+  "approval.notConfirmed.onceOnly":
+    "This request can only be allowed once or denied, so nothing was decided. The action has not run and the request is still waiting.",
+  "approval.onceOnly":
+    "This agent acts on Tervin's answer directly, so this one request can be allowed once or denied, and nothing standing is made from it.",
+
   "approval.where.inspector": "the inspector",
   "approval.where.queue": "the queue",
   "approval.risk": "{level} risk",
@@ -844,6 +849,7 @@ export const STRINGS = {
   "thread.timeline.label": "Thread timeline",
   "thread.perms.tervin": "Tervin Rules gate this Thread",
   "thread.perms.provider": "Provider-native approvals",
+  "thread.protocol.acp": "Speaks ACP v{version}, as the agent answered when this session started.",
 
   "thread.route.label": "Send to",
   "thread.route.agent": "Agent",
@@ -921,10 +927,10 @@ export const STRINGS = {
     "Measured between the last two usage snapshots this runtime sent. Not an average of the run.",
   "threads.deadline.open": "waits for your answer",
   "threads.deadline.open.why": "The agent waits for as long as you take.",
-  "threads.deadline.hook": "held about 3.5 seconds",
+  "threads.deadline.hook": "held about {n} seconds",
   "threads.deadline.hook.why":
-    "A Claude Code hook: held about 3.5 seconds, then the tool call proceeds.",
-  "threads.deadline.passed": "too late to stop it",
+    "A Claude Code hook: held about {n} seconds, then the tool call is denied. The request stays here, and your answer is still recorded.",
+  "threads.deadline.passed": "not answered in time",
   "threads.kebab.pause": "Pause",
   "threads.kebab.kill": "Kill",
   "threads.kebab.bundle": "Copy context bundle",

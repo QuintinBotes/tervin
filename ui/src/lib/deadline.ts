@@ -4,9 +4,9 @@
  * **Three kinds and no fourth, and never an average.** The two runtimes behave differently
  * and the difference is a fact about the runtime rather than a preference: an ACP agent and
  * the `can_use_tool` bridge block on the answer for as long as the person takes, and Claude
- * Code's `PreToolUse` hook does not. `HOOK_TIMEOUT_SECS` gives the client five seconds and
- * `HOLD_BUDGET` holds the call for three and a half of them, after which the tool call
- * proceeds. `holds_until` is present on exactly the second kind, which is why it is what
+ * Code's `PreToolUse` hook does not: Tervin holds the call for the hold the request was
+ * given, about a minute on a runtime that blocks a failed hook and a few seconds on an
+ * older one, after which the call is denied and the request stays waiting. `holds_until` is present on exactly the second kind, which is why it is what
  * this reads: the request carries no runtime name, and the deadline is the distinction.
  *
  * Never a countdown either. A number ticking towards zero would be Tervin narrating a race
@@ -23,7 +23,7 @@
  */
 
 import type { ApprovalRequest } from "./api";
-import { answerStillReaches } from "./store";
+import { answerStillReaches, holdSeconds } from "./store";
 import { t } from "./strings";
 
 /** One row's deadline: the word it draws, and the sentence behind it. */
@@ -43,7 +43,10 @@ export function deadlineKind(request: ApprovalRequest, now: number): Deadline {
     return { word: t("threads.deadline.open"), why: t("threads.deadline.open.why") };
   }
   return answerStillReaches(request, now)
-    ? { word: t("threads.deadline.hook"), why: t("threads.deadline.hook.why") }
+    ? {
+        word: t("threads.deadline.hook", { n: holdSeconds(request) }),
+        why: t("threads.deadline.hook.why", { n: holdSeconds(request) }),
+      }
     : { word: t("threads.deadline.passed"), why: t("inbox.tooLate") };
 }
 

@@ -61,6 +61,7 @@ const NOT_CONFIRMED: Record<string, string> = {
   unknown: t("approval.notConfirmed.unknown"),
   unconfirmed: t("approval.notConfirmed.unconfirmed"),
   unavailable: t("approval.notConfirmed.unavailable"),
+  once_only: t("approval.notConfirmed.onceOnly"),
 };
 
 /**
@@ -79,7 +80,13 @@ const WHERE: Record<"inspector" | "queue", string> = {
 export function ApprovalSheet() {
   const s = useWorkspace();
   const request = s.pendingApprovals[0];
-  const [edited, setEdited] = useState<string | null>(null);
+  // An edit belongs to the request it was typed on. Held by id, so a request answered
+  // somewhere else (the banner, the menu) cannot leave its edit on the one behind it,
+  // where it would offer "Run edited command" for a command nobody edited.
+  const [editedFor, setEditedFor] = useState<{ id: string; text: string } | null>(null);
+  const edited = editedFor !== null && editedFor.id === request?.id ? editedFor.text : null;
+  const setEdited = (text: string | null) =>
+    setEditedFor(text === null || !request ? null : { id: request.id, text });
   const [busy, setBusy] = useState(false);
   /** What the last press said, when what it said was that nothing was decided. */
   const [notConfirmed, setNotConfirmed] = useState<string | null>(null);
@@ -339,6 +346,9 @@ export function ApprovalSheet() {
             data-testid="approval-action"
             className="command-echo mono selectable"
             value={command}
+            // An agent whose runtime takes Tervin's answer as the decision runs its own
+            // command; an edited one could not be sent back, so the line is read-only.
+            readOnly={request.once_only === true}
             onChange={(e) => setEdited(e.target.value)}
             rows={Math.min(6, command.split("\n").length + 1)}
             // The one thing the call site overrides, and the component's own doc invites
@@ -720,7 +730,7 @@ export function ApprovalSheet() {
 
           <div className="grow" />
 
-          {edited !== null && edited !== request.action ? (
+          {edited !== null && edited !== request.action && request.once_only !== true ? (
             <button
               className="btn btn-lg"
               disabled={busy}
@@ -763,6 +773,7 @@ export function ApprovalSheet() {
                     : t("approval.acknowledgeTask")}
                 </button>
               )}
+              {request.available_scopes.some((sc) => sc.scope === "workspace") && (
               <button
                 className="btn btn-lg"
                 data-testid="approval-approve-workspace"
@@ -778,6 +789,12 @@ export function ApprovalSheet() {
                   ? t("approval.allowWorkspace")
                   : t("approval.acknowledgeWorkspace")}
               </button>
+              )}
+              {request.once_only === true && (
+                <span className="meta" data-testid="approval-once-only">
+                  {t("approval.onceOnly")}
+                </span>
+              )}
             </>
           )}
         </div>

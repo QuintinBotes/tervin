@@ -22,6 +22,7 @@ import {
   type ThreadView,
 } from "../lib/store";
 import { containsPane } from "../lib/panes";
+import { protocolLine } from "../lib/protocol";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import {
   applyEmacs,
@@ -273,6 +274,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
   // Guarded all the way down. A Thread can be observed before its metadata has
   // arrived, and reaching through a missing one takes the whole panel with it.
   const resolvedModel = thread?.info?.metadata?.model ?? null;
+  const protocol = protocolLine(thread?.info?.metadata?.protocol);
   const requestedModel = s.activeModel;
   const modelLine =
     resolvedModel && requestedModel && resolvedModel !== requestedModel
@@ -1059,6 +1061,7 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             </div>
           )}
           {caps && <CapabilityStrip caps={caps} />}
+          {protocol && <div className="meta selectable">{protocol}</div>}
           {liveSubagents.map((progress, i) => (
             <SubagentLine key={String(progress.tool_use_id ?? i)} progress={progress} />
           ))}
