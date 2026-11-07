@@ -2263,6 +2263,12 @@ export interface ContextBundle {
    */
   carried_briefing: string | null;
   omissions: string[];
+  /** Everything left out, in the order it was left out, in the words of `## Not included`. */
+  cut: string[];
+  /** `ceil(characters / 4)` of the prompt the host rendered; always shown with "about". */
+  tokens_estimate: number;
+  /** Set when the parts that are never cut are over the 2,000-token ceiling on their own. */
+  over_ceiling_by: number | null;
 }
 
 export interface HandoffResponse {
@@ -2270,6 +2276,15 @@ export interface HandoffResponse {
   prompt: string;
   summary: string;
   bundle: ContextBundle;
+  /**
+   * The host's name for this exact packet. Single use, gone when its Thread is forgotten,
+   * and the only thing a send may name the packet by: the webview never states a source
+   * Thread, a hash or whether the text was edited.
+   */
+  snapshot_id: string;
+  cut: string[];
+  tokens_estimate: number;
+  over_ceiling_by: number | null;
 }
 
 /**

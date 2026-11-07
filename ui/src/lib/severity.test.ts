@@ -67,6 +67,7 @@ const EVERY_KIND = [
   "subagent.progress",
   "subagent.finished",
   "runtime.unclassified",
+  "handoff.received",
 ];
 
 describe("what a Thread's timeline shouts about", () => {

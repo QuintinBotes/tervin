@@ -60,6 +60,8 @@ dirs = "6.0.0"
 # depends on, so the workspace lock file resolves one copy and this is a direct edge into
 # it rather than a new crate.
 sha2 = "0.11.0"
+# 128 random bits for a prepared packet's id; already locked through Tauri.
+getrandom = "0.3.4"
 
 # The embedded W3C WebDriver server that drives the app in E2E tests. Optional and
 # off by default: a shipped Tervin must not carry a socket that can script the

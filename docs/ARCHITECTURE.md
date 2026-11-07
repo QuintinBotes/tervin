@@ -70,7 +70,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 32 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 33 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -748,6 +748,27 @@ commit
 --amend` rewrites the commit it appears to add.
 `a_recognised_program_is_described_by_the_table_and_an_unrecognised_one_is_not` and
 `a_reason_that_grew_into_two_sentences_is_declined_rather_than_cut_in_half` hold both edges.
+
+## A prepared handoff packet is Tervin's record
+
+`tervin-app/src/handoff_snapshots.rs` keeps every packet `thread_handoff` builds, under an id of 128
+random bits, so that where a packet came from is never something the webview says. The send (spec 028
+stage 2) names the packet by that id and nothing else; it does not name a source Thread, a hash or
+whether the text was edited, and an id the webview was not given matches nothing. A snapshot is taken
+out when it is sent, so one preparation is one send, and at most eight are kept.
+
+A packet dies with its Thread, and the mechanism is one lock rather than care at call sites. Forget,
+forget all and the retention prune each run inside it, and so does `prepare_handoff`, from its read of
+the Thread to its insert. A forget therefore lands before the read, which finds no Thread, or after the
+insert, which it then removes. Two details hold that up. A Thread is proved by its row and not by its
+events, because a forgotten Thread whose agent is still running keeps appending events. The prune
+invalidates by the ids its own transaction deleted (`Store::prune_events_reporting`), because a
+still-running pump can write a pruned Thread's row back before anyone asks which rows are missing.
+`crates/tervin-app/tests/handoff_snapshots.rs` holds each, against a real store.
+
+`handoff.received` is the receipt stage 2 writes after a send whose bytes reached the runtime. It is
+in the vocabulary now so that stage's IPC change is one command rather than a vocabulary change too.
+No adapter's normaliser, pane observation or transcript maps onto it, so only the host can write one.
 
 ## Agent adapters
 

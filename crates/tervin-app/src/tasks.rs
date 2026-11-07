@@ -247,13 +247,14 @@ pub fn index_project(tasks: &Tasks, files: &FileIndex, root: &Path) -> Arc<Snaps
 pub fn prune_history(
     tasks: &Tasks,
     store: &Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
     days: u32,
 ) -> std::result::Result<usize, StoreError> {
     let id = tasks.start(
         TaskKind::HistoryRetention,
         format!("Prune agent history older than {days} days"),
     );
-    match store.prune_events(days) {
+    match snapshots.prune(store, days) {
         Ok(removed) => {
             tasks.succeeded(&id, Some(TaskProgress::new(removed as u64, "events")), None);
             Ok(removed)
@@ -402,7 +403,13 @@ mod tests {
         }
 
         let tasks = Tasks::new();
-        let removed = prune_history(&tasks, &store, 30).expect("the prune should succeed");
+        let removed = prune_history(
+            &tasks,
+            &store,
+            &crate::handoff_snapshots::HandoffSnapshots::default(),
+            30,
+        )
+        .expect("the prune should succeed");
         assert_eq!(removed, 2);
 
         let task = tasks

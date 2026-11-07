@@ -55,6 +55,10 @@ its own `tasks.md`:
 - [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
   a task came back as a recorded refusal; a thirteenth, failing test was cut from the packet; a derived
   exit code read as observed. All fixed with tests; the MVP itself waits on the review's amendments.
+- [x] 028 stage 1, Tervin owns a prepared packet (`plans/2026-11-07-028-stage1-snapshots.md`): a
+  snapshot under 128 random bits, single use, at most eight, removed with its Thread under one lock;
+  the packet cut to 2,000 tokens in a named order with every loss in `cut`; a carried history never
+  cut and refused over 8,000 characters; `handoff.received` in the vocabulary. Two review rounds.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

@@ -104,7 +104,14 @@ function backend(): void {
       carried_from: null,
       carried_briefing: null,
       omissions: ["nothing was run against the staging database"],
+      cut: [],
+      tokens_estimate: 0,
+      over_ceiling_by: null,
     },
+    snapshot_id: "0".repeat(32),
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
   });
 
   // The rest of the boundary is absent rather than stubbed, which is the harness's
@@ -370,7 +377,14 @@ describe("a briefing that has already moved once", () => {
         carried_from: carriedFrom,
         carried_briefing: null,
         omissions: [],
+        cut: [],
+        tokens_estimate: 0,
+        over_ceiling_by: null,
       },
+      snapshot_id: "0".repeat(32),
+      cut: [],
+      tokens_estimate: 0,
+      over_ceiling_by: null,
     });
   }
 

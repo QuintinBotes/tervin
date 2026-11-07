@@ -538,6 +538,21 @@ pub enum EventPayload {
     /// rather than dropped, and shown as unclassified rather than guessed at.
     #[serde(rename = "runtime.unclassified")]
     RuntimeUnclassified { source_type: String },
+
+    /// Tervin handed this Thread a packet it built, as the prompt `prompt_event_id` names.
+    ///
+    /// The receipt spec 028 reads back, and the only evidence of it: the text of a prompt, a
+    /// `## Packet` line or a hash inside it prove nothing, because anyone can type them. The
+    /// host writes this, and only after a send whose bytes were handed to the runtime; no
+    /// adapter's normaliser, pane observation or transcript maps onto it. It says where the
+    /// text came from and that it went, never that the agent read it. `edited` is the host's
+    /// own comparison of the bytes sent with the packet it prepared.
+    #[serde(rename = "handoff.received")]
+    HandoffReceived {
+        prompt_event_id: EventId,
+        edited: bool,
+        snapshot_built_at: Timestamp,
+    },
 }
 
 impl EventPayload {
@@ -575,6 +590,7 @@ impl EventPayload {
             Self::SubagentProgress { .. } => "subagent.progress",
             Self::SubagentFinished { .. } => "subagent.finished",
             Self::RuntimeUnclassified { .. } => "runtime.unclassified",
+            Self::HandoffReceived { .. } => "handoff.received",
         }
     }
 
@@ -624,6 +640,31 @@ impl EventPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_handoff_receipt_names_its_prompt_and_is_quiet() {
+        let prompt = EventId::new();
+        let payload = EventPayload::HandoffReceived {
+            prompt_event_id: prompt.clone(),
+            edited: false,
+            snapshot_built_at: crate::now(),
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["type"], "handoff.received");
+        assert_eq!(
+            json["prompt_event_id"],
+            serde_json::to_value(&prompt).unwrap()
+        );
+        assert_eq!(payload.kind(), "handoff.received");
+        let back: EventPayload = serde_json::from_value(json).unwrap();
+        assert!(matches!(
+            back,
+            EventPayload::HandoffReceived { edited: false, .. }
+        ));
+        // A receipt is a record, not news: it raises no Deck and announces no state.
+        assert!(!payload.is_notable());
+        assert_eq!(payload.announces_state(), None);
+    }
 
     #[test]
     fn a_finished_thread_announces_that_it_finished() {

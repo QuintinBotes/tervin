@@ -987,6 +987,8 @@ pub struct AppState {
     /// saved configurations, the other is the running sessions themselves.
     pub terminal_profiles: RwLock<TerminalProfileConfig>,
     pub threads: RwLock<HashMap<ThreadId, ThreadRuntime>>,
+    /// Packets prepared and not yet sent, behind the lock every Thread deletion takes.
+    pub handoff_snapshots: crate::handoff_snapshots::HandoffSnapshots,
     /// Worktrees Tervin created for Threads and has not removed.
     ///
     /// Two jobs, and the second is the reason it is a registry rather than a field
@@ -1151,8 +1153,9 @@ impl AppState {
         // The registry exists before the state that owns it, because the first task
         // Tervin performs is the prune immediately below.
         let tasks = crate::tasks::Tasks::new();
+        let handoff_snapshots = crate::handoff_snapshots::HandoffSnapshots::default();
         if retention > 0 {
-            match crate::tasks::prune_history(&tasks, &store, retention) {
+            match crate::tasks::prune_history(&tasks, &store, &handoff_snapshots, retention) {
                 Ok(0) => {}
                 Ok(removed) => {
                     tracing::info!("pruned {removed} agent events older than {retention} days")
@@ -1269,6 +1272,7 @@ impl AppState {
             profiles: RwLock::new(profiles),
             terminal_profiles: RwLock::new(terminal_profiles),
             threads: RwLock::new(HashMap::new()),
+            handoff_snapshots,
             worktrees: RwLock::new(HashMap::new()),
             open_files: crate::open_files::OpenFiles::new(),
             spill_dir,

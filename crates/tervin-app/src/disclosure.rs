@@ -682,6 +682,17 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
         // could not classify is a hole in the record, and a reader told nothing about it
         // would read the timeline as complete.
         EventPayload::RuntimeUnclassified { source_type } => json!({ "source_type": source_type }),
+
+        // Ids, a flag and a time: nothing of the packet's text, which its prompt row governs.
+        EventPayload::HandoffReceived {
+            prompt_event_id,
+            edited,
+            snapshot_built_at,
+        } => json!({
+            "prompt_event_id": prompt_event_id,
+            "edited": edited,
+            "snapshot_built_at": snapshot_built_at,
+        }),
     })
 }
 

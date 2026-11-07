@@ -1401,6 +1401,16 @@ impl Store {
     /// an agent transcript is large and stops being useful quickly. Treating them the
     /// same would either throw away the valuable half or keep the expensive one forever.
     pub fn prune_events(&self, days: u32) -> Result<usize> {
+        self.prune_events_reporting(days)
+            .map(|(removed, _)| removed)
+    }
+
+    /// [`Self::prune_events`], and the Threads whose rows it deleted.
+    ///
+    /// Named inside the transaction that deletes them, because a caller asking afterwards
+    /// which rows survived can be answered by a row a still-running pump has upserted again
+    /// since: what has to be invalidated is what this prune deleted, not what is absent now.
+    pub fn prune_events_reporting(&self, days: u32) -> Result<(usize, Vec<ThreadId>)> {
         let cutoff = tervin_core::now() - chrono::Duration::days(days as i64);
         let cutoff = rfc3339(&cutoff);
 
@@ -1425,7 +1435,7 @@ impl Store {
             .prepare_cached("SELECT 1 FROM events WHERE ts < ?1 LIMIT 1")?
             .exists(params![cutoff])?;
         if !anything {
-            return Ok(0);
+            return Ok((0, Vec::new()));
         }
 
         let tx = conn.transaction()?;
@@ -1443,13 +1453,19 @@ impl Store {
         let removed = tx.execute("DELETE FROM events WHERE ts < ?1", params![cutoff])?;
 
         // A Thread with no remaining events is a title and nothing else.
-        tx.execute(
-            "DELETE FROM threads WHERE id NOT IN              (SELECT DISTINCT thread_id FROM events WHERE thread_id IS NOT NULL)",
-            [],
-        )?;
+        let orphaned = "FROM threads WHERE id NOT IN \
+             (SELECT DISTINCT thread_id FROM events WHERE thread_id IS NOT NULL)";
+        let threads: Vec<ThreadId> = tx
+            .prepare(&format!("SELECT id {orphaned}"))?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(ThreadId::from)
+            .collect();
+        tx.execute(&format!("DELETE {orphaned}"), [])?;
 
         tx.commit()?;
-        Ok(removed)
+        Ok((removed, threads))
     }
 
     /// A Thread's timeline in insertion order.
@@ -1648,6 +1664,17 @@ impl Store {
     ///
     /// A trace's missing-history notice must not turn malformed JSON into a claim
     /// that the Thread row is gone.
+    /// How many events are stored for a Thread, readable or not.
+    pub fn thread_event_count(&self, id: &ThreadId) -> Result<usize> {
+        let conn = self.conn.lock();
+        let n: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM events WHERE thread_id = ?1",
+            params![id.as_str()],
+            |r| r.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
     pub fn thread_exists(&self, id: &ThreadId) -> Result<bool> {
         let conn = self.conn.lock();
         Ok(conn.query_row(

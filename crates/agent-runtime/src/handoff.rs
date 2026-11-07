@@ -7,7 +7,7 @@
 //!
 //! Tervin already has the one thing that makes a real handoff possible: a
 //! provider-neutral event stream. Every Thread, whichever agent produced it, is the
-//! same 32 events. A bundle is that stream turned into something another agent can
+//! same 33 events. A bundle is that stream turned into something another agent can
 //! read.
 //!
 //! ## Why it is prose, not a data structure
@@ -103,14 +103,50 @@ const H_REFUSED: &str = "## Refused actions";
 /// overwriting it with the latest is the difference between a chain and a rumour.
 const CARRIED_SUFFIX: &str = " (carried from an earlier handoff; it happened to ";
 
-/// How much of an earlier briefing is carried when its sections cannot be read back.
+/// The most earlier-handoff history a packet may carry, in characters.
 ///
-/// Four thousand characters is roughly one screen of prose and about a thousand tokens.
-/// The number is a ceiling on the compounding case rather than a judgement about one
-/// document: a chain that carried each briefing whole would double in size at every hop,
-/// and by the fourth agent the handoff would be mostly its own history. Truncation says
-/// so in `omissions`, so a reader who needs the rest knows to ask for it.
-const CARRIED_BRIEFING: usize = 4_000;
+/// Eight thousand characters is one whole packet's ceiling (2,000 tokens at four characters
+/// each), so the history of earlier hops can never be more than the packet it rides in. It is
+/// a refusal and not a cut (redesign R2.4): an edited briefing cannot be taken apart, may hold
+/// refusals, and a chain that kept its first 8,000 characters would drop the near end of the
+/// history. Over it, the host refuses to build the packet and says why.
+pub const MAX_CARRIED_BRIEFING: usize = 8_000;
+
+/// The packet's ceiling, in estimated tokens.
+///
+/// Two screens: one for this Thread's record and one for what came across, because a person
+/// reads and consents to every byte before it is sent (spec 028 US1, Decision 3), a document
+/// past two screens is one that gets pressed through unread, and it is what the receiving
+/// model spends before it reads a single instruction.
+pub const PACKET_CEILING_TOKENS: usize = 2_000;
+
+/// Characters per estimated token.
+///
+/// A count anyone can redo from the text, not a tokenizer's: every runtime counts its own
+/// way, so the interface always says "about" beside it. Four is the ratio this module already
+/// used for the carried history.
+pub const CHARS_PER_TOKEN: usize = 4;
+
+/// How many lines of one command's output are kept, beside [`OUTPUT_EXCERPT`]'s characters.
+const EXCERPT_LINES: usize = 8;
+
+/// What `fit` keeps when it cuts: the commands, files and failing excerpts a reader needs
+/// first, and the most of the last message and the task a screen can hold beside them.
+const FIT_COMMANDS: usize = 6;
+const FIT_FILES: usize = 6;
+const FIT_FAILING_EXCERPTS: usize = 3;
+const FIT_LAST_MESSAGE: usize = 1_000;
+const FIT_TASK: usize = 1_200;
+
+/// The heading and first paragraph a carried briefing is rendered under, written and read
+/// back from one literal so a nested history survives a well-formed hop (redesign R2.4).
+const H_CARRIED: &str = "## The briefing this Thread began with";
+const CARRIED_INTRO: &str = "This Thread was itself picked up from another agent, and the \
+handoff it was given had been edited before it was sent, so it could not be taken apart and \
+is reproduced whole. Read it as history of history.";
+
+/// Between two carried histories, oldest first.
+const CARRIED_SEPARATOR: &str = "\n\n---\n\n";
 
 /// Who stopped an action.
 ///
@@ -260,10 +296,23 @@ pub struct ContextBundle {
     /// The honest fallback, and the reason it exists is that a user is invited to edit a
     /// briefing before sending it. An edited one still contains the record; what it has
     /// lost is the headings that let this module lift the two load-bearing parts out. So
-    /// it travels whole, truncated to [`CARRIED_BRIEFING`], under a heading of its own.
+    /// it travels whole, under a heading of its own, and is never cut: a packet whose carried
+    /// history is over [`MAX_CARRIED_BRIEFING`] is refused by the host instead.
     pub carried_briefing: Option<String>,
     /// What this bundle does not contain, stated so nothing is assumed.
     pub omissions: Vec<String>,
+    /// Every part of the record left out, in the order it was left out, in the same words as
+    /// its `## Not included` line: the list caps of [`Self::from_events`], then the cuts of
+    /// [`Self::fit`]. Empty when the whole record is here.
+    #[serde(default)]
+    pub cut: Vec<String>,
+    /// `ceil(characters / 4)` of the prompt [`Self::fit`] rendered.
+    #[serde(default)]
+    pub tokens_estimate: usize,
+    /// By how many estimated tokens the packet is still over the ceiling after every cut, when
+    /// the parts that are never cut are larger than the ceiling on their own.
+    #[serde(default)]
+    pub over_ceiling_by: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -389,12 +438,12 @@ impl ContextBundle {
                     };
                     if let Some(last) = target {
                         if last.excerpt.is_none() {
-                            let (text, cut) = truncate(excerpt, OUTPUT_EXCERPT);
+                            let (text, cut) = excerpt_of(excerpt);
                             output_truncated |= cut;
                             last.excerpt = Some(text);
                         }
                     } else {
-                        let (text, cut) = truncate(excerpt, OUTPUT_EXCERPT);
+                        let (text, cut) = excerpt_of(excerpt);
                         output_truncated |= cut;
                         bundle.commands.push(CommandRecord {
                             command: "(output with no recorded command)".into(),
@@ -491,9 +540,7 @@ impl ContextBundle {
             ));
         }
         if output_truncated {
-            bundle
-                .omissions
-                .push("full command output; only excerpts are included".into());
+            bundle.left_out("full command output; only excerpts are included".into());
         }
         // Tests over the cap keep every failure first, then the earliest passes: a failing
         // test is the one fact the next agent most needs, and the cap used to drop the
@@ -518,9 +565,7 @@ impl ContextBundle {
                 })
                 .map(|(t, _)| t)
                 .collect();
-            bundle
-                .omissions
-                .push(format!("{} further tests", test_failed.len() - kept.len()));
+            bundle.left_out(format!("{} further tests", test_failed.len() - kept.len()));
             bundle.tests = kept;
         }
         for (label, list) in [
@@ -528,10 +573,10 @@ impl ContextBundle {
             ("problems", &mut bundle.problems),
         ] {
             if list.len() > MAX_ITEMS {
-                bundle
-                    .omissions
-                    .push(format!("{} further {label}", list.len() - MAX_ITEMS));
+                let line = format!("{} further {label}", list.len() - MAX_ITEMS);
                 list.truncate(MAX_ITEMS);
+                bundle.omissions.push(line.clone());
+                bundle.cut.push(line);
             }
         }
         // Refusals are bounded separately and from the *end*, which is the opposite of
@@ -541,14 +586,14 @@ impl ContextBundle {
         // reading this is about to walk into and keep what a predecessor-of-a-
         // predecessor hit. Cutting the head keeps the near walls.
         if bundle.refusals.len() > MAX_ITEMS {
-            bundle.omissions.push(format!(
+            bundle.left_out(format!(
                 "{} earlier refusals, which happened further back in the chain",
                 bundle.refusals.len() - MAX_ITEMS
             ));
             bundle.refusals = bundle.refusals.split_off(bundle.refusals.len() - MAX_ITEMS);
         }
         if bundle.commands.len() > MAX_ITEMS {
-            bundle.omissions.push(format!(
+            bundle.left_out(format!(
                 "{} earlier commands",
                 bundle.commands.len() - MAX_ITEMS
             ));
@@ -598,12 +643,12 @@ impl ContextBundle {
         // must not swallow.
         // A heading this document writes once, written twice, is a record two hands have
         // touched: which copy is Tervin's cannot be told, so neither is lifted.
-        let twice = [H_TASK, H_WHERE, H_REFUSED]
+        let twice = [H_TASK, H_WHERE, H_REFUSED, H_CARRIED]
             .iter()
             .any(|h| text.lines().filter(|l| l.trim_end() == *h).count() > 1);
         let where_ = if twice { None } else { section(text, H_WHERE) };
         let Some(where_) = where_ else {
-            self.carried_briefing = Some(truncate(text, CARRIED_BRIEFING).0);
+            self.carry(text.to_string());
             self.omissions.push(
                 "the record inside the earlier briefing this Thread began with: its \
                  headings had been edited, so it is included whole below"
@@ -613,6 +658,14 @@ impl ContextBundle {
         };
         let origin = worked_on_by(&where_);
         let refusals = section(text, H_REFUSED);
+        // The earlier packet's own carried history, which dropping here would lose for good
+        // on a well-formed hop: it is older than anything this Thread did, so it travels on.
+        if let Some(nested) = section(text, H_CARRIED) {
+            let nested = nested.strip_prefix(CARRIED_INTRO).unwrap_or(&nested).trim();
+            if !nested.is_empty() {
+                self.carry(unescape_headings(nested));
+            }
+        }
 
         // Absent rather than empty when the earlier briefing had no task of its own: a
         // Thread nobody stated a task for is a real thing, and inventing one here would
@@ -736,7 +789,7 @@ impl ContextBundle {
                 if let Some(excerpt) = &record.excerpt {
                     // Indented rather than fenced: a fence inside the output would
                     // close the block early.
-                    for line in excerpt.lines().take(8) {
+                    for line in excerpt.lines() {
                         out.push_str(&format!("      {line}\n"));
                     }
                 }
@@ -815,7 +868,7 @@ impl ContextBundle {
         if let Some(message) = &self.last_message {
             out.push_str(&format!(
                 "## What it said last\n\n{}\n\n",
-                escape_headings(truncate(message, 2000).0.trim())
+                escape_headings(message.trim())
             ));
         }
 
@@ -823,12 +876,7 @@ impl ContextBundle {
         // oldest thing in the document, and the agent reading this needs the near end of
         // the work before the far end of it.
         if let Some(briefing) = &self.carried_briefing {
-            out.push_str(
-                "## The briefing this Thread began with\n\nThis Thread was itself picked \
-                 up from another agent, and the handoff it was given had been edited \
-                 before it was sent, so it could not be taken apart and is reproduced \
-                 whole. Read it as history of history.\n\n",
-            );
+            out.push_str(&format!("{H_CARRIED}\n\n{CARRIED_INTRO}\n\n"));
             out.push_str(&escape_headings(briefing.trim()));
             out.push_str("\n\n");
         }
@@ -842,6 +890,156 @@ impl ContextBundle {
         }
 
         out
+    }
+
+    /// Bring the packet under [`PACKET_CEILING_TOKENS`], cutting in a fixed order and naming
+    /// every cut.
+    ///
+    /// Renders, measures, and while over the ceiling applies the next cut, re-rendering after
+    /// each: (1) excerpts of every command but the last three that failed; (2) commands beyond
+    /// the last six; (3) files beyond six; (4) the last message to 1,000 characters; (5) the
+    /// task to 1,200. The carried history, the refusals, the tests and `## Not included` are
+    /// never cut (spec 028 US1, redesign R2.4), so a packet can still be over when every cut is
+    /// spent, and [`Self::over_ceiling_by`] then says by how much. Each cut is written to both
+    /// [`Self::cut`] and [`Self::omissions`] in the words a reader sees.
+    pub fn fit(&mut self) {
+        let limit = PACKET_CEILING_TOKENS * CHARS_PER_TOKEN;
+        let over = |b: &Self| b.to_prompt().chars().count() > limit;
+        // Which commands lost their excerpt to cut 1, kept in step when cut 2 drops commands,
+        // so "excerpts of M commands" counts only commands still shown.
+        let mut lost = vec![false; self.commands.len()];
+        let mut excerpts_cut = false;
+
+        if over(self) {
+            let failing: Vec<usize> = self
+                .commands
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.exit_code.is_some_and(|code| code != 0))
+                .map(|(i, _)| i)
+                .collect();
+            let keep = &failing[failing.len().saturating_sub(FIT_FAILING_EXCERPTS)..];
+            for (i, record) in self.commands.iter_mut().enumerate() {
+                if !keep.contains(&i) && record.excerpt.take().is_some() {
+                    lost[i] = true;
+                }
+            }
+            excerpts_cut = lost.iter().any(|l| *l);
+            if excerpts_cut {
+                self.left_out(excerpts_line(&lost));
+            }
+        }
+        if over(self) && self.commands.len() > FIT_COMMANDS {
+            let dropped = self.commands.len() - FIT_COMMANDS;
+            let before = excerpts_line(&lost);
+            self.commands.drain(..dropped);
+            lost.drain(..dropped);
+            self.grow_count(" earlier commands", dropped);
+            // Recounted over the commands still shown. The number can only fall, so the
+            // line only gets shorter and no render measured above is exceeded.
+            if excerpts_cut {
+                let after = lost.iter().any(|l| *l).then(|| excerpts_line(&lost));
+                for list in [&mut self.omissions, &mut self.cut] {
+                    if let Some(at) = list.iter().position(|l| *l == before) {
+                        match &after {
+                            Some(line) => list[at] = line.clone(),
+                            None => {
+                                list.remove(at);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if over(self) && self.files_touched.len() > FIT_FILES {
+            let dropped = self.files_touched.len() - FIT_FILES;
+            self.files_touched.truncate(FIT_FILES);
+            self.grow_count(" further files", dropped);
+        }
+        if over(self) {
+            if let Some(message) = &self.last_message {
+                let (text, cut) = truncate(message, FIT_LAST_MESSAGE);
+                if cut {
+                    self.last_message = Some(text);
+                    self.left_out("the last message, cut at 1,000 characters".into());
+                }
+            }
+        }
+        if over(self) {
+            if let Some(task) = &self.task {
+                let (text, cut) = truncate(task, FIT_TASK);
+                if cut {
+                    self.task = Some(text);
+                    self.left_out(
+                        "the task, cut at 1,200 characters; the Thread's first prompt holds the \
+                         rest"
+                            .into(),
+                    );
+                }
+            }
+        }
+
+        let chars = self.to_prompt().chars().count();
+        self.tokens_estimate = chars.div_ceil(CHARS_PER_TOKEN);
+        self.over_ceiling_by = self
+            .tokens_estimate
+            .checked_sub(PACKET_CEILING_TOKENS)
+            .filter(|by| *by > 0);
+    }
+
+    /// The length, in characters, of the earlier-handoff history this packet would carry.
+    ///
+    /// The host refuses to build a packet when this is over [`MAX_CARRIED_BRIEFING`].
+    pub fn carried_len(&self) -> usize {
+        self.carried_briefing
+            .as_ref()
+            .map_or(0, |c| c.chars().count())
+    }
+
+    /// One more thing left out, said in both places a reader looks.
+    fn left_out(&mut self, line: String) {
+        self.omissions.push(line.clone());
+        self.cut.push(line);
+    }
+
+    /// Add `more` to the count in the entry ending in `suffix`, or write one, so a later cut
+    /// and an earlier cap of the same list are one line with one number.
+    fn grow_count(&mut self, suffix: &str, more: usize) {
+        let mut found = false;
+        for list in [&mut self.omissions, &mut self.cut] {
+            if let Some(entry) = list.iter_mut().find(|l| l.ends_with(suffix)) {
+                let earlier: usize = entry
+                    .strip_suffix(suffix)
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                *entry = format!("{}{suffix}", earlier + more);
+                found = true;
+            }
+        }
+        if !found {
+            self.left_out(format!("{more}{suffix}"));
+        }
+    }
+
+    /// Keep an earlier history whole, after any already held, oldest first.
+    ///
+    /// Once the history is over [`MAX_CARRIED_BRIEFING`] the host refuses the packet whatever
+    /// else arrives, so later histories are not appended: a Thread that received hundreds of
+    /// briefings would otherwise copy the whole growing text at each one.
+    fn carry(&mut self, text: String) {
+        // Bytes first: a history over four bytes per character of the limit is over it in
+        // characters too, so the count below only ever walks a bounded string.
+        let over = |text: &str| {
+            text.len() > 4 * MAX_CARRIED_BRIEFING || text.chars().count() > MAX_CARRIED_BRIEFING
+        };
+        match &mut self.carried_briefing {
+            Some(earlier) if over(earlier) => {}
+            Some(earlier) => {
+                earlier.push_str(CARRIED_SEPARATOR);
+                earlier.push_str(&text);
+            }
+            None => self.carried_briefing = Some(text),
+        }
     }
 
     /// A one-line description for the UI.
@@ -899,7 +1097,7 @@ fn is_briefing(text: &str) -> bool {
 fn escape_headings(text: &str) -> String {
     text.lines()
         .map(|line| {
-            if line.trim_start().starts_with("## ") || line.trim_start().starts_with("\\## ") {
+            if reads_as_heading(line) {
                 format!("\\{line}")
             } else {
                 line.to_string()
@@ -909,14 +1107,23 @@ fn escape_headings(text: &str) -> String {
         .join("\n")
 }
 
+/// A heading, or a heading behind any number of escaping backslashes: the one test both
+/// directions use, so a line escaped on one hop is unescaped exactly once on the next.
+///
+/// Whitespace and backslashes are stripped together, in any mix, so a line that reads as a
+/// heading still does with one more backslash in front of it: that is what lets unescaping
+/// strip only what escaping added.
+fn reads_as_heading(line: &str) -> bool {
+    line.trim_start_matches(|c: char| c.is_whitespace() || c == '\\')
+        .starts_with("## ")
+}
+
 /// The inverse of [`escape_headings`], for text lifted back out of a section.
 fn unescape_headings(text: &str) -> String {
     text.lines()
         .map(|line| {
             line.strip_prefix('\\')
-                .filter(|rest| {
-                    rest.trim_start().starts_with("## ") || rest.trim_start().starts_with("\\## ")
-                })
+                .filter(|rest| reads_as_heading(rest))
                 .unwrap_or(line)
         })
         .collect::<Vec<_>>()
@@ -1029,6 +1236,24 @@ fn describe_outcome(state: ThreadState) -> String {
 }
 
 /// Truncate on a character boundary, reporting whether it cut.
+/// One command's output as a packet stores it: at most [`EXCERPT_LINES`] lines and
+/// [`OUTPUT_EXCERPT`] characters, and whether either bound cut anything.
+fn excerpts_line(lost: &[bool]) -> String {
+    format!(
+        "excerpts of {} commands",
+        lost.iter().filter(|l| **l).count()
+    )
+}
+
+fn excerpt_of(output: &str) -> (String, bool) {
+    let lines: Vec<&str> = output.lines().collect();
+    let (text, cut) = truncate(
+        &lines[..lines.len().min(EXCERPT_LINES)].join("\n"),
+        OUTPUT_EXCERPT,
+    );
+    (text, cut || lines.len() > EXCERPT_LINES)
+}
+
 fn truncate(text: &str, max: usize) -> (String, bool) {
     if text.chars().count() <= max {
         return (text.to_string(), false);
@@ -1717,6 +1942,270 @@ mod tests {
         assert_eq!(
             bundle.files_touched,
             vec!["src/a.rs", "src/m.rs", "src/z.rs"]
+        );
+    }
+
+    /// A command with its output and completion, as an adapter streams them.
+    fn ran(name: &str, output: &str, exit_code: i32) -> [TervinEvent; 3] {
+        [
+            event(EventPayload::CommandStarted {
+                command: name.into(),
+                block_id: None,
+            }),
+            event(EventPayload::CommandOutput {
+                stream: tervin_core::events::OutputStream::Stdout,
+                excerpt: output.into(),
+                block_id: None,
+            }),
+            event(EventPayload::CommandCompleted {
+                command: name.into(),
+                exit_code,
+                duration_ms: 1,
+                exit_code_reported: true,
+                block_id: None,
+            }),
+        ]
+    }
+
+    fn not_included(prompt: &str) -> Vec<String> {
+        section(prompt, "## Not included")
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| l.strip_prefix("- "))
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn a_packet_over_the_ceiling_is_cut_in_the_named_order_and_says_what_it_cut() {
+        let mut events = Vec::new();
+        for i in 0..40 {
+            let code = if i >= 38 { 1 } else { 0 };
+            events.extend(ran(&format!("step{i:02}"), &"x".repeat(600), code));
+        }
+        for action in ["rm -rf build", "git push --force"] {
+            events.push(event(EventPayload::PermissionDenied {
+                request_id: None,
+                action: action.into(),
+                authority: DecisionAuthority::Tervin,
+                reason: Some("not here".into()),
+            }));
+        }
+        events.push(event(EventPayload::AgentMessage {
+            text: "m".repeat(3_000),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        }));
+        let mut bundle = ContextBundle::from_events(&events);
+        bundle.fit();
+        let prompt = bundle.to_prompt();
+
+        assert!(
+            prompt.chars().count() <= 8_000,
+            "{}",
+            prompt.chars().count()
+        );
+        assert_eq!(bundle.tokens_estimate, prompt.chars().count().div_ceil(4));
+        assert_eq!(bundle.over_ceiling_by, None);
+        let named = not_included(&prompt);
+        for cut in &bundle.cut {
+            assert!(named.contains(cut), "{cut} not named in {named:?}");
+        }
+        // Fit's own cuts land in its order, after the caps `from_events` applied.
+        let order = ["excerpts of ", "the last message", "the task"];
+        let ranks: Vec<usize> = bundle
+            .cut
+            .iter()
+            .filter_map(|c| order.iter().position(|o| c.starts_with(o)))
+            .collect();
+        assert!(ranks.windows(2).all(|w| w[0] < w[1]), "{:?}", bundle.cut);
+        assert!(
+            bundle.cut.iter().any(|c| c.starts_with("excerpts of ")),
+            "{:?}",
+            bundle.cut
+        );
+        let dropped = bundle
+            .commands
+            .iter()
+            .filter(|c| c.excerpt.is_none())
+            .count();
+        assert!(
+            named.contains(&format!("excerpts of {dropped} commands")),
+            "{named:?}"
+        );
+        let rendered = bundle.commands.len();
+        assert!(
+            named.contains(&format!("{} earlier commands", 40 - rendered)),
+            "{named:?}"
+        );
+        assert!(prompt.contains("rm -rf build") && prompt.contains("git push --force"));
+        // Both failing commands keep their excerpts.
+        for failing in ["step38", "step39"] {
+            let record = bundle
+                .commands
+                .iter()
+                .find(|c| c.command == failing)
+                .unwrap();
+            assert!(record.excerpt.is_some(), "{failing} lost its excerpt");
+        }
+    }
+
+    #[test]
+    fn a_packet_under_the_ceiling_is_not_cut() {
+        let mut events = Vec::new();
+        for i in 0..12 {
+            events.extend(ran(&format!("step{i:02}"), &"y".repeat(80), 0));
+        }
+        let mut bundle = ContextBundle::from_events(&events);
+        bundle.fit();
+        assert!(bundle.cut.is_empty(), "{:?}", bundle.cut);
+        assert!(bundle.commands.iter().all(|c| c.excerpt.is_some()));
+        assert_eq!(bundle.over_ceiling_by, None);
+    }
+
+    #[test]
+    fn a_packet_still_over_after_every_cut_says_by_how_much() {
+        // The carried history is never cut, so one near the limit keeps a packet over the
+        // ceiling whatever else goes.
+        let history = "An earlier agent's edited briefing.\n".repeat(220);
+        let mut bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: format!("{BRIEFING_OPENING}\n\n{history}"),
+        })]);
+        bundle.fit();
+        let prompt = bundle.to_prompt();
+        assert!(
+            bundle.over_ceiling_by.is_some(),
+            "{}",
+            prompt.chars().count()
+        );
+        assert_eq!(
+            bundle.over_ceiling_by,
+            Some(prompt.chars().count().div_ceil(4) - PACKET_CEILING_TOKENS)
+        );
+        assert!(prompt.contains(history.trim()), "the history was cut");
+    }
+
+    #[test]
+    fn a_carried_briefing_is_never_truncated() {
+        let edited = format!("{BRIEFING_OPENING}\n\n{}", "word ".repeat(1_500));
+        let bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: edited.clone(),
+        })]);
+        assert_eq!(bundle.carried_briefing.as_deref(), Some(edited.as_str()));
+        assert_eq!(bundle.carried_len(), edited.chars().count());
+    }
+
+    #[test]
+    fn a_nested_carried_briefing_survives_a_well_formed_hop() {
+        // Hop 1: an edited briefing is carried whole. Hop 2: that packet arrives intact, and
+        // its carried history must travel on rather than vanish.
+        let edited = format!("{BRIEFING_OPENING}\n\nThe oldest history, edited by hand.");
+        let first = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: edited.clone(),
+        })]);
+        let second = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: first.to_prompt(),
+        })]);
+        assert_eq!(second.carried_briefing.as_deref(), Some(edited.as_str()));
+    }
+
+    #[test]
+    fn two_carried_histories_in_one_briefing_are_carried_whole_not_half() {
+        // Two copies of a heading Tervin writes once is a document two hands touched; the
+        // second carried section may hold refusals, so neither may be the one lifted.
+        let text = format!(
+            "{BRIEFING_OPENING}\n\n{H_WHERE}\n\nWorked on by Codex. It finished.\n\n\
+             {H_CARRIED}\n\n{CARRIED_INTRO}\n\nfirst history\n\n\
+             {H_CARRIED}\n\n{CARRIED_INTRO}\n\nsecond history, rm -rf refused"
+        );
+        let bundle =
+            ContextBundle::from_events(&[event(EventPayload::UserPrompted { text: text.clone() })]);
+        assert_eq!(bundle.carried_briefing.as_deref(), Some(text.as_str()));
+    }
+
+    #[test]
+    fn a_heading_behind_backslashes_survives_two_hops_unchanged() {
+        let lines = "## looks like a heading\n\\## once escaped\n\\\\## twice escaped\n\
+                     \\ \\\\## a backslash, a space, then two\n  \\## indented";
+        assert_eq!(unescape_headings(&escape_headings(lines)), lines);
+        let edited = format!("{BRIEFING_OPENING}\n\n{lines}");
+        let first = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: edited.clone(),
+        })]);
+        let second = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
+            text: first.to_prompt(),
+        })]);
+        assert_eq!(second.carried_briefing.as_deref(), Some(edited.as_str()));
+    }
+
+    #[test]
+    fn a_packet_cut_to_fit_is_never_over_the_ceiling_while_a_cut_remains() {
+        // Every size across the ceiling after cut 1: the excerpts line is written with its real
+        // count before the next measurement, so no finished packet exceeds a render the loop
+        // measured. Swept by one character so the boundary itself is crossed.
+        let mut at_the_edge = 0;
+        for message in 6_400..7_400 {
+            let mut events = Vec::new();
+            for i in 0..3 {
+                events.extend(ran(&format!("s{i}"), &"q".repeat(300), 0));
+            }
+            events.push(event(EventPayload::AgentMessage {
+                text: "m".repeat(message),
+                is_reasoning: false,
+                parent_tool_use_id: None,
+            }));
+            let mut bundle = ContextBundle::from_events(&events);
+            bundle.fit();
+            let chars = bundle.to_prompt().chars().count();
+            assert!(
+                chars <= PACKET_CEILING_TOKENS * CHARS_PER_TOKEN,
+                "{message}: {chars} {:?}",
+                bundle.cut
+            );
+            // Cut 1 alone brought it under, within a line's length of the ceiling: the case
+            // where a line written after the last measurement would have tipped it over.
+            if bundle.cut.iter().any(|c| c.starts_with("excerpts of "))
+                && bundle
+                    .last_message
+                    .as_ref()
+                    .is_some_and(|m| m.len() == message)
+                && chars > PACKET_CEILING_TOKENS * CHARS_PER_TOKEN - 30
+            {
+                at_the_edge += 1;
+            }
+        }
+        assert!(at_the_edge > 0, "the sweep never reached the ceiling");
+    }
+
+    #[test]
+    fn the_last_message_is_not_cut_outside_fit() {
+        let message = "z".repeat(3_000);
+        let bundle = ContextBundle::from_events(&[event(EventPayload::AgentMessage {
+            text: message.clone(),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        })]);
+        assert!(bundle.to_prompt().contains(&message));
+    }
+
+    #[test]
+    fn an_excerpt_over_its_line_bound_is_named() {
+        let events = ran("cargo test", &"line\n".repeat(20), 1);
+        let bundle = ContextBundle::from_events(&events);
+        assert_eq!(
+            bundle.commands[0]
+                .excerpt
+                .as_deref()
+                .unwrap()
+                .lines()
+                .count(),
+            8
+        );
+        assert!(bundle.omissions.iter().any(|o| o.contains("only excerpts")));
+        assert!(
+            bundle.cut.iter().any(|o| o.contains("only excerpts")),
+            "{:?}",
+            bundle.cut
         );
     }
 

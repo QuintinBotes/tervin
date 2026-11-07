@@ -4274,9 +4274,10 @@ pub fn rename_thread(
 /// user's files.
 #[tauri::command]
 pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -> Result<usize> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     let id = tervin_core::ThreadId::from(thread_id);
-    blocking(move || Ok(store.forget_thread(&id)?)).await
+    // Through the snapshots, so a packet prepared from this Thread goes with it.
+    blocking(move || Ok(state.handoff_snapshots.forget_thread(&state.store, &id)?)).await
 }
 
 /// Forget every Thread. Returns how many events were removed.
@@ -4284,8 +4285,8 @@ pub async fn thread_forget(state: State<'_, Arc<AppState>>, thread_id: String) -
 /// Blocks survive, for [`thread_forget`]'s reason.
 #[tauri::command]
 pub async fn threads_forget_all(state: State<'_, Arc<AppState>>) -> Result<usize> {
-    let store = state.store.clone();
-    blocking(move || Ok(store.forget_all_threads()?)).await
+    let state = state.inner().clone();
+    blocking(move || Ok(state.handoff_snapshots.forget_all(&state.store)?)).await
 }
 
 /// The Threads this project has run, most recently touched first.
@@ -4951,26 +4952,102 @@ pub async fn thread_handoff(
     state: State<'_, Arc<AppState>>,
     thread_id: String,
 ) -> Result<HandoffResponse> {
-    let store = state.store.clone();
+    let state = state.inner().clone();
     let id = ThreadId::from_external(thread_id);
-    blocking(move || {
-        // The whole stream: a partial one would produce a briefing that reads as
-        // complete.
-        let events = store.thread_events(&id, 50_000)?;
-        if events.is_empty() {
-            return Err(CommandError::new(
-                "no_events",
-                "This Thread has no recorded work to hand over.",
-            ));
-        }
-        let bundle = agent_runtime::ContextBundle::from_events(&events);
-        Ok(HandoffResponse {
-            prompt: bundle.to_prompt(),
-            summary: bundle.describe(),
-            bundle,
-        })
+    blocking(move || prepare_handoff(&state.store, &state.handoff_snapshots, &id)).await
+}
+
+/// How many of a Thread's events a packet is built from.
+///
+/// The whole stream in any Thread a person works in: a partial one produces a briefing that
+/// reads as complete, so a Thread longer than this says so in the packet rather than quietly
+/// handing over its oldest part.
+const HANDOFF_EVENT_LIMIT: usize = 50_000;
+
+/// Build a packet from a Thread and keep it as a snapshot, the body of `thread_handoff`.
+///
+/// Everything from the read of the Thread to the insert of its snapshot happens while holding
+/// the snapshots, which every deletion of a Thread's record also holds, so a packet is never
+/// kept for a Thread that has been forgotten. The Thread must have its row as well as events:
+/// a forgotten Thread whose agent is still running goes on appending events, and those prove
+/// nothing about the record the person asked to delete.
+pub fn prepare_handoff(
+    store: &block_engine::Store,
+    snapshots: &crate::handoff_snapshots::HandoffSnapshots,
+    id: &ThreadId,
+) -> Result<HandoffResponse> {
+    let mut held = snapshots.guard();
+    let no_record = || {
+        CommandError::new(
+            "no_events",
+            "This Thread has no recorded work to hand over.",
+        )
+    };
+    if !store.thread_exists(id)? {
+        return Err(no_record());
+    }
+    let (events, rows_read) = store.thread_events_read(id, HANDOFF_EVENT_LIMIT)?;
+    if events.is_empty() {
+        return Err(no_record());
+    }
+    let mut bundle = agent_runtime::ContextBundle::from_events(&events);
+
+    // Counted, not inferred from the page: an unreadable row still uses up the limit, and an
+    // event recorded after the read is not in this packet either.
+    let stored = store.thread_event_count(id)?;
+    let missing = stored.saturating_sub(events.len());
+    if missing > 0 {
+        let unreadable = rows_read - events.len();
+        let line = match (unreadable, stored > rows_read) {
+            (0, _) => format!(
+                "{missing} recorded events after the first {HANDOFF_EVENT_LIMIT}, or recorded \
+                 while this packet was built; it was built from the oldest"
+            ),
+            (n, false) => format!("{n} recorded events Tervin could not read"),
+            (n, true) => format!(
+                "{missing} recorded events: {n} Tervin could not read, and the rest came after \
+                 the first {HANDOFF_EVENT_LIMIT} or while this packet was built"
+            ),
+        };
+        bundle.omissions.push(line.clone());
+        bundle.cut.push(line);
+    }
+
+    let carried = bundle.carried_len();
+    if carried > agent_runtime::handoff::MAX_CARRIED_BRIEFING {
+        return Err(CommandError::new(
+            "carried_too_long",
+            format!(
+                "The earlier handoffs carried here are {carried} characters, more than a packet \
+                 holds. Nothing was sent; start the next agent from the task, or attach the \
+                 earlier packet as a file."
+            ),
+        ));
+    }
+
+    bundle.fit();
+    let prompt = bundle.to_prompt();
+    let snapshot =
+        crate::handoff_snapshots::Snapshot::new(id.clone(), prompt.clone()).map_err(|e| {
+            CommandError::new(
+                "no_random_id",
+                format!(
+                    "Tervin could not get a random id for this packet from the operating \
+                     system ({e}), so it kept nothing. Nothing was sent."
+                ),
+            )
+        })?;
+    let snapshot_id = snapshot.id.clone();
+    held.insert(snapshot);
+    Ok(HandoffResponse {
+        summary: bundle.describe(),
+        snapshot_id,
+        cut: bundle.cut.clone(),
+        tokens_estimate: bundle.tokens_estimate,
+        over_ceiling_by: bundle.over_ceiling_by,
+        prompt,
+        bundle,
     })
-    .await
 }
 
 #[derive(Debug, Serialize)]
@@ -4980,6 +5057,14 @@ pub struct HandoffResponse {
     /// One line for the UI.
     pub summary: String,
     pub bundle: agent_runtime::ContextBundle,
+    /// The id the send names this packet by. Single use, and gone when its Thread is.
+    pub snapshot_id: String,
+    /// Everything left out, in the words `## Not included` uses.
+    pub cut: Vec<String>,
+    /// `ceil(characters / 4)` of `prompt`.
+    pub tokens_estimate: usize,
+    /// Set when the parts that are never cut are over the ceiling on their own.
+    pub over_ceiling_by: Option<usize>,
 }
 
 /// Search past prompts and agent replies.
@@ -5136,8 +5221,14 @@ pub async fn history_set_retention(state: State<'_, Arc<AppState>>, days: u32) -
     if days == 0 {
         return Ok(0);
     }
-    let store = state.store.clone();
-    blocking(move || store.prune_events(days).map_err(CommandError::from)).await
+    let state = state.inner().clone();
+    blocking(move || {
+        state
+            .handoff_snapshots
+            .prune(&state.store, days)
+            .map_err(CommandError::from)
+    })
+    .await
 }
 
 #[tauri::command]

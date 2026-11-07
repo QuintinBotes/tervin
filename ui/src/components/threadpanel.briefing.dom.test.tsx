@@ -69,6 +69,9 @@ function bundle(over: Partial<api.ContextBundle> = {}): api.ContextBundle {
     carried_from: null,
     carried_briefing: null,
     omissions: [],
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
     ...over,
   };
 }
@@ -78,6 +81,10 @@ function answersWith(over: Partial<api.ContextBundle> = {}): void {
     prompt: BRIEFING,
     summary: SUMMARY,
     bundle: bundle(over),
+    snapshot_id: "0".repeat(32),
+    cut: [],
+    tokens_estimate: 0,
+    over_ceiling_by: null,
   });
 }
 

@@ -616,9 +616,22 @@ What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as
   established fact.
-- **Full command output**: bounded excerpts only.
+- **Full command output**: bounded excerpts only, eight lines and 600 characters each.
 - **Everything not in the event stream.** No scrollback, no file contents, no
   environment.
+
+A packet fits in about 2,000 tokens, counted as characters divided by four: two screens, one
+for this Thread's record and one for what came across, because you read every byte before it
+goes. When it is longer it is cut in a fixed order, and every cut is named under **Not
+included**: excerpts of all but the last three failing commands, then commands beyond the last
+six, files beyond six, the last message to 1,000 characters, and the task to 1,200. Refusals,
+tests and the history carried from earlier handoffs are never cut, so a packet can still be over
+after every cut, and it says by how much. A history of earlier handoffs over 8,000 characters is
+not cut either: Tervin refuses to build the packet and says to start the next agent from the task
+or attach the earlier packet as a file.
+
+Tervin keeps the packet it built, under an id only it issues, until eight newer ones have
+been prepared or its Thread is forgotten.
 
 A handoff taken from a Thread that is still working says so: *"It was still working
 (editing) when this handoff was taken, so its changes may be incomplete."*
@@ -641,7 +654,8 @@ once is listed once however far the work goes.
 That read-back is by exact heading and never by inference. A briefing lands in the
 composer so that you can edit it, and one whose headings you have rewritten is carried
 **whole**, under a heading of its own, with the omission list saying that is what
-happened. Nothing in the record is lost; only the filing is.
+happened. Nothing in the record is lost; only the filing is. That history travels on to
+every later hop, oldest first, and is never shortened.
 
 ### What a refusal in a briefing may claim
 
