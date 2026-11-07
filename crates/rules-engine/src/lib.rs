@@ -44,6 +44,6 @@ pub use classify::{
 };
 pub use explain::explain;
 pub use policy::{
-    default_rules, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope,
-    Decision, Effect, Pattern, PolicyRule, ResolveResult, RulesEngine,
+    default_rules, once_only_refusal, ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest,
+    ApprovalScope, Decision, Effect, Pattern, PolicyRule, ResolveResult, RulesEngine,
 };

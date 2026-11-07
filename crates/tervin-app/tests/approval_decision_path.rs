@@ -189,6 +189,51 @@ mod approval_decision_path {
     use super::*;
 
     #[test]
+    fn a_once_only_request_refuses_a_wider_answer_and_stays_waiting() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let ctx = ActionContext::user(ws.cwd.clone());
+        let request = match ws.state.rules.evaluate_with(
+            ORDINARY,
+            ActionKind::Command,
+            &ctx,
+            tervin_core::Answering::HumanOnce,
+        ) {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("a person was demanded and not asked: {other:?}"),
+        };
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            },
+        );
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert!(answer["command"].is_null(), "nothing may run: {answer}");
+        assert!(ws.decisions(ORDINARY).is_empty(), "no decision was taken");
+        assert!(
+            pending_request(&ws.state, &request.id).is_some(),
+            "the request must still be waiting"
+        );
+        assert_eq!(
+            tervin_app::commands::not_decided(&answer),
+            Some(tervin_app::commands::ONCE_ONLY_NOTICE)
+        );
+
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Once,
+            },
+        );
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert_eq!(ws.decisions(ORDINARY).len(), 1);
+    }
+
+    #[test]
     fn an_approval_answered_without_a_webview_writes_the_row_the_sheet_writes() {
         let _guard = one_at_a_time();
         let ws = Workspace::open();
@@ -954,6 +999,42 @@ mod approval_decision_path {
     /// `settings.touchid.dom.test.tsx`'s assertion about what the switch saves. A rename
     /// on one side alone leaves a switch that writes a row nothing reads, which behaves
     /// exactly like a gate that was never turned on.
+    #[test]
+    fn a_once_only_answer_it_cannot_take_asks_for_no_fingerprint() {
+        // Confirming an answer that will be refused would ask for a touch and then say no.
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        ws.require_touch_id();
+        let sensor = scripted(Verdict::Confirmed);
+        let ctx = ActionContext::user(ws.cwd.clone());
+        let request = match ws.state.rules.evaluate_with(
+            ELEVATED,
+            ActionKind::Command,
+            &ctx,
+            tervin_core::Answering::HumanOnce,
+        ) {
+            Decision::RequireApproval { request } => *request,
+            other => panic!("a person was demanded and not asked: {other:?}"),
+        };
+        let answer = resolve_request(
+            &ws.state,
+            request.id.as_str(),
+            ApprovalOutcome::Approve {
+                scope: ApprovalScope::Workspace,
+            },
+        );
+        assert_eq!(answer["result"], "once_only", "{answer}");
+        assert_eq!(
+            sensor.asked(),
+            0,
+            "a fingerprint was asked for a refused answer"
+        );
+        // The answer it takes is still confirmed as any High approval is.
+        let answer = resolve_request(&ws.state, request.id.as_str(), approve_once());
+        assert_eq!(answer["result"], "approved", "{answer}");
+        assert_eq!(sensor.asked(), 1);
+    }
+
     #[test]
     fn the_setting_the_panel_writes_is_the_setting_the_gate_reads() {
         assert_eq!(touch_id::SETTING_KEY, "security.touch_id_high_risk");

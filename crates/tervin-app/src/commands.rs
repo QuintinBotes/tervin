@@ -2900,6 +2900,15 @@ pub fn resolve_request(
     // `None` is a request the engine is not holding, which the arm below already answers
     // as `unknown`: there is nothing to gate and nothing to run.
     if let Some(request) = pending_request(state, &id) {
+        // An answer a once-only request does not take is refused before anyone is asked
+        // for a fingerprint: confirming an answer that cannot be put through would ask
+        // for a touch and then say no anyway. `resolve` checks again under its lock,
+        // which is the check that holds.
+        if request.once_only {
+            if let Some(reason) = rules_engine::once_only_refusal(&outcome) {
+                return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
+            }
+        }
         if let Some(refusal) = confirm_high_risk(state, &request, &outcome) {
             return refusal;
         }
@@ -2956,6 +2965,11 @@ pub fn resolve_request(
             ("re_evaluate", Some(command.clone()))
         }
         rules_engine::ResolveResult::Unknown => ("unknown", None),
+        // Not a decision, like `unconfirmed`: no audit row, nobody woken, and the request
+        // is still pending for an answer it does take.
+        rules_engine::ResolveResult::Refused { reason } => {
+            return serde_json::json!({ "result": ONCE_ONLY, "command": null, "reason": reason });
+        }
     };
 
     serde_json::json!({ "result": kind, "command": command })
@@ -2974,6 +2988,11 @@ pub fn resolve_request(
 /// which is what lets a word be added here without a build of the workspace that predates
 /// it recording a guess.
 pub const UNCONFIRMED: &str = "unconfirmed";
+
+/// What [`resolve_request`] answers when the answer was one a `once_only` request does
+/// not take: a wider scope, an edit or a rule. Wire vocabulary beside [`UNCONFIRMED`],
+/// and like it the absence of a decision: the request is still pending.
+pub const ONCE_ONLY: &str = "once_only";
 
 /// What [`resolve_request`] answers when nothing could be asked at all.
 ///
@@ -3172,6 +3191,11 @@ pub const NOT_CONFIRMED_NOTICE: &str =
     "Touch ID did not confirm that, so nothing was decided. The action has not run and \
      the request is still waiting in Tervin.";
 
+/// What [`ONCE_ONLY`] is told to somebody who answered outside the window.
+pub const ONCE_ONLY_NOTICE: &str =
+    "That request can only be approved once or denied, so nothing was decided. It is \
+     still waiting in Tervin.";
+
 /// What [`UNAVAILABLE`] is told to the same person.
 ///
 /// The half they can act on is where the machine's own answer is written down, so the
@@ -3193,6 +3217,7 @@ pub fn not_decided(answer: &serde_json::Value) -> Option<&'static str> {
     match answer["result"].as_str() {
         Some(UNCONFIRMED) => Some(NOT_CONFIRMED_NOTICE),
         Some(UNAVAILABLE) => Some(COULD_NOT_ASK_NOTICE),
+        Some(ONCE_ONLY) => Some(ONCE_ONLY_NOTICE),
         _ => None,
     }
 }

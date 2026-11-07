@@ -41,7 +41,7 @@ pub use ids::{
     RunId, SessionId, TabId, ThreadId, WorkspaceId,
 };
 pub use platform::{Platform, PlatformCapabilities, Support as PlatformSupport};
-pub use risk::{RiskAssessment, RiskCategory, RiskLevel};
+pub use risk::{Answering, RiskAssessment, RiskCategory, RiskLevel};
 pub use task::{Task, TaskKind, TaskProgress, TaskState};
 pub use thread::{AgentIdentity, ThreadState};
 pub use work::{ExecutionMode, GateKind, Isolation, RoleId, SpecId, SpecStatus, TaskId, Verdict};

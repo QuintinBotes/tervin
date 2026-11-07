@@ -428,11 +428,12 @@ pub enum DeadlineKind {
     AgentWaits,
     /// The wait has a timeout and the timeout is not a refusal.
     ///
-    /// A Claude Code hook waits about three and a half seconds and then **fails open**,
-    /// so an unanswered request of this kind is not a denial: the action proceeds. The
-    /// figure is Claude Code's own and is written here in prose rather than stored as a
-    /// number, because Tervin has not measured it and a number in a column would read as
-    /// one it had.
+    /// A Claude Code hook is held for a little under its timeout, about a minute from
+    /// 2.1.295 and a few seconds before, and then Tervin denies it. On an older release a
+    /// denial that arrives after the timeout is too late and the action proceeds, which is
+    /// the case this variant was named for; the stored word `fails_open` is kept so stored
+    /// rows still read. The figures are Claude Code's own and stay prose, not a number in a
+    /// column that would read as measured.
     FailsOpen,
 }
 

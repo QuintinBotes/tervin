@@ -138,3 +138,18 @@ impl RiskAssessment {
         self.level.always_confirm()
     }
 }
+
+/// Who may answer a request for permission.
+///
+/// `Policy` is every route Tervin has had: a deny rule, a standing grant, an allow rule
+/// or the classifier may answer before a person is asked. `HumanOnce` is for a caller
+/// whose runtime takes Tervin's answer as the decision itself, where an automatic allow
+/// would approve something nobody saw: only a deny rule answers it on its own, and
+/// otherwise a person does, for this one request, with no standing grant made from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answering {
+    #[default]
+    Policy,
+    HumanOnce,
+}
