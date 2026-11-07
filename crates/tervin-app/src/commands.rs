@@ -4509,9 +4509,9 @@ pub async fn thread_start(
 
 /// What a launch needs settled before anything is created: the profile, its secrets and an
 /// adapter for its runtime. Refusals here have touched nothing.
-pub(crate) struct ResolvedLaunch {
-    profile: agent_runtime::profile::AgentProfile,
-    runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
+pub struct ResolvedLaunch {
+    pub profile: agent_runtime::profile::AgentProfile,
+    pub runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
 }
 
 pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<ResolvedLaunch> {
@@ -5153,6 +5153,41 @@ pub async fn thread_handoff_send(
     target: HandoffTarget,
 ) -> Result<HandoffSent> {
     let state = state.inner();
+    send_handoff(
+        state,
+        snapshot_id,
+        text,
+        target,
+        // Announced whatever the send does next: a Thread started for a packet that then
+        // fails to go must still be visible, to be used or stopped.
+        |resolved, request| async {
+            launch_thread(state, &app, resolved, request, None, true)
+                .await
+                .map(|started| started.thread_id)
+        },
+        |receipt| {
+            let _ = app.emit("thread://event", receipt);
+        },
+    )
+    .await
+}
+
+/// The body of [`thread_handoff_send`], with the two things that need a window passed in: how
+/// a Thread is launched and registered, and how a receipt reaches the timeline. Tests drive it
+/// with an `AppState` of their own and a launcher that starts a real agent.
+pub async fn send_handoff<L, F>(
+    state: &Arc<AppState>,
+    snapshot_id: String,
+    text: String,
+    target: HandoffTarget,
+    launch: L,
+    emit: impl Fn(&tervin_core::TervinEvent),
+) -> Result<HandoffSent>
+where
+    L: FnOnce(ResolvedLaunch, ThreadStartRequest) -> F,
+    // The launched Thread's id, once it is registered in `state.threads`.
+    F: std::future::Future<Output = Result<String>>,
+{
     // Refusals that touch nothing come first; the packet is not taken for them.
     enum Ready {
         Launch(ResolvedLaunch, Box<ThreadStartRequest>),
@@ -5226,16 +5261,14 @@ pub async fn thread_handoff_send(
                 .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| "an earlier Thread".to_string());
             request.task_title = Some(format!("Handoff from {source}"));
-            // Announced whatever the send does next: a Thread started for a packet that then
-            // fails to go must still be visible, to be used or stopped.
-            let started = match launch_thread(state, &app, resolved, *request, None, true).await {
+            let started = match launch(resolved, *request).await {
                 Ok(started) => started,
                 Err(e) => {
                     let kept = taken.put_back();
                     return Err(not_sent(&e.message, kept));
                 }
             };
-            let session = match session_for(state, &started.thread_id) {
+            let session = match session_for(state, &started) {
                 Ok(session) => session,
                 Err(_) => {
                     let kept = taken.put_back();
@@ -5245,12 +5278,7 @@ pub async fn thread_handoff_send(
                     ));
                 }
             };
-            (
-                ThreadId::from_external(started.thread_id),
-                session,
-                identity,
-                true,
-            )
+            (ThreadId::from_external(started), session, identity, true)
         }
         Ready::Running(id, session, identity) => (id, session, identity, false),
     };
@@ -5258,15 +5286,19 @@ pub async fn thread_handoff_send(
     let delivered = deliver_handoff(&state.store, taken, &session, &to_thread, identity, text)
         .await
         .map_err(|mut e| {
+            // Said only where it is known: after "nothing was sent", the new Thread holds no
+            // packet; after "possibly sent", it may.
             if launched {
-                e.message.push_str(
-                    " A new Thread was started for it and is open, with nothing sent to it.",
-                );
+                e.message.push_str(if e.code == "handoff_not_sent" {
+                    " A new Thread was started for it, and nothing was sent to it."
+                } else {
+                    " A new Thread was started for it."
+                });
             }
             e
         })?;
     if let Some(receipt) = &delivered.receipt {
-        let _ = app.emit("thread://event", receipt);
+        emit(receipt);
     }
     Ok(delivered.sent)
 }
