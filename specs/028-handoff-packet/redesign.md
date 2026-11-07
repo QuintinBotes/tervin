@@ -231,3 +231,22 @@ and leave the destination list, and the "Sending to …" line then names the fir
 The send already went to the Thread chosen (its target was captured at the press), and the notice after
 it names that Thread, so only the line on screen during the send can be wrong. The fix is to keep the
 destination's label on the window when the send starts and show that.
+
+**Stages 1 and 2, Codex's confirming review at `dfda638`.** All seven findings of its last rounds
+closed. Two new P2, both fixed: list items (diagnostics, tests, paths, commands, excerpt lines,
+refusals, omissions) were rendered without `escape_headings`, so a multi-line diagnostic could put the
+receipt sentence on a line of its own in a packet with no receipt; every rendered item is escaped now
+(`a_multi_line_list_item_cannot_put_the_receipt_sentence_on_a_line_of_its_own`). And a handoff launch's
+title ("Handoff from …"), which the local adapter reports as the Thread's task, stood in for the
+packet's own task in the next packet; a packet's task now replaces a title
+(`a_thread_launched_for_a_handoff_hands_on_the_packets_task_not_its_title`).
+
+**Stages 1 to 3, Muse's confirming review at `dfda638`: GO for each.** Every earlier finding closed.
+Three new P3: two comments describing `cut` as "everything left out" (corrected to what it holds); the
+ACP tests returning early on a machine without `python3`, which CLAUDE.md asks of a test whose binary is
+absent and which is recorded here rather than changed; and list items rendered unescaped, the same
+finding as Codex's above, fixed with it.
+
+**Where the verdicts stand.** Stage 1: Codex GO after its last round's two findings were fixed (above),
+Muse GO. Stage 2: the same. Stage 3: Codex's diff findings fixed, Muse GO. Stage 4: Codex's diff
+findings fixed, Muse GO. Every finding of every review is fixed or recorded in this document.

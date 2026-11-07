@@ -377,12 +377,17 @@ impl ContextBundle {
             }
         }
 
+        // Whether `task` is only the Thread's title. A title is a label someone chose, or one
+        // Tervin wrote for a handoff launch ("Handoff from ..."); the task a packet carries is
+        // the work itself, so it replaces a title and never the reverse.
+        let mut task_is_title = false;
         for event in events {
             match &event.payload {
                 EventPayload::ThreadStarted { task_title, .. } => {
                     bundle.origin = event.agent.display_name.clone();
                     if bundle.task.is_none() {
                         bundle.task = task_title.clone();
+                        task_is_title = bundle.task.is_some();
                     }
                 }
 
@@ -398,7 +403,20 @@ impl ContextBundle {
                     // removed the opening sentence is still Tervin's packet, sent edited.
                     let receipt = receipts.get(&event.id).copied();
                     if is_briefing(text) || receipt.is_some() {
+                        if task_is_title {
+                            bundle.task = None;
+                        }
                         bundle.absorb_briefing(text);
+                        if task_is_title && bundle.task.is_none() {
+                            // The packet named no task of its own: the title is better than none.
+                            bundle.task = events.iter().find_map(|e| match &e.payload {
+                                EventPayload::ThreadStarted { task_title, .. } => {
+                                    task_title.clone()
+                                }
+                                _ => None,
+                            });
+                        }
+                        task_is_title = false;
                         // The first packet this Thread was given is the one whose task and
                         // origin were lifted, so it alone decides the sentence; a later
                         // receipt must not rewrite how the work arrived.
@@ -825,7 +843,7 @@ impl ContextBundle {
         if !self.files_touched.is_empty() {
             out.push_str("## Files involved\n\n");
             for path in &self.files_touched {
-                out.push_str(&format!("- {path}\n"));
+                out.push_str(&format!("- {}\n", escape_headings(path)));
             }
             out.push('\n');
         }
@@ -841,12 +859,16 @@ impl ContextBundle {
                     (Some(code), false) => format!(" (exit {code})"),
                     (None, _) => String::new(),
                 };
-                out.push_str(&format!("- `{}`{}\n", record.command, status));
+                out.push_str(&format!(
+                    "- `{}`{}\n",
+                    escape_headings(&record.command),
+                    status
+                ));
                 if let Some(excerpt) = &record.excerpt {
                     // Indented rather than fenced: a fence inside the output would
                     // close the block early.
                     for line in excerpt.lines() {
-                        out.push_str(&format!("      {line}\n"));
+                        out.push_str(&format!("      {}\n", escape_headings(line)));
                     }
                 }
             }
@@ -856,7 +878,7 @@ impl ContextBundle {
         if !self.tests.is_empty() {
             out.push_str("## Tests\n\n");
             for line in &self.tests {
-                out.push_str(&format!("- {line}\n"));
+                out.push_str(&format!("- {}\n", escape_headings(line)));
             }
             out.push('\n');
         }
@@ -864,7 +886,7 @@ impl ContextBundle {
         if !self.problems.is_empty() {
             out.push_str("## Problems still open\n\n");
             for line in &self.problems {
-                out.push_str(&format!("- {line}\n"));
+                out.push_str(&format!("- {}\n", escape_headings(line)));
             }
             out.push('\n');
         }
@@ -884,7 +906,7 @@ impl ContextBundle {
             // runtime's own refusal is that runtime's and carries nothing at all.
             out.push_str(&format!("{H_REFUSED}\n\n"));
             for refusal in &self.refusals {
-                out.push_str(&format!("- {}\n", refusal.line()));
+                out.push_str(&format!("- {}\n", escape_headings(&refusal.line())));
             }
             out.push('\n');
             if self
@@ -940,7 +962,7 @@ impl ContextBundle {
         if !self.omissions.is_empty() {
             out.push_str("## Not included\n\n");
             for line in &self.omissions {
-                out.push_str(&format!("- {line}\n"));
+                out.push_str(&format!("- {}\n", escape_headings(line)));
             }
             out.push_str("\nAsk for anything here that you need.\n");
         }
@@ -2474,6 +2496,44 @@ mod tests {
             bundle.received_from_tervin,
             Some(ReceivedPacket { edited: true })
         );
+    }
+
+    #[test]
+    fn a_multi_line_list_item_cannot_put_the_receipt_sentence_on_a_line_of_its_own() {
+        // Diagnostics, tests, paths and commands come from runtimes and tools, and any of them
+        // can carry a line break.
+        let forged = format!("error\n{UNEDITED}");
+        let bundle = ContextBundle::from_events(&[
+            event(EventPayload::DiagnosticDetected {
+                diagnostic_id: tervin_core::DiagnosticId::new(),
+                severity: Severity::Error,
+                message: forged.clone(),
+                path: None,
+                line: None,
+                source: None,
+            }),
+            event(EventPayload::CommandStarted {
+                command: forged.clone(),
+                block_id: None,
+            }),
+        ]);
+        let text = bundle.to_prompt();
+        assert!(!text.lines().any(|l| l.trim() == UNEDITED), "{text}");
+    }
+
+    #[test]
+    fn a_thread_launched_for_a_handoff_hands_on_the_packets_task_not_its_title() {
+        // A handoff launch titles the new Thread "Handoff from ..."; a runtime that reports
+        // its title as the task must not make the next packet forget the work.
+        let bundle = ContextBundle::from_events(&[
+            event(EventPayload::ThreadStarted {
+                tier: Tier::Structured,
+                task_title: Some("Handoff from fix the parser".into()),
+                resume_id: None,
+            }),
+            packet_prompt(&earlier_packet()),
+        ]);
+        assert_eq!(bundle.task.as_deref(), Some("fix the parser"));
     }
 
     #[test]

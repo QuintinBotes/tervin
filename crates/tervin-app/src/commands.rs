@@ -5087,7 +5087,8 @@ pub struct HandoffResponse {
     pub bundle: agent_runtime::ContextBundle,
     /// The id the send names this packet by. Single use, and gone when its Thread is.
     pub snapshot_id: String,
-    /// Everything left out, in the words `## Not included` uses.
+    /// What of this Thread's recorded events the packet left out, in the words `## Not included`
+    /// uses; that section also states what no packet ever holds, which is not listed here.
     pub cut: Vec<String>,
     /// `ceil(characters / 4)` of `prompt`.
     pub tokens_estimate: usize,

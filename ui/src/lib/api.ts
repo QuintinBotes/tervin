@@ -2263,7 +2263,10 @@ export interface ContextBundle {
    */
   carried_briefing: string | null;
   omissions: string[];
-  /** Everything left out, in the order it was left out, in the words of `## Not included`. */
+  /**
+   * What of this Thread's recorded events was left out, in order, in the words of `## Not
+   * included`; that section also says what no packet ever holds, which is not listed here.
+   */
   cut: string[];
   /** `ceil(characters / 4)` of the prompt the host rendered; always shown with "about". */
   tokens_estimate: number;
