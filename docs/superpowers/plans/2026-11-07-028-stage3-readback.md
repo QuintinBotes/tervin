@@ -65,3 +65,14 @@ Also held now: a receipt never makes a lifted refusal observed (`a_receipt_does_
 ## Verified (2026-11-07)
 
 Verified on the whole tree: fmt, clippy, lint, typecheck clean; cargo test 2433 passed, 0 failed; vitest 5332 passed, 7 failed, recorded as load: the load average was 225 to 250 (six `node -e for(;;){}` busy loops and two other projects' suites from other sessions), the failing set changed between runs, and all five files passed alone with one worker (88 of 88); none of them is in code these changes touch.
+
+## Muse's review of `0456bbf`: no-go, one P1 and one P3, both fixed
+
+- **P1, a forged receipt sentence republished verbatim inside carried history.** `reads_as_heading`
+  now also matches the start of Tervin's receipt sentence, so a copy of it in a task, a message or a
+  carried history is escaped exactly like a heading: kept, round-tripped, and never a bare line of the
+  next packet. `a_forged_receipt_sentence_in_carried_text_is_never_a_line_of_tervins` covers an edited
+  briefing carried whole and a well-formed packet hiding it in its own carried section.
+- **P3, two receipts for one prompt resolved last-wins.** "Edited" is never upgraded to "unedited", in
+  `handoff.rs` and on the timeline (`two_receipts_for_one_prompt_never_upgrade_edited_to_unedited`,
+  `never_upgrades_edited_to_unedited_when_two_receipts_name_one_prompt`).

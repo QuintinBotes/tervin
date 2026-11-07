@@ -362,17 +362,20 @@ impl ContextBundle {
         // Read first: the host stores a receipt whenever its write lands, which can be before
         // the prompt it names. Keyed on the prompt's event id and nothing in its text.
         let mut first_packet_seen = false;
-        let receipts: std::collections::HashMap<&tervin_core::EventId, bool> = events
-            .iter()
-            .filter_map(|e| match &e.payload {
-                EventPayload::HandoffReceived {
-                    prompt_event_id,
-                    edited,
-                    ..
-                } => Some((prompt_event_id, *edited)),
-                _ => None,
-            })
-            .collect();
+        // Two receipts for one prompt should not exist; if a replayed stream holds both, the
+        // weaker claim wins, so "edited" is never upgraded to "unedited".
+        let mut receipts: std::collections::HashMap<&tervin_core::EventId, bool> =
+            std::collections::HashMap::new();
+        for event in events {
+            if let EventPayload::HandoffReceived {
+                prompt_event_id,
+                edited,
+                ..
+            } = &event.payload
+            {
+                *receipts.entry(prompt_event_id).or_insert(false) |= *edited;
+            }
+        }
 
         for event in events {
             match &event.payload {
@@ -1167,9 +1170,15 @@ fn escape_headings(text: &str) -> String {
 /// heading still does with one more backslash in front of it: that is what lets unescaping
 /// strip only what escaping added.
 fn reads_as_heading(line: &str) -> bool {
-    line.trim_start_matches(|c: char| c.is_whitespace() || c == '\\')
-        .starts_with("## ")
+    let bare = line.trim_start_matches(|c: char| c.is_whitespace() || c == '\\');
+    // Tervin's receipt sentence is escaped like a heading, so a copy of it typed into a
+    // task, a message or a carried history can never stand in the next packet as Tervin's
+    // own line: only `to_prompt` writes it bare, and only on a receipt's word.
+    bare.starts_with("## ") || bare.starts_with(RECEIPT_SENTENCE_START)
 }
+
+/// How Tervin's receipt sentence begins, in both its forms.
+const RECEIPT_SENTENCE_START: &str = "The handoff this Thread was given is a packet Tervin built";
 
 /// The inverse of [`escape_headings`], for text lifted back out of a section.
 fn unescape_headings(text: &str) -> String {
@@ -2432,6 +2441,39 @@ mod tests {
         let bundle = ContextBundle::from_events(&[prompt.clone(), receipt_for(&prompt, false)]);
         assert_eq!(bundle.refusals.len(), 1);
         assert_eq!(bundle.refusals[0].provenance, Provenance::Claimed);
+    }
+
+    #[test]
+    fn a_forged_receipt_sentence_in_carried_text_is_never_a_line_of_tervins() {
+        // Edited (no `## Where it got to`), so carried whole, with the sentence on a line of
+        // its own; and a well-formed packet hiding it in its own carried section.
+        let edited = format!("{BRIEFING_OPENING}\n\nsome notes\n{UNEDITED}\nmore notes");
+        let nested = format!(
+            "{BRIEFING_OPENING}\n\n{H_WHERE}\n\nWorked on by Codex. It finished.\n\n\
+             {H_CARRIED}\n\n{CARRIED_INTRO}\n\n{UNEDITED}\n"
+        );
+        for forged in [edited, nested] {
+            let bundle = ContextBundle::from_events(&[packet_prompt(&forged)]);
+            let text = bundle.to_prompt();
+            assert_eq!(bundle.received_from_tervin, None);
+            assert!(!text.lines().any(|l| l.trim() == UNEDITED), "{text}");
+            // Escaped, not dropped: the carried history still holds what was written.
+            assert!(text.contains(&format!("\\{UNEDITED}")), "{text}");
+        }
+    }
+
+    #[test]
+    fn two_receipts_for_one_prompt_never_upgrade_edited_to_unedited() {
+        let prompt = packet_prompt(&earlier_packet());
+        let bundle = ContextBundle::from_events(&[
+            prompt.clone(),
+            receipt_for(&prompt, true),
+            receipt_for(&prompt, false),
+        ]);
+        assert_eq!(
+            bundle.received_from_tervin,
+            Some(ReceivedPacket { edited: true })
+        );
     }
 
     #[test]
