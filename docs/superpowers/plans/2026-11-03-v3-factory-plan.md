@@ -121,7 +121,9 @@ or reverse something the owner chose earlier, are here.
 7. **A listening port (015).** OIDC sign-in needs a loopback listener, and `SECURITY.md` promises
    none.
 8. **Approving from the control socket (030).** An agent runs as the same user as `tervin ctl`, so
-   an `allow_once` answered there could be an agent approving itself. The spec ships deny-only.
+   an `allow_once` answered there could be an agent approving itself. **Decided 2026-11-07: allow,
+   but only after a confirmation an agent cannot give** (Touch ID or the window), designed and
+   reviewed as its own change before US3 grants anything; until then the socket stays deny-only.
 9. **Stint's answers (025, 032).** They stay in Stint and get no decision record, an exception to
    ruling 14's single Open-question row.
 10. **Whether a person's tick counts as Met (019, 023).** 019 says no, 023 and 001 say yes; the
@@ -132,7 +134,10 @@ or reverse something the owner chose earlier, are here.
 13. **Role instructions written into the prompt (005)**, which overturns 2026-09 ruling R14, and
     one colour per Role instead of two.
 14. **The ACP version Tervin asks for (033)**, and whether every ACP agent drops to Partial until
-    a session on this machine has answered a request.
+    a session on this machine has answered a request. **Decided 2026-11-07: all three, in order.**
+    Tervin keeps asking for version 1 today; a per-agent protocol choice in Settings (US3) comes
+    next; then version 2 support (US2) behind it, chosen per agent, its gate described as covering
+    only what the agent asks about.
 
 **The design file itself** has defects the specs build around rather than copy: values its script
 computes and never binds, copy that states something false, and states it never draws. They are

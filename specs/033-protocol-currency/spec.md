@@ -274,8 +274,8 @@ None. The registry and the MCP and ACP specifications are read, never written.
 
 ## Decisions for the owner
 
-1. The default requested ACP version stays 1 while agents accept it, because v1 keeps file and command work in Tervin's hands; whether to flip the default to
-   2 once v2 leaves draft, or keep 1 and let each agent opt in.
+1. **Decided by the owner on 2026-11-07: all three, in order.** The default requested ACP version stays 1 today; each agent gets a protocol choice in Settings
+   (US3); version 2 support (US2) follows behind that choice, so an agent is moved to 2 by a person, not by Tervin.
 2. Written per the brief, flagged because it overturns a documented argument: every ACP agent's discovery row drops from `Supported` ("the bridge is part of
    the protocol", `acp/mod.rs:194-200`) to `Partial` until a session on this machine answered a request.
 3. Design gaps to draw in Claude Design: the Advanced › Agents protocol row with its three pills, and the registry picker (spec 016 E1's Advanced panel has no

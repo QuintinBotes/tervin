@@ -194,7 +194,9 @@ Constitution IV's plan and adversarial review. `deny` is always taken. `allow_on
 until decision 3 is taken, because a connection proves only that the caller runs as this user
 (`ctl.rs:53-56`) and every agent Tervin launches runs as this user, so an agent, or a process it
 left running, could approve its own or another Thread's held request.
-[NEEDS CLARIFICATION: decision 3, whether the socket may grant at all.] If the owner allows it, it is
+Decided by the owner on 2026-11-07: the socket may grant, but only after a confirmation an agent
+cannot give (Touch ID or the window), designed and adversarially reviewed as its own change; until it
+lands the socket is deny-only. With that confirmation, a grant is
 refused when the digest differs from the sheet's (Constitution IV), when `interceptable` is false,
 and at High and Critical whatever the Touch ID setting (a socket cannot press the sensor, and the
 setting is off by default): each refusal is a sentence, nothing runs, the request stays. The bridge (a bot the user runs on this machine) is the
