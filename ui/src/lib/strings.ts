@@ -1073,6 +1073,8 @@ export const STRINGS = {
   "handoff.send": "Send",
   "handoff.cancel": "Cancel",
   "handoff.close": "Close",
+  "handoff.sendingTo": "Sending to {where}",
+  "handoff.prepareSuperseded": "The packet from {title} was ready after another handoff window had opened, so it was not shown over it. Press Hand off on {title} again to open it.",
   "handoff.sendingNote": "Sending. Closing this window does not stop the send; its answer will appear as a notice.",
   "handoff.sending": "The send is still returning.",
   "handoff.empty": "The box is empty, so there is nothing to send. Close this to leave the packet unsent.",

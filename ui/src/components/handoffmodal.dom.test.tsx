@@ -214,8 +214,11 @@ describe("the handoff window", () => {
   it("editing_the_packet_says_edited_and_moves_no_count", async () => {
     await openWindow();
     expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();
+    const summary = text("briefing-summary");
     await type(`${PACKET}\nAlso check the lexer.`);
     expect(document.querySelector('[data-testid="briefing-edited"]')).not.toBeNull();
+    // The record is the host's, so an edit changes the word and no count.
+    expect(text("briefing-summary")).toBe(summary);
   });
 
   it("the_button_reads_launch_for_a_profile_and_send_for_a_running_thread", async () => {
@@ -319,6 +322,15 @@ describe("the handoff window", () => {
   });
 
   it("the_press_calls_thread_handoff_send_with_the_box_and_the_target_and_nothing_else", async () => {
+    // The host measured the edit and says so; the notice repeats the host's word.
+    send.mockResolvedValueOnce({
+      thread_id: "thr_new",
+      prompt_event_id: "evt_1",
+      handed_over: true,
+      edited: true,
+      tokens_estimate: 1,
+      receipt_problem: null,
+    });
     await openWindow();
     const edited = ` ${PACKET}See @src/lib.rs\n`;
     await type(edited);
@@ -338,7 +350,7 @@ describe("the handoff window", () => {
     // The dialog animates out rather than vanishing, so it is gone once that has run.
     await waitFor(() => expect(dialog()).toBeNull());
     expect(useWorkspace.getState().notices.join(" ")).toContain(
-      "Handed the packet to Claude Code, unedited.",
+      "Handed the packet to Claude Code, edited before it was sent.",
     );
   });
 
@@ -384,6 +396,93 @@ describe("the handoff window", () => {
     const said = useWorkspace.getState().notices.join(" ");
     expect(said).toContain("Queued the packet for Claude Code. Tervin cannot confirm it arrived.");
     expect(said).not.toContain("Handed");
+  });
+
+  it("an_unedited_send_says_unedited_and_a_receipt_problem_is_said_too", async () => {
+    send.mockResolvedValueOnce({
+      thread_id: "thr_new",
+      prompt_event_id: "evt_1",
+      handed_over: true,
+      edited: false,
+      tokens_estimate: 1,
+      receipt_problem: "The packet was handed over, but Tervin could not save the record of it.",
+    });
+    await openWindow();
+    await press(primary());
+    const said = useWorkspace.getState().notices.join(" ");
+    expect(said).toContain("Handed the packet to Claude Code, unedited.");
+    expect(said).toContain("could not save the record of it");
+  });
+
+  for (const code of ["handoff_expired", "handoff_forgotten"]) {
+    it(`a_${code}_answer_keeps_the_text_and_says_the_packet_is_used_up`, async () => {
+      send.mockRejectedValueOnce({ code, message: `the host's sentence for ${code}` });
+      await openWindow();
+      await type(`${PACKET}edited`);
+      await press(primary());
+      expect(box()!.value).toBe(`${PACKET}edited`);
+      expect(text("handoff-problem")).toBe(`the host's sentence for ${code}`);
+      expect(dialog()?.textContent).toContain("This packet is used up");
+    });
+  }
+
+  it("a_busy_answer_keeps_the_text_and_leaves_the_button_live", async () => {
+    send.mockRejectedValueOnce({
+      code: "handoff_busy",
+      message: "That Thread is busy or has ended; nothing was sent.",
+    });
+    await openWindow();
+    await press(primary());
+    expect(text("handoff-problem")).toContain("busy");
+    expect(primary()?.hasAttribute("disabled")).toBe(false);
+    expect(dialog()?.textContent).not.toContain("This packet is used up");
+  });
+
+  it("the_box_and_destination_are_locked_while_a_send_returns", async () => {
+    send.mockReturnValueOnce(new Promise<api.HandoffSent>(() => {}));
+    await openWindow();
+    await press(primary());
+    expect(box()!.readOnly).toBe(true);
+    expect(text("handoff-target")).toBe("Sending to A new Thread on Claude Code");
+  });
+
+  it("a_late_prepare_never_replaces_a_newer_window", async () => {
+    // Hand off on this Thread is slow; a window from another Thread opens and is edited in
+    // the meantime. The late packet must not land over it.
+    let late: (value: api.HandoffResponse) => void = () => {};
+    vi.spyOn(api, "threadHandoff").mockReturnValueOnce(
+      new Promise<api.HandoffResponse>((resolve) => (late = resolve)),
+    );
+    await mountApp();
+    await act(async () => {
+      useWorkspace.setState({
+        threads: { [FROM]: thread(FROM, "fix the parser", false) },
+        activeThreadId: FROM,
+      });
+      useWorkspace.getState().setSurface("agents");
+    });
+    const handOff = await waitFor(() => {
+      const found = [...document.querySelectorAll("button")].find((b) => b.textContent === "Hand off");
+      if (!found) throw new Error("no Hand off button");
+      return found;
+    });
+    await act(async () => {
+      fireEvent.click(handOff);
+    });
+    const newer = {
+      handoff: prepared({ snapshot_id: "b".repeat(32) }),
+      from: { id: OTHER, title: "the lexer work" },
+      text: "my edits to the other packet",
+      target: null,
+      sending: false,
+      problem: null,
+    };
+    await act(async () => useWorkspace.getState().setHandoffWindow(newer));
+    await act(async () => {
+      late(prepared());
+    });
+    expect(useWorkspace.getState().handoffWindow?.text).toBe("my edits to the other packet");
+    expect(useWorkspace.getState().notices.join(" ")).toContain("Press Hand off on fix the parser again");
   });
 
   it("closing_the_window_sends_nothing", async () => {

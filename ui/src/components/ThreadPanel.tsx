@@ -2581,12 +2581,20 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
         title={t("thread.handoff.why")}
         onClick={() => {
           setBusy(true);
+          // The window open when this was pressed. A prepare that resolves after a different
+          // window has opened must not replace it and lose its edits.
+          const before = useWorkspace.getState().handoffWindow?.handoff.snapshot_id ?? null;
           void api
             .threadHandoff(thread.id)
             // The packet opens in a window of its own, where every byte of it is read,
             // edited and sent to a chosen agent. It does not go through the composer: what
             // is sent is what the window shows, with nothing attached and nothing expanded.
-            .then((handoff) =>
+            .then((handoff) => {
+              const now = useWorkspace.getState().handoffWindow?.handoff.snapshot_id ?? null;
+              if (now !== before) {
+                s.pushNotice(t("handoff.prepareSuperseded", { title: thread.title }));
+                return;
+              }
               s.setHandoffWindow({
                 handoff,
                 from: { id: thread.id, title: thread.title },
@@ -2594,8 +2602,8 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
                 target: null,
                 sending: false,
                 problem: null,
-              }),
-            )
+              });
+            })
             .catch((e) => s.pushNotice(describeError(e)))
             .finally(() => setBusy(false));
         }}
@@ -2807,6 +2815,15 @@ function HandoffModal({
           {describeCarried(handoff.bundle)}
         </div>
       )}
+      {sending ? (
+        // Locked while the send returns: the box says it is exactly what is sent, so what
+        // is on screen must stay what went.
+        <div className="meta" data-testid="handoff-target">
+          {t("handoff.sendingTo", {
+            where: rows.find((row) => row.id === target)?.label ?? t("handoff.thatThread"),
+          })}
+        </div>
+      ) : (
       <label className="meta" data-testid="handoff-target">
         {t("handoff.target")}
         <Select
@@ -2827,6 +2844,7 @@ function HandoffModal({
           onChange={(choice) => update({ target: choice })}
         />
       </label>
+      )}
       <textarea
         data-testid="handoff-text"
         className="field mono selectable"
@@ -2834,6 +2852,7 @@ function HandoffModal({
         spellCheck={false}
         rows={16}
         value={text}
+        readOnly={sending}
         onChange={(e) => update({ text: e.target.value })}
       />
       <div className="meta" data-testid="handoff-estimate">

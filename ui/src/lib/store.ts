@@ -2736,7 +2736,10 @@ export interface HandoffWindow {
   text: string;
   /** The destination chosen, as a select row id: `profile:<id>` or `thread:<id>`. */
   target: string | null;
-  /** True while a send is returning; the window cannot be closed until it has. */
+  /**
+   * True while a send is returning. The box and the destination are locked meanwhile; the
+   * window can still be closed, and the send's answer then arrives as a notice.
+   */
   sending: boolean;
   /** The host's answer to the last failed send, and whether it used the packet up. */
   problem: { message: string; packetGone: boolean } | null;
