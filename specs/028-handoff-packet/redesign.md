@@ -224,3 +224,10 @@ wording). All fixed, each with a test.
 
 Out of this build, and still this spec's: US2's test lines and observers, US4's foreign packets, the
 handoff edge in the Fleet graph, and the `## Packet` version line.
+
+**Stage 4, Muse's confirming review of `a9fa13e`: GO.** Its four findings closed. One new P3,
+recorded rather than fixed: while a send to a running Thread is returning, that Thread can start a turn
+and leave the destination list, and the "Sending to …" line then names the first remaining row instead.
+The send already went to the Thread chosen (its target was captured at the press), and the notice after
+it names that Thread, so only the line on screen during the send can be wrong. The fix is to keep the
+destination's label on the window when the send starts and show that.
