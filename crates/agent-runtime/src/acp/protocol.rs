@@ -24,6 +24,11 @@ use serde_json::Value;
 /// Sent during `initialize`; the agent replies with the version it will use.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// The error a newer agent answers `initialize` with when it supports no version at or
+/// below the one requested, carrying `{requested, supported}` in its `data`. Defined by
+/// the ACP v2 draft's negotiation rules, which a v1 client still has to recognise.
+pub const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
+
 // ---------------------------------------------------------------- envelopes
 
 /// A JSON-RPC request or notification Tervin sends.
@@ -68,7 +73,12 @@ pub enum Incoming {
     /// A response to something Tervin asked.
     Response { id: u64, result: Value },
     /// An error response to something Tervin asked.
-    Error { id: u64, code: i64, message: String },
+    Error {
+        id: u64,
+        code: i64,
+        message: String,
+        data: Value,
+    },
     /// A request *from* the agent, which Tervin must answer.
     Request {
         id: u64,
@@ -116,6 +126,7 @@ pub fn classify(value: &Value) -> Option<Incoming> {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown error")
                         .to_string(),
+                    data: error.get("data").cloned().unwrap_or(Value::Null),
                 })
             } else {
                 Some(Incoming::Response {
@@ -537,7 +548,9 @@ mod tests {
         let value =
             json!({"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"no such method"}});
         match classify(&value) {
-            Some(Incoming::Error { id, code, message }) => {
+            Some(Incoming::Error {
+                id, code, message, ..
+            }) => {
                 assert_eq!(id, 3);
                 assert_eq!(code, -32601);
                 assert_eq!(message, "no such method");

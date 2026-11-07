@@ -2291,7 +2291,11 @@ fn default_project_root() -> PathBuf {
 /// run therefore passed the gate, while the timeline beside it showed the High-risk
 /// assessment the adapter had computed from the command itself. That is the failing
 /// open this list closes.
-const SHELL_TOOLS: [&str; 2] = ["Bash", "execute"];
+///
+/// `shell` is Codex's: the app-server adapter asks about every command Codex wants to run
+/// outside its sandbox under that name, with the whole command line as `command`, so the
+/// sheet shows and the classifier reads the command rather than a summary of its JSON.
+const SHELL_TOOLS: [&str; 3] = ["Bash", "execute", "shell"];
 
 fn is_shell_tool(tool_name: &str) -> bool {
     SHELL_TOOLS.contains(&tool_name)
@@ -2535,6 +2539,7 @@ impl PermissionArbiter for TervinArbiter {
             input,
             cwd,
             wait,
+            answering,
         } = request;
 
         // Render the action the way the user will see it — and, more importantly,
@@ -2567,7 +2572,7 @@ impl PermissionArbiter for TervinArbiter {
             ground.project_root,
             ground.home,
         );
-        let decision = self.rules.evaluate(&action, kind, &ctx);
+        let decision = self.rules.evaluate_with(&action, kind, &ctx, answering);
 
         let _ = self.store.append_audit(
             Some(thread_id),
@@ -2803,6 +2808,7 @@ mod tests {
             // hang instead of failing. The cases that are *about* holding say so by
             // answering from a task of their own.
             wait: Some(A_MOMENT),
+            answering: tervin_core::Answering::Policy,
         }
     }
 
@@ -3135,6 +3141,7 @@ mod tests {
                 input: &input,
                 cwd: "/tmp",
                 wait: None,
+                answering: tervin_core::Answering::Policy,
             })
             .await;
         let answered = answering.await.unwrap();
@@ -3177,6 +3184,7 @@ mod tests {
                 input: &input,
                 cwd: "/tmp",
                 wait: None,
+                answering: tervin_core::Answering::Policy,
             })
             .await;
         answering.await.unwrap();
@@ -3332,6 +3340,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_codex_shell_request_is_judged_as_the_whole_command_it_runs() {
+        // Long enough that a summary would cut the destructive tail off the sheet.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let command = format!("echo {} && rm -rf ~/Documents", "x".repeat(200));
+        let input = serde_json::json!({ "command": command });
+        let mut request = ask(&thread, "shell", &input);
+        request.answering = tervin_core::Answering::HumanOnce;
+        let _ = arbiter.decide(request).await;
+        let pending = arbiter.rules.pending_requests();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(
+            pending[0].action, command,
+            "the person must see the whole command"
+        );
+        assert!(pending[0].risk.level >= tervin_core::RiskLevel::High);
+    }
+
+    #[tokio::test]
+    async fn the_arbiter_asks_a_person_when_the_caller_demands_one() {
+        // `ls -la` runs without asking under `Policy`, as the test below shows. A caller
+        // whose runtime takes Tervin's answer as the decision demands a person, and gets
+        // a hold rather than an allow nobody gave.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input = serde_json::json!({ "command": "ls -la" });
+        let mut request = ask(&thread, "shell", &input);
+        request.answering = tervin_core::Answering::HumanOnce;
+        let decision = arbiter.decide(request).await;
+        assert!(
+            matches!(decision, ArbiterDecision::Unanswered { .. }),
+            "{decision:?}"
+        );
+        let pending = arbiter.rules.pending_requests();
+        assert_eq!(pending.len(), 1);
+        assert!(pending[0].once_only);
+    }
+
+    #[tokio::test]
     async fn an_ordinary_command_from_an_acp_agent_still_runs() {
         // The other half of the claim above. A gate that refuses everything is not a
         // gate, and a fix that reads every tool call as a shell command would make
@@ -3374,6 +3421,7 @@ mod tests {
                 input: &input,
                 cwd: "/tmp",
                 wait: Some(A_MOMENT),
+                answering: tervin_core::Answering::Policy,
             })
             .await;
 

@@ -1075,6 +1075,7 @@ impl AgentSession for LocalSession {
             modes: Vec::<SessionMode>::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),
+            protocol: None,
         }
     }
 

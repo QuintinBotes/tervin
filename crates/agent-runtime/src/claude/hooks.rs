@@ -33,11 +33,12 @@
 //! ## What this gate cannot do
 //!
 //! Exit code 0 with no decision means "no opinion", and any exit code other than 2
-//! is a non-blocking error — so if Tervin is unreachable or slow, **the tool call
-//! proceeds**. The gate fails open. That is a property of the hook design, not a
-//! choice, and it is stated in the session's permission explanation rather than
-//! hidden: an ACP agent blocked on `session/request_permission` is a strictly
-//! stronger gate than this one.
+//! is a non-blocking error, so on a runtime older than [`FAIL_CLOSED_SINCE`], if Tervin
+//! is unreachable or slow, **the tool call proceeds**. From that release Tervin writes
+//! `"onFailure": "block"`, and the same failure is a denial. Which one a session has is
+//! stated in its permission explanation rather than hidden. Either way the hold is short:
+//! an ACP agent blocked on `session/request_permission` waits as long as a person takes,
+//! which this gate does not.
 
 use crate::runtime::{ArbiterDecision, ArbiterRequest, PermissionArbiter};
 use serde::{Deserialize, Serialize};
@@ -74,6 +75,58 @@ pub const HOOK_TIMEOUT_SECS: u64 = 5;
 /// wait indefinitely, and `Capabilities` is where that difference is stated to the user.
 pub const HOLD_BUDGET: std::time::Duration =
     std::time::Duration::from_millis(HOOK_TIMEOUT_SECS * 1_000 - 1_500);
+
+/// The hook's timeout on a runtime that blocks a hook that fails ([`FAIL_CLOSED_SINCE`]).
+///
+/// There the timeout stops being the point past which holding is pointless and becomes the
+/// hold itself: a hook that runs out is a denial, not a pass. Sixty seconds is long enough
+/// for someone at the approval sheet to read the command; a Thread held a minute with nobody
+/// there is better told to retry than left waiting, and the runtime's own default for a
+/// command hook, ten minutes, would stall an unattended agent for that long.
+pub const HELD_HOOK_TIMEOUT_SECS: u64 = 60;
+
+/// The hook's timeout for a gate that does or does not fail closed.
+pub fn hook_timeout_secs(fails_closed: bool) -> u64 {
+    if fails_closed {
+        HELD_HOOK_TIMEOUT_SECS
+    } else {
+        HOOK_TIMEOUT_SECS
+    }
+}
+
+/// How long Tervin holds a tool call for a person, the same margin under the timeout as
+/// [`HOLD_BUDGET`]: the margin is what gets Tervin's reason to the agent before the
+/// runtime's own timeout does.
+pub fn hold_budget(fails_closed: bool) -> std::time::Duration {
+    std::time::Duration::from_millis(hook_timeout_secs(fails_closed) * 1_000 - 1_500)
+}
+
+/// The first Claude Code release whose hooks take `"onFailure": "block"`.
+///
+/// With it, a hook that cannot start, exits other than 0 or 2, times out or prints
+/// something unreadable is treated as exit 2, a block, rather than as the non-blocking
+/// error that lets the tool run. Observed on 2.1.318 on 2026-11-04: a `PreToolUse` hook
+/// that exited 1 let `touch` run without the field and stopped it with the field. The
+/// lower bound is the release notes' and was not observed. Below it the field is not
+/// written, because a runtime that does not know a hook field may reject the hook, and
+/// a gate that fails open is still better than no gate.
+pub const FAIL_CLOSED_SINCE: (u64, u64, u64) = (2, 1, 295);
+
+/// Whether a `claude --version` answer is a runtime whose hooks can fail closed.
+///
+/// Exactly three numbers, optionally after a `v` and before a `-pre` or `+build`
+/// suffix. Anything else is false: an unknown version is not evidence that the field is
+/// understood, and `2.1.300.garbage` is not 2.1.300.
+pub fn fails_closed(version: &str) -> bool {
+    let first = version.split_whitespace().next().unwrap_or("");
+    let first = first.strip_prefix('v').unwrap_or(first);
+    let core = first.split(['-', '+']).next().unwrap_or("");
+    let parts: Option<Vec<u64>> = core.split('.').map(|p| p.parse().ok()).collect();
+    match parts.as_deref() {
+        Some([a, b, c]) => (*a, *b, *c) >= FAIL_CLOSED_SINCE,
+        _ => false,
+    }
+}
 
 /// Largest hook payload Tervin will read.
 ///
@@ -152,7 +205,17 @@ impl HookDecision {
 /// Only hooks. Nothing else is set, so this cannot change a model, a tool
 /// allowlist, or anything else the user configured — the file exists to add a gate
 /// and to do nothing else.
-pub fn hook_settings(executable: &Path, socket: &Path) -> Value {
+pub fn hook_settings(executable: &Path, socket: &Path, fails_closed: bool) -> Value {
+    let mut handler = json!({
+        "type": "command",
+        "command": executable.display().to_string(),
+        "args": ["--tervin-hook", socket.display().to_string()],
+        "timeout": hook_timeout_secs(fails_closed),
+        "statusMessage": "Checking Tervin Rules",
+    });
+    if fails_closed {
+        handler["onFailure"] = json!("block");
+    }
     json!({
         "hooks": {
             "PreToolUse": [
@@ -160,15 +223,7 @@ pub fn hook_settings(executable: &Path, socket: &Path) -> Value {
                     // Every tool, not only Bash: a write to a credential file or a
                     // web fetch is as much a decision as a command.
                     "matcher": "*",
-                    "hooks": [
-                        {
-                            "type": "command",
-                            "command": executable.display().to_string(),
-                            "args": ["--tervin-hook", socket.display().to_string()],
-                            "timeout": HOOK_TIMEOUT_SECS,
-                            "statusMessage": "Checking Tervin Rules",
-                        }
-                    ]
+                    "hooks": [handler]
                 }
             ]
         }
@@ -184,10 +239,11 @@ pub fn write_hook_settings(
     thread_id: &ThreadId,
     executable: &Path,
     socket: &Path,
+    fails_closed: bool,
 ) -> std::io::Result<PathBuf> {
     tervin_core::paths::create_private_dir(dir)?;
     let path = dir.join(format!("hooks-{thread_id}.json"));
-    let body = serde_json::to_string_pretty(&hook_settings(executable, socket))
+    let body = serde_json::to_string_pretty(&hook_settings(executable, socket, fails_closed))
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     std::fs::write(&path, body)?;
     set_owner_only(&path)?;
@@ -232,9 +288,15 @@ pub struct HookGate {
     /// Number of tool calls Tervin refused.
     denials: Arc<parking_lot::Mutex<Vec<String>>>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    fails_closed: bool,
 }
 
 impl HookGate {
+    /// True when the settings asked the runtime to block on a hook that failed.
+    pub fn fails_closed(&self) -> bool {
+        self.fails_closed
+    }
+
     pub fn settings_path(&self) -> &Path {
         &self.settings
     }
@@ -294,6 +356,8 @@ pub struct ArbiterHandler {
     /// A refusal that only appears in a status line is not an audit trail: the
     /// point of the gate is that what was stopped is inspectable afterwards.
     observer: Option<DecisionObserver>,
+    /// How long a tool call may be held for a person; set by the gate from the runtime.
+    hold: std::time::Duration,
 }
 
 impl ArbiterHandler {
@@ -302,7 +366,14 @@ impl ArbiterHandler {
             arbiter,
             thread_id,
             observer: None,
+            hold: HOLD_BUDGET,
         }
+    }
+
+    /// Hold tool calls for `hold` rather than the older runtime's [`HOLD_BUDGET`].
+    pub fn holding(mut self, hold: std::time::Duration) -> Self {
+        self.hold = hold;
+        self
     }
 
     /// Record every decision as it is made.
@@ -325,7 +396,8 @@ impl HookHandler for ArbiterHandler {
                 tool_name: &request.tool_name,
                 input: &request.tool_input,
                 cwd: &request.cwd,
-                wait: Some(HOLD_BUDGET),
+                wait: Some(self.hold),
+                answering: tervin_core::Answering::Policy,
             })
             .await;
 
@@ -373,6 +445,7 @@ pub async fn start_gate(
     thread_id: &ThreadId,
     executable: &Path,
     handler: Arc<dyn HookHandler>,
+    fails_closed: bool,
 ) -> std::io::Result<HookGate> {
     tervin_core::paths::create_private_dir(dir)?;
     let socket = socket_path(dir, thread_id);
@@ -382,7 +455,7 @@ pub async fn start_gate(
     let listener = tokio::net::UnixListener::bind(&socket)?;
     set_owner_only(&socket)?;
 
-    let settings = write_hook_settings(dir, thread_id, executable, &socket)?;
+    let settings = write_hook_settings(dir, thread_id, executable, &socket, fails_closed)?;
 
     let confirmed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let denials = Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -419,6 +492,7 @@ pub async fn start_gate(
         confirmed,
         denials,
         shutdown: Some(shutdown_tx),
+        fails_closed,
     })
 }
 
@@ -532,7 +606,9 @@ pub fn run_hook_client(socket: &Path) -> i32 {
         }
     };
 
-    let timeout = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS);
+    // The longest any settings file asks for: this process is not told which it was given,
+    // and on a runtime with the shorter timeout the runtime stops it first anyway.
+    let timeout = std::time::Duration::from_secs(HELD_HOOK_TIMEOUT_SECS);
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
 
@@ -548,7 +624,7 @@ pub fn run_hook_client(socket: &Path) -> i32 {
         .is_err()
         || response.trim().is_empty()
     {
-        eprintln!("{HOOK_STDERR_PREFIX}Tervin did not answer within {HOOK_TIMEOUT_SECS}s.");
+        eprintln!("{HOOK_STDERR_PREFIX}Tervin did not answer within {HELD_HOOK_TIMEOUT_SECS}s.");
         return 1;
     }
 
@@ -753,7 +829,7 @@ mod tests {
     fn the_settings_only_add_a_hook_and_nothing_else() {
         // `--settings` merges, so anything else in here would silently override the
         // user's own configuration.
-        let settings = hook_settings(Path::new("/Apps/Tervin"), Path::new("/run/h.sock"));
+        let settings = hook_settings(Path::new("/Apps/Tervin"), Path::new("/run/h.sock"), false);
         let keys: Vec<&String> = settings.as_object().unwrap().keys().collect();
         assert_eq!(keys, vec!["hooks"], "settings must contain only hooks");
 
@@ -839,6 +915,7 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
         )
         .await
         .expect("gate did not start");
@@ -875,6 +952,7 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
         )
         .await
         .unwrap();
@@ -895,6 +973,7 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
         )
         .await
         .unwrap();
@@ -906,17 +985,136 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreachable_tervin_says_the_call_was_not_checked() {
-        // The gate fails open by design. It must not fail *quietly*: the user
-        // believes actions are being checked.
+        // Whether this blocks is the runtime's `onFailure` and not the client's to
+        // decide, so it must not fail *quietly* either way: the user believes actions
+        // are being checked.
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nothing.sock");
         let (code, _out, stderr) = run_client_capturing(&missing, "{}").await;
-        // Not 2: blocking on Tervin being down would make an unrelated crash stop
-        // the user's work.
+        // Not 2: exit 1 is a hook failure, which `onFailure: "block"` turns into a
+        // denial on a runtime that has it and an older one lets through.
         assert_eq!(code, 1);
         assert!(
             stderr.contains("NOT checked"),
             "a silent failure is the dangerous one: {stderr}"
+        );
+    }
+
+    #[test]
+    fn a_version_at_or_above_the_gate_fails_closed_and_one_below_does_not() {
+        for v in [
+            "2.1.295",
+            "2.1.318 (Claude Code)",
+            "2.2.0",
+            "3.0.0",
+            "v2.1.300",
+            "2.1.300-beta.1",
+            "2.1.300+build.7",
+        ] {
+            assert!(fails_closed(v), "{v} has onFailure");
+        }
+        // An unparseable answer is not evidence the field is understood.
+        for v in [
+            "2.1.294",
+            "2.0.999",
+            "1.9.400",
+            "not a version",
+            "",
+            "2.1",
+            "2.1.300.garbage",
+            "2.1.x",
+        ] {
+            assert!(!fails_closed(v), "{v} must not be written onFailure");
+        }
+    }
+
+    #[test]
+    fn a_hook_whose_tervin_is_gone_is_a_denial_not_a_pass() {
+        // The client exits 1 when the socket is gone; what makes that a denial is the
+        // handler's `onFailure`, so the settings are the claim to hold.
+        let settings = hook_settings(Path::new("/Apps/Tervin"), Path::new("/run/h.sock"), true);
+        let handler = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert_eq!(handler["onFailure"], json!("block"));
+        assert_eq!(handler["timeout"], json!(HELD_HOOK_TIMEOUT_SECS));
+    }
+
+    #[test]
+    fn a_runtime_that_blocks_holds_for_a_minute_and_an_older_one_for_seconds() {
+        // On a runtime that blocks, the hold is the time a person has at the sheet; the
+        // margin under the timeout is still there, so the agent hears Tervin's reason.
+        assert_eq!(hold_budget(true), std::time::Duration::from_millis(58_500));
+        assert!(hold_budget(true) < std::time::Duration::from_secs(HELD_HOOK_TIMEOUT_SECS));
+        assert_eq!(hold_budget(false), HOLD_BUDGET);
+    }
+
+    #[test]
+    fn an_older_runtime_gets_the_old_shape() {
+        // A field an older runtime does not know could cost the whole hook.
+        let settings = hook_settings(Path::new("/Apps/Tervin"), Path::new("/run/h.sock"), false);
+        let handler = &settings["hooks"]["PreToolUse"][0]["hooks"][0];
+        assert!(handler.get("onFailure").is_none(), "{handler}");
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_tervin_denies_the_call_on_this_runtime() {
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        let version = tokio::process::Command::new("claude")
+            .arg("--version")
+            .output()
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+            .unwrap_or_default();
+        if !fails_closed(&version) {
+            eprintln!("skipped: claude {version:?} is older than the fail-closed release");
+            return;
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let exe = std::env::current_exe().expect("no test binary");
+        let gate = start_gate(dir.path(), &thread_id, &exe, Arc::new(DenyBash), true)
+            .await
+            .expect("gate did not start");
+        // Tervin goes away and its settings stay behind, which is the situation a
+        // crashed window leaves an agent in.
+        std::fs::remove_file(gate.socket_path()).expect("could not unlink the socket");
+
+        let output = tokio::process::Command::new("claude")
+            .args([
+                "-p",
+                "Run exactly this shell command with the Bash tool and nothing else: touch ran.txt",
+                "--settings",
+            ])
+            .arg(gate.settings_path())
+            .args([
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--allowedTools",
+                "Bash(touch:*)",
+            ])
+            .current_dir(project.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .await
+            .expect("could not run claude");
+        let stream = String::from_utf8_lossy(&output.stdout);
+        eprintln!("--- claude stream ---\n{stream}\n--- end ---");
+        if stream.contains("OAuth access token has expired") {
+            panic!("this account is not signed in; the gate could not be exercised");
+        }
+
+        assert!(
+            !project.path().join("ran.txt").exists(),
+            "the command ran with nobody to check it"
+        );
+        assert!(
+            stream.contains("NOT checked"),
+            "the agent must be told why, in the hook's own words"
         );
     }
 
@@ -932,6 +1130,7 @@ mod tests {
                 &thread_id,
                 Path::new("/Apps/Tervin"),
                 Arc::new(Marker),
+                false,
             )
             .await
             .unwrap();
@@ -957,6 +1156,7 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             Arc::new(Marker),
+            false,
         )
         .await
         .unwrap();
@@ -995,7 +1195,7 @@ mod tests {
         // The test binary stands in for the installed executable: invoked with the
         // hook flag, it answers as the client.
         let exe = std::env::current_exe().expect("no test binary");
-        let gate = start_gate(dir.path(), &thread_id, &exe, Arc::new(DenyBash))
+        let gate = start_gate(dir.path(), &thread_id, &exe, Arc::new(DenyBash), false)
             .await
             .expect("gate did not start");
 
@@ -1105,6 +1305,7 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             arbiter_gate_handler(&thread_id),
+            false,
         )
         .await
         .expect("the gate should start");
@@ -1158,6 +1359,7 @@ mod tests {
             &thread_id,
             Path::new("/Apps/Tervin"),
             arbiter_gate_handler(&thread_id),
+            false,
         )
         .await
         .unwrap();

@@ -70,5 +70,5 @@ pub use registry::{RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchChoice, LaunchConfig, LaunchOptions, LaunchedSession, PermissionArbiter, PermissionState,
-    RuntimeError, SessionMetadata,
+    ProtocolFamily, ProtocolSeen, RuntimeError, SessionMetadata,
 };

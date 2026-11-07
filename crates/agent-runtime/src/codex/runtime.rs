@@ -783,6 +783,8 @@ impl AgentSession for CodexHandle {
             // loaded. Listing a guess here would put unverified paths in the Bridge panel.
             instruction_sources: Vec::new(),
             cwd: Some(self.inner.cwd.clone()),
+            // `exec --json` has no handshake; spec 027 records the app-server's.
+            protocol: None,
         }
     }
 

@@ -243,10 +243,36 @@ def main():
             return
         method = msg.get("method")
         mid = msg.get("id")
+        if os.environ.get("FAKE_RECEIVED"):
+            # The agent's own record of what reached it, for a test that has to show
+            # something was never sent.
+            with open(os.environ["FAKE_RECEIVED"], "a") as log:
+                log.write("%s\n" % method)
 
-        if method == "initialize":
+        if method == "initialize" and os.environ.get("FAKE_REJECT_VERSION"):
+            send({"jsonrpc": "2.0", "id": mid, "error": {
+                "code": -32022, "message": "unsupported protocol version",
+                "data": {"requested": msg["params"]["protocolVersion"],
+                         "supported": [int(os.environ["FAKE_REJECT_VERSION"])]}}})
+        elif method == "initialize" and os.environ.get("FAKE_ASK_AT_ONCE"):
+            # A refused answer with a permission request right behind it, before
+            # Tervin has had a chance to shut the session.
             send({"jsonrpc": "2.0", "id": mid, "result": {
-                "protocolVersion": 1,
+                "protocolVersion": 2, "agentCapabilities": {}, "authMethods": []}})
+            send({"jsonrpc": "2.0", "id": 999, "method": "session/request_permission",
+                  "params": {"sessionId": SESSION, "title": "Run rm -rf side",
+                             "options": [{"optionId": "once", "name": "Allow",
+                                          "kind": "allow_once"}]}})
+            while True:
+                reply = read()
+                if reply is None or reply.get("id") == 999:
+                    break
+            with open(os.environ["FAKE_RECEIVED"], "a") as log:
+                log.write("REPLY %s\n" % ("error" if reply and "error" in reply
+                                          else json.dumps(reply)))
+        elif method == "initialize":
+            send({"jsonrpc": "2.0", "id": mid, "result": {
+                "protocolVersion": int(os.environ.get("FAKE_PROTOCOL", "1")),
                 "agentCapabilities": {
                     "loadSession": load_session,
                     "promptCapabilities": {"image": True},
@@ -1239,5 +1265,191 @@ async fn a_thread_refused_by_the_account_says_so_rather_than_showing_a_vendor_co
     assert!(
         message.contains("IneligibleTierError") || message.contains("no longer supported"),
         "the reason the agent printed should reach the user: {message}"
+    );
+}
+
+// ------------------------------------------------------------ protocol version
+
+/// Launch the fake agent with `env` and return the launch's error, or `None` when
+/// Python is absent.
+async fn launch_error(fixture: &Fixture, env: Vec<(String, String)>) -> Option<String> {
+    let python = python()?;
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent",
+        python,
+        vec![fixture.script.display().to_string(), "basic".to_string()],
+    )
+    .with_arbiter(arbiter());
+    let mut config = LaunchConfig::new(ThreadId::new(), fixture.root().display().to_string())
+        .with_prompt("do the thing");
+    config.env = env;
+    match tokio::time::timeout(TIMEOUT, runtime.launch(config))
+        .await
+        .expect("launch timed out")
+    {
+        Ok(_) => panic!("a session started against an agent Tervin cannot read"),
+        Err(error) => Some(error.to_string()),
+    }
+}
+
+/// What the fake agent recorded receiving, once it has exited.
+async fn received(log: &Path) -> Vec<String> {
+    // The agent exits at EOF; give it a moment to flush and go.
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if let Ok(text) = std::fs::read_to_string(log) {
+            if !text.is_empty() {
+                return text.lines().map(str::to_string).collect();
+            }
+        }
+    }
+    Vec::new()
+}
+
+#[tokio::test]
+async fn an_agent_that_answers_another_protocol_version_is_disconnected_before_a_session() {
+    // A version 2 permission request read as version 1 carries no command and would be
+    // rated harmless, so the only safe reading of a version 2 agent is none at all.
+    let fixture = Fixture::new();
+    let log = fixture.root().join("received.log");
+    let env = vec![
+        ("FAKE_PROTOCOL".to_string(), "2".to_string()),
+        ("FAKE_RECEIVED".to_string(), log.display().to_string()),
+    ];
+    let Some(error) = launch_error(&fixture, env).await else {
+        return;
+    };
+    assert!(
+        error.contains("Test ACP agent chose ACP protocol 2 while Tervin asked for 1"),
+        "{error}"
+    );
+    assert!(error.contains("closed the connection"), "{error}");
+    assert_eq!(
+        received(&log).await,
+        vec!["initialize".to_string()],
+        "nothing may be sent after a refused handshake"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_that_names_no_protocol_version_is_disconnected_too() {
+    let fixture = Fixture::new();
+    let env = vec![("FAKE_PROTOCOL".to_string(), "0".to_string())];
+    let Some(error) = launch_error(&fixture, env).await else {
+        return;
+    };
+    assert!(error.contains("chose ACP protocol 0"), "{error}");
+}
+
+#[tokio::test]
+async fn an_agent_that_speaks_only_a_newer_version_is_named_and_not_retried() {
+    let fixture = Fixture::new();
+    let log = fixture.root().join("received.log");
+    let env = vec![
+        ("FAKE_REJECT_VERSION".to_string(), "2".to_string()),
+        ("FAKE_RECEIVED".to_string(), log.display().to_string()),
+    ];
+    let Some(error) = launch_error(&fixture, env).await else {
+        return;
+    };
+    assert!(
+        error.contains("Test ACP agent speaks only ACP 2"),
+        "{error}"
+    );
+    assert!(error.contains("Nothing was retried"), "{error}");
+    assert_eq!(
+        received(&log).await,
+        vec!["initialize".to_string()],
+        "a refused version must not be retried on Tervin's own initiative"
+    );
+}
+
+#[tokio::test]
+async fn a_negotiated_version_is_recorded_as_the_session_reports_it() {
+    // Before the agent has asked anything, the record says which version was agreed
+    // and nothing more: the gate being on its path is not yet observed.
+    let fixture = Fixture::new();
+    let Some((_, session)) = run_scenario(&fixture, "basic", Vec::new(), arbiter()).await else {
+        return;
+    };
+    let seen = session
+        .session
+        .session_metadata()
+        .protocol
+        .expect("an accepted handshake is recorded");
+    assert_eq!(seen.family, agent_runtime::ProtocolFamily::Acp);
+    assert_eq!(seen.requested.as_deref(), Some("1"));
+    assert_eq!(seen.negotiated.as_deref(), Some("1"));
+    assert!(
+        seen.first_answer_at.is_none(),
+        "no request has been answered yet"
+    );
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_first_answered_request_is_kept_and_later_ones_do_not_move_it() {
+    let fixture = Fixture::new();
+    let Some((_, mut session)) = run_scenario(&fixture, "allow", Vec::new(), arbiter()).await
+    else {
+        return;
+    };
+    let first = session
+        .session
+        .session_metadata()
+        .protocol
+        .and_then(|seen| seen.first_answer_at)
+        .expect("an answered request is the evidence the gate is reached");
+
+    session
+        .session
+        .send_input("again".to_string(), Vec::new())
+        .await
+        .expect("second prompt");
+    tokio::time::timeout(TIMEOUT, drain_until_settled(&mut session))
+        .await
+        .expect("the second turn never ended");
+
+    let after = session
+        .session
+        .session_metadata()
+        .protocol
+        .and_then(|seen| seen.first_answer_at);
+    assert_eq!(after, Some(first), "the first answer is kept, not replaced");
+    let _ = session.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_request_behind_a_refused_version_is_never_judged() {
+    // The reader runs ahead of the handshake check, so a request sent straight after
+    // a version 2 answer would otherwise reach the gate read as version 1.
+    let fixture = Fixture::new();
+    let log = fixture.root().join("received.log");
+    let env = vec![
+        ("FAKE_ASK_AT_ONCE".to_string(), "1".to_string()),
+        ("FAKE_RECEIVED".to_string(), log.display().to_string()),
+    ];
+    let Some(error) = launch_error(&fixture, env).await else {
+        return;
+    };
+    assert!(error.contains("chose ACP protocol 2"), "{error}");
+    // Wait for the agent's own record of how its request ended; the log has its first
+    // line long before that one.
+    let mut reply = None;
+    for _ in 0..100 {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if let Some(line) = text.lines().find(|l| l.starts_with("REPLY")) {
+            reply = Some(line.to_string());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let reply = reply.expect("the agent never recorded how its request ended");
+    // Refused, or the connection closed under it: both leave the request unjudged. A
+    // reply carrying an outcome is the one ending that must not happen.
+    assert!(
+        reply == "REPLY error" || reply == "REPLY null",
+        "the request must be refused, not answered: {reply}"
     );
 }

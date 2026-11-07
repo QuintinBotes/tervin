@@ -305,6 +305,33 @@ pub struct SessionMetadata {
     /// at the right directory until it edits something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The protocol version this session's handshake settled on, as observed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<ProtocolSeen>,
+}
+
+/// The wire protocol a runtime speaks to Tervin. Only the families this build
+/// negotiates are listed; a family that is written later arrives with its adapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtocolFamily {
+    Acp,
+}
+
+/// A protocol version as a handshake showed it, never as configured.
+///
+/// `negotiated` is what the peer answered and is never defaulted: an ACP session that
+/// answered nothing usable never gets this far. `first_answer_at` is the moment Tervin
+/// first answered one of the agent's permission requests, which is the evidence that
+/// the gate is reached at all, and once set it does not move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtocolSeen {
+    pub family: ProtocolFamily,
+    pub requested: Option<String>,
+    pub negotiated: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_answer_at: Option<tervin_core::Timestamp>,
+    pub last_session_at: tervin_core::Timestamp,
 }
 
 /// One execution of one of the user's hooks.
@@ -436,6 +463,9 @@ pub struct ArbiterRequest<'a> {
     ///
     /// Running out of it is [`ArbiterDecision::Unanswered`], which is not a refusal.
     pub wait: Option<std::time::Duration>,
+    /// Who may answer. `Policy` for every caller whose runtime keeps its own checks after
+    /// Tervin's; `HumanOnce` where Tervin's answer is the decision itself.
+    pub answering: tervin_core::Answering,
 }
 
 /// Consulted when a runtime asks Tervin for permission before acting.

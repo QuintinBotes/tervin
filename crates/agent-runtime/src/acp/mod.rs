@@ -37,8 +37,9 @@ pub mod protocol;
 
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
-    LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState, Result,
-    RuntimeDiagnostic, RuntimeError, SessionMetadata, SessionMode,
+    LaunchConfig, LaunchedSession, McpServerState, PermissionArbiter, PermissionState,
+    ProtocolFamily, ProtocolSeen, Result, RuntimeDiagnostic, RuntimeError, SessionMetadata,
+    SessionMode,
 };
 use async_trait::async_trait;
 use normalize::Normalizer;
@@ -46,6 +47,7 @@ use parking_lot::Mutex;
 use protocol::{
     agent_method, classify, client_method, parse_permission_request, parse_session_update,
     ClientCapabilities, Incoming, InitializeResult, Outgoing, StopReason, PROTOCOL_VERSION,
+    UNSUPPORTED_PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -341,6 +343,7 @@ impl AcpRuntime {
             session_id: Mutex::new(None),
             available_modes: Mutex::new(Vec::new()),
             load_session: AtomicBool::new(false),
+            negotiated: AtomicBool::new(false),
             image_prompts: AtomicBool::new(false),
             turn_active: AtomicBool::new(false),
             running: AtomicBool::new(true),
@@ -427,16 +430,70 @@ impl AcpRuntime {
 
         // --- handshake ---------------------------------------------------------
 
-        let init = conn
-            .request_with_timeout(
+        let response = conn
+            .dispatch_request(
                 agent_method::INITIALIZE,
                 json!({
                     "protocolVersion": PROTOCOL_VERSION,
                     "clientCapabilities": ClientCapabilities::default(),
                 }),
-                HANDSHAKE_TIMEOUT,
             )
             .await?;
+        let answer = match tokio::time::timeout(HANDSHAKE_TIMEOUT, response).await {
+            Ok(answer) => answer,
+            Err(_) => {
+                return Err(RuntimeError::Protocol(format!(
+                    "{} timed out after {}s",
+                    agent_method::INITIALIZE,
+                    HANDSHAKE_TIMEOUT.as_secs()
+                )))
+            }
+        };
+        // A version Tervin did not ask for is refused rather than read. Every message
+        // after `initialize` is parsed as version 1, and a version 2 permission request
+        // read that way carries no command, so the gate would rate it harmless. The
+        // migration guide's own advice to a client that cannot speak the version
+        // returned is to close the connection and tell the user.
+        let name = &self.spec.display_name;
+        let refused = match &answer {
+            Ok(Err(error)) if error.code == UNSUPPORTED_PROTOCOL_VERSION => Some(format!(
+                "{name} speaks only ACP {}. Under ACP 2 the agent runs its own commands and \
+                 writes its own files, so Tervin gates only what it asks about, and this \
+                 version of Tervin does not speak it. Nothing was retried with another version.",
+                versions(error.data.get("supported"))
+            )),
+            Ok(Ok(init)) if init.get("protocolVersion") != Some(&json!(PROTOCOL_VERSION)) => {
+                Some(format!(
+                    "{name} chose ACP protocol {} while Tervin asked for {PROTOCOL_VERSION}; \
+                     Tervin closed the connection rather than read its messages as version \
+                     {PROTOCOL_VERSION}",
+                    versions(init.get("protocolVersion"))
+                ))
+            }
+            _ => None,
+        };
+        if let Some(reason) = refused {
+            // `shutdown` closes stdin and then kills, so nothing the agent sends after
+            // this is read as anything.
+            let session = AcpSession {
+                conn: conn.clone(),
+                stop: Mutex::new(Some(stop_tx)),
+                reaped: reaped_rx,
+            };
+            let _ = session.shutdown().await;
+            shared.note(Severity::Warning, reason.clone());
+            return Err(RuntimeError::Protocol(reason));
+        }
+        let init = conn.answer(agent_method::INITIALIZE, answer)?;
+        shared.negotiated.store(true, Ordering::SeqCst);
+        // Reached only when the answer was the version asked for, so both are that one.
+        shared.metadata.lock().protocol = Some(ProtocolSeen {
+            family: ProtocolFamily::Acp,
+            requested: Some(PROTOCOL_VERSION.to_string()),
+            negotiated: Some(PROTOCOL_VERSION.to_string()),
+            first_answer_at: None,
+            last_session_at: chrono::Utc::now(),
+        });
 
         let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
         shared
@@ -445,19 +502,6 @@ impl AcpRuntime {
         shared
             .image_prompts
             .store(init.agent_capabilities.prompt.image, Ordering::SeqCst);
-
-        if init.protocol_version != PROTOCOL_VERSION {
-            // Not fatal: the agent named the version it will use, and Tervin's
-            // parsing is deliberately tolerant. Recorded so a later oddity has an
-            // explanation.
-            shared.note(
-                Severity::Info,
-                format!(
-                    "The agent negotiated protocol version {} while Tervin implements {}.",
-                    init.protocol_version, PROTOCOL_VERSION
-                ),
-            );
-        }
 
         if !init.auth_methods.is_empty() {
             let names: Vec<&str> = init.auth_methods.iter().map(|m| m.name.as_str()).collect();
@@ -702,16 +746,34 @@ struct ExitInfo {
     signal: Option<i32>,
 }
 
+/// A JSON-RPC error answer, kept whole until a caller has looked at its code.
+#[derive(Debug)]
+struct RpcError {
+    code: i64,
+    message: String,
+    data: Value,
+}
+
+impl std::fmt::Display for RpcError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} (code {})", self.message, self.code)
+    }
+}
+
 /// State shared between the session handle and every task.
 struct Shared {
     normalizer: Mutex<Normalizer>,
     metadata: Mutex<SessionMetadata>,
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, RpcError>>>>,
     next_id: AtomicU64,
     session_id: Mutex<Option<String>>,
     available_modes: Mutex<Vec<AgentMode>>,
     load_session: AtomicBool,
+    /// Set once `initialize` answered the version Tervin asked for. Until then no request
+    /// from the agent is acted on: one sent behind a refused answer would otherwise be
+    /// read as version 1 in the moment before the session is shut.
+    negotiated: AtomicBool,
     image_prompts: AtomicBool,
     /// True while a `session/prompt` is outstanding. ACP allows one turn at a time.
     turn_active: AtomicBool,
@@ -763,6 +825,21 @@ impl Shared {
 /// This is the only path in the product where the set of offered modes arrives over
 /// a wire: every other adapter's list is written down in Rust. So it is where a
 /// bypass-equivalent mode would enter, and where it is taken back out.
+/// A protocol version, or the list of them, as an agent answered it. Written out rather
+/// than defaulted: an agent that named no version is told so, not told it chose 0.
+fn versions(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => "none".into(),
+        Some(Value::Array(list)) if !list.is_empty() => list
+            .iter()
+            .map(|v| v.as_u64().map_or_else(|| v.to_string(), |n| n.to_string()))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Some(Value::Array(_)) => "none".into(),
+        Some(v) => v.as_u64().map_or_else(|| v.to_string(), |n| n.to_string()),
+    }
+}
+
 fn record_modes(shared: &Arc<Shared>, result: &Value) {
     let Some(modes) = result.get("modes") else {
         return;
@@ -880,7 +957,7 @@ impl Conn {
         &self,
         method: &str,
         params: Value,
-    ) -> Result<oneshot::Receiver<std::result::Result<Value, String>>> {
+    ) -> Result<oneshot::Receiver<std::result::Result<Value, RpcError>>> {
         let id = self.shared.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = oneshot::channel();
         self.shared.pending.lock().insert(id, tx);
@@ -910,11 +987,25 @@ impl Conn {
     async fn request_response(
         &self,
         method: &str,
-        response: oneshot::Receiver<std::result::Result<Value, String>>,
+        response: oneshot::Receiver<std::result::Result<Value, RpcError>>,
     ) -> Result<Value> {
-        match response.await {
+        self.answer(method, response.await)
+    }
+
+    /// What a response said, as the caller's result. Separate from awaiting it so the
+    /// handshake can look at an error's code before it becomes a sentence.
+    fn answer(
+        &self,
+        method: &str,
+        response: std::result::Result<
+            std::result::Result<Value, RpcError>,
+            oneshot::error::RecvError,
+        >,
+    ) -> Result<Value> {
+        match response {
             Ok(Ok(value)) => Ok(value),
-            Ok(Err(message)) => {
+            Ok(Err(error)) => {
+                let message = error.to_string();
                 // A JSON-RPC error carries a code and rarely a cause. The agent has
                 // usually already written the real one to stderr — Gemini answers
                 // `session/new` with -32000 after printing that the account's tier is
@@ -955,10 +1046,11 @@ impl Conn {
     }
 
     /// Answer a request the agent made.
-    async fn respond(&self, id: u64, result: Value) {
-        let _ = self
-            .write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
-            .await;
+    /// Returns whether the answer reached the pipe.
+    async fn respond(&self, id: u64, result: Value) -> bool {
+        self.write(&json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            .await
+            .is_ok()
     }
 
     /// Refuse a request the agent made, with a reason it can act on.
@@ -993,6 +1085,7 @@ impl Conn {
                         // Putting a deadline here would invent a refusal the protocol
                         // never asked for.
                         wait: None,
+                        answering: tervin_core::Answering::Policy,
                     })
                     .await
             }
@@ -1398,15 +1491,33 @@ async fn read_stream(stdout: tokio::process::ChildStdout, conn: Arc<Conn>) {
                     let _ = tx.send(Ok(result));
                 }
             }
-            Incoming::Error { id, code, message } => {
+            Incoming::Error {
+                id,
+                code,
+                message,
+                data,
+            } => {
                 if let Some(tx) = conn.shared.pending.lock().remove(&id) {
-                    let _ = tx.send(Err(format!("{message} (code {code})")));
+                    let _ = tx.send(Err(RpcError {
+                        code,
+                        message,
+                        data,
+                    }));
                 }
             }
             Incoming::Notification { method, params } => {
                 handle_notification(&conn, &method, &params);
             }
             Incoming::Request { id, method, params } => {
+                if !conn.shared.negotiated.load(Ordering::SeqCst) {
+                    conn.respond_error(
+                        id,
+                        ERR_REFUSED,
+                        "No request is answered before the protocol version is agreed.",
+                    )
+                    .await;
+                    continue;
+                }
                 // Handled off the reader: a permission decision or a
                 // `terminal/wait_for_exit` can take arbitrarily long, and blocking
                 // here would stall the whole session.
@@ -1548,7 +1659,7 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         .find(|o| o.is_allow() == allow && !o.is_always())
         .or_else(|| request.options.iter().find(|o| o.is_allow() == allow));
 
-    match option {
+    let delivered = match option {
         Some(option) => {
             let events = conn
                 .shared
@@ -1560,7 +1671,7 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
                 id,
                 json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
             )
-            .await;
+            .await
         }
         None => {
             // The agent offered no option matching the decision. Cancelling is the
@@ -1583,7 +1694,14 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
                 ),
             );
             conn.respond(id, json!({ "outcome": { "outcome": "cancelled" } }))
-                .await;
+                .await
+        }
+    };
+    // Tervin's answer reaching the agent is the observation that the gate is on this
+    // agent's path; an answer that could not be written is not one. The first is kept.
+    if delivered {
+        if let Some(seen) = conn.shared.metadata.lock().protocol.as_mut() {
+            seen.first_answer_at.get_or_insert_with(chrono::Utc::now);
         }
     }
 }

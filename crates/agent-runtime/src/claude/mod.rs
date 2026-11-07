@@ -193,6 +193,47 @@ impl Default for ClaudeCodeRuntime {
     }
 }
 
+/// The version in a `claude --version` answer: "2.1.220 (Claude Code)".
+fn version_in(stdout: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stdout)
+        .split_whitespace()
+        .next()
+        .map(String::from)
+}
+
+/// How long the launch waits for `--version` before writing the gate without
+/// `onFailure`. Well under a second is normal, so three covers a loaded machine; it
+/// is paid on every launch by a binary that never answers, so it stays short, and the
+/// session then says its gate fails open rather than leaving it unsaid.
+const VERSION_PROBE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The version of the binary a launch is about to spawn, run the way the launch runs it:
+/// the same name, the profile's own leading arguments (a `node cli.js` profile is Claude
+/// only with its script), the same environment and the same directory.
+///
+/// shortcut: the binary is not pinned between this and the spawn, so replacing it in
+/// between invalidates the answer; whoever can do that can already run anything as the
+/// user. Upgrade by spawning from an opened file descriptor if that ever changes.
+async fn launched_version(
+    program: &str,
+    extra_args: &[String],
+    env: &[(String, String)],
+    cwd: &str,
+) -> Option<String> {
+    let mut command = tokio::process::Command::new(program);
+    crate::runtime::apply_env(&mut command, env);
+    command
+        .args(extra_args)
+        .arg("--version")
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    match tokio::time::timeout(VERSION_PROBE, command.output()).await {
+        Ok(Ok(o)) if o.status.success() => version_in(&o.stdout),
+        _ => None,
+    }
+}
+
 impl ClaudeCodeRuntime {
     pub fn new() -> Self {
         Self {
@@ -237,8 +278,9 @@ impl ClaudeCodeRuntime {
             native_permission_bridge: CapabilityLevel::partial(
                 "Tervin installs a PreToolUse hook, so Tervin Rules can refuse an action \
                  before it runs, and only refuse: Tervin never approves on the runtime's \
-                 behalf. The gate is confirmed per session, and it cannot block if Tervin \
-                 becomes unreachable.",
+                 behalf. The gate is confirmed per session. On Claude Code 2.1.295 or later \
+                 a hook that cannot reach Tervin denies the call; on an older release it \
+                 cannot block if Tervin becomes unreachable.",
             ),
             mcp: CapabilityLevel::Supported,
             hooks: CapabilityLevel::Supported,
@@ -298,6 +340,7 @@ impl ClaudeCodeRuntime {
         &self,
         config: &LaunchConfig,
         events: mpsc::UnboundedSender<TervinEvent>,
+        fails_closed: bool,
     ) -> (Option<hooks::HookGate>, Vec<String>) {
         let mut notes = Vec::new();
 
@@ -325,19 +368,19 @@ impl ClaudeCodeRuntime {
             .map(String::from);
 
         let handler = Arc::new(
-            hooks::ArbiterHandler::new(arbiter, config.thread_id.clone()).observed_by(Box::new(
-                move |request, decision| {
+            hooks::ArbiterHandler::new(arbiter, config.thread_id.clone())
+                .holding(hooks::hold_budget(fails_closed))
+                .observed_by(Box::new(move |request, decision| {
                     for event in
                         gate_events(&identity, &thread_id, &project, &cwd, request, decision)
                     {
                         let _ = events.send(event);
                     }
-                },
-            )),
+                })),
         );
         let dir = tervin_core::paths::runtime_dir();
 
-        match hooks::start_gate(&dir, &config.thread_id, &executable, handler).await {
+        match hooks::start_gate(&dir, &config.thread_id, &executable, handler, fails_closed).await {
             Ok(gate) => (Some(gate), notes),
             Err(e) => {
                 // Say so. The user would otherwise believe actions are being gated.
@@ -420,9 +463,6 @@ impl ClaudeCodeRuntime {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (raw_tx, raw_rx) = mpsc::unbounded_channel();
 
-        // Then the gate, because its settings path has to be in the arguments.
-        let (gate, gate_notes) = self.start_gate(&config, events_tx.clone()).await;
-        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
         let binary = self.binary_for(&config);
         // Spawn the resolved absolute path. A `.app` launched from Finder has
         // launchd's PATH, which contains no Homebrew, npm-global or Nix directory,
@@ -430,6 +470,29 @@ impl ClaudeCodeRuntime {
         // against the profile's own `PATH` when it sets one, or a profile that pins
         // an install would be overruled by whichever `claude` Tervin found first.
         let program = crate::path::spawn_name_for(&binary, &config.env);
+
+        // Then the gate, because its settings path has to be in the arguments. Whether
+        // it can fail closed is a fact about the binary about to run, not about the one
+        // discovery found: a profile can pin another install.
+        let version =
+            launched_version(&program, &config.extra_args, &config.env, &config.cwd).await;
+        let fails_closed = version.as_deref().is_some_and(hooks::fails_closed);
+        let (gate, mut gate_notes) = self
+            .start_gate(&config, events_tx.clone(), fails_closed)
+            .await;
+        if gate.is_some() && !fails_closed {
+            gate_notes.push(match &version {
+                Some(v) => format!(
+                    "Claude Code {v} predates 2.1.295, so if Tervin becomes unreachable this \
+                     session's hook lets actions through unchecked."
+                ),
+                None => "Tervin could not read this Claude Code's version, so its hook is \
+                         written for an older release and lets actions through unchecked if \
+                         Tervin becomes unreachable."
+                    .to_string(),
+            });
+        }
+        let args = self.build_args(&config, resume, gate.as_ref().map(|g| g.settings_path()));
 
         let mut command = tokio::process::Command::new(&program);
         // Removals must remove. An empty `CLAUDE_CONFIG_DIR` is an empty path, not
@@ -631,12 +694,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
             .await;
 
         let (available, version) = match output {
-            Ok(o) if o.status.success() => {
-                let text = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                // "2.1.220 (Claude Code)"
-                let version = text.split_whitespace().next().map(String::from);
-                (true, version)
-            }
+            Ok(o) if o.status.success() => (true, version_in(&o.stdout)),
             Ok(_) => {
                 notes.push("`claude --version` failed; the install may be broken.".to_string());
                 (false, None)
@@ -853,14 +911,21 @@ impl AgentSession for ClaudeSession {
                 "This runtime asks Tervin before acting, so Tervin Rules decide.".to_string(),
             )
         } else if gate_live {
+            let unreachable = if gate.is_some_and(|g| g.fails_closed()) {
+                "A hook that cannot reach Tervin denies the call."
+            } else {
+                "If Tervin becomes unreachable the hook cannot block, and actions would \
+                 proceed unchecked: Tervin writes the setting that denies instead only when \
+                 it reads Claude Code 2.1.295 or later at launch, and it did not here."
+            };
             (
                 true,
-                "Tervin Rules gate this session through a PreToolUse hook: a refusal \
-                 stops the action before it runs. Tervin only ever adds a refusal; it \
-                 never approves on the runtime\'s behalf, so Claude Code\'s own checks \
-                 still apply. If Tervin becomes unreachable the hook cannot block, and \
-                 actions would proceed unchecked."
-                    .to_string(),
+                format!(
+                    "Tervin Rules gate this session through a PreToolUse hook: a refusal \
+                     stops the action before it runs. Tervin only ever adds a refusal; it \
+                     never approves on the runtime\'s behalf, so Claude Code\'s own checks \
+                     still apply. {unreachable}"
+                ),
             )
         } else if gate.is_some() {
             (
@@ -1078,6 +1143,7 @@ async fn handle_inbound_control(
                         // budget belongs to `hooks.rs`, which is a different transport
                         // with a client that gives up.
                         wait: None,
+                        answering: tervin_core::Answering::Policy,
                     })
                     .await
             }
@@ -1252,6 +1318,34 @@ fn plans_dir(config: &LaunchConfig) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_launched_binary_is_the_one_whose_version_decides_the_gate() {
+        // A profile can pin an install other than the one discovery found, so the
+        // probe runs the very name the launch will spawn, under the launch's env.
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("claude-new");
+        let old = dir.path().join("claude-old");
+        for (path, answer) in [
+            (&new, "2.1.318 (Claude Code)"),
+            (&old, "2.1.290 (Claude Code)"),
+        ] {
+            std::fs::write(path, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let new_v = launched_version(new.to_str().unwrap(), &[], &[], "/").await;
+        let old_v = launched_version(old.to_str().unwrap(), &[], &[], "/").await;
+        assert_eq!(new_v.as_deref(), Some("2.1.318"));
+        assert!(hooks::fails_closed(new_v.as_deref().unwrap()));
+        assert!(!hooks::fails_closed(old_v.as_deref().unwrap()));
+        let missing =
+            launched_version(dir.path().join("absent").to_str().unwrap(), &[], &[], "/").await;
+        assert!(
+            missing.is_none(),
+            "a binary that did not answer is no version"
+        );
+    }
     use crate::runtime::LaunchConfig;
     use tervin_core::ThreadId;
 
@@ -1433,7 +1527,7 @@ mod tests {
         // gate it does not have.
         let rt = ClaudeCodeRuntime::new();
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (gate, notes) = rt.start_gate(&config(), tx).await;
+        let (gate, notes) = rt.start_gate(&config(), tx, false).await;
         assert!(gate.is_none());
         assert!(
             notes.is_empty(),
@@ -1457,7 +1551,7 @@ mod tests {
             executable: None,
         };
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (gate, notes) = rt.start_gate(&config(), tx).await;
+        let (gate, notes) = rt.start_gate(&config(), tx, false).await;
         assert!(gate.is_none());
         assert!(
             notes.iter().any(|n| n.contains("cannot gate")),
