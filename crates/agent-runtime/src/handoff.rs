@@ -269,8 +269,8 @@ pub struct ContextBundle {
     pub files_touched: Vec<String>,
     /// Commands run, with their exit status.
     pub commands: Vec<CommandRecord>,
-    /// Test results, which are usually the point.
-    pub tests: Vec<String>,
+    /// Test results, which are usually the point, each saying who saw the process exit.
+    pub tests: Vec<TestLine>,
     /// Errors and warnings the work surfaced.
     pub problems: Vec<String>,
     /// Anything refused, and by whom — the receiving agent needs to know a wall
@@ -342,6 +342,35 @@ pub struct CommandRecord {
     pub excerpt: Option<String>,
 }
 
+/// One test run in a packet, and who stands behind it.
+///
+/// A count the agent relayed and a count Tervin read off a process it waited on look the
+/// same on a page, and they are not the same claim. The next agent is told which.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestLine {
+    /// The command that ran the tests.
+    pub suite: String,
+    pub passed: u32,
+    pub failed: u32,
+    pub skipped: u32,
+    /// The exit status, when somebody gave one. `None` for a runtime that reports only success
+    /// or failure, which is Claude Code.
+    pub exit_code: Option<i32>,
+    pub by: Observer,
+}
+
+/// Who a [`TestLine`] rests on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Observer {
+    /// Tervin spawned the process, waited on it, read its status and the whole of its output.
+    /// Only a `command.completed` with `exit_observed` and the same Block id as the
+    /// `test.completed` makes one; a Block id on its own is a pointer, not an observation.
+    Tervin { block_id: String },
+    /// The agent's own account of its tool output.
+    Runtime { name: String },
+}
+
 impl ContextBundle {
     /// Build a bundle from a Thread's events.
     ///
@@ -357,8 +386,18 @@ impl ContextBundle {
         // output belongs to. Adapters emit output before completion, so attaching to the
         // last completed command handed each command its predecessor's output.
         let mut open: Option<usize> = None;
-        // Beside `tests`, whether each one failed, so the cap below never drops a failure.
-        let mut test_failed: Vec<bool> = Vec::new();
+        // Beside `commands`, one each: `(exit_code, reported, observed)` once a completion
+        // arrived, which is what a test result for that command stands on.
+        let mut completions: Vec<Option<(i32, bool, bool)>> = Vec::new();
+        // A command that names its execution: the ACP terminal Tervin hosts stamps one id on
+        // its start, its output and its completion, so concurrent terminals pair by identity.
+        let mut by_id: std::collections::HashMap<&tervin_core::BlockId, usize> =
+            std::collections::HashMap::new();
+        // The last command without an id that completed, which a `test.completed` without an
+        // id speaks for: the Claude normaliser emits output, completion and test result from
+        // one tool result, in that order. Cleared by any other command event.
+        let mut last_completed: Option<(usize, &str)> = None;
+
         // Read first: the host stores a receipt whenever its write lands, which can be before
         // the prompt it names. Keyed on the prompt's event id and nothing in its text.
         let mut first_packet_seen = false;
@@ -460,44 +499,93 @@ impl ContextBundle {
                     files.insert(change.path.clone());
                 }
 
-                EventPayload::CommandStarted { command, .. } => {
+                EventPayload::CommandStarted { command, block_id } => {
+                    last_completed = None;
                     bundle.commands.push(CommandRecord {
                         command: command.clone(),
                         exit_code: None,
                         exit_code_derived: false,
                         excerpt: None,
                     });
-                    open = Some(bundle.commands.len() - 1);
+                    completions.push(None);
+                    let index = bundle.commands.len() - 1;
+                    match block_id {
+                        Some(id) => {
+                            by_id.insert(id, index);
+                        }
+                        None => open = Some(index),
+                    }
                 }
 
                 EventPayload::CommandCompleted {
                     command,
                     exit_code,
                     exit_code_reported,
+                    exit_observed,
+                    block_id,
                     ..
-                } => match open.take().and_then(|i| bundle.commands.get_mut(i)) {
-                    Some(record) => {
-                        record.exit_code = Some(*exit_code);
-                        record.exit_code_derived = !*exit_code_reported;
-                    }
-                    // A completion with no start seen: a stream that began mid-command,
-                    // or a runtime that reports only endings.
-                    None => bundle.commands.push(CommandRecord {
-                        command: command.clone(),
-                        exit_code: Some(*exit_code),
-                        exit_code_derived: !*exit_code_reported,
-                        excerpt: None,
-                    }),
-                },
-
-                EventPayload::CommandOutput { excerpt, .. } => {
-                    // Attach to the command it belongs to: the open one, or, for a stream
-                    // with no starts in it, the last one still waiting for output.
-                    let target = match open {
-                        Some(i) => bundle.commands.get_mut(i),
-                        None => bundle.commands.last_mut(),
+                } => {
+                    last_completed = None;
+                    // A terminal Tervin hosts gives a status or nothing: it has no success
+                    // flag to derive one from, so an unreported code there is no outcome.
+                    let outcome = (block_id.is_none() || *exit_code_reported).then_some(*exit_code);
+                    let found = match block_id {
+                        Some(id) => by_id.get(id).copied(),
+                        None => open.take(),
                     };
-                    if let Some(last) = target {
+                    let index = match found.filter(|i| *i < bundle.commands.len()) {
+                        Some(i) => {
+                            let record = &mut bundle.commands[i];
+                            if record.command == NO_RECORDED_COMMAND {
+                                record.command = command.clone();
+                            }
+                            record.exit_code = outcome;
+                            record.exit_code_derived = !*exit_code_reported;
+                            i
+                        }
+                        // A completion with no start seen: a stream that began mid-command,
+                        // or a runtime that reports only endings.
+                        None => {
+                            bundle.commands.push(CommandRecord {
+                                command: command.clone(),
+                                exit_code: outcome,
+                                exit_code_derived: !*exit_code_reported,
+                                excerpt: None,
+                            });
+                            completions.push(None);
+                            let i = bundle.commands.len() - 1;
+                            if let Some(id) = block_id {
+                                by_id.insert(id, i);
+                            }
+                            i
+                        }
+                    };
+                    // Observed only where reported too: the adapter sets both or neither, and
+                    // a stored event that said otherwise is not one to stand behind.
+                    completions[index] = Some((
+                        *exit_code,
+                        *exit_code_reported,
+                        *exit_code_reported && *exit_observed,
+                    ));
+                    if block_id.is_none() {
+                        last_completed = Some((index, command.as_str()));
+                    }
+                }
+
+                EventPayload::CommandOutput {
+                    excerpt, block_id, ..
+                } => {
+                    // Attach to the command it belongs to: the one its id names, the open
+                    // one, or, for a stream with no starts in it, the last one still waiting
+                    // for output.
+                    // Output with an id belongs to that execution or to none: a start the
+                    // page does not hold is no reason to lend it to another command.
+                    let index = match block_id {
+                        Some(id) => by_id.get(id).copied(),
+                        None => open.or_else(|| bundle.commands.len().checked_sub(1)),
+                    };
+                    if let Some(i) = index {
+                        let last = &mut bundle.commands[i];
                         if last.excerpt.is_none() {
                             let (text, cut) = excerpt_of(excerpt);
                             output_truncated |= cut;
@@ -507,11 +595,15 @@ impl ContextBundle {
                         let (text, cut) = excerpt_of(excerpt);
                         output_truncated |= cut;
                         bundle.commands.push(CommandRecord {
-                            command: "(output with no recorded command)".into(),
+                            command: NO_RECORDED_COMMAND.into(),
                             exit_code: None,
                             exit_code_derived: false,
                             excerpt: Some(text),
                         });
+                        completions.push(None);
+                        if let Some(id) = block_id {
+                            by_id.insert(id, bundle.commands.len() - 1);
+                        }
                     }
                 }
 
@@ -520,12 +612,44 @@ impl ContextBundle {
                     passed,
                     failed,
                     skipped,
+                    block_id,
                     ..
                 } => {
-                    bundle.tests.push(format!(
-                        "{suite}: {passed} passed, {failed} failed, {skipped} skipped"
-                    ));
-                    test_failed.push(*failed > 0);
+                    let spoken_for = match block_id {
+                        Some(id) => by_id.get(id).copied(),
+                        // Only the completion of the command these tests ran: a transport
+                        // that delivered another command's ending in between does not lend
+                        // its exit to this result.
+                        None => last_completed
+                            .take()
+                            .filter(|(_, command)| *command == suite)
+                            .map(|(i, _)| i),
+                    };
+                    let completion = spoken_for.and_then(|i| completions[i]);
+                    let (exit_code, by) = match (block_id, completion) {
+                        (Some(id), Some((code, true, true))) => (
+                            Some(code),
+                            Observer::Tervin {
+                                block_id: id.as_str().to_string(),
+                            },
+                        ),
+                        (_, completion) => (
+                            completion
+                                .filter(|(_, reported, _)| *reported)
+                                .map(|(code, ..)| code),
+                            Observer::Runtime {
+                                name: one_line_name(&event.agent.display_name),
+                            },
+                        ),
+                    };
+                    bundle.tests.push(TestLine {
+                        suite: suite.clone(),
+                        passed: *passed,
+                        failed: *failed,
+                        skipped: *skipped,
+                        exit_code,
+                        by,
+                    });
                 }
 
                 EventPayload::DiagnosticDetected {
@@ -592,6 +716,15 @@ impl ContextBundle {
         bundle.files_touched = files.into_iter().collect();
         bundle.outcome = describe_outcome(state);
 
+        // Only a `test.completed` makes a line: each adapter emits one from the whole output it
+        // holds, and the packet never re-reads output it saw only as clamped excerpts.
+        let test_failed: Vec<bool> = bundle.tests.iter().map(|t| t.failed > 0).collect();
+        if bundle.tests.is_empty() {
+            bundle
+                .omissions
+                .push("no test result in the recorded events this packet was built from".into());
+        }
+
         // Say what was left out. A bundle that looks complete but is not is worse
         // than an obviously partial one.
         if reasoning_dropped > 0 {
@@ -610,7 +743,7 @@ impl ContextBundle {
             let failures = test_failed.iter().filter(|f| **f).count();
             let mut passes_left = MAX_ITEMS.saturating_sub(failures);
             let mut failures_left = MAX_ITEMS;
-            let kept: Vec<String> = bundle
+            let kept: Vec<TestLine> = bundle
                 .tests
                 .drain(..)
                 .zip(test_failed.iter())
@@ -884,7 +1017,14 @@ impl ContextBundle {
         if !self.tests.is_empty() {
             out.push_str("## Tests\n\n");
             for line in &self.tests {
-                out.push_str(&format!("- {}\n", escape_headings(line)));
+                out.push_str(&format!("- {}\n", escape_headings(&line.render())));
+            }
+            if self
+                .tests
+                .iter()
+                .any(|t| !matches!(t.by, Observer::Tervin { .. }))
+            {
+                out.push_str(&format!("\n{REPORTED_SENTENCE}\n"));
             }
             out.push('\n');
         }
@@ -1210,6 +1350,36 @@ fn one_line_name(name: &str) -> String {
     escape_headings(name.lines().next().unwrap_or("").trim())
 }
 
+/// Said under the test lines whenever one of them is not Tervin's observation.
+/// The command line of a record made from output whose start the page does not hold.
+const NO_RECORDED_COMMAND: &str = "(output with no recorded command)";
+
+const REPORTED_SENTENCE: &str = "Reported lines are the agent's own account of its tool output \
+     and may be partial; Tervin did not see the process exit.";
+
+impl TestLine {
+    fn render(&self) -> String {
+        let counts = format!(
+            "{}: {} passed, {} failed, {} skipped",
+            self.suite, self.passed, self.failed, self.skipped
+        );
+        match (&self.by, self.exit_code) {
+            (Observer::Tervin { block_id }, Some(code)) => {
+                format!("{counts}; exit {code} observed by Tervin in Block {block_id}")
+            }
+            (Observer::Tervin { block_id }, None) => {
+                format!("{counts}; observed by Tervin in Block {block_id}")
+            }
+            (Observer::Runtime { name }, Some(code)) => {
+                format!("{counts}; exit {code} as reported by {name}")
+            }
+            (Observer::Runtime { name }, None) => {
+                format!("{counts}; as reported by {name}, which gave no exit status")
+            }
+        }
+    }
+}
+
 /// How Tervin's receipt sentence begins, in both its forms.
 const RECEIPT_SENTENCE_START: &str = "The handoff this Thread was given is a packet Tervin built";
 
@@ -1455,6 +1625,7 @@ mod tests {
                 exit_code: 101,
                 duration_ms: 900,
                 exit_code_reported: true,
+                exit_observed: false,
                 block_id: None,
             }),
             event(EventPayload::CommandOutput {
@@ -1590,7 +1761,7 @@ mod tests {
             bundle
                 .tests
                 .iter()
-                .any(|t| t.starts_with("the-one-that-failed")),
+                .any(|t| t.suite == "the-one-that-failed"),
             "{:?}",
             bundle.tests
         );
@@ -1603,6 +1774,7 @@ mod tests {
             exit_code: 0,
             duration_ms: 1,
             exit_code_reported: false,
+            exit_observed: false,
             block_id: None,
         })]);
         let prompt = bundle.to_prompt();
@@ -1634,6 +1806,7 @@ mod tests {
                 exit_code,
                 duration_ms: 10,
                 exit_code_reported: true,
+                exit_observed: false,
                 block_id: None,
             }));
         }
@@ -2063,6 +2236,7 @@ mod tests {
                 exit_code,
                 duration_ms: 1,
                 exit_code_reported: true,
+                exit_observed: false,
                 block_id: None,
             }),
         ]
@@ -2649,6 +2823,7 @@ mod tests {
                     exit_code: 0,
                     duration_ms: 1,
                     exit_code_reported: true,
+                    exit_observed: false,
                     block_id: None,
                 })
             })
@@ -2701,6 +2876,7 @@ mod tests {
                 exit_code: 0,
                 duration_ms: 1,
                 exit_code_reported: true,
+                exit_observed: false,
                 block_id: None,
             }),
             event(EventPayload::CommandOutput {
@@ -2744,7 +2920,19 @@ mod tests {
                 source: None,
             }),
         ]);
-        assert_eq!(bundle.tests, vec!["cargo: 439 passed, 1 failed, 0 skipped"]);
+        assert_eq!(
+            bundle.tests,
+            vec![TestLine {
+                suite: "cargo".into(),
+                passed: 439,
+                failed: 1,
+                skipped: 0,
+                exit_code: None,
+                by: Observer::Runtime {
+                    name: "Claude Code".into()
+                },
+            }]
+        );
         assert_eq!(bundle.problems, vec!["src/lib.rs:42: mismatched types"]);
     }
 
@@ -2815,6 +3003,7 @@ mod tests {
                 exit_code: 0,
                 duration_ms: 12,
                 exit_code_reported: true,
+                exit_observed: false,
                 block_id: None,
             }),
         ];
@@ -2859,5 +3048,377 @@ mod tests {
         let back: ContextBundle = serde_json::from_str(&json).expect("deserialise");
         assert_eq!(back.task, bundle.task);
         assert_eq!(back.to_prompt(), bundle.to_prompt());
+    }
+
+    // ---- Spec 028 US2: every test line says who saw it ----
+
+    fn by(name: &str, payload: EventPayload) -> TervinEvent {
+        TervinEvent::new(
+            AgentIdentity::new(name.to_lowercase(), name, Tier::Structured),
+            "summary",
+            payload,
+        )
+    }
+
+    fn started(command: &str, id: Option<&tervin_core::BlockId>) -> EventPayload {
+        EventPayload::CommandStarted {
+            command: command.into(),
+            block_id: id.cloned(),
+        }
+    }
+
+    fn output(text: &str, id: Option<&tervin_core::BlockId>) -> EventPayload {
+        EventPayload::CommandOutput {
+            stream: OutputStream::Stdout,
+            excerpt: text.into(),
+            block_id: id.cloned(),
+        }
+    }
+
+    fn completed(
+        command: &str,
+        code: i32,
+        reported: bool,
+        observed: bool,
+        id: Option<&tervin_core::BlockId>,
+    ) -> EventPayload {
+        EventPayload::CommandCompleted {
+            command: command.into(),
+            exit_code: code,
+            duration_ms: 10,
+            exit_code_reported: reported,
+            exit_observed: observed,
+            block_id: id.cloned(),
+        }
+    }
+
+    fn tested(
+        suite: &str,
+        passed: u32,
+        failed: u32,
+        id: Option<&tervin_core::BlockId>,
+    ) -> EventPayload {
+        EventPayload::TestCompleted {
+            suite: suite.into(),
+            outcome: if failed > 0 {
+                TestOutcome::Failed
+            } else {
+                TestOutcome::Passed
+            },
+            passed,
+            failed,
+            skipped: 0,
+            duration_ms: None,
+            block_id: id.cloned(),
+        }
+    }
+
+    const CARGO_SUMMARY: &str = "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured\n";
+
+    #[test]
+    fn a_test_line_names_who_observed_it_and_a_relayed_count_is_reported() {
+        let id = tervin_core::BlockId::new();
+        let relayed = [
+            by("Claude Code", started("cargo test", None)),
+            by("Claude Code", output("running 12 tests", None)),
+            by(
+                "Claude Code",
+                completed("cargo test", 0, false, false, None),
+            ),
+            by("Claude Code", tested("cargo test", 12, 0, None)),
+        ];
+        let observed = [
+            by("Gemini CLI", started("cargo test -p core", Some(&id))),
+            by("Gemini CLI", output("running 74 tests", Some(&id))),
+            by(
+                "Gemini CLI",
+                completed("cargo test -p core", 0, true, true, Some(&id)),
+            ),
+            by("Gemini CLI", tested("cargo test -p core", 74, 0, Some(&id))),
+        ];
+
+        let alone = ContextBundle::from_events(&relayed);
+        assert_eq!(
+            alone.tests[0].by,
+            Observer::Runtime {
+                name: "Claude Code".into()
+            }
+        );
+        let prompt = alone.to_prompt();
+        assert!(
+            prompt.contains(
+                "cargo test: 12 passed, 0 failed, 0 skipped; as reported by Claude Code, which \
+                 gave no exit status"
+            ),
+            "{prompt}"
+        );
+        assert!(prompt.contains(REPORTED_SENTENCE), "{prompt}");
+
+        let seen = ContextBundle::from_events(&observed);
+        let prompt = seen.to_prompt();
+        assert!(
+            prompt.contains(&format!(
+                "cargo test -p core: 74 passed, 0 failed, 0 skipped; exit 0 observed by Tervin in \
+                 Block {}",
+                id.as_str()
+            )),
+            "{prompt}"
+        );
+        assert!(
+            !prompt.contains(REPORTED_SENTENCE),
+            "every line was observed, yet the packet says some were reported: {prompt}"
+        );
+
+        let both: Vec<TervinEvent> = relayed.into_iter().chain(observed).collect();
+        let prompt = ContextBundle::from_events(&both).to_prompt();
+        assert!(prompt.contains("as reported by Claude Code"), "{prompt}");
+        assert!(prompt.contains("observed by Tervin in Block"), "{prompt}");
+        assert!(prompt.contains(REPORTED_SENTENCE), "{prompt}");
+    }
+
+    #[test]
+    fn a_test_result_after_another_commands_completion_takes_no_exit() {
+        // A transport that delivered B's ending between A's ending and A's result must
+        // not lend B's exit to A's counts.
+        let bundle = ContextBundle::from_events(&[
+            by("Codex", completed("cargo test", 101, true, false, None)),
+            by("Codex", completed("cargo build", 0, true, false, None)),
+            by("Codex", tested("cargo test", 5, 1, None)),
+        ]);
+        assert_eq!(bundle.tests[0].exit_code, None);
+        assert!(
+            bundle
+                .to_prompt()
+                .contains("as reported by Codex, which gave no exit status"),
+            "{}",
+            bundle.to_prompt()
+        );
+    }
+
+    #[test]
+    fn keyed_output_whose_start_was_not_kept_never_joins_another_command() {
+        // A's start fell off the page; B's did not. A's output and ending must stay A's.
+        let a = tervin_core::BlockId::new();
+        let b = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            by("Gemini CLI", started("cargo build", Some(&b))),
+            by("Gemini CLI", output("A says hello", Some(&a))),
+            by(
+                "Gemini CLI",
+                completed("cargo test", 0, true, true, Some(&a)),
+            ),
+            by("Gemini CLI", output("B says hello", Some(&b))),
+            by(
+                "Gemini CLI",
+                completed("cargo build", 0, true, true, Some(&b)),
+            ),
+        ]);
+        let excerpt_of = |command: &str| {
+            bundle
+                .commands
+                .iter()
+                .find(|c| c.command == command)
+                .and_then(|c| c.excerpt.clone())
+        };
+        assert_eq!(bundle.commands.len(), 2, "{:?}", bundle.commands);
+        assert_eq!(excerpt_of("cargo test").as_deref(), Some("A says hello"));
+        assert_eq!(excerpt_of("cargo build").as_deref(), Some("B says hello"));
+    }
+
+    #[test]
+    fn a_terminal_tervin_killed_is_listed_with_no_outcome() {
+        // Killed, or a wait that failed: there is no status and no success flag, so the
+        // packet does not say the runtime called it a failure.
+        let id = tervin_core::BlockId::new();
+        let orphan = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            by("Gemini CLI", started("sleep 120", Some(&id))),
+            by(
+                "Gemini CLI",
+                completed("sleep 120", -1, false, false, Some(&id)),
+            ),
+            by(
+                "Gemini CLI",
+                completed("sleep 60", -1, false, false, Some(&orphan)),
+            ),
+        ]);
+        assert!(bundle.commands.iter().all(|c| c.exit_code.is_none()));
+        let prompt = bundle.to_prompt();
+        assert!(prompt.contains("- `sleep 120`\n"), "{prompt}");
+        assert!(!prompt.contains("said it failed"), "{prompt}");
+        assert!(!prompt.contains("-1"), "{prompt}");
+    }
+
+    #[test]
+    fn a_pointer_to_a_block_is_not_an_observation_of_its_exit() {
+        let id = tervin_core::BlockId::new();
+        let never_started = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            // Reported by the runtime, not observed: the id points at a Block and that is all.
+            by("Codex", started("cargo test", Some(&id))),
+            by("Codex", completed("cargo test", 0, true, false, Some(&id))),
+            by("Codex", tested("cargo test", 3, 0, Some(&id))),
+            // An id no command carried.
+            by("Codex", tested("pytest", 9, 0, Some(&never_started))),
+        ]);
+        assert!(
+            bundle
+                .tests
+                .iter()
+                .all(|t| matches!(t.by, Observer::Runtime { .. })),
+            "{:?}",
+            bundle.tests
+        );
+        assert_eq!(bundle.tests[0].exit_code, Some(0));
+        assert_eq!(bundle.tests[1].exit_code, None);
+    }
+
+    #[test]
+    fn an_observation_that_was_not_reported_is_not_one() {
+        // `exit_observed` without `exit_code_reported` is no state an adapter writes; a stored
+        // event that says it gets the weaker reading.
+        let id = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            by("Gemini CLI", started("cargo test", Some(&id))),
+            by(
+                "Gemini CLI",
+                completed("cargo test", 0, false, true, Some(&id)),
+            ),
+            by("Gemini CLI", tested("cargo test", 3, 0, Some(&id))),
+        ]);
+        assert!(matches!(bundle.tests[0].by, Observer::Runtime { .. }));
+        assert_eq!(bundle.tests[0].exit_code, None);
+    }
+
+    #[test]
+    fn a_runtime_reported_exit_is_reported_even_with_parsed_tests() {
+        // Codex's normaliser reports the counts it read from the whole aggregated output, right
+        // after the completion whose exit is Codex's own report.
+        let bundle = ContextBundle::from_events(&[
+            by("Codex", started("cargo test", None)),
+            by("Codex", output(CARGO_SUMMARY, None)),
+            by("Codex", completed("cargo test", 0, true, false, None)),
+            by("Codex", tested("cargo test", 5, 0, None)),
+        ]);
+        assert_eq!(
+            bundle.tests,
+            vec![TestLine {
+                suite: "cargo test".into(),
+                passed: 5,
+                failed: 0,
+                skipped: 0,
+                exit_code: Some(0),
+                by: Observer::Runtime {
+                    name: "Codex".into()
+                },
+            }]
+        );
+        assert!(bundle
+            .to_prompt()
+            .contains("cargo test: 5 passed, 0 failed, 0 skipped; exit 0 as reported by Codex"));
+    }
+
+    #[test]
+    fn output_alone_is_never_a_test_line() {
+        // The packet holds output only as clamped chunks, which cannot be added up into what the
+        // process printed; a count is the adapter's to report from the whole text.
+        let bundle = ContextBundle::from_events(&[
+            by("Codex", started("cargo test", None)),
+            by("Codex", output(CARGO_SUMMARY, None)),
+            by("Codex", output(CARGO_SUMMARY, None)),
+            by("Codex", completed("cargo test", 0, true, false, None)),
+        ]);
+        assert!(bundle.tests.is_empty(), "{:?}", bundle.tests);
+    }
+
+    #[test]
+    fn a_claude_run_is_one_line_not_two() {
+        // The relayed result and the output it came from are one run.
+        let bundle = ContextBundle::from_events(&[
+            by("Claude Code", started("cargo test", None)),
+            by("Claude Code", output(CARGO_SUMMARY, None)),
+            by(
+                "Claude Code",
+                completed("cargo test", 0, false, false, None),
+            ),
+            by("Claude Code", tested("cargo test", 5, 0, None)),
+        ]);
+        assert_eq!(bundle.tests.len(), 1, "{:?}", bundle.tests);
+    }
+
+    #[test]
+    fn a_count_written_in_prose_is_not_a_test_line() {
+        let bundle = ContextBundle::from_events(&[by(
+            "Claude Code",
+            EventPayload::AgentMessage {
+                text: "All 74 tests passed.\ntest result: ok. 74 passed; 0 failed; 0 ignored"
+                    .into(),
+                is_reasoning: false,
+                parent_tool_use_id: None,
+            },
+        )]);
+        assert!(bundle.tests.is_empty(), "{:?}", bundle.tests);
+        let prompt = bundle.to_prompt();
+        assert!(!prompt.contains("## Tests"), "{prompt}");
+        assert!(
+            prompt.contains("no test result in the recorded events this packet was built from"),
+            "{prompt}"
+        );
+    }
+
+    #[test]
+    fn overlapping_executions_keep_their_own_lines() {
+        let a = tervin_core::BlockId::new();
+        let b = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            by("Gemini CLI", started("cargo test -p a", Some(&a))),
+            by("Gemini CLI", started("cargo test -p b", Some(&b))),
+            by("Gemini CLI", output("b says hello", Some(&b))),
+            by("Gemini CLI", output("a says hello", Some(&a))),
+            by(
+                "Gemini CLI",
+                completed("cargo test -p a", 0, true, true, Some(&a)),
+            ),
+            by("Gemini CLI", tested("cargo test -p a", 7, 0, Some(&a))),
+            by(
+                "Gemini CLI",
+                completed("cargo test -p b", 101, true, true, Some(&b)),
+            ),
+            by("Gemini CLI", tested("cargo test -p b", 2, 1, Some(&b))),
+        ]);
+        assert_eq!(
+            bundle.tests[0].by,
+            Observer::Tervin {
+                block_id: a.as_str().into()
+            }
+        );
+        assert_eq!(bundle.tests[0].exit_code, Some(0));
+        assert_eq!(
+            bundle.tests[1].by,
+            Observer::Tervin {
+                block_id: b.as_str().into()
+            }
+        );
+        assert_eq!(bundle.tests[1].exit_code, Some(101));
+        assert_eq!(bundle.commands[0].excerpt.as_deref(), Some("a says hello"));
+        assert_eq!(bundle.commands[1].excerpt.as_deref(), Some("b says hello"));
+        assert_eq!(bundle.commands[0].exit_code, Some(0));
+        assert_eq!(bundle.commands[1].exit_code, Some(101));
+    }
+
+    #[test]
+    fn an_observed_execution_its_adapter_did_not_count_is_not_counted_from_its_excerpt() {
+        // The adapter emits no test result when it did not hold the whole output; the excerpt
+        // is less than that, and a count from it would sit beside "observed by Tervin".
+        let id = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            by("Gemini CLI", started("cargo test", Some(&id))),
+            by("Gemini CLI", output(CARGO_SUMMARY, Some(&id))),
+            by(
+                "Gemini CLI",
+                completed("cargo test", 0, true, true, Some(&id)),
+            ),
+        ]);
+        assert!(bundle.tests.is_empty(), "{:?}", bundle.tests);
     }
 }

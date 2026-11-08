@@ -400,6 +400,15 @@ pub enum EventPayload {
         /// reads as "not reported" rather than as authoritative.
         #[serde(default)]
         exit_code_reported: bool,
+        /// Whether Tervin itself waited on the process and read `exit_code` off it.
+        ///
+        /// Reported is not observed: Codex reports the status of a process Tervin never saw,
+        /// and a handoff packet tells the next agent which of the two a test line rests on.
+        /// True only where Tervin spawned the process and its wait returned a code, which
+        /// today is a terminal Tervin hosts for an ACP agent. Defaults to false, the safe
+        /// direction, as `exit_code_reported` does.
+        #[serde(default)]
+        exit_observed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         block_id: Option<BlockId>,
     },
@@ -640,6 +649,27 @@ impl EventPayload {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_completion_reads_as_not_observed() {
+        // Written by a build before the field existed: it must not read as an exit Tervin saw.
+        let stored = r#"{"type":"command.completed","command":"cargo test","exit_code":0,
+            "duration_ms":12,"exit_code_reported":true}"#;
+        match serde_json::from_str::<EventPayload>(stored).unwrap() {
+            EventPayload::CommandCompleted {
+                exit_code_reported,
+                exit_observed,
+                ..
+            } => {
+                assert!(exit_code_reported);
+                assert!(
+                    !exit_observed,
+                    "an old event was read as observed by Tervin"
+                );
+            }
+            other => panic!("read as {other:?}"),
+        }
+    }
 
     #[test]
     fn a_handoff_receipt_names_its_prompt_and_is_quiet() {

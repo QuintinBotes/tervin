@@ -1032,6 +1032,8 @@ export const STRINGS = {
     "The briefing has been changed since it was prepared. Everything this strip says is about the record it was built from, which has not changed.",
   "thread.briefing.summary":
     "It {summary}, copied from that Thread's own record rather than summarised. Nothing has been shared yet.",
+  "thread.briefing.tests":
+    "Test runs: {observed} observed by Tervin, {reported} as the agent reported them.",
   "thread.briefing.refusals":
     "{n, plural, one {One action was stopped, and it travels with the briefing:} other {# actions were stopped, and they travel with the briefing:}}",
   "thread.briefing.refusalTo": ", to {who} before this Thread",

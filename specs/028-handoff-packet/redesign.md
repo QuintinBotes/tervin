@@ -284,3 +284,29 @@ fixed: a name reading like a heading gained a backslash per hop, because `worked
 the escape (`an_agent_name_that_reads_like_a_heading_keeps_its_words_across_hops`); and the stored-window
 test could pass on a window that was only still animating out, so it now asserts after the exit.
 With these, all four stages have GO from both reviewers on the code as committed, and no finding open.
+
+## Stage 5, US2: every test line says who saw it (2026-11-08)
+
+`docs/superpowers/plans/2026-11-08-028-stage5-observers.md` holds the design and its reviews in full.
+Codex reviewed the plan seven times. Revisions 1 and 2 paired an exit with a run by command text and by
+a start-time cutoff, and Codex showed both can certify the wrong execution; revision 3 replaced them
+with a Block id the ACP terminal stamps on its own start, output and completion, made the packet read
+only the events it is built from, and dropped the `blocks.exit_witness` column. Revisions 4 to 7 closed
+undrained output, Codex output rebuilt from clamped chunks, a bounded ended-early cache, the absence
+sentence, exec events reordered across turns, a repair that could erase a user's note, tags or
+bookmark, an unread status rendered as a failure in a Block and in the packet, and keyed output
+falling through to another command. In every round Codex found no route to "observed by Tervin"
+without `exit_observed` on a completion with the same Block id.
+
+**Recorded rather than fixed:** a Codex `aggregated_output` can already be capped by Codex before
+Tervin sees it, so a multi-target run's counts can be short and nothing on the wire says so. The
+reported sentence says those lines "may be partial"; a Tervin line is not affected, because its
+counts come from the buffer Tervin drained itself.
+
+**Codex, diff: NO-GO, two P2, both fixed.** The two pumps that feed `AgentBlocks` called `apply` only
+when a Block started or finished, so a keyed Block closed by a failing Thread, and a late ending's
+repair, never reached the Store or the window; both call it unconditionally now (an empty update
+writes and emits nothing). And the end-to-end test could stop reading before the test result arrived;
+it waits for the result and the turn's end. Codex's confirmation: both closed, GO. The pumps need an
+`AppHandle` and are not driven by a test; `persist`, which they call, is
+(`a_late_exit_repairs_the_stored_block`).

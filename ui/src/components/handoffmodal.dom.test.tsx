@@ -211,6 +211,37 @@ describe("the handoff window", () => {
     );
   });
 
+  it("the_record_says_how_many_test_runs_tervin_observed_and_how_many_were_reported", async () => {
+    const line = (by: api.Observer): api.TestLine => ({
+      suite: "cargo test",
+      passed: 5,
+      failed: 0,
+      skipped: 0,
+      exit_code: 0,
+      by,
+    });
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({
+        bundle: bundle({
+          tests: [
+            line({ kind: "tervin", block_id: "blk_1" }),
+            line({ kind: "runtime", name: "Claude Code" }),
+            line({ kind: "runtime", name: "Codex" }),
+          ],
+        }),
+      }),
+    );
+    await openWindow();
+    expect(text("briefing-tests")).toBe(
+      "Test runs: 1 observed by Tervin, 2 as the agent reported them.",
+    );
+  });
+
+  it("a_packet_with_no_test_result_draws_no_test_line", async () => {
+    await openWindow();
+    expect(document.querySelector('[data-testid="briefing-tests"]')).toBeNull();
+  });
+
   it("editing_the_packet_says_edited_and_moves_no_count", async () => {
     await openWindow();
     expect(document.querySelector('[data-testid="briefing-edited"]')).toBeNull();

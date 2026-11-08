@@ -700,15 +700,16 @@ impl CodexSession {
             tokio::spawn(async move {
                 let mut lines = BufReader::new(stdout).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
-                    let events = {
-                        let mut state = session.state.lock();
-                        let events = state.normalizer.line(&line);
-                        // Learned once, then used for every following turn.
-                        if state.thread_id.is_none() {
-                            state.thread_id = state.normalizer.session_id().map(str::to_string);
-                        }
-                        events
-                    };
+                    let mut state = session.state.lock();
+                    let events = state.normalizer.line(&line);
+                    // Learned once, then used for every following turn.
+                    if state.thread_id.is_none() {
+                        state.thread_id = state.normalizer.session_id().map(str::to_string);
+                    }
+                    // Sent while the lock is held: the next turn's reader can start
+                    // before this one has finished, and a completion and the test result
+                    // read from the same line must reach the channel side by side. A send
+                    // on an unbounded channel neither blocks nor takes a lock.
                     for event in events {
                         if !session.emit(event) {
                             // Nobody is listening any more; the Thread is gone.

@@ -1032,6 +1032,36 @@ impl Store {
         Ok(())
     }
 
+    /// Give a Block closed as Unknown the ending that arrived after it was closed.
+    ///
+    /// Only the four outcome columns, and only while the row still says `unknown`:
+    /// rewriting the whole row from a copy read earlier would put back the tags, note
+    /// and bookmark as they were at the read, erasing whatever the user changed since.
+    /// The guard also makes a second late ending, or one for a Block that finished
+    /// normally, a no-op. Returns whether a row changed.
+    pub fn finish_block(
+        &self,
+        id: &BlockId,
+        exit_code: Option<i32>,
+        status: BlockStatus,
+        ended_at: Timestamp,
+        duration_ms: Option<u64>,
+    ) -> Result<bool> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE blocks SET exit_code = ?2, status = ?3, ended_at = ?4, duration_ms = ?5
+              WHERE id = ?1 AND status = 'unknown'",
+            params![
+                id.as_str(),
+                exit_code,
+                status_str(status),
+                rfc3339(&ended_at),
+                duration_ms.map(|d| d as i64),
+            ],
+        )?;
+        Ok(changed > 0)
+    }
+
     /// Distinct tags in use, for filter chips and autocomplete.
     pub fn all_tags(&self) -> Result<Vec<String>> {
         let conn = self.conn.lock();
@@ -6216,6 +6246,54 @@ mod annotation_tests {
         b.output.total_bytes = b.output.inline.len() as u64;
         store.upsert_block(&b).unwrap();
         b.id
+    }
+
+    #[test]
+    fn a_late_exit_keeps_the_note_tags_and_bookmark() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
+        let mut b = Block::new(
+            PaneId::new(),
+            SessionId::new(),
+            "cargo test",
+            "/proj",
+            "local",
+        );
+        b.status = BlockStatus::Unknown;
+        store.upsert_block(&b).unwrap();
+        // Edited while the Block said Unknown, before its ending arrived.
+        store.set_note(&b.id, Some("flaky on CI")).unwrap();
+        store.set_tags(&b.id, &["ci".to_string()]).unwrap();
+        store.set_bookmark(&b.id, true).unwrap();
+
+        let ended = tervin_core::now();
+        assert!(store
+            .finish_block(&b.id, Some(101), BlockStatus::Failed, ended, Some(4200))
+            .unwrap());
+
+        let found = store.get_block(&b.id).unwrap().unwrap();
+        assert_eq!(
+            (found.exit_code, found.status),
+            (Some(101), BlockStatus::Failed)
+        );
+        assert_eq!(found.duration_ms, Some(4200));
+        assert_eq!(found.note.as_deref(), Some("flaky on CI"));
+        assert_eq!(found.tags, vec!["ci".to_string()]);
+        assert!(found.bookmarked);
+        let by_note = store
+            .query_blocks(&BlockFilter {
+                text: Some("flaky".to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(by_note.len(), 1, "the note left the search index");
+
+        // A Block that is no longer Unknown is not rewritten by a second ending.
+        assert!(!store
+            .finish_block(&b.id, Some(0), BlockStatus::Succeeded, ended, None)
+            .unwrap());
+        let again = store.get_block(&b.id).unwrap().unwrap();
+        assert_eq!(again.exit_code, Some(101));
     }
 
     #[test]

@@ -37,7 +37,7 @@
 //! adapters follow.
 
 use serde::Deserialize;
-use tervin_core::events::{FileChange, FileChangeKind, OutputStream, Severity};
+use tervin_core::events::{FileChange, FileChangeKind, OutputStream, Severity, TestOutcome};
 use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 
 /// Longest text kept on a single event.
@@ -606,13 +606,44 @@ impl CodexNormalizer {
                         }
                     ),
                     EventPayload::CommandCompleted {
-                        command,
+                        command: command.clone(),
                         exit_code: code,
                         duration_ms: duration_ms.unwrap_or(0),
                         exit_code_reported: reported,
+                        exit_observed: false,
                         block_id: None,
                     },
                 ));
+
+                // Counted here, from the whole aggregated output, because this is the only
+                // place that holds it: the output event above is clamped to `MAX_TEXT`, and the
+                // deltas before it are trimmed chunks that do not add up to what was printed.
+                // Right after its completion, which is how a handoff packet pairs the two.
+                let tests = aggregated_output
+                    .as_deref()
+                    .and_then(|output| block_engine::parse::extract(output, &self.cwd).tests);
+                if let Some(t) = tests {
+                    let outcome = if t.failed > 0 || status == CommandStatus::Failed {
+                        TestOutcome::Failed
+                    } else {
+                        TestOutcome::Passed
+                    };
+                    out.push(self.event(
+                        match outcome {
+                            TestOutcome::Passed => format!("Tests passed ({})", t.passed),
+                            _ => format!("Tests failed ({} failing)", t.failed),
+                        },
+                        EventPayload::TestCompleted {
+                            suite: command,
+                            outcome,
+                            passed: t.passed,
+                            failed: t.failed,
+                            skipped: t.skipped,
+                            duration_ms,
+                            block_id: None,
+                        },
+                    ));
+                }
                 out
             }
 
@@ -1123,6 +1154,42 @@ mod tests {
         assert_eq!(kinds(&events), vec!["command.output", "command.completed"]);
         assert!(events[0].summary.contains("FAILED"));
         assert!(events[1].summary.contains("exit 101"));
+    }
+
+    #[test]
+    fn a_codex_run_reports_its_tests_from_the_whole_output() {
+        // The summary sits past the clamp of the output event, as it does in any long cargo run:
+        // only the whole aggregated output can be counted, and it is counted once.
+        let mut n = normalizer();
+        n.line(r#"{"type":"item.started","item":{"id":"c1","type":"commandExecution","command":"cargo test","cwd":"/proj","status":"inProgress"}}"#);
+        let delta = serde_json::json!({"itemId": "c1", "delta": "test result: ok. 3 passed; 0 failed; 0 ignored\n"});
+        n.app_server_notification("item/commandExecution/outputDelta", &delta);
+        let mut whole = "test a ... ok\n".repeat(MAX_TEXT / 10);
+        whole.push_str("test result: ok. 3 passed; 0 failed; 0 ignored\n");
+        whole.push_str("test result: FAILED. 4 passed; 1 failed; 2 ignored\n");
+        let done = serde_json::json!({"type": "item.completed", "item": {
+            "id": "c1", "type": "commandExecution", "command": "cargo test", "cwd": "/proj",
+            "status": "failed", "exitCode": 101, "aggregatedOutput": whole}});
+        let events = n.line(&done.to_string());
+        assert_eq!(
+            kinds(&events),
+            vec!["command.output", "command.completed", "test.completed"]
+        );
+        match &events[2].payload {
+            EventPayload::TestCompleted {
+                suite,
+                passed,
+                failed,
+                skipped,
+                outcome,
+                ..
+            } => {
+                assert_eq!(suite, "cargo test");
+                assert_eq!((*passed, *failed, *skipped), (7, 1, 2));
+                assert_eq!(*outcome, TestOutcome::Failed);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

@@ -66,7 +66,7 @@ fn a_prepared_packet_is_kept_exactly_and_taken_once() {
     let (_dir, store) = store();
     let snapshots = HandoffSnapshots::default();
     let id = recorded(&store, "fix the flaky test");
-    let response = prepare_handoff(&store, &snapshots, &id).unwrap();
+    let response = prepare_handoff(&store, &snapshots, &id, &Default::default()).unwrap();
 
     let snapshot = snapshots.take(&response.snapshot_id).expect("kept");
     assert_eq!(snapshot.snapshot().text, response.prompt);
@@ -89,7 +89,7 @@ fn a_ninth_snapshot_evicts_the_oldest() {
     let id = recorded(&store, "a task");
     let ids: Vec<String> = (0..=MAX_SNAPSHOTS)
         .map(|_| {
-            prepare_handoff(&store, &snapshots, &id)
+            prepare_handoff(&store, &snapshots, &id, &Default::default())
                 .unwrap()
                 .snapshot_id
         })
@@ -105,10 +105,10 @@ fn forgetting_a_thread_removes_its_snapshots_and_no_others() {
     let snapshots = HandoffSnapshots::default();
     let gone = recorded(&store, "forget me");
     let kept = recorded(&store, "keep me");
-    let a = prepare_handoff(&store, &snapshots, &gone)
+    let a = prepare_handoff(&store, &snapshots, &gone, &Default::default())
         .unwrap()
         .snapshot_id;
-    let b = prepare_handoff(&store, &snapshots, &kept)
+    let b = prepare_handoff(&store, &snapshots, &kept, &Default::default())
         .unwrap()
         .snapshot_id;
 
@@ -122,7 +122,7 @@ fn forgetting_every_thread_removes_every_snapshot() {
     let (_dir, store) = store();
     let snapshots = HandoffSnapshots::default();
     let id = recorded(&store, "a task");
-    let a = prepare_handoff(&store, &snapshots, &id)
+    let a = prepare_handoff(&store, &snapshots, &id, &Default::default())
         .unwrap()
         .snapshot_id;
     snapshots.forget_all(&store).unwrap();
@@ -146,7 +146,7 @@ fn preparing_a_forgotten_thread_keeps_nothing_even_while_its_agent_still_writes(
             parent_tool_use_id: None,
         },
     );
-    let error = prepare_handoff(&store, &snapshots, &id).unwrap_err();
+    let error = prepare_handoff(&store, &snapshots, &id, &Default::default()).unwrap_err();
     assert_eq!(error.code, "no_events");
     assert!(snapshots.guard().is_empty());
 }
@@ -200,7 +200,7 @@ fn a_pruned_thread_loses_its_snapshots_even_while_its_pump_writes_the_row_back()
         .with_thread(thread.id.clone());
         old.ts = tervin_core::now() - chrono::Duration::days(40);
         store.append_event(&old, None).unwrap();
-        let a = prepare_handoff(&store, &snapshots, &thread.id)
+        let a = prepare_handoff(&store, &snapshots, &thread.id, &Default::default())
             .unwrap()
             .snapshot_id;
 
@@ -234,7 +234,7 @@ fn an_oversized_carried_history_is_refused_and_nothing_is_kept() {
         "an earlier agent's notes ".repeat(MAX_CARRIED_BRIEFING / 20)
     );
     let id = recorded(&store, &briefing);
-    let error = prepare_handoff(&store, &snapshots, &id).unwrap_err();
+    let error = prepare_handoff(&store, &snapshots, &id, &Default::default()).unwrap_err();
     assert_eq!(error.code, "carried_too_long");
     assert!(
         error.message.contains("Nothing was sent"),
@@ -275,11 +275,12 @@ fn the_estimate_in_the_response_is_the_one_the_prompt_was_cut_against() {
                 exit_code: 0,
                 duration_ms: 1,
                 exit_code_reported: true,
+                exit_observed: false,
                 block_id: None,
             },
         );
     }
-    let response = prepare_handoff(&store, &snapshots, &id).unwrap();
+    let response = prepare_handoff(&store, &snapshots, &id, &Default::default()).unwrap();
     assert_eq!(
         response.tokens_estimate,
         response.prompt.chars().count().div_ceil(4)
@@ -303,7 +304,8 @@ fn a_forget_racing_a_prepare_never_leaves_a_packet_of_a_forgotten_thread() {
     for _ in 0..200 {
         let id = recorded(&store, "a task");
         let (s1, n1, i1) = (store.clone(), snapshots.clone(), id.clone());
-        let prepare = std::thread::spawn(move || prepare_handoff(&s1, &n1, &i1).ok());
+        let prepare =
+            std::thread::spawn(move || prepare_handoff(&s1, &n1, &i1, &Default::default()).ok());
         let (s2, n2, i2) = (store.clone(), snapshots.clone(), id.clone());
         let forget = std::thread::spawn(move || n2.forget_thread(&s2, &i2).unwrap());
         let prepared = prepare.join().unwrap();

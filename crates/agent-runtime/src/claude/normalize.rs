@@ -1172,6 +1172,7 @@ impl Normalizer {
                             // Derived above from `is_error` and `interrupted`. Claude Code
                             // never reports a status, so a Block from this shows none.
                             exit_code_reported: false,
+                            exit_observed: false,
                             block_id: None,
                         },
                     ));
@@ -2262,7 +2263,7 @@ mod tests {
         // The most common way a working setup stops working. As a bare
         // "Failed: API Error: 401" it reads as a bug in Tervin.
         let mut n = normalizer();
-        n.set_account_hint(Some("the account in ~/.claude-work".to_string()));
+        n.set_account_hint(Some("the account in ~/.claude".to_string()));
         let events = n.ingest(&serde_json::json!({
             "type": "result",
             "subtype": "success",
@@ -2287,7 +2288,7 @@ mod tests {
                 recoverable,
             } => {
                 // Names the account, says what to run, and keeps the original error.
-                assert!(reason.contains("~/.claude-work"), "{reason}");
+                assert!(reason.contains("~/.claude"), "{reason}");
                 assert!(reason.contains("/login"), "{reason}");
                 // And points at the fix that is usually the right one.
                 assert!(reason.contains("Settings"), "{reason}");

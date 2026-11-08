@@ -522,6 +522,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             exit_code,
             duration_ms,
             exit_code_reported,
+            exit_observed,
             block_id,
         } => json!({
             "command": command,
@@ -529,6 +530,7 @@ fn payload_row(disclosure: &Disclosure, payload: &EventPayload) -> Option<Value>
             // exit status is the defect the field exists to prevent, one reader along.
             "exit_code": exit_code_reported.then_some(exit_code),
             "exit_code_reported": exit_code_reported,
+            "exit_observed": exit_observed,
             "duration_ms": duration_ms,
             "block_id": block_id.as_ref().map(|b| b.as_str()),
         }),

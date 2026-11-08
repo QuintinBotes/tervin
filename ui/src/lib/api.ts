@@ -2234,6 +2234,23 @@ export interface Refusal {
   carried_from: string | null;
 }
 
+/**
+ * Who a packet's test line rests on: Tervin, which waited on the process and read its status
+ * and whole output, or the agent's own account. Mirrors `handoff::Observer`.
+ */
+export type Observer = { kind: "tervin"; block_id: string } | { kind: "runtime"; name: string };
+
+/** One test run in a packet. Mirrors `handoff::TestLine`. */
+export interface TestLine {
+  suite: string;
+  passed: number;
+  failed: number;
+  skipped: number;
+  /** `null` when nobody gave an exit status, which is Claude Code's case. */
+  exit_code: number | null;
+  by: Observer;
+}
+
 /** A portable handoff built from a Thread's recorded work. */
 export interface ContextBundle {
   task: string | null;
@@ -2242,7 +2259,7 @@ export interface ContextBundle {
   plan: string[];
   files_touched: string[];
   commands: { command: string; exit_code: number | null; excerpt: string | null }[];
-  tests: string[];
+  tests: TestLine[];
   problems: string[];
   /**
    * The whole chain's refusals, not this Thread's share of them.

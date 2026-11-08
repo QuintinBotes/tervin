@@ -12,9 +12,11 @@ use super::protocol::{PlanEntry, SessionUpdate, StopReason};
 use serde_json::Value;
 use tervin_core::events::{
     CostSnapshot, DecisionAuthority, FileChange, FileChangeKind, OutputStream, PlanStep,
+    TestOutcome,
 };
 use tervin_core::{
-    AgentIdentity, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId, ThreadState, Tier,
+    AgentIdentity, BlockId, EventPayload, Link, RiskAssessment, TervinEvent, ThreadId, ThreadState,
+    Tier,
 };
 
 /// A tool call in flight, so an update can be matched to what started it.
@@ -27,6 +29,17 @@ struct PendingTool {
     /// The path, for a file call.
     path: Option<String>,
     started: tervin_core::Timestamp,
+}
+
+/// How a command Tervin ran for the agent ended, as Tervin saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// The process exited and its wait returned this code.
+    Exited(i32),
+    /// Tervin killed it, so it has no status of its own.
+    Terminated,
+    /// It ended without a code: a signal Tervin did not send, or a wait that failed.
+    NoStatus,
 }
 
 /// Normalises one ACP session.
@@ -316,6 +329,7 @@ impl Normalizer {
                             // Derived from a tool-call status: this path is a report that
                             // the call failed, not a process exit status.
                             exit_code_reported: false,
+                            exit_observed: false,
                             block_id: None,
                         },
                     ));
@@ -476,12 +490,12 @@ impl Normalizer {
     }
 
     /// A command Tervin started for the agent, through `terminal/create`.
-    pub fn command_started(&mut self, command: &str) -> Vec<TervinEvent> {
+    pub fn command_started(&mut self, command: &str, block: &BlockId) -> Vec<TervinEvent> {
         let mut out = vec![self.event(
             format!("$ {}", first_line(command, 120)),
             EventPayload::CommandStarted {
                 command: command.to_string(),
-                block_id: None,
+                block_id: Some(block.clone()),
             },
         )];
         self.transition(ThreadState::Executing, &mut out);
@@ -490,17 +504,24 @@ impl Normalizer {
 
     /// A command Tervin ran for the agent finished.
     ///
-    /// The exit code here is a real one — Tervin owned the process — unlike the
-    /// success/failure flag a `tool_call_update` carries. When `terminated` is set,
-    /// Tervin killed it, and the summary says so rather than presenting the
-    /// stand-in code as something the process reported.
+    /// Only [`Ending::Exited`] is a status: Tervin owned the process and read it off
+    /// the wait, which is why that one alone is marked reported and observed. A
+    /// killed process and a failed wait have none, and their summaries say which
+    /// rather than printing a stand-in number as if the program returned it.
+    ///
+    /// `whole` is the caller's word that `output` is everything the process wrote:
+    /// both pipes reached end of file and nothing was dropped. A test count is read
+    /// from it only then, and only for a process that exited on its own, because a
+    /// count from a cut-off buffer or a killed run would be presented beside an
+    /// observation it does not deserve.
     pub fn command_finished(
         &mut self,
         command: &str,
-        exit_code: i32,
+        block: &BlockId,
+        ending: Ending,
         duration_ms: u64,
         output: &str,
-        terminated: bool,
+        whole: bool,
     ) -> Vec<TervinEvent> {
         let mut out = Vec::new();
         if !output.trim().is_empty() {
@@ -509,14 +530,14 @@ impl Normalizer {
                 EventPayload::CommandOutput {
                     stream: OutputStream::Stdout,
                     excerpt: truncate(output, 4000),
-                    block_id: None,
+                    block_id: Some(block.clone()),
                 },
             ));
         }
-        let ending = if terminated {
-            "terminated by Tervin".to_string()
-        } else {
-            format!("exit {exit_code}")
+        let (exit_code, observed, ending) = match ending {
+            Ending::Exited(code) => (code, true, format!("exit {code}")),
+            Ending::Terminated => (-1, false, "terminated by Tervin".to_string()),
+            Ending::NoStatus => (-1, false, "ended with no exit status".to_string()),
         };
         out.push(self.event(
             format!("$ {}: {ending}", first_line(command, 80)),
@@ -524,12 +545,36 @@ impl Normalizer {
                 command: command.to_string(),
                 exit_code,
                 duration_ms,
-                // A real status: this comes from waiting on the ACP terminal, which is
-                // why the summary above prints the number.
-                exit_code_reported: true,
-                block_id: None,
+                exit_code_reported: observed,
+                exit_observed: observed,
+                block_id: Some(block.clone()),
             },
         ));
+        let tests = (observed && whole)
+            .then(|| block_engine::parse::extract(output, &self.cwd).tests)
+            .flatten();
+        if let Some(t) = tests {
+            let outcome = if t.failed > 0 || exit_code != 0 {
+                TestOutcome::Failed
+            } else {
+                TestOutcome::Passed
+            };
+            out.push(self.event(
+                match outcome {
+                    TestOutcome::Passed => format!("Tests passed ({})", t.passed),
+                    _ => format!("Tests failed ({} failing)", t.failed),
+                },
+                EventPayload::TestCompleted {
+                    suite: command.to_string(),
+                    outcome,
+                    passed: t.passed,
+                    failed: t.failed,
+                    skipped: t.skipped,
+                    duration_ms: Some(duration_ms),
+                    block_id: Some(block.clone()),
+                },
+            ));
+        }
         out
     }
 
@@ -928,47 +973,162 @@ mod tests {
         assert_eq!(n.state(), ThreadState::WaitingForPermission);
     }
 
-    #[test]
-    fn a_command_tervin_ran_itself_reports_a_real_exit_code() {
-        // Distinct from a tool_call_update, where success is a flag and the exit
-        // status is not reported at all.
-        let mut n = normalizer();
-        let events = n.command_finished("cargo test", 101, 4200, "error: 1 failed", false);
-        let completed = events
+    fn completion(events: &[TervinEvent]) -> (&TervinEvent, i32, bool, bool, Option<&BlockId>) {
+        events
             .iter()
             .find_map(|e| match &e.payload {
                 EventPayload::CommandCompleted {
                     exit_code,
-                    duration_ms,
+                    exit_code_reported,
+                    exit_observed,
+                    block_id,
                     ..
-                } => Some((*exit_code, *duration_ms)),
+                } => Some((
+                    e,
+                    *exit_code,
+                    *exit_code_reported,
+                    *exit_observed,
+                    block_id.as_ref(),
+                )),
                 _ => None,
             })
-            .expect("no command.completed");
-        assert_eq!(completed, (101, 4200));
-        assert!(events.iter().any(|e| e.kind() == "command.output"));
-        assert!(
-            events.iter().any(|e| e.summary.contains("exit 101")),
-            "the summary should carry the real status"
+            .expect("no command.completed")
+    }
+
+    const CARGO_SUMMARY: &str = "test result: FAILED. 3 passed; 1 failed; 2 ignored; 0 measured\n";
+
+    #[test]
+    fn a_command_tervin_waited_on_is_marked_observed_and_names_its_block() {
+        // Distinct from a tool_call_update, where success is a flag and the exit
+        // status is not reported at all.
+        let mut n = normalizer();
+        let block = BlockId::new();
+        let started = n.command_started("cargo test", &block);
+        assert!(started.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::CommandStarted { block_id: Some(b), .. } if *b == block
+        )));
+        let events = n.command_finished(
+            "cargo test",
+            &block,
+            Ending::Exited(101),
+            4200,
+            CARGO_SUMMARY,
+            true,
         );
+        let (event, code, reported, observed, id) = completion(&events);
+        assert_eq!(
+            (code, reported, observed, id),
+            (101, true, true, Some(&block))
+        );
+        assert!(event.summary.contains("exit 101"), "{}", event.summary);
+        let output_ids: Vec<_> = events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::CommandOutput { block_id, .. } => Some(block_id.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(output_ids, vec![Some(&block)]);
+        let tests = events
+            .iter()
+            .find_map(|e| match &e.payload {
+                EventPayload::TestCompleted {
+                    passed,
+                    failed,
+                    skipped,
+                    block_id,
+                    ..
+                } => Some((*passed, *failed, *skipped, block_id.clone())),
+                _ => None,
+            })
+            .expect("no test.completed");
+        assert_eq!(tests, (3, 1, 2, Some(block)));
     }
 
     #[test]
-    fn a_terminated_command_does_not_present_its_stand_in_code_as_a_status() {
+    fn a_terminated_command_is_neither_reported_nor_observed() {
         // A killed process reports no exit code. Showing "-1" as though the program
-        // returned it would be a small lie in the place a user looks first.
+        // returned it would be a small lie in the place a user looks first, and a
+        // count from its output would sit beside an exit nobody saw.
         let mut n = normalizer();
-        let events = n.command_finished("sleep 120", -1, 40, "", true);
-        let completed = events
-            .iter()
-            .find(|e| e.kind() == "command.completed")
-            .expect("no command.completed");
-        assert!(
-            completed.summary.contains("terminated by Tervin"),
-            "summary was {}",
-            completed.summary
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::Terminated,
+            40,
+            CARGO_SUMMARY,
+            true,
         );
-        assert!(!completed.summary.contains("exit -1"));
+        let (event, _, reported, observed, _) = completion(&events);
+        assert!(!reported && !observed);
+        assert!(
+            event.summary.contains("terminated by Tervin"),
+            "{}",
+            event.summary
+        );
+        assert!(!event.summary.contains("exit -1"));
+        assert!(!events.iter().any(|e| e.kind() == "test.completed"));
+    }
+
+    #[test]
+    fn a_command_with_no_status_is_not_summarised_as_exit_minus_one() {
+        let mut n = normalizer();
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::NoStatus,
+            40,
+            "",
+            true,
+        );
+        let (event, _, reported, observed, _) = completion(&events);
+        assert!(!reported && !observed);
+        assert!(
+            event.summary.contains("ended with no exit status"),
+            "{}",
+            event.summary
+        );
+        assert!(!event.summary.contains("-1"));
+    }
+
+    #[test]
+    fn a_test_summary_past_the_excerpt_is_still_reported() {
+        // The excerpt is cut at 4,000 characters for the timeline; the count is read
+        // from the whole buffer, so a long run's summary at the end is not lost.
+        let mut n = normalizer();
+        let output = format!("{}\n{CARGO_SUMMARY}", "x".repeat(9000));
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::Exited(101),
+            40,
+            &output,
+            true,
+        );
+        assert!(events.iter().any(|e| matches!(
+            e.payload,
+            EventPayload::TestCompleted {
+                passed: 3,
+                failed: 1,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn a_cut_off_buffer_reports_no_count() {
+        // Not the whole output: a summary in it may be one of several, so no count.
+        let mut n = normalizer();
+        let events = n.command_finished(
+            "cargo test",
+            &BlockId::new(),
+            Ending::Exited(101),
+            40,
+            CARGO_SUMMARY,
+            false,
+        );
+        assert!(!events.iter().any(|e| e.kind() == "test.completed"));
     }
 
     #[test]

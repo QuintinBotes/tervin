@@ -70,6 +70,10 @@ its own `tasks.md`:
   packet beside its record, the estimate and the cuts, sends through `threadHandoffSend` and nothing
   else, keeps the text after a failure and says what each answer means. Spec 028's handoff send is
   built; US2's test lines and observers, US4's foreign packets and the Fleet edge remain.
+- [x] 028 stage 5, every test line says who saw it (`plans/2026-11-08-028-stage5-observers.md`): a
+  line says "observed by Tervin in Block <id>" only where Tervin spawned the process for an ACP agent,
+  waited on it and read its exit and whole output; every other line says whose account it is. Codex
+  now reports test results too. US4's foreign packets and the Fleet edge remain.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

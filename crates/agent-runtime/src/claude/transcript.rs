@@ -434,6 +434,7 @@ impl Line {
                                     },
                                     duration_ms: 0,
                                     exit_code_reported: false,
+                                    exit_observed: false,
                                     block_id: None,
                                 });
                             }

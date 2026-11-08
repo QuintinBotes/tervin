@@ -56,7 +56,13 @@ impl World {
 
     /// A packet prepared from the source Thread: its id and its exact text.
     fn prepared(&self) -> (String, String) {
-        let response = prepare_handoff(&self.store, &self.snapshots, &self.from).unwrap();
+        let response = prepare_handoff(
+            &self.store,
+            &self.snapshots,
+            &self.from,
+            &Default::default(),
+        )
+        .unwrap();
         (response.snapshot_id, response.prompt)
     }
 

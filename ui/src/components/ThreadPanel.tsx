@@ -2503,6 +2503,17 @@ function PreparedBriefing({
         {t("thread.briefing.summary", { summary: prepared.summary })}
       </div>
 
+      {/* Who stands behind each test count, from the host's lines rather than the text: a
+          relayed count and one Tervin read off the process read alike on the page. */}
+      {bundle.tests.length > 0 && (
+        <div className="meta" data-testid="briefing-tests">
+          {t("thread.briefing.tests", {
+            observed: bundle.tests.filter((line) => line.by.kind === "tervin").length,
+            reported: bundle.tests.filter((line) => line.by.kind !== "tervin").length,
+          })}
+        </div>
+      )}
+
       {refusals.length > 0 && (
         <div className="col" data-testid="briefing-refusals" style={{ gap: "var(--sp-0)" }}>
           <div className="meta">

@@ -59,8 +59,13 @@ impl World {
     }
 
     fn prepared(&self) -> (String, String) {
-        let r =
-            prepare_handoff(&self.state.store, &self.state.handoff_snapshots, &self.from).unwrap();
+        let r = prepare_handoff(
+            &self.state.store,
+            &self.state.handoff_snapshots,
+            &self.from,
+            &Default::default(),
+        )
+        .unwrap();
         (r.snapshot_id, r.prompt)
     }
 
@@ -452,4 +457,196 @@ async fn a_send_the_local_adapter_only_queued_writes_no_receipt() {
     assert!(world.emitted.lock().unwrap().is_empty());
     assert!(!world.still_prepared(&id), "a queued packet came back");
     let _ = session.shutdown_and_wait().await;
+}
+
+/// A stored event keeps only its runtime's id, so the packet re-resolves the name from the
+/// registry: a packet read back from the Store names the agent as it names itself, in its
+/// origin and in a test line it reported (spec 028 US2 scenario 1).
+#[tokio::test]
+async fn a_stored_claude_thread_is_named_claude_code_in_its_packet() {
+    let world = World::new();
+    let claude = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
+    let thread = Thread::new(claude.clone(), "/tmp", "fix the parser");
+    world.state.store.upsert_thread(&thread).unwrap();
+    for payload in [
+        EventPayload::ThreadStarted {
+            tier: Tier::Structured,
+            task_title: None,
+            resume_id: None,
+        },
+        EventPayload::UserPrompted {
+            text: "fix the parser".into(),
+        },
+        EventPayload::TestCompleted {
+            suite: "cargo test".into(),
+            outcome: tervin_core::events::TestOutcome::Passed,
+            passed: 12,
+            failed: 0,
+            skipped: 0,
+            duration_ms: None,
+            block_id: None,
+        },
+    ] {
+        let event = TervinEvent::new(claude.clone(), "row", payload).with_thread(thread.id.clone());
+        world.state.store.append_event(&event, None).unwrap();
+    }
+
+    let names = tervin_app::commands::runtime_display_names(&world.state.agents.read());
+    let packet = prepare_handoff(
+        &world.state.store,
+        &world.state.handoff_snapshots,
+        &thread.id,
+        &names,
+    )
+    .unwrap();
+    assert!(
+        packet
+            .prompt
+            .contains("as reported by Claude Code, which gave no exit status"),
+        "{}",
+        packet.prompt
+    );
+    assert_eq!(packet.bundle.origin, "Claude Code");
+    assert!(!packet.prompt.contains("claude-code"), "{}", packet.prompt);
+}
+
+/// Lets every action through: the gate is not what this file tests.
+struct AllowAll;
+
+#[async_trait::async_trait]
+impl agent_runtime::runtime::PermissionArbiter for AllowAll {
+    async fn decide(
+        &self,
+        _: agent_runtime::runtime::ArbiterRequest<'_>,
+    ) -> agent_runtime::runtime::ArbiterDecision {
+        agent_runtime::runtime::ArbiterDecision::Allow
+    }
+}
+
+#[tokio::test]
+async fn a_test_run_tervin_hosted_is_observed_by_tervin_in_its_block() {
+    // The whole path a claim of observation rests on: an ACP agent asks Tervin to run a
+    // command over a real pipe, Tervin spawns it and waits on it, the events go through
+    // the Block recorder and the event store the app uses, and the packet built from the
+    // store names the Block that holds the exit. The summary sits past the 4,000
+    // characters a timeline excerpt keeps, so the count cannot have come from one.
+    let Some(python) = python() else { return };
+    let world = World::new();
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("agent.py");
+    std::fs::write(
+        &script,
+        r#"import sys, json
+next_id = 1000
+def send(obj):
+    print(json.dumps(obj), flush=True)
+def call(method, params):
+    global next_id
+    next_id += 1
+    send({"jsonrpc": "2.0", "id": next_id, "method": method, "params": params})
+    while True:
+        msg = json.loads(sys.stdin.readline())
+        if msg.get("id") == next_id and "method" not in msg:
+            return msg
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    r = json.loads(line)
+    method = r.get("method")
+    if method == "initialize":
+        result = {"protocolVersion": 1, "agentCapabilities": {}}
+    elif method == "session/new":
+        result = {"sessionId": "fixture"}
+    elif method == "session/prompt":
+        script = ("i=0; while [ $i -lt 100 ]; do "
+                  "echo \"filler line $i, long enough to push the summary out of an excerpt\"; "
+                  "i=$((i+1)); done; "
+                  "echo 'test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out'")
+        created = call("terminal/create", {"sessionId": "fixture", "command": "/bin/sh",
+                                           "args": ["-c", script], "cwd": sys.argv[1]})
+        tid = created["result"]["terminalId"]
+        call("terminal/wait_for_exit", {"sessionId": "fixture", "terminalId": tid})
+        result = {"stopReason": "end_turn"}
+    else:
+        result = {}
+    if "id" in r:
+        send({"jsonrpc": "2.0", "id": r["id"], "result": result})
+"#,
+    )
+    .unwrap();
+
+    let thread = Thread::new(agent(), dir.path().display().to_string(), "run the tests");
+    world.state.store.upsert_thread(&thread).unwrap();
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "fixture",
+        "Fixture",
+        python.display().to_string(),
+        vec![
+            script.display().to_string(),
+            dir.path().display().to_string(),
+        ],
+    )
+    .with_arbiter(Arc::new(AllowAll));
+    let mut launched = runtime
+        .launch(
+            LaunchConfig::new(thread.id.clone(), dir.path().display().to_string())
+                .with_prompt("run the tests"),
+        )
+        .await
+        .unwrap();
+
+    // The waiter reports the ending after the agent may already have ended its turn, so
+    // the test result, which follows the ending, and the turn's end are both waited for.
+    let mut block = None;
+    let mut tested = false;
+    let mut turn_over = false;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !tested || !turn_over {
+            let event = launched
+                .events
+                .recv()
+                .await
+                .expect("the session ended early");
+            let event = event.with_thread(thread.id.clone());
+            let update = world.state.agent_blocks.observe(&thread.id, &event);
+            if let Some(finished) = &update.finished {
+                world.state.store.upsert_block(finished).unwrap();
+            }
+            world.state.store.append_event(&event, None).unwrap();
+            match &event.payload {
+                EventPayload::CommandCompleted { block_id, .. } => block = block_id.clone(),
+                EventPayload::TestCompleted { .. } => tested = true,
+                EventPayload::ThreadCompleted { .. } => turn_over = true,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the command or the turn never finished");
+    let block = block.expect("the terminal's completion carried no Block id");
+
+    let names = tervin_app::commands::runtime_display_names(&world.state.agents.read());
+    let packet = prepare_handoff(
+        &world.state.store,
+        &world.state.handoff_snapshots,
+        &thread.id,
+        &names,
+    )
+    .unwrap();
+    let line = format!(
+        "74 passed, 0 failed, 0 skipped; exit 0 observed by Tervin in Block {}",
+        block.as_str()
+    );
+    assert!(packet.prompt.contains(&line), "{}", packet.prompt);
+
+    let stored = world
+        .state
+        .store
+        .get_block(&block)
+        .unwrap()
+        .expect("no such Block");
+    assert_eq!(stored.exit_code, Some(0));
+    assert_eq!(stored.thread_id.as_ref(), Some(&thread.id));
+    let _ = launched.session.shutdown().await;
 }

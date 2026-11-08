@@ -42,7 +42,7 @@ use crate::runtime::{
     SessionMode,
 };
 use async_trait::async_trait;
-use normalize::Normalizer;
+use normalize::{Ending, Normalizer};
 use parking_lot::Mutex;
 use protocol::{
     agent_method, classify, client_method, parse_permission_request, parse_session_update,
@@ -55,7 +55,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tervin_core::events::Severity;
-use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, TervinEvent, ThreadId, Tier};
+use tervin_core::{
+    AgentIdentity, BlockId, Capabilities, CapabilityLevel, TervinEvent, ThreadId, Tier,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
@@ -72,6 +74,13 @@ const HANDSHAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30
 
 /// Default cap on how much output Tervin retains for one agent-hosted command.
 const DEFAULT_TERMINAL_OUTPUT_LIMIT: usize = 1024 * 1024;
+
+/// How long a terminal's output readers get, after its process exits, to reach end
+/// of file. Long enough for the kernel to hand over what is already in the pipes,
+/// which takes milliseconds; short enough that a background child still holding them
+/// open does not withhold the completion. A buffer not finished in time is reported
+/// without a test count rather than with one read from part of it.
+const READER_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// How long an agent gets to exit on its own after its stdin is closed, before
 /// Tervin kills it.
@@ -2117,6 +2126,16 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         }
     };
 
+    // Before the readers and the waiter exist, so nothing they emit can reach the
+    // timeline ahead of the start it belongs to.
+    let block = BlockId::new();
+    let events = conn
+        .shared
+        .normalizer
+        .lock()
+        .command_started(&display, &block);
+    conn.shared.emit(events);
+
     let output = Arc::new(Mutex::new(TerminalOutput {
         text: String::new(),
         truncated: false,
@@ -2124,29 +2143,32 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     }));
 
     // stdout and stderr are interleaved into one buffer, which is what a terminal
-    // does and what the agent expects to read back.
-    for stream in [
+    // does and what the agent expects to read back. Each reader says whether it
+    // reached end of file, which is what lets the waiter call the buffer whole.
+    let readers: Vec<_> = [
         child.stdout.take().map(StdStream::Out),
         child.stderr.take().map(StdStream::Err),
     ]
     .into_iter()
     .flatten()
-    {
+    .map(|stream| {
         let output = output.clone();
         tokio::spawn(async move {
             let mut buf = vec![0u8; 8 * 1024];
             let mut reader = stream.into_reader();
             loop {
                 match tokio::io::AsyncReadExt::read(&mut reader, &mut buf).await {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => return true,
+                    Err(_) => return false,
                     Ok(n) => {
                         let chunk = String::from_utf8_lossy(&buf[..n]);
                         output.lock().push(&chunk);
                     }
                 }
             }
-        });
-    }
+        })
+    })
+    .collect();
 
     let (kill_tx, kill_rx) = oneshot::channel::<()>();
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(None);
@@ -2196,20 +2218,34 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
             };
             let _ = exit_tx.send(Some(info));
 
-            // Let the output readers drain the closed pipes, so the excerpt is not
-            // systematically short by its last chunk.
-            tokio::task::yield_now().await;
-            let text = output.lock().text.clone();
+            // A process that left a child holding its pipes has exited without
+            // closing them; the readers get a bounded wait, and a buffer they did not
+            // finish is not called whole.
+            let deadline = tokio::time::Instant::now() + READER_DRAIN;
+            let mut whole = true;
+            for reader in readers {
+                whole &= matches!(
+                    tokio::time::timeout_at(deadline, reader).await,
+                    Ok(Ok(true))
+                );
+            }
+            let (text, truncated) = {
+                let output = output.lock();
+                (output.text.clone(), output.truncated)
+            };
             let duration = (tervin_core::now() - started).num_milliseconds().max(0) as u64;
-            // A killed process has no exit status of its own. -1 stands in, and the
-            // summary says it was terminated rather than presenting that as a real
-            // exit code.
+            let ending = match (killed, info.code) {
+                (true, _) => Ending::Terminated,
+                (false, Some(code)) => Ending::Exited(code),
+                (false, None) => Ending::NoStatus,
+            };
             let events = shared.normalizer.lock().command_finished(
                 &display,
-                info.code.unwrap_or(-1),
+                &block,
+                ending,
                 duration,
                 &text,
-                killed,
+                whole && !truncated,
             );
             shared.emit(events);
         });
@@ -2229,9 +2265,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
         }),
     );
     drop(stopping);
-
-    let events = conn.shared.normalizer.lock().command_started(&display);
-    conn.shared.emit(events);
 
     conn.respond(id, json!({ "terminalId": terminal_id })).await;
 }

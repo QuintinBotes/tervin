@@ -622,6 +622,16 @@ the packet is still prepared, unless its Thread was forgotten meanwhile. May hav
 the text stays, and the packet is used up, so pressing again would need a fresh one from
 Hand off.
 
+Each test run in a packet says who stands behind its counts. "Exit 0 observed by Tervin in
+Block …" means Tervin spawned the process for the agent, waited on it, read its status and read
+the whole of its output: today that is a command an ACP agent asks Tervin to run in a terminal
+Tervin hosts. Anything else is "as reported by" the agent, with the exit status it gave, or
+"which gave no exit status" for Claude Code, which reports only success or failure; a sentence
+under the list says reported lines are the agent's own account. A count comes only from a test
+result an adapter reported from the whole output it held: Tervin never adds up the excerpts it
+kept, and never reads a count out of an agent's message. A packet with no test result says so
+under **Not included**, and the record in the window counts the runs observed and reported.
+
 What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as
