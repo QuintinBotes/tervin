@@ -2566,7 +2566,10 @@ function HandoffButton({ thread }: { thread: ThreadView }) {
   const s = useWorkspace();
   const [busy, setBusy] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const mine = s.handoffWindow?.from.id === thread.id ? s.handoffWindow : null;
+  // Shown on whichever Thread's panel is open, not only its source's: a window stored with
+  // someone's edits must be on screen, so a second Hand off is behind its scrim instead of
+  // silently replacing it.
+  const mine = s.handoffWindow;
   // The last window this button showed, kept so the dialog can animate closed and hand the
   // keyboard back to this button instead of vanishing with its state.
   const shown = useRef<HandoffWindow | null>(mine);
@@ -2691,10 +2694,11 @@ function HandoffModal({
   // The choice is checked against what is on offer now, on every render: a Thread that has
   // stopped taking prompts since it was chosen is not a destination any more, and a send
   // must never address a row the list no longer shows.
-  const target =
-    win.target !== null && rows.some((row) => row.id === win.target)
-      ? win.target
-      : (rows[0]?.id ?? null);
+  // A destination chosen and then gone (a Thread that stopped taking prompts) is cleared and
+  // said, never silently swapped for another row: the packet must not go somewhere nobody
+  // chose. With no choice made yet, the first row is the default.
+  const chosenGone = win.target !== null && !rows.some((row) => row.id === win.target);
+  const target = win.target === null ? (rows[0]?.id ?? null) : chosenGone ? null : win.target;
   const launching = target?.startsWith("profile:") ?? false;
 
   const tokens = tokensOf(text);
@@ -2728,9 +2732,11 @@ function HandoffModal({
       ? t("handoff.empty")
       : problem?.packetGone
         ? t("handoff.usedUp")
-        : destination === null
-          ? t("handoff.noDestination")
-          : null;
+        : chosenGone
+          ? t("handoff.destinationGone")
+          : destination === null
+            ? t("handoff.noDestination")
+            : null;
 
   const send = () => {
     // A window dismissed or replaced sends nothing, even while it is still animating out.

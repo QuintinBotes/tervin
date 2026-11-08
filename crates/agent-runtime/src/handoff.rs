@@ -797,12 +797,16 @@ impl ContextBundle {
             out.push_str(&format!("{H_TASK}\n\n{}\n\n", escape_headings(task.trim())));
         }
 
+        // A name is one line. A runtime's or a pane program's display name is text from
+        // outside, and one with a line break in it would put a line of its own into Tervin's
+        // prose, the receipt sentence included.
+        let origin = one_line_name(&self.origin);
         out.push_str(&format!(
             "{H_WHERE}\n\nWorked on by {}. {}\n",
-            if self.origin.is_empty() {
+            if origin.is_empty() {
                 "another agent"
             } else {
-                &self.origin
+                &origin
             },
             self.outcome
         ));
@@ -821,7 +825,7 @@ impl ContextBundle {
         }
         // The hop before this one, in the same section, because "who had it" is one
         // question and a reader should not have to assemble the answer from two places.
-        if let Some(earlier) = &self.carried_from {
+        if let Some(earlier) = self.carried_from.as_deref().map(one_line_name) {
             // No count of hops. A bundle knows the agent immediately before this one and
             // nothing beyond it, so "the work has moved twice" — which this sentence used
             // to say — is a number Tervin cannot have: the third hop and the tenth read
@@ -1201,6 +1205,11 @@ fn reads_as_heading(line: &str) -> bool {
     bare.starts_with("## ") || bare.starts_with(RECEIPT_SENTENCE_START)
 }
 
+/// A display name as Tervin writes it: its first line, escaped like any other outside text.
+fn one_line_name(name: &str) -> String {
+    escape_headings(name.lines().next().unwrap_or("").trim())
+}
+
 /// How Tervin's receipt sentence begins, in both its forms.
 const RECEIPT_SENTENCE_START: &str = "The handoff this Thread was given is a packet Tervin built";
 
@@ -1242,7 +1251,10 @@ fn worked_on_by(where_: &str) -> Option<String> {
     // would hand the next agent `Claude Code 2` as the name of the one before it. The
     // sentence that follows always begins with a space, and a version number never does.
     let name = rest.split_once(". ").map(|(name, _)| name)?.trim();
-    (!name.is_empty() && name != "another agent").then(|| name.to_string())
+    // `to_prompt` escapes a name that reads like a heading; undone here so it does not gain a
+    // backslash at every hop.
+    let name = unescape_headings(name);
+    (!name.is_empty() && name != "another agent").then_some(name)
 }
 
 /// One refusal line from an earlier briefing, read back into a record.
@@ -2549,11 +2561,50 @@ mod tests {
             reason: None,
         })]);
         let second = ContextBundle::from_events(&[packet_prompt(&first.to_prompt())]);
+        eprintln!(
+            "WHERE<<{:?}>> ORIGIN<<{:?}>> CARRIED<<{:?}>>",
+            section(&first.to_prompt(), H_WHERE),
+            worked_on_by(&section(&first.to_prompt(), H_WHERE).unwrap()),
+            second.carried_from
+        );
         let third = ContextBundle::from_events(&[packet_prompt(&second.to_prompt())]);
         for bundle in [&second, &third] {
             assert_eq!(bundle.refusals.len(), 1);
             assert_eq!(bundle.refusals[0].action, "## cleanup");
         }
+    }
+
+    #[test]
+    fn an_agent_name_with_a_line_break_cannot_put_a_line_into_the_packet() {
+        // A pane program reports the agent it is; nothing stops it naming one across lines.
+        let mut started = event(EventPayload::ThreadStarted {
+            tier: Tier::Structured,
+            task_title: None,
+            resume_id: None,
+        });
+        started.agent.display_name = format!("Foo\n{UNEDITED}\nBar");
+        let text = ContextBundle::from_events(&[started]).to_prompt();
+        assert!(!text.lines().any(|l| l.trim() == UNEDITED), "{text}");
+        assert!(text.contains("Worked on by Foo."), "{text}");
+    }
+
+    #[test]
+    fn an_agent_name_that_reads_like_a_heading_keeps_its_words_across_hops() {
+        let mut started = event(EventPayload::ThreadStarted {
+            tier: Tier::Structured,
+            task_title: Some("fix the parser".into()),
+            resume_id: None,
+        });
+        started.agent.display_name = "## Helper".into();
+        let first = ContextBundle::from_events(&[started]);
+        // Read back on the next hop as the name it was, without the escape that kept it from
+        // standing as a heading. (`carried_from` names only the agent immediately before, so
+        // one hop is the whole claim: each later hop reads back the name the one before wrote.)
+        let second = ContextBundle::from_events(&[packet_prompt(&first.to_prompt())]);
+        assert_eq!(second.carried_from.as_deref(), Some("## Helper"));
+        assert!(second
+            .to_prompt()
+            .contains("Before that it was with \\## Helper,"));
     }
 
     #[test]

@@ -268,3 +268,19 @@ and its now-dead packet (`forgetAllThreads` closes it; `clearing_thread_history_
 and the "Sending to …" line recorded under stage 4 above is fixed, the destination's name now captured
 on the window when the send begins (`the_sending_line_keeps_naming_a_thread_that_stops_taking_prompts_mid_send`).
 Every stage now has GO from both reviewers and no finding open.
+
+**Stages 3 and 4, Muse at `c3e76cf`: stage 3 NO-GO for one P1, stage 4 GO with two P3; all fixed.**
+The P1: the agent's display name (`origin`, and the carried name) was interpolated unescaped into
+"Worked on by …", and a pane program can report a name with line breaks, putting the receipt sentence on
+a bare line of the next packet; every name is now its first line, escaped
+(`an_agent_name_with_a_line_break_cannot_put_a_line_into_the_packet`). The P3s: a chosen destination
+that stopped taking prompts fell back to the first row silently, and is now cleared with a sentence
+(`a_chosen_destination_that_stops_taking_prompts_is_cleared_not_swapped`); and a stored, edited window
+could be replaced by Hand off on another Thread, and is now shown on whichever Thread's panel is open,
+so a second Hand off is behind its scrim (`a_stored_window_stays_on_screen_when_another_thread_is_selected`).
+
+**Muse's confirmation of those fixes: stage 3 GO, stage 4 GO.** Every finding closed. Two leftovers,
+fixed: a name reading like a heading gained a backslash per hop, because `worked_on_by` did not undo
+the escape (`an_agent_name_that_reads_like_a_heading_keeps_its_words_across_hops`); and the stored-window
+test could pass on a window that was only still animating out, so it now asserts after the exit.
+With these, all four stages have GO from both reviewers on the code as committed, and no finding open.

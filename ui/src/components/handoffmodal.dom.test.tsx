@@ -236,8 +236,13 @@ describe("the handoff window", () => {
     expect(send).toHaveBeenCalledWith("a".repeat(32), PACKET, { kind: "thread", thread_id: OTHER });
   });
 
-  it("a_destination_that_stops_taking_prompts_is_never_sent_to", async () => {
-    await openWindow([thread(OTHER, "the lexer work", true)], false);
+  it("a_chosen_destination_that_stops_taking_prompts_is_cleared_not_swapped", async () => {
+    // A profile is on offer too, so a silent fallback would have somewhere to go.
+    await openWindow([thread(OTHER, "the lexer work", true)]);
+    await act(async () => {
+      const win = useWorkspace.getState().handoffWindow!;
+      useWorkspace.getState().setHandoffWindow({ ...win, target: `thread:${OTHER}` });
+    });
     expect(primary()?.textContent).toBe("Send");
     await act(async () => {
       const other = useWorkspace.getState().threads[OTHER]!;
@@ -250,7 +255,20 @@ describe("the handoff window", () => {
     });
     await press(primary());
     expect(send).not.toHaveBeenCalled();
-    expect(dialog()?.textContent).toContain("no running Thread can take a prompt");
+    expect(dialog()?.textContent).toContain("The Thread you chose has stopped taking prompts");
+  });
+
+  it("a_stored_window_stays_on_screen_when_another_thread_is_selected", async () => {
+    await openWindow([thread(OTHER, "the lexer work", true)]);
+    await type(`${PACKET}edited`);
+    await act(async () => useWorkspace.setState({ activeThreadId: OTHER }));
+    // Past the closing animation, so a window that had closed and was merely still leaving
+    // cannot pass for one that stayed open.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(dialog()?.classList.contains("is-leaving")).toBe(false);
+    expect(box()?.value).toBe(`${PACKET}edited`);
   });
 
   it("an_edited_packet_survives_looking_at_another_surface_and_coming_back", async () => {

@@ -1074,6 +1074,7 @@ export const STRINGS = {
   "handoff.cancel": "Cancel",
   "handoff.close": "Close",
   "handoff.sendingTo": "Sending to {where}",
+  "handoff.destinationGone": "The Thread you chose has stopped taking prompts. Choose where to send it again.",
   "handoff.prepareSuperseded": "The packet from {title} was ready after another handoff window had opened, so it was not shown over it. Press Hand off on {title} again to open it.",
   "handoff.sendingNote": "Sending. Closing this window does not stop the send; its answer will appear as a notice.",
   "handoff.sending": "The send is still returning.",
