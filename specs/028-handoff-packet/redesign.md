@@ -250,3 +250,14 @@ finding as Codex's above, fixed with it.
 **Where the verdicts stand.** Stage 1: Codex GO after its last round's two findings were fixed (above),
 Muse GO. Stage 2: the same. Stage 3: Codex's diff findings fixed, Muse GO. Stage 4: Codex's diff
 findings fixed, Muse GO. Every finding of every review is fixed or recorded in this document.
+
+**Codex's confirmation at `102d41f`: stage 2 GO; stage 1 one new P2, fixed.** Both earlier findings
+closed. The new one came from that fix: refusal lines were escaped when written but not unescaped when
+read back, so a refused action reading like a heading gained a backslash at every hop. `absorb_briefing`
+unescapes each lifted refusal line
+(`a_refused_action_that_reads_like_a_heading_keeps_its_words_across_hops`, over two hops).
+
+**Codex's confirmation of that fix: CLOSED, stage 1 GO.** With it, every stage has GO from both
+reviewers: stage 1 Codex and Muse, stage 2 Codex and Muse, stage 3 Muse (its Codex diff findings
+fixed, above), stage 4 Muse (its Codex diff findings fixed, above). Verified on the whole tree:
+fmt, clippy, lint, typecheck clean; cargo test 2438 passed, 0 failed; vitest 5362 passed, 0 failed.

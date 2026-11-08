@@ -760,7 +760,9 @@ impl ContextBundle {
             let carried: Vec<Refusal> = refusals
                 .lines()
                 .filter_map(|line| line.strip_prefix("- "))
-                .map(|line| parse_refusal(line, origin.as_deref()))
+                // `to_prompt` escapes each refusal line it writes; undone here so a refused
+                // action that reads like a heading keeps its exact words across hops.
+                .map(|line| parse_refusal(&unescape_headings(line), origin.as_deref()))
                 .collect();
             if !carried.is_empty() {
                 let mut all = carried;
@@ -2534,6 +2536,24 @@ mod tests {
             packet_prompt(&earlier_packet()),
         ]);
         assert_eq!(bundle.task.as_deref(), Some("fix the parser"));
+    }
+
+    #[test]
+    fn a_refused_action_that_reads_like_a_heading_keeps_its_words_across_hops() {
+        // Escaped when written so it cannot stand as a section; unescaped when read back, so
+        // the next agent is told about the same action and not one with a backslash per hop.
+        let first = ContextBundle::from_events(&[event(EventPayload::PermissionDenied {
+            request_id: None,
+            action: "## cleanup".into(),
+            authority: DecisionAuthority::Tervin,
+            reason: None,
+        })]);
+        let second = ContextBundle::from_events(&[packet_prompt(&first.to_prompt())]);
+        let third = ContextBundle::from_events(&[packet_prompt(&second.to_prompt())]);
+        for bundle in [&second, &third] {
+            assert_eq!(bundle.refusals.len(), 1);
+            assert_eq!(bundle.refusals[0].action, "## cleanup");
+        }
     }
 
     #[test]
