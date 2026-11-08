@@ -22,3 +22,12 @@ jobs:
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           post: false
+      # Smoke test only: show what the review reported, since the job summary
+      # is not readable through the API. Secrets stay masked in the log.
+      - if: always()
+        name: Show the review report
+        run: |
+          dir="$RUNNER_TEMP/review-voice"
+          echo "--- report.json"; cat "$dir/report.json" 2>/dev/null || echo "(no report)"
+          echo "--- files"; find "$dir" -maxdepth 4 -type f | head -n 60
+          for f in $(find "$dir" -maxdepth 5 -type f \( -name '*.err' -o -name '*stderr*' -o -name 'notes*' -o -name '*.log' \) | head -n 20); do echo "--- $f"; tail -c 4000 "$f"; done
