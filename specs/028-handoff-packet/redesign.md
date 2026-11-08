@@ -261,3 +261,10 @@ unescapes each lifted refusal line
 reviewers: stage 1 Codex and Muse, stage 2 Codex and Muse, stage 3 Muse (its Codex diff findings
 fixed, above), stage 4 Muse (its Codex diff findings fixed, above). Verified on the whole tree:
 fmt, clippy, lint, typecheck clean; cargo test 2438 passed, 0 failed; vitest 5362 passed, 0 failed.
+
+**Stages 3 and 4, Codex's confirmation at `3ec49bb`: GO for both.** Every earlier finding closed but
+one, and two P3, both fixed rather than recorded: clearing all Thread history kept the handoff window
+and its now-dead packet (`forgetAllThreads` closes it; `clearing_thread_history_closes_the_window`);
+and the "Sending to …" line recorded under stage 4 above is fixed, the destination's name now captured
+on the window when the send begins (`the_sending_line_keeps_naming_a_thread_that_stops_taking_prompts_mid_send`).
+Every stage now has GO from both reviewers and no finding open.

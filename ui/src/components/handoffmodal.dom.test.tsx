@@ -300,6 +300,32 @@ describe("the handoff window", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("the_sending_line_keeps_naming_a_thread_that_stops_taking_prompts_mid_send", async () => {
+    send.mockReturnValueOnce(new Promise<api.HandoffSent>(() => {}));
+    await openWindow([thread(OTHER, "the lexer work", true)], false);
+    await press(primary());
+    expect(text("handoff-target")).toBe("Sending to the lexer work");
+    await act(async () => {
+      const other = useWorkspace.getState().threads[OTHER]!;
+      useWorkspace.setState({
+        threads: {
+          ...useWorkspace.getState().threads,
+          [OTHER]: { ...other, info: { accepts_input: true, turn_active: true, running: true } as never },
+        },
+      });
+    });
+    expect(text("handoff-target")).toBe("Sending to the lexer work");
+  });
+
+  it("clearing_thread_history_closes_the_window", async () => {
+    vi.spyOn(api, "threadsForgetAll").mockResolvedValue(0 as never);
+    await openWindow();
+    await act(async () => {
+      await useWorkspace.getState().forgetAllThreads();
+    });
+    expect(useWorkspace.getState().handoffWindow).toBeNull();
+  });
+
   it("forgetting_the_source_thread_closes_its_window", async () => {
     vi.spyOn(api, "threadForget").mockResolvedValue(0 as never);
     await openWindow();
@@ -443,7 +469,7 @@ describe("the handoff window", () => {
     await openWindow();
     await press(primary());
     expect(box()!.readOnly).toBe(true);
-    expect(text("handoff-target")).toBe("Sending to A new Thread on Claude Code");
+    expect(text("handoff-target")).toBe("Sending to Claude Code");
   });
 
   it("a_late_prepare_never_replaces_a_newer_window", async () => {

@@ -2737,6 +2737,12 @@ export interface HandoffWindow {
   /** The destination chosen, as a select row id: `profile:<id>` or `thread:<id>`. */
   target: string | null;
   /**
+   * The destination's name as it was when the send began, shown while it returns. Captured
+   * rather than looked up, because a running Thread can stop taking prompts mid-send and leave
+   * the list, and the line must still name where the packet went.
+   */
+  sendingTo?: string | null;
+  /**
    * True while a send is returning. The box and the destination are locked meanwhile; the
    * window can still be closed, and the send's answer then arrives as a notice.
    */
@@ -5068,6 +5074,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({
       threads: {},
       costPoints: {},
+      // Every packet went with every Thread, host-side; the window offering one goes too.
+      handoffWindow: null,
       activeThreadId: null,
       threadsLoaded: "loaded",
     });

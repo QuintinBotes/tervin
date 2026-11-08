@@ -2739,7 +2739,7 @@ function HandoffModal({
       ? (profiles.find((p) => `profile:${p.id}` === target)?.name ?? t("handoff.newThread"))
       : (running.find((thread) => `thread:${thread.id}` === target)?.title ??
         t("handoff.thatThread"));
-    update({ sending: true, problem: null });
+    update({ sending: true, problem: null, sendingTo: where });
     void api
       .threadHandoffSend(snapshot, text, destination)
       .then((sent) => {
@@ -2819,9 +2819,7 @@ function HandoffModal({
         // Locked while the send returns: the box says it is exactly what is sent, so what
         // is on screen must stay what went.
         <div className="meta" data-testid="handoff-target">
-          {t("handoff.sendingTo", {
-            where: rows.find((row) => row.id === target)?.label ?? t("handoff.thatThread"),
-          })}
+          {t("handoff.sendingTo", { where: win.sendingTo ?? t("handoff.thatThread") })}
         </div>
       ) : (
       <label className="meta" data-testid="handoff-target">
