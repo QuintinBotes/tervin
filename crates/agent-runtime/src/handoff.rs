@@ -887,10 +887,12 @@ impl ContextBundle {
         // A format this build does not know is read for what v1 holds, which is everything
         // this function lifts, and said, so the next agent is not told a later format's
         // record came across whole. The words it names are not repeated: they are the
-        // sender's text, and a format line is not a place for a sentence of theirs.
-        if section(text, H_PACKET)
-            .is_some_and(|packet| packet_format(&packet) != Some(PACKET_FORMAT))
-        {
+        // sender's text, and a format line is not a place for a sentence of theirs. Only a
+        // section that names a format counts: a briefing from before headings were escaped
+        // can hold a bare `## Packet` in an agent's own words, and is v1, not an unknown one.
+        let named = section(text, H_PACKET)
+            .and_then(|packet| packet_format(&packet).map(|format| format != PACKET_FORMAT));
+        if named == Some(true) {
             self.omissions.push(
                 "anything the earlier briefing held in a packet format this Tervin does not \
                  read: it was read as a version 1 briefing"
@@ -2741,7 +2743,14 @@ mod tests {
         let v1 = earlier_packet();
         assert!(!v1.contains("## Packet"));
 
-        for (text, says_so) in [(&v2, false), (&v1, false), (&v9, true)] {
+        // A v1 briefing written before headings were escaped, with a bare `## Packet` in the
+        // agent's last message: no format is named there, so none is said to be unknown.
+        let v1_bare = v1.replace(
+            "## Not included",
+            "## Packet\n\nThe packet is in the next PR.\n\n## Not included",
+        );
+        assert!(v1_bare.contains("\n## Packet\n"));
+        for (text, says_so) in [(&v2, false), (&v1, false), (&v1_bare, false), (&v9, true)] {
             let next = ContextBundle::from_events(&[packet_prompt(text)]);
             // Read for what v1 holds either way: the task still comes across.
             assert_eq!(next.task.as_deref(), Some("fix the parser"), "{text}");

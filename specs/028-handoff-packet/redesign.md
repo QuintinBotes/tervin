@@ -406,7 +406,8 @@ be offered as well. Not tested: the failed `try_wait` and failed kill have no dr
 
 ## Stage 6, the `## Packet` line (2026-11-13)
 
-Built as US1 and §5 above say, with no change to the IPC surface or the event vocabulary. The host
+Built as US1 says and as §5 says of the `## Packet` line, with no change to the IPC surface or the
+event vocabulary. §5's captured v1 fixtures were not built here, nor earlier: see below. The host
 sets a `PacketMark { from_thread, built_at }` on the bundle before `fit`, so the estimate counts
 the section, which no cut touches; `to_prompt` writes it last; the mark is `#[serde(skip)]`, so
 `HandoffResponse.bundle` is unchanged on the wire. `prepare_handoff` reads the clock once and
@@ -428,3 +429,26 @@ P3: the real-send test compared the two times to the second, so a second clock r
 a prepare straddled a second; it now compares the mark's time with the receipt's to the nanosecond,
 and fails with a second `now()` (checked by hand). P3: the never-cut test reached only the first cut;
 the all-cuts test and the still-over test now carry a mark and assert the section survives them.
+
+**Commit review of `18b4be3`: Claude, standing in for Muse. GO, four P3; one fixed, three recorded.**
+Muse could not run: its first attempt produced nothing in 30 minutes, and the retry was refused for
+quota until 2026-11-16 00:00 UTC (request `bedc0bc3-bfc1-4e18-bd42-f9005402a3f7`), so a fresh Claude
+reviewer took the same brief. No P1 or P2: no `## Packet` text reaches a receipt, origin, Thread or
+time; the text and the receipt share one clock read; the estimate is over the text sent.
+
+- Fixed: a briefing from before headings were escaped (`f95511b`) can hold a bare `## Packet` in an
+  agent's own words, and was told it came "in a packet format this Tervin does not read", which is
+  false of a v1 briefing. An unknown format is said only when the section names one; a section with
+  no `Format` line, emptied or not Tervin's, is read as v1 and nothing is said, since the receipt
+  already says whether the packet was edited. The read-back test gained that briefing, and fails
+  with the old condition (checked by hand).
+- Recorded: §5's captured v1 fixtures (`crates/agent-runtime/tests/fixtures/handoff-v1/`) do not
+  exist. The tests' "v1" is today's text without a mark, not a briefing captured from `f95511b` or
+  v2.2.0, so read-back of a real old briefing rests on reading the code. The ledger line above no
+  longer claims §5 whole.
+- Recorded: two bare `## Packet` lines in such an old briefing now count as a touched record and
+  carry it whole, where before this stage its task and refusals were lifted. Old briefings with
+  doubled headings of the other kinds already took this path.
+- Recorded: an edited send still reads "Built by Tervin" over text a person changed; the next hop's
+  packet says it was edited, from the receipt. The text cannot change after the person consented to
+  it, which is the point of the window, so the line stays; the opening sentence has the same limit.
