@@ -197,7 +197,17 @@ async fn a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedite
     else {
         return;
     };
-    let (id, prompt) = world.prepared();
+    // Prepared here rather than through `World::prepared`, to keep the mark the text was built
+    // with: its time, to the nanosecond, is the one the receipt has to carry.
+    let response = prepare_handoff(
+        &world.store,
+        &world.snapshots,
+        &world.from,
+        &Default::default(),
+    )
+    .unwrap();
+    let built_at = response.bundle.packet.as_ref().unwrap().built_at;
+    let (id, prompt) = (response.snapshot_id, response.prompt);
     let taken = world.snapshots.take(&id).unwrap();
     let delivered = deliver_handoff(&world.store, taken, &session, &to, agent(), prompt.clone())
         .await
@@ -220,12 +230,26 @@ async fn a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedite
     let EventPayload::HandoffReceived {
         prompt_event_id,
         edited,
-        ..
+        snapshot_built_at,
     } = &receipts[0].payload
     else {
         unreachable!()
     };
     assert_eq!(prompt_event_id, &prompted[0].id);
+    assert_eq!(
+        *snapshot_built_at, built_at,
+        "the receipt and the text were given two readings of the clock"
+    );
+    // The packet names its source and build time in its own last section, and the time is
+    // the one the receipt records: two clocks read twice could straddle a second.
+    assert!(
+        prompt.ends_with(&format!(
+            "## Packet\n\nFormat tervin.handoff/2. Built by Tervin from Thread {} at {}.\n",
+            world.from,
+            snapshot_built_at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        )),
+        "{prompt}"
+    );
     assert_eq!(prompt_event_id.to_string(), delivered.sent.prompt_event_id);
     assert!(!edited);
     assert!(!delivered.sent.edited);

@@ -44,12 +44,17 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// Fails only when the operating system's generator does, which is answered by keeping
-    /// nothing rather than by a weaker id.
-    pub fn new(from_thread: ThreadId, text: String) -> Result<Self, getrandom::Error> {
+    /// nothing rather than by a weaker id. `built_at` is the time the text's own `## Packet`
+    /// line names, taken once by the caller, so the receipt and the text say the same time.
+    pub fn new(
+        from_thread: ThreadId,
+        text: String,
+        built_at: tervin_core::Timestamp,
+    ) -> Result<Self, getrandom::Error> {
         Ok(Self {
             id: new_id()?,
             from_thread,
-            built_at: tervin_core::now(),
+            built_at,
             sha256: sha256_hex(&text),
             text,
         })

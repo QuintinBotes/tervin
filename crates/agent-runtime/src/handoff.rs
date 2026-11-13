@@ -65,7 +65,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use tervin_core::events::{DecisionAuthority, Severity};
-use tervin_core::{EventPayload, TervinEvent, ThreadState};
+use tervin_core::{EventPayload, TervinEvent, ThreadId, ThreadState, Timestamp};
 
 /// How much of one command's output a bundle carries.
 ///
@@ -144,6 +144,15 @@ const H_CARRIED: &str = "## The briefing this Thread began with";
 const CARRIED_INTRO: &str = "This Thread was itself picked up from another agent, and the \
 handoff it was given had been edited before it was sent, so it could not be taken apart and \
 is reproduced whole. Read it as history of history.";
+
+/// The last section of a packet: its format, and where and when Tervin built it.
+///
+/// Read back for the format alone. What it says about where the packet came from is text
+/// anyone can type, so no receipt rests on it (redesign §1); a briefing without one is v1.
+const H_PACKET: &str = "## Packet";
+
+/// The format [`ContextBundle::to_prompt`] writes into `## Packet`.
+pub const PACKET_FORMAT: &str = "tervin.handoff/2";
 
 /// Between two carried histories, oldest first.
 const CARRIED_SEPARATOR: &str = "\n\n---\n\n";
@@ -321,6 +330,18 @@ pub struct ContextBundle {
     /// from the text, which anyone can type.
     #[serde(default)]
     pub received_from_tervin: Option<ReceivedPacket>,
+    /// Where and when the host built this packet, rendered as its `## Packet` section. Set
+    /// before [`Self::fit`] so the estimate counts the section, which is never cut. Not
+    /// serialised: it exists to be written into the text, and the host holds both values.
+    #[serde(skip)]
+    pub packet: Option<PacketMark>,
+}
+
+/// The source Thread and build time a packet's `## Packet` section names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PacketMark {
+    pub from_thread: ThreadId,
+    pub built_at: Timestamp,
 }
 
 /// What a receipt said about the packet a Thread began from.
@@ -849,7 +870,7 @@ impl ContextBundle {
         // must not swallow.
         // A heading this document writes once, written twice, is a record two hands have
         // touched: which copy is Tervin's cannot be told, so neither is lifted.
-        let twice = [H_TASK, H_WHERE, H_REFUSED, H_CARRIED]
+        let twice = [H_TASK, H_WHERE, H_REFUSED, H_CARRIED, H_PACKET]
             .iter()
             .any(|h| text.lines().filter(|l| l.trim_end() == *h).count() > 1);
         let where_ = if twice { None } else { section(text, H_WHERE) };
@@ -863,6 +884,19 @@ impl ContextBundle {
             return;
         };
         let origin = worked_on_by(&where_);
+        // A format this build does not know is read for what v1 holds, which is everything
+        // this function lifts, and said, so the next agent is not told a later format's
+        // record came across whole. The words it names are not repeated: they are the
+        // sender's text, and a format line is not a place for a sentence of theirs.
+        if section(text, H_PACKET)
+            .is_some_and(|packet| packet_format(&packet) != Some(PACKET_FORMAT))
+        {
+            self.omissions.push(
+                "anything the earlier briefing held in a packet format this Tervin does not \
+                 read: it was read as a version 1 briefing"
+                    .into(),
+            );
+        }
         let refusals = section(text, H_REFUSED);
         // The earlier packet's own carried history, which dropping here would lose for good
         // on a well-formed hop: it is older than anything this Thread did, so it travels on.
@@ -1123,6 +1157,19 @@ impl ContextBundle {
                 out.push_str(&format!("- {}\n", escape_headings(line)));
             }
             out.push_str("\nAsk for anything here that you need.\n");
+        }
+
+        // Last, and never cut: the one line a reader needs to know which format the rest is in.
+        if let Some(mark) = &self.packet {
+            if !out.ends_with("\n\n") {
+                out.push('\n');
+            }
+            out.push_str(&format!(
+                "{H_PACKET}\n\nFormat {PACKET_FORMAT}. Built by Tervin from Thread {} at {}.\n",
+                mark.from_thread,
+                mark.built_at
+                    .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+            ));
         }
 
         out
@@ -1416,6 +1463,14 @@ fn section(text: &str, heading: &str) -> Option<String> {
     // An empty section is not a section. Returning `Some("")` here would set a task to
     // the empty string, which reads downstream as a task that exists and says nothing.
     (!body.is_empty()).then(|| body.to_string())
+}
+
+/// The format a `## Packet` body names: its first line's words between `Format ` and the
+/// first `". "`, which is how [`ContextBundle::to_prompt`] writes it. `". "` and not `'.'`,
+/// because the format's own name has a full stop in it.
+fn packet_format(body: &str) -> Option<&str> {
+    let rest = body.lines().next()?.strip_prefix("Format ")?;
+    Some(rest.split_once(". ").map_or(rest, |(format, _)| format))
 }
 
 /// The agent named in a `## Where it got to` body, if it named one.
@@ -2366,6 +2421,7 @@ mod tests {
         }));
         let mut bundle = ContextBundle::from_events(&events);
         bundle.task = Some("t".repeat(3_000));
+        let mark = marked(&mut bundle);
         bundle.fit();
 
         let order = [
@@ -2391,6 +2447,11 @@ mod tests {
         assert_eq!(bundle.commands.len(), 6);
         assert_eq!(bundle.files_touched.len(), 6);
         assert!(bundle.over_ceiling_by.is_some());
+        // Every cut spent, and the section that names the format is still there.
+        assert_eq!(bundle.packet, Some(mark));
+        assert!(bundle
+            .to_prompt()
+            .contains("\n## Packet\n\nFormat tervin.handoff/2."));
     }
 
     #[test]
@@ -2414,8 +2475,13 @@ mod tests {
         let mut bundle = ContextBundle::from_events(&[event(EventPayload::UserPrompted {
             text: format!("{BRIEFING_OPENING}\n\n{history}"),
         })]);
+        marked(&mut bundle);
         bundle.fit();
         let prompt = bundle.to_prompt();
+        assert!(
+            prompt.contains("\n## Packet\n\nFormat tervin.handoff/2."),
+            "{prompt}"
+        );
         assert!(
             bundle.over_ceiling_by.is_some(),
             "{}",
@@ -2600,6 +2666,114 @@ mod tests {
         let text = bundle.to_prompt();
         assert!(text.contains("edited before it was sent"), "{text}");
         assert!(!text.contains(UNEDITED));
+    }
+
+    fn marked(bundle: &mut ContextBundle) -> PacketMark {
+        let mark = PacketMark {
+            from_thread: ThreadId::new(),
+            built_at: chrono::DateTime::parse_from_rfc3339("2026-11-13T09:30:05.250Z")
+                .unwrap()
+                .with_timezone(&chrono::Utc),
+        };
+        bundle.packet = Some(mark.clone());
+        mark
+    }
+
+    #[test]
+    fn a_packet_ends_with_its_format_and_where_tervin_built_it() {
+        let mut bundle = ContextBundle::from_events(&[packet_prompt("fix the parser")]);
+        let mark = marked(&mut bundle);
+        let text = bundle.to_prompt();
+        let expected = format!(
+            "\n\n## Packet\n\nFormat tervin.handoff/2. Built by Tervin from Thread {} at \
+             2026-11-13T09:30:05Z.\n",
+            mark.from_thread
+        );
+        assert!(text.ends_with(&expected), "{text}");
+        assert_eq!(text.matches("## Packet").count(), 1, "{text}");
+        // A bundle no host marked, such as one a test or an older caller builds, has none.
+        assert!(
+            !ContextBundle::from_events(&[packet_prompt("fix the parser")])
+                .to_prompt()
+                .contains("## Packet")
+        );
+    }
+
+    #[test]
+    fn the_packet_section_survives_every_cut_and_is_counted_in_the_estimate() {
+        let mut events = Vec::new();
+        for i in 0..40 {
+            events.extend(ran(&format!("step{i:02}"), &"x".repeat(600), 0));
+        }
+        events.push(event(EventPayload::AgentMessage {
+            text: "m".repeat(3_000),
+            is_reasoning: false,
+            parent_tool_use_id: None,
+        }));
+        let mut bundle = ContextBundle::from_events(&events);
+        marked(&mut bundle);
+        bundle.fit();
+        let prompt = bundle.to_prompt();
+        assert!(
+            !bundle.cut.is_empty(),
+            "the stream should have needed cutting"
+        );
+        assert!(
+            prompt.contains("\n## Packet\n\nFormat tervin.handoff/2."),
+            "{prompt}"
+        );
+        assert_eq!(
+            bundle.tokens_estimate,
+            prompt.chars().count().div_ceil(4),
+            "the estimate was not taken over the text that is sent"
+        );
+        assert!(bundle.tokens_estimate <= PACKET_CEILING_TOKENS);
+    }
+
+    #[test]
+    fn a_briefing_in_a_format_this_tervin_does_not_read_is_read_as_v1_and_says_so() {
+        let unknown_format = "anything the earlier briefing held in a packet format this \
+                              Tervin does not read: it was read as a version 1 briefing";
+        let mut source = ContextBundle::from_events(&[packet_prompt("fix the parser")]);
+        marked(&mut source);
+        let v2 = source.to_prompt();
+        let v9 = v2.replace("Format tervin.handoff/2.", "Format tervin.handoff/9.");
+        let v1 = earlier_packet();
+        assert!(!v1.contains("## Packet"));
+
+        for (text, says_so) in [(&v2, false), (&v1, false), (&v9, true)] {
+            let next = ContextBundle::from_events(&[packet_prompt(text)]);
+            // Read for what v1 holds either way: the task still comes across.
+            assert_eq!(next.task.as_deref(), Some("fix the parser"), "{text}");
+            assert_eq!(
+                next.omissions.iter().any(|o| o == unknown_format),
+                says_so,
+                "{:?}",
+                next.omissions
+            );
+            // The earlier packet's own section is not carried into the next one's record.
+            assert!(
+                !next.to_prompt().contains("## Packet"),
+                "{}",
+                next.to_prompt()
+            );
+        }
+
+        // Two of them is a record two hands touched: which names the format cannot be told,
+        // so the briefing is carried whole, and its sections come across as text, not as
+        // sections of the next packet.
+        let twice = format!("{v2}\n## Packet\n\nFormat tervin.handoff/2.\n");
+        let next = ContextBundle::from_events(&[packet_prompt(&twice)]);
+        assert!(
+            next.task.is_none(),
+            "a task was lifted from a touched record"
+        );
+        assert!(next.carried_briefing.is_some());
+        assert!(
+            !next.to_prompt().lines().any(|line| line == "## Packet"),
+            "{}",
+            next.to_prompt()
+        );
     }
 
     #[test]

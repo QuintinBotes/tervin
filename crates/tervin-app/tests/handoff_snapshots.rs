@@ -50,7 +50,11 @@ fn append(store: &Store, id: &ThreadId, payload: EventPayload) {
 #[test]
 fn a_snapshot_id_is_32_lowercase_hex_characters_and_ten_thousand_never_repeat() {
     let ids: HashSet<String> = (0..10_000)
-        .map(|_| Snapshot::new(ThreadId::new(), String::new()).unwrap().id)
+        .map(|_| {
+            Snapshot::new(ThreadId::new(), String::new(), tervin_core::now())
+                .unwrap()
+                .id
+        })
         .collect();
     assert_eq!(ids.len(), 10_000);
     for id in ids.iter().take(50) {

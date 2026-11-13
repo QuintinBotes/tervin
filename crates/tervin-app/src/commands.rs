@@ -5063,10 +5063,15 @@ pub fn prepare_handoff(
         ));
     }
 
+    let built_at = tervin_core::now();
+    bundle.packet = Some(agent_runtime::handoff::PacketMark {
+        from_thread: id.clone(),
+        built_at,
+    });
     bundle.fit();
     let prompt = bundle.to_prompt();
-    let snapshot =
-        crate::handoff_snapshots::Snapshot::new(id.clone(), prompt.clone()).map_err(|e| {
+    let snapshot = crate::handoff_snapshots::Snapshot::new(id.clone(), prompt.clone(), built_at)
+        .map_err(|e| {
             CommandError::new(
                 "no_random_id",
                 format!(

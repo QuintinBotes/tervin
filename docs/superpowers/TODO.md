@@ -74,6 +74,10 @@ its own `tasks.md`:
   line says "observed by Tervin in Block <id>" only where Tervin spawned the process for an ACP agent,
   waited on it and read its exit and whole output; every other line says whose account it is. Codex
   now reports test results too. US4's foreign packets and the Fleet edge remain.
+- [x] 028 stage 6, the `## Packet` line: a packet ends with "Format tervin.handoff/2. Built by
+  Tervin from Thread … at …", never cut and counted in the estimate, at the time its receipt
+  records; read back for the format only, and an unknown format is read as v1 and said. US4's
+  foreign packets (blocked: no clone of Stint at 9a72d30 here) and the Fleet edge remain.
 
 ## Phase 1: deletions and the private repo (spec 12)
 

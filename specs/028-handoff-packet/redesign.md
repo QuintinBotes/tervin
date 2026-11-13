@@ -403,3 +403,28 @@ terminated, and now say each is reported as it ended. P3: a kill that fails leav
 on a process that is in fact still running, so its Block says running exactly as long as it runs;
 the header now says so instead of "always comes". P3: the non-Unix note above now says a count could
 be offered as well. Not tested: the failed `try_wait` and failed kill have no driver on a real process.
+
+## Stage 6, the `## Packet` line (2026-11-13)
+
+Built as US1 and §5 above say, with no change to the IPC surface or the event vocabulary. The host
+sets a `PacketMark { from_thread, built_at }` on the bundle before `fit`, so the estimate counts
+the section, which no cut touches; `to_prompt` writes it last; the mark is `#[serde(skip)]`, so
+`HandoffResponse.bundle` is unchanged on the wire. `prepare_handoff` reads the clock once and
+gives the same time to the text and to the snapshot, whose `built_at` is what the receipt
+records. `absorb_briefing` reads only the format from the section, never the Thread or time,
+which anyone can type; a briefing without one is v1, one naming another format is read as v1 with
+a line under `## Not included`, and two `## Packet` headings are a record two hands touched, so
+the briefing is carried whole, as for the other headings. Tests:
+`a_packet_ends_with_its_format_and_where_tervin_built_it`,
+`the_packet_section_survives_every_cut_and_is_counted_in_the_estimate`,
+`a_briefing_in_a_format_this_tervin_does_not_read_is_read_as_v1_and_says_so`, and the real send
+in `a_receipt_names_the_one_prompt_event_the_send_produced_and_says_unedited` now asserts the
+section names its Thread and the receipt's time.
+
+**Codex on the diff: GO, two P3, both fixed.** No P1 or P2: nothing read from a `## Packet` line
+becomes evidence, the unknown-format line is fixed text, section bounds and nested histories read as
+before, the response is unchanged on the wire, and no UI reads `## Not included` as the last section.
+P3: the real-send test compared the two times to the second, so a second clock read would pass unless
+a prepare straddled a second; it now compares the mark's time with the receipt's to the nanosecond,
+and fails with a second `now()` (checked by hand). P3: the never-cut test reached only the first cut;
+the all-cuts test and the still-over test now carry a mark and assert the section survives them.

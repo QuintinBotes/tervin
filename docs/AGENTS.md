@@ -632,6 +632,14 @@ result an adapter reported from the whole output it held: Tervin never adds up t
 kept, and never reads a count out of an agent's message. A packet with no test result says so
 under **Not included**, and the record in the window counts the runs observed and reported.
 
+The packet ends with a **Packet** section: "Format tervin.handoff/2. Built by Tervin from Thread
+… at …", the time to the second, which is the time the receipt records. It is never cut, and it
+counts in the estimate. A receiving Tervin reads only the format from it, never where the packet
+came from: anyone can type that line, so whether a Thread began from a packet Tervin handed over
+comes only from the receipt Tervin recorded when it sent one. A briefing with no such section is
+the first format and is read as before; one naming a format this Tervin does not read is read the
+same way, and **Not included** says so.
+
 What a bundle leaves out, and says it left out:
 
 - **Reasoning traces**, because a receiving model reads a predecessor's thinking as
