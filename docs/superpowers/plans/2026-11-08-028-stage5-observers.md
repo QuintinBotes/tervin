@@ -281,3 +281,8 @@ correction, both in the packet:
   back to positional pairing and could join another command. Fixed in the build: keyed output
   belongs to its id or to a record of its own, which its completion then names
   (`keyed_output_whose_start_was_not_kept_never_joins_another_command`).
+- **Commit review (Claude, Muse's quota exhausted)**: NO-GO, three P2 and a P3, fixed in the
+  follow-up commit. The design change: revision 5's "Disconnected and Failed close a keyed Block"
+  and its Store repair are withdrawn. ACP cannot tell a cancelled turn from a crash, and nothing needs
+  to close a keyed Block early, because its own completion always comes from Tervin's waiter. The
+  ledger in `specs/028-handoff-packet/redesign.md` has the rest.

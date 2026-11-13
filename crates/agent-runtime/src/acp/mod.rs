@@ -434,6 +434,12 @@ impl AcpRuntime {
                 };
                 let events = shared.normalizer.lock().disconnected(&detail);
                 shared.emit(events);
+                // Nobody is left to wait on, read or release them, and their Blocks close
+                // only when their waiters report. The write lock first, as in `shutdown`:
+                // it waits out a `terminal/create` already past its check, which would
+                // otherwise insert a terminal after the map was cleared.
+                *shared.stopping.write().await = true;
+                shared.terminate_terminals("the agent process ended");
             });
         }
 
@@ -811,6 +817,32 @@ impl Shared {
         for event in events {
             let _ = self.events.send(event);
         }
+    }
+
+    /// Kill every command Tervin started for the agent, saying so for each.
+    ///
+    /// Their waiters then report each one terminated, which is what closes its Block:
+    /// a command left running after its session is gone would leave a Block that says
+    /// running with no ending ever coming.
+    fn terminate_terminals(&self, why: &str) {
+        let terminals: Vec<Arc<Terminal>> = self.terminals.lock().values().cloned().collect();
+        for terminal in terminals {
+            // A send fails when the waiter has already seen the command end on its own,
+            // and a note saying Tervin terminated it would then be false.
+            let killed = terminal
+                .kill
+                .lock()
+                .take()
+                .is_some_and(|kill| kill.send(()).is_ok());
+            if killed {
+                // Killing something on the user's behalf is never done silently.
+                self.note(
+                    Severity::Info,
+                    format!("Terminated `{}` because {why}.", terminal.command),
+                );
+            }
+        }
+        self.terminals.lock().clear();
     }
 
     fn note(&self, severity: Severity, message: impl Into<String>) {
@@ -1401,28 +1433,7 @@ impl AgentSession for AcpSession {
         *self.conn.shared.stopping.write().await = true;
         // Kill anything Tervin started on the agent's behalf: a session ending must
         // not leave orphaned commands running.
-        let terminals: Vec<Arc<Terminal>> = self
-            .conn
-            .shared
-            .terminals
-            .lock()
-            .values()
-            .cloned()
-            .collect();
-        for terminal in terminals {
-            if let Some(kill) = terminal.kill.lock().take() {
-                let _ = kill.send(());
-                // Killing something on the user's behalf is never done silently.
-                self.conn.shared.note(
-                    Severity::Info,
-                    format!(
-                        "Terminated `{}` because the session ended.",
-                        terminal.command
-                    ),
-                );
-            }
-        }
-        self.conn.shared.terminals.lock().clear();
+        self.conn.shared.terminate_terminals("the session ended");
 
         self.conn.shared.running.store(false, Ordering::SeqCst);
 

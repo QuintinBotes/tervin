@@ -1267,7 +1267,9 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                         // not recognise, which keeps this a single code path.
                         if let Some(thread_id) = &event.thread_id {
                             let update = state.agent_blocks.observe(thread_id, event);
-                            crate::agent_blocks::apply(&state.store, &app, update);
+                            if update.started.is_some() || update.finished.is_some() {
+                                crate::agent_blocks::apply(&state.store, &app, update);
+                            }
                         }
                     }
                     if let Some((thread_id, thread_state)) = &observation.state {
@@ -4776,10 +4778,10 @@ pub(crate) async fn register_launched_thread(
                 // A command an agent ran is the same kind of thing as one you ran, so it
                 // becomes a Block — searchable and bookmarkable with the rest of your
                 // history rather than only a row on this timeline.
-                // Unguarded: a Thread failing closes keyed Blocks and a late ending repairs
-                // one, and neither starts or finishes a Block on this event.
                 let update = app_state.agent_blocks.observe(&thread_id, &event);
-                crate::agent_blocks::apply(&store, &app, update);
+                if update.started.is_some() || update.finished.is_some() {
+                    crate::agent_blocks::apply(&store, &app, update);
+                }
 
                 // `announces_state` rather than a match on `ThreadState`: the payload
                 // that says a Thread finished is `ThreadCompleted`, and matching only on

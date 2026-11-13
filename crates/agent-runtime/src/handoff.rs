@@ -397,6 +397,9 @@ impl ContextBundle {
         // id speaks for: the Claude normaliser emits output, completion and test result from
         // one tool result, in that order. Cleared by any other command event.
         let mut last_completed: Option<(usize, &str)> = None;
+        // The last record with no Block id: where output with no id goes when no command is
+        // open. Never a keyed one, whose output arrives under its own id.
+        let mut last_unkeyed: Option<usize> = None;
 
         // Read first: the host stores a receipt whenever its write lands, which can be before
         // the prompt it names. Keyed on the prompt's event id and nothing in its text.
@@ -513,7 +516,10 @@ impl ContextBundle {
                         Some(id) => {
                             by_id.insert(id, index);
                         }
-                        None => open = Some(index),
+                        None => {
+                            open = Some(index);
+                            last_unkeyed = Some(index);
+                        }
                     }
                 }
 
@@ -554,8 +560,11 @@ impl ContextBundle {
                             });
                             completions.push(None);
                             let i = bundle.commands.len() - 1;
-                            if let Some(id) = block_id {
-                                by_id.insert(id, i);
+                            match block_id {
+                                Some(id) => {
+                                    by_id.insert(id, i);
+                                }
+                                None => last_unkeyed = Some(i),
                             }
                             i
                         }
@@ -582,7 +591,7 @@ impl ContextBundle {
                     // page does not hold is no reason to lend it to another command.
                     let index = match block_id {
                         Some(id) => by_id.get(id).copied(),
-                        None => open.or_else(|| bundle.commands.len().checked_sub(1)),
+                        None => open.or(last_unkeyed),
                     };
                     if let Some(i) = index {
                         let last = &mut bundle.commands[i];
@@ -601,8 +610,11 @@ impl ContextBundle {
                             excerpt: Some(text),
                         });
                         completions.push(None);
-                        if let Some(id) = block_id {
-                            by_id.insert(id, bundle.commands.len() - 1);
+                        match block_id {
+                            Some(id) => {
+                                by_id.insert(id, bundle.commands.len() - 1);
+                            }
+                            None => last_unkeyed = Some(bundle.commands.len() - 1),
                         }
                     }
                 }
@@ -3223,6 +3235,31 @@ mod tests {
         assert_eq!(bundle.commands.len(), 2, "{:?}", bundle.commands);
         assert_eq!(excerpt_of("cargo test").as_deref(), Some("A says hello"));
         assert_eq!(excerpt_of("cargo build").as_deref(), Some("B says hello"));
+    }
+
+    #[test]
+    fn output_with_no_id_never_lands_on_a_command_tervin_ran() {
+        // A quiet terminal Tervin ran, then the agent's own call reports an error with no
+        // id: the error is not printed under the terminal's command.
+        let id = tervin_core::BlockId::new();
+        let bundle = ContextBundle::from_events(&[
+            by("Gemini CLI", started("cargo build", Some(&id))),
+            by(
+                "Gemini CLI",
+                completed("cargo build", 0, true, true, Some(&id)),
+            ),
+            by("Gemini CLI", output("error: something else failed", None)),
+        ]);
+        let build = bundle
+            .commands
+            .iter()
+            .find(|c| c.command == "cargo build")
+            .unwrap();
+        assert_eq!(build.excerpt, None, "{:?}", bundle.commands);
+        assert!(bundle
+            .commands
+            .iter()
+            .any(|c| c.excerpt.as_deref() == Some("error: something else failed")));
     }
 
     #[test]

@@ -163,6 +163,47 @@ def scenario_terminal():
     call("terminal/release", {"sessionId": SESSION, "terminalId": tid})
     return "end_turn"
 
+def scenario_terminal_tests(limit):
+    """Run something that prints a test summary after filler, under an output limit."""
+    params = {
+        "sessionId": SESSION,
+        "command": "/bin/sh",
+        # A whole summary inside the first 64 bytes, then a second suite's after filler:
+        # a cut buffer holds a summary that is true and is not the whole story.
+        "args": ["-c", "echo 'test result: ok. 5 passed; 0 failed; 0 ignored'; "
+                       "printf '%0200d\\n' 0; "
+                       "echo 'test result: FAILED. 1 passed; 2 failed; 0 ignored'"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    }
+    if limit:
+        params["outputByteLimit"] = limit
+    created = call("terminal/create", params)
+    tid = created["result"]["terminalId"]
+    call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
+    return "end_turn"
+
+def scenario_terminal_orphan():
+    """Start something long, then die without waiting on it or releasing it."""
+    call("terminal/create", {
+        "sessionId": SESSION,
+        "command": "/bin/sleep",
+        "args": ["120"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    os._exit(0)
+
+def scenario_terminal_finished_unreleased():
+    """Wait for a command to end on its own, then die without releasing it."""
+    created = call("terminal/create", {
+        "sessionId": SESSION,
+        "command": "/bin/echo",
+        "args": ["done"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
+    os._exit(0)
+
 def scenario_terminal_long():
     """Start something that would far outlive the session, then wait on it."""
     created = call("terminal/create", {
@@ -213,6 +254,14 @@ def run(name):
         return scenario_fs()
     if name == "terminal":
         return scenario_terminal()
+    if name == "terminal-tests":
+        return scenario_terminal_tests(None)
+    if name == "terminal-cut":
+        return scenario_terminal_tests(64)
+    if name == "terminal-orphan":
+        return scenario_terminal_orphan()
+    if name == "terminal-finished-unreleased":
+        return scenario_terminal_finished_unreleased()
     if name == "terminal-long":
         return scenario_terminal_long()
     if name == "terminal-denied":
@@ -851,6 +900,178 @@ async fn tervin_runs_commands_for_the_agent_and_reports_the_real_exit_status() {
     assert_eq!(completed.0, "/bin/echo hello 'from the agent'");
 
     let _ = session.session.shutdown().await;
+}
+
+/// Run a `terminal-tests` scenario and return every event up to its command's test
+/// result or, failing that, its completion and a short wait after it.
+async fn terminal_test_events(scenario: &str) -> Option<Vec<TervinEvent>> {
+    let fixture = Fixture::new();
+    let env = vec![(
+        "PROJECT_ROOT".to_string(),
+        fixture.root().display().to_string(),
+    )];
+    let (mut events, mut session) = run_scenario(&fixture, scenario, env, arbiter()).await?;
+    // The waiter reports the ending after it lets the readers drain, which can be after
+    // the turn ended; whatever it sends comes in one batch.
+    tokio::time::timeout(TIMEOUT, async {
+        while !events.iter().any(|e| e.kind() == "command.completed") {
+            events.push(session.events.recv().await.expect("the session ended"));
+        }
+    })
+    .await
+    .expect("the command never completed");
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(200), session.events.recv()).await
+    {
+        events.push(event);
+    }
+    let _ = session.session.shutdown().await;
+    Some(events)
+}
+
+#[tokio::test]
+async fn a_whole_buffer_yields_a_count_keyed_to_its_block_and_a_cut_one_none() {
+    // The same command twice: once whole, once under a 64-byte limit that keeps the first
+    // suite's summary and cuts the second's. The cut run is still observed (Tervin read its
+    // exit) and must carry no count, though one could be read from what it kept.
+    let Some(whole) = terminal_test_events("terminal-tests").await else {
+        return;
+    };
+    let completed_block = whole.iter().find_map(|e| match &e.payload {
+        EventPayload::CommandCompleted {
+            exit_observed: true,
+            block_id,
+            ..
+        } => block_id.clone(),
+        _ => None,
+    });
+    let tested_block = whole.iter().find_map(|e| match &e.payload {
+        EventPayload::TestCompleted {
+            failed: 2,
+            block_id,
+            ..
+        } => block_id.clone(),
+        _ => None,
+    });
+    assert!(completed_block.is_some(), "{:?}", kinds(&whole));
+    assert_eq!(tested_block, completed_block, "{:?}", kinds(&whole));
+
+    let Some(cut) = terminal_test_events("terminal-cut").await else {
+        return;
+    };
+    assert!(
+        cut.iter().any(|e| matches!(
+            e.payload,
+            EventPayload::CommandCompleted {
+                exit_observed: true,
+                ..
+            }
+        )),
+        "{:?}",
+        kinds(&cut)
+    );
+    assert!(
+        !cut.iter().any(|e| e.kind() == "test.completed"),
+        "a count was read from a buffer cut at 64 bytes: {:?}",
+        kinds(&cut)
+    );
+}
+
+#[tokio::test]
+async fn a_command_left_running_by_an_agent_that_died_is_ended_and_reported() {
+    // A keyed Block is closed only by its own completion, so an agent that dies with a
+    // command still running must not leave that command, or its Block, running forever.
+    let fixture = Fixture::new();
+    let env = vec![(
+        "PROJECT_ROOT".to_string(),
+        fixture.root().display().to_string(),
+    )];
+    let Some((mut events, mut session)) =
+        run_scenario(&fixture, "terminal-orphan", env, arbiter()).await
+    else {
+        return;
+    };
+    tokio::time::timeout(TIMEOUT, async {
+        while !events.iter().any(|e| e.kind() == "command.completed") {
+            events.push(
+                session
+                    .events
+                    .recv()
+                    .await
+                    .expect("the stream closed first"),
+            );
+        }
+    })
+    .await
+    .expect("the orphaned command was never reported ended");
+    let (summary, observed, block_id) = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::CommandCompleted {
+                exit_observed,
+                block_id,
+                ..
+            } => Some((e.summary.clone(), *exit_observed, block_id.clone())),
+            _ => None,
+        })
+        .unwrap();
+    assert!(summary.contains("terminated by Tervin"), "{summary}");
+    assert!(
+        !observed,
+        "a command Tervin killed has no status to have observed"
+    );
+    let started = events.iter().find_map(|e| match &e.payload {
+        EventPayload::CommandStarted { block_id, .. } => block_id.clone(),
+        _ => None,
+    });
+    assert_eq!(started, block_id, "the ending names a different execution");
+}
+
+#[tokio::test]
+async fn a_command_that_ended_on_its_own_is_not_said_to_be_terminated() {
+    // The terminal outlives its process until it is released, so an agent that dies
+    // holding one leaves cleanup a terminal whose command already ended. Tervin killed
+    // nothing there, and its diagnostics must not say it did.
+    let fixture = Fixture::new();
+    let env = vec![(
+        "PROJECT_ROOT".to_string(),
+        fixture.root().display().to_string(),
+    )];
+    let Some((mut events, mut session)) =
+        run_scenario(&fixture, "terminal-finished-unreleased", env, arbiter()).await
+    else {
+        return;
+    };
+    tokio::time::timeout(TIMEOUT, async {
+        while !(events.iter().any(|e| e.kind() == "command.completed")
+            && events.iter().any(|e| e.kind() == "thread.failed"))
+        {
+            events.push(
+                session
+                    .events
+                    .recv()
+                    .await
+                    .expect("the stream closed first"),
+            );
+        }
+    })
+    .await
+    .expect("the command's ending and the agent's death were not both reported");
+    let summary = events
+        .iter()
+        .find(|e| e.kind() == "command.completed")
+        .map(|e| e.summary.clone())
+        .unwrap();
+    assert!(summary.contains("exit 0"), "{summary}");
+
+    // Whichever of the reaper and shutdown reaches the terminal first, both clean up
+    // through the same path, and neither may claim a kill.
+    let _ = session.session.shutdown().await;
+    let diagnostics = session.session.diagnostics();
+    assert!(
+        !diagnostics.iter().any(|d| d.message.contains("Terminated")),
+        "a command that exited by itself was reported terminated: {diagnostics:?}"
+    );
 }
 
 #[tokio::test]

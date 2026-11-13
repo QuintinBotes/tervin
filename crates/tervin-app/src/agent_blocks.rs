@@ -28,10 +28,10 @@
 //!
 //! A terminal Tervin hosts for an ACP agent stamps one Block id on its start, output and
 //! completion, and that id is this Block's. Several can run at once, so they are kept by
-//! id rather than one per Thread; a turn ending does not close one, because the process
-//! outlives the turn, and a Thread failing or disconnecting closes it Unknown. An ending
-//! that arrives after that is written onto the stored Block through
-//! [`Store::finish_block`], which touches the outcome and nothing a user edits.
+//! id rather than one per Thread, and only its own completion closes one: no Thread event
+//! does. A turn ending, cancelled or failed says nothing about a process that outlives it,
+//! and the completion always comes, because the waiter that reports it is Tervin's own and
+//! a session that ends kills its terminals first, which the waiter reports as terminated.
 
 use block_engine::{Block, BlockOutput, BlockStatus, Store};
 use parking_lot::Mutex;
@@ -76,18 +76,6 @@ pub struct BlockUpdate {
     pub started: Option<Block>,
     /// A Block that finished, to persist and show.
     pub finished: Option<Block>,
-    /// Keyed Blocks a Thread's failure closed as Unknown, to persist and show.
-    pub closed: Vec<Block>,
-    /// A keyed ending whose Block was already closed: a status read after the Thread
-    /// failed, to write onto the stored Block.
-    pub late: Option<LateEnding>,
-}
-
-/// A status Tervin read for a terminal whose Block had already been closed.
-pub struct LateEnding {
-    pub block_id: BlockId,
-    pub exit_code: i32,
-    pub duration_ms: u64,
 }
 
 impl AgentBlocks {
@@ -190,18 +178,8 @@ impl AgentBlocks {
                 } else {
                     (None, BlockStatus::Unknown)
                 };
-                match open.by_block.remove(id) {
-                    Some(flight) => {
-                        update.finished = Some(finish(flight, code, status, *duration_ms));
-                    }
-                    None if *exit_code_reported => {
-                        update.late = Some(LateEnding {
-                            block_id: id.clone(),
-                            exit_code: *exit_code,
-                            duration_ms: *duration_ms,
-                        });
-                    }
-                    None => {}
+                if let Some(flight) = open.by_block.remove(id) {
+                    update.finished = Some(finish(flight, code, status, *duration_ms));
                 }
             }
 
@@ -245,31 +223,6 @@ impl AgentBlocks {
             } => {
                 if let Some(flight) = open.by_thread.remove(thread_id) {
                     update.finished = Some(finish(flight, None, BlockStatus::Unknown, 0));
-                }
-                // A terminal outlives the turn that started it, so only a Thread that
-                // failed or lost its agent closes one; its ending may never arrive.
-                let lost = matches!(
-                    event.payload,
-                    EventPayload::ThreadFailed { .. }
-                        | EventPayload::ThreadState {
-                            state: tervin_core::ThreadState::Failed
-                                | tervin_core::ThreadState::Disconnected
-                        }
-                );
-                if lost {
-                    let ids: Vec<BlockId> = open
-                        .by_block
-                        .iter()
-                        .filter(|(_, f)| f.block.thread_id.as_ref() == Some(thread_id))
-                        .map(|(id, _)| id.clone())
-                        .collect();
-                    for id in ids {
-                        if let Some(flight) = open.by_block.remove(&id) {
-                            update
-                                .closed
-                                .push(finish(flight, None, BlockStatus::Unknown, 0));
-                        }
-                    }
                 }
             }
 
@@ -330,41 +283,15 @@ fn finish(
 pub fn apply(store: &Store, app: &tauri::AppHandle, update: BlockUpdate) {
     use tauri::Emitter as _;
 
-    if let Some(block) = &update.started {
-        let _ = app.emit("block://started", block);
+    if let Some(block) = update.started {
+        let _ = app.emit("block://started", &block);
     }
-    for block in persist(store, update) {
-        let _ = app.emit("block://finished", &block);
-    }
-}
-
-/// Write what an update finished, returning the Blocks to announce as finished.
-fn persist(store: &Store, update: BlockUpdate) -> Vec<Block> {
-    let mut done: Vec<Block> = update.finished.into_iter().chain(update.closed).collect();
-    for block in &done {
-        if let Err(e) = store.upsert_block(block) {
+    if let Some(block) = update.finished {
+        if let Err(e) = store.upsert_block(&block) {
             tracing::warn!("could not persist an agent Block: {e}");
         }
+        let _ = app.emit("block://finished", &block);
     }
-    if let Some(late) = update.late {
-        let repaired = store.finish_block(
-            &late.block_id,
-            Some(late.exit_code),
-            BlockStatus::from_exit_code(Some(late.exit_code)),
-            tervin_core::now(),
-            Some(late.duration_ms).filter(|d| *d > 0),
-        );
-        match repaired {
-            Ok(true) => match store.get_block(&late.block_id) {
-                Ok(Some(block)) => done.push(block),
-                Ok(None) => {}
-                Err(e) => tracing::warn!("could not read a repaired agent Block: {e}"),
-            },
-            Ok(false) => {}
-            Err(e) => tracing::warn!("could not record a late agent Block ending: {e}"),
-        }
-    }
-    done
 }
 
 #[cfg(test)]
@@ -487,31 +414,42 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_end_leaves_a_running_terminal_block_open() {
+    fn no_thread_event_closes_a_running_terminal_block() {
+        // A turn that ends, is cancelled or fails (ACP reports a cancel and a crash with
+        // the same `thread.failed`) says nothing about a process that outlives it. Its
+        // own completion closes it, with the output that arrived in between.
         let blocks = AgentBlocks::new();
         let thread = thread();
         let id = BlockId::new();
         blocks.observe(&thread, &keyed_started("cargo test", &id));
-        let update = blocks.observe(
-            &thread,
-            &event(EventPayload::ThreadCompleted {
+        for ending in [
+            EventPayload::ThreadCompleted {
                 result: None,
                 duration_ms: None,
                 cost: None,
-            }),
-        );
-        assert!(update.finished.is_none() && update.closed.is_empty());
+            },
+            EventPayload::ThreadFailed {
+                reason: "Cancelled".to_string(),
+                recoverable: Some(true),
+            },
+            EventPayload::ThreadState {
+                state: tervin_core::ThreadState::Interrupted,
+            },
+        ] {
+            assert!(blocks.observe(&thread, &event(ending)).finished.is_none());
+        }
         assert_eq!(blocks.in_flight(), 1);
 
-        let lost = blocks.observe(
-            &thread,
-            &event(EventPayload::ThreadState {
-                state: tervin_core::ThreadState::Disconnected,
-            }),
+        blocks.observe(&thread, &keyed_output("test result: FAILED\n", &id));
+        let done = blocks
+            .observe(&thread, &keyed_completed(101, true, &id))
+            .finished
+            .expect("the terminal's own completion did not close it");
+        assert_eq!(
+            (done.exit_code, done.status),
+            (Some(101), BlockStatus::Failed)
         );
-        assert_eq!(lost.closed.len(), 1);
-        assert_eq!(lost.closed[0].status, BlockStatus::Unknown);
-        assert_eq!(blocks.in_flight(), 0);
+        assert_eq!(done.output.inline_text(), "test result: FAILED\n");
     }
 
     #[test]
@@ -529,40 +467,6 @@ mod tests {
             (block.exit_code, block.status),
             (None, BlockStatus::Unknown)
         );
-    }
-
-    #[test]
-    fn a_late_exit_repairs_the_stored_block() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("workspace.db")).unwrap();
-        let blocks = AgentBlocks::new();
-        let thread = thread();
-        let id = BlockId::new();
-
-        blocks.observe(&thread, &keyed_started("cargo test", &id));
-        let failed = blocks.observe(
-            &thread,
-            &event(EventPayload::ThreadFailed {
-                reason: "the agent exited".to_string(),
-                recoverable: Some(false),
-            }),
-        );
-        assert_eq!(persist(&store, failed).len(), 1);
-        store.set_note(&id, Some("watch this one")).unwrap();
-
-        let late = blocks.observe(&thread, &keyed_completed(101, true, &id));
-        let announced = persist(&store, late);
-        assert_eq!(announced.len(), 1, "the repaired Block was not announced");
-        let stored = store.get_block(&id).unwrap().unwrap();
-        assert_eq!(
-            (stored.exit_code, stored.status),
-            (Some(101), BlockStatus::Failed)
-        );
-        assert_eq!(stored.note.as_deref(), Some("watch this one"));
-
-        // An unread status after the close changes nothing.
-        let unread = blocks.observe(&thread, &keyed_completed(-1, false, &id));
-        assert!(unread.late.is_none());
     }
 
     #[test]

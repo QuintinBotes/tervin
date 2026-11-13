@@ -305,8 +305,45 @@ counts come from the buffer Tervin drained itself.
 
 **Codex, diff: NO-GO, two P2, both fixed.** The two pumps that feed `AgentBlocks` called `apply` only
 when a Block started or finished, so a keyed Block closed by a failing Thread, and a late ending's
-repair, never reached the Store or the window; both call it unconditionally now (an empty update
-writes and emits nothing). And the end-to-end test could stop reading before the test result arrived;
-it waits for the result and the turn's end. Codex's confirmation: both closed, GO. The pumps need an
-`AppHandle` and are not driven by a test; `persist`, which they call, is
-(`a_late_exit_repairs_the_stored_block`).
+repair, never reached the Store or the window. And the end-to-end test could stop reading before the
+test result arrived; it waits for the result and the turn's end. Codex's confirmation: both closed,
+GO. Committed as `8935a15`.
+
+**Commit review of `8935a15`: Claude, standing in for Muse.** Muse could not run: its subscription
+quota was exhausted until 2026-11-09 00:00 UTC (request `8ee94437-58fe-44af-b5e9-8d1820a7c79d`), so a
+fresh Claude reviewer took the same brief. NO-GO, three P2 and a P3, all fixed in the follow-up:
+
+- Claude's adapter emitted a 0/0/0 `test.completed` for a test command that printed no summary, so a
+  run that failed to compile reached a packet as "0 failed, as reported by Claude Code". It emits
+  none now (`a_test_run_that_printed_no_summary_reports_no_count`).
+- Output with no Block id fell back to the last record, which could be a terminal Tervin ran, so
+  another command's error printed under an observed one. It falls back only to a record with no id
+  (`output_with_no_id_never_lands_on_a_command_tervin_ran`).
+- ACP reports a cancelled turn and a crashed agent with the same `thread.failed`, so closing keyed
+  Blocks on it closed terminals that were still running, and a late ending then lost their output.
+  The answer is subtraction: no Thread event closes a keyed Block. Its own completion always comes,
+  because the waiter is Tervin's, and a session that ends kills its terminals first, which the waiter
+  reports as terminated. With nothing closed early there is nothing to repair, so the late-repair path
+  and `Store::finish_block` went, and the pump guards Codex's finding removed are back as they were
+  (`no_thread_event_closes_a_running_terminal_block`).
+- P3, the real waiter untested: `a_whole_buffer_yields_a_count_keyed_to_its_block_and_a_cut_one_none`
+  drives it over a real pipe, and fails with the truncation check removed (checked by hand). The
+  Codex exec batch held under the lock remains without a test: the race needs two turns' readers
+  interleaving and has no deterministic driver. Recorded.
+
+**Codex on that follow-up: NO-GO, one P2, fixed.** The guarantee had a hole older than this stage:
+when the ACP agent process itself ended, Tervin killed none of the commands it had started for it, so
+a watcher left behind kept running, its waiter never reported, and its Block said running for good.
+The reaper now ends them as `shutdown` does, and says so in the session's diagnostics
+(`a_command_left_running_by_an_agent_that_died_is_ended_and_reported`, which times out with the kill
+removed). Codex found the other two fixes correct.
+
+**Codex confirming that fix: GO, one P3, fixed.** Before it ran, a race of the same family was found
+and closed: `shutdown` takes `stopping`'s write lock before it kills, which waits out a
+`terminal/create` already past its check, and the reaper did not, so a command the agent asked for as
+it died could be inserted after the map was cleared and escape. The reaper takes the lock first now.
+No test drives that interleaving; Codex confirmed it from the source. Codex's P3: a terminal whose
+command had already ended, but which the agent never released, was still noted "Terminated … because
+the agent process ended", though nothing was killed. The note is written only when the kill reached a
+waiter still waiting (`a_command_that_ended_on_its_own_is_not_said_to_be_terminated`, which fails with
+the check removed: checked by hand).

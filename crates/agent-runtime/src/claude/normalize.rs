@@ -1177,12 +1177,14 @@ impl Normalizer {
                         },
                     ));
 
-                    if looks_like_tests(&cmd) {
-                        let summary = block_engine::parse::extract(stdout, &self.cwd).tests;
-                        let (passed, failed, skipped) = summary
-                            .as_ref()
-                            .map(|t| (t.passed, t.failed, t.skipped))
-                            .unwrap_or((0, 0, 0));
+                    // Only a summary that parsed: a run that never printed one (it failed
+                    // to compile, say) has no count, and 0/0/0 would read as one.
+                    let summary = looks_like_tests(&cmd)
+                        .then(|| block_engine::parse::extract(stdout, &self.cwd).tests)
+                        .flatten();
+                    if let Some(summary) = summary {
+                        let (passed, failed, skipped) =
+                            (summary.passed, summary.failed, summary.skipped);
                         let outcome = if is_error || failed > 0 {
                             TestOutcome::Failed
                         } else {
@@ -1971,6 +1973,34 @@ mod tests {
             })
             .expect("no test.completed");
         assert_eq!(completed, (12, 0, TestOutcome::Passed));
+    }
+
+    #[test]
+    fn a_test_run_that_printed_no_summary_reports_no_count() {
+        // It failed to compile: no summary, so no count. A 0/0/0 here would reach a
+        // handoff packet as "0 failed, as reported by Claude Code" for a failed run.
+        let mut n = normalizer();
+        n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "t1", "name": "Bash",
+                "input": {"command": "cargo test"}
+            }]}
+        }));
+        let events = n.ingest(&serde_json::json!({
+            "type": "user",
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": "t1", "is_error": true,
+                "content": "error[E0425]: cannot find value `x` in this scope"
+            }]},
+            "tool_use_result": {"stdout": "error[E0425]: cannot find value `x` in this scope", "stderr": ""}
+        }));
+        assert!(events.iter().any(|e| e.kind() == "command.completed"));
+        assert!(
+            !events.iter().any(|e| e.kind() == "test.completed"),
+            "{:?}",
+            kinds(&events)
+        );
     }
 
     #[test]
