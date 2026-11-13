@@ -347,3 +347,59 @@ command had already ended, but which the agent never released, was still noted "
 the agent process ended", though nothing was killed. The note is written only when the kill reached a
 waiter still waiting (`a_command_that_ended_on_its_own_is_not_said_to_be_terminated`, which fails with
 the check removed: checked by hand).
+
+**Muse's commit review of `8935a15` and `acec0b6`, once its quota returned: NO-GO, one P2 and two
+P3, all fixed.** No P1: Muse traced every "observed by Tervin" to a reported, observed completion with
+the same Block id.
+
+- P2, the kill note could still lie. A send that succeeds proves only that the waiter had not run
+  yet, not that the command was still running: a command that exited 0 just before cleanup could be
+  noted "Terminated", or, if the waiter's select took the kill arm, reported "terminated by Tervin"
+  with its real code thrown away. Tervin's kill is SIGKILL, which leaves no code, so a status with a
+  code now wins over a kill (`Ending::of`, `a_kill_that_found_the_process_already_ended_keeps_its_exit`),
+  and the note is written by the waiter, only when the ending is Terminated. The kill channel carries
+  the reason, `None` when the agent asked. `Terminal.command` existed only for the old note and went.
+  The race itself has no deterministic driver; the decision it reaches is what the unit test holds.
+- P3, "the completion always comes" said more than the code: a teardown that stops the runtime can
+  cut a waiter's 2-second drain short. Narrowed to "while the app runs", with why it is harmless: a
+  Block is persisted only when it completes, so nothing stored says it is running.
+- P3, the EOF half of "whole" was tested only by hand-fed input. `output_still_held_open_after_the_exit_yields_no_count`
+  runs a command whose background child holds the pipe past the drain, and fails with the check
+  forced true (checked by hand).
+
+**Muse confirming those fixes: NO-GO, one P2 and three P3, all fixed.** The P2 was the same claim one
+step further: a command that died of its own signal (an abort) just before cleanup, or a wait that
+failed after the kill, still read as terminated, because `Ending::of` saw only the code. It takes the
+signal now, and Terminated needs both a kill Tervin sent and a death by SIGKILL; anything else without
+a code is NoStatus (the unit test gained the abort, the failed wait and a SIGKILL Tervin did not send).
+The P3s: the note had moved after `reaped`, which `shutdown_and_wait` returns on, so a shutdown could
+outrun it, and it is written before `reaped` now; a sender dropped unsent was read as the agent's own
+request, and now carries a reason of Tervin's own (no path drops one unsent today, so this is read
+from the code and has no test); and the tests did not show that a kill
+the agent asked for writes no note, nor that a kill of Tervin's own does.
+`a_command_the_agent_had_killed_is_terminated_with_no_note_of_tervins_own` drives `terminal/kill`
+over the pipe and fails if that path passes a reason (checked by hand), and the orphan test asserts
+its note.
+
+**Muse's second confirmation: NO-GO, one P2 and two P3; the P2 and one P3 fixed, one recorded.** The
+P2 was the last residue of the same claim: a death by SIGKILL is not proof the SIGKILL was Tervin's.
+A process killed by something else (the OOM killer, a `kill -9`) just before cleanup, whose waiter
+had not run, could still lose the select to the kill and be called terminated by Tervin. The kill
+arm now reads the process's status first, and a process already ended keeps its own ending; a kill
+counts only if `kill()` succeeded. What is left is the gap between that read and the kill, the width
+of two system calls, against a process dying by someone else's SIGKILL in exactly it. Accepted.
+P3, release with a command still running had no driver: the agent-kill test now runs
+`terminal-released` beside `terminal-killed`. P3, recorded: on a platform without Unix signals,
+`signal_of` is `None` and a kill yields an exit code there, so a kill would read as an observed exit,
+and a test count could be offered from it.
+Only macOS is exercised and no other platform is claimed (CLAUDE.md, Status); a port has to answer it.
+
+**Muse's third confirmation: NO-GO, one P2 and three P3, all fixed or recorded.** P2: a `try_wait`
+that failed went down the kill arm as if it had said "running", so the kill counted and the residual
+was wider than stated. A kill now counts only when that read succeeded and said running and the kill
+was delivered; a failed read still kills, and claims nothing about what ended the process. P3: the
+doc on `terminate_terminals` and the `agent_blocks` header still said every terminal is reported
+terminated, and now say each is reported as it ended. P3: a kill that fails leaves the waiter waiting
+on a process that is in fact still running, so its Block says running exactly as long as it runs;
+the header now says so instead of "always comes". P3: the non-Unix note above now says a count could
+be offered as well. Not tested: the failed `try_wait` and failed kill have no driver on a real process.

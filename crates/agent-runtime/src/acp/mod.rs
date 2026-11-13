@@ -715,12 +715,11 @@ pub struct AgentMode {
 
 /// One agent-hosted command.
 struct Terminal {
-    /// Named in the diagnostic when a session ends while it is still running, so
-    /// "Tervin killed something on your behalf" is never silent.
-    command: String,
     output: Arc<Mutex<TerminalOutput>>,
-    /// Signals the waiter task to kill the child.
-    kill: Mutex<Option<oneshot::Sender<()>>>,
+    /// Signals the waiter task to kill the child, with why Tervin is ending it on its
+    /// own account, or `None` when the agent asked. Only the first is noted, and only by
+    /// the waiter once the kill took.
+    kill: Mutex<Option<oneshot::Sender<Option<String>>>>,
     /// Resolves when the process ends.
     exit: tokio::sync::watch::Receiver<Option<ExitInfo>>,
 }
@@ -819,27 +818,19 @@ impl Shared {
         }
     }
 
-    /// Kill every command Tervin started for the agent, saying so for each.
+    /// Kill every command Tervin started for the agent that is still running.
     ///
-    /// Their waiters then report each one terminated, which is what closes its Block:
-    /// a command left running after its session is gone would leave a Block that says
-    /// running with no ending ever coming.
+    /// Their waiters then report how each one ended, terminated or on its own just before,
+    /// which is what closes its Block, and note each kill that took: a command left running
+    /// after its session is gone would leave a Block that says running with no ending ever
+    /// coming.
     fn terminate_terminals(&self, why: &str) {
         let terminals: Vec<Arc<Terminal>> = self.terminals.lock().values().cloned().collect();
         for terminal in terminals {
-            // A send fails when the waiter has already seen the command end on its own,
-            // and a note saying Tervin terminated it would then be false.
-            let killed = terminal
-                .kill
-                .lock()
-                .take()
-                .is_some_and(|kill| kill.send(()).is_ok());
-            if killed {
-                // Killing something on the user's behalf is never done silently.
-                self.note(
-                    Severity::Info,
-                    format!("Terminated `{}` because {why}.", terminal.command),
-                );
+            // The waiter writes the note, because only it knows whether the kill took:
+            // a command that already ended on its own was not terminated by anyone.
+            if let Some(kill) = terminal.kill.lock().take() {
+                let _ = kill.send(Some(why.to_string()));
             }
         }
         self.terminals.lock().clear();
@@ -2181,7 +2172,7 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     })
     .collect();
 
-    let (kill_tx, kill_rx) = oneshot::channel::<()>();
+    let (kill_tx, kill_rx) = oneshot::channel::<Option<String>>();
     let (exit_tx, exit_rx) = tokio::sync::watch::channel(None);
     let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
     {
@@ -2205,18 +2196,29 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
             // `child.wait()` borrows mutably for the select, so the kill has to
             // happen after the select expression rather than inside an arm.
             let finished = tokio::select! {
-                status = child.wait() => Some(status),
-                _ = kill_rx => None,
+                status = child.wait() => Ok(status),
+                // A sender dropped unsent is Tervin's own doing too, and gets said.
+                why = kill_rx => Err(why.unwrap_or_else(|_| {
+                    Some("Tervin no longer held its terminal".to_string())
+                })),
             };
-            let killed = finished.is_none();
-            let status = match finished {
-                Some(status) => status,
-                None => {
-                    let _ = child.kill().await;
-                    child.wait().await
-                }
+            let (status, kill_sent, why) = match finished {
+                Ok(status) => (status, false, None),
+                // The kill can win the select over a process that already ended, of
+                // anything up to a SIGKILL of someone else's, so its status is read first,
+                // and a kill counts only when that read said it was running and the kill
+                // was delivered. A read that failed showed nothing: the kill still goes,
+                // but what ended the process is not claimed.
+                Err(why) => match child.try_wait() {
+                    Ok(Some(status)) => (Ok(status), false, why),
+                    running => {
+                        let delivered = child.kill().await.is_ok();
+                        let kill_sent = delivered && matches!(running, Ok(None));
+                        (child.wait().await, kill_sent, why)
+                    }
+                },
             };
-            let _ = reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
+            let reaped = status.as_ref().map(|_| ()).map_err(|e| e.to_string());
             let info = match status {
                 Ok(status) => ExitInfo {
                     code: status.code(),
@@ -2227,6 +2229,17 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
                     signal: None,
                 },
             };
+            let ending = Ending::of(kill_sent, info.code, info.signal);
+            if let (Ending::Terminated, Some(why)) = (ending, why) {
+                // Killing something on the user's behalf is never done silently. Before
+                // `reaped`, which is what a shutdown waits on: after it, the session can
+                // be gone and the note with it.
+                shared.note(
+                    Severity::Info,
+                    format!("Terminated `{display}` because {why}."),
+                );
+            }
+            let _ = reaped_tx.send(Some(reaped));
             let _ = exit_tx.send(Some(info));
 
             // A process that left a child holding its pipes has exited without
@@ -2245,11 +2258,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
                 (output.text.clone(), output.truncated)
             };
             let duration = (tervin_core::now() - started).num_milliseconds().max(0) as u64;
-            let ending = match (killed, info.code) {
-                (true, _) => Ending::Terminated,
-                (false, Some(code)) => Ending::Exited(code),
-                (false, None) => Ending::NoStatus,
-            };
             let events = shared.normalizer.lock().command_finished(
                 &display,
                 &block,
@@ -2269,7 +2277,6 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     conn.shared.terminals.lock().insert(
         terminal_id.clone(),
         Arc::new(Terminal {
-            command: display.clone(),
             output,
             kill: Mutex::new(Some(kill_tx)),
             exit: exit_rx,
@@ -2377,7 +2384,7 @@ async fn handle_terminal_kill(conn: Arc<Conn>, id: u64, params: Value) {
         return;
     };
     if let Some(kill) = terminal.kill.lock().take() {
-        let _ = kill.send(());
+        let _ = kill.send(None);
     }
     conn.respond(id, Value::Null).await;
 }
@@ -2391,7 +2398,7 @@ async fn handle_terminal_release(conn: Arc<Conn>, id: u64, params: Value) {
     // Releasing also kills: leaving a process running after the agent has stopped
     // reading it would orphan it.
     if let Some(kill) = terminal.kill.lock().take() {
-        let _ = kill.send(());
+        let _ = kill.send(None);
     }
     conn.shared.terminals.lock().remove(&terminal_id);
     conn.respond(id, Value::Null).await;

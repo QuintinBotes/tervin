@@ -182,6 +182,47 @@ def scenario_terminal_tests(limit):
     call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
     return "end_turn"
 
+def scenario_terminal_held():
+    """Run something that exits while a child it left behind still holds its output."""
+    created = call("terminal/create", {
+        "sessionId": SESSION,
+        "command": "/bin/sh",
+        # The background child keeps the pipe open well past the waiter's drain, and
+        # would print a second suite's summary after it: what was read is not the whole.
+        "args": ["-c", "echo 'test result: ok. 5 passed; 0 failed; 0 ignored'; "
+                       "(sleep 10; echo 'test result: FAILED. 0 passed; 1 failed; 0 ignored') &"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
+    return "end_turn"
+
+def scenario_terminal_killed():
+    """Start something long, then ask Tervin to kill it."""
+    created = call("terminal/create", {
+        "sessionId": SESSION,
+        "command": "/bin/sleep",
+        "args": ["120"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    call("terminal/kill", {"sessionId": SESSION, "terminalId": tid})
+    call("terminal/wait_for_exit", {"sessionId": SESSION, "terminalId": tid})
+    call("terminal/release", {"sessionId": SESSION, "terminalId": tid})
+    return "end_turn"
+
+def scenario_terminal_released():
+    """Start something long, then release it without waiting: releasing kills."""
+    created = call("terminal/create", {
+        "sessionId": SESSION,
+        "command": "/bin/sleep",
+        "args": ["120"],
+        "cwd": os.environ["PROJECT_ROOT"],
+    })
+    tid = created["result"]["terminalId"]
+    call("terminal/release", {"sessionId": SESSION, "terminalId": tid})
+    return "end_turn"
+
 def scenario_terminal_orphan():
     """Start something long, then die without waiting on it or releasing it."""
     call("terminal/create", {
@@ -258,6 +299,12 @@ def run(name):
         return scenario_terminal_tests(None)
     if name == "terminal-cut":
         return scenario_terminal_tests(64)
+    if name == "terminal-held":
+        return scenario_terminal_held()
+    if name == "terminal-killed":
+        return scenario_terminal_killed()
+    if name == "terminal-released":
+        return scenario_terminal_released()
     if name == "terminal-orphan":
         return scenario_terminal_orphan()
     if name == "terminal-finished-unreleased":
@@ -978,6 +1025,32 @@ async fn a_whole_buffer_yields_a_count_keyed_to_its_block_and_a_cut_one_none() {
 }
 
 #[tokio::test]
+async fn output_still_held_open_after_the_exit_yields_no_count() {
+    // The command exits, but a child it left behind keeps the pipe open past the drain,
+    // so the buffer Tervin read is not known to be whole: its exit is observed, and the
+    // summary it did read is not offered as the run's count.
+    let Some(events) = terminal_test_events("terminal-held").await else {
+        return;
+    };
+    assert!(
+        events.iter().any(|e| matches!(
+            e.payload,
+            EventPayload::CommandCompleted {
+                exit_observed: true,
+                ..
+            }
+        )),
+        "{:?}",
+        kinds(&events)
+    );
+    assert!(
+        !events.iter().any(|e| e.kind() == "test.completed"),
+        "a count was read from output still being written: {:?}",
+        kinds(&events)
+    );
+}
+
+#[tokio::test]
 async fn a_command_left_running_by_an_agent_that_died_is_ended_and_reported() {
     // A keyed Block is closed only by its own completion, so an agent that dies with a
     // command still running must not leave that command, or its Block, running forever.
@@ -1025,6 +1098,54 @@ async fn a_command_left_running_by_an_agent_that_died_is_ended_and_reported() {
         _ => None,
     });
     assert_eq!(started, block_id, "the ending names a different execution");
+    let diagnostics = session.session.diagnostics();
+    assert!(
+        diagnostics.iter().any(|d| d
+            .message
+            .contains("Terminated `/bin/sleep 120` because the agent process ended")),
+        "a kill on the user's behalf went unsaid: {diagnostics:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_command_the_agent_had_killed_is_terminated_with_no_note_of_tervins_own() {
+    // The agent asked for these kills, by `terminal/kill` and by releasing a terminal still
+    // running, and is told their result; only a kill Tervin decides on by itself is
+    // written into the session's diagnostics.
+    for scenario in ["terminal-killed", "terminal-released"] {
+        let fixture = Fixture::new();
+        let env = vec![(
+            "PROJECT_ROOT".to_string(),
+            fixture.root().display().to_string(),
+        )];
+        let Some((mut events, mut session)) =
+            run_scenario(&fixture, scenario, env, arbiter()).await
+        else {
+            return;
+        };
+        tokio::time::timeout(TIMEOUT, async {
+            while !events.iter().any(|e| e.kind() == "command.completed") {
+                events.push(session.events.recv().await.expect("the session ended"));
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{scenario}: the killed command was never reported ended"));
+        let summary = events
+            .iter()
+            .find(|e| e.kind() == "command.completed")
+            .map(|e| e.summary.clone())
+            .unwrap();
+        assert!(
+            summary.contains("terminated by Tervin"),
+            "{scenario}: {summary}"
+        );
+        let diagnostics = session.session.diagnostics();
+        assert!(
+            !diagnostics.iter().any(|d| d.message.contains("Terminated")),
+            "{scenario}: a kill the agent asked for was noted as Tervin's own: {diagnostics:?}"
+        );
+        let _ = session.session.shutdown().await;
+    }
 }
 
 #[tokio::test]

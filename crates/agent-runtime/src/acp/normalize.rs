@@ -42,6 +42,26 @@ pub enum Ending {
     NoStatus,
 }
 
+/// The signal `tokio::process::Child::kill` sends on Unix. Fixed by POSIX at 9, and
+/// written here rather than taken from `libc`, which this crate does not depend on.
+const SIGKILL: i32 = 9;
+
+impl Ending {
+    /// What a wait's status, and whether Tervin sent a kill, say about the ending.
+    ///
+    /// Terminated needs both halves: a kill Tervin sent, and a process that died of
+    /// SIGKILL. A kill can arrive after the process already ended on its own, and then
+    /// what the wait returns is that ending: a code, or a different signal. Calling either
+    /// terminated would claim a kill that did nothing. A failed wait says nothing either way.
+    pub fn of(kill_sent: bool, code: Option<i32>, signal: Option<i32>) -> Self {
+        match (code, signal) {
+            (Some(code), _) => Ending::Exited(code),
+            (None, Some(SIGKILL)) if kill_sent => Ending::Terminated,
+            _ => Ending::NoStatus,
+        }
+    }
+}
+
 /// Normalises one ACP session.
 pub struct Normalizer {
     thread_id: ThreadId,
@@ -1044,6 +1064,21 @@ mod tests {
             })
             .expect("no test.completed");
         assert_eq!(tests, (3, 1, 2, Some(block)));
+    }
+
+    #[test]
+    fn a_kill_that_found_the_process_already_ended_keeps_its_exit() {
+        // The race a session's cleanup can lose: the command ended on its own, its
+        // waiter had not yet run, and the kill arrived first. Its code is its own.
+        assert_eq!(Ending::of(true, Some(0), None), Ending::Exited(0));
+        // Or it died of a signal of its own, such as an abort.
+        assert_eq!(Ending::of(true, None, Some(6)), Ending::NoStatus);
+        // A wait that failed after the kill shows nothing, the kill included.
+        assert_eq!(Ending::of(true, None, None), Ending::NoStatus);
+        assert_eq!(Ending::of(true, None, Some(9)), Ending::Terminated);
+        // A SIGKILL Tervin did not send is not Tervin's.
+        assert_eq!(Ending::of(false, None, Some(9)), Ending::NoStatus);
+        assert_eq!(Ending::of(false, Some(3), None), Ending::Exited(3));
     }
 
     #[test]

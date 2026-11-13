@@ -30,8 +30,12 @@
 //! completion, and that id is this Block's. Several can run at once, so they are kept by
 //! id rather than one per Thread, and only its own completion closes one: no Thread event
 //! does. A turn ending, cancelled or failed says nothing about a process that outlives it,
-//! and the completion always comes, because the waiter that reports it is Tervin's own and
-//! a session that ends kills its terminals first, which the waiter reports as terminated.
+//! and while the app runs the completion comes when the process ends, because the waiter
+//! that reports it is Tervin's own and a session or agent process that ends kills its
+//! terminals first. A process the kill could not reach keeps its Block running for exactly
+//! as long as it runs. A teardown that stops the runtime can cut a waiter's drain short,
+//! and the Block in memory goes with the app: nothing persisted says it is running, since
+//! a Block is written only when it completes.
 
 use block_engine::{Block, BlockOutput, BlockStatus, Store};
 use parking_lot::Mutex;
