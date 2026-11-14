@@ -1,0 +1,252 @@
+# Implementation Plan: Model and effort at every launch
+
+**Branch**: `007-launch-choices` | **Date**: 2026-11-14 | **Spec**: [spec.md](spec.md)
+
+**Input**: Feature specification from `specs/007-launch-choices/spec.md`, read against the
+working tree of `v3-p4-models` on 2026-11-14. Findings are in [research.md](research.md).
+
+## Summary
+
+Four defects, none of them built yet. The runtime side is nearly all in place: `LaunchConfig.effort`
+exists, Codex and Claude both send it, per-model efforts already reach the launch modal, and every
+adapter already computes the three-way answer this spec wants typed. What is missing is four
+additive fields on values that cross IPC, and the interface that reads them.
+
+1. `LaunchDraft` and `LaunchPreview` gain `effort`, `LaunchProfile` gains the runtime-wide
+   `efforts`, `preview_launch` refuses an effort the model does not offer, and `attempt_launch`
+   sets `config.effort` beside `config.model`. The modal gains an Effort row.
+2. `AgentsOverview` gains `model_selection` per runtime, and the default-agent chip omits the
+   model where that is `unsupported`.
+3. `LaunchOptions` gains `models_absent`, the adapter's own sentence for an empty model list, and
+   the composer and the modal draw it where the picker would be.
+4. `Discovery` gains `presence` (three arms) and `checked_at`, and Settings draws the time and
+   counts the three arms.
+
+No new crate, module, dependency, Tauri command, SQLite column or capability row. Every wire
+change is an added field on an existing command's payload, which is why one written review gate
+(below) precedes all four.
+
+## Technical Context
+
+**Language/Version**: Rust 1.82 MSRV, verified on 1.97.1; TypeScript and React 19 for the UI.
+
+**Primary Dependencies**: none new. `chrono` is already in `crates/agent-runtime/Cargo.toml:20`
+and supplies `checked_at`.
+
+**Storage**: none. The board's SQLite file (`tervin-work`, schema 5) and the workspace's
+(`block-engine`) are not touched. The sealed `Run` row records no model and no effort
+(`attempt_launch`, `crates/tervin-app/src/work.rs:3831-3857`), so no seal changes.
+
+**Testing**: `cargo test --workspace --no-fail-fast`; `pnpm exec vitest run --maxWorkers=4`;
+`pnpm lint`; `pnpm typecheck`. Real things used: a temporary Git repository and a real board
+store (`crates/tervin-app/tests/task_launch.rs`), a Python JSON-RPC peer over a real pipe
+(`crates/agent-runtime/tests/codex_app_server.rs`), a hand-written HTTP server and a real refused
+or stalled socket (`crates/agent-runtime/tests/local_model.rs`), a fake `codex` script in a
+temporary directory (`codex/runtime.rs` tests), and the registry `AppState` builds
+(`crates/tervin-app/tests/capability_surface.rs`). UI tests run under jsdom against the real
+components.
+
+**Target Platform**: macOS.
+
+**Project Type**: desktop app (Tauri host, Rust crates, React UI).
+
+**Constraints**: the honesty rule (no control over an empty list, no model drawn that will not be
+sent, "could not check" never read as "not installed", nothing matched on note text);
+`LaunchConfig.env` and the picker rules are untouched; a launch composes a `LaunchConfig` and
+never writes to a pane.
+
+**Scale/Scope**: 9 Rust files and 9 UI source files edited, 8 test files edited, 3 documents.
+The largest single edit is the modal's Effort row.
+
+## Constitution Check
+
+| Principle | Status | How this plan meets it |
+|---|---|---|
+| I Honesty | Pass | No capability level changes. `model_selection` in the overview is a copy of each adapter's own declaration, so nothing is upgraded on configuration. An empty list is a sentence from the adapter that owns the list. `Unproven` keeps its reason. `checked_at` is taken when the probe returned and is never cached. |
+| II Real-thing testing | Pass | See Testing above. One thing cannot be driven in a test: `Located::Unproven` from a login shell that does not answer. The mapping is tested on the type and the end-to-end case is a written manual step (T028). |
+| III Consent | Pass | Nothing new is sent anywhere. An effort is a launch flag the user chose in a control. |
+| IV Gate integrity | Pass with required review | No policy, approval, audit, seal, schema or hook changes. Four commands' payloads gain fields. T002 writes the gate and requests an adversarial Codex review before T009, T014, T018 and T023. |
+| V Out-of-process | Pass | Unchanged. |
+| VI Host neutrality | Pass | `tervin-app` reads `LaunchChoice.efforts`, `LaunchOptions` and `capabilities()` and names no runtime. Each sentence is written in the adapter that knows it. |
+| VII One list | Pass | The effort list is the adapter's; the modal reads the same rule `ThreadPanel` reads. One `model_selection` per runtime feeds the chip, the composer and the modal. |
+| VIII Smallest change | Pass | Fields on existing types; `Presence` lives beside `Discovery` in `runtime.rs` (no new module, so `docs.cratemap.test.ts` is not engaged); the existing Codex failure test is extended instead of duplicated. |
+
+## Story status against the tree
+
+| Story | Status | Evidence |
+|---|---|---|
+| US1 Effort on a Board launch | Unbuilt on the Board path. Built below it. | `rg effort crates/tervin-app/src/work.rs crates/tervin-work/src` is empty. `LaunchConfig.effort` exists (`runtime.rs:251`); Claude sends `--effort` (`claude/mod.rs:427`); Codex exec sends `-c model_reasoning_effort=` (`codex/runtime.rs:564-573`, test `:983`); Codex app-server sends `config.model_reasoning_effort` on `thread/start` (`codex/app_server.rs:559-560`, no test). Per-model efforts already reach the modal in `LaunchProfile.models[].efforts`. |
+| US2 Nothing drawn that will not be sent | Unbuilt. The adapter half was already right. | ACP declares `Unsupported` with the reason (`acp/mod.rs:250`), offers no models (`:622-627`) and reads `config.model` nowhere. `DefaultAgentChip.tsx:93-100` draws `profile.model` for any profile. `AgentsOverview` has no `model_selection` (`commands.rs:3322-3352`). |
+| US3 An empty list says why | Unbuilt. | No `models_absent` anywhere. `Composer.tsx:257-276` draws nothing for an empty list at `supported`. The modal's branch exists (`LaunchModal.tsx:169-173`) and reads `profile.note`. The Codex failure sentence exists and reaches only `Discovery.notes` (`codex/runtime.rs:86-88`, `:311-313`). |
+| US4 "Could not check" is a type | Unbuilt. | `Discovery` is `available: bool` plus notes (`runtime.rs:143-154`). `Located` and `ProbeOutcome` already hold the three answers. |
+
+Already built and given no task: the Codex catalogue and per-model efforts, the local adapter's
+observed list, `session_metadata` no longer reporting a requested model, the composer's effort
+path through `thread_start`, and the profile switch clearing the effort in the store. One piece
+of existing behaviour has no test and gets one (T004).
+
+## Spec claims checked against the tree
+
+Every file and line the spec cites was re-read. All line numbers have moved; the table is
+research.md R1. What is wrong beyond a moved line:
+
+1. **US1's Independent Test cannot be run as written for Codex.** It says the spawned
+   `codex exec` argv carries `-c model_reasoning_effort=high` and to check with `ps -o args`.
+   Since spec 027 landed, a Board launch spawns `codex app-server` and the effort is a JSON-RPC
+   parameter on `thread/start`; `ps` shows no effort. The exec argv is used only for
+   `permission_mode: "exec"` or when `initialize` is not answered (research.md R2). The
+   automated claim is split in two: `LaunchConfig.effort` out of `attempt_launch` (T008), and
+   `LaunchConfig.effort` onto the pipe (T004). The manual step uses a profile with
+   `permission_mode = "exec"` (T028).
+2. **The Assumptions say the app-server carries effort as `turn/start.effort`.** The tree sends
+   it once, on `thread/start`, as `config.model_reasoning_effort`. Nothing in this plan depends
+   on which; T004 pins what is built.
+3. **`task_launch` does not set `config.model`.** `attempt_launch` does (`work.rs:3937`), and
+   that is where `config.effort` goes. This is also the function the test drives, so the spec's
+   test description is right and its prose is not.
+4. **`a_failed_catalogue_read_leaves_its_sentence_where_the_picker_would_be` would duplicate an
+   existing test.** `a_failed_catalogue_refresh_explains_itself_and_removes_stale_choices`
+   (`codex/runtime.rs:1247`) already drives three failure modes through a fake `codex`. T016
+   extends it.
+5. **The chip's test belongs in `ui/src/shell/agentchip.dom.test.tsx`**, which the spec does not
+   mention, and not in `shell.dom.test.tsx`.
+6. **The modal has no "Agent role" row.** The row is labelled "Role recorded on the Task"
+   (`LaunchModal.tsx:180`). The Effort row goes between Model and that row.
+7. **"`presence` is derived from the `Located` arm" is incomplete.** Codex and Claude both treat
+   a binary that answered `--version` as installed whatever the search concluded
+   (`codex/runtime.rs:315-324`, `claude/mod.rs:709-717`). Deriving `presence` from `Located`
+   alone would say `Absent` or `Unproven` for a binary that just ran. The rule this plan builds
+   is in research.md R3.
+8. **FR-003 gives a "discovery has not run yet" sentence for Codex only.** The local adapter is
+   also at `model_selection: Supported` with an empty list before its first probe
+   (`local/mod.rs:774-793`). SC-003 ("no model picker is ever empty") requires a sentence there
+   too; T018 adds one.
+9. **FR-004 says the Look again strings "become three counts".** Today there are two strings,
+   `found` (with the answered runtimes' names) and `foundNone` (`strings.ts:1700-1703`). T025
+   replaces both with one three-count sentence and keeps the names.
+10. `docs/AGENTS.md:298-307` is `:314-324`; `docs/superpowers/TODO.md:295-314` is `:337-375`.
+
+## Decisions this plan makes where the spec is silent
+
+- **Wire shape of `Presence`**: `#[serde(tag = "kind", rename_all = "snake_case")]`, giving
+  `{"kind":"observed"}`, `{"kind":"absent"}` and `{"kind":"unproven","reason":"..."}`. The UI
+  type is the same union.
+- **Effort rule, one sentence, used by host and modal**: the offered list is the chosen model
+  row's `efforts` when that is non-empty, otherwise the profile's runtime-wide `efforts`. An
+  empty string is no effort. A non-empty effort absent from the offered list is refused. A model
+  row added as "Configured in this profile" carries no efforts, so on Codex it offers none and
+  the row is hidden.
+- **`checked_at`** is `chrono::Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)`, taken
+  after the adapter's last probe returned and before the `Discovery` is built.
+- **`model_selection` and the two `Discovery` fields are required in the TypeScript types**, so
+  `pnpm typecheck` enumerates every fixture, as the spec asks for `Discovery`.
+- **The Settings dot keeps `available`** (the binary resolves or it does not) and its label reads
+  `presence`, so a row that could not be checked is not labelled as having no binary.
+
+## Review gate: four payloads gain fields
+
+Constitution IV and CLAUDE.md require a written plan and an adversarial Codex review before a
+change to the IPC command surface in `tervin-app`. No command is added, removed or renamed in
+`generate_handler!` (`crates/tervin-app/src/lib.rs:1089`), so `ipc.registered.test.ts` is not
+engaged. Four registered commands change what they carry:
+
+| Command | Direction | Added | Task |
+|---|---|---|---|
+| `launch_preview`, `task_launch` (`work.rs:4010`, `:4050`) | in | `LaunchDraft.effort: Option<String>` | T009 |
+| `launch_preview` | out | `LaunchPreview.effort: Option<String>`, `LaunchProfile.efforts: Vec<LaunchChoice>` | T009 |
+| `agents_overview` (`commands.rs:3364`) | out | `AgentsOverview.model_selection: BTreeMap<String, CapabilityLevel>` | T014 |
+| `agents_overview`, `launch_preview` | out | `LaunchOptions.models_absent: Option<String>`, `LaunchProfile.models_absent: Option<String>` | T018 |
+| `agents_discovery` (`commands.rs:3402`) | out | `Discovery.presence: Presence`, `Discovery.checked_at: String` | T023 |
+
+What the reviewer is asked to attack:
+
+1. **The ticket.** `Launches::take` compares the submitted draft with the previewed one
+   (`work.rs:3487-3493`). With `effort` in `LaunchDraft` (which derives `PartialEq` and
+   `Default`), a launch whose effort differs from its preview is `stale_preview`. Is there any
+   path where `attempt_launch` sends an effort the preview did not show? The plan's answer:
+   `config.effort` is read from `prepared.view.effort`, the same retained view `config.model` is
+   read from, and never from the draft.
+2. **An older window.** A draft without `effort` deserialises to `None` (the struct is
+   `Default` and the field is `Option`). A draft naming an effort the model does not offer is
+   refused in `preview_launch` with `launch_unmet`, and `attempt_launch` refuses any prepared
+   launch whose view carries `launch_unmet` (`work.rs:3820-3822`).
+3. **Secrets.** `LaunchProfile` is the sanitised view ("env and secret values never cross this
+   command", `work.rs:3389`). The added fields are adapter-written lists and sentences. The
+   local adapter's sentences name the endpoint through `identify::without_credentials`
+   (`local/mod.rs:623`); T018 must store the same scrubbed sentence and never the configured URL.
+4. **Honesty.** `model_selection` is read from `a.capabilities().model_selection` in the same
+   snapshot `tiers` is read from, with nothing spawned. Can a reader mistake the overview's copy
+   for an observation? It is a declaration, as `tiers` is.
+5. **`presence` against `available`.** Two fields now describe one probe. Can they contradict in
+   a way a reader sees? Research R3 lists the four cases where they differ and why each is
+   correct.
+6. **Nothing on the rules, approvals, audit, seal, schema or hooks.** The reviewer confirms by
+   reading the diff's file list.
+
+T002 writes this section out as `specs/007-launch-choices/review-gate.md`, with the proposed
+struct diffs, requests the review, and records findings and their resolution there. A finding
+that needs an architectural change stops the feature.
+
+## Open questions
+
+- **Q1 (owner, from the spec's "Decisions for the owner")** The design draws no effort control.
+  Draw the launch modal's Effort row in Claude Design, or ratify the composed form (the Model
+  row's geometry, between Model and Role)? Default this plan builds: the composed form, using the
+  Glow `Select` the Model row already uses. The spec has no inline `[NEEDS CLARIFICATION]`
+  markers.
+
+## Project Structure
+
+### Documentation (this feature)
+
+```text
+specs/007-launch-choices/
+├── spec.md
+├── plan.md          # This file
+├── research.md      # What the tree holds, with lines
+├── review-gate.md   # Written by T002
+└── tasks.md
+```
+
+### Source Code (repository root)
+
+```text
+crates/agent-runtime/
+├── src/runtime.rs           # edit: Presence, Discovery.presence/checked_at, LaunchOptions.models_absent
+├── src/lib.rs               # edit: re-export Presence beside Discovery (:73)
+├── src/registry.rs          # edit: discover_generic writes the two fields; one test
+├── src/claude/mod.rs        # edit: discover writes the two fields
+├── src/codex/runtime.rs     # edit: discover; the catalogue's absence sentence in launch_options
+├── src/acp/mod.rs           # edit: discover writes the two fields
+├── src/local/mod.rs         # edit: discover; the probe's sentence in launch_options
+├── tests/codex_app_server.rs  # edit: one test for existing behaviour
+└── tests/local_model.rs       # edit: presence and models_absent against real sockets
+
+crates/tervin-app/
+├── src/work.rs              # edit: LaunchDraft, LaunchProfile, LaunchPreview, preview_launch, attempt_launch
+├── src/commands.rs          # edit: AgentsOverview.model_selection
+├── tests/task_launch.rs     # edit: effort tests
+└── tests/capability_surface.rs  # edit: two registry-wide claims
+
+ui/src/
+├── lib/api.ts                         # edit: mirror the six types
+├── lib/strings.ts                     # edit: Look again counts, check time, the could-not-check label
+├── components/LaunchModal.tsx         # edit: Effort row; models_absent before the generic sentence
+├── shell/DefaultAgentChip.tsx         # edit: one condition and the title
+├── surfaces/terminal/useComposer.ts   # edit: the absence sentence and the overview's refusal
+├── surfaces/terminal/Composer.tsx     # edit: draw it in the reason slot
+├── surfaces/settings/agents.tsx       # edit: "Checked HH:MM", the dot's label
+└── surfaces/settings/terminal.tsx     # edit: LookAgain counts three arms
+
+docs/AGENTS.md              # edit: the section at :314-343
+docs/COMPONENTS.md          # edit: DefaultAgentChip entry (:1280)
+docs/superpowers/TODO.md    # edit: the four open items at :356-375
+```
+
+**Structure Decision**: no file is created outside this directory. `Presence` sits beside
+`Discovery` because an endpoint has to carry it and `tervin-core::binaries::Located` holds a path
+an endpoint does not have.
+
+## Complexity Tracking
+
+No violations to justify.

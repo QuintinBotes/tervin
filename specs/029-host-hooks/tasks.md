@@ -178,9 +178,9 @@ description: "Task list for 029 host hooks"
 
 ## Phase 9: User Story 7 - OSC 9 and OSC 99 (P3)
 
-- [ ] T056 [P] [US7] Unit tests in `crates/terminal-core/src/signals.rs`: `a_plain_osc_9_is_a_notification_and_progress_is_still_progress`; `an_osc_99_held_with_d0_is_one_notification_when_done`; `an_osc_99_with_no_id_is_one_notification_by_itself`; `unknown_osc_99_keys_are_ignored`; `open_osc_99_ids_are_bounded`.
-- [ ] T057 [P] [US7] PTY test in `crates/terminal-core/tests/pty_roundtrip.rs`: `three_notification_sequences_yield_two_notifications_and_one_progress` (`printf` under `/bin/sh` into a real PTY, read through `ChunkAssembler`).
-- [ ] T058 [US7] Implement in `crates/terminal-core/src/signals.rs` (`parse_osc9` text arm at `:365`, the OSC 99 accumulator, data-model E8, constants with reasons) and `crates/terminal-core/src/pty.rs` (`ChunkAssembler`, `:440-476`, owns the accumulator). `signals::parse` keeps returning `None` for `99`.
+- [x] T056 [P] [US7] Unit tests in `crates/terminal-core/src/signals.rs`: `a_plain_osc_9_is_a_notification_and_progress_is_still_progress`; `an_osc_99_held_with_d0_is_one_notification_when_done`; `an_osc_99_with_no_id_is_one_notification_by_itself`; `unknown_osc_99_keys_are_ignored`; `open_osc_99_ids_are_bounded`.
+- [x] T057 [P] [US7] PTY test in `crates/terminal-core/tests/pty_roundtrip.rs`: `three_notification_sequences_yield_two_notifications_and_one_progress` (`printf` under `/bin/sh` into a real PTY, read through `ChunkAssembler`).
+- [x] T058 [US7] Implement in `crates/terminal-core/src/signals.rs` (`parse_osc9` text arm at `:365`, the OSC 99 accumulator, data-model E8, constants with reasons) and `crates/terminal-core/src/pty.rs` (`ChunkAssembler`, `:440-476`, owns the accumulator). `signals::parse` keeps returning `None` for `99`.
 - [ ] T059 [US7] DEPENDS spec 015. Extend `an_osc_777_notify_from_a_pane_lights_the_bell_and_nothing_else` with the OSC 9 and OSC 99 sequences in the file spec 015 creates.
 
 ## Phase 10: Polish
