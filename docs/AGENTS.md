@@ -647,18 +647,25 @@ it; a packet that fails is not read at all. Fields Tervin does not read (its cos
 creation time) are checked only for being there. Tervin recomputes its
 hash over Stint's canonical form, which is the one thing Tervin can check about it, and **Where it
 got to** opens "Handed over by Stint (stint.handoff/1, task …, hash sha256:…)" followed by "packet
-hash verified" or "packet hash does not match its bytes". Stint's verification is one test line
-"run by Stint's daemon", with a sentence saying it is that tool's record and Tervin did not see
-the process exit. Its decisions appear verbatim under **Decisions, per Stint**, and its left-out
-list and its ask under **Left out** and **Ask of next**. Stint's rules are never drawn as Tervin's:
+hash verified" or "packet hash does not match its bytes". When Stint's daemon ran a verification,
+it is one test line "run by Stint's daemon", with a sentence saying it is that tool's record and
+Tervin did not see the process exit; when it did not, there is no test line and **Not included**
+says so. Its decisions appear verbatim under **Decisions, per Stint**, and its left-out list and
+its ask under **Left out, per Stint** and **Ask of next, per Stint**. What maps onto Tervin's own
+sections, as the spec maps it, goes under Tervin's headings: its task line opens "Stint task", its
+done and open lines say "per Stint", its changed files are listed with their line counts, and its
+risks are listed under **Problems still open**. Every Stint string is put on one line, with a line
+break shown as ⏎, so none can start a line of its own beside Tervin's. Stint's rules are never
+drawn as Tervin's:
 a refusal by `stint-rules` is attributed to no gate, and its reason begins "refused by Stint
 rules:", so a later hop cannot mistake it for a wall Tervin Rules will put up again. Its cost and
 diff range stay in the packet file, and **Not included** says so. Nothing in the app calls the
 reader yet: the route that fetches a packet from Stint is spec 025's. A Stint rendering pasted
 into a composer ("handed over through Stint") is a prompt, not a briefing, so its "- none" under
 **Refused actions** is never read back as a refusal. Text inside a refusal, from Stint or from
-anywhere, is written on one line, and any wording in it that names a gate or the agent a refusal
-happened to is escaped with a backslash, so a later hop cannot read it as attribution.
+anywhere, is written on one line, with a line break shown as ⏎ and restored on the next hop, and
+any wording in it that names a gate or the agent a refusal happened to is escaped with a
+backslash, so a later hop cannot read it as attribution.
 
 What a bundle leaves out, and says it left out:
 

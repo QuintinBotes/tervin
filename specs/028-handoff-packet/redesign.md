@@ -603,3 +603,54 @@ its own, the full suite passed 5367 of 5367 on the tree before the last three-li
 stage touches the UI only in the `Observer` type. Recorded as load. Earlier in the stage,
 `real_shells::a_nested_sh_still_reports_and_a_nested_zsh_does_not` failed twice in full runs (the
 nested `sh` had not drawn its prompt when the line was typed) and passed 5 of 5 alone both times.
+
+**Commit review of `b7ba361`: Claude, standing in for Muse (quota until 2026-11-16 00:00 UTC).
+NO-GO on one P1; one P2 and four P3 besides; all six fixed in a follow-up.** Each fix has a test
+that fails with it taken out (checked by hand, one at a time).
+
+- P1: Stint's schema allows a line break in any string, and `escape_headings` keeps every line
+  that is not a heading. A verify command could put a bullet byte-identical to "exit 0 observed by
+  Tervin in Block …" into `## Tests`, and a `done` item could put an unprefixed line under "Worked
+  on by". Every Stint string shown outside a refusal is now put on one line as it is read, with a
+  break written as ⏎: `a_stint_string_with_a_line_break_cannot_put_a_line_beside_tervins` (a fake
+  observation in the command, a fake sentence in `done`, a heading in a risk, an origin in a path).
+- P2: the window's test-run line counted every line not Tervin's as "as the agent reported them",
+  so a Stint daemon line would read as the agent's report once spec 025 routes one there. Only
+  `runtime` lines count as reported now, and another tool's runs are counted as their own when
+  there are any: `another_tools_test_run_is_counted_as_its_own_and_never_as_the_agents_report`.
+- P3: `## Left out` and `## Ask of next` did not name Stint, though the doc comment said they did;
+  they are `## Left out, per Stint` and `## Ask of next, per Stint`, and AGENTS.md says which Stint
+  fields go under Tervin's own headings, as the spec maps them.
+- P3: an empty `carriedFrom`, which the schema allows, built no bundle; it now names the packet's
+  own agent: `an_empty_carried_from_names_the_packets_own_agent`.
+- P3: AGENTS.md said the verification is always one test line; it says what happens when it did not
+  run.
+- P3: a refused command's line breaks were written as spaces, so `cd /tmp` then `rm -rf x` was shown
+  as the different command `cd /tmp rm -rf x`. A break is now a visible ⏎ that the next hop turns
+  back into a break; a break after `k` backslashes is written as `2k` and a ⏎, and a literal ⏎ as
+  `2k + 1` and one, so every text reads back as itself. The shortcut that recorded the old loss is
+  gone: `a_refused_command_keeps_its_line_breaks_visible_and_across_hops`.
+
+Not addressed: lone-surrogate JSON, which `serde_json` refuses and JavaScript accepts, so such a
+packet builds no bundle ("not a Stint packet: …") rather than a wrong one.
+
+**Codex on the follow-up: NO-GO, one P1 and one P2; both fixed, not yet re-reviewed.** Codex found
+the other four fixes sound (observer counts disjoint, strip wording unchanged without foreign runs,
+empty `carriedFrom`, headings and docs), and the line-break codec injective on 16,105 combinations.
+
+- P1: `stint_one_line` and the refusal codec broke only on `\r` and `\n`, but a webview and a model
+  also break at U+2028, U+2029, NEL, the vertical tab and the form feed, so a Stint string could
+  still start a line beside Tervin's (a receipt sentence, a test line). `is_line_break` names all of
+  them and both paths use it; every terminator reads back as `\n` (the recorded shortcut).
+  `a_stint_string_with_a_line_break_cannot_put_a_line_beside_tervins` gained them.
+- P2: the decoder turned a literal ⏎ in an older briefing's refusal into a line break and took
+  backslashes off it. ⏎ is decoded now only in a briefing whose `## Packet` section names
+  `tervin.handoff/2`, which has never left this branch, so the encoding is part of that format;
+  a v1 briefing's refusal text reads exactly as before:
+  `a_line_break_mark_in_an_older_briefing_is_the_character_it_was`. Each fix fails its test when
+  taken out (checked by hand).
+
+**Verified on the follow-up committed:** fmt, clippy (no warnings), lint and typecheck clean;
+`cargo test --workspace --no-fail-fast` 91 binaries, 2493 passed, 0 failed. The UI suite last ran
+before the two Codex fixes, which touch only Rust, and passed 375 files, 5368 tests. Codex has not
+yet confirmed the two fixes.

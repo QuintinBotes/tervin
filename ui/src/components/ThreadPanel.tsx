@@ -2504,13 +2504,22 @@ function PreparedBriefing({
       </div>
 
       {/* Who stands behind each test count, from the host's lines rather than the text: a
-          relayed count and one Tervin read off the process read alike on the page. */}
+          relayed count and one Tervin read off the process read alike on the page. Another
+          tool's run (Stint's daemon) is neither, and is counted as its own only when present. */}
       {bundle.tests.length > 0 && (
         <div className="meta" data-testid="briefing-tests">
-          {t("thread.briefing.tests", {
-            observed: bundle.tests.filter((line) => line.by.kind === "tervin").length,
-            reported: bundle.tests.filter((line) => line.by.kind !== "tervin").length,
-          })}
+          {(() => {
+            const count = (kind: api.Observer["kind"]) =>
+              bundle.tests.filter((line) => line.by.kind === kind).length;
+            const counts = {
+              observed: count("tervin"),
+              reported: count("runtime"),
+              foreign: count("foreign"),
+            };
+            return counts.foreign > 0
+              ? t("thread.briefing.testsForeign", counts)
+              : t("thread.briefing.tests", counts);
+          })()}
         </div>
       )}
 

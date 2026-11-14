@@ -237,6 +237,31 @@ describe("the handoff window", () => {
     );
   });
 
+  it("another_tools_test_run_is_counted_as_its_own_and_never_as_the_agents_report", async () => {
+    const line = (by: api.Observer): api.TestLine => ({
+      suite: "bun run test",
+      passed: 30,
+      failed: 0,
+      skipped: 0,
+      exit_code: 0,
+      by,
+    });
+    vi.spyOn(api, "threadHandoff").mockResolvedValue(
+      prepared({
+        bundle: bundle({
+          tests: [
+            line({ kind: "foreign", tool: "Stint's daemon" }),
+            line({ kind: "runtime", name: "Codex" }),
+          ],
+        }),
+      }),
+    );
+    await openWindow();
+    expect(text("briefing-tests")).toBe(
+      "Test runs: 0 observed by Tervin, 1 as the agent reported them, 1 run by another tool and carried in its packet.",
+    );
+  });
+
   it("a_packet_with_no_test_result_draws_no_test_line", async () => {
     await openWindow();
     expect(document.querySelector('[data-testid="briefing-tests"]')).toBeNull();

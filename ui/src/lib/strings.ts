@@ -1034,6 +1034,8 @@ export const STRINGS = {
     "It {summary}, copied from that Thread's own record rather than summarised. Nothing has been shared yet.",
   "thread.briefing.tests":
     "Test runs: {observed} observed by Tervin, {reported} as the agent reported them.",
+  "thread.briefing.testsForeign":
+    "Test runs: {observed} observed by Tervin, {reported} as the agent reported them, {foreign} run by another tool and carried in its packet.",
   "thread.briefing.refusals":
     "{n, plural, one {One action was stopped, and it travels with the briefing:} other {# actions were stopped, and they travel with the briefing:}}",
   "thread.briefing.refusalTo": ", to {who} before this Thread",
