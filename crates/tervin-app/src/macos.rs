@@ -25,7 +25,7 @@
 //! here that does something rather than describes something. Two rows moved with it.
 //! [`dock`] and [`menu_bar`] followed, from 18.2a and 18.3, and each moved one more.
 //!
-//! Twenty-two rows against the mockup's nineteen, and the four differences are
+//! Twenty-three rows against the mockup's nineteen, and the five differences are
 //! deliberate. "Shortcuts.app and URL scheme" is split, because the two have nothing in
 //! common but a line in a mockup: one is blocked by code signing for ever and the other
 //! is a bundle declaration with a security constraint attached to it, and a single
@@ -42,6 +42,10 @@
 //! shells in a window's panes alive. A convention that quietly reversed would be the
 //! opposite failure to the one this table exists for — not a capability overclaimed,
 //! but a capability nobody was told about, on the one control every user presses.
+//!
+//! "A program asks to notify you" answers no mockup switch either. It is spec 036's
+//! fourth notification switch, and it has a row because it is a switch: a preference
+//! with no row would have nowhere to be turned on and nowhere to state its limits.
 //!
 //! Later slices upgrade a row by building the thing and re-earning the level. None of
 //! them should add a control here without doing that first.
@@ -212,11 +216,11 @@ pub fn status_on(platform: Platform, observed_appearance: Option<&str>) -> Macos
     }
 }
 
-/// The five Notification Center rows.
+/// The six Notification Center rows.
 ///
 /// Each carries its own reason or note rather than sharing one, and after slice 18.1b
-/// they no longer share a level either. Three are `Partial`: Tervin posts them, and the
-/// caveat is the same for all three — [`notify::post`] refuses to call into Notification
+/// they no longer share a level either. Four are `Partial`: Tervin posts them, and the
+/// caveat is the same for all four — [`notify::post`] refuses to call into Notification
 /// Center from a process with no application bundle, so delivery is observable from the
 /// built `Tervin.app` and from nothing a test or `tauri dev` can run. That is the
 /// honesty rule as written: `Supported` is earned by an observation, and nobody has
@@ -269,6 +273,21 @@ fn notification_rows() -> Vec<MacosRow> {
              and every test binary. Whether a banner then appears is decided by your Focus \
              and per-app notification settings, which Tervin does not read. \
              Nobody has observed one from the built app.",
+        ),
+        MacosRow::caveated(
+            "notify_program",
+            "A program asks to notify you",
+            "Off until you turn it on. A program in a pane that sends OSC 9, 99 or 777 \
+             always reaches the notice rail; this also raises a macOS banner.",
+            "Posted only while Tervin's window is not focused, and at most once per pane \
+             every 10 seconds; the rest stay on the notice rail. The title is always \"A \
+             program in Tervin asked to notify you\" and the program's words are in the \
+             body, with control and text-direction characters removed and each field cut \
+             to 80 characters. It carries no buttons, so it cannot ask you to approve \
+             anything, and clicking it goes to the pane. It does not say which tab or SSH \
+             profile the pane belongs to, because the part of Tervin that posts it is not \
+             told. Delivery is observed from the built Tervin.app only. Nobody has \
+             observed one from the built app.",
         ),
         MacosRow::absent(
             "notify_time_sensitive",
@@ -1479,8 +1498,11 @@ pub mod menu_bar {
 /// argued in this crate's `Cargo.toml`; what matters at this level is the shape it
 /// leaves behind. Tervin decides what is worth a banner in Rust, and the webview is
 /// given no route to that decision at all — no IPC command, no capability grant. A
-/// program's OSC 777 still ends at Tervin's own notice rail, because a process asking
-/// for a notification is not the same as the person wanting one.
+/// program's OSC 9, 99 or 777 is always surfaced on Tervin's own notice rail, and
+/// becomes a banner only when the person has turned on [`NotificationPrefs::program`]:
+/// a process asking for a notification is not the same as the person wanting one, so
+/// the person's switch is what decides, and [`program`] is what keeps such a banner
+/// from passing for Tervin's own.
 ///
 /// **What this module cannot claim.** `UNUserNotificationCenter::currentNotificationCenter`
 /// raises when the process it is asked in has no application bundle, which is every
@@ -1516,11 +1538,16 @@ pub mod notify {
     /// about a build that finished and silencing a question about a command about to run
     /// are not the same request, so they are not the same switch.
     ///
-    /// Every field defaults to `true`, and `#[serde(default)]` is what makes that
+    /// Tervin's own three default to `true`, and `#[serde(default)]` is what makes that
     /// survive: a profile written by a build that knew two switches must not read as a
     /// profile that switched the third one off. The direction matters — the failure of
     /// defaulting to `true` is one unwanted banner, and the failure of defaulting to
     /// `false` is a permission request that never announced itself.
+    ///
+    /// [`program`](Self::program) is the exception and defaults to `false`, through the
+    /// same `#[serde(default)]`: a row written before the switch existed reads as off.
+    /// That one is a program's words reaching the system, and nobody has asked for that
+    /// until they turn it on.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(default, rename_all = "camelCase")]
     pub struct NotificationPrefs {
@@ -1531,6 +1558,8 @@ pub mod notify {
         pub approval: bool,
         /// A Thread reaching a terminal state.
         pub thread_end: bool,
+        /// A program in a pane asking to notify you (OSC 9, 99 or 777). See [`program`].
+        pub program: bool,
     }
 
     impl Default for NotificationPrefs {
@@ -1539,6 +1568,7 @@ pub mod notify {
                 long_command: true,
                 approval: true,
                 thread_end: true,
+                program: false,
             }
         }
     }
@@ -1890,6 +1920,133 @@ pub mod notify {
         /// disclosure off the banner entirely.
         fn one_line(action: &str) -> String {
             crate::commands::first_line(action)
+        }
+    }
+
+    /// A program's notification, as a banner the person switched on.
+    ///
+    /// Spec 036 US4. A program in a pane can write OSC 9, 99 or 777 and Tervin always
+    /// shows it on the notice rail; this module is the part that may hand it to macOS,
+    /// and everything in it exists so that such a banner can never pass for one of
+    /// Tervin's own. The title is Tervin's sentence with no program text in it, the
+    /// program's words go in the body under a line Tervin wrote, and there is no
+    /// category, so no buttons: an approval banner is the one with buttons, and a
+    /// program must never be able to draw one.
+    pub mod program {
+        use std::time::Duration;
+
+        /// The banner's whole title, whatever the program said.
+        ///
+        /// Fixed rather than built from the pane's title, because a pane's title is set
+        /// by the program with OSC 0 or 2: a program that named itself "Approval
+        /// required" would otherwise put those words where Tervin's own approval banner
+        /// puts them.
+        pub const TITLE: &str = "A program in Tervin asked to notify you";
+
+        /// The first line of the body: where it came from, in Tervin's words.
+        ///
+        /// Only "a pane", because that is all the host knows about where a pane sits.
+        /// Tabs and their order live in the webview, and the SSH profile a pane was
+        /// launched from is a webview fact the host is never told, so a tab number or a
+        /// profile name here would be a guess. The pane's title is known and is the
+        /// program's own word, which is exactly what this line must not be.
+        pub const PROVENANCE: &str = "From a pane in Tervin. Clicking this goes to that pane.";
+
+        /// How long one pane's banner keeps the next one from that pane on the rail.
+        ///
+        /// Ten seconds is long enough that a loop printing OSC 9 — the ordinary way a
+        /// script goes wrong — raises one banner rather than a flood the person turned
+        /// on by accident, and short enough that two real events a minute apart, a build
+        /// and then its tests, each get theirs. Nothing is lost inside the window: every
+        /// one of them is still on the notice rail and still rings the pane.
+        pub const QUIET_FOR: Duration = Duration::from_secs(10);
+
+        /// The longest a program's title or body may be in a banner, in characters.
+        ///
+        /// Eighty is the bound `commands::first_line` puts on the banners beside this
+        /// one, for the same reason: a body wraps to about three lines before
+        /// Notification Center truncates it, and Tervin's provenance line is the first of
+        /// them. A longer field would push the program's own body out of sight, or let a
+        /// program fill the banner with text that reads like a second heading.
+        pub const FIELD_CHARS: usize = 80;
+
+        /// What a program banner's notification id starts with.
+        ///
+        /// The pane id follows it, so a click names the pane it was about; a fresh
+        /// suffix after a `/` keeps two banners from one pane from silently replacing
+        /// each other (see `Notification::id`).
+        pub const ID_PREFIX: &str = "tervin.pane.";
+
+        /// Whether a program's notification earns a banner.
+        ///
+        /// The whole rule, as one pure function, because the half that posts cannot be
+        /// observed from a test binary. `since_last_banner` is how long ago this pane's
+        /// last banner was raised, `None` if it has not had one.
+        pub fn should_notify_program(
+            prefs: super::NotificationPrefs,
+            window_focused: bool,
+            since_last_banner: Option<Duration>,
+        ) -> bool {
+            // First, because it is the person's own answer, and it is off until given.
+            if !prefs.program {
+                return false;
+            }
+            // Tervin is in front, so the rail and the ring are on the screen being
+            // looked at. The host cannot tell which pane has the keyboard; the window is
+            // the most it knows, and it errs towards quiet.
+            if window_focused {
+                return false;
+            }
+            !matches!(since_last_banner, Some(elapsed) if elapsed < QUIET_FOR)
+        }
+
+        /// A program's text with everything that could disguise it removed, then capped.
+        ///
+        /// C0 and C1 controls go, because a banner has no use for an escape or a bell
+        /// and a stray one renders as a box. The bidi overrides and isolates (U+202A to
+        /// U+202E, U+2066 to U+2069) go, because they let text display in an order other
+        /// than the one it was written in, which is how a program would make its body
+        /// read as something Tervin said. Line breaks, including U+2028 and U+2029,
+        /// become spaces, so a program cannot start a line of its own under Tervin's.
+        pub fn clean(text: &str) -> String {
+            let kept: String = text
+                .chars()
+                .map(|c| if c.is_whitespace() { ' ' } else { c })
+                .filter(|c| {
+                    !c.is_control()
+                        && !matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+                })
+                .collect();
+            let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+            if joined.chars().count() > FIELD_CHARS {
+                joined.chars().take(FIELD_CHARS).collect::<String>() + "…"
+            } else {
+                joined
+            }
+        }
+
+        /// The banner for one program notification from `pane`.
+        pub fn banner(pane: &str, title: &str, body: &str) -> super::Notification {
+            let mut lines = vec![PROVENANCE.to_string()];
+            lines.extend(
+                [clean(title), clean(body)]
+                    .into_iter()
+                    .filter(|l| !l.is_empty()),
+            );
+            super::Notification {
+                title: TITLE.to_string(),
+                body: lines.join("\n"),
+                category: None,
+                // One stack per pane in Notification Center.
+                group: format!("{ID_PREFIX}{pane}"),
+                id: Some(format!("{ID_PREFIX}{pane}/{}", uuid::Uuid::new_v4())),
+            }
+        }
+
+        /// The pane a clicked banner was about, or `None` for any other banner.
+        pub fn pane_from_notification_id(id: &str) -> Option<&str> {
+            let (pane, _) = id.strip_prefix(ID_PREFIX)?.split_once('/')?;
+            (!pane.is_empty()).then_some(pane)
         }
     }
 
@@ -3832,6 +3989,7 @@ mod tests {
             "notify_approval",
             "notify_thread_end",
             "notify_long_command",
+            "notify_program",
         ] {
             let status = status_on(Platform::Macos, None);
             let row = status

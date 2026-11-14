@@ -138,6 +138,7 @@ impl Workspace {
                 title: None,
                 exited: false,
                 supervisor_lost: None,
+                window: "main".to_string(),
             },
         );
 
@@ -1101,6 +1102,15 @@ fn tervin_ctl_list_panes_round_trips_the_real_socket_from_the_real_binary() {
         ids.contains(&pane_id.as_str()),
         "the pane opened here is not in the rows: {ids:?}"
     );
+    // Each row names its window, which is how a script tells the quick terminal's pane
+    // from the workspace's: the registry holds both.
+    let row = response["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["id"].as_str() == Some(pane_id.as_str()))
+        .expect("the row was just found by id");
+    assert_eq!(row["window"], json!("main"), "{row}");
 }
 
 #[test]

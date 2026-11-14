@@ -278,6 +278,69 @@ mod url_scheme {
     }
 
     #[test]
+    fn a_link_to_the_home_directory_itself_does_not_make_it_the_project() {
+        // Inside "the open project or the home directory" by containment, and the one
+        // directory in it that is no project: rooted at `~`, every file the user owns is
+        // in scope for a Thread. Every other route to a project root refuses it, and a
+        // link is the route with nobody behind the choice.
+        let _guard = one_at_a_time();
+        let w = Workspace::open();
+
+        let url = Workspace::project_link(w.home.path());
+        let refusal = navigation_for(&w.state, &url)
+            .err()
+            .unwrap_or_else(|| panic!("{url} was accepted, and it names the home directory"));
+        assert_eq!(refusal.code, "home_directory", "{}", refusal.reason);
+        assert!(
+            refusal.reason.contains("palette"),
+            "the refusal does not say what to do instead: {}",
+            refusal.reason
+        );
+        assert_eq!(
+            w.state.project_root(),
+            w.project,
+            "a refused link moved the open project"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_home_directory_is_refused_under_every_spelling_that_reaches_it() {
+        // The reviewer's case: the open project is the directory above home, so
+        // containment passes, and the link names home in a spelling that is not the one
+        // `HOME` holds. Which directory it is decides, and its name does not.
+        let _guard = one_at_a_time();
+        let w = Workspace::open();
+        let users = w.home.path().join("Users");
+        let home = users.join("alice");
+        std::fs::create_dir_all(&home).expect("could not make the home");
+        std::env::set_var("HOME", &home);
+        commands::open_project(&w.state, &users);
+
+        let link = users.join("link-to-alice");
+        std::os::unix::fs::symlink(&home, &link).expect("could not plant the link");
+        let mut spellings = vec![
+            ("a trailing slash", format!("{}/", home.display())),
+            ("a symlink", link.display().to_string()),
+        ];
+        // One directory under two names only where the volume folds case, which APFS
+        // does by default and need not. On a case-sensitive volume `ALICE` names
+        // nothing, the link is refused as missing, and there is no claim to make.
+        let shouted = users.join("ALICE");
+        if shouted.exists() {
+            spellings.push(("another case", shouted.display().to_string()));
+        }
+
+        for (what, path) in spellings {
+            let url = format!("tervin://project{path}");
+            let refusal = navigation_for(&w.state, &url)
+                .err()
+                .unwrap_or_else(|| panic!("{what}: {url} was accepted, and it is home"));
+            assert_eq!(refusal.code, "home_directory", "{what}: {}", refusal.reason);
+        }
+    }
+
+    #[test]
     fn a_symlink_that_leaves_the_home_directory_is_refused_where_it_points() {
         let _guard = one_at_a_time();
         let w = Workspace::open();

@@ -456,44 +456,6 @@
   --field-detail-indent: calc(6px + var(--sp-3));
 
   /*
-   * The Block card's leading gutter: the column of received-at times, and the room it takes.
-   *
-   * **Three terms, each one of the design's own** (`Tervin.dc.html:228-230`). The card's body
-   * is inset 14 and each line inside it another 6, which is the 20 before the figure; the
-   * stamp itself is `--block-card-stamp`; and the 10 after it is the flex `gap` between the
-   * design's timestamp span and the line's text. Their sum is the distance from the card's
-   * inner edge — the right-hand side of the 3px accent bar — to where a row's own text
-   * starts, and it is written as that sum rather than as the 86 it comes to so that moving
-   * any one of the three moves the pane's padding with it.
-   *
-   * **What it costs is a measurement and the owner has read it.** R16 put this column at the
-   * trailing edge because a terminal has no column to give: text starts at column zero and
-   * the only space to its left is the pane's own padding. The owner overturned that on
-   * 2026-09-19 — *"Follow the designs and make it pixel perfect"* — so the room is taken out
-   * of the grid instead, statically, once, in `TerminalPane`'s own padding. At 1440x900 with
-   * the Threads column and the dock open a pane is 675px of grid at a cell of about 7.8, so
-   * this is about eleven of eighty-six columns, for every pane, always, including the ones
-   * showing `vim`. Nothing reflows at runtime: the padding is fixed and the shell is told the
-   * column count once.
-   *
-   * `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` carries R16 and its overturn.
-   */
-  --block-card-gutter: calc(
-    var(--dc-5) + var(--sp-2) + var(--block-card-stamp) + var(--sp-4)
-  );
-
-  /*
-   * One received-at stamp, in the chrome's mono at `--text-meta`.
-   *
-   * `10:42:11` is eight glyphs at 11.5px and every family `--tervin-font-mono` names advances
-   * at about 0.6em, so 8 × 6.9 = 55.2 — measured at exactly 55.2 in the design's own Geist
-   * Mono at 1440x900. Fifty-six is that rounded up. It is one figure rather than a width per
-   * row because `.block-card-time` sets `font-variant-numeric: tabular-nums`, which is what
-   * makes every digit the same width and therefore every stamp the same width.
-   */
-  --block-card-stamp: 56px;
-
-  /*
    * Radius: 6 chips · 8 buttons · 10 cards and the well · 12 panels · 16 modals.
    * Only a state dot is round, and it gets there with `50%` rather than a rung.
    *
@@ -3710,15 +3672,15 @@ kbd {
   align-items: center;
   gap: var(--dc-3);
   height: 100%;
-  /* The card's own edges, which are not the grid's on either side. On the left, three
-     pixels of accent bar plus the gutter the body's stamps sit in; on the right, the pane's
-     own trailing padding, so the card reaches the well's inside edge the way the design's
-     does (`Tervin.dc.html:214`, a card that fills the well's content box). Both bleed into
-     the padding `TerminalPane` draws around the grid rather than over any character:
-     `.block-card-accent` says the whole of why that is allowed, and `--block-card-gutter`
-     says what the left one costs. */
-  margin-left: calc(-3px - var(--block-card-gutter));
-  width: calc(100% + 3px + var(--block-card-gutter) + var(--sp-7));
+  /* The card's own edges, which are not the grid's on either side. On the left, the three
+     pixels of accent bar; on the right, the pane's own trailing padding, so the card reaches
+     the well's inside edge the way the design's does (`Tervin.dc.html:214`, a card that
+     fills the well's content box). Both bleed into the padding `TerminalPane` draws around
+     the grid rather than over any character: `.block-card-accent` says the whole of why
+     that is allowed. A reserved stamp gutter was a third term on the left from 2026-09-19
+     until the owner took it back out on 2026-11-14. */
+  margin-left: -3px;
+  width: calc(100% + 3px + var(--sp-7));
   /* Twelve from the card's inner edge, which is the design's header inset and is measured
      from the accent rather than from column zero — so the row's first element sits above the
      gutter and not above the output, which is where `Tervin.dc.html:219` insets it. */
@@ -4018,13 +3980,10 @@ kbd {
    * the cell, so what clears at 14px may not at 12. Photographed at 14 only.
    */
   bottom: -2px;
-  /* The same two edges the header takes, and for the same reason: the accent, the stamp
-     gutter, and the pane's trailing padding. The three terms are `--block-card-gutter`'s
-     own docblock. */
-  left: calc(-3px - var(--block-card-gutter));
-  width: calc(
-    100% * var(--block-card-cols, 1) + 3px + var(--block-card-gutter) + var(--sp-7)
-  );
+  /* The same two edges the header takes, and for the same reason: the accent and the
+     pane's trailing padding. */
+  left: -3px;
+  width: calc(100% * var(--block-card-cols, 1) + 3px + var(--sp-7));
   border: 1px solid var(--block-card-edge);
   border-radius: var(--radius-card);
 }
@@ -4069,17 +4028,18 @@ kbd {
   position: absolute;
   top: 0;
   bottom: 3px;
-  /* At the card's left edge, which is now the far side of the stamp gutter rather than
-     three pixels left of column zero — the design draws the bar outside the body its
-     timestamps are in (`Tervin.dc.html:215-216`), not between the two. */
-  left: calc(-3px - var(--block-card-gutter));
+  /* Three pixels left of column zero, in the pane's own padding. It stood a stamp gutter
+     further out from 2026-09-19 to 2026-11-14, while the grid was inset to hold a column
+     of received-at times; the owner reversed that after seeing the column empty beside a
+     bare prompt, and the bar came back to the text it marks. */
+  left: -3px;
   width: 3px;
   border-radius: 2px;
   background: var(--block-card-status);
 }
 
 /*
- * When Tervin received one row of a Block, drawn on that row's own tint.
+ * When Tervin received one row of a Block, drawn at that row's trailing end where it fits.
  *
  * **What it says, said here as well as at its writer, because a reader of this sheet is
  * the one who might move it.** The figure is the moment the bytes reached *this window*,
@@ -4087,53 +4047,43 @@ kbd {
  * buffering held, which behind a pipe is a screenful at once. The Block's own duration in
  * the header is the figure about the command; this one is about the arrival.
  *
- * **It is at the leading end of the row, which is where the design draws it, and that is a
- * decision with a price tag on it.** R16 put this column at the trailing edge because a
- * terminal has no column to give — text starts at column zero and the only space left of it
- * is the pane's own padding. The owner read the price and chose the design's side, so the
- * room is taken out of the grid once, statically, in `TerminalPane`'s padding, and this sits
- * in it: `--block-card-gutter` carries the arithmetic and what it costs. It is one x for
- * every row, so no row's text is ever behind it and there is no "no room" case left to
- * answer — a reserved gutter is always there.
+ * **It is at the trailing end of the row and it costs no column.** The design draws it down
+ * the leading edge, and from 2026-09-19 the grid was inset by a reserved gutter to hold it
+ * there, about eleven columns of every pane. The owner reversed that on 2026-11-14 after
+ * seeing it: at a bare prompt the gutter was a wide empty strip left of the text and read
+ * as a layout bug. So text starts at the well's own inset again, and the figure is drawn
+ * over the blank cells at the end of a row that has them. A row whose text reaches that far
+ * draws no figure, and `blockcards.ts` decides which: `STAMP_COLUMNS` there is the room.
  *
- * **Only the stamp moved. The band did not, and `.block-card-band` below is why.** This
- * element used to do two jobs: the figure, and the ground a diff row needs carried past its
- * last glyph. The second job is about the *trailing* edge of the row and had to stay there.
- *
- * `left` here is a fixed offset rather than a per-row one, which is the whole difference the
- * move makes: `blockcards.ts` no longer writes a position and no longer measures a row's
- * width to decide whether the figure fits.
+ * `right` is the grid's own last column, since the decoration this sits in is as wide as
+ * the grid. Nothing is written per row but the text.
  *
  * **It takes pointer events, where `.block-card-header-slot` above refuses them, and the
  * difference is what each of them is.** The header is drawn across a terminal row somebody
  * drags a selection through, and anything on it that took a press would swallow that drag.
- * This is outside the grid and carries a `title`, which is the sentence that says the figure
- * is an arrival and not the program's own clock — and a `title` on an element nothing can
- * hover is a claim with no reader. Nothing here stops an event either: xterm registers its
- * `mousedown` on `.xterm`, which
- * is an ancestor of every decoration, so the press bubbles and a selection starting on
- * these columns behaves as it does over a bare row. It is also outside the grid now, so a
- * press on it was never over a cell to begin with.
+ * This carries a `title`, which is the sentence that says the figure is an arrival and not
+ * the program's own clock, and a `title` on an element nothing can hover is a claim with no
+ * reader. Nothing here stops an event either: xterm registers its `mousedown` on `.xterm`,
+ * which is an ancestor of every decoration, so the press bubbles. It is over the grid
+ * again, so a drag that starts on the figure is a selection that starts on those blank
+ * cells; that has a dom test for the press reaching xterm and has not been tried in the
+ * real window since the figure moved back.
  *
  * No rung and no corner. It is one terminal row tall because the decoration it is inside
- * is, and a radius here would round a figure that is continuous with the row beside it.
+ * is, and it has no ground of its own: the cells under it already carry the row's.
  */
 .block-card-time {
   position: absolute;
   top: 0;
   bottom: 0;
-  /* **The box is the whole gutter and the figure is inset inside it, which is one element
-     doing the design's two.** `Tervin.dc.html:228-229` insets the card's body by 14 and then
-     gives each line a 6px inset of its own *and that line's own background* — so a diff row's
-     ground runs behind its timestamp and not only beside it. Ours cannot colour those pixels
-     from a cell, because they are outside the grid, so this box carries the row's ground and
-     `blockcards.ts` writes it. On an ordinary row that ground is the card's own fill, which
-     is the other thing this has to be: without it the reserved gutter would be a strip of
-     bare well inside the card's border. The 6 and the 10 below are the design's row inset and
-     its `gap` to the text, so the figure lands exactly where the design puts it. */
-  left: calc(var(--dc-5) - var(--block-card-gutter));
-  width: calc(var(--block-card-gutter) - var(--dc-5));
-  padding: 0 var(--sp-4) 0 var(--sp-2);
+  right: 0;
+  /* Above `.block-card-band`, which is a later sibling on a diff row and is opaque: the
+     band carries that row's ground to the edge and would otherwise be painted over the
+     figure. */
+  z-index: 1;
+  /* The design's own 10px `gap` between a line's text and its time, on the side the text
+     is now on. */
+  padding-left: var(--sp-4);
   display: flex;
   align-items: center;
   font-family: var(--tervin-font-mono, monospace);
@@ -4151,13 +4101,13 @@ kbd {
 /*
  * A diff row's ground, carried from its last glyph to the grid's right edge.
  *
- * **This is the half of the old `.block-card-time` that did not move, and it must not.** A
+ * **This was one element with the stamp once, and the two are separate on purpose.** A
  * diff row's ground is a cell colour override, and xterm's DOM renderer trims each row to
  * `getNoBgTrimmedLength()` and emits no span after it — so under that renderer, which is the
  * rung the GPU fallback ladder actually lands on, a diff's green stops at the text while
  * WebGL's `RectangleRenderer` paints every column. This element spans the gap, so the colour
- * reaches the edge under both. Moving it with the stamp would have taken the fix away from
- * the edge it exists for.
+ * reaches the edge under both. It stayed at the trailing edge while the stamp was in a
+ * leading gutter, and the stamp has since come back to draw over it.
  *
  * `left` and `background` are written from `blockcards.ts` per row and are not here: the
  * left edge is where that row's own text stops, and the ground is the row's own.
@@ -4450,6 +4400,24 @@ kbd {
  */
 [data-split] [data-pane][data-focused] {
   outline: 1.5px solid var(--tervin-well-accent);
+  outline-offset: -1px;
+}
+
+/*
+ * A pane asking for someone while the keyboard is elsewhere: a bell or a program's
+ * notification not yet seen, or a Thread in it waiting on you (`paneWantsYou`).
+ *
+ * The focused ring's weight and inset, so the two read as the same kind of mark, in the
+ * well's amber, which is the colour waiting already is. Static: it stays until the pane
+ * is looked at, and `DESIGN.md` rejects looping motion. Not behind `[data-split]`,
+ * because the focused pane never carries it, so a lone pane has nothing to draw it on.
+ *
+ * Dashed where the focused ring is solid, so the two differ in shape and not in colour
+ * alone. An outline takes no room, so the terminal keeps its rows and the program in it
+ * is sent no resize.
+ */
+[data-pane][data-wants-you] {
+  outline: 1.5px dashed var(--tervin-well-amber);
   outline-offset: -1px;
 }
 

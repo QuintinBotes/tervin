@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 
 // The UI lives in ui/ and builds to ui-dist/, which tauri.conf.json points at.
 export default defineConfig({
@@ -73,5 +74,14 @@ export default defineConfig({
     //
     // A few KB of JSON inside the `.app`, which buys a number somebody can take again.
     manifest: true,
+    // Two pages: the workspace, and the quick terminal's window, which `crates/tervin-app/
+    // src/quick.rs` loads as `quick.html`. A page of its own rather than the workspace with
+    // a flag, so the quick window runs none of `App`'s listeners; see `ui/src/quick.tsx`.
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("ui/index.html", import.meta.url)),
+        quick: fileURLToPath(new URL("ui/quick.html", import.meta.url)),
+      },
+    },
   },
 });

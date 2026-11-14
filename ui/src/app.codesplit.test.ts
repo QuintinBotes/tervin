@@ -52,6 +52,7 @@ const LAZY = [
   "./surfaces/debug/DebugSurface",
   "./surfaces/settings/SettingsSurface",
   "./surfaces/agents/AgentsSurface",
+  "./surfaces/overview/OverviewSurface",
 ];
 
 /**
@@ -72,28 +73,30 @@ const LAZY_MARKERS: Record<string, string> = {
   "./surfaces/debug/DebugSurface": "debug-surface",
   "./surfaces/settings/SettingsSurface": "settings-surface",
   "./surfaces/agents/AgentsSurface": "agents-search",
+  "./surfaces/overview/OverviewSurface": "overview-surface",
 };
 
 /**
  * The same, for the one surface that has to be *in* the entry chunk.
  *
- * `board-surface` is the `data-testid` on `BoardSurface`'s root. Board is the home surface
- * a fresh workspace opens on, so this is the claim that the first chunk can draw the first
- * frame on its own.
+ * `board-surface` is the `data-testid` on `BoardSurface`'s root. Board was the surface a
+ * fresh workspace opened on, which is how it came to be static; a launch opens on the
+ * Terminal now and Board has stayed in the entry because the split has not been measured
+ * without it. So this is the claim that the arrangement `App.tsx` describes is the one
+ * that was built, and no longer a claim about the first frame.
  *
  * It was `unbuilt-`, the prefix `UnbuiltSurface` builds per surface, for as long as Board
  * was one of the four that component drew. Phase 3's task 8 built the Board, which made
  * that marker a claim about the wrong module: the entry chunk would still have contained
- * it, and the surface a launch opens on would have been in a chunk of its own with nothing
- * failing.
+ * it, and Board would have been in a chunk of its own with nothing failing.
  */
-const HOME_MARKER = "board-surface";
+const BOARD_MARKER = "board-surface";
 
 /** What stays in the first chunk, and the sentence in `App.tsx` that says why. */
 const STATIC: { module: string; because: string }[] = [
   {
     module: "./surfaces/board/BoardSurface",
-    because: "the first chunk's home surface",
+    because: "kept in the first chunk",
   },
   {
     module: "./components/UnbuiltSurface",
@@ -148,7 +151,8 @@ function entryChunkText(): string | null {
     string,
     { file: string; isEntry?: boolean }
   >;
-  const entry = Object.values(manifest).find((chunk) => chunk.isEntry);
+  // The workspace's entry by name: `quick.html` is a second entry, for the quick terminal.
+  const entry = manifest["index.html"];
   if (!entry) throw new Error("the manifest names no entry chunk");
   return readFileSync(join(DIST, entry.file), "utf8");
 }
@@ -169,7 +173,7 @@ describe("the surfaces load when opened", () => {
     }
   });
 
-  it("the_first_chunk_keeps_the_home_surface_the_terminal_and_the_absences_and_says_why", () => {
+  it("the_first_chunk_keeps_the_board_the_terminal_and_the_absences_and_says_why", () => {
     for (const { module, because } of [...STATIC, ...PENDING]) {
       expect(
         staticImport(module).test(APP),
@@ -227,7 +231,7 @@ describe("the surfaces load when opened", () => {
       string,
       { file: string; isEntry?: boolean; isDynamicEntry?: boolean }
     >;
-    const entry = Object.values(manifest).find((chunk) => chunk.isEntry);
+    const entry = manifest["index.html"];
     expect(entry, "the manifest names no entry chunk").toBeDefined();
 
     for (const module of LAZY) {
@@ -241,7 +245,7 @@ describe("the surfaces load when opened", () => {
     }
   });
 
-  it("the_built_entry_chunk_holds_the_home_surface_and_none_of_the_lazy_ones", () => {
+  it("the_built_entry_chunk_holds_the_board_and_none_of_the_lazy_ones", () => {
     // The other half of the arm above, and the half a manifest cannot answer. A manifest
     // names the chunk a module was *given*; it says nothing about a module having been
     // copied into the entry as well, which is what a stray static import somewhere else in
@@ -251,9 +255,9 @@ describe("the surfaces load when opened", () => {
     if (text === null) return;
 
     expect(
-      text.includes(HOME_MARKER),
-      `The entry chunk does not contain BoardSurface, the surface a fresh workspace opens ` +
-        `on. The first chunk cannot draw the first frame.`,
+      text.includes(BOARD_MARKER),
+      `The entry chunk does not contain BoardSurface, which App.tsx imports statically ` +
+        `and says is kept in the first chunk.`,
     ).toBe(true);
 
     for (const module of LAZY) {

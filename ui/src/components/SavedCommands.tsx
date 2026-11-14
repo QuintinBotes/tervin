@@ -29,6 +29,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { writeToPane } from "./TerminalPane";
 
 type Mode = { kind: "list" } | { kind: "fill"; command: api.SavedCommandView } | { kind: "new" };
@@ -87,7 +88,10 @@ export function SavedCommands() {
     try {
       const line = await api.savedCommandRender(view.id, view.template, values);
       // Typed, not run. The newline is the user's to send.
-      writeToPane(paneId, line);
+      if (writeToPane(paneId, line) === "notOneLine") {
+        s.pushNotice(t("app.notice.notOneLine"));
+        return;
+      }
       close();
     } catch (e) {
       s.pushNotice(describeError(e));

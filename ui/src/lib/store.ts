@@ -105,7 +105,7 @@ import { createToastSlice, type ToastSlice } from "./toasts";
  * The surfaces the shell switches between, in the order the rail shows them.
  *
  * Twelve, in the v3 build's rail order, and `App.tsx`'s `SURFACES` is the one list that
- * carries their labels, their order and which five the tab row draws. Four of them are
+ * carries their labels, their order and which six the rail draws outside More. Four of them are
  * not written yet and say so on their own faces rather than being absent from the
  * switcher: a surface missing from it is the defect CLAUDE.md records History causing.
  *
@@ -1019,6 +1019,21 @@ export interface Appearance {
    */
   keyHints: boolean;
   /**
+   * Draw only the chrome that states a pending need, a fault or a control.
+   *
+   * On by default, which is the opposite of the row above for the same reason: the
+   * product's point is the terminal, and a token sparkline, a healthy daemon dot, two
+   * tool versions, a model name, a cost, a disclosure level and two machine gauges are
+   * eleven facts nobody acts on between glances.
+   *
+   * **What it may hide is a closed list and each member is a readout.** Nothing that
+   * waits on the user, nothing amber or red, no live region and no control goes with it:
+   * a quiet bar that swallowed a lost daemon would be the lost-supervisor invariant broken
+   * by a preference. `quiet_chrome_hides_only_readouts_that_state_no_pending_need` in
+   * `shell/quietchrome.dom.test.tsx` holds the list from both sides.
+   */
+  quietChrome: boolean;
+  /**
    * Reopen the last session's tabs, panes, directories and recent output.
    *
    * On by default. Losing the arrangement you built — four panes, each in the right
@@ -1208,6 +1223,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerShowIgnored: false,
   newButtonAction: "tab",
   keyHints: false,
+  quietChrome: true,
   restoreSession: true,
   inactivePaneDim: 0,
   themeSync: false,
@@ -1754,6 +1770,13 @@ interface WorkspaceState {
    * because the labels are the part somebody asks for rather than the part they start with.
    */
   railExpanded: boolean;
+  /**
+   * Whether the rail's More disclosure is open, showing the six surfaces it folds.
+   *
+   * Its own settings row for the reason `railExpanded` is. Closed on a fresh workspace:
+   * the six behind it are the ones gone to deliberately, and two of them are not built.
+   */
+  railMoreOpen: boolean;
   /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
@@ -2816,6 +2839,8 @@ interface WorkspaceActions {
   setInspectorOpen: (open: boolean) => void;
   /** Draw the surface rail at 220 with its labels, or at 64 with its icons. Persisted. */
   setRailExpanded: (expanded: boolean) => void;
+  /** Open or close the rail's More disclosure. Persisted. */
+  setRailMoreOpen: (open: boolean) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -4025,6 +4050,9 @@ const INSPECTOR_OPEN_KEY = "inspectorOpen";
  */
 const RAIL_EXPANDED_KEY = "railExpanded";
 
+/** Settings key holding whether the rail's More disclosure is open, as `"true"`/`"false"`. */
+const RAIL_MORE_OPEN_KEY = "railMoreOpen";
+
 /**
  * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
  *
@@ -4621,15 +4649,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // and two identical ones are two things that happened. `ToastHost` draws both, which is
   // why there is one live region and not two.
   ...createToastSlice(set, get),
-  // Board, not Terminal: the v3 build's home is the work in flight rather than the well.
+  // Terminal, not Board: a launch lands on a prompt. It opened on Board from phase 3
+  // until the owner asked for the well first, and the Board is one chord away.
   //
   // **This is every launch, not only a first one.** No surface is persisted: `session.ts`'s
   // `SnapshotSource` has no `surface` field, and `restoreSession` writes `tabs`, `panes`,
-  // `activeTabId` and `broadcast` and nothing else. So a window that reopens six panes
-  // still opens on Board, and somebody who spent yesterday in the Ledger starts here
-  // tomorrow. Whether the surface should be remembered is a decision phase 2b has not
-  // taken; what this comment must not do is describe a restore that no code performs.
-  surface: "board",
+  // `activeTabId` and `broadcast` and nothing else. So somebody who spent yesterday in the
+  // Ledger starts in the Terminal tomorrow. Whether the surface should be remembered is a
+  // decision nobody has taken; what this comment must not do is describe a restore that
+  // no code performs.
+  surface: "terminal",
   listColumnWidth: 320,
   // Unified until the user says otherwise, and unified is also what an unreadable
   // stored value falls back to: it is the rendering that fits a narrow column, so a
@@ -4644,6 +4673,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // Collapsed on a fresh workspace: the icon rail is what the design opens on, and the
   // labels are what somebody asks for rather than what they start with.
   railExpanded: false,
+  railMoreOpen: false,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -4790,6 +4820,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Swallowed for the reason the inspector's is: the rail on screen has already moved,
     // and a failed write costs only the memory of it after a restart.
     void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
+  },
+
+  setRailMoreOpen: (railMoreOpen) => {
+    set({ railMoreOpen });
+    // Swallowed for the reason the rail's width is.
+    void api.settingsSet(RAIL_MORE_OPEN_KEY, railMoreOpen ? "true" : "false").catch(() => {});
   },
 
   toggleInspector: () => {
@@ -6171,6 +6207,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         set({ railExpanded: rail === "true" });
       }
 
+      const more = await api.settingsGet(RAIL_MORE_OPEN_KEY);
+      if (more === "true" || more === "false") {
+        set({ railMoreOpen: more === "true" });
+      }
+
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
       if (hosts) {
         const parsedHosts: unknown = JSON.parse(hosts);
@@ -7205,9 +7246,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // and `⌘2` is Agents: the notice sent everyone who pressed it to the wrong
       // surface, and it kept doing so because a literal cannot go stale in a way a
       // test can see.
+      // Once, as `pushNotice` does: the rail keys its rows by their text and clears
+      // them by it, so the same sentence twice is two rows React cannot tell apart and
+      // one dismissal that takes both.
+      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice(s) : null;
       const notices =
-        event.payload.type === "plan.proposed"
-          ? [...s.notices, planReadyNotice(s)]
+        planNotice !== null && !s.notices.includes(planNotice)
+          ? [...s.notices, planNotice]
           : s.notices;
 
       // The token series, appended before the event joins the timeline: what this
@@ -8102,6 +8147,33 @@ export function waitingOnYou(threads: readonly ThreadView[]): ThreadView[] {
  */
 export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
   return waitingOnYou(Object.values(state.threads));
+}
+
+/**
+ * A pane asking for someone: a bell or a program's notification not yet seen, or a
+ * Thread in that pane waiting on you.
+ *
+ * One derivation, so the ring a pane draws and the pane `pane.focus.waiting` goes to
+ * cannot disagree about which panes those are.
+ */
+export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
+  if (state.panes[paneId]?.bell) return true;
+  return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+}
+
+/**
+ * The next pane wanting you after the focused one, across every tab in strip order and
+ * each tab's panes in tree order, wrapping. Null when no other pane wants you.
+ */
+export function nextPaneWantingYou(state: WorkspaceState): string | null {
+  const order = state.tabs.flatMap((t) => (t.root ? listPanes(t.root) : []));
+  const current = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId ?? null;
+  const start = current ? order.indexOf(current) : -1;
+  for (let step = 1; step <= order.length; step++) {
+    const id = order[(start + step) % order.length]!;
+    if (id !== current && paneWantsYou(state, id)) return id;
+  }
+  return null;
 }
 
 /**

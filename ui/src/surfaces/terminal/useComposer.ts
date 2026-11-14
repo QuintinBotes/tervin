@@ -667,16 +667,19 @@ export function useComposer() {
    * thing this route promises not to do. `tervin ctl send-text` refuses the same bytes.
    */
   function fillPane(text: string) {
-    if (/[\r\n]/.test(text)) {
-      s.pushNotice(t("thread.fill.multiline"));
-      return;
-    }
     const tab = s.tabs.find((candidate) => candidate.id === s.activeTabId);
     const paneId = tab?.activePaneId ?? null;
     // A pane the window cannot reach is a stated refusal, not a fill that silently went
-    // nowhere.
-    if (!paneId || !writeToPane(paneId, text)) {
-      s.pushNotice(paneId === null ? t("thread.fill.noPane") : t("thread.fill.noShell"));
+    // nowhere; several lines are `writeToPane`'s refusal, said with this route's way out.
+    const wrote = paneId ? writeToPane(paneId, text) : null;
+    if (wrote !== "written") {
+      s.pushNotice(
+        wrote === null
+          ? t("thread.fill.noPane")
+          : wrote === "notOneLine"
+            ? t("thread.fill.multiline")
+            : t("thread.fill.noShell"),
+      );
       return;
     }
     setPrompt("");

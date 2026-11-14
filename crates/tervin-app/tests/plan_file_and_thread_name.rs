@@ -9,7 +9,7 @@
 //! gets written, and a mock of either would be a mock of the answer.
 
 use block_engine::Store;
-use tervin_app::commands::{plan_file_text, rename_thread, MAX_THREAD_TITLE};
+use tervin_app::commands::{plan_file_text, rename_thread, save_plan_text, MAX_THREAD_TITLE};
 use tervin_core::events::{EventPayload, Link, TervinEvent};
 use tervin_core::thread::{AgentIdentity, Thread};
 use tervin_core::Tier;
@@ -60,7 +60,7 @@ fn a_saved_plan_is_read_from_the_file_rather_than_from_the_event() {
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(plan.to_str().unwrap()));
 
-    let read = plan_file_text(&store, &id)
+    let read = plan_file_text(&store, &id, dir.path(), &[], &[])
         .expect("read")
         .expect("some text");
     assert_eq!(
@@ -75,7 +75,11 @@ fn a_thread_whose_plan_named_no_file_answers_none_rather_than_failing() {
     // to it is to fall back to the event, so it must not arrive as an error.
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, None);
-    assert!(plan_file_text(&store, &id).expect("read").is_none());
+    assert!(
+        plan_file_text(&store, &id, std::path::Path::new("/tmp"), &[], &[])
+            .expect("read")
+            .is_none()
+    );
 }
 
 #[test]
@@ -84,7 +88,9 @@ fn a_plan_file_that_is_gone_answers_none_rather_than_failing() {
     let plan = dir.path().join("deleted.md");
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(plan.to_str().unwrap()));
-    assert!(plan_file_text(&store, &id).expect("read").is_none());
+    assert!(plan_file_text(&store, &id, dir.path(), &[], &[])
+        .expect("read")
+        .is_none());
 }
 
 #[cfg(unix)]
@@ -102,7 +108,9 @@ fn a_plan_path_that_has_become_a_symlink_is_not_followed() {
     let store = Store::open_in_memory().expect("a store");
     let id = thread_with_plan(&store, Some(plan.to_str().unwrap()));
     assert!(
-        plan_file_text(&store, &id).expect("read").is_none(),
+        plan_file_text(&store, &id, dir.path(), &[], &[])
+            .expect("read")
+            .is_none(),
         "a symlinked plan path was followed, so the file read was one the link chose"
     );
 }
@@ -158,4 +166,172 @@ fn renaming_a_thread_the_workspace_has_no_record_of_is_refused_by_name() {
     let unknown = tervin_core::ThreadId::new();
     let refused = rename_thread(&store, &unknown, "Anything").expect_err("an unknown id renamed");
     assert!(format!("{refused:?}").contains("no_such_thread"));
+}
+
+/// A project and somewhere that is not it, both resolved: a temporary directory on macOS
+/// is reached through `/var`, which is a link.
+fn project_and_elsewhere() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let base = dir.path().canonicalize().expect("resolve");
+    let (project, elsewhere) = (base.join("project"), base.join("elsewhere"));
+    std::fs::create_dir_all(&project).expect("mkdir");
+    std::fs::create_dir_all(&elsewhere).expect("mkdir");
+    (dir, project, elsewhere)
+}
+
+#[test]
+fn a_plan_recorded_with_a_path_that_climbs_out_of_the_project_is_not_saved() {
+    // The record is what an agent handed its `Write` tool, and a prefix rule calls
+    // `<project>/../elsewhere/plan.md` a path under the project.
+    let (_dir, project, elsewhere) = project_and_elsewhere();
+    let victim = elsewhere.join("plan.md");
+    std::fs::write(&victim, "theirs\n").expect("write");
+    let recorded = format!("{}/../elsewhere/plan.md", project.display());
+
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&recorded));
+    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[]);
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read"),
+        "theirs\n",
+        "a file outside the project was replaced"
+    );
+    let refused = refused.expect_err("a plan outside the project was reported saved");
+    assert_eq!(refused.code, "plan_outside_project", "{refused:?}");
+    assert!(
+        refused.message.contains(&victim.display().to_string()),
+        "the refusal does not say where the plan is: {refused:?}"
+    );
+    assert!(
+        refused.message.contains("nothing was written"),
+        "{refused:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plan_reached_through_a_committed_link_out_of_the_project_is_not_saved() {
+    // `plans` arrives with the clone and points wherever its author chose. The last
+    // name is a regular file, which is all a look at the last name can say.
+    let (_dir, project, elsewhere) = project_and_elsewhere();
+    let victim = elsewhere.join("plan.md");
+    std::fs::write(&victim, "theirs\n").expect("write");
+    std::os::unix::fs::symlink(&elsewhere, project.join("plans")).expect("symlink");
+    let recorded = project.join("plans/plan.md");
+
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&recorded.display().to_string()));
+    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[]);
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read"),
+        "theirs\n",
+        "a file outside the project was replaced"
+    );
+    let refused = refused.expect_err("a plan outside the project was reported saved");
+    assert_eq!(refused.code, "plan_outside_project", "{refused:?}");
+}
+
+#[test]
+fn a_plan_in_the_agents_own_plans_directory_or_in_the_project_is_saved() {
+    // Where a plan ordinarily is: the runtime's configuration directory, under the
+    // home directory and outside every project. Refusing that would refuse every plan.
+    let (_dir, project, elsewhere) = project_and_elsewhere();
+    let plans = elsewhere.join(".claude/plans");
+    std::fs::create_dir_all(&plans).expect("mkdir");
+
+    for plan in [plans.join("sorted-starfish.md"), project.join("PLAN.md")] {
+        std::fs::write(&plan, "# As the agent wrote it\n").expect("write");
+        let recorded = plan.display().to_string();
+        let store = Store::open_in_memory().expect("a store");
+        let id = thread_with_plan(&store, Some(&recorded));
+
+        let saved = save_plan_text(
+            &store,
+            &id,
+            "# As the reader revised it\n",
+            &project,
+            &[],
+            std::slice::from_ref(&plans),
+        )
+        .unwrap_or_else(|e| panic!("{recorded}: {e:?}"));
+
+        assert_eq!(saved, recorded);
+        assert_eq!(
+            std::fs::read_to_string(&plan).expect("read"),
+            "# As the reader revised it\n"
+        );
+    }
+}
+
+#[test]
+fn a_plan_that_climbs_from_one_profiles_plans_directory_into_anothers_is_not_saved() {
+    // Profile A's agent names a file in profile B's plans directory by way of its own:
+    // the record starts with A's directory, and B's is a plans directory too.
+    let (_dir, project, elsewhere) = project_and_elsewhere();
+    let (a, b) = (elsewhere.join("a/plans"), elsewhere.join("b/plans"));
+    std::fs::create_dir_all(&a).expect("mkdir");
+    std::fs::create_dir_all(&b).expect("mkdir");
+    let victim = b.join("victim.md");
+    std::fs::write(&victim, "theirs\n").expect("write");
+    let recorded = format!("{}/../../b/plans/victim.md", a.display());
+
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&recorded));
+    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[a, b]);
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read"),
+        "theirs\n",
+        "another profile's plan was replaced"
+    );
+    let refused = refused.expect_err("a plan in another profile's directory was reported saved");
+    assert_eq!(refused.code, "plan_outside_project", "{refused:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_plan_reached_through_a_link_from_one_plans_directory_into_anothers_is_not_saved() {
+    // The same destination with no `..` in the record: a link inside A's directory.
+    let (_dir, project, elsewhere) = project_and_elsewhere();
+    let (a, b) = (elsewhere.join("a/plans"), elsewhere.join("b/plans"));
+    std::fs::create_dir_all(&a).expect("mkdir");
+    std::fs::create_dir_all(&b).expect("mkdir");
+    let victim = b.join("victim.md");
+    std::fs::write(&victim, "theirs\n").expect("write");
+    std::os::unix::fs::symlink(&b, a.join("shared")).expect("symlink");
+    let recorded = a.join("shared/victim.md").display().to_string();
+
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&recorded));
+    let refused = save_plan_text(&store, &id, "mine\n", &project, &[], &[a, b]);
+
+    assert_eq!(
+        std::fs::read_to_string(&victim).expect("read"),
+        "theirs\n",
+        "another profile's plan was replaced"
+    );
+    let refused = refused.expect_err("a plan in another profile's directory was reported saved");
+    assert_eq!(refused.code, "plan_outside_project", "{refused:?}");
+}
+
+#[test]
+fn a_plan_path_that_climbs_out_of_the_plans_directory_is_not_read() {
+    // The read is the save's other half: the same record, and a file the plan view
+    // would otherwise show to whoever opened it.
+    let (_dir, project, elsewhere) = project_and_elsewhere();
+    let plans = elsewhere.join("a/plans");
+    std::fs::create_dir_all(&plans).expect("mkdir");
+    std::fs::write(elsewhere.join("secret.txt"), "not a plan\n").expect("write");
+    let recorded = format!("{}/../../secret.txt", plans.display());
+
+    let store = Store::open_in_memory().expect("a store");
+    let id = thread_with_plan(&store, Some(&recorded));
+    assert!(
+        plan_file_text(&store, &id, &project, &[], std::slice::from_ref(&plans))
+            .expect("read")
+            .is_none(),
+        "a file outside the plans directory was read into the plan view"
+    );
 }

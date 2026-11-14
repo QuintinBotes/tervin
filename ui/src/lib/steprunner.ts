@@ -396,7 +396,7 @@ export interface PaneAccess {
   observe(paneId: string): PaneReadiness;
   /** `paneFramesPaste` from `components/TerminalPane`, which reads xterm's own mode. */
   bracketedPaste(paneId: string): boolean;
-  /** `writeToPane` from `components/TerminalPane`. */
+  /** `submitToPane` from `components/TerminalPane`, which keeps the carriage return. */
   submit(paneId: string, text: string): void;
   /** The id `pty_spawn` gave this pane's session, which is what events name it by. */
   backendId(paneId: string): string | null;
@@ -714,18 +714,51 @@ function lineCount(command: string): number {
 }
 
 /**
+ * A control character other than newline and tab, the first one found, as `U+000D`.
+ *
+ * The terminal acts on these rather than typing them. A carriage return is a Return that
+ * {@link lineCount} does not count, so a step listed as one command would run two; an
+ * escape can close the paste framing early, after which every newline is a Return again.
+ * DEL and C1 because no command line needs them and the line editor treats each as a key.
+ */
+const CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+
+function controlCharacter(command: string): string | null {
+  const found = CONTROL.exec(command)?.[0];
+  return found === undefined
+    ? null
+    : `U+${found.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/**
  * Whether this pane would run `command` as the one command the step claims to be.
  *
  * `lines` comes back either way, because the caller needs it twice: to say how many
  * commands a refusal is about, and to decide whether the write needs framing at all.
+ * `control` is set when the step carries a character no framing makes safe, and then
+ * `ok` is false whatever the pane can do.
  */
 function submittableAsOneCommand(
   ports: StepPorts,
   paneId: string,
   command: string,
-): { ok: boolean; lines: number } {
+): { ok: boolean; lines: number; control: string | null } {
   const lines = lineCount(command);
-  return { ok: lines <= 1 || ports.bracketedPaste(paneId), lines };
+  const control = controlCharacter(command);
+  return {
+    ok: control === null && (lines <= 1 || ports.bracketedPaste(paneId)),
+    lines,
+    control,
+  };
+}
+
+/** Why a step carrying `control` is not sent, with the step named by its number only. */
+function controlRefusal(which: string, control: string): string {
+  // The command is not quoted: it holds the very character the terminal would act on.
+  return (
+    `${which} contains the control character ${control}, which a terminal acts on as a ` +
+    `key rather than typing as text, so it would not arrive as the one command listed.`
+  );
 }
 
 /** Everything one run's steps share, so the driver's helpers take one argument. */
@@ -800,6 +833,15 @@ async function drive(
     for (let at = 0; at < request.steps.length; at++) {
       const step = request.steps[at]!;
       const one = submittableAsOneCommand(ports, request.paneId, step.command);
+      if (one.control !== null) {
+        return finish({
+          kind: "refused",
+          reason: controlRefusal(
+            `Step ${at + 1} of ${request.steps.length}`,
+            one.control,
+          ),
+        });
+      }
       if (!one.ok) {
         return finish({
           kind: "refused",
@@ -836,6 +878,15 @@ async function drive(
       // was an edit — and the mode is a fact about the program at this prompt, which is
       // free to have changed while the question was on screen.
       const one = submittableAsOneCommand(ports, request.paneId, gate.command);
+      if (one.control !== null) {
+        // What Tervin Rules allowed is one command; what the pane would run is not, so
+        // the decision does not cover these bytes.
+        return finish({
+          kind: "not_decided",
+          at,
+          reason: controlRefusal("The edited command", one.control),
+        });
+      }
       if (!one.ok) return finish({ kind: "not_one_line", at, lines: one.lines });
 
       run.phase = "running";

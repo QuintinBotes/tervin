@@ -11,7 +11,9 @@ The directory was empty before this commit, and what emptied it is worth keeping
 replacing with a count. The v3 frame replaced the footer dock with a rail of twelve
 surfaces down the left edge, the status rail along the bottom of the window with a 28px band
 under the terminal well, and the top bar's contents with a mark, a tab row and a palette
-pill; and the window minimum went from 720 to the design's 1280 by 760, which is a width no
+pill (the tab row was removed again on 2026-11-14, and quiet chrome took five readouts off the
+status bar and two off the top bar by default, so any picture of either band stored before
+that date is of a bar the product no longer draws); and the window minimum went from 720 to the design's 1280 by 760, which is a width no
 stored picture had been taken at. Every one of the twelve was a picture of a shell the
 product no longer had, so they were deleted rather than left failing, and the commit that
 deleted them could not replace them: the visual harness drives an assembled application

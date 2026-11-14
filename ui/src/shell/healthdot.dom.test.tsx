@@ -16,7 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 import type * as api from "../lib/api";
-import { useWorkspace } from "../lib/store";
+import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { HealthDot } from "./HealthDot";
 
 /** The environment, with only the supervisor the test is about set. */
@@ -30,7 +30,13 @@ function dot(): HTMLElement | null {
 }
 
 beforeEach(() => {
-  useWorkspace.setState({ environment: undefined });
+  useWorkspace.setState({
+    environment: undefined,
+    // Quiet chrome off, which is not the shipped default: it hides the two sentences that
+    // say nothing is wrong, and this file is about all three. What it hides and what it
+    // may not is `quiet chrome, in the top bar` in `shell.dom.test.tsx`.
+    appearance: { ...DEFAULT_APPEARANCE, quietChrome: false },
+  });
 });
 
 afterEach(() => cleanup());

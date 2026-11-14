@@ -1533,16 +1533,10 @@ impl Normalizer {
     /// The markdown of a plan file, when this write is one.
     ///
     /// Keyed on the directory and not on the file's name: the runtime names these
-    /// files itself, from a word list, so the name carries no signal. The
-    /// separator after the prefix is required — without it `~/.claude/plans.md`
-    /// and `~/.claude/plansomething/` would both be read as plans.
+    /// files itself, from a word list, so the name carries no signal. What "in the
+    /// directory" means is [`super::names_a_file_under`]'s to say.
     fn plan_text(&self, path: &str, input: &Value) -> Option<String> {
-        let dir = self.plans_dir.as_deref()?.trim_end_matches('/');
-        if dir.is_empty() {
-            return None;
-        }
-        let rest = path.strip_prefix(dir)?.strip_prefix('/')?;
-        if rest.is_empty() {
+        if !super::names_a_file_under(self.plans_dir.as_deref()?, path) {
             return None;
         }
         let content = input.get("content").and_then(Value::as_str)?;
@@ -2241,6 +2235,30 @@ mod tests {
                 "{path} was read as a plan"
             );
         }
+    }
+
+    #[test]
+    fn a_path_that_climbs_out_of_the_plans_directory_is_not_a_plan() {
+        // The prefix is the plans directory and the file is wherever `..` leads, which
+        // is the one thing the prefix was there to rule out.
+        let (mut n, _) = planner();
+        n.ingest(&serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use", "id": "w4", "name": "Write",
+                "input": {
+                    "file_path": "/Users/dev/.claude/plans/../../other/plans/victim.md",
+                    "content": "# Plan\n"
+                }
+            }]}
+        }));
+        // The result and not the request, which is where a plan is announced.
+        let events = n.ingest(&write_result("w4", false));
+        assert!(events.iter().any(|e| e.kind() == "patch.applied"));
+        assert!(
+            !events.iter().any(|e| e.kind() == "plan.proposed"),
+            "a path that leaves the plans directory was read as a plan"
+        );
     }
 
     #[test]

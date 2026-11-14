@@ -87,5 +87,16 @@ surface in this spec reads the setting.
 - `ui/src/design/components.test.ts` counts heights, corners and the glow vocabulary; CLAUDE.md
   says "twelve primitives and twelve composites", so a new composite moves a document.
 
-Not checked: whether `tests/e2e/visual.e2e.ts` holds a per-surface baseline for the two absences,
-and whether `.warden/cuj/surfaces.yaml` names them. T013 checks both before the atomic commit.
+T013, checked by reading on 2026-11-14 before Overview left `UNBUILT`:
+
+- `tests/e2e/visual.e2e.ts` and `tests/e2e/baselines/` (`graphite/`, `paper/`, `well/`,
+  `README.md`) hold no baseline of the Overview absence. The one hit under `tests/e2e` is prose:
+  the notice in `tests/e2e/screenshots.ts` that lists the built surfaces and names the two it
+  omits. It joined T014's file list.
+- `.warden/cuj/surfaces.yaml` does not name `unbuilt-overview` or Overview's absence.
+  `.warden/requirements.yaml` does not name the testid either, but `REQ-SURFACE-overview` linked
+  the two tests that hold an unbuilt surface. It joined T014's file list and now links
+  `draws_nothing_at_all_on_a_surface_the_tree_does_have`, as the built surfaces do.
+- No test binds `docs/ARCHITECTURE.md`'s "ten are built": a search of `ui/src`, `tests` and
+  `scripts` for the sentence finds only the README heading check, which reads the count word
+  twelve. The sentence was moved by hand in T014 and nothing would have failed had it not been.

@@ -75,7 +75,7 @@ function constant(file: string, name: string): number {
 /**
  * The twelve surface labels, from the list both renderings are drawn from.
  *
- * The rail is walked by index below, so this is what proves the walk covers the one list
+ * The rail is walked by name below, so this is what proves the walk covers the one list
  * rather than however many buttons happen to be in the nav. A copy here would be the second
  * list `SURFACES`' own docblock is about.
  */
@@ -386,7 +386,7 @@ describe("The shell, in a window it may not be wider than", () => {
       `the cluster is ${standard.cluster.width}px at ${STANDARD} and ${wide.cluster.width}px ` +
         `at ${WIDER_THAN_ANYTHING_NEEDS}, so it gave up labels while the pill still had ` +
         `${standard.pill.width}px to give. The order is the pill first, then the cluster's ` +
-        `labels, and never the tab row.`,
+        `labels.`,
     );
     claim(
       narrow.cluster.width < wide.cluster.width,
@@ -470,7 +470,15 @@ describe("The shell, in a window it may not be wider than", () => {
     const labels = surfaceLabels();
     await setCssWidth(MINIMUM, HEIGHT);
 
-    const drawn = await $$(".glow-rail-item").length;
+    // The folded six are drawn only while More is open, and whether it is open is a
+    // remembered preference, so it is opened here if it is not rather than assumed.
+    await browser.execute(() => {
+      const more = document.querySelector<HTMLElement>(".glow-rail-more");
+      if (more?.getAttribute("aria-expanded") === "false") more.click();
+    });
+    await settle();
+
+    const drawn = await $$(".glow-rail-item:not(.glow-rail-more)").length;
     claim(
       drawn === labels.length,
       `the surface rail draws ${drawn} items and App.tsx lists ${labels.length} surfaces`,
@@ -480,11 +488,14 @@ describe("The shell, in a window it may not be wider than", () => {
       const label = labels[index]!;
       // Through the rail rather than through each surface's chord: the rail is the one
       // rendering that has all twelve, and what is being measured is the surface rather than
-      // the keymap. Clicked by index, which is the order `SURFACES` holds, and the name is
-      // read back so a walk of the wrong list fails by name.
-      await browser.execute((at: number) => {
-        document.querySelectorAll<HTMLElement>(".glow-rail-item")[at]?.click();
-      }, index);
+      // the keymap. Clicked by name rather than by index, because the rail draws the
+      // primary six and then the folded six, which is not the order `SURFACES` holds. A
+      // prefix for the reason the read-back below is one.
+      await browser.execute((name: string) => {
+        [...document.querySelectorAll<HTMLElement>(".glow-rail-item:not(.glow-rail-more)")]
+          .find((item) => (item.getAttribute("aria-label") ?? "").startsWith(name))
+          ?.click();
+      }, label);
       await settle();
 
       const current = await browser.execute(() => {
@@ -500,7 +511,7 @@ describe("The shell, in a window it may not be wider than", () => {
       // accessible name: "Review, 1 changed file".
       claim(
         current.startsWith(label),
-        `the rail's item at index ${index} should be "${label}" and the surface that opened ` +
+        `the rail's item named "${label}" was pressed and the surface that opened ` +
           `is "${current}"`,
       );
 

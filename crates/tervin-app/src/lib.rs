@@ -38,6 +38,8 @@ pub mod open_files;
 pub mod origin;
 pub mod pane_agents;
 pub mod ports;
+pub mod preview;
+pub mod quick;
 pub mod state;
 pub mod system_load;
 pub mod tasks;
@@ -129,6 +131,13 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
                     // user is about to be looking at, so there is nothing to tell the
                     // workspace that it does not already know.
                     commands::BannerAnswer::Foreground => hotkey::summon(&app),
+                    commands::BannerAnswer::FocusPane(pane_id) => {
+                        hotkey::summon(&app);
+                        let _ = app.emit(
+                            commands::PANE_FOCUS_REQUEST_EVENT,
+                            serde_json::json!({ "paneId": pane_id }),
+                        );
+                    }
                     commands::BannerAnswer::Ignored(why) => {
                         let _ = app.emit(
                             commands::APPROVAL_RESOLVED_EVENT,
@@ -935,25 +944,27 @@ pub fn run() -> anyhow::Result<()> {
             let tauri::WindowEvent::CloseRequested { api, .. } = event else {
                 return;
             };
-            // Every window this process has, minus the one being closed. Counted rather
-            // than assumed, because "Tervin opens one window" is true today and is not
-            // something a close handler should be built on.
-            let others = window
-                .app_handle()
-                .webview_windows()
-                .keys()
-                .filter(|label| label.as_str() != window.label())
-                .count();
-            if window::close_intent(macos::host(), window.label(), others)
-                == window::CloseIntent::LetItClose
-            {
-                return;
+            // Order in both hiding arms: refuse the close first, then hide. The reverse
+            // leaves a window that is both hidden and on its way out, and whether it
+            // survives that is the runtime's business rather than something this can
+            // assert.
+            match window::close_intent(macos::host(), window.label()) {
+                window::CloseIntent::HideToBackground => {
+                    api.prevent_close();
+                    window::hide(window.app_handle());
+                }
+                window::CloseIntent::HideOnly => {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+                // `main` closing where that is the quit. The hidden quick window would
+                // otherwise keep the event loop, and the process, alive with nothing
+                // on screen.
+                window::CloseIntent::LetItClose if window.label() == window::MAIN_WINDOW => {
+                    window.app_handle().exit(0);
+                }
+                window::CloseIntent::LetItClose => {}
             }
-            // Order: refuse the close first, then hide. The reverse leaves a window that
-            // is both hidden and on its way out, and whether it survives that is the
-            // runtime's business rather than something this can assert.
-            api.prevent_close();
-            window::hide(window.app_handle());
         })
         .manage(Arc::clone(&state))
         .setup(move |app| {
@@ -1214,6 +1225,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::dock_badge_set,
             commands::hotkey_status,
             commands::hotkey_set,
+            commands::quick_terminal_status,
+            commands::quick_terminal_set_chord,
             commands::scrollback_save,
             commands::scrollback_load,
             commands::scrollback_retain,

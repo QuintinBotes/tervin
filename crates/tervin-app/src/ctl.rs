@@ -204,6 +204,8 @@ pub struct PaneRow {
     /// Why nothing is claimed, when `alive` is `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supervisor_lost: Option<String>,
+    /// The window holding the pane: `main`, or `quick` for the quick terminal.
+    pub window: String,
 }
 
 /// The single door for pane input — the same one `pty_write` uses.

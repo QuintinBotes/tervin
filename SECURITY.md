@@ -93,6 +93,19 @@ banner decides nothing**, and neither does an unrecognised action identifier; an
 could only observe is posted as "Action observed" with "Acknowledge" rather than "Approve". The
 Approve button carries macOS's `AuthenticationRequired`, so it is not offered on a locked screen.
 
+**A program in a pane can raise a macOS banner only if you turned that on, and it cannot pass for
+Tervin's.** OSC 9, 99 and 777 always reach the notice rail, prefixed "A program in a pane:". With
+the switch on (Settings › Notifications, off by default and off for a profile stored before it
+existed), `macos::notify::program` may also post a banner, decided in Rust with no command the
+webview can call. The title is always "A program in Tervin asked to notify you"; the program's
+title and body go in the body under a line Tervin wrote, with control characters, bidi overrides and
+isolates, and line separators removed and each field cut to 80 characters; the banner has no
+category, so no buttons, so a program can never draw an Approve; and one pane raises at most one
+every 10 seconds. A click focuses the pane, through the emitted event `pane://focus-request`. The
+banner does not name the tab or the SSH profile, because the host is not told either.
+`crates/tervin-app/tests/notification_policy.rs` holds the rule and the text; nobody has watched one
+arrive from the built app.
+
 **Touch ID can stand in front of a High or Critical approval, and it is off until asked for.**
 With `security.touch_id_high_risk` set (Settings › About › macOS), Tervin asks `LAContext` for a
 biometric confirmation before putting such a decision through. The check is inside
@@ -447,8 +460,10 @@ also written by whoever wrote the repository, and every file in it is a command 
 `block-engine/src/workspace_dir.rs` takes a path, reads bytes and returns values: it starts no
 process, opens no pipe and alters no file, and `no_route_here_writes_or_runs_anything` checks that
 on every build, scanning the shipped half of `workspace_dir.rs`, `workflow.rs` and `notebook.rs`
-for a write route or a process route. Nothing writes *to* `.tervin/` either: a product that edited
-a committed file behind you would turn a reviewable artefact into one with two authors.
+for a write route or a process route. Nothing writes *to* `.tervin/` on its own either: a product
+that edited a committed file behind you would turn a reviewable artefact into one with two authors.
+The one write is a notebook you save, described under [the files Tervin writes for
+you](#the-files-tervin-writes-for-you).
 
 **Consent is recorded over a digest of the bytes you were shown, not as a flag on the
 directory.** `Workspace::digest` is a SHA-256 over each member's name and its own content, or for
@@ -483,6 +498,27 @@ unmaintained `serde_yaml`, and its transitive `unsafe-libyaml-norway` is a machi
 libyaml, so the code reading a cloned repository's workflow files is C semantics wearing Rust
 syntax. That is written beside the dependency in `block-engine/Cargo.toml`, and it is in Known
 gaps below.
+
+### The files Tervin writes for you
+
+Three commands replace a file somebody is editing: a project file from the file panel, an agent's
+plan file, and a notebook under `.tervin/notebooks/`. Each resolves the destination before
+deciding, writes a new file beside it and renames that into place, and does both relative to a
+directory it holds open and has asked the kernel the location of, in `replace_beside` in
+`crates/tervin-app/src/commands.rs`. A plan is read and saved only inside the place its recorded
+path names, which is the open project, that Thread's own worktree or the plans directory of the
+agent that wrote it, so one agent's record cannot reach into another's plans directory. A
+notebook's missing directories are made one name at a time below a held `.tervin/`, never by path.
+
+**The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
+swapped in for a directory between the check and the write. It does not hold against a process
+running as you that renames the held directory itself out of the project while a save is in
+flight. Tervin asks the kernel again after the write, and if the directory has left it removes what
+it wrote there and refuses, saying so and saying whether a file that already had the name was
+replaced, which by then it has been. That is detection after the fact, and such a process could
+already write to both places. The confined write is built for macOS and Linux; on any other
+platform the save is refused rather than made by path, and Linux is as unexercised here as
+[Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 

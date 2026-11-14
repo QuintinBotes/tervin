@@ -148,10 +148,9 @@ function runFirstMatch(view: RenderResult, query: string): void {
 /**
  * The surface the shell says is on screen, by its name alone.
  *
- * The rail rather than the tab row: the rail draws all twelve surfaces and the tab row
- * draws five, so a surface off the tab row would leave a query against the row finding
- * nothing at all. `aria-current` and not `aria-selected`: the rail is a navigation
- * landmark and "current page" is what a screen reader announces for one.
+ * The rail, which is the one navigation: it draws the surface you are on whether or not
+ * that surface is folded under More. `aria-current` and not `aria-selected`: the rail is a
+ * navigation landmark and "current page" is what a screen reader announces for one.
  *
  * The accessible name rather than the text, because the rail draws its labels only when it
  * is expanded and the name is there either way, and because an item with a badge carries a

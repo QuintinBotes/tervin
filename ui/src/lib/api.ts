@@ -1513,6 +1513,11 @@ export interface NotificationPrefs {
   approval: boolean;
   /** A Thread reaching a state it will not leave. */
   threadEnd: boolean;
+  /**
+   * A program in a pane asking to notify you (OSC 9, 99, 777). Off until turned on; the
+   * notice rail shows every one either way.
+   */
+  program: boolean;
 }
 
 /**
@@ -2166,6 +2171,13 @@ export interface ApprovalResolved {
 }
 
 export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
+
+/**
+ * A program's macOS banner was clicked: `{ paneId }`, the backend's pane id. The host's
+ * `commands::PANE_FOCUS_REQUEST_EVENT`; an event the host emits, never a command the
+ * window can send.
+ */
+export const PANE_FOCUS_REQUEST_EVENT = "pane://focus-request";
 
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
@@ -2913,6 +2925,16 @@ export const hotkeyStatus = () => invoke<HotkeyStatus>("hotkey_status");
  */
 export const hotkeySet = (accelerator: string | null) =>
   invoke<HotkeyStatus>("hotkey_set", { accelerator });
+
+/** The quick terminal's chord, which is a second slot with its own status. */
+export const quickTerminalStatus = () => invoke<HotkeyStatus>("quick_terminal_status");
+
+/**
+ * {@link hotkeySet} for the quick terminal. Also rejects the summon chord's own chord,
+ * since one chord cannot do two things. No window exists until the chord is first pressed.
+ */
+export const quickTerminalSetChord = (accelerator: string | null) =>
+  invoke<HotkeyStatus>("quick_terminal_set_chord", { accelerator });
 
 /** One command from your history, ranked and with its last outcome. */
 export interface CommandSuggestion {

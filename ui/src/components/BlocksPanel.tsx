@@ -917,11 +917,16 @@ function BlockRow({
                 // The same refusal App.tsx and ThreadPanel write for the same two failures:
                 // a tab whose last pane closed has nowhere to put it, and a pane whose
                 // supervisor this window has lost refuses the bytes.
-                if (!paneId || !writeToPane(paneId, block.command)) {
+                // A multi-line zsh entry is recorded with its newline, which `writeToPane`
+                // refuses rather than letting it run the first line.
+                const wrote = paneId ? writeToPane(paneId, block.command) : null;
+                if (wrote !== "written") {
                   s.pushNotice(
-                    paneId === null
+                    wrote === null
                       ? "No pane is focused, so there is nowhere to put the command."
-                      : "The focused pane has no shell this window can reach, so nothing was typed.",
+                      : wrote === "notOneLine"
+                        ? t("app.notice.notOneLine")
+                        : "The focused pane has no shell this window can reach, so nothing was typed.",
                   );
                   return;
                 }

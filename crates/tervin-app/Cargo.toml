@@ -103,6 +103,12 @@ libc = "0.2"
 # page script post a system notification would let it post one Tervin never decided to,
 # which is the distinction `crate::macos::notify` exists to hold.
 [target.'cfg(target_os = "macos")'.dependencies]
+# `tervin preview` (`src/preview.rs`): a window and a web view with no Tauri around
+# them, so the page in it has no IPC to call. Both are in the lock file already at
+# these versions, as Tauri's own runtime, and the features are the ones it turns on, so
+# this names two edges and compiles nothing new.
+tao = { version = "0.35.3", default-features = false, features = ["rwh_06"] }
+wry = { version = "0.55.1", default-features = false, features = ["os-webview"] }
 # `objc2::runtime::Bool`, which is the first argument of the authorisation callback.
 objc2 = "0.6.4"
 # `default-features = false` and named features rather than the default set: the default

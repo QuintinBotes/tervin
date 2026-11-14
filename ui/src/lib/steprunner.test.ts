@@ -484,6 +484,59 @@ describe("running a sequence of steps in a pane", () => {
     );
   });
 
+  it("a_step_hiding_a_carriage_return_is_refused_before_anything_is_written", async () => {
+    // A cloned `.tervin/` workflow can carry a bare CR, which counts as no line break and
+    // is a Return to every shell: listed as one command, it would run two.
+    const handle = startStepRun(
+      {
+        name: "Tidy",
+        paneId: PANE,
+        cwd: "/proj",
+        steps: [step("git fetch"), step("echo ok\rrm -rf build")],
+      },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    const sentence = describeStepRun(useWorkspace.getState().stepRun!);
+    expect(sentence).toContain("Step 2 of 2");
+    expect(sentence).toContain("U+000D");
+  });
+
+  it("a_step_carrying_an_escape_cannot_end_its_own_paste_framing", async () => {
+    // ESC[201~ inside a framed step closes the paste early, and every newline after it
+    // is a Return again.
+    const smuggled = "cat <<EOF\n\x1b[201~\nrm -rf build\nEOF";
+    const handle = startStepRun(
+      { name: "Heredoc", paneId: PANE, cwd: "/proj", steps: [step(smuggled)] },
+      ports(),
+    );
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("refused");
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("U+001B");
+  });
+
+  it("a_step_edited_to_carry_a_carriage_return_is_not_submitted", async () => {
+    verdicts.set("git push", askAbout("git push", "req_push"));
+
+    const handle = startStepRun(
+      { name: "Push", paneId: PANE, cwd: "/proj", steps: [step("git push")] },
+      ports(),
+    );
+    await settle();
+
+    await answer("req_push", { outcome: "edit_and_run", command: "git fetch\rgit push" });
+    const outcome = await handle.outcome;
+
+    expect(api.ptyWrite).not.toHaveBeenCalled();
+    expect(outcome.kind).toBe("not_decided");
+    expect(describeStepRun(useWorkspace.getState().stepRun!)).toContain("U+000D");
+  });
+
   it("an_abandoned_run_resolves_every_approval_it_created", async () => {
     verdicts.set("terraform apply", askAbout("terraform apply", "req_apply"));
 

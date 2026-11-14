@@ -1,12 +1,13 @@
 /**
  * The twelve surfaces down the left edge, at 64 or at 220.
  *
- * This is one of the two renderings of `SURFACES`, and it is the one that has all of it:
- * the tab row in the bar draws the five most-used, and everything else is reachable only
- * from here and from the palette. The footer dock it replaces drew the same list as a row
- * of labels, and the arithmetic is why that could not survive twelve of them,
- * `columns.test.ts` measured the row past the window's right edge with the last surfaces in
- * it drawn off screen. A column has as much room as the window is tall.
+ * This is the one rendering of `SURFACES` in the frame since the top bar's tab row went:
+ * the six marked `primary` are drawn, and the other six are behind one More disclosure in
+ * the same column, reachable from there, from the palette and from their chords. The
+ * footer dock it replaces drew the same list as a row of labels, and the arithmetic is why
+ * that could not survive twelve of them, `columns.test.ts` measured the row past the
+ * window's right edge with the last surfaces in it drawn off screen. A column has as much
+ * room as the window is tall.
  *
  * **The width is a preference and not a layout.** 64 with the icons alone, 220 with the
  * labels and the badges, nothing between, and `railExpanded` remembers which. The chevron
@@ -15,8 +16,8 @@
  *
  * **The badge is what is waiting on you, and the derivation is the dock's own.** `badgeFor`
  * decides which four surfaces can carry one and what each counts; this component derives
- * the counts and passes them, so the rail and the tab row cannot disagree about a number
- * they are both drawn from.
+ * the counts and passes them, and a folded surface's count is carried by More while it is
+ * closed, which the Glow `Rail` derives from the same items.
  *
  * **Two of the twelve have no icon in the design.** History and Debug are the design's
  * `DEEP` list, which is a pair of ids with no glyph beside them, so the two paths for them
@@ -43,7 +44,7 @@ export function SurfaceRail() {
     logErrors: s.unseenLogErrors,
   };
 
-  const items: RailItem[] = SURFACES.map((surface) => {
+  const item = (surface: (typeof SURFACES)[number]): RailItem => {
     const badge = badgeFor(surface.id, counts);
     return {
       id: surface.id,
@@ -58,11 +59,16 @@ export function SurfaceRail() {
       // screen reader are told the same thing.
       name: badge ? `${surface.label}, ${badge.reads}` : undefined,
     };
-  });
+  };
 
   return (
     <Rail
-      items={items}
+      items={SURFACES.filter((surface) => surface.primary).map(item)}
+      more={{
+        items: SURFACES.filter((surface) => !surface.primary).map(item),
+        open: s.railMoreOpen,
+        onToggle: () => s.setRailMoreOpen(!s.railMoreOpen),
+      }}
       value={s.surface}
       onChange={(id) => s.setSurface(id as (typeof SURFACES)[number]["id"])}
       expanded={s.railExpanded}

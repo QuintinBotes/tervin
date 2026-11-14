@@ -144,6 +144,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "pane.zoom", label: "Zoom pane", keys: "mod+shift+enter", when: "global" },
   { id: "pane.focus.next", label: "Focus next pane", keys: "mod+]", when: "global" },
   { id: "pane.focus.prev", label: "Focus previous pane", keys: "mod+[", when: "global" },
+  // ⌥⌘U rather than cmux's ⇧⌘U, which is the code editor's redo-selection: the window
+  // handler would take it first and the editor's binding would never fire.
+  { id: "pane.focus.waiting", label: "Focus waiting pane", keys: "mod+alt+u", when: "global" },
   { id: "pane.swap", label: "Swap pane with next", keys: "mod+shift+]", when: "global" },
   { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
   // ⌥⌘T beside ⇧⌘T on purpose: both take the focused pane and give you a second place to
@@ -263,8 +266,10 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // watches.
   //
   // **The digits are the specification's, not the rail's order.** ⌘1 to ⌘5 are the five
-  // the tab row draws, in tab order, because those are the moves a working session makes
-  // and a hand should not have to know where Overview sits on the rail to reach Agents.
+  // the top bar's tab row drew until it was removed, in that row's order, because those
+  // are the moves a working session makes and a hand should not have to know where
+  // Overview sits on the rail to reach Agents. The row went and the chords stayed: a
+  // navigation can be redrawn, and a chord somebody has learned cannot be.
   // ⌘6 to ⌘0 are the rest in rail order. `SURFACES` in `App.tsx` is the list; this table
   // writes its ids a second time, because `App.tsx` imports this module and the reverse
   // would be a cycle. So
@@ -275,8 +280,8 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // table was the only second writing, and it was not: `design/glow/icons.tsx`'s
   // `RAIL_ICONS` writes all twelve as the keys of the glyph table, held by a type rather
   // than a test, since `RailIconName` is `keyof typeof RAIL_ICONS` and `SurfaceRail.tsx`'s
-  // `RailGlyph` takes it; and `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the four
-  // with nothing behind them, held by `empty.dom.test.tsx` against `SURFACES` and against
+  // `RailGlyph` takes it; and `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the one
+  // with nothing behind it, held by `empty.dom.test.tsx` against `SURFACES` and against
   // what `App.tsx` renders. A second writing is allowed here; an unbound one is not.
   //
   // **A user who had already rebound one keeps their chord** through every one of those
@@ -482,6 +487,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.zoom": { where: "window" },
   "pane.focus.next": { where: "window" },
   "pane.focus.prev": { where: "window" },
+  "pane.focus.waiting": { where: "window" },
   "pane.swap": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
@@ -570,8 +576,8 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   // trusts about dispatchability, and an entry here is pressed in tests like any other.
   "tab.goto": { where: "window" },
   // Parameterized like `tab.goto` above it, dispatched with the bytes its binding
-  // authored. They go through `writeToPane` — the pickers' single door — and nothing
-  // on the way appends a carriage return to them.
+  // authored. They go through `submitToPane`, which keeps line breaks the author wrote,
+  // and nothing on the way appends a carriage return to them.
   "terminal.sendText": { where: "window" },
 };
 
@@ -770,7 +776,7 @@ export const PERFORMABLE_ACTIONS: ReadonlySet<string> = new Set([
   "tab.move.prev",
   "tab.move.next",
   "tab.goto",
-  // `writeToPane` answers whether the bytes were handed to a session, so "nothing
+  // `submitToPane` answers whether the bytes were handed to a session, so "nothing
   // was sent" is knowable at dispatch time rather than moments later.
   "terminal.sendText",
 ]);

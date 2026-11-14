@@ -29,7 +29,7 @@
  * [`MACHINE_POLL_MS`].
  *
  * **What the rail drew and this does not.** The surface dock, which is navigation and is the
- * shell's rail and tab row. Everything else the rail carried is here, and the route from a
+ * shell's rail. Everything else the rail carried is here, and the route from a
  * pane to the Thread driving it is here twice over: `RailThreadLink` was a button beside the
  * state it was about, and the state is the link now.
  *
@@ -225,6 +225,11 @@ export function StatusBar() {
       : null;
   })();
 
+  // Quiet chrome's half of this band: the tool versions, the model, the cost, the
+  // disclosure level and the machine load are readouts nobody is asked to act on. Every
+  // amber field, the agents and tasks phrases, the Thread's state and both controls stay.
+  const quiet = s.appearance.quietChrome;
+
   // Under the Terminal well and nowhere else. Absent rather than hidden: a band the
   // parent had merely stopped displaying would still be in the accessibility tree, still
   // announcing a directory and a host that belong to a rectangle nobody is looking at.
@@ -292,7 +297,7 @@ export function StatusBar() {
           three describe the machine and the session rather than the rectangle — the
           pane's shell, directory, host and branch follow, and the band still reads
           outward from the widest fact to the narrowest. */}
-      <ToolVersions />
+      {!quiet && <ToolVersions />}
 
       {/* Two words at most, drawn as text, and **a readout rather than a control**. The
           switch this reports on did not move here; only the statement of its consequence
@@ -510,7 +515,7 @@ export function StatusBar() {
         )
       )}
 
-      {meta?.model && (
+      {!quiet && meta?.model && (
         <span
           className="truncate"
           data-testid="bar-model"
@@ -528,7 +533,7 @@ export function StatusBar() {
       {/* Tokens, money, or whichever of the two the runtime reported. Absent for a
           runtime that has priced nothing, which is not the same as free, and is why there
           is no `$0.00` anywhere in this component. */}
-      {cost && (
+      {!quiet && cost && (
         <span
           className="truncate"
           data-testid="bar-cost"
@@ -568,20 +573,22 @@ export function StatusBar() {
           No tone: a disclosure level is a preference the user set, not a state worth
           noticing. Capitalised, unlike the mode beside it, because it is a name rather
           than a word in a sentence. */}
-      <span
-        className="truncate"
-        data-testid="bar-disclosure"
-        title={disclosureRailTitle(s.disclosure)}
-      >
-        {disclosureRailLabel(s.disclosure)}
-      </span>
+      {!quiet && (
+        <span
+          className="truncate"
+          data-testid="bar-disclosure"
+          title={disclosureRailTitle(s.disclosure)}
+        >
+          {disclosureRailLabel(s.disclosure)}
+        </span>
+      )}
 
       {/* The design puts these two at the far right of the strip, past everything else
           it draws. Here that is the end of the fields, before the two controls: a
           control that moved because a number grew a digit would be a control you have
           to find again, and these are the only fields on the band that change without
           anything happening. */}
-      <MachineLoad />
+      {!quiet && <MachineLoad />}
 
       <ReturnLink />
       <InspectorToggle keymap={keymap} />

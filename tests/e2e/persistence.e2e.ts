@@ -263,8 +263,10 @@ describe("A restart", () => {
   });
 
   it("brings the panes back where they were, and says nothing above them is running", async () => {
-    // The surface first, and then the count. A window opens on Board on every launch,
-    // which `lib/store.ts` chose deliberately and says is not a restore of anything, and
+    // The surface first, and then the count. A window opened on Board on every launch
+    // when this was written and opens on the Terminal since 2026-11-14, which
+    // `lib/store.ts` says is not a restore of anything; the step below is kept because it
+    // costs nothing on the Terminal and is what the claim needs wherever a launch lands, and
     // `TerminalSurface` mounts a tab's panes only once that tab has been on screen: an
     // unvisited tab has no `TerminalPane` in the document at all, because mounting one is
     // what opens a PTY. So a pane count taken while Board is up is a count of what has

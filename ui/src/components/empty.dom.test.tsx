@@ -509,7 +509,7 @@ const SITES: Site[] = [
     file: "shell/Bell.tsx", says: "Nothing is waiting on you.",
     kind: "list", routes: [{ chord: "surface.ledger" }],
   },
-  // Board, the home surface, and the two nothings it can be. The first is a claim about
+  // Board, and the two nothings it can be. The first is a claim about
   // the project and the second is a claim about Tervin, and drawing the first for the
   // second is exactly the failure this pair exists to keep apart.
   {
@@ -543,8 +543,31 @@ const SITES: Site[] = [
     routes: [{ control: "Read trace again" }],
     because: "A failed trace read leaves the selection named and offers a new read.",
   },
-  // The two surfaces the v3 build has not written. `UNBUILT` in the component is the
-  // table of them and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
+  // Overview's two, and the words of both arrive from `useOverview`: one `Empty` for a read
+  // that failed and one for a section with nothing in it, each drawn by the one `Section`
+  // the surface is composed from. `surfaces/overview/overview.dom.test.tsx` is the mounted
+  // half and reads every sentence and every route off the rendered section.
+  {
+    file: "surfaces/overview/OverviewSurface.tsx", binding: "section.unread", says: null,
+    kind: "unavailable", routes: [{ control: "Read again" }],
+    because:
+      "useOverview names the read that failed, gives the host's reason and offers Read " +
+      "again; a failed read is not an empty project, and the other sections stay drawn.",
+  },
+  {
+    file: "surfaces/overview/OverviewSurface.tsx", binding: "section.empty", says: null,
+    kind: "list",
+    routes: [
+      { chord: "surface.ledger" }, { chord: "surface.specs" },
+      { chord: "surface.board" }, { chord: "pane.new" },
+    ],
+    because:
+      "useOverview supplies one sentence and one route per section: the Agents inbox's own " +
+      "for an empty queue, Specs for nothing running and no Task, the Board for no open " +
+      "gate, and a shell for no runs.",
+  },
+  // The one surface the v3 build has not written. `UNBUILT` in the component is the
+  // table and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
   // `_specification` below is the mounted half; here it is one site, because the component
   // draws one `Empty` whatever `surface` it is handed.
   {
@@ -1250,6 +1273,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/ledger/LedgerSurface.tsx": { sites: true },
   "surfaces/runs/RunsSurface.tsx": { sites: true },
+  "surfaces/overview/OverviewSurface.tsx": { sites: true },
   "surfaces/runs/RunTrace.tsx": {
     sites: false, because: "A selected trace draws recorded data and named absences; the owning surface handles unreadable or unselected traces.",
   },
@@ -1340,8 +1364,8 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
-  // The two surfaces the v3 build has not written yet, drawing one Glow `Empty` between
-  // them: `UNBUILT` is the table of absences and the component draws whichever the shell
+  // The one surface the v3 build has not written yet, Insights, drawing one Glow `Empty`:
+  // `UNBUILT` is the table of absences and the component draws whichever the shell
   // hands it. It was excused here until 2c's retirement task, on the argument that the
   // sentence is a prop rather than prose the scan could read, and that stopped being a
   // reason when the scan learned to read a Glow `Empty`'s own tag. The mounted claim below,
@@ -1429,7 +1453,7 @@ describe("every empty state in the product is enumerated", () => {
 
 describe("the composed surfaces' Empty sites, mounted", () => {
   it("the_boards_empty_state_names_the_chord_for_the_surface_that_files_its_cards", async () => {
-    // The home surface's empty state, and the route is the one way in this tree has: cards
+    // The Board's empty state, and the route is the one way in this tree has: cards
     // reach this board when somebody approves a plan on Specs. The cap is read back out of
     // the rendered element rather than asserted as a literal, so a rebound ⌘4 is what a
     // reader is shown and what this compares against.
@@ -2347,9 +2371,9 @@ describe("a surface the v3 build has not written yet", () => {
         "over whatever was built. Delete the UNBUILT entry in the commit that builds it.",
     ).toEqual([]);
 
-    // The two remain in rail order, so the set moving is a decision made
+    // Insights alone since Overview was built, so the set moving is a decision made
     // here rather than a line that drifted.
-    expect(absent).toEqual(["overview", "insights"]);
+    expect(absent).toEqual(["insights"]);
   });
 
   /**
@@ -2474,7 +2498,9 @@ describe("what UnbuiltSurface.tsx says about its own table", () => {
 
   it("counts_the_surfaces_it_draws_an_absence_for", () => {
     const source = read("components/UnbuiltSurface.tsx");
-    const found = /draws twelve surfaces and (\w+) of them are built by later phases/.exec(source);
+    // Both grammatical numbers, because the table reached one and "one of them are" is
+    // not a sentence anybody would write to satisfy a pattern.
+    const found = /draws twelve surfaces and (\w+) of them (?:is|are) built by (?:a later phase|later phases)/.exec(source);
     expect(found, "UnbuiltSurface.tsx stopped counting its own table in prose").not.toBeNull();
     const said = WORDS[found![1]!];
     expect(said, `"${found![1]}" is not a number this test knows`).toBeDefined();
@@ -2483,5 +2509,14 @@ describe("what UnbuiltSurface.tsx says about its own table", () => {
       `the doc comment says ${found![1]} and UNBUILT holds ${UNBUILT.length}: ` +
         UNBUILT.map((u) => u.surface).join(", "),
     ).toBe(UNBUILT.length);
+  });
+
+  it("the_sentence_above_the_table_counts_the_table", () => {
+    // The second count in the file, eight lines above the table, which said three over a
+    // table of two for as long as only the header's sentence was bound.
+    const source = read("components/UnbuiltSurface.tsx");
+    const found = /The (\w+), in `SURFACES` order/.exec(source);
+    expect(found, "UnbuiltSurface.tsx stopped counting its table above it").not.toBeNull();
+    expect(WORDS[found![1]!], `the table's own comment says ${found![1]}`).toBe(UNBUILT.length);
   });
 });

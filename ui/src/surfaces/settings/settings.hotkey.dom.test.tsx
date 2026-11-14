@@ -29,6 +29,10 @@ let hostStatus: api.HotkeyStatus;
 let requested: (string | null)[];
 /** When set, the host refuses the next write with this message. */
 let refuseWith: string | null;
+/** The quick terminal's slot, held apart from the summon chord's as the host holds it. */
+let quickStatus: api.HotkeyStatus;
+let quickRequested: (string | null)[];
+let quickRefuseWith: string | null;
 
 beforeAll(() => {
   installBrowserGaps();
@@ -52,6 +56,19 @@ beforeEach(() => {
         ? { accelerator: null, registered: false, problem: null }
         : { accelerator, registered: true, problem: null };
     return hostStatus;
+  });
+  quickStatus = { accelerator: null, registered: false, problem: null };
+  quickRequested = [];
+  quickRefuseWith = null;
+  vi.spyOn(api, "quickTerminalStatus").mockImplementation(async () => quickStatus);
+  vi.spyOn(api, "quickTerminalSetChord").mockImplementation(async (accelerator) => {
+    quickRequested.push(accelerator);
+    if (quickRefuseWith !== null) throw new Error(quickRefuseWith);
+    quickStatus =
+      accelerator === null
+        ? { accelerator: null, registered: false, problem: null }
+        : { accelerator, registered: true, problem: null };
+    return quickStatus;
   });
   vi.spyOn(api, "settingsSet").mockImplementation(async () => {});
   vi.spyOn(api, "settingsGet").mockImplementation(async () => null);
@@ -253,5 +270,44 @@ describe("the global hotkey", () => {
     // No Record button. A recorder over a host that cannot answer would take a chord
     // and have nowhere to report whether it was taken.
     expect(view.queryByTestId("hotkey-record")).toBeNull();
+  });
+
+  it("each_chord_draws_its_own_status_and_a_refused_one_says_why", async () => {
+    hostStatus = {
+      accelerator: "CommandOrControl+Alt+Space",
+      registered: true,
+      problem: null,
+    };
+    // Stored, and refused by macOS at launch: something else holds it.
+    quickStatus = {
+      accelerator: "CommandOrControl+Alt+KeyT",
+      registered: false,
+      problem: "the system would not give Tervin this chord",
+    };
+    const view = await keyboardSection();
+
+    // Each field answers for its own slot. The summon chord's success is not drawn as the
+    // quick chord's state, nor the quick chord's refusal as the summon chord's.
+    expect(view.getByTestId("hotkey-chord").textContent).toContain("registered with the system");
+    const quick = view.getByTestId("quick-hotkey-chord").textContent ?? "";
+    expect(quick).toContain(formatChord("mod+alt+t"));
+    expect(quick).toContain("not registered: the system would not give Tervin this chord");
+    expect(view.queryByTestId("quick-hotkey-caveat")).toBeNull();
+
+    // The summon chord recorded for the quick terminal: the host refuses it with a
+    // sentence, before anything is registered, and the field shows that sentence.
+    quickRefuseWith =
+      "CommandOrControl+Alt+Space is already the global hotkey. One chord cannot do two things; clear it there first.";
+    fireEvent.click(view.getByTestId("quick-hotkey-record"));
+    expect(view.getByTestId("quick-hotkey-recording")).toBeTruthy();
+    pressKey(document.body, "Space", { meta: true, alt: true });
+    await act(async () => {});
+
+    expect(quickRequested).toEqual(["CommandOrControl+Alt+Space"]);
+    expect(requested).toEqual([]);
+    expect(view.getByTestId("quick-hotkey-note").textContent).toContain("already the global hotkey");
+    // And the summon field is untouched by any of it.
+    expect(view.queryByTestId("hotkey-note")).toBeNull();
+    expect(view.getByTestId("hotkey-chord").textContent).toContain("registered with the system");
   });
 });

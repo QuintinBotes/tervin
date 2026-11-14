@@ -26,7 +26,12 @@
 //! urls to the system browser rather than the webview, and Tauri offers a navigation
 //! handler that this app does not yet install — a gap, stated rather than implied.
 //!
-//! Deliberately a static check on both files' own text. It reads the same bytes
+//! There are two capability files since the quick terminal (spec 035): `default.json` for
+//! the workspace window and `quick.json` for the quick terminal's, each bound to one label
+//! and audited here. Every check that reads a grant walks every file in the directory,
+//! because `tauri-build` compiles every file in it.
+//!
+//! Deliberately a static check on the files' own text. It reads the same bytes
 //! `tauri-build` reads, which is what makes it an assertion about the shipped binary
 //! rather than about a copy of the intent.
 //!
@@ -93,6 +98,42 @@ const AUDITED: &[(&str, &str)] = &[
          commands::notebook_export, whose contents are always a document .tervin/ \
          already holds",
     ),
+];
+
+/// Every permission the quick terminal's capability grants, with the reason it is here.
+///
+/// Its own list rather than a subset of [`AUDITED`] read off that one, because the reasons
+/// differ: the quick window runs `ui/src/quick.tsx` and one `TerminalPane`, so a grant whose
+/// only callers are elsewhere in the workspace has no business here.
+const QUICK_AUDITED: &[(&str, &str)] = &[
+    (
+        "core:default",
+        "the frontend baseline: invoke, the IPC channel, path and event plumbing",
+    ),
+    (
+        "core:event:allow-listen",
+        "api.on() in ui/src/lib/api.ts, which TerminalPane subscribes through",
+    ),
+    (
+        "core:event:allow-unlisten",
+        "the unlisten function api.on() returns, called when the pane unmounts",
+    ),
+    (
+        "opener:allow-open-url",
+        "activateLink in ui/src/components/TerminalPane.tsx, a link a program printed",
+    ),
+];
+
+/// Each file under `capabilities/`, the one window it is bound to, and its audit.
+///
+/// `tauri-build` compiles every file in the directory, so a file missing from this table is
+/// a grant nothing here reads; `every_capability_file_is_in_the_audit` fails on one.
+/// A grant and the reason it is granted.
+type Audit = &'static [(&'static str, &'static str)];
+
+const CAPABILITY_FILES: &[(&str, &str, Audit)] = &[
+    ("default.json", "main", AUDITED),
+    ("quick.json", "quick", QUICK_AUDITED),
 ];
 
 /// The schemes the two callers can actually produce.
@@ -199,29 +240,53 @@ fn the_audit_names_every_file_that_reaches_a_granted_permission() {
     }
 }
 
+fn capabilities_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("capabilities")
+}
+
 fn capability_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("capabilities/default.json")
+    capabilities_dir().join("default.json")
 }
 
 fn capability() -> serde_json::Value {
-    let path = capability_path();
-    let text = std::fs::read_to_string(&path)
+    capability_at(&capability_path())
+}
+
+fn capability_at(path: &std::path::Path) -> serde_json::Value {
+    let text = std::fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("{} could not be read: {e}", path.display()));
     serde_json::from_str(&text)
         .unwrap_or_else(|e| panic!("{} is not valid JSON: {e}", path.display()))
 }
 
-/// Each entry of `permissions`, which Tauri accepts as either a bare identifier or an
-/// object carrying a scope.
-fn permissions() -> Vec<serde_json::Value> {
-    capability()["permissions"]
+/// Every `.json` under `capabilities/`, which is what `tauri-build` compiles in.
+fn capability_files() -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(capabilities_dir())
+        .expect("capabilities/ could not be read")
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    // Guard first: an empty read would make every loop over it vacuously true.
+    assert!(
+        files.len() >= 2,
+        "found {files:?} under capabilities/; the scan is broken"
+    );
+    files
+}
+
+/// Each entry of a file's `permissions`, which Tauri accepts as either a bare identifier
+/// or an object carrying a scope.
+fn permissions_at(path: &std::path::Path) -> Vec<serde_json::Value> {
+    capability_at(path)["permissions"]
         .as_array()
-        .unwrap_or_else(|| panic!("{} has no permissions array", capability_path().display()))
+        .unwrap_or_else(|| panic!("{} has no permissions array", path.display()))
         .clone()
 }
 
-fn identifiers() -> BTreeSet<String> {
-    permissions()
+fn identifiers_at(path: &std::path::Path) -> BTreeSet<String> {
+    permissions_at(path)
         .iter()
         .map(|entry| match entry {
             serde_json::Value::String(id) => id.clone(),
@@ -235,17 +300,23 @@ fn identifiers() -> BTreeSet<String> {
 
 #[test]
 fn the_capability_file_grants_no_unbounded_path_glob() {
-    let permissions = permissions();
+    for path in capability_files() {
+        no_unbounded_path_glob(&path);
+    }
+}
+
+fn no_unbounded_path_glob(path: &std::path::Path) {
+    let permissions = permissions_at(path);
     // Guard first: an empty read would make every assertion below vacuously true and
     // report success while checking nothing at all.
     assert!(
         !permissions.is_empty(),
         "{} parsed to no permissions — the scan is broken",
-        capability_path().display()
+        path.display()
     );
 
     assert!(
-        !identifiers().contains("opener:allow-open-path"),
+        !identifiers_at(path).contains("opener:allow-open-path"),
         "opener:allow-open-path is granted again. A capability scope is static and the \
          project root is not, so this grant cannot be narrowed to the project — it can \
          only be `**` or a fixed path. Use commands::open_path instead."
@@ -268,30 +339,67 @@ fn the_capability_file_grants_no_unbounded_path_glob() {
 }
 
 #[test]
+fn every_capability_file_is_in_the_audit_and_bound_to_its_one_window() {
+    let mut bound: BTreeMap<String, String> = BTreeMap::new();
+    for path in capability_files() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let (_, window, _) = CAPABILITY_FILES
+            .iter()
+            .find(|(file, _, _)| *file == name)
+            .unwrap_or_else(|| {
+                panic!(
+                    "capabilities/{name} is compiled into the binary and is not in \
+                     CAPABILITY_FILES, so nothing here audits what it grants"
+                )
+            });
+        let windows: Vec<String> = capability_at(&path)["windows"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{name} binds no windows"))
+            .iter()
+            .map(|w| w.as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(windows, vec![window.to_string()], "{name}");
+        // Tauri merges every capability bound to a label, so one label in two files is a
+        // window holding the union of both, which neither file says.
+        if let Some(other) = bound.insert(window.to_string(), name.clone()) {
+            panic!("{window} is bound by both {other} and {name}");
+        }
+    }
+}
+
+#[test]
 fn every_granted_permission_has_a_caller() {
-    let granted = identifiers();
-    let audited: BTreeSet<String> = AUDITED.iter().map(|(id, _)| id.to_string()).collect();
+    for (file, _, audit) in CAPABILITY_FILES {
+        let granted = identifiers_at(&capabilities_dir().join(file));
+        let audited: BTreeSet<String> = audit.iter().map(|(id, _)| id.to_string()).collect();
 
-    let unaudited: Vec<&String> = granted.difference(&audited).collect();
-    assert!(
-        unaudited.is_empty(),
-        "{:?} is granted to the webview and is not in the audited list in this test. \
-         Add it with the file and function that calls it, or take the grant out.",
-        unaudited
-    );
+        let unaudited: Vec<&String> = granted.difference(&audited).collect();
+        assert!(
+            unaudited.is_empty(),
+            "{:?} is granted by {file} and is not in its audited list in this test. Add \
+             it with the file and function that calls it, or take the grant out.",
+            unaudited
+        );
 
-    let stale: Vec<&String> = audited.difference(&granted).collect();
-    assert!(
-        stale.is_empty(),
-        "{:?} is listed here but no longer granted. Remove it from AUDITED so the list \
-         keeps describing the file.",
-        stale
-    );
+        let stale: Vec<&String> = audited.difference(&granted).collect();
+        assert!(
+            stale.is_empty(),
+            "{:?} is listed for {file} but no longer granted there. Remove it so the list \
+             keeps describing the file.",
+            stale
+        );
+    }
 }
 
 #[test]
 fn the_url_scope_admits_only_the_schemes_the_ui_produces() {
-    let permissions = permissions();
+    for path in capability_files() {
+        url_scope_is_the_ui_schemes(&path);
+    }
+}
+
+fn url_scope_is_the_ui_schemes(path: &std::path::Path) {
+    let permissions = permissions_at(path);
     let open_url = permissions
         .iter()
         .find(|entry| entry["identifier"].as_str() == Some("opener:allow-open-url"))

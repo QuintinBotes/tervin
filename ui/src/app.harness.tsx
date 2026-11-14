@@ -127,11 +127,10 @@ export function installBrowserGaps(): void {
  */
 export function resetWorkspace(): void {
   useWorkspace.setState({
-    // Terminal, which is deliberately not the shipped default: every launch opens on
-    // Board, and `store.ts` says so beside the field. The well is what most of these
-    // tests mount to look at, and a harness that started them on a surface they then had
-    // to leave would be a hundred tests carrying one line about a default they are not
-    // about.
+    // Terminal, which is also the shipped default and is written here anyway: the well
+    // is what most of these tests mount to look at, and a harness that followed the
+    // default would move a hundred tests the day the default moved, as it did when a
+    // launch opened on Board.
     surface: "terminal",
     handoffWindow: null,
     tabs: [],

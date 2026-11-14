@@ -69,11 +69,21 @@ pub enum CloseIntent {
     HideToBackground,
     /// Let the window close, and let the consequences of that follow.
     LetItClose,
+    /// Hide this window and nothing else: the workspace's session is not involved.
+    HideOnly,
 }
+
+/// The label of the quick terminal's window, which `crate::quick` builds on first use.
+pub const QUICK_WINDOW: &str = "quick";
 
 /// Whether closing `label` should put Tervin away or take it apart.
 ///
-/// Three conditions, and each one is a different mistake if it is dropped.
+/// Decided on the label alone, and what is missing from the signature is the point. It
+/// used to take a count of the other windows open and let `main` close whenever there was
+/// one. The quick terminal made that count wrong: its window exists, hidden, for the rest
+/// of the run, so closing `main` destroyed it and the summon chord found nothing to bring
+/// back. A hidden window is not one the user can see, and nothing here can tell the two
+/// apart better than the label already does.
 ///
 /// **The platform**, because this is a convention rather than an improvement. On macOS
 /// an application without windows is an ordinary state and the Dock icon is how you get
@@ -83,23 +93,27 @@ pub enum CloseIntent {
 /// Neither of those platforms is claimed by this build, which is exactly why the arm has
 /// to be written rather than assumed: an untested platform should get the boring answer.
 ///
-/// **The window**, because a second window closing is not the application being put
-/// away. Tervin opens one today and this rule is what keeps that from being load-bearing.
-///
-/// **Whether anything else is still open**, because hiding the last window while another
-/// is on screen would leave Tervin looking half-gone — the user closed one window and a
-/// different one stayed, which is what they asked for.
-pub fn close_intent(platform: Platform, label: &str, other_windows_open: usize) -> CloseIntent {
-    if !matches!(platform, Platform::Macos) {
-        return CloseIntent::LetItClose;
+/// **The quick window is never closed while the app runs**, on any platform, because its
+/// one pane is a shell somebody left running in it. It has no close button; ⌘W reaches it
+/// through the application menu, and that is a request to put it away.
+pub fn close_intent(platform: Platform, label: &str) -> CloseIntent {
+    if label == QUICK_WINDOW {
+        return CloseIntent::HideOnly;
     }
-    if label != MAIN_WINDOW {
-        return CloseIntent::LetItClose;
-    }
-    if other_windows_open > 0 {
+    if !matches!(platform, Platform::Macos) || label != MAIN_WINDOW {
         return CloseIntent::LetItClose;
     }
     CloseIntent::HideToBackground
+}
+
+/// Whether the person was in front of Tervin: any of its windows had focus.
+///
+/// Any, not `main`: a command watched to its end in the quick terminal was watched, and a
+/// banner about it would be telling somebody what they just saw. One answer per window; a
+/// window that cannot answer counts as focused, which is the direction
+/// that stays quiet, for the reason `commands::notify_long_command` gives.
+pub fn in_front(answers: impl IntoIterator<Item = Option<bool>>) -> bool {
+    answers.into_iter().any(|focused| focused.unwrap_or(true))
 }
 
 /// Put the window away, having first told the workspace it is about to happen.
@@ -269,7 +283,7 @@ mod tests {
     #[test]
     fn closing_the_only_window_on_macos_puts_tervin_away_rather_than_ending_it() {
         assert_eq!(
-            close_intent(Platform::Macos, MAIN_WINDOW, 0),
+            close_intent(Platform::Macos, MAIN_WINDOW),
             CloseIntent::HideToBackground
         );
     }
@@ -280,7 +294,7 @@ mod tests {
         // Tervin's opinion — a process still running with no window and no Dock tile is
         // one the user cannot find.
         assert_eq!(
-            close_intent(ELSEWHERE, MAIN_WINDOW, 0),
+            close_intent(ELSEWHERE, MAIN_WINDOW),
             CloseIntent::LetItClose
         );
     }
@@ -288,19 +302,48 @@ mod tests {
     #[test]
     fn a_window_that_is_not_the_workspace_closes_normally() {
         assert_eq!(
-            close_intent(Platform::Macos, "inspector", 0),
+            close_intent(Platform::Macos, "inspector"),
             CloseIntent::LetItClose
         );
     }
 
     #[test]
-    fn the_workspace_closes_normally_while_another_window_is_still_on_screen() {
-        // Otherwise closing one of two windows would hide it and leave the other up,
-        // which reads as Tervin half-quitting.
+    fn closing_main_with_a_hidden_quick_window_hides_main() {
+        // The quick window exists, hidden, from its first use to the end of the run. When
+        // this decision counted windows, that hidden one made closing `main` destroy it,
+        // and the summon chord then had nothing to bring back. The decision now has no
+        // count to be misled by; that the real close button then hides is unobserved.
         assert_eq!(
-            close_intent(Platform::Macos, MAIN_WINDOW, 1),
-            CloseIntent::LetItClose
+            close_intent(Platform::Macos, MAIN_WINDOW),
+            CloseIntent::HideToBackground
         );
+    }
+
+    #[test]
+    fn a_command_watched_to_the_end_in_the_quick_window_raises_no_banner() {
+        use crate::macos::notify::{should_notify_long_command, NotificationPrefs};
+        // Forty seconds, past the long-command threshold. `main` is behind another
+        // application and the quick terminal has the keyboard.
+        let watched = in_front([Some(false), Some(true)]);
+        assert!(!should_notify_long_command(
+            Some(40_000),
+            watched,
+            NotificationPrefs::default()
+        ));
+        // The control: nobody was looking at either window, and the banner is wanted.
+        let away = in_front([Some(false), Some(false)]);
+        assert!(should_notify_long_command(
+            Some(40_000),
+            away,
+            NotificationPrefs::default()
+        ));
+    }
+
+    #[test]
+    fn closing_the_quick_window_hides_it_so_its_shell_keeps_running() {
+        for platform in [Platform::Macos, ELSEWHERE] {
+            assert_eq!(close_intent(platform, QUICK_WINDOW), CloseIntent::HideOnly);
+        }
     }
 
     #[test]

@@ -66,9 +66,11 @@
  * with it and both are held here rather than in the stylesheet — it is the receive time
  * and never the program's own (`formatReceived`), and a row nothing observed arriving
  * draws nothing (`Tint.at`, and the `null` `reanchorCard` passes). Where it is drawn is
- * `paintRowTime`, and it is where the design puts it: the owner overturned R16 on
- * 2026-09-19 and bought the column out of the grid. `paintRowBand` is the job that stayed
- * behind at the trailing edge, and its docblock says why the two had to separate.
+ * `paintRowTime`, at the row's trailing end and only where the row has room. That is R16's
+ * own answer. The owner overturned R16 on 2026-09-19 and bought the design's leading
+ * column out of the grid, then reversed that on 2026-11-14 after seeing the reserved
+ * column empty beside a bare prompt. `paintRowBand` is the diff ground's job at the same
+ * edge, and its docblock says why the two are separate elements.
  *
  * Module state rather than React state, for the invariant `TerminalPane` is built on:
  * what changes per frame does not live in React. The card list is published through
@@ -78,7 +80,13 @@
  * element xterm made, and no row ever becomes a React child.
  */
 
-import type { IDecoration, IDecorationOptions, IMarker, Terminal } from "@xterm/xterm";
+import type {
+  IBufferLine,
+  IDecoration,
+  IDecorationOptions,
+  IMarker,
+  Terminal,
+} from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
 import type { Role } from "../design/glow/icons";
 import { DIFF_SCAN_START, scanDiffRow } from "./difflines";
@@ -355,19 +363,19 @@ interface Tint extends Held {
   /**
    * Columns of this row that hold text, right-hand padding removed, at the last read.
    *
-   * Read from the same `translateToString(true)` the diff scan already pays for, so it
-   * costs nothing extra. It counts code units rather than columns, so a row of wide glyphs
-   * under-counts it — which since the gutter moved to the leading edge has one reader,
-   * `paintRowBand`, where an under-count means a diff's ground starts a column early over
-   * cells that already carry it.
+   * Columns and not code units, which is what it counted until the stamp came back to the
+   * trailing edge: a row of wide glyphs is two columns a character, and a count that was
+   * half the truth would draw the time over the end of a line of them. `usedColumns` walks
+   * the row's cells from the right for it. Two readers: `paintRowTime`, which asks whether
+   * the figure fits after it, and `paintRowBand`, which starts a diff's ground there.
    */
   used: number;
   /**
    * This row has been read a second time and is not the row the cursor is filling.
    *
    * False for the newest row of a growing card, which is being written a character at a
-   * time: `used` is a frame out of date there, and a time drawn from it would sit over
-   * the glyphs the next frame writes. `settleLastRow` is what turns it true, on the pass
+   * time: `used` is a frame out of date there, and a time or a band placed from it would
+   * sit over the glyphs the next frame writes. `settleLastRow` is what turns it true, on the pass
    * that adds a row below this one or seals the Block.
    */
   settled: boolean;
@@ -632,18 +640,35 @@ interface RowRead {
  * paid on the same path that already registers a marker and a decoration for that row —
  * both of which cost more — and it is paid once per row rather than once per frame,
  * because a row is only read when its tint is registered and once again when it stops
- * being the row the cursor is on. Both answers come off that one string, so the gutter
- * added no read of its own.
+ * being the row the cursor is on. The width is a second walk of the same row, cells this
+ * time, for the reason `Tint.used` gives.
  */
 function readRow(term: Terminal, line: number, enter: DiffScan): RowRead {
   const row = term.buffer.active.getLine(line);
   if (!row) return { exit: { inHunk: enter.inHunk, last: null }, used: 0 };
   const text = row.translateToString(true);
-  return { exit: scanDiffRow(enter, text, row.isWrapped), used: text.length };
+  return { exit: scanDiffRow(enter, text, row.isWrapped), used: usedColumns(term, row) };
 }
 
 /**
- * A received-at time, as the gutter writes it.
+ * How many columns of a row hold text, trailing blanks left out.
+ *
+ * From the right, stopping at the first cell that holds something, so a short line in a
+ * wide pane costs the blank cells after it and no more. One cell object is reused for the
+ * whole walk: `getCell` allocates one per call otherwise, and this runs for every row of
+ * output. A wide glyph's own cell reports a width of two and the cell after it holds
+ * nothing, which is why the answer is the cell's column plus its width.
+ */
+function usedColumns(term: Terminal, row: IBufferLine): number {
+  const cell = term.buffer.active.getNullCell();
+  for (let x = row.length - 1; x >= 0; x--) {
+    if (row.getCell(x, cell)?.getChars().trim()) return x + cell.getWidth();
+  }
+  return 0;
+}
+
+/**
+ * A received-at time, as a row's trailing end writes it.
  *
  * **This is the time the bytes reached this window, and it is not the time the program
  * wrote them.** The two differ by however long the program's own buffering held the line,
@@ -666,7 +691,7 @@ function formatReceived(at: number): string {
 }
 
 /**
- * Find or make one of this row's two gutter children on the decoration xterm handed back.
+ * Find or make one of this row's two children on the decoration xterm handed back.
  *
  * A class check rather than a `querySelector`, because this runs for every decoration on
  * the terminal on every refresh and there are exactly two children to walk. A child that
@@ -684,67 +709,73 @@ function childFor(element: HTMLElement, className: string): HTMLElement {
 }
 
 /**
- * Draw the row's received-at time in the card's leading gutter, where the design draws it.
+ * The blank columns a row needs at its end before its received-at time is drawn there.
  *
- * **The gutter is reserved and this never has to ask whether it fits.** R16 drew this at
- * the *trailing* end of the row, because a terminal has no column to give: text starts at
- * column zero and the only space to its left is the pane's own padding. The owner read what
- * the alternative costs — about eleven of eighty-six columns, for every pane, always — and
- * chose the design's side on 2026-09-19. So `TerminalPane` insets the grid by
- * `--block-card-gutter` once, statically, and this box lives in that inset. Nothing reflows
- * at runtime and no row's text is ever behind the figure, which is what took the room test
- * that used to be here away with it.
+ * `10:42:11` is eight glyphs at `--text-meta`, 11.5px, in a mono face advancing about
+ * 0.6em: 55.2px, and the stylesheet puts the design's 10px gap before it, so 65.2px. A
+ * terminal cell is about 0.618 of the font size (8.0361px measured at 13), and the
+ * smallest size Settings offers is 9, a cell of 5.56px: 65.2 / 5.56 is 11.7. Twelve is
+ * that rounded up, so the figure clears the text at every size the product can be set to,
+ * with room to spare at the larger ones. A count of columns rather than a measurement of
+ * the element, on purpose: this runs on every refresh of every decoration, and reading a
+ * width there is a layout per row per frame.
+ */
+const STAMP_COLUMNS = 12;
+
+/**
+ * Draw the row's received-at time at its trailing end, where the row has room for it.
  *
- * **The box is wider than the figure, and that second job is why it is drawn even when
- * there is no time to write.** The gutter is outside the grid, so no cell can colour it;
- * without a fill it would be a strip of bare well inside the card's own border. The row's
- * ground is what fills it — the card's fill on an ordinary row, the diff's on a diff row,
- * which is exactly how `Tervin.dc.html:230` draws a line's background running behind its
- * timestamp rather than beside it. A row nothing observed arriving therefore keeps the fill
- * and draws no figure, which is the second of R6's two honesty conditions and is the same
- * answer R5 gives a Block with no role: the absence is of the claim, not of the card.
+ * **The time costs no column, and that is the owner's decision of 2026-11-14.** The design
+ * draws it down the leading edge of a Block's body. R16 put it at the trailing end, because
+ * a terminal has no column to give; the owner overturned that on 2026-09-19 and the grid
+ * was inset by a reserved gutter, about eleven columns of every pane; and the owner then
+ * reversed the overturn after seeing it, because beside a bare prompt the reserved column
+ * is empty and reads as a layout bug. So this is R16's shape again: the figure sits over
+ * the blank cells after a row's text.
+ *
+ * **Three things have to be true and the absence of any one draws nothing.** This window
+ * saw the row arrive (`Tint.at`, the second of R6's two honesty conditions); the row is not
+ * the one the cursor is still filling (`Tint.settled`), whose width is a frame out of date;
+ * and `STAMP_COLUMNS` blank columns follow its text. A row with no room has no figure and
+ * no hover: the arrival of a line that fills the pane is not shown anywhere, which is what
+ * taking the column back costs. The Block's own duration is in its header.
  *
  * Fired by `BufferDecorationRenderer` on every refresh for every decoration on the
  * terminal, on screen or not, so everything here is idempotent writes: no buffer is read,
- * nothing is allocated for a row whose stamp has not changed, and the element is made once.
+ * nothing is allocated for a row whose stamp has not changed, and no element is made for a
+ * row that draws none.
  */
-function paintRowTime(tint: Tint, element: HTMLElement): void {
-  const drawn = childFor(element, "block-card-time");
+function paintRowTime(term: Terminal, tint: Tint, element: HTMLElement): void {
   const at = tint.at;
-  const text = at === null ? "" : formatReceived(at);
-  if (drawn.textContent !== text) {
-    drawn.textContent = text;
-    // **The naming R6's overturn made a condition, on the figure itself.** Eight digits in
-    // a terminal read as the program's own clock unless something says otherwise, and this
-    // is the only surface in the well that can say it where the figure is. The stylesheet
-    // gives this element pointer events back so the sentence is reachable; `mousedown`
-    // still reaches xterm, which listens on `.xterm` and therefore on every ancestor of
-    // this, so a selection that starts beside it works exactly as it does over a bare row.
-    if (text === "") drawn.removeAttribute("title");
-    else {
-      drawn.title = `Tervin received this line at ${text}. That is when it reached this window, not when the program wrote it.`;
-    }
+  const room = tint.settled && term.cols - tint.used >= STAMP_COLUMNS;
+  if (at === null || !room) {
+    // Removed rather than emptied: an empty element with pointer events is a hover target
+    // that says nothing. One lookup, for the reason the band's removal is.
+    [...element.children].find((child) => child.classList.contains("block-card-time"))?.remove();
+    return;
   }
-  // The written value rather than the computed one, because reading `style.background`
-  // back gives the colour in a notation the `#RRGGBB` this module deals in never compares
-  // equal to, and the comparison exists only to keep an every-frame callback from writing
-  // on every frame.
-  if (drawn.dataset.ground !== tint.ground) {
-    drawn.dataset.ground = tint.ground;
-    drawn.style.background = tint.ground;
-  }
+  const drawn = childFor(element, "block-card-time");
+  const text = formatReceived(at);
+  if (drawn.textContent === text) return;
+  drawn.textContent = text;
+  // **The naming R6's overturn made a condition, on the figure itself.** Eight digits in
+  // a terminal read as the program's own clock unless something says otherwise, and this
+  // is the only surface in the well that can say it where the figure is. The stylesheet
+  // gives this element pointer events back so the sentence is reachable; `mousedown`
+  // still reaches xterm, which listens on `.xterm` and therefore on every ancestor of
+  // this, so a selection that starts on it works as it does over a bare row.
+  drawn.title = `Tervin received this line at ${text}. That is when it reached this window, not when the program wrote it.`;
 }
 
 /**
  * Carry a diff row's ground from its last glyph to the card's trailing edge.
  *
- * **This is the half of the old stamp element that did not move with the stamp, and that
- * separation is the whole of what R16's overturn asks the implementer to get right.** A
+ * **A second element beside the stamp, and never the same one.** A
  * diff row's ground is a cell colour override, and xterm's DOM renderer trims each row to
  * `getNoBgTrimmedLength()` and emits no span after it — so under that renderer, which is
  * the rung the GPU fallback ladder actually lands on, a diff's green stops at the text
- * where WebGL's `RectangleRenderer` paints every column. Moving this to the leading edge
- * with the figure would have taken the fix away from the edge it exists for.
+ * where WebGL's `RectangleRenderer` paints every column. The stamp is drawn over it,
+ * above it in the stacking order, on a diff row that has room for one.
  *
  * **Only on a diff row**, and only once the row has been read a second time. See
  * `Tint.banded` for the first — an opaque band over an ordinary row's trailing cells would
@@ -776,10 +807,10 @@ function paintRowBand(term: Terminal, tint: Tint, element: HTMLElement): void {
   }
 }
 
-/** Draw this row's gutter and its trailing band whenever xterm refreshes its decoration. */
+/** Draw this row's time and its trailing band whenever xterm refreshes its decoration. */
 function watchRowTime(term: Terminal, tint: Tint): void {
   tint.decoration.onRender((element) => {
-    paintRowTime(tint, element);
+    paintRowTime(term, tint, element);
     paintRowBand(term, tint, element);
   });
 }

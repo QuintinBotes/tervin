@@ -454,11 +454,23 @@ describe("the production bundle", () => {
     // which fetches nothing and declares no face.
     const manifest = JSON.parse(
       readFileSync(join(dir, ".vite", "manifest.json"), "utf8"),
-    ) as Record<string, { isEntry?: boolean; css?: string[] }>;
-    const entrySheet = Object.values(manifest).find((chunk) => chunk.isEntry)?.css?.[0];
-    if (!entrySheet) throw new Error("the manifest names no stylesheet for the entry");
+    ) as Record<string, { isEntry?: boolean; css?: string[]; imports?: string[] }>;
+    // `index.html` by name, and every sheet its static imports carry as well. The quick
+    // terminal's page is a second entry, so the CSS both pages import (`fonts.css` and
+    // `base.css`) is emitted once in a shared chunk that `index.html` links beside its own.
+    const entrySheets: string[] = [];
+    const visit = (key: string, seen: Set<string>) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      // Imports first, which is the order the built page links them in and so the
+      // cascade order the check below on `:root` is about.
+      for (const imported of manifest[key]?.imports ?? []) visit(imported, seen);
+      entrySheets.push(...(manifest[key]?.css ?? []));
+    };
+    visit("index.html", new Set());
+    if (entrySheets.length === 0) throw new Error("the manifest names no stylesheet for the entry");
     return {
-      css: readFileSync(join(dir, entrySheet), "utf8"),
+      css: entrySheets.map((sheet) => readFileSync(join(dir, sheet), "utf8")).join("\n"),
       // Every sheet the build wrote. A `url()` in a lazily loaded one is still a fetch
       // from CSS, so the census below is over all of them and not only the entry's.
       everyCss: sheets.map((name) => readFileSync(join(assets, name), "utf8")).join("\n"),

@@ -19,6 +19,10 @@
  * amber among a column of configuration rows, and the bar draws it red, because in the
  * chrome amber means *something is waiting on you* and nothing here is.
  *
+ * **Under quiet chrome only the red dot is drawn.** Green and muted both say nothing is
+ * wrong, which is what an absent dot says in a bar where every other field is absent when
+ * it has nothing to report. A lost daemon is never hidden by a preference.
+ *
  * Nothing is drawn before the environment has arrived. A muted dot then would say "this
  * window owns its panes", which is a claim about a read that has not answered.
  */
@@ -38,7 +42,9 @@ function health(supervisor: api.SupervisorStatus): { tone: string; says: string 
 
 export function HealthDot() {
   const supervisor = useWorkspace((s) => s.environment?.supervisor ?? null);
+  const quiet = useWorkspace((s) => s.appearance.quietChrome);
   if (!supervisor) return null;
+  if (quiet && !supervisor.lost) return null;
 
   const { tone, says } = health(supervisor);
   return (

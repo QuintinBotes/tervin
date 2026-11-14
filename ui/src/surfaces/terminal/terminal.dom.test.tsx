@@ -115,14 +115,14 @@ describe("the surface's three columns", () => {
     // window. Mounting a `TerminalPane` opens a PTY, so a tab nobody has looked at has no
     // pane in the document at all: `everShown` in `TerminalSurface` is what holds that.
     //
-    // It matters because of where a launch lands. Every window opens on Board, restore or
-    // not, which `lib/store.ts` decided and says beside the field; so after a restart the
-    // panes are in the store and none of them is in the document until somebody presses
-    // ⌘1. `persistence.e2e.ts` counted panes before it did, read zero, and reported "the
-    // restored session opened no panes" about a restore that had worked.
+    // It mattered most while every window opened on Board: after a restart the panes were
+    // in the store and none of them was in the document until somebody pressed ⌘1, and
+    // `persistence.e2e.ts` counted panes before it did, read zero, and reported "the
+    // restored session opened no panes" about a restore that had worked. A launch opens on
+    // the Terminal now, and the rule is unchanged for a window that is anywhere else.
     //
-    // Board rather than the harness's terminal default, because the shipped default is the
-    // whole of what this is about.
+    // Board rather than the harness's terminal default, because a surface that is not the
+    // Terminal is the whole of what this is about.
     act(() => useWorkspace.setState({ surface: "board" }));
     const { container } = await mountApp();
     expect(useWorkspace.getState().tabs.length).toBeGreaterThan(0);

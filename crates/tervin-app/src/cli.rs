@@ -69,6 +69,11 @@ pub const THREAD_FLAG: &str = "--thread";
 /// The word that prints the manual page, answered by [`run_subcommand`].
 pub const WORD_MCP: &str = "mcp";
 
+/// The word that opens a page on this machine in a process of its own; `preview.rs`
+/// dispatches on it.
+pub const WORD_PREVIEW: &str = "preview";
+pub const VERB_PREVIEW_OPEN: &str = "open";
+
 pub const WORD_MAN: &str = "man";
 /// The word that prints a completion script, answered by [`run_subcommand`].
 pub const WORD_COMPLETIONS: &str = "completions";
@@ -362,8 +367,30 @@ pub static MCP: WordSpec = WordSpec {
     verbs: &[],
 };
 
+/// `tervin preview`, whose dispatch lives in `preview.rs`.
+///
+/// One verb, so the word can gain others without changing what `open` means. The
+/// sentences say the three things the window holds to, because a person deciding
+/// whether to point it at something reads them here.
+pub static PREVIEW: WordSpec = WordSpec {
+    word: WORD_PREVIEW,
+    sentence: "a page on this machine in a window and a process of its own, which can \
+               reach nothing that belongs to Tervin",
+    verbs: &[VerbSpec {
+        verb: VERB_PREVIEW_OPEN,
+        flags: &[],
+        operands: &[OperandSpec {
+            value: "<address>",
+            required: true,
+        }],
+        sentence: "open a port, a host and port, or a whole address on localhost or \
+                   a loopback address; links off this machine are refused, and no \
+                   cookie or storage is kept when the window closes",
+    }],
+};
+
 /// Every word the binary answers before the app starts. The one list.
-pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &MAN, &COMPLETIONS];
+pub static SURFACE: &[&WordSpec] = &[&DAEMON, &CTL, &MCP, &PREVIEW, &MAN, &COMPLETIONS];
 
 /// A flag that answers and exits instead of opening the workspace.
 pub struct FlagWord {
@@ -1262,7 +1289,14 @@ mod tests {
         let words: Vec<&str> = SURFACE.iter().map(|w| w.word).collect();
         assert_eq!(
             words,
-            vec![WORD_DAEMON, WORD_CTL, WORD_MCP, WORD_MAN, WORD_COMPLETIONS]
+            vec![
+                WORD_DAEMON,
+                WORD_CTL,
+                WORD_MCP,
+                WORD_PREVIEW,
+                WORD_MAN,
+                WORD_COMPLETIONS
+            ]
         );
         let daemon_verbs: Vec<&str> = DAEMON.verbs.iter().map(|v| v.verb).collect();
         assert_eq!(daemon_verbs, vec![VERB_START, VERB_STATUS, VERB_STOP]);

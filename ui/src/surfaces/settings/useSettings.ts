@@ -360,6 +360,8 @@ export function notifyKey(rowId: string): keyof api.NotificationPrefs | null {
       return "approval";
     case "notify_thread_end":
       return "threadEnd";
+    case "notify_program":
+      return "program";
     // Every other row, including the two notification rows that are stated absences.
     default:
       return null;

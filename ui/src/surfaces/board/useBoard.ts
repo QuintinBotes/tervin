@@ -1,8 +1,8 @@
 /**
  * The Board's hook: the cards, the counts, and every sentence the surface says.
  *
- * Board is the home surface, since `store.ts` opens every launch on it, so this is the first
- * thing in the product that has to answer "what is going on" without being asked. That
+ * Board is the surface that answers "what is going on" without being asked, and it was
+ * what every launch opened on until `store.ts` moved the launch to the Terminal. That
  * makes it the surface where a number nobody measured does the most damage, and most of
  * what is written below is about refusing to draw one.
  *
@@ -384,7 +384,7 @@ export function useBoard(): BoardView {
    *
    * React's own "adjust state when a value changes" pattern, and it is here rather than in
    * an effect because an effect runs *after* a frame: the previous project's cards would be
-   * drawn once, with their menus openable, on the surface the window opens on. Clearing
+   * drawn once, with their menus openable. Clearing
    * during render means there is no frame in which a stale card exists.
    *
    * **Keyed on the switch as well as on the root, and the switch is the half that matters.**
@@ -476,7 +476,7 @@ export function useBoard(): BoardView {
 
   // Read on mount, and again whenever the project changes. Not a poll: a card changes when
   // somebody moves it, and a board that re-read every second would be a read nobody asked
-  // for on the surface every launch opens on.
+  // for.
   useEffect(() => {
     // Both say *when* to read and neither says what to read: the query is scoped in the
     // host, and a project named on this side would be a second answer to a question the

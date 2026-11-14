@@ -108,4 +108,41 @@ describe("the notice a proposed plan writes", () => {
     ).toBeNull();
     expect(planReadyNotice(unbound)).toBe("A plan is ready for your decision. Open the Specs surface.");
   });
+
+  it("is_said_once_when_a_second_plan_arrives_before_the_first_is_dismissed", () => {
+    useWorkspace.setState({ threads: {}, heldThreadEvents: {}, notices: [] });
+    useWorkspace.getState().upsertThread({
+      id: "thr_plans",
+      profileId: "claude",
+      runtimeId: "claude-code",
+      title: "two plans",
+      state: "starting",
+      events: [],
+      capabilities: null,
+      permissions: null,
+      info: null,
+    });
+    const proposed = (id: string) =>
+      useWorkspace.getState().appendThreadEvent({
+        id,
+        thread_id: "thr_plans",
+        ts: "2026-11-14T09:00:00Z",
+        agent: { runtime_id: "claude-code", display_name: "Claude Code", tier: "structured" },
+        project: "/repo",
+        cwd: "/repo",
+        summary: "Proposed a plan",
+        raw: null,
+        links: [],
+        payload: { type: "plan.proposed", steps: [] },
+      });
+
+    proposed("plan-1");
+    proposed("plan-2");
+
+    // The rail keys and clears its rows by their text: the same sentence twice is two
+    // rows it cannot tell apart, and one dismissal that removes both.
+    const sentence = planReadyNotice(useWorkspace.getState());
+    expect(useWorkspace.getState().notices.filter((n) => n === sentence)).toHaveLength(1);
+    expect(useWorkspace.getState().threads["thr_plans"]?.events).toHaveLength(2);
+  });
 });

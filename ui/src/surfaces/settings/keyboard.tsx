@@ -48,6 +48,48 @@ import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
  */
 const HOTKEY_RECORDING = "hotkey.summon";
 
+/** One of the host's two chord slots, and everything this field needs to draw it. */
+interface ChordSlot {
+  /** What `recordingBinding` holds while this slot is being recorded. */
+  recording: string;
+  /** The prefix of every test id the field draws, so the two fields never share one. */
+  testId: string;
+  label: string;
+  hint: string;
+  /** What a recording asks for, named so two recorders on one page cannot be confused. */
+  prompt: string;
+  status: () => Promise<api.HotkeyStatus>;
+  set: (accelerator: string | null) => Promise<api.HotkeyStatus>;
+}
+
+const SUMMON_SLOT: ChordSlot = {
+  recording: HOTKEY_RECORDING,
+  testId: "hotkey",
+  label: t("settings.label.globalHotkey"),
+  hint: t("settings.hotkey.hint"),
+  prompt: "Press the chord for the global hotkey. Escape cancels.",
+  status: () => api.hotkeyStatus(),
+  set: (accelerator) => api.hotkeySet(accelerator),
+};
+
+/**
+ * The quick terminal's chord. A second slot rather than a second kind of field: the host
+ * holds both the same way, and each draws its own status, so a refusal of one is never
+ * read as the state of the other. The host refuses the summon chord's own chord here with
+ * a sentence, and this field shows that sentence like any other refusal.
+ */
+const QUICK_SLOT: ChordSlot = {
+  recording: "hotkey.quick",
+  testId: "quick-hotkey",
+  label: t("settings.label.quickTerminalHotkey"),
+  hint: t("settings.quickHotkey.hint"),
+  prompt: "Press the chord for the quick terminal. Escape cancels.",
+  status: () => api.quickTerminalStatus(),
+  set: (accelerator) => api.quickTerminalSetChord(accelerator),
+};
+
+const CHORD_SLOTS = [SUMMON_SLOT, QUICK_SLOT];
+
 /**
  * The system-wide chord that summons the window.
  *
@@ -69,17 +111,17 @@ const HOTKEY_RECORDING = "hotkey.summon";
  * `reservedByTerminal`: the user is told what they are taking, and takes it if they
  * want it.
  */
-function GlobalHotkeyField() {
+function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
   const s = useWorkspace();
-  const recording = s.recordingBinding === HOTKEY_RECORDING;
+  const recording = s.recordingBinding === slot.recording;
   const [status, setStatus] = useState<api.HotkeyStatus | null>(null);
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [note, setNote] = useState<{ tone: "refused" | "taken"; text: string } | null>(null);
 
   useEffect(() => {
     let live = true;
-    void api
-      .hotkeyStatus()
+    void slot
+      .status()
       .then((next) => {
         if (live) setStatus(next);
       })
@@ -89,18 +131,18 @@ function GlobalHotkeyField() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [slot]);
 
   // Only ours. `KeysSection` clears its own on unmount for the same reason, which is that a
   // recording left set is a workspace whose keyboard answers nothing, and clearing
   // unconditionally here would cancel a binding recording that had just started.
   useEffect(
     () => () => {
-      if (useWorkspace.getState().recordingBinding === HOTKEY_RECORDING) {
+      if (useWorkspace.getState().recordingBinding === slot.recording) {
         useWorkspace.getState().setRecordingBinding(null);
       }
     },
-    [],
+    [slot],
   );
 
   useEffect(() => {
@@ -138,8 +180,8 @@ function GlobalHotkeyField() {
         useWorkspace.getState().keybindings,
         useWorkspace.getState().customKeybindings,
       );
-      void api
-        .hotkeySet(accelerator)
+      void slot
+        .set(accelerator)
         .then((next) => {
           setStatus(next);
           setNote(
@@ -164,22 +206,22 @@ function GlobalHotkeyField() {
 
     window.addEventListener("keydown", capture, { capture: true });
     return () => window.removeEventListener("keydown", capture, { capture: true });
-  }, [recording]);
+  }, [recording, slot]);
 
   const accelerator = status?.accelerator ?? null;
   const chord = accelerator === null ? null : chordFromAccelerator(accelerator);
 
   return (
     <Group
-      label={t("settings.label.globalHotkey")}
+      label={slot.label}
       // Unset until you set one, and the reason is a comment now: a hotkey chosen on
       // your behalf takes the chord from whatever already had it without asking, which
       // argues for the default rather than telling a reader anything about pressing
       // Record. "Not set" is drawn in the control's own column either way.
-      hint={t("settings.hotkey.hint")}
+      hint={slot.hint}
     >
       <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span data-testid="hotkey-chord" className="row" style={{ gap: "var(--sp-2)" }}>
+        <span data-testid={`${slot.testId}-chord`} className="row" style={{ gap: "var(--sp-2)" }}>
           {unreadable !== null ? (
             <span className="meta tone-red">The host could not be asked: {unreadable}</span>
           ) : status === null ? (
@@ -212,7 +254,7 @@ function GlobalHotkeyField() {
             variant="ghost"
 
             size="inline"
-            testId="hotkey-record"
+            testId={`${slot.testId}-record`}
             onClick={() => {
               const store = useWorkspace.getState();
               if (recording) {
@@ -220,7 +262,7 @@ function GlobalHotkeyField() {
                 return;
               }
               setNote(null);
-              store.setRecordingBinding(HOTKEY_RECORDING);
+              store.setRecordingBinding(slot.recording);
             }}
           >
             {recording ? "Cancel" : "Record"}
@@ -234,11 +276,11 @@ function GlobalHotkeyField() {
             variant="ghost"
 
             size="inline"
-            testId="hotkey-clear"
+            testId={`${slot.testId}-clear`}
             onClick={() => {
               setNote(null);
-              void api
-                .hotkeySet(null)
+              void slot
+                .set(null)
                 .then(setStatus)
                 .catch((e: unknown) => setNote({ tone: "refused", text: describeError(e) }));
             }}
@@ -249,15 +291,15 @@ function GlobalHotkeyField() {
       </div>
 
       {recording && (
-        <div className="meta" data-testid="hotkey-recording">
-          Press the chord for the global hotkey. Escape cancels.
+        <div className="meta" data-testid={`${slot.testId}-recording`}>
+          {slot.prompt}
         </div>
       )}
 
       {note && (
         <div
           className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
-          data-testid="hotkey-note"
+          data-testid={`${slot.testId}-note`}
           style={{ textWrap: "pretty" }}
         >
           {note.text}
@@ -265,7 +307,7 @@ function GlobalHotkeyField() {
       )}
 
       {status?.registered && (
-        <div className="meta" data-testid="hotkey-caveat" style={{ textWrap: "pretty" }}>
+        <div className="meta" data-testid={`${slot.testId}-caveat`} style={{ textWrap: "pretty" }}>
           {/* The caveat and the way to settle it. What went between them is the
               mechanism: a combination the system keeps for itself can be accepted and
               then swallowed before any application sees it, and Tervin cannot observe
@@ -742,7 +784,8 @@ export function KeysSection() {
     // has one switch and all three recorders need it off, and each answers its own
     // value, so those two are left alone here.
     if (!binding) {
-      if (recording !== HOTKEY_RECORDING && recording !== CUSTOM_RECORDING) stop();
+      if (!CHORD_SLOTS.some((slot) => slot.recording === recording) && recording !== CUSTOM_RECORDING)
+        stop();
       return;
     }
 
@@ -808,7 +851,8 @@ export function KeysSection() {
     <div className="col" style={{ gap: "var(--sp-5)" }}>
       {/* First, because it is the only chord here that works when Tervin does not have
           the keyboard, and the only one whose absence is the shipped default. */}
-      <GlobalHotkeyField />
+      <GlobalHotkeyField slot={SUMMON_SLOT} />
+      <GlobalHotkeyField slot={QUICK_SLOT} />
 
       {KEY_CONTEXTS.map(([context, label, hint]) => (
         <Group key={context} label={label} hint={hint}>

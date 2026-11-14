@@ -32,7 +32,8 @@ import {
   type SplitDirection,
 } from "../lib/panes";
 import { beginAxisDrag } from "../lib/drag";
-import { clampPaneDim, useKeymap, useWorkspace } from "../lib/store";
+import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { TerminalPane } from "./TerminalPane";
 
 interface Props {
@@ -149,6 +150,8 @@ function PaneLeaf({
   const exited = useWorkspace((s) => s.panes[paneId]?.exited ?? false);
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
   const dim = useWorkspace((s) => clampPaneDim(s.appearance.inactivePaneDim));
+  // The pane with the keyboard is already being looked at, so it draws no ring.
+  const wantsYou = useWorkspace((s) => !active && paneWantsYou(s, paneId));
   // Null once the action has been unbound, and the notice then stops at "Process
   // exited." A pane carries no close control of its own, so with the chord gone the
   // only route left is closing the tab — which is a worse sentence to write than none,
@@ -176,7 +179,11 @@ function PaneLeaf({
       // rotor beside the four the whole workspace has, and the shape of the window would
       // be lost in the list of its panes.
       role="group"
-      aria-labelledby={paneNameId(paneId)}
+      // The ring is drawn and so is silent: the words join the pane's name only while
+      // it is asking, so entering the group says which pane wants someone.
+      aria-labelledby={
+        wantsYou ? `${paneNameId(paneId)} ${paneNameId(paneId)}-waiting` : paneNameId(paneId)
+      }
       // The focused pane is marked by a hairline, not a glow or a shadow — and what that
       // hairline is lives in `base.css`'s `[data-pane][data-focused]` rule, which carries
       // the argument for its weight, its offset and its colour. This is the state only.
@@ -190,7 +197,15 @@ function PaneLeaf({
       // `undefined` rather than `false`, because React renders the boolean as
       // `data-focused="false"` and an attribute selector would match it.
       data-focused={active || undefined}
+      data-wants-you={wantsYou || undefined}
     >
+      {wantsYou && (
+        // `hidden`, which a name computed through `aria-labelledby` still reads, so the
+        // words take no room and the terminal is not resized by a notification.
+        <span id={`${paneNameId(paneId)}-waiting`} hidden>
+          {t("pane.waiting")}
+        </span>
+      )}
       {remote && (
         <div
           className="row pane-bar"

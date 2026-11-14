@@ -652,7 +652,7 @@ export function UniversalSearch() {
         return;
       }
       s.setSurface("terminal");
-      writeToPane(pane, command);
+      if (writeToPane(pane, command) === "notOneLine") s.pushNotice(t("app.notice.notOneLine"));
     };
 
     // The one group this process answers itself rather than asking the host for. Written

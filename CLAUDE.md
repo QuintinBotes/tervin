@@ -293,27 +293,35 @@ Breaking one of these looks harmless and is not.
   taken on 19.2.8 under jsdom; it fails when React changes rather than when Tervin does,
   which is precisely the event that would put this argument back in question.
   `app.codesplit.test.ts` holds the arrangement in `App.tsx` and the reason written beside
-  each exception; the other two are `UnbuiltSurface`, which is what the two unwritten
-  surfaces are drawn with, and `BoardSurface`, which is the surface `store.ts` opens every
-  launch on and so is what the first chunk has to be able to draw. Both are *inside* the
+  each exception; the other two are `UnbuiltSurface`, which is what the one unwritten
+  surface is drawn with, and `BoardSurface`, which was the surface every launch opened on
+  and has stayed in the first chunk since `store.ts` moved the launch to the Terminal,
+  because nobody has measured the launch with it split out. Both are *inside* the
   boundary and conditional, which is the half the Terminal's exception is not about: what
   the Terminal buys by sitting outside is a pane that is never unmounted. Agents was a
   third exception until phase 2c gave it a `ui/src/surfaces/` folder, and it is lazy now.
-  Runs is lazy too: it is fetched when opened and does not change Board's home marker.
+  Runs is lazy too: it is fetched when opened and does not change Board's marker in the
+  entry chunk.
 - **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
-  `App.tsx`, and the surface rail, the tab row, the command palette, the keymap's dispatch
+  `App.tsx`, and the surface rail, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is
   a defect that already happened: the palette built its Surface rows from a literal of its
   own, the copy fell a member behind, and History was the one surface a search could not
   find, while being bound to a chord, drawn in the nav and named in the keymap's action
   table. Two lists cannot disagree if there is one.
 
-  **Five carry `tab: true`, which is a second rendering rather than a second list.**
-  Terminal, Board, Agents, Specs and Settings; `TAB_SURFACES` is that filter, and
-  `shell/TopBar.tsx`'s tab row is what reads it. The rail draws all twelve and the row
-  draws those five, and `marks_the_surface_you_are_on_exactly_once_in_each_rendering` in
-  `shell/shell.dom.test.tsx` walks every surface through both so the two renderings cannot
-  disagree about where you are.
+  **Six carry `primary: true`, which is where on the rail a surface is drawn rather than a
+  second list.** Terminal, Board, Agents, Specs, Review and Settings are drawn; the other
+  six sit under one More disclosure in the same column, and the palette and the chords
+  reach all twelve either way. The top bar's tab row read a `tab` flag here until
+  2026-11-14 and was removed with it: one navigation, and it is the rail. Folding must not
+  hide two things, and `shell/shell.dom.test.tsx` holds both.
+  `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed` walks every
+  surface with More open and closed, because a folded surface you are standing on is still
+  drawn; `says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed` holds
+  that a folded surface's badge is carried by More, count and sentence, rather than lost.
+  **A launch opens on the Terminal**, which is `store.ts`'s default and is every launch
+  rather than a first one, since no surface is persisted.
   **Three files write surface ids a second time, and each of the three is bound back to
   the one list.** `lib/keymap.ts`'s action table writes all twelve and cannot avoid it,
   because `App.tsx` imports that module and the reverse would be a cycle;
@@ -322,15 +330,18 @@ Breaking one of these looks harmless and is not.
   `design/glow/icons.tsx`'s `RAIL_ICONS` writes all twelve as the keys of the glyph table,
   and what binds it is a type rather than a test: `RailIconName` is `keyof typeof
   RAIL_ICONS`, `SurfaceRail.tsx`'s `RailGlyph` takes that parameter, and a surface with no
-  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the two that
-  have nothing behind them, and `empty.dom.test.tsx` fails both ways on it: on an id
+  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the one that
+  has nothing behind it, and `empty.dom.test.tsx` fails both ways on it: on an id
   `SURFACES` does not hold, which nothing would ever reach, and on one `App.tsx` renders a
-  surface for anyway, which would draw the absence over something built. **Two are
-  not built yet**, Overview and Insights, and each says so on its own face
+  surface for anyway, which would draw the absence over something built. **One is
+  not built yet**, Insights, and it says so on its own face
   and names the specification, because a surface missing from the rail is this defect and
-  one that switches to a blank rectangle is a silent disabled control. Ten are built:
+  one that switches to a blank rectangle is a silent disabled control. Eleven are built:
   Board and Runs left `UNBUILT` when phase 3 built each surface, because leaving its
-  entry behind paints an absence over something built.
+  entry behind paints an absence over something built. Overview left on 2026-11-14: it is
+  lazy, it is drawn from reads that already existed (`gate_list`, `task_list`,
+  `ledger_recent`, `path_index_status`) and this window's Threads, and it names on its own
+  face the one section it does not draw, Recent verdicts, which waits on a command.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no
@@ -454,6 +465,17 @@ painting the alt-screen value all the time, so it had nowhere darker to go and `
 arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
 now sits *above* `panel`, and under Glow it sits above the page. That is the trade, and
 DESIGN.md argues it where the table is.
+
+**Quiet chrome is on by default and may hide only a readout.** `appearance.quietChrome`
+takes the token line and a daemon dot that is not red out of the top bar, and the tool
+versions, the model, the cost, the disclosure level and the machine load out of the status
+bar. It never takes anything waiting on you, anything amber or red, a live region or a
+control: `never_hides_a_lost_daemon` and
+`keeps_both_live_regions_the_bell_and_the_palette_pill_while_quiet` in
+`shell/shell.dom.test.tsx`, and
+`keeps_the_fault_the_agents_phrase_the_thread_state_and_the_controls_while_quiet` in
+`shell/statusbar.dom.test.tsx`. A new field in either band is shown unless it is argued
+onto that list.
 
 **Gradient and glow encode state and focus only.** An idle, unselected, not-running element
 carries neither, and glass is honest about where it shows: blur over a flat background is

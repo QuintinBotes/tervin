@@ -31,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import type * as api from "../lib/api";
-import { SURFACES, TAB_SURFACES } from "../App";
+import { SURFACES } from "../App";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 
 /**
@@ -370,20 +370,22 @@ function panePointedAt(cwd: string): void {
     }
   });
 
-  it("draws_the_five_of_the_twelve_the_tab_row_takes_and_draws_them_in_tab_order", () => {
-    // `TAB_SURFACES` is the second rendering of the one list rather than a list of its
-    // own, and phase 2b's whole claim is that the two cannot disagree. Asserted on the
-    // derivation because the row that draws it arrives in Task 2: what has to be true
-    // first is that there is one filter and it answers the specification's five.
-    expect(TAB_SURFACES.map((surface) => surface.id)).toEqual([
+  it("marks_six_of_the_twelve_primary_and_draws_no_tab_row_from_them", async () => {
+    // `primary` is where on the rail a surface sits rather than a list of its own, so the
+    // six are a filter of the one list and the count of twelve does not move. The tab row
+    // that read a flag here is gone: one navigation, and it is the rail.
+    expect(SURFACES).toHaveLength(12);
+    expect(SURFACES.filter((surface) => surface.primary).map((surface) => surface.id)).toEqual([
       "terminal",
       "board",
       "agents",
       "specs",
+      "review",
       "settings",
     ]);
-    // A subset of the same objects, not copies of them.
-    for (const surface of TAB_SURFACES) expect(SURFACES).toContain(surface);
+
+    await mountApp();
+    expect(document.querySelector('[data-testid="zone-topbar-left"] [role="tab"]')).toBeNull();
   });
 
   it("marks_settings_in_the_switcher_like_every_other_surface", async () => {
