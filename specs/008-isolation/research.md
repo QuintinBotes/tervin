@@ -110,3 +110,13 @@ with that as its note.
 - gVisor under Docker Desktop for Mac. `runsc` is a Linux runtime; whether it can be registered
   in the Docker Desktop VM at all was not tested.
 - The Debug Diagnostics panel (spec 016 row E7) was not looked for; no task here draws it.
+
+## Addendum, 2026-11-14, later the same day
+
+R2.1 above is out of date. The owner installed OrbStack after this file was written:
+`/usr/local/bin/docker` and `/usr/local/bin/kubectl` are links into `/Applications/OrbStack.app`,
+and `docker version` answers server 29.8.2, linux/arm64. So the docker-backed tests in `tasks.md`
+can run on this machine and T006 ("which machine runs them") is answered: this one. `docker info`
+lists `runc`; whether `runsc` can be registered under OrbStack is still unobserved, so the gVisor
+tier stays as T007 leaves it. A Kubernetes context named `orbstack` exists (spec 047); whether a
+cluster answers behind it was not checked.
