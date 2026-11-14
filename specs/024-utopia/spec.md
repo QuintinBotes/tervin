@@ -5,9 +5,9 @@
 behind 71); the owner's running instance (`utopia-app-1` on `ghcr.io/deeplethe/utopia:0.1.0-rc9`,
 `utopia-db-1` on `pgvector/pgvector:pg16`, loopback 1516/1517); the owner's "can we build it
 locally?"; ruling 16 (the sidecar); docs/research/2026-11-03-factory/best-of.md section 9 (what held then). Rewritten
-2026-11-03 against `f4d0a10`. `U:` paths are in `~/Projects/utopia` at `cda3747` (`v0.1.0-rc9-3`);
+2026-11-03 against `4a5c3a9`. `U:` paths are in `~/Projects/utopia` at `cda3747` (`v0.1.0-rc9-3`);
 `rc9:` is `git show v0.1.0-rc9:<path>`, the tag the running image carries; `D:n` is a line of
-`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`.
+`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`.
 
 ## Context
 

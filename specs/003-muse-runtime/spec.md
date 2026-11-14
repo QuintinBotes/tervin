@@ -1,7 +1,7 @@
 # Feature Specification: Muse Code runtime adapter
 
 **Feature Branch**: `003-muse-runtime`
-**Created**: 2026-11-03 (rewritten 2026-11-03 against `f4d0a10`)
+**Created**: 2026-11-03 (rewritten 2026-11-03 against `4a5c3a9`)
 **Status**: Draft
 **Input**: "Build for Claude, Codex and Muse so it works everywhere and Tervin is the main surface and terminal."
 

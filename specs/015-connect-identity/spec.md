@@ -1,11 +1,11 @@
 # Feature Specification: Connectors, notifications and identity
 
-**Feature Branch**: `015-connect-identity` | **Created**: 2026-11-03 | **Status**: Draft, rewritten 2026-11-03 against `f4d0a10`
+**Feature Branch**: `015-connect-identity` | **Created**: 2026-11-03 | **Status**: Draft, rewritten 2026-11-03 against `4a5c3a9`
 **Input**: v3 spec section 9 Connect and 8.5 IPC (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:306-309,281-288`); phase 8 items `docs/superpowers/TODO.md:350-354`; parity finding 6 (Integrations drawn as Connected); the design's Integrations, Notifications and Team panels and the bell sheet.
 
 ## Context
 
-Every sentence here is true of the tree at `f4d0a10`.
+Every sentence here is true of the tree at `4a5c3a9`.
 
 1. **No connector exists.** `ls crates` is eleven crates and no `tervin-connect`; `grep -rni "github app|slack|webhook|jira|sso|scim|oidc|saml|smtp" crates --include=*.rs` hits only a sample workflow's description (`crates/block-engine/src/workflow.rs:515`) and prose. Dependants already cite this spec for the transport: 001 (`specs/001-factory-pipeline/spec.md:14,67,174,178,306,317`, issues over "015's hand-written HTTP fixture"), 013 US5 (`specs/013-review-in-full/spec.md:206-219`, PR creation and the Launchpad, "the send is 015 US1's"), 012 (`specs/012-coordinator/spec.md:26`, the webhook rows), 030 (`specs/030-steer-routines-remote/spec.md:254`, event routines read this spec's poll), 004 (`specs/004-cross-host-plugins/spec.md:109`, the MCP connectors row is this spec's), 009 (`specs/009-providers/spec.md:66`, `prices.toml`).
 2. **`reqwest` is used in two files, and a test enumerates every network site.** `OUTBOUND` in `crates/tervin-app/tests/nothing_leaves_this_machine.rs:168-252` lists six sites (the two `reqwest` files under `crates/agent-runtime/src/local/`, the ssh probe, ssh panes, ssh forwards and the test-only sshd fixture) and is keyed on file and construct in both directions, so a new `reqwest` site fails the build until it is listed with what it reaches and carries. The webview reaches nothing: `connect-src 'self' ipc: http://ipc.localhost` (`crates/tervin-app/tauri.conf.json:39`), held by `the_production_csp_cannot_reach_off_this_machine` (`crates/tervin-app/tests/capability_surface.rs:499`). Every connector call is therefore Rust behind an IPC command.
@@ -25,7 +25,7 @@ Every sentence here is true of the tree at `f4d0a10`.
 
 ## Design authority
 
-Design = `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`. The three panels sit in Settings' one stacked page in the design's order (ruling 3; the page is 016's, the rows are this spec's). Renderer: section box D:281, header D:282, empty text D:283, row D:286, tag D:288, main D:290, sub D:291, meta D:296, pill D:297, 32px button D:298; defaults D:1277 (row), D:1472 (section). Settings blurb D:1273.
+Design = `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`. The three panels sit in Settings' one stacked page in the design's order (ruling 3; the page is 016's, the rows are this spec's). Renderer: section box D:281, header D:282, empty text D:283, row D:286, tag D:288, main D:290, sub D:291, meta D:296, pill D:297, 32px button D:298; defaults D:1277 (row), D:1472 (section). Settings blurb D:1273.
 
 | Slot | The design draws | What the slot shows, and when |
 |---|---|---|

@@ -150,36 +150,36 @@ describe("the sentence every number is qualified by", () => {
   it("names the machine, the commit, the xterm and the renderer", () => {
     const line = methodLine({
       machine: "Apple Silicon, macOS 26.6.2",
-      commit: "d50f577",
+      commit: "51b2d29",
       xterm: "6.0.0",
       renderer: "webgl",
     });
     expect(line).toContain("Apple Silicon, macOS 26.6.2");
-    expect(line).toContain("commit d50f577");
+    expect(line).toContain("commit 51b2d29");
     expect(line).toContain("@xterm/xterm 6.0.0");
     expect(line).toContain("webgl renderer");
   });
 
   it("refuses a field it was not given, rather than printing a sentence with a hole in it", () => {
     expect(() =>
-      methodLine({ machine: "", commit: "d50f577", xterm: "6.0.0", renderer: "webgl" }),
+      methodLine({ machine: "", commit: "51b2d29", xterm: "6.0.0", renderer: "webgl" }),
     ).toThrow(/cannot omit machine/);
     expect(() =>
-      methodLine({ machine: "a laptop", commit: "d50f577", xterm: " ", renderer: "webgl" }),
+      methodLine({ machine: "a laptop", commit: "51b2d29", xterm: " ", renderer: "webgl" }),
     ).toThrow(/cannot omit xterm/);
   });
 
   it("carries an instrument note when there is one and says nothing when there is not", () => {
     const bare = methodLine({
       machine: "a laptop",
-      commit: "d50f577",
+      commit: "51b2d29",
       xterm: "6.0.0",
       renderer: "webgl",
     });
     expect(bare.endsWith("webgl renderer.")).toBe(true);
     const noted = methodLine({
       machine: "a laptop",
-      commit: "d50f577",
+      commit: "51b2d29",
       xterm: "6.0.0",
       renderer: "webgl",
       note: "a temporary page hook, reverted",
@@ -299,7 +299,7 @@ describe("the file a run leaves its readings in", () => {
     const file = path.join(out, "well.json");
     const method = methodLine({
       machine: "a laptop",
-      commit: "d50f577",
+      commit: "51b2d29",
       xterm: "6.0.0",
       renderer: "webgl",
     });
@@ -337,7 +337,7 @@ describe("the file a run leaves its readings in", () => {
     const file = path.join(out, "two-forms.json");
     const method = methodLine({
       machine: "a laptop",
-      commit: "50df1f9",
+      commit: "421f65f",
       xterm: "6.0.0",
       renderer: "webgl",
     });

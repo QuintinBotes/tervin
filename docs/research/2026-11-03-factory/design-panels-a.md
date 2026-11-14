@@ -1,14 +1,14 @@
 # Design panels, part A: Overview, Agents, Specs, Review, Runs — verbatim extraction and diff against the tree
 
 Read-only research, 2026-11-03. Every design fact is from
-`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at commit `adfdf4a` (2026-09-20
+`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at commit `7525980` (2026-09-20
 18:49, "The design file is the one the owner is editing"; `git log --follow` shows two commits,
-`8e3f446` then `adfdf4a`). Every tree fact is from the working tree at `f4d0a10`.
+`6cedebf` then `7525980`). Every tree fact is from the working tree at `4a5c3a9`.
 
 ## 0. Two facts the controller should know before the tables
 
 **The 2026-09-19 inventory is one design commit stale.** `docs/research/2026-09-19-design-screen-inventory.md`
-was written at `60a0070` against `8e3f446`. `git diff 8e3f446 adfdf4a -- Tervin.dc.html` (520+, 54-)
+was written at `bc99974` against `6cedebf`. `git diff 6cedebf 7525980 -- Tervin.dc.html` (520+, 54-)
 adds three panel sections the inventory does not list: Runs gained **"Checkpoints on run_T1"**
 (diff +724) and **"Replay"** (+730), Review gained **"Merge queue"** (+741), and the Review
 **Overlap** row was reworded and made clickable (-739/+740). The inventory's "What each surface
@@ -405,7 +405,7 @@ plus a file-level caveat (`:137-139`).
 | "Merging this first will make that agent rebase." | **honesty conflict** | a prediction; the tree has no queue that rebases (§5.4). Honest sub: `"Merging this first leaves that branch behind {merge_target}."` — `merge_target` is on `GateReview` (`api.ts:4616`). |
 | `go` → open the other Thread | measurable | `thread_id` is on the claim. |
 
-### 5.4 Merge queue (lines 1380-1385) — added in `adfdf4a`
+### 5.4 Merge queue (lines 1380-1385) — added in `7525980`
 
 `title: "Merge queue", titleColor: "var(--vi)", border: "rgba(139,92,246,.3)", hasAction: true,
 actLabel: "Merge next", actColor: "var(--gr)", actBorder: "rgba(74,222,128,.45)"`, `act` → toast
@@ -473,7 +473,7 @@ duration or `"not observed"`.
 | Gate column (`"Observed, not gated"`, `"Held, and nobody answered"`, `api.ts:1689-1695`) | keep | the design's row has no gate slot; the honest home is the pill suffix `· observed` or the `sub`. Never drop `enforced_unanswered`. |
 | filters, pagination | drift (addition) | no design slot; spec must keep a bound (`PAGE_SIZE = 50`, `useRuns.ts:9`) and say where "Older runs" lives. |
 
-### 6.2 Checkpoints on run_T1 (lines 1338-1343) — added in `adfdf4a`
+### 6.2 Checkpoints on run_T1 (lines 1338-1343) — added in `7525980`
 
 `title: "Checkpoints on run_T1", titleColor: "var(--vi)", hasAction: true, actLabel: "Rewind in
 Terminal", actColor: "var(--vi)", actBorder: "rgba(139,92,246,.4)"`, `act → _open("t1")`. Rows
@@ -501,7 +501,7 @@ Terminal", actColor: "var(--vi)", actBorder: "rgba(139,92,246,.4)"`, `act → _o
   `tests`/`exit_code` only, no worktree claim; the `live` row from a `running` Block; the action
   `"Rewind in Terminal"` absent (not a dim button) until rewind lands, per `UnbuiltSurface`'s rule.
 
-### 6.3 Replay (lines 1344-1345) — added in `adfdf4a`
+### 6.3 Replay (lines 1344-1345) — added in `7525980`
 
 `title: "Replay", titleColor: "var(--ink2)", hasAction: true, actLabel: "Replay run_T1", actColor:
 "var(--cy)", actBorder: "rgba(34,211,238,.4)"`, `act` → toast `"Replaying from the recorded trace. No

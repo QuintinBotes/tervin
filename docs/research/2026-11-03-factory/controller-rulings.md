@@ -6,9 +6,9 @@ says so, and the final report lists it for the owner.
 
 ## The design
 
-1. **Pixel authority is the repository copy** of `Tervin.dc.html` at `adfdf4a` (the zip the
+1. **Pixel authority is the repository copy** of `Tervin.dc.html` at `7525980` (the zip the
    owner sent today is byte-identical). Cite design lines from *that* file; lines quoted in
-   `docs/research/2026-09-19-design-parity.md` and the sdd lists are stale after `adfdf4a`.
+   `docs/research/2026-09-19-design-parity.md` and the sdd lists are stale after `7525980`.
 2. **Computed-but-unbound values are design intent.** The design's script computes the legend,
    viewNote, the "live, 12m 48s so far" readout, Flagged only / Waiting only, Auto-follow and
    the node role/caption/meter text, and the markup never binds them (research/design-graph.md).
@@ -135,6 +135,6 @@ says so, and the final report lists it for the owner.
     (FR-/Key Entities), `## Success Criteria` (SC-), `## Assumptions`, `## Changes outside this
     repository` (if any), `## Decisions for the owner` (only real decisions; none is fine).
     Mark a decision `[NEEDS CLARIFICATION: ...]` inline where it blocks a requirement.
-20. Every factual sentence is true of the tree at `f4d0a10` today; the premises reports list
+20. Every factual sentence is true of the tree at `4a5c3a9` today; the premises reports list
     what was wrong. A spec that cannot be built from its own text and the files it names is
     not done.

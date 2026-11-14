@@ -1,7 +1,7 @@
 # Host research: what Claude Code offers Tervin for gating and plugins
 
 Read-only, 2026-11-03. Local binary: `claude --version` → `2.1.317 (Claude Code)` at
-`~/.local/bin/claude`. Tervin tree at f4d0a10; the adapter's own recorded
+`~/.local/bin/claude`. Tervin tree at 4a5c3a9; the adapter's own recorded
 verification baseline is 2.1.220 (`crates/agent-runtime/src/instructions.rs:219`) and a live
 observation on 2.1.241 (`crates/agent-runtime/src/claude/mod.rs:248`). Docs fetched from
 code.claude.com on 2026-11-03; every doc claim below names its page. Where a doc page was

@@ -3,7 +3,7 @@
 **Feature Branch**: `011-overview-insights` | **Created**: 2026-11-03 | **Status**: Draft
 **Input**: v3 spec phase 5 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:204,210,280`);
 parity findings 5 and 7 (`docs/research/2026-09-19-design-parity.md:395,432`); `TODO.md:321-323`;
-design `Tervin.dc.html` at `adfdf4a` (D:1263, D:1268, D:1288-1301, D:1356-1368, D:757-762).
+design `Tervin.dc.html` at `7525980` (D:1263, D:1268, D:1288-1301, D:1356-1368, D:757-762).
 
 ## Context
 
@@ -12,7 +12,7 @@ design `Tervin.dc.html` at `adfdf4a` (D:1263, D:1268, D:1288-1301, D:1356-1368, 
    unconditionally, `empty.dom.test.tsx:546-556` records the site and `:2378` the sentence,
    `app.codesplit.test.ts:93-100` keeps the component in the entry chunk, and `CLAUDE.md:328-331`
    and `README.md:71` say "Two are not built yet" and "ten are built". `UnbuiltSurface.tsx:47`
-   still reads "The three"; `:4` was fixed in `60a0070`.
+   still reads "The three"; `:4` was fixed in `bc99974`.
 2. No IPC serves either surface. `insights_series`, `verdict_recent` and any cycle-time query are
    absent from `crates`, `ui/src` (grep, 0 hits); `ui/src/lib/ipc.registered.test.ts:136-152`
    lists today's unwired commands and none of these is among them. Phase 3 emits no events and

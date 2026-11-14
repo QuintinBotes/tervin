@@ -1,6 +1,6 @@
 # Feature Specification: The review and build stack inside Tervin
 
-**Feature Branch**: `026-stack` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
+**Feature Branch**: `026-stack` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
 **Input**: QuintinBotes/claude-stack (`stack` 0.2.0, private, two commits, no CI) and the `quintinbotes`
 marketplace (QuintinBotes/claude-plugins: review-voice, circuit-breaker, orbit, swarm, unknot, publish-guard).
 `docs/research/2026-11-03-factory/best-of.md` §7 and §10 are binding (ruling 15): publish-guard's fail-closed scan of everything a
@@ -9,7 +9,7 @@ it. Factory plan wave 3 (`docs/superpowers/plans/2026-11-03-v3-factory-plan.md:3
 
 ## Context
 
-Checkouts are under `~/Projects/<repo>`; Tervin paths are the tree at `f4d0a10`. Hosts on 2026-11-03: Claude
+Checkouts are under `~/Projects/<repo>`; Tervin paths are the tree at `4a5c3a9`. Hosts on 2026-11-03: Claude
 Code 2.1.317, Codex 0.163.0, Muse 1.4.14, rtk 0.51.0. Nothing was run but `--version`, `--help`, `plugin
 list --json` and `git log`.
 
@@ -83,7 +83,7 @@ and Muse), 029 (what Tervin ships to other hosts' hooks).
 
 ## Design authority
 
-`D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`. Every row here
+`D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`. Every row here
 is the shared section (D:281-283) and row (D:286-298) with defaults D:1277 and D:1472.
 
 - **Approval sheet and the graph inspector's gate rows** D:938-940: `Command`, `Classified`, `Verdict`, `Answered

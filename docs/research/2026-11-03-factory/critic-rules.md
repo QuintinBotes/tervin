@@ -3,13 +3,13 @@
 1. **Verify premises against the tree, not against the specs or the parity audit.** The
    parity audit (`docs/research/2026-09-19-design-parity.md`) is from 2026-09-19 and the tree
    has moved. Known moves the specs may have missed:
-   - `role_list`, `role_save`, `role_delete` landed 2026-09-19 (`60a0070`) with a Settings
+   - `role_list`, `role_save`, `role_delete` landed 2026-09-19 (`bc99974`) with a Settings
      section (`ui/src/surfaces/settings/roles.tsx`) and `api.ts` wrappers; what is open is
      `docs/superpowers/TODO.md:161` (four form defects) and plumbing roles into launch, the
      graph, Agents rows, Runs rows and the trace export.
    - The gutter timestamps are on the **left**, the owner's choice (TODO.md:153, rulings R16
      overturned). Not a pending decision.
-   - The Block card's collapse was removed (R17, commit `66ef05c`).
+   - The Block card's collapse was removed (R17, commit `d915c48`).
    - Rewind's *display* half is specified: `.superpowers/sdd/2026-09-19-design-fidelity/
      spec-rewind.md` and `plan-rewind.md` (rebuild scrollback from recorded Block bytes; four
      rules). The checkpoint contradiction was re-read (TODO.md:259): a checkpoint is a

@@ -5,7 +5,7 @@ changes, as CLAUDE.md requires for the rules engine.
 
 ## The defect, observed
 
-`rules_engine::classify(cmd, "/tmp/proj")` on the tree at `f4d0a10` plus the uncommitted
+`rules_engine::classify(cmd, "/tmp/proj")` on the tree at `4a5c3a9` plus the uncommitted
 2026-11-05 work (the classifier is untouched by it):
 
 | Command | Level |

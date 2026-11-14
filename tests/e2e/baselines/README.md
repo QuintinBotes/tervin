@@ -18,12 +18,12 @@ deleted them could not replace them: the visual harness drives an assembled appl
 through a WebDriver session, which is a lane that work did not run.
 
 A branch did record them afterwards, `v3-2d-baselines` at 0060313, and it was never merged.
-`2cd17ee` then gave the top bar's right cluster an exact elision order, which moves the
+`e28a534` then gave the top bar's right cluster an exact elision order, which moves the
 identity, the agent chip and the branch at 1280, so those frames are of a bar the product no
 longer draws. They are replaced here rather than merged, which is the same answer the
 deletion gave for the same reason.
 
-**What these were taken on.** The shell at `0a69870`, on macOS 26.6.2 at devicePixelRatio 2,
+**What these were taken on.** The shell at `58acc65`, on macOS 26.6.2 at devicePixelRatio 2,
 in a viewport of 1280x900 and 1440x900. Those are the conditions recorded in every sidecar
 here, and a run on a different scale factor or a different macOS major release refuses to
 compare rather than reporting a difference that is about the machine. The machine's screen
@@ -70,7 +70,7 @@ below which every two-column surface dropped its supporting column, and they wer
 the second six pictures. That threshold is unreachable under a 1280 minimum and the branch
 it chose was deleted with it, so the second width is now simply the narrowest window a
 person can make, and what it shows is the same arrangement with less room in it. Two things
-in the frame spend that room, and `2cd17ee` is why the second of them is worth a picture.
+in the frame spend that room, and `e28a534` is why the second of them is worth a picture.
 The palette pill gives way as far as it is allowed to. Then the right cluster gives way in
 an exact order rather than in proportion to the chips' widths: the identity's project name
 first, the agent chip's runtime id second, the branch last. At 1280 only the first of those

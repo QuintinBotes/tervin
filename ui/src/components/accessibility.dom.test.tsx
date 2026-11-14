@@ -402,7 +402,7 @@ describe("what a screen reader can reach in the workspace", () => {
   // inner control out to be a sibling of the outer one, so the tree a person operates is
   // not the tree anybody wrote, and a screen reader announces two controls where the
   // markup promised one inside the other. React prints a warning at mount when it sees
-  // it, and the preview at `86bfacb` printed exactly that while the footer dock and the
+  // it, and the preview at `012d336` printed exactly that while the footer dock and the
   // status rail were still drawn. Both are gone. This is the check that says whether they
   // were the cause, and it stays afterwards as the record of the answer.
   //

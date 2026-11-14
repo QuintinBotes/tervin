@@ -1,6 +1,6 @@
 # Defects in the design file, for the owner to fix in Claude Design
 
-The design file is `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`
+The design file is `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`
 (`D:` lines below). Each item here is a fault in the design file itself, not a place where the
 product deviates from it: the specs build the design's intent and report the item here rather than
 copying the fault or editing the design file (spec 016 FR-008). Collected 2026-11-04 from the specs

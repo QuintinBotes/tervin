@@ -1,7 +1,7 @@
 # 028 redesign, answering the review (for adversarial review before T005-T013)
 
 Written 2026-11-07. The review of the plan (`research.md`, "Review (2026-11-05 ...)") found the MVP
-unsafe as planned. Three of its findings were defects in shipped code and are fixed in `f95511b`. This
+unsafe as planned. Three of its findings were defects in shipped code and are fixed in `f595b26`. This
 file answers the rest. Nothing here is built.
 
 ## 1. Where a packet came from is Tervin's record, never the webview's
@@ -51,7 +51,7 @@ file answers the rest. Nothing here is built.
 
 ## 5. Compatibility
 
-- Fixtures captured from `to_prompt` at `f95511b` (v1 prose, and the `ContextBundle` JSON a v1 build
+- Fixtures captured from `to_prompt` at `f595b26` (v1 prose, and the `ContextBundle` JSON a v1 build
   stored) are committed under `crates/agent-runtime/tests/fixtures/handoff-v1/` and read back by tests.
 - A `## Packet` naming a version Tervin does not read is treated as v1 with an omission line saying the
   version was not recognised; nothing in it is lifted beyond what v1 lifts.
@@ -182,11 +182,11 @@ architecture change, planned and reviewed as its own step before 028 builds on i
 
 ## Built (2026-11-07 and 08): every review finding of the four stages, and where it went
 
-Revision 5's interface was built first (`60de910`), then the handoff send in four stages. Each stage's
+Revision 5's interface was built first (`314db0c`), then the handoff send in four stages. Each stage's
 plan holds its reviews in full, each finding with the test that holds its fix; this is the ledger of
 all of them, so this document records every one as the goal for the build requires.
 
-**Stage 1, Tervin owns a prepared packet** (`205f16f`, `3cf1a10`;
+**Stage 1, Tervin owns a prepared packet** (`2797edb`, `a3642bc`;
 `docs/superpowers/plans/2026-11-07-028-stage1-snapshots.md`). Codex, plan: no-go, 2 P1 (a retention
 path bypassing invalidation; events not proving a Thread exists) and 3 P2 (integration scope, losses
 outside `cut`, the excerpt count); then 1 P1 (the prune's check-after race) and 1 P2 (decode losses
@@ -197,7 +197,7 @@ a remaining rescan, a second escaping asymmetry, a prune test that could not tel
 commit: GO for stage 2 on two conditions (events recorded during preparation, `cut` incomplete) and
 two weak test names. All fixed, each with a test.
 
-**Stage 2, `thread_handoff_send`** (`558a93e`, `c7b0c7d`, `e585f0b`;
+**Stage 2, `thread_handoff_send`** (`c11d0d5`, `1ed07f8`, `af00139`;
 `docs/superpowers/plans/2026-11-07-028-stage2-send.md`). Codex, plan: no-go, 2 P1 (a forgotten packet
 resurrected by a rename; the app-server's check-then-claim turn) and 4 P2; then 1 residual P1 (a
 dropped send leaving the app-server refusing forever) and 2 P2. Codex, diff: no-go, 3 P2 and 1 P3 (an
@@ -207,14 +207,14 @@ Thread) and the single-use test. Muse, commit: no-go, 1 P1 ("nothing sent" said 
 send) and 3 lower (the command undriven, the queued case a double, the fixture seeing only text). All
 fixed, each with a test.
 
-**Stage 3, read-back trusts only the receipt** (`0456bbf`, `a64cd88`;
+**Stage 3, read-back trusts only the receipt** (`2ab0a43`, `cadfb83`;
 `docs/superpowers/plans/2026-11-07-028-stage3-readback.md`). Codex, diff: no-go, 2 P1 (a multi-line
 agent name planting a line; the timeline folding a marked prompt into an unmarked one) and 2 P2 (a
 later receipt rewriting the first; an edited packet losing its receipt). Muse, commit: no-go, 1 P1 (a
 forged receipt sentence republished inside carried history) and 1 P3 (conflicting receipts last-wins).
 All fixed, each with a test.
 
-**Stage 4, the handoff window** (`321e08b`, `a9fa13e`;
+**Stage 4, the handoff window** (`3a0ef1b`, `82f82d8`;
 `docs/superpowers/plans/2026-11-07-028-stage4-modal.md`). Codex, diff: no-go, 4 P2 and 1 P3 (edits lost
 on a surface switch; an earlier send closing a newer window; a stale destination; focus not returned; a
 destination test not testing its claim); then 2 P2 and 1 P3 (a window trapped by a send that never
@@ -225,14 +225,14 @@ wording). All fixed, each with a test.
 Out of this build, and still this spec's: US2's test lines and observers, US4's foreign packets, the
 handoff edge in the Fleet graph, and the `## Packet` version line.
 
-**Stage 4, Muse's confirming review of `a9fa13e`: GO.** Its four findings closed. One new P3,
+**Stage 4, Muse's confirming review of `82f82d8`: GO.** Its four findings closed. One new P3,
 recorded rather than fixed: while a send to a running Thread is returning, that Thread can start a turn
 and leave the destination list, and the "Sending to …" line then names the first remaining row instead.
 The send already went to the Thread chosen (its target was captured at the press), and the notice after
 it names that Thread, so only the line on screen during the send can be wrong. The fix is to keep the
 destination's label on the window when the send starts and show that.
 
-**Stages 1 and 2, Codex's confirming review at `dfda638`.** All seven findings of its last rounds
+**Stages 1 and 2, Codex's confirming review at `acbc460`.** All seven findings of its last rounds
 closed. Two new P2, both fixed: list items (diagnostics, tests, paths, commands, excerpt lines,
 refusals, omissions) were rendered without `escape_headings`, so a multi-line diagnostic could put the
 receipt sentence on a line of its own in a packet with no receipt; every rendered item is escaped now
@@ -241,7 +241,7 @@ title ("Handoff from …"), which the local adapter reports as the Thread's task
 packet's own task in the next packet; a packet's task now replaces a title
 (`a_thread_launched_for_a_handoff_hands_on_the_packets_task_not_its_title`).
 
-**Stages 1 to 3, Muse's confirming review at `dfda638`: GO for each.** Every earlier finding closed.
+**Stages 1 to 3, Muse's confirming review at `acbc460`: GO for each.** Every earlier finding closed.
 Three new P3: two comments describing `cut` as "everything left out" (corrected to what it holds); the
 ACP tests returning early on a machine without `python3`, which CLAUDE.md asks of a test whose binary is
 absent and which is recorded here rather than changed; and list items rendered unescaped, the same
@@ -251,7 +251,7 @@ finding as Codex's above, fixed with it.
 Muse GO. Stage 2: the same. Stage 3: Codex's diff findings fixed, Muse GO. Stage 4: Codex's diff
 findings fixed, Muse GO. Every finding of every review is fixed or recorded in this document.
 
-**Codex's confirmation at `102d41f`: stage 2 GO; stage 1 one new P2, fixed.** Both earlier findings
+**Codex's confirmation at `3e1c020`: stage 2 GO; stage 1 one new P2, fixed.** Both earlier findings
 closed. The new one came from that fix: refusal lines were escaped when written but not unescaped when
 read back, so a refused action reading like a heading gained a backslash at every hop. `absorb_briefing`
 unescapes each lifted refusal line
@@ -262,14 +262,14 @@ reviewers: stage 1 Codex and Muse, stage 2 Codex and Muse, stage 3 Muse (its Cod
 fixed, above), stage 4 Muse (its Codex diff findings fixed, above). Verified on the whole tree:
 fmt, clippy, lint, typecheck clean; cargo test 2438 passed, 0 failed; vitest 5362 passed, 0 failed.
 
-**Stages 3 and 4, Codex's confirmation at `3ec49bb`: GO for both.** Every earlier finding closed but
+**Stages 3 and 4, Codex's confirmation at `da722bb`: GO for both.** Every earlier finding closed but
 one, and two P3, both fixed rather than recorded: clearing all Thread history kept the handoff window
 and its now-dead packet (`forgetAllThreads` closes it; `clearing_thread_history_closes_the_window`);
 and the "Sending to …" line recorded under stage 4 above is fixed, the destination's name now captured
 on the window when the send begins (`the_sending_line_keeps_naming_a_thread_that_stops_taking_prompts_mid_send`).
 Every stage now has GO from both reviewers and no finding open.
 
-**Stages 3 and 4, Muse at `c3e76cf`: stage 3 NO-GO for one P1, stage 4 GO with two P3; all fixed.**
+**Stages 3 and 4, Muse at `67fd821`: stage 3 NO-GO for one P1, stage 4 GO with two P3; all fixed.**
 The P1: the agent's display name (`origin`, and the carried name) was interpolated unescaped into
 "Worked on by …", and a pane program can report a name with line breaks, putting the receipt sentence on
 a bare line of the next packet; every name is now its first line, escaped
@@ -307,9 +307,9 @@ counts come from the buffer Tervin drained itself.
 when a Block started or finished, so a keyed Block closed by a failing Thread, and a late ending's
 repair, never reached the Store or the window. And the end-to-end test could stop reading before the
 test result arrived; it waits for the result and the turn's end. Codex's confirmation: both closed,
-GO. Committed as `8935a15`.
+GO. Committed as `fda73f3`.
 
-**Commit review of `8935a15`: Claude, standing in for Muse.** Muse could not run: its subscription
+**Commit review of `fda73f3`: Claude, standing in for Muse.** Muse could not run: its subscription
 quota was exhausted until 2026-11-09 00:00 UTC (request `8ee94437-58fe-44af-b5e9-8d1820a7c79d`), so a
 fresh Claude reviewer took the same brief. NO-GO, three P2 and a P3, all fixed in the follow-up:
 
@@ -348,7 +348,7 @@ the agent process ended", though nothing was killed. The note is written only wh
 waiter still waiting (`a_command_that_ended_on_its_own_is_not_said_to_be_terminated`, which fails with
 the check removed: checked by hand).
 
-**Muse's commit review of `8935a15` and `acec0b6`, once its quota returned: NO-GO, one P2 and two
+**Muse's commit review of `fda73f3` and `40e2406`, once its quota returned: NO-GO, one P2 and two
 P3, all fixed.** No P1: Muse traced every "observed by Tervin" to a reported, observed completion with
 the same Block id.
 
@@ -430,20 +430,20 @@ a prepare straddled a second; it now compares the mark's time with the receipt's
 and fails with a second `now()` (checked by hand). P3: the never-cut test reached only the first cut;
 the all-cuts test and the still-over test now carry a mark and assert the section survives them.
 
-**Commit review of `18b4be3`: Claude, standing in for Muse. GO, four P3; one fixed, three recorded.**
+**Commit review of `728367e`: Claude, standing in for Muse. GO, four P3; one fixed, three recorded.**
 Muse could not run: its first attempt produced nothing in 30 minutes, and the retry was refused for
 quota until 2026-11-16 00:00 UTC (request `bedc0bc3-bfc1-4e18-bd42-f9005402a3f7`), so a fresh Claude
 reviewer took the same brief. No P1 or P2: no `## Packet` text reaches a receipt, origin, Thread or
 time; the text and the receipt share one clock read; the estimate is over the text sent.
 
-- Fixed: a briefing from before headings were escaped (`f95511b`) can hold a bare `## Packet` in an
+- Fixed: a briefing from before headings were escaped (`f595b26`) can hold a bare `## Packet` in an
   agent's own words, and was told it came "in a packet format this Tervin does not read", which is
   false of a v1 briefing. An unknown format is said only when the section names one; a section with
   no `Format` line, emptied or not Tervin's, is read as v1 and nothing is said, since the receipt
   already says whether the packet was edited. The read-back test gained that briefing, and fails
   with the old condition (checked by hand).
 - Recorded: §5's captured v1 fixtures (`crates/agent-runtime/tests/fixtures/handoff-v1/`) do not
-  exist. The tests' "v1" is today's text without a mark, not a briefing captured from `f95511b` or
+  exist. The tests' "v1" is today's text without a mark, not a briefing captured from `f595b26` or
   v2.2.0, so read-back of a real old briefing rests on reading the code. The ledger line above no
   longer claims §5 whole.
 - Recorded: two bare `## Packet` lines in such an old briefing now count as a touched record and
@@ -604,7 +604,7 @@ stage touches the UI only in the `Observer` type. Recorded as load. Earlier in t
 `real_shells::a_nested_sh_still_reports_and_a_nested_zsh_does_not` failed twice in full runs (the
 nested `sh` had not drawn its prompt when the line was typed) and passed 5 of 5 alone both times.
 
-**Commit review of `b7ba361`: Claude, standing in for Muse (quota until 2026-11-16 00:00 UTC).
+**Commit review of `56f9162`: Claude, standing in for Muse (quota until 2026-11-16 00:00 UTC).
 NO-GO on one P1; one P2 and four P3 besides; all six fixed in a follow-up.** Each fix has a test
 that fails with it taken out (checked by hand, one at a time).
 

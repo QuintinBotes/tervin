@@ -27,7 +27,7 @@ everything it would do and runs none of it, which is worth reading before spendi
 twenty minutes.
 
 **What has been watched work, as of 2026-09-07.** All seven steps ran end to end on
-`104778d`, against a Warden checkout that now has `convert` and `ingest`, with
+`455a347`, against a Warden checkout that now has `convert` and `ingest`, with
 `.warden/requirements.yaml` and `.warden/cuj/surfaces.yaml` in this tree: `vitest` 4,718
 passed, `cargo` 1,976 passed, the e2e lane 13 spec reports with real failures in them,
 `convert` 15 CTRF files, `ingest` linking all 22 requirements with no `unlinked:` line, the

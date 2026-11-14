@@ -2,7 +2,7 @@
 
 Read-only research, 2026-11-03, against Codex CLI 0.163.0 (`~/.local/bin/codex` →
 `~/.codex/packages/standalone/releases/0.163.0-aarch64-apple-darwin/bin/codex`) and the
-Tervin tree at `f4d0a10`. Nothing was modified, installed, built or run against a model.
+Tervin tree at `4a5c3a9`. Nothing was modified, installed, built or run against a model.
 Every claim carries its source; section 9 lists what could not be verified.
 
 ## 0. Bottom line

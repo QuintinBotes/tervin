@@ -2,7 +2,7 @@
 
 **Branch**: `029-host-hooks` | **Date**: 2026-11-04 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/029-host-hooks/spec.md`. Tree baseline: the working tree on `v3-p4-models` at `f4d0a10`.
+**Input**: Feature specification from `specs/029-host-hooks/spec.md`. Tree baseline: the working tree on `v3-p4-models` at `4a5c3a9`.
 
 ## Summary
 

@@ -1,6 +1,6 @@
 # Feature Specification: Container and gVisor isolation
 
-**Feature Branch**: `008-isolation` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
+**Feature Branch**: `008-isolation` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
 **Input**: v3 spec section 9 Isolation and decision 30 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:73,93,292-298,396`); `docs/superpowers/TODO.md:269-271,274`; the Forge sandbox research report of 2026-11-03 (reused as recipe, reimplemented); spec 023 row "Sandbox Dockerfiles, squid egress, hardening, strengthen-only tiers" (`specs/023-forge/spec.md:18`).
 
 ## Context

@@ -151,7 +151,7 @@ describe("the control heights, which is one closed set and not an open one", () 
     // makes the seventh a conversation rather than a commit.
     //
     // 56 is the one rung with a reader that is not a control, and that is worth saying
-    // out loud. `--topbar-h: var(--h-56)` since ef6b2f9: the bar reads the rung rather
+    // out loud. `--topbar-h: var(--h-56)` since 18c7702: the bar reads the rung rather
     // than repeating the number, because the design does not draw a bar and a top rung
     // that differ. No *control* in the product is 56 tall; the ones the design puts on
     // this rung arrive with the surfaces of phases 2b and 2c. It used to sit here as a

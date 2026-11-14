@@ -1,6 +1,6 @@
 # Feature Specification: Review in full
 
-**Feature Branch**: `013-review-in-full` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
+**Feature Branch**: `013-review-in-full` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
 **Input**: v3 spec §10 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:314-328`) and §8.5
 (`:283-285`); `docs/superpowers/TODO.md:334-343` (phase 7, eight open items) and `:259` (the merge
 queue has no conflict state); design Review panels D:1369-1387; `docs/research/2026-11-03-factory/best-of.md` finding 5 (the
@@ -10,7 +10,7 @@ GitHub adapter).
 
 ## Context
 
-Every path was read in the tree at `f4d0a10` on 2026-11-03.
+Every path was read in the tree at `4a5c3a9` on 2026-11-03.
 
 - `ui/src/surfaces/review/` holds `ReviewSurface.tsx`, `VerdictBar.tsx`, `useChanges.ts`,
   `useVerdict.ts`, five dom tests and `usechanges.test.ts`. `useChanges.ts:15-24` is a `Tabs` strip of
@@ -67,7 +67,7 @@ Every path was read in the tree at `f4d0a10` on 2026-11-03.
 
 ## Design authority
 
-`D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`. Review is
+`D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`. Review is
 one stacked page (D:1369-1387) of the shared section (D:281-283: max-width 1120, radius 12, padding
 14px 16px, mono 10.5px uppercase title, 20px count chip, 28px action) and row (D:286-298: radius 10,
 padding 10px 12px, gap 12; tag 20px mono 10.5px; sub and note 11.5px; meta mono 11.5px tabular; pill

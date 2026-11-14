@@ -3,7 +3,7 @@
 **Branch**: `032-decisions` | **Date**: 2026-11-04 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/032-decisions/spec.md`, planned against the working
-tree on `v3-p4-models` (HEAD `f4d0a10` plus uncommitted changes; none of the files this plan
+tree on `v3-p4-models` (HEAD `4a5c3a9` plus uncommitted changes; none of the files this plan
 touches is modified in the working tree except `crates/agent-runtime/tests/acp_session.rs`, see
 Findings 5).
 

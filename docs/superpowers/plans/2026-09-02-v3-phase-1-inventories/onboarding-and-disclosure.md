@@ -1,4 +1,4 @@
-Inventory taken 2026-09-02 against commit 8e3f446 on branch v3-phase-1. Line numbers drift; re-grep before trusting one.
+Inventory taken 2026-09-02 against commit 6cedebf on branch v3-phase-1. Line numbers drift; re-grep before trusting one.
 
 # Onboarding flow and disclosure first-run paths: deletion inventory
 

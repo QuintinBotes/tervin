@@ -4,7 +4,7 @@ Written 2026-11-07. A plan for adversarial review before `AgentSession` changes,
 for the interface every adapter implements. It is what spec 028's handoff receipts need
 (`specs/028-handoff-packet/redesign.md`, "what the build needs from the agent interface").
 
-## The facts it rests on (checked in the tree at `f859cda`)
+## The facts it rests on (checked in the tree at `0f25e82`)
 
 - `AgentSession::send_input(content, attachments) -> Result<()>` (`runtime.rs`): a caller learns that a
   send returned, not what it produced.

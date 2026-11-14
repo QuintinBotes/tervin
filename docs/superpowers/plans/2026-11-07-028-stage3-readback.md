@@ -66,7 +66,7 @@ Also held now: a receipt never makes a lifted refusal observed (`a_receipt_does_
 
 Verified on the whole tree: fmt, clippy, lint, typecheck clean; cargo test 2433 passed, 0 failed; vitest 5332 passed, 7 failed, recorded as load: the load average was 225 to 250 (six `node -e for(;;){}` busy loops and two other projects' suites from other sessions), the failing set changed between runs, and all five files passed alone with one worker (88 of 88); none of them is in code these changes touch.
 
-## Muse's review of `0456bbf`: no-go, one P1 and one P3, both fixed
+## Muse's review of `2ab0a43`: no-go, one P1 and one P3, both fixed
 
 - **P1, a forged receipt sentence republished verbatim inside carried history.** `reads_as_heading`
   now also matches the start of Tervin's receipt sentence, so a copy of it in a task, a message or a

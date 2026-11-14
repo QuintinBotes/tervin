@@ -16,7 +16,7 @@ the specs as "ruling N"), and one research file per host, tool and design surfac
 The owner's second request asked for the specs to solve the goal completely, to follow the design
 to the T with no exceptions, the graph above all, and to say whether Utopia can be built locally.
 So every spec was rewritten from the research, then read by an independent verifier that checked
-each claim about the tree at `f4d0a10` by grep, opened every design line it cites, and fixed what
+each claim about the tree at `4a5c3a9` by grep, opened every design line it cites, and fixed what
 was false. All 33 needed fixes; none passed unchanged. The classes of fault, so a reader knows what
 to distrust in a spec written the same way:
 

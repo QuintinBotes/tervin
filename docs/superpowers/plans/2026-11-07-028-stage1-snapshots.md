@@ -6,7 +6,7 @@ surface (`thread_handoff`'s response) and the shared event vocabulary (`handoff.
 interface `docs/superpowers/plans/2026-11-07-prompt-identity.md` built. Stage 2 (`thread_handoff_send`)
 reads what this stage stores; nothing here sends anything.
 
-## Facts it rests on (checked in the tree at `12f9234`)
+## Facts it rests on (checked in the tree at `02ec2c5`)
 
 - `thread_handoff` (`commands.rs:4950`) reads up to 50,000 events, builds `ContextBundle::from_events`,
   and returns `{prompt, summary, bundle}`. Nothing is kept host-side.
@@ -218,7 +218,7 @@ this stage does not touch `crates/agent-runtime/src/codex`. It is still a findin
 can be handled before the last stderr line is read, and the reason a person sees loses its cause
 (`docs/superpowers/feedback/2026-11-tervin.md`, 5).
 
-## Muse's review of `205f16f`: GO for stage 2, two conditions, both met
+## Muse's review of `2797edb`: GO for stage 2, two conditions, both met
 
 - Events recorded between the count and the insert were unnamed: the page and the count now come
   from one hold of the connection (`Store::thread_events_counted`), so the packet names exactly what

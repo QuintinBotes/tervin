@@ -5,7 +5,7 @@
 
 ## Context
 
-Every fact is true of the tree at `f4d0a10` and names where it was read.
+Every fact is true of the tree at `4a5c3a9` and names where it was read.
 
 - `file-index` is two modules, `lib.rs` and `fuzzy.rs`: a gitignore-aware bounded walk (`crates/file-index/src/lib.rs:7-20`) capped at `MAX_ENTRIES` 200,000, `MAX_DEPTH` 24 and `WALK_BUDGET` 20 s (`:56-65`), handing out an immutable `Snapshot { root, entries, truncated, duration_ms }` (`:80-87`). It reads no file content and holds no SQLite; `fts`, `chunk` and `embed` have zero hits in the crate, and `Cargo.toml:8-15` lists `ignore` and `dirs`, no `rusqlite`. `criterion 0.8.2` is already a dev-dependency with one bench (`:17-23`).
 - SQLite is `rusqlite 0.40.1` with `bundled` in `block-engine` and `tervin-work` (`crates/block-engine/Cargo.toml:19`, `crates/tervin-work/Cargo.toml:23`). The bundled build is `libsqlite3-sys 0.38.2` (`Cargo.lock:2537`), whose `build.rs:159` passes `-DSQLITE_ENABLE_FTS5`: FTS5 is compiled in today. No `sqlite-vec` appears in any manifest.
@@ -25,7 +25,7 @@ Every fact is true of the tree at `f4d0a10` and names where it was read.
 
 ## Design authority
 
-`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`.
+`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`.
 
 - Overview blurb, D:1263: "The fleet at a glance. Every number here was observed."
 - Section renderer D:281-283: 1120px box, radius 12; title mono 10.5px uppercase in `titleColor`; optional count chip; optional 28px action button in `actColor`/`actBorder` (D:282); `emptyText` 13px muted (D:283). Section defaults D:1472: no action, no empty. Row parts and defaults D:1277.

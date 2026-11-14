@@ -1,6 +1,6 @@
 # Premise check, specs 001-009, against the tree on 2026-11-03
 
-Tree: `~/Projects/tervin` at `f4d0a10` (branch `v3-p4-models`, `specs/`, `.agents/`, `AGENTS.md` untracked).
+Tree: `~/Projects/tervin` at `4a5c3a9` (branch `v3-p4-models`, `specs/`, `.agents/`, `AGENTS.md` untracked).
 Method: grep/sed/git on the tree, `--help`/`--version`/`list --json` on `muse`, `codex`, `claude`, `tervin`, `gh`; `muse plugins validate` (read-only validator) on the local checkouts; one WebFetch (agent-plugins.org). Nothing written anywhere but this file.
 Verdicts: TRUE, FALSE, STALE (true on 2026-09-19, moved since), PARTIAL (true in substance, wrong in a detail), UNVERIFIABLE.
 
@@ -121,7 +121,7 @@ No open TODO item maps to this spec.
 | # | Claim | Verdict | Evidence |
 |---|---|---|---|
 | 1 | `store.rs` implements `save_role`, `role`, `tasks_using_role`, `delete_role` (8-9) | TRUE | `crates/tervin-work/src/store.rs:2142, 2197, 2247, 2268` (+ `roles` :2224) |
-| 2 | "none has a caller in `tervin-app`; there is no `role_*` command and no `invoke` for one" (9-10) | STALE → FALSE today | `crates/tervin-app/src/lib.rs:1186-1188` registers `work::role_list`, `role_save`, `role_delete`; `work.rs:1236-1259` implements them; `ui/src/lib/api.ts:4731 roleList`, `:4742 roleSave`, `roleDelete`; `ui/src/surfaces/settings/roles.tsx` + `settings.roles.dom.test.tsx`. Landed `60a0070` 2026-09-19 (`TODO.md:188`) |
+| 2 | "none has a caller in `tervin-app`; there is no `role_*` command and no `invoke` for one" (9-10) | STALE → FALSE today | `crates/tervin-app/src/lib.rs:1186-1188` registers `work::role_list`, `role_save`, `role_delete`; `work.rs:1236-1259` implements them; `ui/src/lib/api.ts:4731 roleList`, `:4742 roleSave`, `roleDelete`; `ui/src/surfaces/settings/roles.tsx` + `settings.roles.dom.test.tsx`. Landed `bc99974` 2026-09-19 (`TODO.md:188`) |
 | 3 | "`LaunchPreview.roles` is always empty" (10) | FALSE | `work.rs:3645-3646` fills it from `board.roles(&task.project_root)`; `ui/src/components/LaunchModal.tsx:114` reads `preview.roles` |
 | 4 | "`task.role_id` is always null" (10) | FALSE | `task_create`/`patch` take `role_id` (`work.rs:2650, 2751`); the launch resolves `role_id` from the draft or the task (`work.rs:3636-3640`); the Thread carries it (`ui/src/lib/store.ts:2630 role?: { id; name } \| null`; `useFleet.ts:227-228` "`ThreadView.role` is written at launch") |
 | 5 | graph hardcodes `role: "custom"` (`useFleet.ts:223`) (11) | STALE | `useFleet.ts:222-224` is now a comment recording that the literal was removed; `:230 role: thread.role?.name` |
@@ -133,7 +133,7 @@ No open TODO item maps to this spec.
 | 11 | FR-004 Settings → Roles composed from Glow with a dom test per state | STALE (exists) | `settings.roles.dom.test.tsx` |
 | 12 | SC-002 no `role: "custom"` / `ROLE_UNTIL_PHASE_3` in `ui/src` | TRUE as still-open | `useAgents.ts:229,533` remain; `role: "custom"` survives only in `useFleet.ts:222` comment |
 | 13 | `SealedRun`; seal change needs plan + adversarial review (Constitution IV) (47-48) | TRUE | `block_engine::run::SealedRun` (`crates/tervin-app/tests/run_trace.rs:4`); `constitution.md:55-58` |
-| 14 | Input: parity finding 2 (`docs/research/2026-09-19-design-parity.md` §3 finding 2) (4) | TRUE but stale source | `docs/research/2026-09-19-design-parity.md:346-365` makes the same four claims; `60a0070` landed the same day |
+| 14 | Input: parity finding 2 (`docs/research/2026-09-19-design-parity.md` §3 finding 2) (4) | TRUE but stale source | `docs/research/2026-09-19-design-parity.md:346-365` makes the same four claims; `bc99974` landed the same day |
 | 15 | "colours are role tokens, not free hex" (41) | UNVERIFIED | `RoleDraft.colour: string`; `api.ts:4738` names a `bad_colour` refusal; whether it is restricted to tokens was not read. Role glyph union is `ui/src/design/glow/icons.tsx:168` |
 | 16 | the five role tiles / spec 8.1, 8.5 (4, 54) | TRUE | `glow-design.md:240` §8 The work model |
 
@@ -146,7 +146,7 @@ Open TODO items this spec should own and does not: `TODO.md:161` (four Roles for
 | # | Claim | Verdict | Evidence |
 |---|---|---|---|
 | 1 | `rules_add`/`rules_remove` registered and unwired (`ipc.registered.test.ts:139-160`) (8) | TRUE, path imprecise | registered `crates/tervin-app/src/lib.rs:1120-1121`, bodies `commands.rs:3201-3208`; the UNWIRED list is `ui/src/lib/ipc.registered.test.ts:135-154` with `"rules_add"`, `"rules_remove"` at `:151-152` |
-| 2 | design Policy panel names `.tervin/policy.yaml` (9-10); cited `Tervin.dc.html:996-997` (4) | TRUE fact, STALE/FALSE line | `Tervin.dc.html:996-997` are graph-node stroke lines (`stroke: sel ? "#F2F3F7" …`). The Policy panel is `:1462-1463`: title "Policy", action "Open in editor", row `main: ".tervin/policy.yaml"`, sub "Read only. Consent is recorded against a digest of the bytes you were shown." (also fixture rows `:566`, `:573`). The design refreshed in `adfdf4a` after the audit, which moved the lines |
+| 2 | design Policy panel names `.tervin/policy.yaml` (9-10); cited `Tervin.dc.html:996-997` (4) | TRUE fact, STALE/FALSE line | `Tervin.dc.html:996-997` are graph-node stroke lines (`stroke: sel ? "#F2F3F7" …`). The Policy panel is `:1462-1463`: title "Policy", action "Open in editor", row `main: ".tervin/policy.yaml"`, sub "Read only. Consent is recorded against a digest of the bytes you were shown." (also fixture rows `:566`, `:573`). The design refreshed in `7525980` after the audit, which moved the lines |
 | 3 | `policy.yaml` exists nowhere in the tree | TRUE | `grep -rn policy.yaml crates ui/src` → 0 |
 | 4 | real store is `PolicyRule[]` via `rulesList()` (`rules.tsx:94`) (10-11) | TRUE | `ui/src/surfaces/settings/rules.tsx:94 .rulesList()`; `api.ts:2067 invoke<PolicyRule[]>("rules_list")` |
 | 5 | Guided sentence is an Option, `None` (28) | TRUE | `crates/rules-engine/src/explain.rs`; CLAUDE.md |
@@ -163,7 +163,7 @@ No open TODO item maps to this spec.
 
 | # | Claim | Verdict | Evidence |
 |---|---|---|---|
-| 1 | Codex models and efforts from `codex debug models --bundled` (done, `7a39574`) (9-10) | TRUE | `codex/runtime.rs:178-187`; commit `7a39574` exists; `TODO.md:289` |
+| 1 | Codex models and efforts from `codex debug models --bundled` (done, `e91103d`) (9-10) | TRUE | `codex/runtime.rs:178-187`; commit `e91103d` exists; `TODO.md:289` |
 | 2 | local adapter offers its probed `/v1/models` (10) | TRUE | `local/mod.rs:774 launch_options`; `local/identify.rs:29`; `TODO.md:290-292` done |
 | 3 | `LaunchDraft`/`LaunchPreview` carry `model`, no `effort` (11-13) | TRUE | `work.rs:3375-3378`, `:3413-3421` (`pub model: Option<String>`); `grep -rn effort crates/tervin-work/src/` → empty |
 | 4 | `LaunchProfile.models[].efforts` reaches the modal (12) | TRUE | `api.ts:644 efforts?: LaunchChoice[]`; `work.rs:3392 models: Vec<LaunchChoice>` |
@@ -225,7 +225,7 @@ Open TODO items: `TODO.md:272-273` are owned by this spec; `:351` is 015's as th
 ## Cross-cutting notes for the controller
 
 - Two specs cite line numbers from the 2026-09-19 parity audit that have moved: 005 (`useFleet.ts:223`, `work.rs:801`) and 006 (`Tervin.dc.html:996-997`, `ipc.registered.test.ts` path). The audit itself (`docs/research/2026-09-19-design-parity.md:346-375`) is stale on roles.
-- Spec 005's whole Context paragraph is the pre-`60a0070` world; the spec needs rewriting around what remains: `ROLE_UNTIL_PHASE_3` in Agents, `RunTrace.tsx:26` and `work.rs:924` in Runs/trace, the role inside the seal, and `TODO.md:161`'s form defects.
+- Spec 005's whole Context paragraph is the pre-`bc99974` world; the spec needs rewriting around what remains: `ROLE_UNTIL_PHASE_3` in Agents, `RunTrace.tsx:26` and `work.rs:924` in Runs/trace, the role inside the seal, and `TODO.md:161`'s form defects.
 - `~/.local/bin/muse` is a self-updating launcher, not the binary; spec 003's fingerprint edge case is the common case, not the edge.
 - Spec 009 contradicts v3 decision 29 (no Keychain) and the spec 004/003 hosts' own auth; the critic should rule which stands.
 - Not verified: `.codex-plugin/` accepted by Muse; docker/runsc presence; the 1.21.1 origin state beyond the local clone's fetched refs.

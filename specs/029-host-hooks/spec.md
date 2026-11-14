@@ -10,7 +10,7 @@
 
 ## Context
 
-Facts about the tree at `f4d0a10` and the installed hosts (`claude --version` 2.1.317, `codex --version` 0.163.0, `muse --version` 1.4.14, all run 2026-11-03).
+Facts about the tree at `4a5c3a9` and the installed hosts (`claude --version` 2.1.317, `codex --version` 0.163.0, `muse --version` 1.4.14, all run 2026-11-03).
 
 1. **Tervin registers one Claude hook event.** `hook_settings` writes `hooks.PreToolUse[0]` with `matcher: "*"` and one exec-form handler: `command: <tervin executable>`, `args: ["--tervin-hook", <socket>]`, `timeout: HOOK_TIMEOUT_SECS`, `statusMessage` (`crates/agent-runtime/src/claude/hooks.rs:155-176`; pinned by `the_settings_only_add_a_hook_and_nothing_else`, `:753-770`). It is passed with `--settings`, which adds and never rewrites the user's own configuration (`claude/mod.rs:406-412`; `hooks.rs:10-13`). The server already reads `hook_event_name` off stdin (`hooks.rs:84-100`), so a second event needs no new wire shape.
 2. **The gate fails open by design today.** `hooks.rs:33-40` says so; `HOOK_TIMEOUT_SECS = 5` (`:55`) and `HOLD_BUDGET` = 3.5 s (`:75-76`) exist because a hook that has not answered is a non-blocking error and the tool runs. `ArbiterHandler::decide` holds with `wait: Some(HOLD_BUDGET)` and turns `Unanswered` into a deny the agent reads (`:328`, `:354-360`); the three `hold_budget` tests (`:629-671`) pin the arithmetic; the client exits 1 with "NOT checked" when Tervin is unreachable (`:521-532`); `docs/AGENTS.md:474-491` and the gate sentence at `claude/mod.rs:858-862` tell the user the same. `policy.rs:372-393` carries the deadline on the pending request for the same reason.

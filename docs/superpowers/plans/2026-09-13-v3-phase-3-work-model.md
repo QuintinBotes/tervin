@@ -31,7 +31,7 @@ the Worktree arm of 9, with the decision log in section 2.
   then the trailers `Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>` and
   `Claude-Session: https://claude.ai/code/session_015sLQQJTUfXwGkmoyb93E8q`.
 - **Every task's commit updates `docs/superpowers/TODO.md`'s line for that task in the same
-  commit.** The list's own first rule, and the habit `d31e03a` recorded breaking.
+  commit.** The list's own first rule, and the habit `4439347` recorded breaking.
 - The honesty rule decides every pixel and every sentence: a capability is `Supported` only
   when it has been observed working, an absence says why, and an observation is never
   presented as a gate.

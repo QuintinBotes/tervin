@@ -1,7 +1,7 @@
 # Feature Specification: The orchestration graph dock
 
-**Feature Branch**: `010-fleet-graph` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
-**Input**: v3 spec phase 5 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:205,279,397`); `docs/superpowers/TODO.md:157-158,258,318-319`; R8 (`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md:121-150`); the design `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a` (1566 lines), cited below as D:line. Controller rulings 2, 3, 5 and 6 bind this spec.
+**Feature Branch**: `010-fleet-graph` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
+**Input**: v3 spec phase 5 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:205,279,397`); `docs/superpowers/TODO.md:157-158,258,318-319`; R8 (`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md:121-150`); the design `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980` (1566 lines), cited below as D:line. Controller rulings 2, 3, 5 and 6 bind this spec.
 
 ## Context
 
@@ -148,5 +148,5 @@ The owner's Claude Design file: bind `legend`, `viewNote`, `tlReadout`, `problem
 1. **Where the legend, view note and filter sit.** The markup has no slot. Default written above: one 34px row under the alert row at its inset, legend swatches 12×12 left, note after them in 11.5px `--mut`, filter button right. `[NEEDS CLARIFICATION: confirm the row, or draw the slot in Claude Design]`
 2. **Off-rung geometry.** D draws 22, 26, 30 and 34px controls and radius 7 in the dock; the product has six rungs (`base.css:189-225`) and five corners. Default: the design's numbers, with `components.test.ts:361,487` gaining the dock's named exceptions beside the nine graphics. The alternative is rounding (22→20, 26→28, 30→28, 34→36, r7→r6) recorded in `docs/DESIGN.md`.
 3. **Threads with no role in the Roles view** are in no node (R5). The alternative, a "no role" bucket, has no design authority.
-4. **The readout and the stamp share one slot.** The markup binds `tlStamp`, a wall clock, at D:405; the script computes `tlReadout` (D:1241) and binds it nowhere; the earlier revision drew both, the readout in a "Timeline" row above the scrub (`adfdf4a^`, old :331). Default written above: the readout in the stamp slot, the playhead's wall clock as its `title`. Alternative: the stamp visible as bound, the readout as its `title`. `[NEEDS CLARIFICATION: which is visible, or draw the readout's slot in Claude Design]`
+4. **The readout and the stamp share one slot.** The markup binds `tlStamp`, a wall clock, at D:405; the script computes `tlReadout` (D:1241) and binds it nowhere; the earlier revision drew both, the readout in a "Timeline" row above the scrub (`7525980^`, old :331). Default written above: the readout in the stamp slot, the playhead's wall clock as its `title`. Alternative: the stamp visible as bound, the readout as its `title`. `[NEEDS CLARIFICATION: which is visible, or draw the readout's slot in Claude Design]`
 5. **Re-opening the dock on Terminal.** D draws no control there (D:105 is Board only); the default keeps the band chevron (authority table, Aside). Alternative: Terminal re-opens it only from the Board or the palette.

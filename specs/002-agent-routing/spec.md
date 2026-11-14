@@ -3,11 +3,11 @@
 **Feature Branch**: `002-agent-routing`
 **Created**: 2026-11-03
 **Status**: Draft
-**Input**: `~/Downloads/local-cli-agent-router-spec.md` (the `aroute` brief), adapted: the brief says "Do not build a terminal" (`:7`) and Tervin is one, so the router is a decision Tervin makes before a launch, plus one shell verb. Rewritten 2026-11-03 against the tree at `f4d0a10`.
+**Input**: `~/Downloads/local-cli-agent-router-spec.md` (the `aroute` brief), adapted: the brief says "Do not build a terminal" (`:7`) and Tervin is one, so the router is a decision Tervin makes before a launch, plus one shell verb. Rewritten 2026-11-03 against the tree at `4a5c3a9`.
 
 ## Context
 
-Every fact below is true of the tree at `f4d0a10`; the brief is quoted where a requirement comes from it.
+Every fact below is true of the tree at `4a5c3a9`; the brief is quoted where a requirement comes from it.
 
 - **The brief.** Agent-level routing over Claude Code, Codex and Muse Code (`:5`, `:35`). Precedence: "Explicit `--agent` override", "First matching configured rule", "Configured default agent" (`:75-79`). Keywords match case-insensitively, any keyword in a rule, rules top to bottom; an explicit category matches rule categories (`:81`). An unavailable selection stops with an actionable error and never substitutes (`:83`). Nine suggested categories (`:85-95`). "Routing assignments are my preferences, not claims that a particular agent is objectively best" (`:97`). Repository configuration "requires explicit trust", may define rules, and "must not silently change executable paths, inject environment variables, enable external services, enable content logging, change permission behavior, or run commands" (`:141-143`). History is metadata, no prompts or transcripts (`:247-257`); "Ratings must not automatically change routing rules" (`:261`); a process exit "does not prove the coding task is correct" (`:243`). Verbs `history`, `show <id>`, `rate <id> good|wrong-agent|failed`, `delete <id>`, `history --clear` (`:48-54`); empty tasks rejected (`:57`).
 - **Nothing routes today.** `git grep -i routing` over `crates` and `ui/src` hits comments only (`crates/tervin-app/src/commands.rs:6515`, `ui/src/lib/filedrop.ts:68`). The composer's `"route"` (`ui/src/surfaces/terminal/useComposer.ts:1037`, `:1066`) is the design's Agent/Terminal switch (D:707-711), not agent choice.

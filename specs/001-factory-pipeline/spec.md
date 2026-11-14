@@ -3,7 +3,7 @@
 **Feature Branch**: `001-factory-pipeline` | **Created**: 2026-11-03 | **Status**: Draft
 **Input**: "Show me a plan and specs for every single thing as GitHub issues using speckit ...
 build a proper factory ... Tervin is the main surface and terminal." Rewritten 2026-11-03 against
-commit `f4d0a10`; every path below was read in that tree on that day.
+commit `4a5c3a9`; every path below was read in that tree on that day.
 
 ## Context
 
@@ -50,7 +50,7 @@ skipped; body and labels are unspecified.
 line kept in `ParsedSpec::raw` (`:153-159`). `spec_list` reads only `<project>/.tervin/specs/`
 (`crates/tervin-app/src/work.rs:40, 89-93, 975-979`; `ui/src/surfaces/specs/useSpecs.ts:52`). This
 repository tracks no `.tervin/` file, so its Specs surface is empty and its 33 `specs/NNN-*/`
-directories (untracked at `f4d0a10`; on 2026-11-04 some are still the unfilled template) are
+directories (untracked at `4a5c3a9`; on 2026-11-04 some are still the unfilled template) are
 invisible to it. The guard
 `no_route_here_writes_or_runs_anything` (`crates/block-engine/src/workspace_dir.rs:1785`) scans
 `spec_file.rs` already.
@@ -80,7 +80,7 @@ The plan titles spec issues `[NNN]` under `[000]` and puts 001 in wave 0 under C
 
 ## Design authority
 
-Pixel authority is `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`;
+Pixel authority is `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`;
 `D:n` is a line in it. Blurbs: Specs D:1266, Runs D:1267, Review D:1269.
 
 - **Specs rows** D:1315-1320: mono `main` = path, `sub` = title, mode, profile, `tag` = status

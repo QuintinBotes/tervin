@@ -1,6 +1,6 @@
 # Premise verification: specs 018-026
 
-Checked 2026-11-03 against the tree at `f4d0a10` (branch `v3-p4-models`, `specs/` untracked) and the
+Checked 2026-11-03 against the tree at `4a5c3a9` (branch `v3-p4-models`, `specs/` untracked) and the
 owner's tool checkouts under `~/Projects/`. Read-only. Commands run: `grep`/`sed`/`git`/`ls`/`wc`
 (invoked by absolute path because the `rtk hook claude` PreToolUse hook rewrites bare `cat`, `grep`,
 `ls`, `wc` and `git <sub>` into `rtk ...`), `gh api`, `docker ps`, `muse plugins validate`, and
@@ -62,7 +62,7 @@ Notes for the critic: `claude-plugins/.claude-plugin/marketplace.json` pins orbi
 | 16 | US3 draws in **Insights** | DEPENDENCY unnamed | Insights is unbuilt: `ui/src/components/UnbuiltSurface.tsx:56` `{ surface: "insights", phase: "phase 5" }`; spec 011 owns it |
 | 17 | US2 "a gate card on the Board" | VOCABULARY GAP unnamed | `crates/tervin-core/src/work.rs:186-190` `GateKind { Spec, Plan, Pr }` — a Warden gate is a fourth arm in `tervin-core`, which `docs.cratemap`/`tervin-work` transition tests bind |
 | 18 | SC-001 "a fresh clone of Warden's remote can run Tervin's pipeline" | FALSE today (target state) | `convert`/`ingest`/WebDriver engine exist only on the unpushed `tervin-reality` (TODO.md:358-367; #4) |
-| 19 | Tree fact not in spec: two comments say the CUJ's clicks fail | STALE (tree) | `warden.config.ts:52-56` "`click` and `fill` do not [answer]" and `.warden/cuj/surfaces.yaml:19-28` "What a click here does today, which is nothing ... every `click` step below fails"; versus `docs/TESTING.md:34` "the agent walking 8 of 8 journey steps" and `TODO.md:377` (run on 104778d). The yaml's own `:30-32` names the XPath route that works; the research says Warden `e878015` switched to it. Spec 019 should own correcting both comments |
+| 19 | Tree fact not in spec: two comments say the CUJ's clicks fail | STALE (tree) | `warden.config.ts:52-56` "`click` and `fill` do not [answer]" and `.warden/cuj/surfaces.yaml:19-28` "What a click here does today, which is nothing ... every `click` step below fails"; versus `docs/TESTING.md:34` "the agent walking 8 of 8 journey steps" and `TODO.md:377` (run on 455a347). The yaml's own `:30-32` names the XPath route that works; the research says Warden `e878015` switched to it. Spec 019 should own correcting both comments |
 
 ---
 

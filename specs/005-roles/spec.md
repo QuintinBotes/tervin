@@ -1,11 +1,11 @@
 # Feature Specification: Roles you can create, and that reach every surface drawing one
 
 **Feature Branch**: `005-roles` | **Created**: 2026-11-03 | **Status**: Draft
-**Input**: `docs/superpowers/TODO.md:161` (the Roles form's four defects) and `:188-189` (what an unreachable Role cost, and the plumbing still open); design-parity finding 2, which is stale: the three `role_*` commands it said were missing landed in `60a0070` on 2026-09-19. Design lines are `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`, written `D:NNN`.
+**Input**: `docs/superpowers/TODO.md:161` (the Roles form's four defects) and `:188-189` (what an unreachable Role cost, and the plumbing still open); design-parity finding 2, which is stale: the three `role_*` commands it said were missing landed in `bc99974` on 2026-09-19. Design lines are `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`, written `D:NNN`.
 
 ## Context
 
-Every sentence here is true of the tree at `f4d0a10`.
+Every sentence here is true of the tree at `4a5c3a9`.
 
 **A Role exists end to end, and is reachable.** `crates/tervin-work/src/model.rs:344-389`: `id`, `project_root`, `name`, `colour` (a free hex string, `:358-364`), `glyph: Option<RoleGlyph>` over the design's five (`:333-340`), `default_mode: ExecutionMode`, `instructions`, `handoff_rules`, `subagent_policy`, timestamps. Store: `save_role` `store.rs:2142`, `role` `:2197`, `roles` `:2224`, `tasks_using_role` `:2247`, `delete_role` `:2268`; `roles_project_name` is UNIQUE (`:232`); `tasks.role_id REFERENCES roles(id) ON DELETE SET NULL` (`:149`); schema 5. IPC: `crates/tervin-app/src/lib.rs:1186-1188` registers `work::role_list`, `role_save`, `role_delete` (`work.rs:1236-1259`), with refusals `empty_role_name`, `role_name_too_long` (60, `:2899`), `bad_colour` (hex of 3, 4, 6 or 8 digits, `:2945-2964`), `glyph_required` (`:2987-3009`), `no_such_role`, `role_name_taken` (`:3114`). TS: `ui/src/lib/api.ts:4652-4752`. Editor: `ui/src/surfaces/settings/roles.tsx`, held by sixteen claims in `settings.roles.dom.test.tsx`; host claims in `crates/tervin-app/tests/roles_and_what_a_delete_costs.rs`. A deleted Role unassigns its Tasks rather than being refused, and the editor states the prediction before and the count after (`api.ts:4690-4702`, `strings.ts:1809-1819`).
 

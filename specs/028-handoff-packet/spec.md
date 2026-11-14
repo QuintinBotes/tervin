@@ -1,11 +1,11 @@
 # Feature Specification: The handoff packet (Context Bundle format v2)
 
-**Feature Branch**: `028-handoff-packet` | **Created**: 2026-11-03 | **Status**: Draft (written 2026-11-03 against `f4d0a10`)
+**Feature Branch**: `028-handoff-packet` | **Created**: 2026-11-03 | **Status**: Draft (written 2026-11-03 against `4a5c3a9`)
 **Input**: Controller ruling 13 (the Context Bundle gets a format: bounded, hashed, ask-of-next, left-out, who observed each test line, the refusal vocabulary exact); research `best-of.md` section 2 and `utopia-stint.md` part (b); Stint read at commit 9a72d30 of a shallow clone, unmodified; the design's Specs row that already names "Context bundle format v2" (D:1318).
 
 ## Context
 
-Every sentence is true of the tree at `f4d0a10`; `D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`.
+Every sentence is true of the tree at `4a5c3a9`; `D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`.
 
 - **The bundle exists and has no owner spec.** `ContextBundle { task, origin, outcome, plan, files_touched, commands, tests, problems, refusals, last_message, carried_from, carried_briefing, omissions }` (`crates/agent-runtime/src/handoff.rs:200-243`), `CommandRecord { command, exit_code, excerpt }` (`:246-251`), built by `from_events` from a Thread's whole stored stream (`:258`), exported as `agent_runtime::{CommandRecord, ContextBundle, Refusal, RefusedBy}` (`lib.rs:60`). `thread_handoff` (`crates/tervin-app/src/commands.rs:4925-4949`) reads up to 50,000 events, refuses an empty Thread with `no_events`, and answers `HandoffResponse { prompt, summary, bundle }` (`:4951-4958`); the TS mirror is `ContextBundle`, `RefusedBy` and `threadHandoff` (`ui/src/lib/api.ts:2206-2266`).
 - **The format is prose read back by exact heading.** `to_prompt` (`handoff.rs:574-737`) opens with `BRIEFING_OPENING` "You are picking up work in progress." (`:87`) and "handed over through Tervin" (`:581-583`); `## The task`, `## Where it got to` and `## Refused actions` (`:94-96`) are the headings `absorb_briefing` (`:504-568`) lifts out of a next Thread's first prompt when `is_briefing` matches the opening (`:779-781`); the other headings are The plan it was following, Files involved, Commands run, Tests, Problems still open, What it said last, The briefing this Thread began with, Not included (`:615-733`). Bounds are per list, never per document: `OUTPUT_EXCERPT` 600 characters (`:73`), `MAX_ITEMS` 12 (`:78`), `CARRIED_BRIEFING` 4,000 characters, "about a thousand tokens" (`:108-113`), eight excerpt lines (`:642`), 2,000 characters of last message (`:710`). No token estimate, no hash, no version marker, no ask for the next agent, and `omissions` is what *Tervin* left out (`:424-475`), not what the agent did not do.
@@ -98,7 +98,7 @@ Every sentence is true of the tree at `f4d0a10`; `D:n` is a line of `docs/superp
 
 - **SC-001**: Over the fixture streams in `handoff.rs`, every rendered packet is at most 8,000 characters or says by how much it is over, and `## Not included` names every cut: the three US1 tests pass.
 - **SC-002**: In `handoff_packet.rs`, the digest the modal showed, the digest in `handoff.sent`, the digest in the Run's `intent` and SHA-256 of the receiver's first `user.prompted` bytes are one string; one changed byte makes four different outcomes visible (edited chip, different hex, refused stale press, "edited before it was sent").
-- **SC-003**: No packet built from a Claude Thread at `f4d0a10`'s adapters contains a test line without "as reported by"; a packet from a hosted ACP terminal contains "observed by Tervin in Block".
+- **SC-003**: No packet built from a Claude Thread at `4a5c3a9`'s adapters contains a test line without "as reported by"; a packet from a hosted ACP terminal contains "observed by Tervin in Block".
 - **SC-004**: The three Stint examples round-trip through US4 with `stint-rules` never rendered as Tervin's and `verification` never joined to `TestSummary`; the pasted rendering yields zero refusals.
 - **SC-005**: `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`, `pnpm lint`, `pnpm typecheck` green; the `:299` binding test and `usefleet.test.ts` unchanged in claim.
 

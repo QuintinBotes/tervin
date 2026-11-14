@@ -1,13 +1,13 @@
 # Feature Specification: What Tervin takes from Forge
 
-**Feature Branch**: `023-forge` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
-**Input**: QuintinBotes/forge 0.1.0, Apache-2.0 (`~/Projects/forge/pyproject.toml:3,7`, `LICENSE`); Tervin is MIT (`Cargo.toml:21`), so every port here is a reimplementation from Forge's design and no Forge file is copied. Research: `docs/research/2026-11-03-factory/forge.md`, `docs/research/2026-11-03-factory/best-of.md` §5, `docs/research/2026-11-03-factory/premises-018-026.md` rows 023.1-19; factory plan wave 5 (`docs/superpowers/plans/2026-11-03-v3-factory-plan.md:41`). Design lines are `D:n` in `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a` (ruling 1).
+**Feature Branch**: `023-forge` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
+**Input**: QuintinBotes/forge 0.1.0, Apache-2.0 (`~/Projects/forge/pyproject.toml:3,7`, `LICENSE`); Tervin is MIT (`Cargo.toml:21`), so every port here is a reimplementation from Forge's design and no Forge file is copied. Research: `docs/research/2026-11-03-factory/forge.md`, `docs/research/2026-11-03-factory/best-of.md` §5, `docs/research/2026-11-03-factory/premises-018-026.md` rows 023.1-19; factory plan wave 5 (`docs/superpowers/plans/2026-11-03-v3-factory-plan.md:41`). Design lines are `D:n` in `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980` (ruling 1).
 
 ## Context
 
 **Forge is not run and its loop is not ported.** Forge needs Postgres, Redis, MinIO, Celery and Caddy beside a desktop app (`~/Projects/forge/README.md:124-129`) and calls itself "pre-1.0, not production-ready" (`README.md:7`). Its Claude and Codex path runs them as tool-less text oracles, but only on the owner's unpushed `software-factory-programme` branch, 27 commits ahead of `origin/main` (`fef937c`), whose `ProviderName` is `anthropic | openai` (`premises-018-026.md` row 023.3). Tervin drives hosts as full agents behind `AgentRuntime` (`crates/agent-runtime/src/`), the opposite model, so neither the published nor the branch loop is taken. The v3 source spec's Forge API sketch (`docs/superpowers/specs/2026-09-01-tervin-v3-source-spec.md` §9: `POST /api/runs`, an SSE event route, `/approve`, `GET /api/board`) names routes Forge does not have: Forge's are `POST /agent/runs` (`apps/api/forge_api/routers/agent.py:72,328`) and `POST /approvals/{approval_id}/decision` (`routers/approvals.py:60,190`), and no router under `apps/api/forge_api/routers/` serves `text/event-stream` (`docs/research/2026-11-03-factory/forge.md:75-80`). The sketch is retired. This spec launches nothing and emits no Thread, so spec 010's clause about runs observed by Forge (`specs/010-fleet-graph/spec.md:102`) has nothing to draw.
 
-**What is taken, and who owns it.** Each row names the Forge file the port follows (FR-001) and whether the owner spec names the row at `f4d0a10`'s specs.
+**What is taken, and who owns it.** Each row names the Forge file the port follows (FR-001) and whether the owner spec names the row at `4a5c3a9`'s specs.
 
 | From Forge | Forge file | Into | Owner | Named there today |
 |---|---|---|---|---|

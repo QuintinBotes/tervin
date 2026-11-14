@@ -3,7 +3,7 @@
 **Status: research, tested against the tree, and built on 2026-09-13 on branch `v3-2d-pairing`.**
 What shipped differs from the counts below in three places, and "What the rebuild found" at the
 bottom says where. Originally: branch `v3-rethink-pairing`,
-cut from `v3-phase-2d` at `af06e25`. The one file added is
+cut from `v3-phase-2d` at `a9bc99f`. The one file added is
 `ui/src/terminal/pairingbytes.dom.test.ts`, eight real-xterm cases that are the evidence for
 everything below. Nothing in `ui/src/components/TerminalPane.tsx` was changed.
 
@@ -38,7 +38,7 @@ recorded where the mark sits rather than where an event finds the cursor.
 **3. A delayed finish arriving after the next command has written. Recoverable.**
 `is_unmoved_by_a_finish_that_arrives_after_the_next_command_has_written`. The first Block's
 position is read before the second command writes and again after it, and the two are equal.
-Half of this is already in the tree at `3617eef`, which reads a Block's end from `133;D`.
+Half of this is already in the tree at `af0641c`, which reads a Block's end from `133;D`.
 
 **4. A Block whose first row is trimmed. Not recoverable, and that is the front trim.**
 `loses_its_start_and_keeps_its_end_when_the_first_row_is_trimmed_out_of_scrollback`. xterm
@@ -197,7 +197,7 @@ forms.
 matching sound on the start channel; the finish arm spawns a thread per Block, writes it to SQLite
 there and emits from inside the thread, so two finishes race each other. Counting them gave one
 command the other's end row with both counters level, and nothing detects that. This is true at
-`8851169` as well, so it is older than the rebuild and the rebuild's own doc comment repeated it.
+`029d5a6` as well, so it is older than the rebuild and the rebuild's own doc comment repeated it.
 
 The design is therefore narrower than this note describes: **ordinals are the start channel's alone.**
 A `133;C` carries no id and has to be matched positionally; a finish event carries one, and that id

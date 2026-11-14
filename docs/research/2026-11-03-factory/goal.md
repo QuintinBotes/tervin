@@ -35,5 +35,5 @@ Tervin becomes the one app the owner works in, and it is "really amazing" rather
    unattached, no `allow` from a hook, no in-process plugins, every tool enters as a process,
    a CLI whose JSON Tervin draws, MCP, or `.tervin/` data.
 7. **Specs are buildable.** Each spec's factual premises match the tree *today* (commit
-   f4d0a10 plus `.superpowers/sdd/2026-09-19-design-fidelity/`), names the files it touches,
+   4a5c3a9 plus `.superpowers/sdd/2026-09-19-design-fidelity/`), names the files it touches,
    and has a test a reader could write from it.

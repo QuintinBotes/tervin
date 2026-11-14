@@ -1,6 +1,6 @@
 # Feature Specification: Open questions and the decision record
 
-**Feature Branch**: `032-decisions` | **Created**: 2026-11-04 | **Status**: Draft (written 2026-11-04 against `f4d0a10`)
+**Feature Branch**: `032-decisions` | **Created**: 2026-11-04 | **Status**: Draft (written 2026-11-04 against `4a5c3a9`)
 **Input**: Controller ruling 14 (one Open-question row, D:1321-1322, its false sub corrected, serves
 spec-kit `[NEEDS CLARIFICATION]` markers, `/speckit-clarify`, Orbit's pending questions, Utopia's
 review items and Stint asks; answers land in a decision record in `tervin-work`); research
@@ -10,9 +10,9 @@ review items and Stint asks; answers land in a decision record in `tervin-work`)
 
 ## Context
 
-Every sentence is true of the tree at `f4d0a10` plus the untracked `specs/`, `.specify/` and
+Every sentence is true of the tree at `4a5c3a9` plus the untracked `specs/`, `.specify/` and
 `.claude/skills/speckit-*` in the working tree; `D:n` is a line of
-`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`.
+`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`.
 
 - **Open questions exist today, for one source.** `SpecQuestion { id, spec_id, text, resolution,
   created_at, resolved_at }` (`crates/tervin-work/src/model.rs:100-114`) is stored in
@@ -139,7 +139,7 @@ displayed). `question_resolve` (FR-003), replacing `spec_resolve_question`, writ
 of `spec_questions.resolution`; `SpecQuestionView.resolution` reads the decision first, the file's `resolution:` line
 second. The actor is `MoveActor::Person` with an empty name; no `tervin ctl` verb, no agent route
 and no hook writes a decision. The next
-board schema step (6 at `f4d0a10`) is `Upgrade::Shaped`: it creates `decisions`,
+board schema step (6 at `4a5c3a9`) is `Upgrade::Shaped`: it creates `decisions`,
 adds `spec_questions.source`, `.detail`, `.task_id`, and copies every resolved `spec_questions` row
 into `decisions` (source `tervin-spec`, `question_ref` the row's `id`, actor person, `created_at = resolved_at`, digest of `text`).
 `SpecSummary.open_questions` counts every source's open rows for the Spec (Assumed rows from 018
@@ -261,7 +261,7 @@ row with `source: "agent"`.
 ## Requirements
 
 - **FR-001**: One `decisions` table in the board file (Key Entities), outside the Ledger's seal as
-  `verdicts` is (ruling AF); `SCHEMA_VERSION` rises to the next free number (6 at `f4d0a10`) with a
+  `verdicts` is (ruling AF); `SCHEMA_VERSION` rises to the next free number (6 at `4a5c3a9`) with a
   `Shaped` step that creates the table, adds the three `spec_questions` columns and backfills.
   Plan and adversarial Codex review before code (Constitution IV; `CLAUDE.md:20-22`).
 - **FR-002**: A decision is written only from a person's Resolve press, carries `MoveActor::Person`

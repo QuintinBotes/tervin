@@ -1,7 +1,7 @@
 # Design vs product: Board, launch modal, palette, toasts, top bar, rail, identity, task sheet
 
 Researcher report, 2026-11-03, read-only. Design = `docs/superpowers/specs/assets/claude-design/Tervin.dc.html`
-(abbreviated `D:<line>`), read as source at HEAD `f4d0a10` (re-checked byte-identical to the owner's copy on
+(abbreviated `D:<line>`), read as source at HEAD `4a5c3a9` (re-checked byte-identical to the owner's copy on
 2026-09-26 per `docs/superpowers/TODO.md:111-117`). Product paths are relative to the repo. Status vocabulary:
 **built** (matches within a token rounding), **drift** (design has it, product draws it differently),
 **not built** (design draws it, product does not), **conflict** (design and the honesty/consent rule or the
@@ -28,7 +28,7 @@ come from `ui/src/design/base.css` rungs (`--sp-0..9` = 2/4/6/8/10/12/13/16/20/2
 | 9. half-step `--dc-*` read by Glow/Board | partly | `board.css:33,61`; `glow.css:2395,2398`; the surface still writes 24→26 |
 | 12. composer one row | out of this slice | `TODO.md:23` says done |
 
-Also landed since: Roles IPC `60a0070` (`LaunchModal.tsx:180-195` offers `preview.roles`); Runs is built
+Also landed since: Roles IPC `bc99974` (`LaunchModal.tsx:180-195` offers `preview.roles`); Runs is built
 (`TODO.md:66`), which makes two comments in `useBoard.ts` stale (§2, kebab).
 
 ## 1. Board surface frame

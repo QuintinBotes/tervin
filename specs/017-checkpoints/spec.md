@@ -76,7 +76,7 @@ the record.
 
 ## Design authority
 
-`Tervin.dc.html` at `adfdf4a`. Pixels are the design's; every slot's data is observed or an
+`Tervin.dc.html` at `7525980`. Pixels are the design's; every slot's data is observed or an
 absence sentence.
 
 | Slot | Design | What it shows, and when empty |

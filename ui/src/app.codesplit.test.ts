@@ -19,7 +19,7 @@
  * `App.tsx` that argues for it, checked against the lines around that module's own import
  * rather than against the file. `PENDING` is the list with an end date: phase 2c's Agents
  * task moves that surface into `ui/src/surfaces/agents/`, and it landed on `v3-phase-2` at
- * `eb76eb8` after this branch was cut. **At the rebase over it, both `PENDING` rows were
+ * `761eef9` after this branch was cut. **At the rebase over it, both `PENDING` rows were
  * deleted and `./surfaces/agents/AgentsSurface` was added to `LAZY`**, with a marker in
  * `LAZY_MARKERS` for the built-chunk census, so `PENDING` is empty and stays as the place
  * the next exception with an end date goes. An exception with no reason beside it is the

@@ -1,7 +1,7 @@
 # Feature Specification: Protocol currency (ACP v2, MCP 2026-07-28, the ACP registry)
 
 **Feature Branch**: `033-protocol-currency`
-**Created**: 2026-11-04 (written against `f4d0a10`)
+**Created**: 2026-11-04 (written against `4a5c3a9`)
 **Status**: Draft
 **Input**: "Protocol currency. The ACP v2 draft and what the gate argument in docs/AGENTS.md becomes under it. MCP 2026-07-28 for `tervin mcp` and as the consent path for memory_append. The ACP registry as the source for Add an ACP agent, every entry drawn as unverified until a session ran. Version negotiation drawn in Settings per agent. Nothing claimed until observed against a real peer."
 

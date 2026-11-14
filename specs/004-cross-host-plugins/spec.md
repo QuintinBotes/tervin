@@ -2,7 +2,7 @@
 
 **Feature Branch**: `004-cross-host-plugins` | **Created**: 2026-11-03 | **Status**: Draft
 **Input**: "Incorporate all my skills ... build for Claude, Codex and Muse so it works
-everywhere." Rewritten 2026-11-03 against the tree at `f4d0a10`, the design at `adfdf4a`, and
+everywhere." Rewritten 2026-11-03 against the tree at `4a5c3a9`, the design at `7525980`, and
 controller rulings 10 and 11.
 
 ## Context

@@ -1,6 +1,6 @@
 # Feature Specification: Warden inside Tervin
 
-**Feature Branch**: `019-warden` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
+**Feature Branch**: `019-warden` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
 **Input**: QuintinBotes/warden 0.4.1 (`~/Projects/warden`, checkout on `tervin-reality` at `9d811ae`,
 2026-09-07); `scripts/warden.mjs`; `docs/TESTING.md`; `.warden/`; `docs/research/2026-11-03-factory/best-of.md` §6 and
 `docs/research/2026-11-03-factory/warden-circuitbreaker.md` §A; `docs/research/2026-11-03-factory/premises-018-026.md` rows 019.1-19; spec 013 US2
@@ -9,7 +9,7 @@
 ## Context
 
 Every path below was read on 2026-11-03. Design lines are `D:n` in
-`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a` (ruling 1).
+`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980` (ruling 1).
 
 - **What exists today.** `scripts/warden.mjs` (1,327 lines) runs seven steps, `vitest, cargo, e2e,
   convert, ingest, agent, snapshot` (`:57`), each skippable with `--suite` (`:219`), exit 0, 1 or 2
@@ -22,7 +22,7 @@ Every path below was read on 2026-11-03. Design lines are `D:n` in
   `.warden/requirements.yaml` holds 22 requirements and the key form, `<filePath>::<name>` for
   vitest and the desktop lane and `<suite>::<name>` for cargo, which prints no path (`:10-29`);
   `.warden/cuj/surfaces.yaml` is one eight-step journey. All seven steps ran end to end on
-  `104778d` (`docs/TESTING.md:29-35`; `docs/superpowers/TODO.md:369-378`).
+  `455a347` (`docs/TESTING.md:29-35`; `docs/superpowers/TODO.md:369-378`).
 - **Two Tervin comments are stale.** `warden.config.ts:52-56` and `.warden/cuj/surfaces.yaml:19-34`
   say `click` and `fill` fail; `docs/TESTING.md:34` and `TODO.md:376` record 8 of 8 journey steps
   walked, through the XPath route the yaml's own `:30-32` names and Warden's `webdriver-engine`
@@ -229,7 +229,7 @@ publishes, image pushes and `gh release`, not `warden report aggregate`), record
   `run_id = EXEC-...`, `verdict` and `observed_exit` per suite (013 FR-002); its step is a Run with
   `task_id` (013 US2).
 - **FR-006**: `warden.config.ts:52-56` and `.warden/cuj/surfaces.yaml:19-34` are rewritten to say
-  the XPath route is what Warden's engine uses and that 8 of 8 steps were walked on `104778d`,
+  the XPath route is what Warden's engine uses and that 8 of 8 steps were walked on `455a347`,
   keeping the 2026-09-06 measurement as history; `docs/TESTING.md` and `TODO.md:381` move in the
   same commit.
 - **FR-007**: `docs/PERFORMANCE.md` gains a row for the pipeline's wall time per step, measured

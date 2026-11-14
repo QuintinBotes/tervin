@@ -1,7 +1,7 @@
 # Feature Specification: Codex app-server runtime adapter
 
 **Feature Branch**: `027-codex-app-server`
-**Created**: 2026-11-03 (written against `f4d0a10`)
+**Created**: 2026-11-03 (written against `4a5c3a9`)
 **Status**: Draft
 **Input**: "Three equal hosts. Every action an agent takes is gated by Tervin Rules where the host offers a gate (whatever Codex's app-server offers, if it offers one) and drawn as observed where it does not."
 

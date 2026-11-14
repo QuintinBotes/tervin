@@ -2,7 +2,7 @@
 
 **Branch**: `028-handoff-packet` | **Date**: 2026-11-04 | **Spec**: [spec.md](spec.md)
 
-**Input**: Feature specification from `specs/028-handoff-packet/spec.md`, checked against the working tree on branch `v3-p4-models` (baseline `f4d0a10` plus the uncommitted ACP edits listed in `git status`, none of which touch a file this plan changes except `docs/AGENTS.md` and `docs/superpowers/TODO.md`, whose edits are outside the handoff section).
+**Input**: Feature specification from `specs/028-handoff-packet/spec.md`, checked against the working tree on branch `v3-p4-models` (baseline `4a5c3a9` plus the uncommitted ACP edits listed in `git status`, none of which touch a file this plan changes except `docs/AGENTS.md` and `docs/superpowers/TODO.md`, whose edits are outside the handoff section).
 
 ## Summary
 

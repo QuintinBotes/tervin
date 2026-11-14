@@ -4,7 +4,7 @@ Written 2026-11-03 by the landscape researcher. Read-only. Every product claim c
 source; "official" means the vendor's own docs or changelog, "secondary" means a third-party
 page and is marked as such. Every "the specs do not name X" claim is a grep over
 `~/Projects/tervin/specs/*/spec.md` (counts below) plus a read of all 26.
-Tree facts are `path:line` at commit f4d0a10.
+Tree facts are `path:line` at commit 4a5c3a9.
 
 ## 0. Method and evidence base
 

@@ -1,6 +1,6 @@
 # Research: 029 host hooks
 
-Phase 0 for `plan.md`. Sources: the tree at `f4d0a10` (working tree on `v3-p4-models`), `docs/research/2026-11-03-factory/host-claude.md` §2-§4, `docs/research/2026-11-03-factory/host-codex.md` §4-§5, `docs/research/2026-11-03-factory/host-muse.md` §1-§4, `docs/research/2026-11-03-factory/agent-plugins.md` §6, `controller-rulings.md` rulings 8, 9, 11. The spec carries no `[NEEDS CLARIFICATION]` marker; the unknowns below come from the Technical Context and from checking the spec against the tree.
+Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-models`), `docs/research/2026-11-03-factory/host-claude.md` §2-§4, `docs/research/2026-11-03-factory/host-codex.md` §4-§5, `docs/research/2026-11-03-factory/host-muse.md` §1-§4, `docs/research/2026-11-03-factory/agent-plugins.md` §6, `controller-rulings.md` rulings 8, 9, 11. The spec carries no `[NEEDS CLARIFICATION]` marker; the unknowns below come from the Technical Context and from checking the spec against the tree.
 
 ## R1. How fail-closed is expressed
 

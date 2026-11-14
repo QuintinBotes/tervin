@@ -4,11 +4,11 @@
 **Input**: controller task 030 (steer a running turn where the host takes it; scheduled and
 event-triggered launches with fails-closed gates and a named owner; a held approval answered from a
 channel the user attached, named in the Ledger; Insights counting routine outcomes). Design
-`Tervin.dc.html` at `adfdf4a`. Hands from 003:220, 012:26, 012:129, 015:62, 016 E4.
+`Tervin.dc.html` at `7525980`. Hands from 003:220, 012:26, 012:129, 015:62, 016 E4.
 
 ## Context
 
-Every sentence here is true of the tree at `f4d0a10`.
+Every sentence here is true of the tree at `4a5c3a9`.
 
 1. **No host is steered and no adapter says whether it could be.** `Capabilities`
    (`crates/tervin-core/src/capability.rs:99-142`) has `multi_turn`, `concurrent_turns`, `interrupt`

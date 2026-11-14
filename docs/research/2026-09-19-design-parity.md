@@ -1,6 +1,6 @@
 # Where Tervin stands against its design
 
-Taken 2026-09-19, 18:24–19:10 CEST, against `99199e5` with a dirty tree (24 modified files,
+Taken 2026-09-19, 18:24–19:10 CEST, against `1d1e6cf` with a dirty tree (24 modified files,
 5 untracked) and three agents writing to it. Nothing was built and no test was run, deliberately:
 a suite measured mid-flight would report somebody's half-finished work as fact. Every claim about
 the product cites a file and a line; every claim about the design cites a line in
@@ -30,7 +30,7 @@ one-call signature with today's values recorded, and the fallback.
 
 **Answer: no, it is not current, and the gap is large.**
 
-`Tervin.dc.html` in this repository was committed in `8e3f446` on 2026-09-02 at 00:05 and has not
+`Tervin.dc.html` in this repository was committed in `6cedebf` on 2026-09-02 at 00:05 and has not
 moved since. The live file at
 `claude.ai/design/p/4aa42ccf-fb56-4533-b046-ca8f05b483e0` carries **five** completed edits to it
 since — three already landed when I opened the project at 18:24, and two more between 18:45 and

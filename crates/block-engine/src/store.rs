@@ -3213,7 +3213,7 @@ mod ledger_tests {
     /// left it, committed as the bytes that build wrote.
     ///
     /// **Made before the canonical form was touched, and by the code that predates it.**
-    /// It was written at 0b3953e by a throwaway `tests/` binary that opened a `Store`,
+    /// It was written at ab4d001 by a throwaway `tests/` binary that opened a `Store`,
     /// appended six runs through `Store::append_run` and copied the file here: a person
     /// at a prompt with nothing gating them, an agent's turn with a Thread, a Block, a
     /// cost and an enforceable allow, a refusal that never ran, a trigger in a worktree

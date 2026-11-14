@@ -5,18 +5,24 @@ saying who observed each fact, and never claiming more than Tervin saw. The full
 design decision and every review finding, with the test that holds each fix, is
 `specs/028-handoff-packet/redesign.md`; this note is where to start reading it.
 
+## Commit hashes
+
+The branch's history was rewritten on 2026-11-14, before its first push, to take two private
+strings out of it; every hash here and in the tracked docs is the new one. A hash quoted from
+before then is translated in `docs/superpowers/plans/2026-11-14-history-rewrite-commit-map.md`.
+
 ## What is built
 
 | Stage | Commits | What |
 |---|---|---|
-| Interface | `60de910` | Revision 5 of the redesign: the packet is Tervin's record, never the webview's |
-| 1 | `205f16f`, `3cf1a10` | Tervin owns a prepared packet (snapshots) |
-| 2 | `558a93e`, `c7b0c7d`, `e585f0b` | `thread_handoff_send`: the exact bytes approved are the bytes sent |
-| 3 | `0456bbf`, `a64cd88` | Read-back trusts only the receipt |
-| 4 | `321e08b`, `a9fa13e` | The handoff window |
-| 5 | `8935a15`, `acec0b6`, `a525d3b` | Every test line says who saw it; Tervin claims a kill only when it made one |
-| 6 | `18b4be3`, `1baf776` | A packet ends with `## Packet`, naming its format (`tervin.handoff/2`) |
-| 7 | `b7ba361`, `7001d81` | US4: a Stint `stint.handoff/1` packet is read and shown as Stint's |
+| Interface | `314db0c` | Revision 5 of the redesign: the packet is Tervin's record, never the webview's |
+| 1 | `2797edb`, `a3642bc` | Tervin owns a prepared packet (snapshots) |
+| 2 | `c11d0d5`, `1ed07f8`, `af00139` | `thread_handoff_send`: the exact bytes approved are the bytes sent |
+| 3 | `2ab0a43`, `cadfb83` | Read-back trusts only the receipt |
+| 4 | `3a0ef1b`, `82f82d8` | The handoff window |
+| 5 | `fda73f3`, `40e2406`, `bdc08e6` | Every test line says who saw it; Tervin claims a kill only when it made one |
+| 6 | `728367e`, `d3d6494` | A packet ends with `## Packet`, naming its format (`tervin.handoff/2`) |
+| 7 | `56f9162`, `be48840` | US4: a Stint `stint.handoff/1` packet is read and shown as Stint's |
 
 Stage 7 in one paragraph: `ContextBundle::from_stint` (`crates/agent-runtime/src/handoff.rs`)
 reads a Stint packet against Stint's schema and examples, vendored from Stint commit 9a72d30 under
@@ -31,14 +37,14 @@ rendering is a prompt, not a Tervin briefing. Nothing in the app calls `from_sti
 
 - Codex reviewed the diff four times (NO-GO three times, then on one narrow case); every finding
   was fixed with a test that fails without it.
-- The commit review of `b7ba361` was done by a Claude reviewer standing in for Muse, whose quota
+- The commit review of `56f9162` was done by a Claude reviewer standing in for Muse, whose quota
   was exhausted until 2026-11-16 00:00 UTC. NO-GO on one P1; it and the five lower findings are
-  fixed in `7001d81`.
-- Codex reviewed `7001d81`'s fixes and found one P1 (Unicode line separators) and one P2 (older
-  briefings' literal U+23CE); both are fixed and tested in `7001d81`, but **Codex has not yet
+  fixed in `be48840`.
+- Codex reviewed `be48840`'s fixes and found one P1 (Unicode line separators) and one P2 (older
+  briefings' literal U+23CE); both are fixed and tested in `be48840`, but **Codex has not yet
   confirmed those two fixes**. That is the first thing to do next.
 
-## Verification at `7001d81`
+## Verification at `be48840`
 
 `cargo fmt --all --check`, `cargo clippy --workspace --all-targets` (no warnings), `pnpm lint` and
 `pnpm typecheck` clean; `cargo test --workspace --no-fail-fast` 91 binaries, 2493 passed, 0
@@ -55,9 +61,9 @@ touches:
 
 ## Next steps
 
-1. Codex confirming review of the two fixes at the end of `7001d81` (`is_line_break`, and
+1. Codex confirming review of the two fixes at the end of `be48840` (`is_line_break`, and
    `encoded` in `absorb_briefing`); fix or record what it finds.
-2. Muse's commit review of `b7ba361` and `7001d81` once its quota resets, or keep the Claude
+2. Muse's commit review of `56f9162` and `be48840` once its quota resets, or keep the Claude
    stand-in on record.
 3. Run `pnpm exec vitest run --maxWorkers=4` once more on the final tree.
 

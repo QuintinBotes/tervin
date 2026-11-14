@@ -239,7 +239,7 @@ const UPGRADES: &[(i64, Upgrade)] = &[
 /// Bring either version-3 shape to version 4.
 ///
 /// **Two files carry the number 3 and they are not the same file.** The first is what
-/// `4ab8bd1` wrote: `tasks` has `project_root`, nothing backfilled it from the Spec, there
+/// `d5f1aaa` wrote: `tasks` has `project_root`, nothing backfilled it from the Spec, there
 /// is no `plan_id` column, and there is no `plan_approvals` table. The second is what the
 /// revised step 3 wrote before the rule above was learned: all four of those are present.
 /// This has to end at the same shape from either, and from a version-2 file that has just

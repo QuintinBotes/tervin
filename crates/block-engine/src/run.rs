@@ -868,7 +868,7 @@ mod tests {
     #[test]
     fn a_row_carrying_neither_of_phase_threes_fields_seals_as_it_did_before_they_existed() {
         // **The claim the whole task rests on, in one digest.** This number was taken
-        // from the build at 0b3953e, before `task_id` and `spec_hash` were declared, by
+        // from the build at ab4d001, before `task_id` and `spec_hash` were declared, by
         // sealing exactly the row below against GENESIS. Every ledger already on this
         // machine is rows of that shape, so a canonical form that moved for them would
         // make each of those files verify as broken at seq 1, and a ledger that reports

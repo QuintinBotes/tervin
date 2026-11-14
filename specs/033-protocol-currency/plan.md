@@ -3,7 +3,7 @@
 **Branch**: `033-protocol-currency` | **Date**: 2026-11-04 | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `specs/033-protocol-currency/spec.md`, checked against the working tree on
-`v3-p4-models` at `f4d0a10` plus the uncommitted US1.1 and US1.2 change (`git diff` on `crates/agent-runtime/src/acp/mod.rs`,
+`v3-p4-models` at `4a5c3a9` plus the uncommitted US1.1 and US1.2 change (`git diff` on `crates/agent-runtime/src/acp/mod.rs`,
 `acp/protocol.rs`, `tests/acp_session.rs`, `docs/AGENTS.md`).
 
 ## Summary

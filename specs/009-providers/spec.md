@@ -7,7 +7,7 @@ the premise check of 2026-11-03 (`premises-001-009.md`, 009 row 3: the earlier d
 
 ## Context
 
-True of the tree at `f4d0a10`:
+True of the tree at `4a5c3a9`:
 
 - **There is no Keychain, by decision, and the earlier draft of this spec said the opposite.** Decision 29:
   "Secrets are environment variable names only. Tervin resolves them through the login shell at the moment
@@ -229,7 +229,7 @@ redirected); `a_provider_row_says_not_tested_until_a_reply_arrived` and
 - `claude auth status`, `codex login status` and `muse usage` do not need a model turn; whether each reaches
   the network was not observed and the first live run records it in the row's sub.
 - Spec 007 FR-004 lands `checked_at` on `Discovery`; until then the Local row's time is the test's own.
-- Spec 003 registers the `muse` runtime id; at `f4d0a10` no crate names it (grep `"muse"` over `crates` is
+- Spec 003 registers the `muse` runtime id; at `4a5c3a9` no crate names it (grep `"muse"` over `crates` is
   empty), so the Meta row and US1's Meta assertion land with or after 003.
 
 ## Changes outside this repository

@@ -1,6 +1,6 @@
 # Feature Specification: Review Voice inside Tervin
 
-**Feature Branch**: `020-review-voice` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
+**Feature Branch**: `020-review-voice` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
 **Input**: QuintinBotes/review-voice at `~/Projects/review-voice`: `origin/main` 919d0fd is 1.21.1
 (2026-11-03); the checkout a675707 is 1.14.0, 55 behind. `docs/research/2026-11-03-factory/best-of.md` §1 binds (ruling 15):
 what a wrapper loses is the owner's voice, taught from the finding row and compiled into rules the
@@ -9,7 +9,7 @@ owner approves and rolls back. Wave 3 (`docs/superpowers/plans/2026-11-03-v3-fac
 ## Context
 
 `src/`, `schemas/` and `templates/` paths are under `plugins/review-voice/`, `docs/`, `README.md` and
-`PRIVACY.md` at the root, all on review-voice's `origin/main`; Tervin paths are the tree at `f4d0a10`.
+`PRIVACY.md` at the root, all on review-voice's `origin/main`; Tervin paths are the tree at `4a5c3a9`.
 
 **The contract.** One bundle, `plugins/review-voice/dist/review-voice.mjs`, Node 22, no runtime
 dependencies (`README.md:115-117`); the store is SQLite under `REVIEW_VOICE_DATA_DIR`, else
@@ -79,7 +79,7 @@ every IPC command to an `invoke()` caller.
 
 ## Design authority
 
-`D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`. The
+`D:n` is a line of `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`. The
 design never draws review-voice: every slot below is composed from the shared section (D:281-283:
 radius 12, padding 14px 16px, mono 10.5px uppercase title, 20px count chip, 28px action) and row
 (D:286-298: tag 20px mono; main 13px; sub and note 11.5px; meta mono 11.5px tabular; pill 20px with a

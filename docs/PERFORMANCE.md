@@ -227,7 +227,7 @@ it. What follows is what the build says about that, taken on 6 September 2026.
 
 ### How it was measured
 
-`pnpm build` at the repository root, twice: once on `768f59c`, the commit before the split,
+`pnpm build` at the repository root, twice: once on `f042cfd`, the commit before the split,
 and once on the commit that made it. `build.manifest` is on in `vite.config.ts` for both
 sides, so which chunk holds what is read out of `ui-dist/.vite/manifest.json` rather than
 guessed from a file name. Raw is the file's size on disk; gzip is Node's own
@@ -255,10 +255,10 @@ evaluated before the first frame exactly as they were when they sat inside the e
 | bundle evaluation, `timeOrigin` to the startup effect | **not taken: needs the built window** | 158 ms | not taken |
 
 **The after column was taken twice, and the second reading is the one above.** The branch was
-cut from `768f59c`, before the Agents surface had a folder, and rebased over the Agents landing
-at `c2233ee`, which added that folder to the tree and put it behind an `import()` in the same
-step. The before column is still `768f59c`'s, so the two columns differ by the Agents surface
-as well as by the split; a before for this tree would be a build of `c2233ee` without the
+cut from `f042cfd`, before the Agents surface had a folder, and rebased over the Agents landing
+at `6946615`, which added that folder to the tree and put it behind an `import()` in the same
+step. The before column is still `f042cfd`'s, so the two columns differ by the Agents surface
+as well as by the split; a before for this tree would be a build of `6946615` without the
 split, and that reading was not taken.
 
 So 228,438 raw bytes, 10.1% of the module graph, are no longer evaluated at launch. **What
@@ -346,12 +346,12 @@ the tree**: row (7)'s went with the control it clicked. The scenarios are
 `tests/e2e/well.ts`, and `tests/e2e/well.test.ts` holds that arithmetic to its claims
 without a window.
 
-**Three more were taken on 2026-09-13**, after the card-less work of `ade4c31`, and they
+**Three more were taken on 2026-09-13**, after the card-less work of `9f49c92`, and they
 are numbered (8), (9) and (10) in a section of their own below the seven. They were run on
 a window WebKit was painting with no frame queue in front of it, which is a different
 method from every row above, and their own method paragraph says what that changes.
 
-**Rows 2, 5 and 6 were re-taken on `64badfd` on 2026-09-07, with the machine's screen
+**Rows 2, 5 and 6 were re-taken on `3e04042` on 2026-09-07, with the machine's screen
 unlocked**, which is what turned row 6 from not taken into taken: a window WebKit is
 painting has real animation frames to take deltas of. Each of the three rows says so again
 where it bites, with its new reading beside the original locked-screen floor kept as
@@ -384,7 +384,7 @@ upstream report it produced.
 `pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway `HOME`
 and `TAURI_WEBDRIVER_PORT` and driven over raw W3C WebDriver, exactly as the startup section
 above describes. Apple Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized with
-debuginfo, not `--release`. `@xterm/xterm@6.0.0`. Built from `d50f577`. The pane's renderer
+debuginfo, not `--release`. `@xterm/xterm@6.0.0`. Built from `51b2d29`. The pane's renderer
 was pinned to `webgl`, which is the rung a user gets, and the pin was cleared afterwards.
 One pane, 72 columns by 16 rows, at a 1440 by 900 viewport on a 2x display. Medians of five
 with the range beside them, milliseconds.
@@ -431,11 +431,11 @@ is named where it appears.
 | | method | reading |
 |---|---|---|
 | **(1)** the blur's frame cost over the WebGL canvas | `backdrop-filter` on and off under a streaming build | **not taken**: form A ships no glass panel, and all 16 ancestors of the terminal stack answer `backdrop-filter: none` in the running window |
-| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Taken on 2026-09-13 at a drained pane, five runs: **5.15 ms** (3.87 to 5.48) at the 1,978 elements (1,975 to 1,980) those runs held, rising to **8.12 ms** (5.65 to 8.53) at 11,978. **Half of those elements are the product's**: attributed later the same day, 1,000 are a card's header and accent, 977 are elements of decorations the registry had disposed, and the list the walk iterates held **68,466** entries of which 1,000 were live. With the disposed entries taken off, the same walk is **0.47 ms**. The clock ticks once a millisecond, measured, and every sample there read 3 to 8 ms. Re-taken on `64badfd`, screen unlocked: **not taken** at the 1,490 elements that run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
+| **(2)** the refresh walk per frame at 500 Blocks | two probe decorations bracketing `_doRefreshDecorations` | Taken on 2026-09-13 at a drained pane, five runs: **5.15 ms** (3.87 to 5.48) at the 1,978 elements (1,975 to 1,980) those runs held, rising to **8.12 ms** (5.65 to 8.53) at 11,978. **Half of those elements are the product's**: attributed later the same day, 1,000 are a card's header and accent, 977 are elements of decorations the registry had disposed, and the list the walk iterates held **68,466** entries of which 1,000 were live. With the disposed entries taken off, the same walk is **0.47 ms**. The clock ticks once a millisecond, measured, and every sample there read 3 to 8 ms. Re-taken on `3e04042`, screen unlocked: **not taken** at the 1,490 elements that run's 500 Blocks produced (0 of 60 samples in every one of 5 runs), frame cost there **5.13 ms** (5.10–5.23); **5.12 ms** (5.03–5.17) walk at 3,809 elements; **6.72 ms** (6.60–6.87) walk at 11,977. Locked-screen floor, kept as history: **0.67 ms** (0.57–0.70) at 2,988 elements, a cliff to **29.78 ms** (25.15–33.33) at 12,988 |
 | **(3)** a translucent tint behind the glyphs | two frames and the pixels in them | the card's fill reaches the screen as `#12131A` under the glyphs; `allowTransparency` with an alpha background does **not** put a decoration element behind them |
 | **(4)** selection, copy, search and IME under the header | four observations in the running window | copy **passes**, search **passes**, the IME view is **covered** by the header, and the drag is **not taken** |
-| **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | Re-taken on `64badfd`, screen unlocked: dispose **0 ms** (0–0), re-register **1 ms** (1–1), the reflow itself **5 ms** (3–9). Locked-screen floor, kept as history: dispose under 1 ms, re-register 1 ms (1–3), reflow 18 ms (4–52) |
-| **(6)** 60 fps of `yes` at twelve panes | frame deltas over ten seconds | Re-taken on `64badfd`, screen unlocked: **taken**. 1,721 real animation-frame deltas over the flood, median **17 ms**, worst **855 ms**, **41.6%** under the 16.7 ms budget. The pumped-work floor underneath those frames was 11.5 ms median (7.0–13.5), 26.0 ms at worst. Locked-screen run, kept as history: **not taken**, no real frame was served at all; its pumped-work floor was 1 ms median, 32 ms at worst |
+| **(5)** reflow churn at 500 Blocks | `disposePathsOn` and `refreshPaths` timed either side of a column change | Re-taken on `3e04042`, screen unlocked: dispose **0 ms** (0–0), re-register **1 ms** (1–1), the reflow itself **5 ms** (3–9). Locked-screen floor, kept as history: dispose under 1 ms, re-register 1 ms (1–3), reflow 18 ms (4–52) |
+| **(6)** 60 fps of `yes` at twelve panes | frame deltas over ten seconds | Re-taken on `3e04042`, screen unlocked: **taken**. 1,721 real animation-frame deltas over the flood, median **17 ms**, worst **855 ms**, **41.6%** under the 16.7 ms budget. The pumped-work floor underneath those frames was 11.5 ms median (7.0–13.5), 26.0 ms at worst. Locked-screen run, kept as history: **not taken**, no real frame was served at all; its pumped-work floor was 1 ms median, 32 ms at worst |
 | **(7)** the header's click reaching its button | a real click on the chevron, then the terminal's selection | **passes**: `aria-expanded` went true to false and the selection stayed empty. **The subject was deleted on 2026-09-20** (R17): the header has no control any more, and this row is history rather than a re-takable measurement |
 
 ### (1) There is no blur to time
@@ -529,7 +529,7 @@ oldest cards keeping their headers and losing their fills, which is what `enforc
 promises. And **500 header portals are mounted at once**: `headers` is 500 after the pass,
 one React component per Block, which is a cost this measurement did not isolate either.
 
-**Re-taken on `64badfd`, 2026-09-07, screen unlocked.** `screenIsLocked()` answered false,
+**Re-taken on `3e04042`, 2026-09-07, screen unlocked.** `screenIsLocked()` answered false,
 `document.visibilityState` was `visible`, and an idle-second sampler collected 60 real
 animation frames, so this reading is not a floor the way the one above is: the window was
 being composited while it was taken. The instrument went back in (the same temporary
@@ -578,7 +578,7 @@ also where reading (10)'s own walk figure is reconciled with it, or rather is no
 
 ### Taken again on 2026-09-13, at a pane that had finished draining
 
-`8276354` gave this row a drain check and a probe readiness check, which is what stopped it
+`9288c1d` gave this row a drain check and a probe readiness check, which is what stopped it
 publishing a timing nothing had sampled. With `WALK_DRAIN_WAIT_MS` at ten seconds it then
 refused four runs in five. The refusal was right and the bound was wrong: with the bound
 raised out of the way, sixteen runs measured the drain of 500 Blocks of twenty rows at
@@ -592,7 +592,7 @@ visible, and 43 to 47 real animation frames in an idle second, read in every run
 walk** rather than only when the spec started: a screen that locks part way through changes
 what the numbers are, and a later pass the same evening lost two runs to exactly that.
 Load averages of 6.0 to 9.6 on ten cores, with other work on the machine throughout. Built
-from `8276354` with the temporary `window.__tervinWell` back in, and out again afterwards.
+from `9288c1d` with the temporary `window.__tervinWell` back in, and out again afterwards.
 
 **What this clock resolves, measured rather than assumed.** Every mean of small samples in
 this document rests on the millisecond clamp, and until now the clamp was asserted. Two
@@ -686,7 +686,7 @@ same evidence and it ends before the probes are installed, so it does not touch 
 
 ### What the walk was walking, attributed entry by entry
 
-Taken on 2026-09-13, on `110c048` with the same temporary `window.__tervinWell` back in and
+Taken on 2026-09-13, on `b8d58ff` with the same temporary `window.__tervinWell` back in and
 out again, one pane at 72 by 16, renderer pinned to `webgl`, screen unlocked
 (`screenIsLocked()` false, `document.visibilityState` visible, 61 animation frames in an idle
 second read at the start) and frames pumped by the harness, exactly as the block above. Three
@@ -782,7 +782,7 @@ A rather than about this measurement**, and both were repaired on 2026-09-13, af
 reading and against it. The paragraph below is what they are now; the figures above stay as
 they were taken, because a measurement is not amended by the fix that follows it.
 
-**Both reproduced at `0a69870` before they were repaired, in jsdom against a real xterm**, so
+**Both reproduced at `58acc65` before they were repaired, in jsdom against a real xterm**, so
 neither is a description of a tree that had already moved on. Three `block://started` events
 delivered to a mounted pane before any byte of their commands opened three cards all starting
 on line 0, and one card asking for `MAX_ROW_TINTS + 500` rows beside three ordinary ones left
@@ -834,7 +834,7 @@ figures stay as they were taken; what changes is the sentence beside them.
 The block above ends on "nothing bounds them" and on "what a longer session costs has not
 been measured". Both sentences are answered here, by a sitting on 2026-09-13 that sampled
 the list while a pane was being used instead of reading it once at the end. Same commit,
-`0393735`, same temporary `window.__tervinWell` back in and out again, one pane at 72 by 16,
+`24aea79`, same temporary `window.__tervinWell` back in and out again, one pane at 72 by 16,
 renderer pinned to `webgl`, screen unlocked and `document.visibilityState` visible in every
 run. The scenarios are a scratch spec that is not in the tree, for the same reason the hook
 is not: `tests/e2e/leak.e2e.ts`, four runs of five hundred `seq 19 ; : <n>` Blocks on a
@@ -971,7 +971,7 @@ worth asking at all.
   `term.write("", cb)` the marker is registered inside runs after all of it. **The header was
   drawn at the end of the Block rather than at its start**, which is what the pictures in
   `tests/e2e/baselines/well/` show. That was a defect in form A rather than in the
-  measurement and it is not this tree's behaviour: `3b442a7`, on 2026-09-07, moved the row
+  measurement and it is not this tree's behaviour: `905d3ca`, on 2026-09-07, moved the row
   off the cursor and onto the queue the shell's own `133;C` fills, and
   `opens_on_the_prompt_row_when_the_whole_block_is_written_before_the_event` in
   `ui/src/components/terminal-blockcards.dom.test.tsx` drives this exact arrangement, one
@@ -1028,7 +1028,7 @@ registered nothing at all: **a bare relative path is not coloured**. `./src/a1.r
 span and `src/a1.rs` is not, because `findLinks` does not match one, which is deliberate and
 is what makes what is cyan exactly what is clickable.
 
-**Re-taken on `64badfd`, 2026-09-07, screen unlocked.** Same method, five column changes
+**Re-taken on `3e04042`, 2026-09-07, screen unlocked.** Same method, five column changes
 alternating narrower and wider, with 500 Blocks and 10,016 lines in the buffer. `screenIsLocked()`
 answered false and the idle-second sampler again collected 60 real frames.
 
@@ -1053,7 +1053,7 @@ twelve panes. On the locked-screen run this was **not taken**: a hidden window i
 animation frame, so there were no deltas to take a fraction of, and a number computed from
 the harness's own pumping would have been a property of the harness rather than of Tervin.
 
-**Re-taken on `64badfd`, 2026-09-07, screen unlocked, this row is taken.** `screenIsLocked()`
+**Re-taken on `3e04042`, 2026-09-07, screen unlocked, this row is taken.** `screenIsLocked()`
 answered false, `document.visibilityState` was `visible` throughout, and `startRealFrames`
 collected real `requestAnimationFrame` timestamps across the whole flood rather than the
 harness's own pumped queue. Twelve panes, each running `yes tervin | head -n 100000` five
@@ -1125,9 +1125,9 @@ with nothing turning it back on. That is asserted over `base.css` as text in
 `design/terminal-surfaces.test.ts` rather than in a window, and **no e2e run has been taken
 against the header since the control went.**
 
-### The three readings `ade4c31` left unmeasured
+### The three readings `9f49c92` left unmeasured
 
-`ade4c31` made a card whose first row has been trimmed re-anchor to the buffer's first
+`9f49c92` made a card whose first row has been trimmed re-anchor to the buffer's first
 retained row, coalesced to one `requestAnimationFrame` per card, and gave every finished
 card one marker on its last row so it can shrink as well as grow. The coalescing's bound was
 asserted in jsdom by counting `registerDecoration` calls, and neither it nor the extra
@@ -1139,7 +1139,7 @@ own operating point.
 directly with a throwaway `HOME` and `TAURI_WEBDRIVER_PORT` and driven over raw W3C
 WebDriver, exactly as the two method paragraphs above describe. Apple Silicon, macOS 26.6.2,
 Darwin 25.6.0; dev profile, optimized with debuginfo, not `--release`. `@xterm/xterm@6.0.0`.
-Built from `9fdb8ec`, on 2026-09-13. The pane's renderer was pinned to `webgl` and the pin
+Built from `1e6f8e2`, on 2026-09-13. The pane's renderer was pinned to `webgl` and the pin
 was cleared afterwards. One pane, 72 columns by 16 rows. Medians of five with the range
 beside them, milliseconds.
 
@@ -1247,7 +1247,7 @@ four hundred.
 Five hundred Blocks of twenty rows, which is `MAX_CARDS` itself, then the walk timed by the
 two probe decorations row (2) uses and the resident set read five times 400 ms apart. The
 "without" arm is the same population of the same run with every end marker taken off,
-through a switch in the instrument rather than a build of `ade4c31~1`, so nothing but the
+through a switch in the instrument rather than a build of `9f49c92~1`, so nothing but the
 markers differs between the two arms. Both resident-set readings are taken a sampling run
 away from the work that made the population, because five reads taken immediately after it
 spanned 21 MiB while the same five taken later spanned 288 KiB.
@@ -1342,7 +1342,7 @@ This paragraph used to call 832 elements "the shipped population" and to offer t
 as the answer row (2) was missing. **Both claims are withdrawn.** The population a *drained*
 pane holds was measured on 2026-09-13 at 1,975 to 1,980 elements over five runs, and this
 run's pane was never shown to have drained, because the check that shows it did not exist
-until `8276354`.
+until `9288c1d`.
 
 **These two readings cannot be reconciled, and this is what was ruled out.** Row 2's
 2026-09-13 runs read **5.15 ms** (3.87 to 5.48) at 1,978 elements with every sample between
@@ -1399,7 +1399,7 @@ reading's population may be well under the one its scenario asked for.
 - **A window somebody is looking at, for rows 1, 3, 4, 5 and 7.** Those readings were taken
   on a window WebKit was not painting, with the frames pumped by the harness, and the
   reflow row 5 reports is still ordinary JavaScript and DOM work with no compositing pass
-  added to it. **Those timings are floors.** Rows 2 and 6 were re-taken on `64badfd` with
+  added to it. **Those timings are floors.** Rows 2 and 6 were re-taken on `3e04042` with
   the screen unlocked, and each says at its own row what changed and what did not: row 2
   gained a frame-total figure but could not take a walk-only sample at its own operating
   population, and row 6 has a real frame rate now, kept beside the locked run's floor as
@@ -1487,13 +1487,13 @@ commit, in one run, and the owner was comparing measurements rather than machine
 `pnpm e2e:build`, then the `--features e2e` binary launched directly with a throwaway
 `HOME` and `TAURI_WEBDRIVER_PORT` and driven over raw W3C WebDriver, exactly as the form A
 section above describes. Apple Silicon, macOS 26.6.2, Darwin 25.6.0; dev profile, optimized
-with debuginfo, not `--release`. `@xterm/xterm@6.0.0`. Built from `50df1f9`. The renderer
+with debuginfo, not `--release`. `@xterm/xterm@6.0.0`. Built from `421f65f`. The renderer
 was pinned to `webgl`, which is the rung a user gets, and the pin was cleared afterwards.
 One pane, 70 columns by 16 rows, at a 1440 by 900 viewport on a 2x display. Medians of five
 with the range beside them, milliseconds. **The well was put on form B through Settings,
 Appearance, by clicking the control the owner clicks**, and the teardown put it back.
 
-**Row (3) is from a later commit, `a6c0f79`, and says so at the row.** Finding 9's fix,
+**Row (3) is from a later commit, `3481e91`, and says so at the row.** Finding 9's fix,
 which puts a card's first row on the row the shell marked, landed between the two, and row
 (3)'s own finding was about the defect it addresses; the other three rows were re-run on
 that tree and reproduced, which the task's report records rather than republishing here.
@@ -1519,7 +1519,7 @@ rather than a green run that measured nothing.
 publishes one figure where two were measured: the synchronous search and the highlight pass
 that follows it landed in the same millisecond in every one of the fifteen readings.
 
-**Row (1) was re-taken a second time, on `64badfd` on 2026-09-07, with the screen
+**Row (1) was re-taken a second time, on `3e04042` on 2026-09-07, with the screen
 unlocked, and says so at its own row.** `screenIsLocked()` answered false and
 `document.visibilityState` was `visible` throughout. Rows (2), (3) and (4) are not
 re-taken here; the paragraphs above still describe the run their own numbers were read
@@ -1529,9 +1529,9 @@ under.
 
 | | method | reading |
 |---|---|---|
-| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | Re-taken on `64badfd`, screen unlocked: `term.open` **15 ms** a card at five Blocks and **25 ms** at fifty; the whole column **175 ms** at five and **2,369 ms** at fifty. All fifty cards kept their WebGL context in all five runs; the live pane fell back to `dom` in two of five. Locked-screen floor, kept as history: `term.open` 14 ms at five and 24 ms at fifty; column 157 ms at five and 6,307 ms at fifty; roughly half the cards lost their context at fifty |
+| **(1)** the per-instance mount cost at 5, 12 and 50 finished Blocks | marks around `term.open`, the WebGL addon and the write, per card | Re-taken on `3e04042`, screen unlocked: `term.open` **15 ms** a card at five Blocks and **25 ms** at fifty; the whole column **175 ms** at five and **2,369 ms** at fifty. All fifty cards kept their WebGL context in all five runs; the live pane fell back to `dom` in two of five. Locked-screen floor, kept as history: `term.open` 14 ms at five and 24 ms at fifty; column 157 ms at five and 6,307 ms at fifty; roughly half the cards lost their context at fifty |
 | **(2)** vi-mode scrollback across the boundary | the mode's own cursor, walked 120 rows with real keystrokes | **the live terminal still holds every row**: the oldest Block's output is on lines 0 and 1 of a 983-line buffer with fifty cards above it, and the mode walks into it. The column does not move with the cursor |
-| **(3)** search across the live terminal and the cards | `searchInPane` timed, and every addon's own result count | **50 hits in the live terminal and 29 in the cards**, 79 for a pane holding fifty Blocks, and **15 ms** (2-65) to the first of them across 51 terminals. Re-taken on `a6c0f79`; the other three rows are from `50df1f9` |
+| **(3)** search across the live terminal and the cards | `searchInPane` timed, and every addon's own result count | **50 hits in the live terminal and 29 in the cards**, 79 for a pane holding fifty Blocks, and **15 ms** (2-65) to the first of them across 51 terminals. Re-taken on `3481e91`; the other three rows are from `421f65f` |
 | **(4)** the reattach replay, and a TUI opening mid-Block | a real daemon, a real `SIGKILL`, and a real `vim` | the replay lands **entirely in the live terminal**: 8,586 rows, about 210 KiB under the daemon's 256 KiB bound, and **the column comes back empty**. A TUI is drawn in the live terminal and its Block gets a header and a sentence rather than a card |
 
 ### (1) A card is a whole terminal, and this is what one costs
@@ -1600,7 +1600,7 @@ too, with 19 to 24 loss events in a single population. **What the user would see
 terminal they are typing into getting slower because of the cards above it.**
 `MAX_BLOCK_INSTANCES` at 50 is not what bounds this; a dozen cards is.
 
-**Re-taken on `64badfd`, 2026-09-07, screen unlocked.** `screenIsLocked()` answered false
+**Re-taken on `3e04042`, 2026-09-07, screen unlocked.** `screenIsLocked()` answered false
 and `document.visibilityState` was `visible` throughout. The instrument went back in (the
 temporary `window.__tervinWellB` and the four `performance.now()` marks in `WellB.tsx`),
 five runs, then both out again; `git status` showed no change under `ui/src/components/`
@@ -1678,8 +1678,8 @@ carries no modifier for the driver to lose.
 A needle on the command line of every Block, which is therefore on one row of every card
 *and* on the same row of the live terminal.
 
-**This row alone was re-taken on `a6c0f79`**, after finding 9's fix landed, and its table is
-that reading. The other three rows are from `50df1f9` as the method paragraph says. The
+**This row alone was re-taken on `3481e91`**, after finding 9's fix landed, and its table is
+that reading. The other three rows are from `421f65f` as the method paragraph says. The
 reason for the re-take is in the last paragraph here: the row's own finding was about a
 defect that fix addresses, and a number that rested on it could not be left standing.
 
@@ -1818,7 +1818,7 @@ measurements actually establish, in one place:
 
 - **A window somebody is looking at, for rows 2, 3 and 4.** Those readings were taken on a
   window WebKit was not painting, with the frames pumped by the harness, exactly as form
-  A's were. **Those timings are floors.** Row (1) was re-taken on `64badfd` with the screen
+  A's were. **Those timings are floors.** Row (1) was re-taken on `3e04042` with the screen
   unlocked and says at its own row what that changed: `term.open` moved little, the
   column's wall clock dropped substantially, and the WebGL-context-loss finding did not
   reproduce.
@@ -1887,11 +1887,11 @@ to find the terminals, which is why this measurement could be taken while anothe
 writing in that file. Run against the tree as committed, the six scenarios find no hook and
 record every row as not taken, naming it.
 
-**The build is from a dirty tree.** `headCommit()` records `99199e5`, and the working tree
+**The build is from a dirty tree.** `headCommit()` records `1d1e6cf`, and the working tree
 also carried uncommitted work by two other agents — `blockcards.ts` (+295 lines),
 `TerminalPane.tsx` (+15) and `base.css` (+202) among them — which moved slightly between
 runs. Form A's figures here are therefore form A *as it stood that afternoon*, not form A as
-`99199e5` shipped it, and the form A rows above remain the authority on form A.
+`1d1e6cf` shipped it, and the form A rows above remain the authority on form A.
 
 **`performance.now()` in this WKWebView is clamped to a millisecond**, measured by form A's
 row 2. Every per-frame mean below is a mean of samples that are each 0 or 1, so it is a

@@ -1,6 +1,6 @@
 # Component sheet vs the Glow library vs COMPONENTS.md
 
-Read-only researcher report, 2026-11-03, against commit `f4d0a10` (`git log -1`). Sources:
+Read-only researcher report, 2026-11-03, against commit `4a5c3a9` (`git log -1`). Sources:
 `docs/superpowers/specs/assets/claude-design/Components.dc.html` (474 lines, "the sheet"),
 `Tervin.dc.html` ("the artboard"), `ui/src/design/glow/*` (24 components, 25 dom tests,
 `glow.css` 121K), `docs/COMPONENTS.md`, `docs/DESIGN.md`, `ui/src/design/base.css`,

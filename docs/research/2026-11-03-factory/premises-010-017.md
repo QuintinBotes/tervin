@@ -1,9 +1,9 @@
-# Premise check: specs 010–017 against the tree at f4d0a10 (2026-11-03)
+# Premise check: specs 010–017 against the tree at 4a5c3a9 (2026-11-03)
 
 Read-only. Every row is a grep, a `sed`, a `git` query, a CLI `--help`, or one web fetch; the
 command is named in the evidence. Status vocabulary: TRUE / FALSE / STALE (true on 2026-09-19,
 moved since) / UNVERIFIABLE. "To-build" means the spec is right that the thing is absent.
-Design = `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` (`adfdf4a`, 2026-09-20).
+Design = `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` (`7525980`, 2026-09-20).
 Parity = `docs/research/2026-09-19-design-parity.md`.
 
 Shared facts used by several tables:
@@ -24,7 +24,7 @@ Shared facts used by several tables:
 | 2 | L8-9 derives from stored Thread events in the window | TRUE | `ui/src/surfaces/terminal/useFleet.ts:18` `useWorkspace`; header L13-14 "those events are real, they are on the Threads already, and the playhead re-renders the graph" |
 | 3 | L9-10 `fleet_graph`, `fleet_events_since`, `fleet://node\|edge` zero hits | TRUE | `grep -rnE 'fleet_graph\|fleet_events_since\|fleet_status\|fleet://' crates ui tests` → 0 |
 | 4 | L10-11 design Trace view derives nodes from Thread state, sizes clusters, derives flags, folds by Role | TRUE | design `V.graphViews = [{l:"Trace"…},{l:"Threads"…},{l:"Roles", tip:"One node per role, agents folded together"}]`; `V.alertSummary`, `V.problemLabel = … "Flagged only"` |
-| 5 | L11 "(needs spec 005)" for roles | STALE | `role_list/role_save/role_delete` registered (`lib.rs`), `ui/src/surfaces/settings/roles.tsx` landed `60a0070` 2026-09-19; `useFleet.ts:227-230` already reads `thread.role?.name` per node. What is open is folding (`useFleet.ts:254` `clusters: []`) and `TODO.md:161` form defects, not "a way to create one" |
+| 5 | L11 "(needs spec 005)" for roles | STALE | `role_list/role_save/role_delete` registered (`lib.rs`), `ui/src/surfaces/settings/roles.tsx` landed `bc99974` 2026-09-19; `useFleet.ts:227-230` already reads `thread.role?.name` per node. What is open is folding (`useFleet.ts:254` `clusters: []`) and `TODO.md:161` form defects, not "a way to create one" |
 | 6 | L21 no edges → sentence, "existing claim kept" | TRUE | `dock.dom.test.tsx:54` `says_no_handoffs_recorded_rather_than_leaving_the_space_between_nodes_blank` |
 | 7 | L22 "a Thread of each runtime (Claude, Codex, Muse, ACP)" | FALSE as a tree fact | No Muse adapter (shared facts); spec 003 not cited as a dependency |
 | 8 | L26 scrubber, Live, Scrubbed as new | STALE/partial | Client-side scrubber with Live/Scrubbed already exists: `useFleet.ts:101-143` (`live`, `onScrub` → `setLive(false)`), `dock.dom.test.tsx:114` `moves_auto_follow_and_the_tracks_live_together…`. The IPC half (`fleet_events_since`) is absent (row 3) |
@@ -58,7 +58,7 @@ Shared facts used by several tables:
 | 12 | L29 Codex, LM Studio, ACP report no cost | TRUE | `codex/normalize.rs:188` `total_cost_usd: None`; `local/mod.rs:1204` "No total_cost_usd"; `acp/` 0 hits; design sub-line "Codex and LM Studio report none" |
 | 13 | L32 `insights_series` absent | TRUE | 0 files |
 | 14 | L34-35 `empty.dom.test.tsx`, `docs.claudemd.test.ts` | TRUE | `ui/src/components/empty.dom.test.tsx`, `ui/src/lib/docs.claudemd.test.ts` (under `lib/`) |
-| 15 | L36 FR-003 `UnbuiltSurface.tsx:4,47` says "three" | STALE | Line 4 reads "two of them are built by later phases" (fixed in `60a0070`: `git log -S'two of them are built'`); only `:47` "The three, in `SURFACES` order." remains |
+| 15 | L36 FR-003 `UnbuiltSurface.tsx:4,47` says "three" | STALE | Line 4 reads "two of them are built by later phases" (fixed in `bc99974`: `git log -S'two of them are built'`); only `:47` "The three, in `SURFACES` order." remains |
 | 16 | L40 CLAUDE.md and README agree | TRUE | `CLAUDE.md:328-331` "Two are not built yet… Ten are built"; `README.md:71` |
 
 ## 012-coordinator
@@ -156,14 +156,14 @@ Shared facts used by several tables:
 | 10 | Item 8 Context | TRUE | design "Context" (AGENTS.md, .tervin/skills/…); `ui/src/components/ContextInspector.tsx`; `ContextBundle` in `api.ts` |
 | 11 | Item 9 Team | TRUE | row 015-7 |
 | 12 | Item 10 empty sentences | UNVERIFIED | parity `:534` only; not re-checked per panel |
-| 13 | Item 11 gutter "owner ratifies right or overturns to left"; FR-003 "waits for the ruling" | STALE | `TODO.md:153` done 2026-09-19 `60a0070`: "the owner read the cost and chose the design's side" (left); cost measured 13 of 86 columns |
+| 13 | Item 11 gutter "owner ratifies right or overturns to left"; FR-003 "waits for the ruling" | STALE | `TODO.md:153` done 2026-09-19 `bc99974`: "the owner read the cost and chose the design's side" (left); cost measured 13 of 86 columns |
 | 14 | Item 12 cites `TODO.md:257` | FALSE citation | `:257` is "What writes a checkpoint is unbuilt"; the form-C deletion is `TODO.md:265`. Files exist: `ui/src/terminal/wellc.ts`, `WellColumn.tsx`, `wellc-probe.ts` |
 | 15 | Item 13 traceability; spec 023 | TRUE ref; product UNVERIFIED | `specs/023-forge/spec.md:16,28` owns R→A→T; `grep -rni traceab ui/src/surfaces/specs` → 0 |
 | 16 | Item 14 Runs rows role | TRUE | `RunTrace.tsx:26`; design Runs rows `run_T1 Coder` |
 | 17 | Item 15 inbox deadline kinds; no Approve/Refuse on fails-open | kinds TRUE; second half UNVERIFIED | `AgentsSurface.tsx:119-127`; `api.ts:4608` `deadline_kind: "nothing_waiting" \| "agent_waits" \| "fails_open"`; 0 `fails_open` hits in `agents/*.ts` non-test |
 | 18 | Item 16 `UnbuiltSurface.tsx` "three" | STALE | row 011-15: only `:47` |
-| 19 | Item 17 `activeIso` literal; duplicate `@claude-code` | TRUE, with a reading note | `Tervin.dc.html:735` `V.activeIso = activeThread ? activeThread.iso : "Worktree"` (parity cited `:638`; moved with `adfdf4a`). The duplicate is **computed**: `V.mentionList = s.threads.filter(running\|waiting).map(t => ({ handle: "@" + t.name.toLowerCase().replace(/\s+/g,"-") …}))` over `t1` and `t4` both named "Claude Code"; `grep -c '@claude-code'` → 0 in both the current and the `8e3f446` copy |
-| 20 | FR-001 design fixes written up for the owner | consistent | `adfdf4a` "The design file is the one the owner is editing" |
+| 19 | Item 17 `activeIso` literal; duplicate `@claude-code` | TRUE, with a reading note | `Tervin.dc.html:735` `V.activeIso = activeThread ? activeThread.iso : "Worktree"` (parity cited `:638`; moved with `7525980`). The duplicate is **computed**: `V.mentionList = s.threads.filter(running\|waiting).map(t => ({ handle: "@" + t.name.toLowerCase().replace(/\s+/g,"-") …}))` over `t1` and `t4` both named "Claude Code"; `grep -c '@claude-code'` → 0 in both the current and the `6cedebf` copy |
+| 20 | FR-001 design fixes written up for the owner | consistent | `7525980` "The design file is the one the owner is editing" |
 
 ## 017-checkpoints
 

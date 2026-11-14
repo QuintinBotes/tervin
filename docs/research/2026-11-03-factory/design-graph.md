@@ -1,8 +1,8 @@
 # The orchestration graph dock, extracted from the design to the T
 
-Source: `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at commit `adfdf4a`
+Source: `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at commit `7525980`
 (2026-09-20, "The design file is the one the owner is editing"; 1566 lines). The previous
-revision `8e3f446` (2026-09-02) was 1100 lines; `git show adfdf4a^:… | sed -n 735,742p` shows
+revision `6cedebf` (2026-09-02) was 1100 lines; `git show 7525980^:… | sed -n 735,742p` shows
 it drew **two** views (`["Threads","Roles"]`), an "Orchestration graph" heading (old :310) and an
 Auto-follow switch (old :316-317). **The product was built against that old revision**, which is
 why every `Tervin.dc.html:3xx` anchor in `Dock.tsx`, `Graph.tsx`, `glow.css` and
@@ -213,7 +213,7 @@ Per Thread (design reads at the line shown; host source or absence verified in t
 | timeline events (5 kinds) | :1243 | event `ts` by `payload.type`; `useFleet.ts:88-94` maps `thread.started`/`user.prompted`→start, `tool.requested`→approval, `thread.completed`→completion, `thread.failed`→failure; **no handoff source**; `permission.requested` is the better "approval" source than `tool.requested` |
 | `total` span | :1239 | `trace.span` (`useFleet.ts:157-174`) |
 | runtime version string | :910, :1115 | `TervinEvent.agent.version` / `SessionMetadata.runtime_version` (`api.ts:846`) |
-| roles table (label, colour, mode) | :476-481 | `role_list` (landed `60a0070`, `ui/src/surfaces/settings/roles.tsx`) |
+| roles table (label, colour, mode) | :476-481 | `role_list` (landed `bc99974`, `ui/src/surfaces/settings/roles.tsx`) |
 
 Host IPC named by the plan for this dock: `fleet_graph`, `fleet_events_since` — `grep -rn` over
 `crates` and `ui/src` returns nothing (command run 2026-11-03; `TODO.md:318` open).
@@ -223,8 +223,8 @@ Host IPC named by the plan for this dock: `fleet_graph`, `fleet_events_since` �
 Product files: `ui/src/surfaces/terminal/Dock.tsx` (109 lines), `useFleet.ts` (302),
 `dock.dom.test.tsx` (248), `usefleet.test.ts`, `TerminalSurface.tsx:170-183, :295-303`,
 `useTerminalSurface.ts:22-33, :79-94`, `terminal.css:454-460`, `ui/src/design/glow/Graph.tsx`,
-`graph-layout.ts`, `Timeline.tsx`, `glow.css:2545-3020`. Last dock commits `e4fc89e`,
-`60a0070` (2026-09-19) — one day **before** the design was replaced.
+`graph-layout.ts`, `Timeline.tsx`, `glow.css:2545-3020`. Last dock commits `cd50944`,
+`bc99974` (2026-09-19) — one day **before** the design was replaced.
 
 | Design element | Status | Design | Product |
 |---|---|---|---|

@@ -1,7 +1,7 @@
 # Feature Specification: Circuit Breaker composed with Tervin Rules
 
-**Feature Branch**: `022-circuit-breaker` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `f4d0a10`)
-**Input**: QuintinBotes/circuit-breaker 0.2.0 (`~/Projects/circuit-breaker`, `97f63ab`, clean); research `docs/research/2026-11-03-factory/warden-circuitbreaker.md` §B, `docs/research/2026-11-03-factory/best-of.md` §8, `docs/research/2026-11-03-factory/premises-018-026.md` §022; controller rulings 7, 8, 9, 15. Design lines are `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`, written `D:NNN`.
+**Feature Branch**: `022-circuit-breaker` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
+**Input**: QuintinBotes/circuit-breaker 0.2.0 (`~/Projects/circuit-breaker`, `97f63ab`, clean); research `docs/research/2026-11-03-factory/warden-circuitbreaker.md` §B, `docs/research/2026-11-03-factory/best-of.md` §8, `docs/research/2026-11-03-factory/premises-018-026.md` §022; controller rulings 7, 8, 9, 15. Design lines are `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`, written `D:NNN`.
 
 ## Context
 

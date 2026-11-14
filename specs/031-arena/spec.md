@@ -11,8 +11,8 @@ specs 002:99 and 012:129, which already hand arena launches to this number. New 
 
 ## Context
 
-Every sentence is true of the tree at `f4d0a10`; `D:n` is a line of
-`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`.
+Every sentence is true of the tree at `4a5c3a9`; `D:n` is a line of
+`docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`.
 
 - **A Task holds one launch.** `tasks.thread_id`, `branch`, `worktree` and `port` are single columns
   (`crates/tervin-work/src/store.rs:152-155`; `model.rs:158, 165, 169, 171`); `claim_task_launch`

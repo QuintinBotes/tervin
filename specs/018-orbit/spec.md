@@ -3,7 +3,7 @@
 **Feature Branch**: `018-orbit` | **Created**: 2026-11-03 | **Status**: Draft
 **Input**: QuintinBotes/orbit, 0.3.2 on `origin/main` (a67020f, 2026-11-03); the owner's checkout
 at `~/Projects/orbit` is on `fix/dotnet-env-denial-order` (7fce52f, 0.3.1). Rewritten 2026-11-03
-against Tervin commit `f4d0a10`; every path below was read in one of those two trees that day.
+against Tervin commit `4a5c3a9`; every path below was read in one of those two trees that day.
 Orbit paths are relative to the orbit checkout, Tervin paths to this repository.
 
 ## Context
@@ -102,7 +102,7 @@ is spec 011's.
 
 ## Design authority
 
-Pixel authority is `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `adfdf4a`;
+Pixel authority is `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980`;
 `D:n` is a line in it. Nothing in the design names Orbit, a grill or an inquisition (grep: only
 `clarifying`); every Orbit element below lands in a designed slot or is named a gap.
 

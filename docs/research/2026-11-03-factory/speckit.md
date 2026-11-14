@@ -1,6 +1,6 @@
 # spec-kit 1.3.0 as installed in Tervin: the facts spec 001 needs
 
-Researcher report, 2026-11-03, read-only. Tree at `f4d0a10` (`git rev-parse --short HEAD`).
+Researcher report, 2026-11-03, read-only. Tree at `4a5c3a9` (`git rev-parse --short HEAD`).
 Every fact below carries a `path:line`, a command and its output, or a URL. Section 13 lists
 what could not be verified.
 
@@ -334,7 +334,7 @@ them to user scope instead. Spec 001 names only the second; the first exists and
 
 ## 11. Tree premises spec 001 rests on, checked
 
-| Premise | State at `f4d0a10` |
+| Premise | State at `4a5c3a9` |
 |---|---|
 | "`.tervin/` is the project's own committed directory" (CLAUDE.md) and US1 lists `specs/NNN-*/` "beside `.tervin/specs/*.md`" | `git ls-files \| grep -c "^\.tervin/"` → `0`; `ls .tervin` → No such file. `spec_list` reads only `<project>/.tervin/specs/` (`crates/tervin-app/src/work.rs:40, 89-93, 284`; `ui/src/surfaces/specs/useSpecs.ts:52`: "Specs are the files under .tervin/specs in this project"). So today the Specs surface of this repository is empty and the 26 specs are invisible to it. |
 | FR-001 extends `no_route_here_writes_or_runs_anything` | The test is `crates/block-engine/src/workspace_dir.rs:1785` and already scans `spec_file.rs` (`spec_file.rs:10-12`). |

@@ -6,7 +6,7 @@
 
 ## Context
 
-What landed on 2026-09-19 (`7a39574`) and is true of the tree at `f4d0a10`:
+What landed on 2026-09-19 (`e91103d`) and is true of the tree at `4a5c3a9`:
 
 - Codex models and their per-model efforts come from `codex debug models --bundled`
   (`crates/agent-runtime/src/codex/runtime.rs:172-195`, a 1500 ms budget at `:87`), parsed into
@@ -206,7 +206,7 @@ Files: `crates/tervin-app/src/work.rs`, `crates/tervin-app/src/commands.rs`,
 local/mod.rs, acp/mod.rs}`, `ui/src/lib/api.ts`, `ui/src/components/LaunchModal.tsx`,
 `ui/src/shell/DefaultAgentChip.tsx`, `ui/src/surfaces/terminal/{Composer.tsx, useComposer.ts}`,
 `ui/src/surfaces/settings/{agents.tsx, terminal.tsx}`, `ui/src/lib/strings.ts`,
-`docs/AGENTS.md:298-307` (false since `7a39574`: Codex and local endpoints do publish a list),
+`docs/AGENTS.md:298-307` (false since `e91103d`: Codex and local endpoints do publish a list),
 `docs/superpowers/TODO.md:295-314`.
 
 Tests a reader can write from this text:
