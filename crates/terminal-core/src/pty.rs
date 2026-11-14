@@ -199,6 +199,40 @@ fn reading_unechoed_line(fd: std::os::unix::io::RawFd) -> Option<bool> {
 /// released regardless, trading a possible tear for a responsive terminal.
 const MAX_SYNC_HOLD: Duration = Duration::from_millis(120);
 
+/// Most a synchronized-output hold may accumulate before it is released anyway.
+///
+/// 120 ms of `cat` is megabytes, and the daemon refuses a frame past
+/// [`MAX_FRAME_BYTES`](crate::daemon::protocol::MAX_FRAME_BYTES) and closes the
+/// pane's subscribers. A quarter of that limit, so a held chunk can always be
+/// framed; a frame that large is not one a program was repainting atomically.
+const MAX_SYNC_BYTES: usize = crate::daemon::protocol::MAX_FRAME_BYTES / 4;
+
+/// Whether the pump is holding its batch for a synchronized-output frame.
+#[derive(Default)]
+struct SyncHold {
+    since: Option<Instant>,
+}
+
+impl SyncHold {
+    fn set(&mut self, enabled: bool, now: Instant) {
+        if !enabled {
+            self.since = None;
+        } else if self.since.is_none() {
+            // Only the first `?2026h` starts the clock. A program that repeats it
+            // without ever clearing it would otherwise restart the hold each time,
+            // and the pane would never be drawn again.
+            self.since = Some(now);
+        }
+    }
+
+    fn holding(&self, now: Instant, held: usize) -> bool {
+        held < MAX_SYNC_BYTES
+            && self
+                .since
+                .is_some_and(|since| now.duration_since(since) < MAX_SYNC_HOLD)
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum PtyError {
     #[error("failed to open pty: {0}")]
@@ -429,6 +463,9 @@ pub struct ChunkAssembler {
     /// has already been emitted, because a consumer treats those the same way:
     /// in neither is there anything in *these* bytes to hold back.
     marker_head: Option<usize>,
+    /// Kept across [`Self::take`]: an OSC 99 notification may be split across
+    /// sequences that land in different chunks.
+    osc99: signals::Osc99Accumulator,
 }
 
 impl Default for ChunkAssembler {
@@ -447,6 +484,7 @@ impl ChunkAssembler {
             queries: Vec::new(),
             pending: PendingMarker::None,
             marker_head: None,
+            osc99: signals::Osc99Accumulator::default(),
         }
     }
 
@@ -466,7 +504,11 @@ impl ChunkAssembler {
                 Some(offset) => Some(base + offset),
                 None => self.marker_head.take(),
             };
-            if let Some(signal) = signals::parse(&hit.payload) {
+            let signal = match hit.payload.strip_prefix(b"99;") {
+                Some(rest) => self.osc99.feed(rest),
+                None => signals::parse(&hit.payload),
+            };
+            if let Some(signal) = signal {
                 self.signals.push(PositionedSignal {
                     start,
                     end: base + hit.end_offset,
@@ -721,8 +763,7 @@ impl PtySession {
                     let mut alternate_screen = false;
                     // Whether this pane asked to be told about colour-scheme changes.
                     let mut color_scheme_updates = false;
-                    let mut synchronized = false;
-                    let mut sync_started_at: Option<Instant> = None;
+                    let mut sync = SyncHold::default();
 
                     // Emit whatever has accumulated, if anything.
                     macro_rules! flush {
@@ -761,8 +802,7 @@ impl PtySession {
                                             alternate_screen = change.enabled
                                         }
                                         PrivateMode::SynchronizedOutput => {
-                                            synchronized = change.enabled;
-                                            sync_started_at = change.enabled.then(Instant::now);
+                                            sync.set(change.enabled, Instant::now());
                                         }
                                         PrivateMode::ColorSchemeUpdates => {
                                             color_scheme_updates = change.enabled
@@ -780,21 +820,14 @@ impl PtySession {
                                 // the pump already batches — but the hold is
                                 // bounded, because a program that sets 2026 and
                                 // then blocks must not freeze the pane.
-                                let holding = synchronized
-                                    && sync_started_at
-                                        .map(|t| t.elapsed() < MAX_SYNC_HOLD)
-                                        .unwrap_or(false);
-
-                                if !holding && batch.len() >= FLUSH_BYTES {
+                                if !sync.holding(Instant::now(), batch.len())
+                                    && batch.len() >= FLUSH_BYTES
+                                {
                                     flush!();
                                 }
                             }
                             Err(RecvTimeoutError::Timeout) => {
-                                let holding = synchronized
-                                    && sync_started_at
-                                        .map(|t| t.elapsed() < MAX_SYNC_HOLD)
-                                        .unwrap_or(false);
-                                if !holding {
+                                if !sync.holding(Instant::now(), batch.len()) {
                                     flush!();
                                 }
                             }
@@ -1045,6 +1078,29 @@ impl Drop for PtySession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_synchronized_hold_is_measured_from_the_first_request_and_bounded_in_bytes() {
+        let start = Instant::now();
+        let half = MAX_SYNC_HOLD / 2;
+        let mut sync = SyncHold::default();
+        assert!(!sync.holding(start, 0), "nothing asked for a hold");
+
+        sync.set(true, start);
+        assert!(sync.holding(start + half, 0));
+        // Asked again before the bound ran out: the clock does not restart.
+        sync.set(true, start + half);
+        assert!(!sync.holding(start + MAX_SYNC_HOLD, 0));
+
+        // Cleared and asked again is a new frame, with a new clock.
+        sync.set(false, start + MAX_SYNC_HOLD);
+        sync.set(true, start + MAX_SYNC_HOLD);
+        assert!(sync.holding(start + MAX_SYNC_HOLD + half, 0));
+
+        // Inside the time bound, a held batch at the byte bound is released.
+        assert!(sync.holding(start + MAX_SYNC_HOLD + half, MAX_SYNC_BYTES - 1));
+        assert!(!sync.holding(start + MAX_SYNC_HOLD + half, MAX_SYNC_BYTES));
+    }
 
     #[test]
     fn the_flush_deadline_follows_the_batch_rather_than_a_mode() {

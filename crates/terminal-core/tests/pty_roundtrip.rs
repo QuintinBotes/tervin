@@ -37,7 +37,7 @@ use harness::{only_in_output, run, InProcess};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use terminal_core::{PrivateMode, PtyConfig, PtyEvent, PtySession};
+use terminal_core::{PrivateMode, ProgressState, PtyConfig, PtyEvent, PtySession, ShellSignal};
 use tervin_core::PaneId;
 
 /// How long to wait for a shell to produce expected output.
@@ -310,6 +310,91 @@ fn shell_integration_markers_survive_the_round_trip() {
 #[test]
 fn a_programs_own_progress_number_survives_the_round_trip() {
     harness::claims::a_programs_own_progress_number_survives_the_round_trip(&InProcess);
+}
+
+#[test]
+fn a_program_repeating_synchronized_output_does_not_hold_the_pane_forever() {
+    // DEC 2026 asks the terminal to hold a frame, and the hold is bounded. The bound
+    // used to be measured from the latest `?2026h`, so a program that sent it again
+    // before the bound ran out, and never cleared it, was never drawn. This one does
+    // that for a second and a half, which is twelve bounds.
+    let script = format!(
+        concat!(
+            r#"printf '\033[?2026h'; echo {};"#,
+            r#" i=0; while [ $i -lt 30 ]; do printf '\033[?2026h'; sleep 0.05; i=$((i+1)); done;"#,
+            " echo {}\n",
+        ),
+        only_in_output("SYNC-FIRST"),
+        only_in_output("SYNC-LAST"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("SYNC-LAST")
+    });
+
+    let chunk_holding = |needle: &str| {
+        pane.chunks
+            .iter()
+            .position(|c| String::from_utf8_lossy(&c.bytes).contains(needle))
+            .unwrap_or_else(|| panic!("{needle} never arrived:\n{:?}", pane.text))
+    };
+    assert!(
+        chunk_holding("SYNC-FIRST") < chunk_holding("SYNC-LAST"),
+        "the first line was held until the program finished, so the pane showed \
+         nothing for as long as the program kept asking"
+    );
+}
+
+#[test]
+fn three_notification_sequences_yield_two_notifications_and_one_progress() {
+    // The OSC 99 is split across two `printf`s on purpose: `d=0` holds the title until
+    // the body arrives, and the two halves may land in different reads.
+    let script = format!(
+        concat!(
+            r#"printf '\033]9;Build done\007';"#,
+            r#"printf '\033]9;4;1;50\007';"#,
+            r#"printf '\033]99;i=1:d=0;Tests\007';"#,
+            r#"printf '\033]99;i=1:p=body;12 passed\007';"#,
+            "echo {}\n",
+        ),
+        only_in_output("NOTIFY-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("NOTIFY-DONE")
+    });
+    assert!(
+        pane.plain().contains("NOTIFY-DONE"),
+        "the script never ran:\n{:?}",
+        pane.text
+    );
+
+    let seen: Vec<&ShellSignal> = pane
+        .signals
+        .iter()
+        .filter(|s| {
+            matches!(
+                s,
+                ShellSignal::Notification { .. } | ShellSignal::Progress { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            &ShellSignal::Notification {
+                title: String::new(),
+                body: "Build done".into()
+            },
+            &ShellSignal::Progress {
+                progress: ProgressState::Percent { percent: 50 }
+            },
+            &ShellSignal::Notification {
+                title: "Tests".into(),
+                body: "12 passed".into()
+            },
+        ],
+        "every signal: {:?}",
+        pane.signals
+    );
 }
 
 #[test]

@@ -5,9 +5,14 @@
 //! OSC 133 (semantic prompt) for prompt and command boundaries. A terminal that
 //! already emits these gets Blocks with no Tervin-specific setup.
 //!
-//! It also reads OSC 777;notify, which serves two purposes: a program asking for
-//! a desktop notification, and — when the title names `warp://cli-agent` — a coding
-//! agent reporting its own lifecycle from inside a pane. Tervin reads the sequence
+//! A program asking for a desktop notification is read in the three forms
+//! programs send: plain OSC 9 (iTerm2), OSC 99 (kitty, assembled by
+//! [`Osc99Accumulator`]) and OSC 777;notify (urxvt). Each is surfaced here and
+//! performed, if at all, by the app on the person's own switch.
+//!
+//! OSC 777;notify serves a second purpose as well: when the title names
+//! `warp://cli-agent`, it is a coding agent reporting its own lifecycle from
+//! inside a pane. Tervin reads the sequence
 //! agents already emit rather than asking them to emit a second Tervin-shaped one.
 //!
 //! The one addition is OSC 7373, which carries what OSC 133 has no field for —
@@ -56,11 +61,12 @@ pub enum ShellSignal {
     ClipboardReadRequested { selection: String },
     /// OSC 7373 — Tervin metadata for the current command.
     Meta { meta: CommandMeta },
-    /// OSC 777;notify — a desktop notification request.
+    /// OSC 9 text, OSC 99 or OSC 777;notify — a desktop notification request.
     ///
-    /// Surfaced rather than performed, for the same reason as the clipboard: a
-    /// process, possibly on a remote host, must not be able to raise a system
-    /// notification without the terminal deciding to.
+    /// Always surfaced, and performed only on the person's own switch: a process,
+    /// possibly on a remote host, must not be able to raise a system notification
+    /// unless the person turned that on. The app shows every one on its notice rail
+    /// and decides the banner itself (`tervin-app`'s `macos::notify::program`).
     Notification { title: String, body: String },
     /// OSC 777;notify;`warp://cli-agent` — a coding agent reporting its own
     /// lifecycle from inside a pane.
@@ -356,18 +362,30 @@ fn parse_osc8(rest: &[u8]) -> Option<ShellSignal> {
     Some(ShellSignal::Hyperlink { uri, id })
 }
 
-/// `OSC 9 ; 4 ; st ; pr` — ConEmu's taskbar progress.
+/// `OSC 9 ; 4 ; st ; pr` — ConEmu's taskbar progress — and plain `OSC 9 ; text`,
+/// iTerm2's and kitty's desktop-notification request.
 ///
-/// The `4` is load-bearing: plain `OSC 9 ; text` is a kitty/iTerm2 desktop
-/// notification, so anything but exactly `4` in the sub-command slot — including
-/// notification text that merely begins with a digit — returns `None` and the
-/// sequence stays not-our-business.
+/// The two share a code, and the first field tells them apart: ConEmu's
+/// sub-commands are a bare integer there (`9;1` sleep, `9;3` tab title, `9;9`
+/// cwd, …, `9;12`), and only `4` is one Tervin reads. Any other bare integer is
+/// ConEmu asking for something Tervin does not do, so it is refused rather than
+/// shown as notification text. Text that merely begins with a digit is not a bare
+/// integer, and is a notification.
 fn parse_osc9(rest: &[u8]) -> Option<ShellSignal> {
     // Limit 3: the sequence defines no fourth field, so a stray `;` lands in the
     // percent slot and fails its parse — refused whole rather than half-read.
     let parts = split_params(rest, 3);
-    if std::str::from_utf8(parts.first()?).ok()? != "4" {
-        return None;
+    let first = std::str::from_utf8(parts.first()?).ok()?;
+    if first != "4" {
+        if first.is_empty() || first.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        // The whole remainder is the text: a notification may contain `;`.
+        let body = String::from_utf8_lossy(rest).to_string();
+        return Some(ShellSignal::Notification {
+            title: String::new(),
+            body,
+        });
     }
     let st = std::str::from_utf8(parts.get(1)?).ok()?;
 
@@ -472,6 +490,137 @@ fn parse_osc777(rest: &[u8]) -> Option<ShellSignal> {
         return None;
     }
     Some(ShellSignal::Notification { title, body })
+}
+
+/// Open OSC 99 notifications a pane may hold at once. kitty's own examples use
+/// one id at a time; a program that opens ids and never sends `d=1` would
+/// otherwise grow this without limit, so past the bound the oldest is dropped.
+const OSC99_MAX_OPEN: usize = 8;
+
+/// Bytes one OSC 99 notification may accumulate across its chunks. A banner shows
+/// a line or two and the notice rail not much more; an entry past this is refused
+/// whole rather than shown cut, because a cut body is Tervin's text in the
+/// program's name.
+const OSC99_MAX_BYTES: usize = 4096;
+
+#[derive(Default)]
+struct Osc99Entry {
+    title: String,
+    body: String,
+    /// Past [`OSC99_MAX_BYTES`]. Kept open, empty, until its last chunk, so the
+    /// chunks after the overflow are swallowed with it rather than starting a new
+    /// notification that shows only the tail.
+    refused: bool,
+}
+
+/// kitty's `OSC 99 ; metadata ; payload`, assembled across the chunks a program
+/// may split one notification into.
+///
+/// It lives in the [`crate::ChunkAssembler`] rather than in [`parse`] because a
+/// `d=0` chunk is "not done, hold it": the notification is a property of a run of
+/// sequences, and `parse` sees one at a time.
+#[derive(Default)]
+pub(crate) struct Osc99Accumulator {
+    open: Vec<(String, Osc99Entry)>,
+}
+
+impl Osc99Accumulator {
+    /// Feed the part of an OSC payload after `99;`. Returns a notification when
+    /// this chunk completes one.
+    pub fn feed(&mut self, rest: &[u8]) -> Option<ShellSignal> {
+        let parts = split_params(rest, 2);
+        let metadata = std::str::from_utf8(parts.first()?).ok()?;
+        let payload = parts.get(1).copied().unwrap_or(b"");
+
+        let (mut id, mut done, mut part, mut encoded) = (None, true, "title", false);
+        for pair in metadata.split(':').filter(|p| !p.is_empty()) {
+            let (key, value) = pair.split_once('=')?;
+            match key {
+                "i" => id = Some(value.to_string()),
+                "d" => done = value != "0",
+                "p" => part = value,
+                "e" => encoded = value == "1",
+                // kitty defines urgency, icons, buttons and more; none of them
+                // changes what the text says, so they are not read.
+                _ => {}
+            }
+        }
+        // `?` asks the terminal what it supports, and the other parts are not
+        // text. Tervin answers no queries and shows no icons.
+        if part != "title" && part != "body" {
+            return None;
+        }
+        let text = if encoded {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(payload)
+                .ok()?;
+            String::from_utf8_lossy(&bytes).to_string()
+        } else {
+            String::from_utf8_lossy(payload).to_string()
+        };
+
+        let Some(id) = id else {
+            if !done {
+                // Held with nothing to finish it by: no later chunk can name it.
+                return None;
+            }
+            return Self::finish(match part {
+                "body" => Osc99Entry {
+                    body: text,
+                    ..Osc99Entry::default()
+                },
+                _ => Osc99Entry {
+                    title: text,
+                    ..Osc99Entry::default()
+                },
+            });
+        };
+
+        let index = match self.open.iter().position(|(open, _)| *open == id) {
+            Some(index) => index,
+            None => {
+                // shortcut: an evicted id's later chunks start a fresh entry and can
+                // show only the tail; it takes nine notifications open at once, and the
+                // upgrade is a bounded set of evicted ids refused like an overflow.
+                if self.open.len() == OSC99_MAX_OPEN {
+                    self.open.remove(0);
+                }
+                self.open.push((id, Osc99Entry::default()));
+                self.open.len() - 1
+            }
+        };
+        let entry = &mut self.open[index].1;
+        if !entry.refused {
+            match part {
+                "body" => entry.body.push_str(&text),
+                _ => entry.title.push_str(&text),
+            }
+            if entry.title.len() + entry.body.len() > OSC99_MAX_BYTES {
+                *entry = Osc99Entry {
+                    refused: true,
+                    ..Osc99Entry::default()
+                };
+            }
+        }
+        if !done {
+            return None;
+        }
+        let (_, entry) = self.open.remove(index);
+        if entry.refused {
+            return None;
+        }
+        Self::finish(entry)
+    }
+
+    fn finish(entry: Osc99Entry) -> Option<ShellSignal> {
+        if entry.title.is_empty() && entry.body.is_empty() {
+            return None;
+        }
+        Some(ShellSignal::Notification {
+            title: entry.title,
+            body: entry.body,
+        })
+    }
 }
 
 /// Parse the agent envelope, treating every field as optional.
@@ -904,15 +1053,111 @@ mod tests {
         assert_eq!(parse(b"9;4;9;50"), None);
     }
 
+    fn notification(body: &str) -> Option<ShellSignal> {
+        Some(ShellSignal::Notification {
+            title: String::new(),
+            body: body.to_string(),
+        })
+    }
+
     #[test]
-    fn plain_osc_9_notification_text_is_not_misparsed_as_progress() {
-        // Bare OSC 9 is kitty's and iTerm2's desktop-notification text. None of it
-        // is Tervin's business — including text that begins with a digit, which is
-        // what a naive prefix check would have turned into a progress bar.
-        assert_eq!(parse(b"9;Build finished"), None);
-        assert_eq!(parse(b"9;42 tests passed"), None);
-        assert_eq!(parse(b"9;4pm reminder"), None);
-        // A notification whose whole text is "4" states no progress either.
+    fn a_plain_osc_9_is_a_notification_and_progress_is_still_progress() {
+        assert_eq!(
+            progress(b"9;4;1;50"),
+            ProgressState::Percent { percent: 50 }
+        );
+        // Text that begins with a digit is what a naive prefix check would have
+        // turned into a progress bar.
+        assert_eq!(parse(b"9;Build finished"), notification("Build finished"));
+        assert_eq!(parse(b"9;42 tests passed"), notification("42 tests passed"));
+        assert_eq!(parse(b"9;4pm reminder"), notification("4pm reminder"));
+        assert_eq!(
+            parse(b"9;done; 3 warnings"),
+            notification("done; 3 warnings")
+        );
+        // A bare "4" is ConEmu's progress with no state, which states nothing.
         assert_eq!(parse(b"9;4"), None);
+    }
+
+    #[test]
+    fn a_conemu_sub_command_tervin_does_not_do_is_not_shown_as_text() {
+        assert_eq!(parse(b"9;1;500"), None);
+        assert_eq!(parse(b"9;3;my tab"), None);
+        assert_eq!(parse(b"9;9;/tmp"), None);
+        assert_eq!(parse(b"9;12"), None);
+        assert_eq!(parse(b"9;"), None);
+    }
+
+    fn titled(title: &str, body: &str) -> Option<ShellSignal> {
+        Some(ShellSignal::Notification {
+            title: title.to_string(),
+            body: body.to_string(),
+        })
+    }
+
+    #[test]
+    fn an_osc_99_held_with_d0_is_one_notification_when_done() {
+        let mut acc = Osc99Accumulator::default();
+        assert_eq!(acc.feed(b"i=1:d=0;Build"), None);
+        assert_eq!(acc.feed(b"i=1:p=body;done"), titled("Build", "done"));
+        // The id was finished, so the same id starts afresh.
+        assert_eq!(acc.feed(b"i=1;Again"), titled("Again", ""));
+        // A held body is appended to across chunks.
+        assert_eq!(acc.feed(b"i=2:d=0;T"), None);
+        assert_eq!(acc.feed(b"i=2:d=0:p=body;one "), None);
+        assert_eq!(acc.feed(b"i=2:p=body;two"), titled("T", "one two"));
+        // `signals::parse` sees one sequence at a time and so never reads 99.
+        assert_eq!(parse(b"99;;Build"), None);
+    }
+
+    #[test]
+    fn an_osc_99_with_no_id_is_one_notification_by_itself() {
+        let mut acc = Osc99Accumulator::default();
+        assert_eq!(acc.feed(b";Hello"), titled("Hello", ""));
+        assert_eq!(acc.feed(b"p=body;Only a body"), titled("", "Only a body"));
+        // Held with no id: nothing later could finish it.
+        assert_eq!(acc.feed(b"d=0;Lost"), None);
+        assert_eq!(acc.feed(b"e=1;SGVsbG8="), titled("Hello", ""));
+        assert_eq!(acc.feed(b"e=1;not base64!"), None);
+        assert_eq!(acc.feed(b";"), None);
+    }
+
+    #[test]
+    fn unknown_osc_99_keys_are_ignored() {
+        let mut acc = Osc99Accumulator::default();
+        assert_eq!(acc.feed(b"u=2:o=unfocused:zz=9;Hi"), titled("Hi", ""));
+        // A part that is not text is not shown as text, and a query is not
+        // answered.
+        assert_eq!(acc.feed(b"p=icon;abc"), None);
+        assert_eq!(acc.feed(b"p=?;"), None);
+        // Metadata that is not key=value is refused whole.
+        assert_eq!(acc.feed(b"garbage;Hi"), None);
+    }
+
+    #[test]
+    fn open_osc_99_ids_are_bounded() {
+        let mut acc = Osc99Accumulator::default();
+        for i in 0..=OSC99_MAX_OPEN {
+            let chunk = format!("i={i}:d=0;title {i}");
+            assert_eq!(acc.feed(chunk.as_bytes()), None);
+        }
+        assert_eq!(acc.open.len(), OSC99_MAX_OPEN);
+        // The oldest was dropped to make room, so finishing it yields only what
+        // this chunk carried.
+        assert_eq!(acc.feed(b"i=0:p=body;late"), titled("", "late"));
+        // The newest is still whole.
+        let last = format!("i={OSC99_MAX_OPEN}:p=body;b");
+        assert_eq!(
+            acc.feed(last.as_bytes()),
+            titled(&format!("title {OSC99_MAX_OPEN}"), "b")
+        );
+
+        // An entry past the byte bound is refused whole, not shown cut: the chunks
+        // after the overflow go with it, and only its last chunk closes the id.
+        let big = format!("i=x:d=0;{}", "a".repeat(OSC99_MAX_BYTES + 1));
+        assert_eq!(acc.feed(big.as_bytes()), None);
+        assert_eq!(acc.feed(b"i=x:d=0:p=body;more"), None);
+        assert_eq!(acc.feed(b"i=x:p=body;tail"), None);
+        assert_eq!(acc.feed(b"i=x;fresh"), titled("fresh", ""));
     }
 }
