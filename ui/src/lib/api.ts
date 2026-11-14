@@ -2236,9 +2236,13 @@ export interface Refusal {
 
 /**
  * Who a packet's test line rests on: Tervin, which waited on the process and read its status
- * and whole output, or the agent's own account. Mirrors `handoff::Observer`.
+ * and whole output, the agent's own account, or another tool's record carried in that tool's
+ * packet (Stint's daemon). Mirrors `handoff::Observer`.
  */
-export type Observer = { kind: "tervin"; block_id: string } | { kind: "runtime"; name: string };
+export type Observer =
+  | { kind: "tervin"; block_id: string }
+  | { kind: "runtime"; name: string }
+  | { kind: "foreign"; tool: string };
 
 /** One test run in a packet. Mirrors `handoff::TestLine`. */
 export interface TestLine {

@@ -9,7 +9,9 @@ description = "The AgentRuntime interface, capability model, runtime discovery, 
 tervin-core.workspace = true
 rules-engine.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+# `float_roundtrip`: a Stint packet's hash is over the doubles JavaScript read, and the default
+# parser can land one unit away from them (handoff.rs, `js_number`).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true
 anyhow.workspace = true
 tokio.workspace = true

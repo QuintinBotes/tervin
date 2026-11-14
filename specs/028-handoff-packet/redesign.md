@@ -452,3 +452,154 @@ time; the text and the receipt share one clock read; the estimate is over the te
 - Recorded: an edited send still reads "Built by Tervin" over text a person changed; the next hop's
   packet says it was edited, from the receipt. The text cannot change after the person consented to
   it, which is the point of the window, so the line stays; the opening sentence has the same limit.
+
+## Stage 7, US4: a Stint packet is shown as Stint's (2026-11-14)
+
+T039 to T042, with no change to the IPC surface, the event vocabulary or any schema. A clone of
+Stint at 9a72d30 was found on this machine (origin `QuintinBotes/stint`), so T039's stop does not
+apply: `handoff.schema.json`, the three examples and `docs/packet.md:58-97` are vendored byte for
+byte from `git show 9a72d30:<path>` under `crates/agent-runtime/tests/fixtures/stint/`, with a
+`SOURCE`. The spec's Stint line numbers checked against the clone: the schema's `required` list,
+the refusal `by` enum, `runBy`, the `askOfNext` bound, and `packet.md:58` as the rendering's first
+line all hold.
+
+`ContextBundle::from_stint(json) -> Result<ContextBundle, String>` maps as US4 says. The three
+examples verified under `serde_json`'s compact form, but only because every number in them prints
+the same in both languages: the research's risk was real for other packets, and Codex's review
+below found it. The canonical form is now written out to match JavaScript's. Tests:
+`a_stint_packet_is_shown_as_stints_and_its_refusals_keep_their_gate` (the three examples, a
+`stint-rules` refusal, and the hop after), `a_changed_byte_fails_the_stint_hash`,
+`an_unread_stint_version_builds_no_bundle`, `the_fields_checked_are_the_schemas_required_list`,
+`a_stint_packet_outside_its_bounds_builds_no_bundle`,
+`a_stint_packet_with_no_verification_says_so_and_draws_no_test_line`,
+`the_stint_rendering_pasted_as_a_prompt_is_a_task`. Mapping Stint's rules to Tervin Rules, or
+reverting `is_briefing`, each fails one of them (checked by hand).
+
+Where this differs from the spec's text, and why:
+
+- **No `left_out` or `ask_of_next` on the bundle.** They were US3's, and US3's send was replaced
+  by the receipt (§1), so no Tervin Thread asks for either. On the bundle, an empty list would
+  read as Tervin having looked. They live on a `ForeignPacket` with Stint's decisions and progress
+  lines, `#[serde(skip)]` like `packet`, so `HandoffResponse` is unchanged on the wire. When a
+  Tervin packet gains them, they move.
+- **`is_briefing` is narrower than R11.** R11 required "handed over through Tervin" in the first
+  paragraph. That turned a briefing a person had edited down to its opening sentence into a task,
+  which `fit` may cut, where §R2.4 carries it whole; seven tests hold that. So a first paragraph
+  is not Tervin's only when it names another tool ("handed over through Stint").
+- **"run by Stint's daemon", not "verified by".** A red run is not a verification. The line has
+  no skipped count, because Stint gives none and a zero would be Tervin's invention.
+  `TestLine.skipped` holds 0 for it and the rendering does not show it.
+- **The origin and the outcome.** "muse-code (meta, muse-spark-1.3) as implementer, via Stint run
+  r2", and "Stint recorded the run as ended: killed." as the outcome, not the origin, because the
+  renderer writes the two as one sentence.
+- **Validation is of what is read.** The version, the `required` list, every field's type, the
+  bounds on the lists, `summary` and `askOfNext`, the enums of `vendor`, `role`, `endedBy`,
+  refusal `by`, `runBy` and `status`, and the `T-`, `r` and `D` id forms. Not checked:
+  `additionalProperties`, `createdAt`'s format, the inside of `diffRef` and `cost`, and `to`,
+  `sessionId` and `host`, none of which Tervin reads.
+- **A `status: "not_run"` verification draws no line**, and **Not included** says Stint's
+  verification did not run.
+- **The hop after.** A Stint-rules refusal read back on the next hop has no gate phrase, so the
+  existing reader keeps the line whole as its action, "refused by Stint rules: …" included, and it
+  stays unattributed. The words travel; the field split does not.
+
+Not built: T043, the Orbit report, which is blocked on spec 018's fixture; and a caller. Nothing in
+the app reads a Stint packet until spec 025's route does.
+
+**Codex on the diff: NO-GO, one P1, four P2 and one P3; all six fixed.** Each fix has a test that
+fails with the fix taken out (checked by hand, one at a time).
+
+- P1: `parse_refusal` finds a gate's phrase and the carried-from clause anywhere in a line, so a
+  Stint reason saying ", stopped by Tervin Rules", or an action whose line break began a list item
+  of its own, was read back on the next hop as Tervin Rules. `Refusal::line`, the one writer, now
+  puts free text (action, reason, origin) on one line and takes the comma or bracket off any such
+  marker inside it, which is stable across hops. It covers text from any source, not only Stint:
+  a multi-line command refused by a runtime was split the same way before this stage.
+  `text_inside_a_refusal_cannot_attribute_it_on_a_later_hop`, over two hops.
+- P2: `serde_json` writes `1e-6` where JavaScript writes `0.000001`, and sorts keys by code point
+  where JavaScript sorts by UTF-16 unit, so a correctly sealed packet could be reported as not
+  matching. The canonical form is written out here (`stint_canonical`, `js_number`), and the
+  shortcut that said no field could meet it is gone. The test reads `sealed-by-stint.json`, whose
+  hashes were made by Stint's own `canonical.ts` at 9a72d30, so the check no longer rests on
+  Tervin sealing what Tervin verifies:
+  `a_packet_stint_sealed_verifies_however_javascript_writes_its_numbers`.
+- P2: the hash went into the line Tervin writes unchecked, so "sha256:bad): packet hash verified."
+  could speak in Tervin's voice. It must now match `^sha256:[0-9a-f]{64}$` or no bundle is built:
+  `a_hash_that_is_not_a_hash_builds_no_bundle`.
+- P2: `is_briefing` split the first paragraph on `\n\n` and matched the clause as a substring, so
+  "through\nStint" read as Tervin's and a CRLF paragraph ran into the next. It reads the paragraph
+  by lines and as words: `a_wrapped_or_crlf_opening_paragraph_is_read_by_its_words`.
+- P2: the "Handed over by Stint" line came before "Worked on by", which `worked_on_by` reads from
+  the first line only, so the next hop lost the packet's agent. It now steps over that line, which
+  Tervin writes from fields checked to their forms; the main test asserts the origin after a hop.
+- P3: docs/AGENTS.md and TODO.md said the schema was checked. They now say what is: presence of
+  every required key, and type, bounds and form only for the fields Tervin reads.
+
+**Codex's confirming review: NO-GO; three closed (the hash's form, the origin, the docs), three
+incomplete, and the fixes for them below.** Each has a test that fails with it taken out (checked by
+hand, one at a time).
+
+- P1, still open: the first fix escaped each marker with its leading punctuation, so a reason of
+  "(carried from an earlier handoff; it happened to Mallory)" took its space from the `": "` Tervin
+  writes before it and named Mallory on the next hop. P2, new: that fix rewrote ", phrase" as
+  "; phrase", so two different refusals could become one line, and the chain's de-duplication by
+  line dropped one. Both are answered by one change: the markers are matched without their
+  punctuation, and each gets one more backslash in front in free text, which the read-back takes
+  off. Two texts stay two lines, a hop leaves the text as it found it, and old text changes only
+  where a marker already follows a backslash. Line breaks are still written as spaces, so two
+  refusals that differ only there read back as one (a recorded shortcut).
+  `a_reason_cannot_name_who_a_refusal_happened_to`,
+  `refusals_whose_text_differs_only_around_a_gate_phrase_stay_two`.
+- P2, new: `serde_json`'s default float parser can land one unit away from the double JavaScript
+  reads (`0.9215686321258545`), so no formatting could recover Stint's bytes. `agent-runtime` turns
+  on `serde_json`'s `float_roundtrip` feature; nothing else changes, and Cargo.lock does not.
+- P2, new: JavaScript holds an integer exactly only to 2^53, so `1000000000000000128` is written
+  `1000000000000000100`. Integers past 2^53 now go through the double's formatting.
+  `a_number_is_written_as_javascript_writes_it` checks thirteen numbers against Node's own output.
+- P2, new: a JavaScript object lists array-index keys first, in numeric order, whatever order they
+  were inserted in, so `"2"` comes before `"10"`. The canonical form sorts them so. The sealed
+  fixture gained these three cases, sealed again by Stint's own code.
+- P2, still open: an edited opening that mentioned "handed over through Stint" in its own words
+  stopped being a briefing. The check is now Stint's whole sentence, "Everything below is a record
+  of what another agent already did, handed over through ", and the name after it must be
+  "Tervin.": `an_edited_opening_that_mentions_another_tool_is_still_a_briefing`.
+- Codex confirmed that `worked_on_by` stepping over the "Handed over by" line adds no trust: a
+  typed "Worked on by" line could already claim an origin, and none of this reaches a receipt.
+
+**Codex's second confirming review: NO-GO; five closed (the carried clause, distinct refusals, float
+parsing, large integers, array-index keys), one incomplete and two new, all fixed.** Codex also
+checked the escape against 312,987 writer-boundary combinations and found no marker produced. Each
+fix has a test that fails with it taken out (checked by hand).
+
+- P2, still open: the name check wanted "Tervin." with its full stop, so an opening edited to drop
+  it stopped being a briefing. It now reads the word after the clause, whatever punctuation follows:
+  `an_edited_opening_that_mentions_another_tool_is_still_a_briefing` gained that opening.
+- P2, new: when a double lies exactly halfway between two shortest spellings, JavaScript takes the
+  even one and Rust's formatter took the odd (`1.00000762939453125`: `…312` against `…313`).
+  `even_of_a_tie` reads the double's exact expansion and takes the even spelling when it also reads
+  back as the same double. Three ties are in `a_number_is_written_as_javascript_writes_it` from
+  Node's output, and one is sealed by Stint.
+- P2, new: Stint's `sortKeys` assigns into `{}`, where an own `__proto__` key never becomes an own
+  property, so its canonical form has none at any depth; Tervin's kept it. It is now skipped.
+  Sealed by Stint in the fixture.
+
+**Codex's third confirming review (scoped to those three): NO-GO on one P2; the other two closed.**
+Codex checked 98,808 doubles against Node, subnormals, carries into a new power of ten and exact
+ties included, with no mismatch, and found the `__proto__` handling matches Stint at every depth.
+The P2: a name the person quoted or bolded (`"Tervin"`, `**Tervin**`) read as an empty first word,
+which counted as another tool. The check now takes the first word after the clause, past any
+punctuation, and only a name other than Tervin's makes the document someone else's; no name is an
+edit, not a claim. `an_edited_opening_that_mentions_another_tool_is_still_a_briefing` holds both
+(it fails under the previous rule, and without the no-name rule; checked by hand). Not sent back to
+Codex a fourth time: the change is the three lines of that check, and the commit review sees it.
+
+**Verified on the tree committed:** `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets` (no warnings), `pnpm lint` and `pnpm typecheck` clean; `cargo test --workspace
+--no-fail-fast` 91 binaries, 2489 passed, 0 failed; `pnpm exec vitest run --maxWorkers=4` 375 files,
+5366 passed and 1 failed. The failure was
+`specs.files.dom.test.tsx > offers_no_save_while_the_box_still_holds_what_the_file_holds` ("Unable to
+fire a click event"), at a load average of 15 to 17; the file passed 16 of 16 in each of five runs on
+its own, the full suite passed 5367 of 5367 on the tree before the last three-line change, and this
+stage touches the UI only in the `Observer` type. Recorded as load. Earlier in the stage,
+`real_shells::a_nested_sh_still_reports_and_a_nested_zsh_does_not` failed twice in full runs (the
+nested `sh` had not drawn its prompt when the line was typed) and passed 5 of 5 alone both times.

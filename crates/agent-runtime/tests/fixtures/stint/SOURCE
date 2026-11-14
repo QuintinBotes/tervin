@@ -1,0 +1,21 @@
+Vendored unmodified from Stint, https://github.com/QuintinBotes/stint, at commit 9a72d30
+("Merge pull request #47 from QuintinBotes/docs/reading-the-film"), read with `git show 9a72d30:<path>`.
+
+handoff.schema.json       packages/core/schemas/handoff.schema.json
+handoff-killed.json       packages/core/schemas/examples/handoff-killed.json
+handoff-completed.json    packages/core/schemas/examples/handoff-completed.json
+handoff-capped.json       packages/core/schemas/examples/handoff-capped.json
+packet-rendering.md       docs/packet.md, lines 58-97: the body of the fenced block under
+                          "The killed example, as the next agent reads it", without the fences
+
+Stint computes `hash` as `sha256:` over the packet without `hash`, keys sorted recursively and
+no whitespace (`JSON.stringify` of the sorted value), in packages/core/src/canonical.ts.
+
+sealed-by-stint.json is not vendored: it was generated on 2026-11-14 by running Stint's own
+packages/core/src/canonical.ts at 9a72d30 (`hashHandoff`, under `node --experimental-strip-types`,
+Node 22.18) over handoff-killed.json with one change per case, so its hashes come from Stint's code
+and not from Tervin's. The cases are numbers JavaScript writes differently from serde_json
+(0.000001, 1e-7, 1e+21, 0.30000000000000004, 2, 0.9215686321258545, 1000000000000000128), text
+outside ASCII with control characters, keys either side of the UTF-16 surrogate range, keys that
+are array indices, a double exactly halfway between two shortest spellings (1.00000762939453125),
+and an own "__proto__" key, which Stint's sortKeys drops.
