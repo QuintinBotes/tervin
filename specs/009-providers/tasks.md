@@ -242,7 +242,7 @@ path is driven at a hand-written server.
   `the_installed_clis_answer_their_status_verb_without_a_model_turn`, same gate. Record in
   research.md R4 what each run observed, including whether 1500 ms was enough (plan.md Q6), and
   add the gate to `docs/TESTING.md` beside `TERVIN_LIVE_CLAUDE` if that file lists the gates.
-- [ ] T016 [BLOCKED: owner] [US2] Which variable holds Google's key: `GEMINI_API_KEY`,
+- [x] T016 [DECIDED by the owner 2026-11-14: `GEMINI_API_KEY`] [US2] Which variable holds Google's key: `GEMINI_API_KEY`,
   `GOOGLE_API_KEY`, or none, so the Google row stays CLI-only? On an answer naming one: test
   `the_google_request_carries_its_key_in_the_header_the_table_names` in
   `crates/agent-runtime/tests/providers.rs`, then the route and a `KeyHeader` arm in

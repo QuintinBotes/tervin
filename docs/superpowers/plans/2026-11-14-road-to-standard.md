@@ -179,6 +179,18 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
 | A signed build (new decision 4) | Not yet. Spec 046 keeps only its two stories that stand without publishing: the statement of stable formats with a migration test per older schema, and an older build refusing a newer database |
 | Consent for file contents (carried decision 6, spec 014) | Indexing is switched on per project. Text search is offline. Embeddings come from a model on this machine, or from a remote embedder the owner names per project behind a consent sheet that lists the folders sent. That remote case is a new outbound row carrying file contents |
 | A loopback listener (carried decision 7, spec 015) | Yes, only during a sign-in: opened on 127.0.0.1 when the person starts one, one callback with a one-time code, then closed |
+| A remote or pod agent with Tervin disconnected (045, 047) | The person configures it per host: wait for an answer, a standing deny-only policy, or pause the run. The owner named no default; this plan assumes "wait", the one that cannot run an unapproved command |
+| Role instructions in the prompt (carried decision 13, spec 005) | Yes, and the launch preview shows the whole composed prompt |
+| The control socket's access mode (040) | One rule for every verb, the nine existing ones included: processes started in a Tervin pane by default, widened in Settings. Scripts run from outside need the wider setting |
+| `STACK_PARTNERS` (026) | From the login shell. Tervin passes its environment through and never sets or widens it |
+| Google's key (009 T016) | `GEMINI_API_KEY` |
+| Warden's data (carried decision 12, spec 019) | Through the `warden` CLI |
+| A criterion ticked by hand (carried decision 10) | Counts as Met, drawn as marked by the person and never as proved by a check |
+| `fleet_events_since` (010 T005) | Not built; the existing reads serve the relaunch case |
+
+Still open, with the default each plan builds on: carried decisions 9 (Stint's answers) and 11 (where
+a handoff packet is read); spec 008's five launch defaults (T001 to T004, T007); spec 007 T001;
+spec 011 T002 to T007; spec 010 T001 to T003 and T006 to T008.
 
 ## Issues
 
