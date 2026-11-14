@@ -199,23 +199,48 @@ pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
 /// server, which is where a server's API token ends up. The mode is set explicitly
 /// rather than left to the process umask, which on a default macOS or Linux install
 /// leaves a new file readable by every other account on the machine.
+///
+/// The old contents or the new are on disk at every instant, never an empty file: the
+/// bytes go to a temporary file beside the target, are synced, and are renamed over
+/// it. Truncating in place lost a hand-written `env` block to a crash or a full disk
+/// between the truncate and the write, and let a watcher read the file half-written.
 pub fn write_private(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        // `mode` applies only when this call creates the file, so a new file is never
-        // briefly wider than 0o600. `set_permissions` afterwards is what narrows a
-        // file that already exists — including one written before this function did.
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(contents.as_ref())?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-        Ok(())
+        use std::os::unix::fs::OpenOptionsExt;
+        // A file someone keeps as a link into their dotfiles stays a link: the rename
+        // lands on what it points at. A path that does not exist yet is used as given.
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let mut name = path.file_name().unwrap_or_default().to_os_string();
+        name.push(format!(".tmp-{}", std::process::id()));
+        let temp = path.with_file_name(name);
+
+        // `create_new`, so a file is never opened through a link left at this name, and
+        // `mode` on creation, so it is never briefly wider than 0o600. A leftover from a
+        // process that died with this pid is removed once and the open tried again.
+        let open = || {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&temp)
+        };
+        let mut file = match open() {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                std::fs::remove_file(&temp)?;
+                open()?
+            }
+            other => other?,
+        };
+        let written = file
+            .write_all(contents.as_ref())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| std::fs::rename(&temp, &path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        written
     }
     #[cfg(not(unix))]
     {
@@ -470,6 +495,66 @@ mod tests {
             mode_of(&path) & 0o077,
             0,
             "a world-readable file must not stay that way"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_private_file_is_replaced_whole_and_never_emptied_in_place() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = scratch();
+        let path = dir.join("agents.toml");
+        std::fs::write(&path, "old").expect("write failed");
+        let before = std::fs::metadata(&path).expect("stat failed").ino();
+
+        write_private(&path, "new").expect("write failed");
+
+        assert_eq!(std::fs::read_to_string(&path).expect("read failed"), "new");
+        // A different file under the same name is what a rename leaves. The same one
+        // would mean it was truncated and rewritten, which is the window a crash, a
+        // full disk or a watcher falls into.
+        assert_ne!(
+            std::fs::metadata(&path).expect("stat failed").ino(),
+            before,
+            "the file was rewritten in place"
+        );
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read_dir failed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("agents.toml")]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_private_file_kept_as_a_link_stays_a_link_and_a_link_at_the_temporary_name_is_not_followed()
+    {
+        let dir = scratch();
+        let real = dir.join("dotfiles-agents.toml");
+        let path = dir.join("agents.toml");
+        std::fs::write(&real, "old").expect("write failed");
+        std::os::unix::fs::symlink(&real, &path).expect("symlink failed");
+
+        // Something left at the name the temporary file takes, pointing elsewhere.
+        let victim = dir.join("victim");
+        std::fs::write(&victim, "untouched").expect("write failed");
+        let temp = dir.join(format!("dotfiles-agents.toml.tmp-{}", std::process::id()));
+        std::os::unix::fs::symlink(&victim, &temp).expect("symlink failed");
+
+        write_private(&path, "new").expect("write failed");
+
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .expect("stat failed")
+                .file_type()
+                .is_symlink(),
+            "the link into someone's dotfiles was replaced by a file"
+        );
+        assert_eq!(std::fs::read_to_string(&real).expect("read failed"), "new");
+        assert_eq!(
+            std::fs::read_to_string(&victim).expect("read failed"),
+            "untouched",
+            "the write went through a link left at the temporary name"
         );
         std::fs::remove_dir_all(&dir).ok();
     }
