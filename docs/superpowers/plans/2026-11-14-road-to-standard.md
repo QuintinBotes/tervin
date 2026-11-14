@@ -163,6 +163,23 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
    on 2026-11-14. Waves 1 to 8 touch one of those five in almost every spec, so this is the gate on
    the loop below.
 
+### Decided by the owner on 2026-11-14
+
+| Question | Answer |
+|---|---|
+| How adversarial reviews run | Read-only Codex is allowed for this project (`codex exec --sandbox read-only`), so a review no longer waits on the owner |
+| Pushing and pull requests | Each wave's branch is pushed and opened as one pull request, merged when its checks are green and no review is owed. Needs `gh auth login` |
+| A public design system | Wait: the owner takes a brief to Claude design first and decides the component system from what comes back. No migration is planned until then |
+| Container isolation (008) | The owner will install Docker. Also asked: Kubernetes, agents in pods, as part of the Forge work. Written as its own spec, 047, since it needs a cluster to observe and a different launch path |
+| Where a plan may be saved | Inside the project, or under the one plans directory the plan was recorded under. Not every configured profile's directory |
+| The handoff edge | Spec 010 owns it |
+| Forge access (new decision 2) | `forge-cli` for reads and Forge's event stream for a run, the token named by an environment variable and never stored. One new outbound row |
+| A browser agents drive (new decision 3) | Yes, loopback only, every action through Rules and the ledger, no import, no typing into a password field |
+| MCP Apps (new decision 1) | Shown in the separate preview process only, labelled as the server's content and never as Tervin's. Spec 041 carries it |
+| A signed build (new decision 4) | Not yet. Spec 046 keeps only its two stories that stand without publishing: the statement of stable formats with a migration test per older schema, and an older build refusing a newer database |
+| Consent for file contents (carried decision 6, spec 014) | Indexing is switched on per project. Text search is offline. Embeddings come from a model on this machine, or from a remote embedder the owner names per project behind a consent sheet that lists the folders sent. That remote case is a new outbound row carrying file contents |
+| A loopback listener (carried decision 7, spec 015) | Yes, only during a sign-in: opened on 127.0.0.1 when the person starts one, one callback with a one-time code, then closed |
+
 ## Issues
 
 `gh` was not signed in on 2026-11-14. Issues #96 to #129 already track specs 001 to 033 under
