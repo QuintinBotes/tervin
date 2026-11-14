@@ -1957,15 +1957,23 @@ async fn handle_write(conn: Arc<Conn>, id: u64, params: Value) {
         )
         .await;
 
-    if let ArbiterDecision::Deny { reason } = &decision {
+    // An unanswered question is not permission. `handle_permission` refuses on it, and
+    // this route wrote the file instead: the same decision read two ways.
+    let refused = match &decision {
+        ArbiterDecision::Allow => None,
+        ArbiterDecision::Deny { reason } => Some(format!("Tervin Rules declined: {reason}")),
+        ArbiterDecision::Unanswered { reason } => {
+            Some(format!("Tervin Rules were not answered: {reason}"))
+        }
+    };
+    if let Some(message) = refused {
         let events =
             conn.shared
                 .normalizer
                 .lock()
-                .decided(&format!("write {display}"), false, reason);
+                .decided(&format!("write {display}"), false, &message);
         conn.shared.emit(events);
-        conn.respond_error(id, ERR_REFUSED, format!("Tervin Rules declined: {reason}"))
-            .await;
+        conn.respond_error(id, ERR_REFUSED, message).await;
         return;
     }
 
@@ -2057,15 +2065,22 @@ async fn handle_terminal_create(conn: Arc<Conn>, id: u64, params: Value) {
     conn.shared.emit(events);
 
     let decision = conn.decide("execute", &json!({ "command": display })).await;
-    if let ArbiterDecision::Deny { reason } = &decision {
+    let refused = match &decision {
+        ArbiterDecision::Allow => None,
+        ArbiterDecision::Deny { reason } => Some(format!("Tervin Rules declined: {reason}")),
+        // As in `handle_write`: nobody answering starts nothing.
+        ArbiterDecision::Unanswered { reason } => {
+            Some(format!("Tervin Rules were not answered: {reason}"))
+        }
+    };
+    if let Some(message) = refused {
         let events = conn
             .shared
             .normalizer
             .lock()
-            .decided(&display, false, reason);
+            .decided(&display, false, &message);
         conn.shared.emit(events);
-        conn.respond_error(id, ERR_REFUSED, format!("Tervin Rules declined: {reason}"))
-            .await;
+        conn.respond_error(id, ERR_REFUSED, message).await;
         return;
     }
     let events = conn
