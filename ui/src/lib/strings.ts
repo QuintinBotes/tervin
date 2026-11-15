@@ -100,6 +100,7 @@ export const STRINGS = {
   "pane.waiting": "waiting on you",
   "app.tabProgramBlocked": "A program in this tab says it is waiting for input",
   "pane.programWaiting": "a program here says it is waiting for input",
+  "pane.zoomed": "zoomed, {n, plural, one {# other pane} other {# other panes}} hidden",
   // OSC 7501. Each word is the protocol's own name for the state, and none of them is
   // drawn without `program.reportedBy` beside it: the claim is the program's.
   "program.status.idle": "idle",
@@ -2240,6 +2241,11 @@ export const STRINGS = {
   "paneHead.keyPrefix.why":
     "{chord} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.",
   "paneHead.focused": "focused",
+  // A zoom is never silent (spec 051, US4): what it hides, and what of that wants you.
+  "paneHead.zoomed": "Zoomed · {n} hidden",
+  "paneHead.zoomed.waiting": "{n} waiting",
+  "paneHead.zoomed.why":
+    "This pane fills its tab. {n, plural, one {The other pane is} other {The other # panes are}} hidden and still running; Zoom pane again shows them.",
   "paneHead.rename": "Double-click to rename this pane.",
   "paneHead.branchOutside": "No branch is drawn: this directory is outside the open project, and Tervin reads git only inside it.",
 

@@ -5595,7 +5595,14 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set((s) => ({
       tabs: s.tabs.map((tab) =>
         tab.root && listPanes(tab.root).includes(paneId)
-          ? { ...tab, activePaneId: paneId }
+          ? {
+              ...tab,
+              activePaneId: paneId,
+              // The keyboard is never in a pane a zoom hides: moving it to one ends the
+              // zoom, so the pane typed into is the pane on screen. Every route that moves
+              // focus comes through here: a chord, ⌥⌘U, a click, a banner click.
+              zoomedPaneId: tab.zoomedPaneId === paneId ? paneId : null,
+            }
           : tab,
       ),
       activeTabId:
@@ -5753,18 +5760,16 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       ),
     })),
 
-  focusAdjacentPane: (forward) =>
-    set((s) => {
-      const tab = s.tabs.find((t) => t.id === s.activeTabId);
-      if (!tab?.root || !tab.activePaneId) return {};
-      const next = forward
-        ? nextPaneOf(tab.root, tab.activePaneId)
-        : prevPaneOf(tab.root, tab.activePaneId);
-      if (!next) return {};
-      return {
-        tabs: s.tabs.map((t) => (t.id === tab.id ? { ...t, activePaneId: next } : t)),
-      };
-    }),
+  focusAdjacentPane: (forward) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const next = forward
+      ? nextPaneOf(tab.root, tab.activePaneId)
+      : prevPaneOf(tab.root, tab.activePaneId);
+    // Through `setActivePane`, so a zoom ends here as it does on every other route.
+    if (next) s.setActivePane(next);
+  },
 
   swapFocusedPane: () => {
     // A swap exchanges two leaves' pane ids, so each of the two components keeps its
@@ -8382,6 +8387,23 @@ export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
   if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
   return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
+}
+
+/**
+ * What a zoom on this pane hides: how many other panes, and how many of those want you.
+ *
+ * Null for a pane that is not zoomed, and for a zoom that hides nothing (a tab of one
+ * pane), which has nothing to say. One derivation for the header's badge, the pane's
+ * spoken name and the tab's word, so the three cannot disagree about a count.
+ */
+export function zoomHides(
+  state: WorkspaceState,
+  paneId: string,
+): { hidden: number; waiting: number } | null {
+  const tab = state.tabs.find((t) => t.zoomedPaneId === paneId);
+  const hidden = tab?.root ? listPanes(tab.root).filter((id) => id !== paneId) : [];
+  if (hidden.length === 0) return null;
+  return { hidden: hidden.length, waiting: hidden.filter((id) => paneWantsYou(state, id)).length };
 }
 
 /**

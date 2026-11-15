@@ -124,6 +124,7 @@ import {
   paneHoldsApproval,
   runningInPanes,
   useWorkspace,
+  zoomHides,
   type Appearance,
 } from "../lib/store";
 import {
@@ -6094,6 +6095,10 @@ function PaneHead({
   const thread = useWorkspace((s) => (threadId ? (s.threads[threadId] ?? null) : null));
   const pending = useWorkspace((s) => s.pendingApprovals);
   const broadcast = useWorkspace((s) => s.broadcast?.paneIds.includes(paneId) ?? false);
+  // Two numbers rather than the object, so the selector's answer compares equal between
+  // renders that changed nothing.
+  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
+  const zoomWaiting = useWorkspace((s) => zoomHides(s, paneId)?.waiting ?? 0);
   // The held first half of a two-chord sequence belongs to the pane with the keyboard.
   const keyPrefix = useWorkspace((s) => (active ? s.pendingKeyPrefix : null));
   const readoutsOn = useWorkspace((s) => anyReadout(s.appearance.readouts));
@@ -6276,6 +6281,7 @@ function PaneHead({
       waiting={approvalsForThread(pending, threadId).some((r) => r.interceptable)}
       agent={agent}
       broadcast={broadcast}
+      zoom={zoomHidden > 0 ? { hidden: zoomHidden, waiting: zoomWaiting } : null}
       keyPrefix={keyPrefix ? formatChord(keyPrefix) : null}
       split={split}
       focused={active}

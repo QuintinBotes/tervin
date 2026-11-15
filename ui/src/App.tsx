@@ -48,6 +48,7 @@ import {
   nextPaneWantingYou,
   useKeymap,
   useWorkspace,
+  zoomHides,
   type Appearance,
   type ClipboardRequest,
   type FinishedBlock,
@@ -2407,6 +2408,9 @@ export function TabStrip({
               {/* Said in words beside the glyph, because the glyph's colour is not allowed to
                   carry the state alone (`design/screens/Approval.html`'s tab). */}
               {anyThreadWaiting && " · waiting"}
+              {/* One pane fills this tab and the others are hidden; the pane's header says
+                  how many and whether any wants you (spec 051, US4). */}
+              {tab.zoomedPaneId && zoomHides(s, tab.zoomedPaneId) && " · zoomed"}
             </span>
             {/* A name somebody typed, said on the tab rather than only in its tooltip.
                 The difference it marks is real and invisible otherwise: every other tab

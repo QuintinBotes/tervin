@@ -34,7 +34,7 @@ import {
   type SplitDirection,
 } from "../lib/panes";
 import { beginAxisDrag } from "../lib/drag";
-import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace } from "../lib/store";
+import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace, zoomHides } from "../lib/store";
 import { programStatusWords, t } from "../lib/strings";
 import { TerminalPane } from "./TerminalPane";
 
@@ -164,6 +164,8 @@ function PaneLeaf({
   // What the program here says about itself (OSC 7501). Part of the pane's name whether
   // or not it has the keyboard: it is what the pane is, not a call for someone.
   const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
+  // How many panes a zoom on this one hides, said in its name as the header says it.
+  const zoomHidden = useWorkspace((s) => zoomHides(s, paneId)?.hidden ?? 0);
   // Null once the action has been unbound, and the notice then stops at "Process
   // exited." A pane carries no close control of its own, so with the chord gone the
   // only route left is closing the tab — which is a worse sentence to write than none,
@@ -191,6 +193,7 @@ function PaneLeaf({
         paneNameId(paneId),
         programStatus && `${paneNameId(paneId)}-status`,
         wantsYou && `${paneNameId(paneId)}-waiting`,
+        zoomHidden > 0 && `${paneNameId(paneId)}-zoom`,
       ]
         .filter(Boolean)
         .join(" ")}
@@ -221,6 +224,11 @@ function PaneLeaf({
       {programStatus && (
         <span id={`${paneNameId(paneId)}-status`} hidden>
           {programStatusWords(programStatus)}
+        </span>
+      )}
+      {zoomHidden > 0 && (
+        <span id={`${paneNameId(paneId)}-zoom`} hidden>
+          {t("pane.zoomed", { n: zoomHidden })}
         </span>
       )}
       {remote && (

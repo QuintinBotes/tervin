@@ -59,6 +59,7 @@ export function PaneHeader({
   waiting,
   agent,
   broadcast,
+  zoom = null,
   keyPrefix,
   split,
   focused,
@@ -84,6 +85,11 @@ export function PaneHeader({
   waiting: boolean;
   agent: PaneHeaderAgent | null;
   broadcast: boolean;
+  /**
+   * This pane fills its tab and hides the others: how many, and how many of those want
+   * you. Null when it is not zoomed (spec 051, US4).
+   */
+  zoom?: { hidden: number; waiting: number } | null;
   keyPrefix: string | null;
   split: boolean;
   focused: boolean;
@@ -149,6 +155,23 @@ export function PaneHeader({
           data-testid="pane-head-broadcast"
         >
           {t("paneHead.broadcast")}
+        </span>
+      )}
+      {zoom && (
+        <span
+          className="inline-flex h-[22px] items-center rounded-full border border-terminal-border px-2 font-sans font-medium"
+          title={t("paneHead.zoomed.why", { n: zoom.hidden })}
+          data-testid="pane-head-zoom"
+        >
+          {t("paneHead.zoomed", { n: zoom.hidden })}
+          {zoom.waiting > 0 && (
+            <>
+              {" · "}
+              <span className="text-attention-text" data-testid="pane-head-zoom-waiting">
+                {t("paneHead.zoomed.waiting", { n: zoom.waiting })}
+              </span>
+            </>
+          )}
         </span>
       )}
       {keyPrefix && (
