@@ -847,6 +847,15 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
+### The ACP registry is read, never installed
+
+`agent-runtime/src/acp/registry.rs` parses the ACP project's agent index, and is not
+`agent-runtime/src/registry.rs`, which is the `RuntimeRegistry` of adapters this build runs. An
+index entry is somebody else's description of an agent nobody here has run, so it parses into a
+value and nothing more: a missing field is empty rather than a failed index, and a distribution kind
+this build does not know is kept whole rather than dropped from the list. Fetching the index is an
+outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
+
 ### `LaunchConfig.env` uses empty values as removals
 
 A profile clears account-selecting variables so an ambient value cannot decide which account runs.

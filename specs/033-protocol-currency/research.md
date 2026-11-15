@@ -151,6 +151,25 @@ Deviation from `contracts/mcp-dual-era.md`: a request whose `_meta` names `2025-
 legacy rules rather than refused, since that version is in `supportedVersions`. Not observed: no modern
 MCP client was run against `tervin mcp`; the tests speak the schema's own shapes over the real binary.
 
+## R14. The ACP registry and the two known agents, as read for US5 (2026-11-15)
+
+- `https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json`, fetched 2026-11-15 (HTTP 200,
+  `last-modified: Sun, 15 Nov 2026 09:29:08 GMT`), copied verbatim to
+  `crates/agent-runtime/tests/fixtures/acp_registry_2026-11-15.json`. `{version: "1.0.0", agents: [46],
+  extensions: []}`. Two corrections to `data-model.md` and the spec's Context: `distribution` is an
+  object that may carry **several** kinds at once (`claude-acp` has `binary` and `npx`), not one
+  tagged variant; and a `binary` platform's `sha256` is optional (`cursor` has none). Ten entries
+  carry no `repository`. Platforms seen: `darwin-aarch64`, `darwin-x86_64`, `linux-aarch64`,
+  `linux-aarch64-musl`, `linux-x86_64`, `linux-x86_64-musl`, `windows-aarch64`, `windows-x86_64`.
+- `gemini` 0.68.0: `npx {package: "@google/gemini-cli@0.68.0", args: ["--acp"]}`.
+- `claude-acp` 0.107.0: `npx {package: "@agentclientprotocol/claude-agent-acp@0.107.0"}` and binary
+  `cmd: "./claude-agent-acp"`. `https://registry.npmjs.org/@agentclientprotocol%2Fclaude-agent-acp/0.107.0`
+  names its bin `claude-agent-acp`, and `https://registry.npmjs.org/@zed-industries%2Fclaude-code-acp/latest`
+  (0.16.2) is deprecated: "This package has been renamed to @agentclientprotocol/claude-agent-acp". So
+  the bridge's binary name moves with its hint; FR-007 named only the hint.
+- Not observed: `gemini` is not on this session's PATH, so `--acp` was not run; the registry is the
+  source for the flag.
+
 ## Review (2026-11-05, adversarial, Codex, read-only, of the landed US1 diff)
 
 - **High, fixed.** The reader dispatched agent requests before the handshake check ran, so a

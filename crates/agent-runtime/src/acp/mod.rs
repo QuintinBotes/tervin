@@ -34,6 +34,7 @@
 
 pub mod normalize;
 pub mod protocol;
+pub mod registry;
 
 use crate::runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,

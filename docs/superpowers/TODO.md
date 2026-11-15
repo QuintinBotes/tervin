@@ -37,6 +37,10 @@ its own `tasks.md`:
   `-32022` with both lists, no modern `ping`) and keeps 2025-06-18 for `initialize`, in one process;
   the last client's version is kept under `protocol.seen.tervin-mcp`. `tests/mcp_wire.rs` drives the
   real binary. No modern MCP client was run against it. MRTR waits for spec 014.
+- [x] 033 US5, the parse: `agent-runtime/src/acp/registry.rs` reads the ACP registry index from a
+  copy taken 2026-11-15, keeps unknown distribution kinds and entries missing fields, and fetches
+  nothing. The fetch, its `OUTBOUND` row and the IPC are blocked on the review briefed in
+  `specs/033-protocol-currency/reviews/us5-registry.md`; the picker waits for spec 048.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until
