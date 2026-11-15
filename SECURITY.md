@@ -518,14 +518,17 @@ a link included, or any directory it holds is outside the project's `.tervin/` b
 only the last, the save is refused and the directories that walk made are removed, deepest first,
 by name while empty and only where the name still has the recorded identity.
 
-**A refused notebook save can still leave a directory behind, and says which.** One that cannot be
+**A refused notebook save can still leave a directory behind, and says so.** One that cannot be
 removed, one whose identity could not be read, and one renamed away so that its name holds
-something else are each left in place and named in the refusal with the reason; a directory
-renamed away is not searched for. The identity check and the removal are two calls, because no
-call removes a directory by inode, so a process that swaps another empty directory in between them
-gets that one removed instead; only an empty directory can be removed that way, and a swap between
-making a directory and recording its identity has the same effect. A save whose
-directories were made inside `.tervin/` and whose file then fails to write keeps those
+something else are each left in place and named in the refusal, at the name it was checked under,
+with the reason; a directory renamed away is not searched for. The identity check and the removal
+are two calls, because no call removes a directory by inode, so a process that swaps another empty
+directory in between them gets that one removed instead, and a swap between making a directory and
+recording its identity has the same effect. Only an empty directory can be removed that way, one
+for each removal attempted, and the directory Tervin made then survives wherever it was moved. So
+a removal is reported as the empty directory removed at a name, with the warning that the
+directory Tervin made there may still exist elsewhere, and never as proof that it is gone. A save
+whose directories were made inside `.tervin/` and whose file then fails to write keeps those
 directories, empty and inside `.tervin/`.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link

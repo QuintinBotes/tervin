@@ -9850,12 +9850,16 @@ fn save_notebook(
 /// by name in the directory each was made in, only while empty, and only when the name
 /// still has the recorded identity; the save is refused naming each one, at the name
 /// it now has in the directory it was made in, left behind and why.
-/// That leaves three ways a directory this made can remain, each reported: the removal
-/// fails, the name now holds something else (the directory was renamed away, and is not
-/// looked for), or its identity could not be read. The check and the `unlinkat` are two
-/// calls with no remove-by-inode between them, so a directory swapped in between them is
-/// removed instead; `AT_REMOVEDIR` means that can only ever be an empty directory. A
-/// swap between `mkdirat` and its `fstatat` records the wrong identity in the same way.
+/// That leaves three ways a directory this made can remain that are each reported as
+/// left: the removal fails, the name now holds something else (the directory was
+/// renamed away, and is not looked for), or its identity could not be read. And two it
+/// cannot see. The check and the `unlinkat` are two calls with no remove-by-inode
+/// between them, so a directory swapped in between them is removed instead, and a swap
+/// between `mkdirat` and its `fstatat` records the substitute's identity, which is then
+/// the one opened, checked and removed. `AT_REMOVEDIR` means that can only ever be an
+/// empty directory, one per removal attempted, and the directory made survives wherever
+/// it was moved. So a removal is reported as the empty directory removed at a name,
+/// with the directory made there possibly elsewhere, and never as proof that it is gone.
 fn notebook_directory_inside(root: &Path, target: &Path, handle: &str) -> Result<PathBuf> {
     notebook_directory_inside_after(root, target, handle, |_| {})
 }
@@ -9956,6 +9960,7 @@ fn notebook_directory_inside_after(
             let parent = chain.len() - 1;
             let mut made_as = None;
             if make(&chain[parent], &name_c, &at)? {
+                interference(WalkMoment::Unrecorded);
                 let id = identity(&chain[parent], &name_c);
                 made_as = id.as_ref().ok().copied();
                 made.push((parent, name_c.clone(), at.clone(), id));
@@ -10044,9 +10049,11 @@ fn notebook_directory_inside_after(
     };
 
     // Removed by name, so each is first checked to still be the directory that was made,
-    // and one that is not is left alone. A swap between that check and `unlinkat` is not
-    // closed, because there is no call that removes by inode; `AT_REMOVEDIR` removes only
-    // an empty directory, so what such a swap can cost is one empty directory.
+    // and one that is not is left alone. A swap between that check and `unlinkat`, or
+    // between `mkdirat` and the `fstatat` that recorded it, is not closed, because there
+    // is no call that removes by inode; `AT_REMOVEDIR` removes only an empty directory, so
+    // what such a swap can cost is one empty directory per removal attempted. It is also
+    // why a removal is reported as the name it emptied and not as the directory made.
     let mut removed = Vec::new();
     let mut unremoved = Vec::new();
     for (parent, name_c, asked, made_as) in made.iter().rev() {
@@ -10063,16 +10070,19 @@ fn notebook_directory_inside_after(
                 Err(e) => Err(format!("it could not be identified again: {e}")),
                 Ok(now) if now != *made_as => Err(
                     "that name now holds something Tervin did not make, which was left \
-                     alone, and the directory it made may be elsewhere under it"
+                     alone; the directory Tervin made there may still exist elsewhere"
                         .to_string(),
                 ),
-                // SAFETY: `parent` is open and `name_c` is a NUL-terminated string that
-                // outlives the call.
-                Ok(_) => retrying(|| unsafe {
-                    libc::unlinkat(parent.as_raw_fd(), name_c.as_ptr(), libc::AT_REMOVEDIR)
-                })
-                .map(drop)
-                .map_err(|e| e.to_string()),
+                Ok(_) => {
+                    interference(WalkMoment::Removing);
+                    // SAFETY: `parent` is open and `name_c` is a NUL-terminated string
+                    // that outlives the call.
+                    retrying(|| unsafe {
+                        libc::unlinkat(parent.as_raw_fd(), name_c.as_ptr(), libc::AT_REMOVEDIR)
+                    })
+                    .map(drop)
+                    .map_err(|e| e.to_string())
+                }
             },
         };
         match result {
@@ -10080,38 +10090,46 @@ fn notebook_directory_inside_after(
             Err(why) => unremoved.push(format!("{} ({why})", path.display())),
         }
     }
-    let left = match (removed.is_empty(), unremoved.is_empty()) {
-        (true, true) => "Tervin had made no directories".to_string(),
-        (false, true) => format!(
-            "Tervin removed the directories it had made ({}), each after checking it was \
-             still the one it made, and only while empty",
+    let mut left = Vec::new();
+    if !unremoved.is_empty() {
+        left.push(format!(
+            "Tervin left these directories it had made, which may still exist: {}",
+            unremoved.join("; ")
+        ));
+    }
+    if !removed.is_empty() {
+        left.push(format!(
+            "Tervin removed the empty directory at {}, each after finding there the device \
+             and inode it read just after making one; another empty directory swapped in at \
+             that name before that read, or before the removal, is removed in its place, so \
+             the directory Tervin made there may still exist elsewhere",
             removed.join(", ")
-        ),
-        (removed_none, false) => format!(
-            "Tervin left these directories it had made, which may still exist: {}{}",
-            unremoved.join("; "),
-            if removed_none {
-                String::new()
-            } else {
-                format!("; it removed {}", removed.join(", "))
-            }
-        ),
-    };
+        ));
+    }
+    if left.is_empty() {
+        left.push("Tervin had made no directories".to_string());
+    }
     Err(CommandError::new(
         "notebook_not_written",
-        format!("{why}. {left}. Nothing was written."),
+        format!("{why}. {}. Nothing was written.", left.join(". ")),
     ))
 }
 
 /// The moments in [`notebook_directory_inside_after`] at which a test acts as another
 /// process would.
 enum WalkMoment {
-    /// `.tervin` is held and was found inside the project, and nothing is made yet.
+    /// `.tervin` is held and was found inside the project, and nothing is made below it.
     TervinHeld,
-    /// The walk has just made a directory, and not opened it.
+    /// `mkdirat` has just made a directory, and nothing has looked at its name yet.
+    Unrecorded,
+    /// The walk has just made a directory and recorded what is at its name, and not
+    /// opened it.
     Made,
     /// The walk has stopped, finished or not, and has not asked where it ended.
     Ended,
+    /// The cleanup has found at a name the identity it recorded there, and has not
+    /// removed it.
+    Removing,
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -14504,7 +14522,7 @@ mod tests {
                     std::fs::rename(&made, moved.join("notebooks.saved")).unwrap();
                     std::os::unix::fs::symlink(&outside, &made).unwrap();
                 }
-                WalkMoment::Ended => {}
+                _ => {}
             },
         );
 
@@ -14559,15 +14577,15 @@ mod tests {
                     )
                     .unwrap();
                 }
-                WalkMoment::Ended => {}
+                _ => {}
             },
         );
 
         let refused = refused.expect_err("a walk that could not open what it made was accepted");
-        if !refused
-            .message
-            .contains("removed the directories it had made")
-        {
+        if !refused.message.contains(&format!(
+            "removed the empty directory at {}",
+            moved.join("notebooks").display()
+        )) {
             // Root opens a directory whatever its mode, and then the walk goes on.
             assert!(unsafe { libc::geteuid() } == 0, "{refused:?}");
             return;
@@ -14601,7 +14619,7 @@ mod tests {
             "notebooks/new/plan.md",
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
-                WalkMoment::Made => {}
+                WalkMoment::Unrecorded | WalkMoment::Made | WalkMoment::Removing => {}
                 WalkMoment::Ended => {
                     std::fs::rename(notebooks.join("new"), notebooks.join("saved")).unwrap();
                     std::fs::create_dir(notebooks.join("new")).unwrap();
@@ -14695,7 +14713,7 @@ mod tests {
             "notebooks/new/plan.md",
             |moment| match moment {
                 WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
-                WalkMoment::Made => {}
+                WalkMoment::Unrecorded | WalkMoment::Made | WalkMoment::Removing => {}
                 WalkMoment::Ended => {
                     std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
                     let new = tervin.join("notebooks/new");
@@ -14723,6 +14741,68 @@ mod tests {
             refused.message.contains(&moved.display().to_string()),
             "the refusal does not say where .tervin went: {refused:?}"
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_removal_reports_the_empty_directory_at_a_name_and_not_that_the_one_made_is_gone() {
+        // Round 5's F6: in either window the deletion bound admits, after `mkdirat` and
+        // before its `fstatat`, or after the identity check and before `unlinkat`, the
+        // directory Tervin made is renamed away and an empty one put at its name. That one
+        // is removed and the one Tervin made survives, and the refusal must not say
+        // otherwise.
+        for before_recording in [true, false] {
+            let project_dir = tempfile::tempdir().unwrap();
+            let sibling_dir = tempfile::tempdir().unwrap();
+            let project = scratch(&project_dir);
+            let outside = scratch(&sibling_dir);
+            let tervin = project.join(".tervin");
+            std::fs::create_dir(&tervin).unwrap();
+            let moved = outside.join("moved");
+            let notebooks = moved.join("notebooks");
+            let saved = moved.join("saved");
+            let swap = || {
+                std::fs::rename(&notebooks, &saved).unwrap();
+                std::fs::create_dir(&notebooks).unwrap();
+            };
+
+            let refused = notebook_directory_inside_after(
+                &project,
+                &tervin.join("notebooks/plan.md"),
+                "notebooks/plan.md",
+                |moment| match moment {
+                    WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                    WalkMoment::Unrecorded if before_recording => swap(),
+                    WalkMoment::Removing if !before_recording => swap(),
+                    _ => {}
+                },
+            );
+
+            let refused =
+                refused.expect_err("a notebook directory outside the project was accepted");
+            // The bound SECURITY.md discloses: the substitute went, Tervin's own did not.
+            assert!(
+                saved.is_dir() && !notebooks.exists(),
+                "before recording {before_recording}: {:?}",
+                names_in(&moved)
+            );
+            assert!(
+                !refused
+                    .message
+                    .contains("removed the directories it had made"),
+                "before recording {before_recording}: the refusal says the directory Tervin \
+                 made is gone: {refused:?}"
+            );
+            assert!(
+                refused.message.contains(&format!(
+                    "removed the empty directory at {}",
+                    notebooks.display()
+                )) && refused
+                    .message
+                    .contains("the directory Tervin made there may still exist elsewhere"),
+                "before recording {before_recording}: {refused:?}"
+            );
+        }
     }
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
