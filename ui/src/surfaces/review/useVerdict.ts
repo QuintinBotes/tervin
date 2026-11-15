@@ -146,7 +146,7 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     "The diff below shows working-tree and index changes; committed branch changes are not compared with the merge target.",
   ] : [];
   return {
-    chosen, busy, loading, problem, facts, clearSelection,
+    rows, chosen, busy, loading, problem, facts, clearSelection,
     note, onNote: (value: string) => { if (!writing.current && sameProject() && selection.current === selected) setNote(value); },
     empty: !loading && !problem && rows.length === 0,
     picker: rows.length > 0 ? {

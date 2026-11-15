@@ -1809,14 +1809,6 @@ interface WorkspaceState {
   /** Width of the list column in a two-column surface, in pixels. Persisted. */
   listColumnWidth: number;
   /**
-   * Whether Review draws diffs side by side rather than unified. Persisted.
-   *
-   * Held here rather than in the Review surface because that surface unmounts every time
-   * the user leaves it, and a choice that survives leaving the surface but not
-   * restarting the app is a worse promise than one that never persisted at all.
-   */
-  diffSideBySide: boolean;
-  /**
    * Whether zone 4, the context inspector, is on screen. Persisted.
    *
    * Not the same question as whether it is *drawn*: `inspectorVisible` is, and the
@@ -2916,8 +2908,6 @@ export const NEW_THREAD_DRAFT = "";
 interface WorkspaceActions {
   setSurface: (surface: Surface) => void;
   setListColumnWidth: (width: number) => void;
-  /** Choose the side-by-side diff rendering, or unified with false. Persisted. */
-  setDiffSideBySide: (side: boolean) => void;
   /** Show or hide zone 4, the context inspector. Persisted. */
   setInspectorOpen: (open: boolean) => void;
   /** Draw the sidebar at 256 with its labels, or at 64 with its icons. Persisted. */
@@ -4134,15 +4124,6 @@ function customBindingFromStored(row: unknown): CustomBinding[] {
 }
 
 /**
- * Settings key holding which of the two diff renderings Review draws.
- *
- * Written as the strings `"true"` and `"false"` rather than as JSON, because the value
- * is one bit and the loader has to be able to tell a value it wrote from a row someone
- * edited by hand. See `loadAppearance` for what an unrecognised value does.
- */
-const DIFF_SIDE_BY_SIDE_KEY = "diffSideBySide";
-
-/**
  * Settings key holding whether zone 4, the context inspector, is on screen.
  *
  * Written as `"true"`/`"false"` for the reason the diff rendering above is, and read
@@ -4761,7 +4742,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // stored value falls back to: it is the rendering that fits a narrow column, so a
   // profile whose setting cannot be read is not left with a two-column diff on a
   // laptop.
-  diffSideBySide: false,
   // Closed on a fresh workspace, which is Paper Chrome's "Terminal First" mode: the
   // first thing anyone sees is the terminal at full width, and the inspector is asked
   // for. A column that arrives before there is a Thread to put in it would be 330px of
@@ -4897,22 +4877,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     void api.settingsSet("listColumnWidth", String(clamped)).catch(() => {});
   },
 
-  setDiffSideBySide: (diffSideBySide) => {
-    set({ diffSideBySide });
-    // Persisted for the reason the column width is: neither rendering is more correct
-    // than the other, so a choice that resets is one the reader has to make again on
-    // every restart. A failed write is swallowed rather than announced — the diff on
-    // screen already changed, and the only thing lost is the memory of it.
-    void api
-      .settingsSet(DIFF_SIDE_BY_SIDE_KEY, diffSideBySide ? "true" : "false")
-      .catch(() => {});
-  },
-
   setInspectorOpen: (inspectorOpen) => {
     set({ inspectorOpen });
-    // Persisted for the reason the diff rendering is, and a failed write is swallowed
-    // for the same one: the column on screen already moved, and only the memory of it
-    // is lost.
+    // Persisted, and a failed write is swallowed: the column on screen already moved,
+    // and only the memory of it is lost.
     void api
       .settingsSet(INSPECTOR_OPEN_KEY, inspectorOpen ? "true" : "false")
       .catch(() => {});
@@ -6336,19 +6304,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         set({ listColumnWidth: Math.max(220, Math.min(parsedWidth, 640)) });
       }
 
-      // Matched against the two values this ever writes rather than coerced. `Boolean`
-      // on a stored string reads every value except `""` as true, so a row edited by
-      // hand — or written by a build that stored something else under this key — would
-      // turn into a preference the user never expressed. Anything unrecognised leaves
-      // the default alone and says nothing: the user is not on the Review surface at
-      // startup, and a notice about a settings row they cannot see is one they cannot
-      // act on either.
-      const sideBySide = await api.settingsGet(DIFF_SIDE_BY_SIDE_KEY);
-      if (sideBySide === "true" || sideBySide === "false") {
-        set({ diffSideBySide: sideBySide === "true" });
-      }
-
-      // Matched against the two values it writes, for the reason above it. The pin is
+      // Matched against the two values it writes rather than coerced: `Boolean` on a
+      // stored string reads every value except `""` as true, so a row edited by hand would
+      // turn into a preference nobody expressed. The pin is
       // not read back: it names a Thread from a previous run, and restoring a frozen
       // subject that no longer exists would open the inspector onto nothing.
       const inspector = await api.settingsGet(INSPECTOR_OPEN_KEY);

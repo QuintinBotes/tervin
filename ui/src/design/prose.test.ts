@@ -376,11 +376,6 @@ const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
     from: /\n {4}line: "[^"]*",/,
     why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it.",
   },
-  "surfaces/review/ReviewSurface.tsx": {
-    in: "surfaces/review/useChanges.ts",
-    from: /function surfaceLine\([\s\S]*?\n\}/,
-    why: "Two sentences, chosen by what the surface is pointed at: an agent's own copy of the repository, or the project directory. Both are measured, because a reader sees one or the other.",
-  },
   "surfaces/settings/SettingsSurface.tsx": {
     in: "surfaces/settings/useSettings.ts",
     from: /export const SETTINGS_SECTIONS: SettingsSection\[\] = \[[\s\S]*?\n\];/,
@@ -505,13 +500,14 @@ describe("what a surface may say under its title", () => {
       // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx`;
       // 2c's retirement task deleted all four, and the surfaces that replaced them are here.
       //
-      // Agents and Board left this list in spec 048's phase 4: the design draws each as a
-      // 56px header holding the surface's name and its actions, and no line under it.
+      // Agents and Board left this list in spec 048's phase 4, and Review in phase 5: the
+      // design draws each as a 56px header holding the surface's name and its actions, and
+      // no line under it. Review's sentence about which tree it is reading moved under the
+      // open change set's title.
       "surfaces/diagnostics/DebugSurface.tsx",
       "surfaces/history/HistorySurface.tsx",
       "surfaces/ledger/LedgerSurface.tsx",
       // Overview stood here from 2026-11-14 until spec 048 phase 2 removed the surface.
-      "surfaces/review/ReviewSurface.tsx",
       "surfaces/runs/RunsSurface.tsx",
       "surfaces/settings/SettingsSurface.tsx",
       // Specs, which still draws the v2 `<SurfaceHeader>`: phase 3 moved that component

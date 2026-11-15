@@ -34,12 +34,13 @@ let trees: KeptWorktree[];
 
 beforeEach(() => {
   files = [FILE]; attribution = []; trees = [];
-  useWorkspace.setState({ reviewFile: null, diffSideBySide: false, notices: [], dismissedNotices: [], environment: null, tabs: [], panes: {}, activeTabId: null });
+  useWorkspace.setState({ reviewFile: null, threads: {}, notices: [], dismissedNotices: [], environment: null, tabs: [], panes: {}, activeTabId: null });
   ipc.mockReset();
   ipc.mockImplementation(async (command: string) => {
     if (command === "git_diff") return files;
     if (command === "review_attribution") return attribution;
     if (command === "thread_worktrees") return trees;
+    if (command === "gate_list") return [];
     if (command === "git_apply_hunks" || command === "settings_set") return;
     throw new Error(`Unexpected IPC: ${command}`);
   });
@@ -48,7 +49,8 @@ afterEach(cleanup);
 
 async function loaded() {
   const hook = renderHook(useChanges);
-  await waitFor(() => expect(ipc).toHaveBeenCalledWith("thread_worktrees"));
+  // Settled, not only started: the worktree list is drawn when the whole read lands.
+  await waitFor(() => expect(hook.result.current.refreshLabel).toBe("Refresh"));
   return hook;
 }
 
@@ -59,119 +61,83 @@ describe("what the hook can say about a change", () => {
     const normal = ipc.getMockImplementation()!;
     ipc.mockImplementation((command, args) => command === "review_attribution" ? pending : normal(command, args));
     const { result } = renderHook(useChanges);
-    await waitFor(() => expect(result.current.active).not.toBeNull());
-    expect(result.current.active!.changedBy).toBeNull();
-    expect(result.current.attribution).toBeNull();
+    await waitFor(() => expect(result.current.detail?.file).toBeTruthy());
+    expect(result.current.detail!.file!.changedBy).toBeNull();
+    expect(result.current.detail!.file!.attribution).toBeNull();
     await act(async () => { answer([]); });
-    expect(result.current.active!.changedBy).toBe("no agent reported changing it");
-    expect(result.current.attribution!.author).toContain("Tervin does not guess an author.");
+    expect(result.current.detail!.file!.changedBy).toBe("no agent reported changing it");
+    expect(result.current.detail!.file!.attribution!.author).toContain("Tervin does not guess an author.");
   });
 
-  it("keeps_a_file_claim_out_of_every_hunk_badge", async () => {
+  it("says_an_attribution_is_about_the_file_and_not_its_lines", async () => {
     attribution = [CLAIM];
     const { result } = await loaded();
-    expect(result.current.active!.changedBy).toBe("changed by Claude Code");
-    expect(result.current.attribution!.limit).toContain("not the lines");
-    expect(result.current.hunks[0]!.diff.attribution()).toBeNull();
-    act(() => result.current.onView());
-    expect(result.current.hunks[0]!.diff.attribution()).toBeNull();
+    await waitFor(() => expect(result.current.detail!.file!.changedBy).toBe("changed by Claude Code"));
+    expect(result.current.detail!.file!.attribution!.author).toBe("Uncommitted. Authored by Claude Code in thread 3f2a.");
+    expect(result.current.detail!.file!.attribution!.limit).toContain("not the lines");
   });
 
-  it.each([
-    ["working_tree", "Uncommitted"], ["unstaged", "Unstaged"], ["staged", "Staged"],
-  ] as const)("scopeWord_reports_%s_as_%s", async (mode, word) => {
-    attribution = [CLAIM];
+  it("a_binary_file_says_so_and_draws_no_diff", async () => {
+    files = [{ ...FILE, binary: true, hunks: [] }];
     const { result } = await loaded();
-    await act(async () => result.current.scopes.find((scope) => scope.id === mode)!.onPress());
-    expect(result.current.attribution!.author).toBe(`${word}. Authored by Claude Code in thread 3f2a.`);
-  });
-
-  it("pairs_unequal_runs_and_keeps_the_no_newline_marker", async () => {
-    files = [{ ...FILE, hunks: [{ ...FILE.hunks[0]!, lines: [
-      ...FILE.hunks[0]!.lines,
-      { kind: "added", content: "second", old_lineno: null, new_lineno: 2 },
-      { kind: "no_newline", content: "No newline at end of file", old_lineno: null, new_lineno: null },
-    ] }] }];
-    const { result } = await loaded();
-    act(() => result.current.onView());
-    const hunk = result.current.hunks[0]!.diff.hunks[0]!;
-    expect(hunk.lines.map((line) => [line.n, line.sign, line.text])).toEqual([
-      ["1", "−", "old"], ["", " ", ""], ["", "\\", "No newline at end of file"],
-    ]);
-    expect(hunk.after!.map((line) => [line.n, line.sign, line.text])).toEqual([
-      ["1", "+", "new"], ["2", "+", "second"], ["", "\\", "No newline at end of file"],
-    ]);
+    await waitFor(() => expect(result.current.detail?.file).toBeTruthy());
+    expect(result.current.detail!.file!.binary).toBe("src/lib.rs is a binary file. Tervin shows that it changed, not how.");
+    expect(result.current.detail!.file!.onAccept).toBeNull();
+    expect(result.current.detail!.file!.cannot).toContain("binary");
   });
 });
 
-describe("the routes out of an empty Review", () => {
-  it("routes_an_empty_project_to_the_checkout_with_changes", async () => {
-    files = []; trees = [TREE];
-    const { result } = await loaded();
-    expect(result.current.empty!.absent).toBe("No uncommitted changes in your project directory.");
-    expect(result.current.empty!.children).toContain("1 agent has changes");
-    expect(result.current.empty!.route).toMatchObject({ kind: "path", path: "The checkout chooser above" });
-    await act(async () => result.current.checkout!.onChange(TREE.path));
-    expect(result.current.empty!.absent).toBe("No uncommitted changes in tervin/agent.");
-    expect(result.current.empty!.children).toContain("committed to the branch is not shown");
-  });
-
-  it("names_the_project_route_when_no_checkout_can_be_chosen", async () => {
+describe("the route out of an empty Review", () => {
+  it("names_the_project_route_when_nothing_anywhere_has_changed", async () => {
     files = [];
     const { result } = await loaded();
+    await waitFor(() => expect(result.current.empty?.absent).toBe("No uncommitted changes in your project directory."));
     expect(result.current.empty!.route).toMatchObject({ kind: "path", path: "Your project directory" });
     expect(result.current.empty!.children).toContain("Tervin never commits on your behalf.");
   });
-
-  it("routes_a_missing_selection_to_the_list_and_a_binary_to_its_unavailable_path", async () => {
-    const { result } = await loaded();
-    act(() => useWorkspace.getState().setReviewFile(null));
-    expect(result.current.empty).toMatchObject({ absent: "Select a file to see its diff.", route: { kind: "path", path: "The changed-file list" } });
-    files = [{ ...FILE, binary: true, hunks: [] }];
-    await act(async () => result.current.onRefresh());
-    expect(result.current.empty).toMatchObject({ absent: "src/lib.rs is a binary file.", route: { kind: "path", path: FILE.path } });
-    expect(result.current.hunks).toEqual([]);
-  });
 });
 
-describe("the hunk actions on the IPC wire", () => {
+describe("accept and reject on the IPC wire", () => {
   it.each([
-    ["working_tree", "stage", false, true],
-    ["unstaged", "stage", false, true],
-    ["staged", "unstage", true, true],
-    ["working_tree", "revert", true, false],
-  ] as const)("apply_%s_%s_sends_reverse_%s_and_cached_%s_to_the_chosen_checkout", async (mode, verb, reverse, cached) => {
+    ["accept", false, true],
+    ["reject", true, false],
+  ] as const)("%s_sends_reverse_%s_and_cached_%s_with_every_hunk_to_the_chosen_checkout", async (verb, reverse, cached) => {
     trees = [TREE];
     const { result } = await loaded();
-    await act(async () => result.current.checkout!.onChange(TREE.path));
-    await act(async () => result.current.scopes.find((scope) => scope.id === mode)!.onPress());
-    if (verb === "revert") {
-      act(() => result.current.hunks[0]!.onRevert());
+    await waitFor(() => expect(result.current.sets).toHaveLength(2));
+    act(() => result.current.sets[1]!.onSelect());
+    if (verb === "reject") {
+      act(() => result.current.detail!.file!.onReject!());
       expect(ipc.mock.calls.filter(([command]) => command === "git_apply_hunks")).toEqual([]);
-      await act(async () => result.current.hunks[0]!.onConfirm());
+      await act(async () => result.current.detail!.file!.confirm!.onConfirm());
     } else {
-      await act(async () => result.current.hunks[0]!.action.onClick());
+      await act(async () => result.current.detail!.file!.onAccept!());
     }
-    expect(ipc).toHaveBeenCalledWith("git_apply_hunks", { path: FILE.path, mode, hunks: [0], reverse, cached, root: TREE.path });
-    expect(ipc).toHaveBeenCalledWith("git_diff", { mode, path: null, root: TREE.path });
+    // Read again by name first, so a file that changed since it was drawn is refused.
+    expect(ipc).toHaveBeenCalledWith("git_diff", { mode: "unstaged", path: FILE.path, root: TREE.path });
+    expect(ipc).toHaveBeenCalledWith("git_apply_hunks", { path: FILE.path, mode: "unstaged", hunks: [0], reverse, cached, root: TREE.path });
   });
 
-  it("canceling_a_revert_writes_nothing", async () => {
+  it("canceling_a_reject_writes_nothing", async () => {
     const { result } = await loaded();
-    act(() => result.current.hunks[0]!.onRevert());
-    expect(result.current.hunks[0]!.confirming).toBe(true);
-    act(() => result.current.hunks[0]!.onCancel());
-    expect(result.current.hunks[0]!.confirming).toBe(false);
+    await waitFor(() => expect(result.current.detail?.file).toBeTruthy());
+    act(() => result.current.detail!.file!.onReject!());
+    expect(result.current.detail!.file!.confirm).not.toBeNull();
+    act(() => result.current.detail!.file!.confirm!.onCancel());
+    expect(result.current.detail!.file!.confirm).toBeNull();
     expect(ipc.mock.calls.some(([command]) => command === "git_apply_hunks")).toBe(false);
   });
 
   it("a_failed_apply_reports_the_refusal_and_leaves_the_diff_readable", async () => {
     const { result } = await loaded();
-    ipc.mockRejectedValueOnce(new Error("patch does not apply"));
-    await act(async () => result.current.hunks[0]!.action.onClick());
-    expect(useWorkspace.getState().notices.join(" ")).toContain("patch does not apply");
-    expect(result.current.hunks[0]!.disabled.disabled).toBe(false);
-    expect(result.current.active!.path).toBe(FILE.path);
+    await waitFor(() => expect(result.current.detail?.file).toBeTruthy());
+    const normal = ipc.getMockImplementation()!;
+    ipc.mockImplementation((command, args) => command === "git_apply_hunks"
+      ? Promise.reject(new Error("patch does not apply")) : normal(command, args));
+    await act(async () => result.current.detail!.file!.onAccept!());
+    expect(result.current.report!.failures).toEqual(["src/lib.rs was not applied: patch does not apply"]);
+    expect(result.current.busy).toBe(false);
+    expect(result.current.detail!.file!.path).toBe(FILE.path);
   });
 });
 
@@ -182,31 +148,27 @@ describe("selections and in-flight reads", () => {
     ipc.mockImplementation((command, args) => command === "git_diff" && args.path === "missing.rs"
       ? Promise.resolve([{ ...FILE, path: "missing.rs" }]) : normal(command, args));
     const { result } = await loaded();
-    expect(result.current.active!.path).toBe("missing.rs");
+    await waitFor(() => expect(result.current.detail?.file?.path).toBe("missing.rs"));
     expect(useWorkspace.getState().notices).toEqual([]);
   });
 
-  it("a_late_diff_cannot_replace_the_scope_the_reader_has_chosen", async () => {
+  it("a_late_read_cannot_replace_a_newer_one", async () => {
     let answer!: (diffs: FileDiff[]) => void;
     const pending = new Promise<FileDiff[]>((resolve) => { answer = resolve; });
-    ipc.mockImplementationOnce(() => pending);
+    const normal = ipc.getMockImplementation()!;
+    let first = true;
+    ipc.mockImplementation((command, args) => {
+      if (command === "git_diff" && first) { first = false; return pending; }
+      return normal(command, args);
+    });
     const { result } = renderHook(useChanges);
-    await act(async () => result.current.scopes.find((scope) => scope.id === "staged")!.onPress());
-    expect(result.current.active!.path).toBe(FILE.path);
+    // The first read is in flight, then a refresh starts a second one, which answers first.
+    await waitFor(() => expect(first).toBe(false));
+    await act(async () => result.current.onRefresh());
+    await waitFor(() => expect(result.current.detail?.file?.path).toBe(FILE.path));
     await act(async () => answer([{ ...FILE, path: "stale.rs" }]));
-    expect(result.current.files.map((file) => file.path)).toEqual([FILE.path]);
-    expect(result.current.scopes.find((scope) => scope.selected)!.id).toBe("staged");
-  });
-
-  it("changing_checkout_clears_reviewed_marks_and_selecting_it_again_does_not_stall", async () => {
-    trees = [TREE];
-    const { result } = await loaded();
-    act(() => result.current.active!.onReviewed());
-    expect(result.current.files[0]!.reviewed).not.toBeNull();
-    await act(async () => result.current.checkout!.onChange(TREE.path));
-    expect(result.current.files[0]!.reviewed).toBeNull();
-    await act(async () => result.current.checkout!.onChange(TREE.path));
-    expect(result.current.refreshDisabled.disabled).toBe(false);
+    expect(result.current.detail!.others.map((file) => file.path)).toEqual([]);
+    expect(result.current.detail!.file!.path).toBe(FILE.path);
   });
 
   it("lists_six_leftover_checkouts_and_says_how_many_more_there_are_rather_than_stopping", async () => {

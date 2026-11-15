@@ -453,3 +453,122 @@ What a person should look at first, in this order:
 
 - T061's redraw of the Specs view (the link is built). T066, the pinned Agents panel. T067,
   `LaunchModal` on Dialog. Each says why in `tasks.md`.
+
+## Phase 5: Review and the diff view
+
+### Gates (T077), 2026-11-15
+
+| Gate | Result |
+|---|---|
+| `pnpm exec vitest run --maxWorkers=4` | 5,402 passed, 1 failed (the known `tests/e2e/app-launcher.test.ts`), 387 files; the Review folder was run three times more after the last edit, 64 passed each time |
+| `pnpm typecheck` | clean |
+| `pnpm exec eslint ui/src tests/e2e --max-warnings 4` | clean, no warnings |
+| `pnpm exec vite build` | succeeds; the built CSS carries the diff's grid, `bg-add`, `bg-del`, `bg-terminal` and the list's `w-66` |
+| `ui/src/lib/ipc.registered.test.ts` | green, unedited; no Tauri command added, removed or reshaped, and no file under `crates/` changed |
+| `cargo test`, `pnpm e2e` | not run: no Rust, `tauri.conf.json` or icon changed, and `pnpm e2e` needs the built app |
+
+### What a change set is, and where it comes from
+
+A change set is one tree with uncommitted work: the project directory, or a copy of the repo
+Tervin cut for an agent and still holds (`thread_worktrees`, `in_use`), plus the copy of a Task
+whose verdict is being given. A copy git reports clean (`uncommitted: 0`) is not read. Each
+tree is read twice with `git_diff`: `working_tree` (everything uncommitted against HEAD, which
+is what the set lists and counts) and `unstaged` (what the index does not hold). A file in the
+first and absent from the second is wholly staged, and that is what "Accepted" means; nothing
+is remembered. A set is named by its Task's title (`gate_list`), else its Thread's title (the
+Thread whose placement is that worktree), else its branch; the agent is the Thread's profile
+name, else its runtime id. Kept copies Tervin no longer holds are named in the band above and
+not offered.
+
+### Accept and reject, and what each calls
+
+| Action | Calls | Asks first |
+|---|---|---|
+| Accept file | `git_diff("unstaged", path, root)`, then, if the file is unchanged since it was drawn, `git_apply_hunks(path, "unstaged", every hunk, reverse false, cached true, root)` | no: it stages, and staging is undone with `git restore --staged` |
+| Reject file | the same read, then `git_apply_hunks(path, "unstaged", every hunk, reverse true, cached false, root)` | yes: "Discard the changes to `<path>` that are not accepted? … Tervin cannot bring them back.", Discard or Cancel |
+| Accept all N files | Accept file for each file that can be staged, in order; a failure does not stop the next | no |
+| Reject all | Reject file for each, after one confirmation naming the count | yes |
+| Approve and merge, Send back, Reject (the verdict bar) | `gate_answer` or `task_verdict`, unchanged | as before: a note for the last two |
+
+Nothing acts on one hunk. Spec 037 found that a hunk index can name a different hunk by the
+time the host re-reads the diff (#156), so the per-hunk Stage, Unstage and Revert the old
+surface drew are gone, and every call sends every hunk of the file. The re-read before each
+call refuses a file an agent changed after Review read it, by name; the moment between that
+read and the host's own read is not closed, and only a host change can close it. Untracked,
+binary and conflicted files cannot be applied by `git_apply_hunks` (it reads the tracked diff),
+so they offer neither answer and say why. Reject never touches the index, so what was accepted
+survives it.
+
+### Test results (T075)
+
+Read, with no host change: `blocks_query` takes `thread_id`, and Review reads an agent's last
+50 Blocks newest first and draws the first with a `TestSummary` as "Tests: 23 passed, 1 failed"
+with a check or a cross and the command it came from. That run can predate the agent's latest
+edit, which is why the command is drawn. The project tree has no Thread and draws no line, nor
+does a set whose agent recorded none. Not built: "Show failed test", and the Board and Agents
+rows.
+
+### Tests whose expectations changed, and why
+
+- `review.dom.test.tsx`: rewritten. **Removed with no successor**, because the design removes
+  their subject: the five side-by-side claims (the toggle, its persistence, a stored value that
+  is neither true nor false, the two renderings of one hunk) and
+  `draws_the_boundary_once_where_it_is_and_not_as_a_band_over_every_hunk`. The `diffSideBySide`
+  field, its setter and its load left the store with them; the stored row is left in the
+  database and no longer read. `asks_first_and_says_that_nothing_brings_the_lines_back` became
+  `reject_file_reverts_them_after_asking_and_says_nothing_brings_them_back`. The tint and
+  wrap claims moved to `design/tervin/diffview.dom.test.tsx`, where the wrap became a scroll,
+  as the design draws it.
+- `review.layout.dom.test.tsx`: **removed with no successor**: the 236px column and its token,
+  the dock, the scope chips, the "Mark reviewed" seam and its three claims, the two-regions
+  claims and the file-name truncation. Kept and rewritten: the selected row (now the change
+  set, `aria-current` as well as a fill), the counts in the muted ink, the header count, the
+  diff under every mono face, and the repository panel's marks. Refresh on an empty Review is
+  `keeps_refresh_reachable_on_a_surface_with_no_diff_to_draw`. "Says the agent's own copy only
+  when that is what is read" moved to `review.dom.test.tsx`.
+- `review.worktree.dom.test.tsx`: the checkout picker became the change-set list, staging a
+  hunk became accepting a file, and an empty project with a changed agent copy now opens that
+  copy rather than pointing at a chooser.
+- `review.attribution.dom.test.tsx`: `the_scope_the_reader_chose_is_what_the_sentence_says` is
+  removed with the scope chips; the sentence always says "Uncommitted". The no-merge claim no
+  longer counts "Accept all" as a merge control: it stages one tree's files and chooses nothing
+  between two Threads.
+- `review.verdict.dom.test.tsx`: the regions and the Graph tab are gone, so the bar is held
+  above the detail region; the worktree read is `toHaveBeenCalledWith`, since each tree is read
+  twice.
+- `usechanges.test.ts`: rewritten over the new view model; the scope, pairing and hunk claims
+  went with their subject.
+- `design/glow/diffview.dom.test.tsx`: deleted with `glow/DiffView.tsx`; see T070.
+- `empty.dom.test.tsx`: the seven unbuilt tabs and their site left the table.
+- `inspector.dom.test.tsx`: Review derives the open file and no longer writes it into the
+  store, so the untracked-directory route reads the file Review drew.
+- `columns.test.ts`: the gutter and sign measurements read `DiffView.tsx`'s grid at 13px.
+  Four digits fit the 44px gutter and five do not (see below).
+- `app.density.dom.test.tsx`: Review is found by "Task verdict" rather than "Side by side".
+- `prose.test.ts`, `design/review.test.ts`: Review draws no surface line and no path label.
+- `dots.test.ts`, `glow/reachable.test.ts`: one Glow module fewer.
+- `docs/INDICATION.md`: Refresh is no longer dimmed while a read is out (a second read
+  supersedes the first), and Review's four answers have a row.
+
+### Not seen (T078)
+
+The window was not opened and `pnpm e2e` was not run. None of this was seen: Review against
+`Review.png`; the diff's columns and its sideways scroll in WebKit; an accept or a reject on a
+real repository and `git status` agreeing with what Review says; Accept all with one file made
+to conflict; a test line from a real agent's run.
+
+What a person should look at first, in this order:
+
+1. **Reject file on a real kept Thread worktree**, then `git status` and `git diff` in a shell:
+   the unstaged change is gone and the staged part is not.
+2. **Accept all with one file edited in a shell after Review read it**: that file is refused by
+   name and the rest are counted.
+3. **The diff in Glow and in Paper**, at 900 wide: the list, the card and the scroll.
+
+### Open, for the owner
+
+- **A line number past 9,999 does not fit the design's 44px gutter** at 13px with its 10px of
+  padding, and paints into the sign column. Four digits fit. Widening the gutter to about 50px,
+  or the padding to 4px, would fit five; the design's number was kept.
+- **The per-hunk answers are gone** until #156 is fixed in the host; a partial accept is
+  `git add -p` in a shell meanwhile.

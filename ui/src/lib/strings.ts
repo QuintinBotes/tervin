@@ -1481,61 +1481,59 @@ export const STRINGS = {
 
   /* ------------------------------------------------------------------ Review */
 
-  "review.title": "{n, plural, one {# changed file} other {# changed files}}",
-  "review.scope.all": "All",
-  "review.scope.all.why":
-    "Everything uncommitted: what the index holds and what it does not, together.",
-  "review.scope.unstaged": "Unstaged",
-  "review.scope.unstaged.why": "Only what the index does not hold yet.",
-  "review.scope.staged": "Staged",
-  "review.scope.staged.why": "Only what the index holds, against HEAD.",
-  // The scope chips are one word each because three have to fit across a 236px column.
-  // This is the same fact in full, drawn under the file it describes.
-  "review.scopeWord.staged": "Staged",
-  "review.scopeWord.unstaged": "Unstaged",
+  "review.count": "{n, plural, one {# change set} other {# change sets}}",
+  "review.files": "{n, plural, one {# file} other {# files}}",
+  "review.filesChanged": "{n, plural, one {# file changed} other {# files changed}}",
+  "review.position": "File {i} of {n}",
+  "review.more": "{n, plural, one {Show # more file} other {Show # more files}}",
   "review.scopeWord.uncommitted": "Uncommitted",
-
-  "review.view.unified": "Unified",
-  "review.view.sideBySide": "Side by side",
   "review.refresh": "Refresh",
   "review.refresh.busy": "Refreshing",
-
-  "review.checkout.label": "Which copy of the repo",
-  "review.checkout.why":
-    "Which checkout to review: your project directory, or the copy an agent is editing",
   "review.checkout.project": "Your project directory",
-  "review.checkout.changed": " · {n} changed",
 
   "review.notice.noChangeInScope":
-    "{path} has no change in this scope. Review is showing what does.",
+    "{path} has no uncommitted change. Review is showing what does.",
   "review.notice.worktreeGone":
     "That agent's own copy of the repo is no longer open. Review is showing the project directory.",
 
   "review.changedBy": "changed by {who}",
   "review.changedBy.none": "no agent reported changing it",
-  "review.markReviewed": "Mark reviewed",
-  "review.markReviewed.why":
-    "Marks this file read through. Tervin does not record it: leaving Review forgets the mark.",
-  "review.reviewed": "Reviewed",
 
   "review.empty.worktree":
     "No uncommitted changes in {branch}. Work that agent has committed to the branch is not shown here.",
-  "review.empty.agentsHaveChanges":
-    "No uncommitted changes in your project directory. {n, plural, one {# agent has changes in its own copy of the repo} other {# agents have changes in copies of their own}}. Choose one above to review them. Tervin never commits on your behalf.",
   "review.empty.project":
-    "No uncommitted changes in your project directory. An agent edits its own copy of the repo unless it was started with the project directory shared, so its changes appear here only when that copy is chosen above. Tervin never commits on your behalf.",
+    "No agent's own copy of the repo has any either. Each copy with changes is listed here as a change set of its own. Tervin never commits on your behalf.",
 
-  "review.hunk.stage": "Stage hunk",
-  "review.hunk.stage.why": "Stage only this hunk",
-  "review.hunk.unstage": "Unstage hunk",
-  "review.hunk.unstage.why":
-    "Take only this hunk back out of the index. The working tree keeps it.",
-  "review.hunk.revert": "Revert hunk",
-  "review.hunk.revert.why": "Reverting edits the working tree; you will be asked to confirm",
-  "review.hunk.revert.confirm":
-    "Discard these lines from the working tree? Tervin cannot bring them back.",
-  "review.hunk.revert.do": "Revert",
-  "review.hunk.revert.cancel": "Cancel",
+  // Accept stages a file's changes and Reject discards them from the working tree. Both
+  // act on whole files: an index names a hunk only in the diff it was read from (#156).
+  "review.acceptFile": "Accept file",
+  "review.rejectFile": "Reject file",
+  "review.acceptAll": "{n, plural, one {Accept # file} other {Accept all # files}}",
+  "review.rejectAll": "Reject all",
+  "review.reject.file.confirm":
+    "Discard the changes to {path} that are not accepted? They are in no commit and not in the index, so Tervin cannot bring them back.",
+  "review.reject.all.confirm":
+    "Discard the changes that are not accepted in {n, plural, one {# file} other {# files}}? They are in no commit and not in the index, so Tervin cannot bring them back.",
+  "review.reject.do": "Discard",
+  "review.reject.cancel": "Cancel",
+  "review.applying": "Applying",
+  "review.applied": "{done} of {n, plural, one {# file} other {# files}} applied.",
+  "review.failed": "{path} was not applied: {reason}",
+  "review.changedSince": "it changed after Review read it. Look at it again before accepting or rejecting it.",
+  "review.nothingToAccept":
+    "Nothing here can be accepted: every change is staged, or is in a file Tervin cannot stage.",
+  "review.accepted": "Every change to this file is staged.",
+  "review.cannot.untracked":
+    "git does not track this file yet, so Tervin cannot stage or discard it. Use git add, or delete it, in a shell.",
+  "review.cannot.binary": "Tervin cannot stage or discard a binary file. Use git in a shell.",
+  "review.cannot.unmerged": "This file has a merge conflict. Resolve it in a shell.",
+  "review.binary": "{path} is a binary file. Tervin shows that it changed, not how.",
+
+  // From the newest Block of this agent's that recorded a test summary, which can be
+  // older than its latest edit; the command is drawn beside it for that reason.
+  "review.tests": "Tests: {passed} passed, {failed} failed",
+  "review.tests.skipped": ", {n} skipped",
+  "review.tests.from": "latest run this agent recorded: {command}",
 
   "review.attribution.noMerge": "Tervin does not merge these.",
   "review.attribution.fileLevel":
@@ -2477,15 +2475,16 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "viewer.footer.rendered",
   "viewer.footer.plain",
   "viewer.footer.noEditor",
-  // Review: what a mark does not write, what a revert cannot undo, what a stage leaves
-  // behind, and the two halves of an empty list that keep it from reading as "the agent
-  // changed nothing". Every one of them is the sentence a shorter version drops.
-  "review.markReviewed.why",
-  "review.hunk.unstage.why",
-  "review.hunk.revert.confirm",
-  "review.hunk.revert.why",
+  // Review: what a reject cannot undo, why a file was refused or cannot be applied, and
+  // the two halves of an empty list that keep it from reading as "the agent changed
+  // nothing". Every one of them is the sentence a shorter version drops.
+  "review.reject.file.confirm",
+  "review.reject.all.confirm",
+  "review.changedSince",
+  "review.cannot.untracked",
+  "review.cannot.binary",
+  "review.cannot.unmerged",
   "review.empty.worktree",
-  "review.empty.agentsHaveChanges",
   "review.empty.project",
   "review.attribution.fileLevel",
   "review.attribution.fileLevel.overlap",

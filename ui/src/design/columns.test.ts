@@ -732,71 +732,54 @@ describe("the fact list's key column", () => {
 });
 
 /**
- * A pixel width declared on a rule in `glow.css`.
+ * The diff's columns and type size, read out of `design/tervin/DiffView.tsx`.
  *
- * The diff's three columns were TypeScript constants written inline over the rule that
- * declared them, so the sheet said one number and the component drew another; 2c's
- * retirement task put all three in the sheet, and this is what reads them back. Throws
- * rather than returning a default, for the reason `design-doc.test.ts` gives about its own
- * parses: a pattern that stops matching leaves the assertion comparing nothing.
+ * Spec 048 drew the diff on a grid of `44px 44px 22px minmax(0,1fr)` at 13px, from
+ * `design/screens/Review.html`, and the numbers live in its utility classes. Read back here
+ * rather than written twice. Throws rather than returning a default, for the reason
+ * `design-doc.test.ts` gives about its own parses: a pattern that stops matching leaves
+ * the assertion comparing nothing.
  */
-function glowWidth(selector: string, property = "width"): number {
-  const rule = new RegExp(`(?:^|\\})\\s*${selector.replace(".", "\\.")}\\s*\\{([^}]*)\\}`, "m").exec(
-    GLOW_CSS,
-  );
-  if (!rule) throw new Error(`glow.css has no ${selector} rule`);
-  const value = new RegExp(`(?<![-a-z])${property}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(rule[1]!);
-  if (!value) throw new Error(`${selector} declares no ${property} in px`);
-  return Number(value[1]);
+function diffColumns(): { gutter: number; padding: number; sign: number; size: number; source: string } {
+  const source = readFileSync(join(SRC, "design/tervin/DiffView.tsx"), "utf8");
+  const grid = /grid-cols-\[(\d+)px_(\d+)px_(\d+)px_minmax/.exec(source);
+  const size = /text-\[(\d+)px\]/.exec(source);
+  // Tailwind's spacing step is a quarter rem, 4px: `pr-2.5` is 10px.
+  const padding = /const NUMBER = "pr-(\d+(?:\.\d+)?)/.exec(source);
+  if (!grid || !size || !padding) throw new Error("DiffView.tsx's grid, size or number padding was not readable");
+  return { gutter: Number(grid[1]), padding: Number(padding[1]) * 4, sign: Number(grid[3]), size: Number(size[1]), source };
 }
 
 describe("the unified diff's line-number gutter", () => {
-  it("holds a five-digit line number in the one mono face this repository ships", () => {
-    const gutter = glowWidth(".glow-diff-gutter");
-    const padding = glowWidth(".glow-diff-gutter", "padding-right");
+  it("holds_a_four_digit_line_number_and_says_that_five_do_not_fit", () => {
+    const { gutter, padding, size } = diffColumns();
 
-    // The gutter is drawn in `--font-mono`, which is the user's terminal face and not
-    // Tervin's to bundle — so this is a measurement of Plex Mono standing in for that
-    // class rather than a claim about the face on any particular machine. What makes
-    // the stand-in reasonable is the assertion above that Plex Mono is on a grid: a
-    // monospaced face has one advance, and the ones the picker offers sit between
-    // 0.55em and 0.63em, so a column that holds five digits of a 0.6em face holds four
-    // of anything anyone would call monospace.
-    const five = width(MONO, "88888", META) + padding;
-    expect(
-      five,
-      `Five digits and ${padding}px of padding are ${five.toFixed(2)}px in IBM Plex ` +
-        `Mono at ${META}px, and the gutter is ${gutter}px. A line number wider than ` +
-        `the gutter paints over the change marker beside it.`,
-    ).toBeLessThanOrEqual(gutter);
+    // Measured in the bundled mono face standing in for the user's, for the reason the
+    // ceiling below gives. The design's 44px holds four digits at 13px with its 10px of
+    // padding. Five do not: a line past 9,999 paints its number into the sign column.
+    // That is recorded in `specs/048-redesign-shadcn/seen.md` for the owner rather than
+    // corrected away from the design here.
+    const four = width(MONO, "8888", size) + padding;
+    expect(four, `Four digits are ${four.toFixed(2)}px at ${size}px; the gutter is ${gutter}px.`).toBeLessThanOrEqual(gutter);
+    expect(width(MONO, "88888", size) + padding).toBeGreaterThan(gutter);
   });
 
   it("states the widest advance either mono column can take, since the face is the user's", () => {
-    const gutter = glowWidth(".glow-diff-gutter");
-    const padding = glowWidth(".glow-diff-gutter", "padding-right");
-    const sign = glowWidth(".glow-diff-sign");
+    const { gutter, padding, sign, size } = diffColumns();
 
-    // The exit criterion for spec 20.10.4 is that a unified diff clips no column under
-    // each mono face the picker offers, and eight of the nine are faces this repository
-    // does not ship and cannot measure. What *is* provable is the ceiling: a monospaced
-    // face has one advance, so five digits fit whenever that advance is at most a fifth
-    // of the gutter less its padding, and a sign fits whenever it is at most the sign
-    // column. Expressed in em, that is a number any face can be checked against by
-    // anyone who has one — which is a claim about the design of monospaced type rather
-    // than about eight files nobody here has opened.
-    const gutterCeiling = (gutter - padding) / 5 / META;
-    const signCeiling = sign / META;
+    // A monospaced face has one advance, so four digits fit whenever that advance is at
+    // most a quarter of the gutter less its padding, and a sign fits whenever it is at most
+    // the sign column. Expressed in em, that is a number any face can be checked against by
+    // anyone who has one.
+    const gutterCeiling = (gutter - padding) / 4 / size;
+    const signCeiling = sign / size;
     expect(gutterCeiling).toBeGreaterThanOrEqual(0.63);
     expect(signCeiling).toBeGreaterThanOrEqual(0.63);
 
-    // 0.63em is the top of the range the gutter's own note gives for the faces the
-    // picker offers, and Plex Mono, the one that can be opened here, is well under it. A
-    // face above the ceiling would be one whose characters are wider than they are tall at
-    // 11.5px, which is not a monospaced text face.
-    const advance = width(MONO, "8", META) / META;
+    const advance = width(MONO, "8", size) / size;
     expect(
       advance,
-      `Geist Mono's advance is ${advance.toFixed(3)}em and the columns tolerate ` +
+      `The bundled mono face's advance is ${advance.toFixed(3)}em and the columns tolerate ` +
         `${Math.min(gutterCeiling, signCeiling).toFixed(3)}em.`,
     ).toBeLessThanOrEqual(Math.min(gutterCeiling, signCeiling));
   });
@@ -804,31 +787,21 @@ describe("the unified diff's line-number gutter", () => {
 
 describe("the unified diff's sign column", () => {
   it("holds every sign the diff can draw beside the numbers it is measured with", () => {
-    const column = glowWidth(".glow-diff-sign");
-    const source = readFileSync(join(SRC, "surfaces/review/useChanges.ts"), "utf8");
-    const body = /function signFor\(kind: api\.DiffLineKind\): string \{([\s\S]*?)\n\}/.exec(
-      source,
-    )![1]!;
+    const { sign: column, size, source } = diffColumns();
+    const body = /const SIGN: Record<DiffLineKind, string> = \{([^}]*)\}/.exec(source)![1]!;
 
-    // The four one-character strings the function can return, read out of it rather
-    // than written here. The kind names in the same expression are quoted too, so the
-    // filter is length: a sign is one character and every `DiffLineKind` is more.
+    // The four one-character strings the table holds, read out of it rather than written
+    // here.
     const signs = [...body.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
       .map(([, escaped]) => JSON.parse(`"${escaped!}"`) as string)
       .filter((s) => [...s].length === 1);
     expect(signs.sort(), "the sign table was not readable").toEqual([" ", "+", "\\", "−"]);
 
-    // Drawn in the terminal's mono face at the meta rung, beside the gutters and for
-    // the same reason: these are the diff's furniture. The column used to inherit
-    // `--font-mono-size`, which `⌘=` moves between 9 and 32 — so past about 19px the
-    // sign painted into the first character of the line it belongs to, on a surface
-    // where the first character is often the indentation that says what the line is.
-    const longest = widest(MONO, signs, META);
+    const longest = widest(MONO, signs, size);
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist Mono at ${META}px and ` +
-        `the sign column is ${column}px. Nothing clips it: the sign paints into the ` +
-        `code beside it.`,
+      `"${longest.text}" is ${longest.px.toFixed(2)}px at ${size}px and the sign column is ` +
+        `${column}px. Nothing clips it: the sign paints into the code beside it.`,
     ).toBeLessThanOrEqual(column);
   });
 });

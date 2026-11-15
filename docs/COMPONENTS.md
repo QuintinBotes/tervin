@@ -8,7 +8,7 @@ repeating a value that could then drift.
 
 **What this file describes is being replaced, and it says so while that is happening.** The
 vocabulary from phase 2 on is the Glow library under `ui/src/design/glow/`, and all of it is
-built: twenty-two components, twelve primitives and ten composites, each with a dom test
+built: twenty-one components, twelve primitives and nine composites, each with a dom test
 of every state the design draws for it, documented in the section below before the vocabulary
 they replace. The surface vocabulary of
 [`ui/src/surfaces/specs/Surface.tsx`](../ui/src/surfaces/specs/Surface.tsx), the header, the
@@ -74,14 +74,15 @@ phase 2 on is composed out of, until that spec redraws it; everything below this
 while its readers are re-composed one at a time.
 
 Twelve are **primitives**, which is a control or a mark a reader acts on directly: Panel,
-Card, Pill, Chip, Button, Segmented, Toggle, Field, Kebab, Empty, Bar, Sparkline. Ten are
+Card, Pill, Chip, Button, Segmented, Toggle, Field, Kebab, Empty, Bar, Sparkline. Nine are
 **composites**, which are made of the primitives and of layout: Select, Modal, Toast, Table,
-Tabs, StatChip, Graph, Timeline, Chart, DiffView. The split is a reading aid
+Tabs, StatChip, Graph, Timeline, Chart. DiffView was the tenth until spec 048 phase 5 redrew
+it in `design/tervin/`, below. The split is a reading aid
 rather than a rule, and it holds in one direction only: a composite may use a primitive and
 no primitive imports a composite.
 
-Five rules hold over all twenty-two of those components, the twelve primitives and the
-ten composites named above, and each has a test rather than a paragraph. Two of the
+Five rules hold over all twenty-one of those components, the twelve primitives and the
+nine composites named above, and each has a test rather than a paragraph. Two of the
 exceptions they enumerate are the rail's, its icon slot and its asymmetric corner: the
 component is deleted and its rules are still in `glow.css`, so the scans still count them.
 
@@ -581,34 +582,20 @@ arrives; a one-point series takes the same path, because the design's own arithm
 by `n - 1`. This is not the bar `docs/INDICATION.md` refuses and carries none of its marks.
 `chart.dom.test.tsx`: 11 tests.
 
-### DiffView: `.glow-diff`
+### DiffView: `design/tervin/DiffView.tsx`
 
-`DiffView({ hunks, mode, attribution })`, over
-`DiffLine({ n, oldN?, sign?, text, kind })`. `oldN` is the other side's numbering, absent
-where a caller has only one and an invented line number would look like a fact; `sign` is a
-column of its own for a caller whose text is raw source with no leading marker, so the marker
-appears exactly once. The gutter's three widths are `glow.css`'s and `columns.test.ts` reads
-them from there. Rows tinted from `--tervin-diff-add` and
-`--tervin-diff-del`, the two tokens `applyChrome` writes for this and nothing else, with the
-line in green or red. **The container sits on `--tervin-well-alt`**, the darkest value any
-chrome writes and otherwise the ground a full-screen program takes: `Components.dc.html` draws
-the diff on its own `--wellalt`, so this is the design file's pixel, and the argument that carries
-it is that a diff is somebody's source read the way a terminal grid is read.
-**Attribution is required and `null` is the caller saying nobody
-knows**: one badge per hunk, on the hunk's first drawn row, outlined in the role's colour at
-40% of `currentColor` through `.glow-role-*`, with the role's name in it, because five hues
-are five hues nobody has a key for. In two columns it goes on whichever half that row has:
-it sat on the right alone until a review found what that costs, which is that a hunk opening
-with a pure deletion has no right-hand line and lost its badge entirely. The line is set in `--font-mono`, the *terminal's* face, which is the opposite call
-`.glow-field` makes about a variable's name and right for the same reason turned around.
-Side by side is one grid of `1fr 1px 1fr` rather than two panes, so the halves cannot scroll
-apart, and the tint is per half rather than per row. `diffview.dom.test.tsx`: 14 tests.
-
-Review supplies `oldN` beside `n` for the two unified numberings and a separate `sign`
-beside raw source. Gutters are **50px** including **11px** right padding, signs **13px**,
-both at the meta rung; `design/columns.test.ts` measures them. Source wraps with
-`overflow-wrap: anywhere`, preserving long lines in both modes. Grid rows keep wrapped
-halves opposite each other. The hook pairs removed and added runs before rendering.
+`DiffView({ hunks })`, over the `Hunk` values `git_diff` returns, unchanged. Spec 048 phase 5
+redrew it from `design/screens/Review.html` and retired the Glow one. One row per line on a
+grid of **44px 44px 22px minmax(0,1fr)**: the old number, the new number, the sign, the text,
+in the terminal's mono face at **13px** with a 1.6 line height. Numbers are right-aligned in
+`--terminal-muted` with **10px** right padding. A removed line reads `−` on `--del`, an added
+one `+` on `--add`, so the sign says what the tint says. A hunk's `@@` line is drawn as git
+writes it, a one-line range without its count. **The container sits on `--terminal`**, because
+a diff is somebody's source, read the way a program's output is read. Lines do not wrap: the
+diff scrolls sideways inside its own box above a **560px** floor. `design/columns.test.ts`
+measures the columns: four digits fit the gutter at 13px and five do not.
+`diffview.dom.test.tsx`: 5 tests. There is no side-by-side view and no per-hunk badge: the
+design draws neither, and no source ever named a hunk's author.
 
 ## Composed surfaces
 
@@ -620,14 +607,19 @@ about that surface's behaviour could find.
 
 ### ReviewSurface: `surfaces/review/`
 
-`ReviewSurface()` composes `Tabs`, `Chip`, `Select`, `Table`, `Panel`, `Pill`, ghost
-`Button`s, `DiffView` and `Empty` over `useChanges()`. The **236px** changed-file rail keeps
-scope, checkout, view and refresh controls reachable on an empty result. File rows use
-**48px** `--glow-row-h`, and the diff header uses **44px** `--h-44`. Reviewed marks have a
-word and a seam, last for the visit, and clear when the checkout changes.
+`ReviewSurface()` composes `design/tervin/Review.tsx` (`ReviewFrame`, `ChangeSetList`,
+`ChangeSetDetail`), `PageHeader`, the Glow `Empty` and the Glow `VerdictBar` over
+`useChanges()`. A **change set** is one tree with uncommitted work: the project directory, or
+a copy of the repo Tervin cut for an agent and still holds. The list is **264px**. The open set
+draws its title, its meta line, the tree it reads, the newest test result its agent recorded,
+Reject all and Accept all, the open file in a card with Reject file and Accept file and the
+diff, then three more files with Accepted or Not reviewed and "Show N more files".
 
-The hook owns checkout reads, selection fallback, stage/unstage/revert, confirmation,
-diff pairing, scope words and attribution. It rejects responses from superseded reads.
+The hook reads each tree twice, everything uncommitted and what the index does not hold, and a
+file in the first and absent from the second is **Accepted**. Accept stages a whole file and
+Reject discards a whole file's unstaged changes after a confirmation, each through
+`git_apply_hunks` with every hunk of the file, after reading the file again and refusing it if
+it changed. Nothing acts on one hunk (spec 037, #156). It rejects responses from superseded reads.
 Attribution remains file-level because the current API provides no hunk ranges; hunk
 badges are absent until a hunk has evidence. Binary files state that their contents cannot
 be shown. The other seven tabs each name their absence, section 10 of the Glow spec and

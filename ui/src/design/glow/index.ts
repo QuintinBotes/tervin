@@ -64,14 +64,6 @@ export {
   type TimelineSpeed,
 } from "./Timeline";
 export { Chart, type ChartProps, type ChartBar, type ChartTone } from "./Chart";
-export {
-  DiffView,
-  type DiffViewProps,
-  type DiffHunk,
-  type DiffLine,
-  type HunkKind,
-  type Attribution,
-} from "./DiffView";
 export { MODAL_EXIT_MS, TOAST_EXIT_MS } from "./exit-timing";
 export {
   IconAgents,

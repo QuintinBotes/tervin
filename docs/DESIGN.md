@@ -42,9 +42,10 @@ and "~30% of the window"; those are argument rather than specification.
 
 **Where the components are, and which test holds which claim below.** Three chromes ship, Glow is
 the one `DEFAULT_CHROME_ID` names, and the vocabulary a new surface is built out of is the Glow
-library under [`ui/src/design/glow/`](../ui/src/design/glow/): twelve primitives and ten
+library under [`ui/src/design/glow/`](../ui/src/design/glow/): twelve primitives and nine
 composites, each documented control by control in [`COMPONENTS.md`](./COMPONENTS.md). There were
-twelve composites until spec 048 phase 2 deleted the top bar and the rail with the frame they drew.
+twelve composites until spec 048 phase 2 deleted the top bar and the rail with the frame they drew,
+and phase 5 redrew the diff view in `ui/src/design/tervin/`.
 **That spec is redrawing the interface on shadcn/ui, on Base UI with Tailwind v4, and until its
 phase 8 the two systems sit side by side.** The redrawn folders are the ones
 `ui/src/design/redrawn.ts` lists, `components/ui`, `design/tervin` and `shell`, and the frame is

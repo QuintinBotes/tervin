@@ -678,10 +678,11 @@ describe("the changed-file footer", () => {
     });
 
     expect(useWorkspace.getState().surface).toBe("review");
-    // Nothing claimed, so Review picks its own first row rather than being told a path
-    // it cannot honour.
+    // Nothing claimed, so Review opens its own first row rather than being told a path
+    // it cannot honour. Review derives the open file from its list now and no longer
+    // writes it back into the store, so what is read is the file it drew.
     await waitFor(() =>
-      expect(useWorkspace.getState().reviewFile).toBe("sub/deep/other.rs"),
+      expect(document.querySelector('[data-testid="review-file"]')?.textContent).toContain("sub/deep/other.rs"),
     );
   });
 

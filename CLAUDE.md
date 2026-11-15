@@ -514,9 +514,10 @@ heights are `components.test.ts`'s alone, because `--h-20` through `--h-56` are 
 own and no chrome writes one of them.
 
 **The component vocabulary of every surface not yet redrawn is `ui/src/design/glow/`**,
-twelve primitives and ten composites, each with a dom test asserting every state the design
+twelve primitives and nine composites, each with a dom test asserting every state the design
 draws for it. The top bar and the rail were the eleventh and twelfth composites and were
-deleted with the frame they drew, in spec 048 phase 2. **A redrawn folder is built out of
+deleted with the frame they drew, in spec 048 phase 2; DiffView was the tenth and was redrawn
+in `ui/src/design/tervin/` in phase 5. **A redrawn folder is built out of
 `ui/src/components/ui/` instead**, shadcn/ui on Base UI with Tailwind v4, and the two
 systems sit side by side until phase 8 of that spec removes Glow.
 `tailwind_reads_the_redrawn_folders_and_no_other` in `design/tailwind-usage.test.ts` keeps

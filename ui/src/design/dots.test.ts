@@ -176,7 +176,6 @@ describe("the status dots", () => {
       }),
       "the walk no longer reaches every Glow component that draws a dot",
     ).toEqual([
-      "DiffView.tsx dot glow-diff-agent-dot declared",
       "Pill.tsx dot glow-pill-dot declared",
       "Timeline.tsx dot glow-timeline-dot declared",
       "Toast.tsx dot glow-toast-dot declared",

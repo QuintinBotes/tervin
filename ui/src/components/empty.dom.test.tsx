@@ -589,11 +589,6 @@ const SITES: Site[] = [
       "written, naming the phase that adds it rather than offering a control.",
   },
   {
-    file: "surfaces/review/ReviewSurface.tsx", binding: "review.unavailable", says: null,
-    kind: "unavailable",
-    because: "useChanges supplies the seven unbuilt tabs' absence and their spec route; the review census below reads both off the hook.",
-  },
-  {
     file: "surfaces/review/ReviewSurface.tsx", binding: "review.empty", says: null,
     kind: "unavailable",
     because: "useChanges supplies the changed-files empty state and its route; the review census below reads it off the hook.",
@@ -2454,13 +2449,14 @@ describe("a surface the v3 build has not written yet", () => {
   });
 });
 
-/** Both Glow call sites are recorded even though their words live in useChanges. */
+/** The Glow call site is recorded even though its words live in useChanges. */
 describe("Review's Glow Empty sites", () => {
   beforeEach(() => {
     vi.spyOn(api, "gitDiff").mockResolvedValue([]);
     vi.spyOn(api, "reviewAttribution").mockResolvedValue([]);
     vi.spyOn(api, "threadWorktrees").mockResolvedValue([]);
-    useWorkspace.setState({ reviewFile: null, diffSideBySide: false });
+    vi.spyOn(api, "gateList").mockResolvedValue([]);
+    useWorkspace.setState({ reviewFile: null });
   });
 
   it("gives_an_empty_checkout_its_absence_and_the_path_that_fills_it", async () => {
@@ -2470,31 +2466,6 @@ describe("Review's Glow Empty sites", () => {
     expect(empty.querySelectorAll(".empty")).toHaveLength(1);
     expect(empty.querySelector(".glow-empty-route")!.textContent).toContain("Your project directory");
     expect(empty.textContent).toContain("Tervin never commits on your behalf.");
-  });
-
-  it("each_unbuilt_review_tab_names_phase_7_and_section_10_without_offering_an_action", async () => {
-    const view = render(<ReviewSurface />);
-    const tabs = view.getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      "Changes", "Graph", "Conflicts", "Rebase", "Blame", "Stashes", "Pull requests", "Launchpad",
-    ]);
-    for (const tab of tabs.slice(1)) {
-      fireEvent.click(tab);
-      const empty = view.container.querySelector(".empty")!;
-      expect(empty.textContent).toContain(`The ${tab.textContent} tab is not built in this tree yet`);
-      expect(empty.textContent).toContain("docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md section 10");
-      expect(empty.textContent).toContain("phase 7 of the v3 build adds it");
-      // `kbd` with the three controls, and it is the half the selector was missing: a
-      // `path` route draws no control and an unbuilt tab that offered a *chord* would pass
-      // a scan for buttons while pointing a reader at a key that builds nothing. The rule
-      // this holds is the one `UNBUILT`'s route states, that nothing a reader can press
-      // builds a surface, and a key cap is exactly the shape that rule is about.
-      expect(empty.querySelectorAll("button, input, select, kbd")).toHaveLength(0);
-      expect(view.queryByTestId("review-files")).toBeNull();
-      expect(view.container.textContent).not.toContain("Sends to github.com");
-    }
-    fireEvent.click(tabs[0]!);
-    await waitFor(() => expect(view.queryByTestId("review-files")).not.toBeNull());
   });
 });
 

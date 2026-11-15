@@ -13,9 +13,12 @@ export function PageHeader({
   title,
   headingRef,
   headingTestId,
+  note,
   children,
 }: {
   title: string;
+  /** A count or a few words drawn beside the title, in the muted ink. */
+  note?: string;
   headingRef?: Ref<HTMLHeadingElement>;
   headingTestId?: string;
   children?: ReactNode;
@@ -29,10 +32,12 @@ export function PageHeader({
         ref={headingRef}
         tabIndex={-1}
         data-testid={headingTestId}
-        className="m-0 flex-1 text-base font-semibold outline-none"
+        className="m-0 text-base font-semibold outline-none"
       >
         {title}
       </h1>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
+      <span className="flex-1" data-tauri-drag-region />
       {children}
     </header>
   );

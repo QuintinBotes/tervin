@@ -1,0 +1,221 @@
+/**
+ * Review's change sets and the open one (`design/screens/Review.html`).
+ *
+ * **Presentational.** Every word and every action comes from `useChanges()` in
+ * `surfaces/review`; this lives here because Tailwind reads this folder and not that one.
+ *
+ * A change set is one tree with uncommitted work: the project directory, or the copy of
+ * the repo Tervin cut for an agent. Accept and Reject act on whole files, and on every
+ * file of a set; nothing here acts on a single hunk (spec 037, issue #156). Reject asks
+ * first, because what it discards is in no commit and not in the index.
+ */
+
+import type { ReactNode } from "react";
+import { Check, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { t } from "@/lib/strings";
+import type { useChanges } from "@/surfaces/review/useChanges";
+import { DiffView } from "./DiffView";
+import { StateGlyph } from "./StateGlyph";
+
+type Review = ReturnType<typeof useChanges>;
+type Detail = NonNullable<Review["detail"]>;
+type Confirm = { text: string; onConfirm: () => void; onCancel: () => void };
+
+/** The surface: the header, what sits above both columns, the list, and the open set. */
+export function ReviewFrame({
+  header,
+  top,
+  list,
+  children,
+}: {
+  header: ReactNode;
+  top: ReactNode;
+  list: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground">
+      {header}
+      {top}
+      <div className="flex min-h-0 flex-1">
+        {list}
+        <section
+          aria-label="Change set"
+          data-testid="review-detail"
+          className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-auto px-5 py-4"
+        >
+          {children}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export function ChangeSetList({ sets }: { sets: Review["sets"] }) {
+  return (
+    <nav
+      aria-label="Change sets"
+      data-testid="review-sets"
+      className="flex w-66 flex-none flex-col gap-1 overflow-auto border-r p-2"
+    >
+      {sets.map((set) => (
+        <button
+          key={set.key}
+          type="button"
+          aria-current={set.selected ? "true" : undefined}
+          onClick={set.onSelect}
+          className={cn(
+            "flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-left font-medium text-muted-foreground",
+            set.selected ? "bg-accent text-foreground" : "hover:bg-muted",
+          )}
+        >
+          <span>{set.title}</span>
+          <span className="text-xs font-normal text-muted-foreground">{set.meta}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** A destructive answer's second step, with the sentence that says what it costs. */
+function ConfirmRow({ confirm }: { confirm: Confirm }) {
+  return (
+    <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-destructive">{confirm.text}</span>
+      <Button variant="destructive" onClick={confirm.onConfirm}>
+        {t("review.reject.do")}
+      </Button>
+      <Button variant="outline" onClick={confirm.onCancel}>
+        {t("review.reject.cancel")}
+      </Button>
+    </div>
+  );
+}
+
+export function ChangeSetDetail({
+  detail,
+  busy,
+  applying,
+  report,
+}: {
+  detail: Detail;
+  busy: boolean;
+  applying: string | null;
+  report: Review["report"];
+}) {
+  const file = detail.file;
+  return (
+    <>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">
+          <h2 className="m-0 text-[15px] font-semibold">{detail.title}</h2>
+          <span className="text-xs text-muted-foreground">{detail.meta}</span>
+          <span className="text-xs text-muted-foreground" data-testid="review-line">
+            {detail.line}
+          </span>
+          {detail.tests && (
+            <span data-testid="review-tests" className="inline-flex flex-wrap items-center gap-2.5 text-sm">
+              <span className={cn("inline-flex items-center gap-1.5", detail.tests.failed ? "text-destructive" : "text-success")}>
+                {detail.tests.failed ? <X aria-hidden className="size-3.5" /> : <Check aria-hidden className="size-3.5" />}
+                {detail.tests.text}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground">{detail.tests.from}</span>
+            </span>
+          )}
+        </div>
+        {detail.acceptAll && detail.rejectAll && (
+          <div className="flex gap-2">
+            <Button variant="outline" size="lg" disabled={busy} onClick={detail.rejectAll.onPress}>
+              {t("review.rejectAll")}
+            </Button>
+            <Button size="lg" disabled={busy} onClick={detail.acceptAll.onPress}>
+              {detail.acceptAll.label}
+            </Button>
+          </div>
+        )}
+      </div>
+      {detail.rejectAll?.confirm && <ConfirmRow confirm={detail.rejectAll.confirm} />}
+      {detail.nothingToAccept && <p className="m-0 text-xs text-muted-foreground">{detail.nothingToAccept}</p>}
+      {applying && <p role="status" className="m-0 text-xs text-muted-foreground">{applying}</p>}
+      {report && (
+        <div role="status" data-testid="review-report" className="flex flex-col gap-0.5 text-sm">
+          {report.text && <span>{report.text}</span>}
+          {report.failures.map((failure) => (
+            <span key={failure} className="text-destructive">{failure}</span>
+          ))}
+        </div>
+      )}
+      {detail.none && <p className="m-0 text-sm text-muted-foreground">{detail.none}</p>}
+
+      {file && (
+        <article data-testid="review-file" className="overflow-hidden rounded-xl border bg-card">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b py-2 pr-2 pl-3.5">
+            <span className="font-mono font-medium">{file.path}</span>
+            <span className="text-xs text-muted-foreground">{file.counts}</span>
+            <span className="flex-1 text-xs text-muted-foreground">{file.position}</span>
+            {file.changedBy && <span className="text-xs text-muted-foreground">{file.changedBy}</span>}
+            {file.accepted && <StateGlyph state="accepted" />}
+            {file.onReject && (
+              <Button variant="outline" disabled={busy} onClick={file.onReject}>
+                {t("review.rejectFile")}
+              </Button>
+            )}
+            {file.onAccept && (
+              <Button variant="outline" disabled={busy} onClick={file.onAccept}>
+                {t("review.acceptFile")}
+              </Button>
+            )}
+          </div>
+          {(file.confirm || file.cannot || file.accepted || file.attribution) && (
+            <div className="flex flex-col gap-1 border-b px-3.5 py-2 text-xs text-muted-foreground">
+              {file.confirm && <ConfirmRow confirm={file.confirm} />}
+              {file.accepted && <span>{t("review.accepted")}</span>}
+              {file.cannot && <span>{file.cannot}</span>}
+              {file.attribution && (
+                <span data-testid="review-attribution" className="flex flex-col gap-0.5">
+                  <span>{file.attribution.author}</span>
+                  {file.attribution.overlap && <span>{file.attribution.overlap}</span>}
+                  {file.attribution.limit && <span>{file.attribution.limit}</span>}
+                </span>
+              )}
+            </div>
+          )}
+          {file.binary ? (
+            <p className="m-0 px-3.5 py-2 text-sm text-muted-foreground">{file.binary}</p>
+          ) : (
+            <DiffView hunks={file.hunks} />
+          )}
+        </article>
+      )}
+
+      {(detail.others.length > 0 || detail.more) && (
+        <div data-testid="review-others" className="flex flex-col overflow-hidden rounded-xl border bg-card">
+          {detail.others.map((other) => (
+            <button
+              key={other.path}
+              type="button"
+              onClick={other.onOpen}
+              className="flex items-center gap-3 border-b px-3.5 py-2 text-left hover:bg-muted"
+            >
+              <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{other.path}</span>
+              <span className="text-xs text-muted-foreground">{other.counts}</span>
+              <StateGlyph
+                state={other.accepted ? "accepted" : "notReviewed"}
+                className={cn("w-30", other.accepted ? "text-foreground" : "text-muted-foreground")}
+              />
+            </button>
+          ))}
+          {detail.more && (
+            <div className="px-3.5 py-2">
+              <Button variant="link" className="h-auto p-0 text-muted-foreground underline" onClick={detail.more.onPress}>
+                {detail.more.label}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
