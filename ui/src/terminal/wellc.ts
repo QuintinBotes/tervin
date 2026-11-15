@@ -164,11 +164,23 @@ function sameStyle(a: IBufferCell, b: IBufferCell): boolean {
   );
 }
 
+/**
+ * One past the last cell of a row anything was written to, which is where xterm's own
+ * `translateToString(true)` stops: a written space counts, a cell never written does not.
+ */
+function visibleCells(line: IBufferLine, cell: IBufferCell): number {
+  for (let x = line.length - 1; x >= 0; x--) {
+    if (line.getCell(x, cell) && cell.getChars() !== "") return x + Math.max(1, cell.getWidth());
+  }
+  return 0;
+}
+
 /** Turn one buffer line into runs, with its trailing blank cells dropped. */
 export function runsOfLine(
   line: IBufferLine,
   term: Terminal,
   theme: Record<string, string> | null,
+  continues = false,
 ): { runs: CardRow; cells: number } {
   const runs: CardRow = [];
   // Two reusable cells rather than one per x: `getCell(x, cell)` writes into the cell it is
@@ -178,10 +190,12 @@ export function runsOfLine(
   const previous = term.buffer.active.getNullCell();
   let open: CellRun | null = null;
   let read = 0;
-  // `translateToString(true)` is what decides where the row ends, because a shell pads to
-  // the column count and a card that draws that padding draws a rectangle of spaces with a
-  // selection in it.
-  const width = line.translateToString(true).length;
+  // The row ends at its last visible cell, because a shell pads to the column count and a
+  // card that draws that padding draws a rectangle of spaces with a selection in it. Counted
+  // in cells: `translateToString(true).length` counts characters, and cut every row holding a
+  // wide glyph short by one cell per glyph (found by spike 049). A row the next one continues
+  // is read to its edge instead: its trailing spaces sit in the middle of a logical line.
+  const width = continues ? line.length : visibleCells(line, cell);
   for (let x = 0; x < width; x++) {
     if (!line.getCell(x, cell)) break;
     // A wide character's second cell carries no glyph of its own; drawing it would double
@@ -248,6 +262,48 @@ export function readCard(
     rows: out,
     cells,
   };
+}
+
+/**
+ * Buffer lines `[from, to)` of the active buffer as logical lines: a row xterm marks as
+ * wrapped is joined to the one before it, so a line the terminal broke for width is one line
+ * in a card, which CSS rewraps at whatever width the card has.
+ */
+export function logicalLines(term: Terminal, from: number, to: number): CardRow[] {
+  const theme = (term.options.theme ?? null) as Record<string, string> | null;
+  const buffer = term.buffer.active;
+  const out: CardRow[] = [];
+  for (let y = Math.max(0, from); y < to; y++) {
+    const line = buffer.getLine(y);
+    if (!line) break;
+    const continues = y + 1 < to && buffer.getLine(y + 1)?.isWrapped === true;
+    const { runs } = runsOfLine(line, term, theme, continues);
+    const last = out[out.length - 1];
+    if (line.isWrapped && last && y > from) {
+      const tail = last[last.length - 1];
+      const head = runs[0];
+      if (tail && head && sameRun(tail, head)) {
+        tail.text += head.text;
+        runs.shift();
+      }
+      last.push(...runs);
+    } else {
+      out.push(runs);
+    }
+  }
+  return out;
+}
+
+function sameRun(a: CellRun, b: CellRun): boolean {
+  return (
+    a.fg === b.fg &&
+    a.bg === b.bg &&
+    a.bold === b.bold &&
+    a.dim === b.dim &&
+    a.italic === b.italic &&
+    a.underline === b.underline &&
+    a.strike === b.strike
+  );
 }
 
 /** The plain text of a card, for a search that has no renderer to ask. */
