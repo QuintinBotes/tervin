@@ -1606,4 +1606,29 @@ describe("spec 049: the release in a mounted pane", () => {
     });
     expect(cards()).toEqual([]);
   });
+
+  it("command_k_during_a_sliced_release_brings_back_nothing_it_cleared", async () => {
+    holdReleases(false);
+    await mounted();
+    // More rows than one slice reads, ahead of a prompt mark: the mark holds the parser while
+    // they are read a slice a turn, and ⌘K is pressed between two slices.
+    let rowsOut = "";
+    for (let i = 1; i <= 3_000; i++) rowsOut += `cleared row ${i}\r\n`;
+    output(rowsOut + PROMPT_START + PROMPT + PROMPT_END);
+    // The parse reaches the mark in the turn that writes its last row; the read takes the turns after.
+    await act(async () => {
+      for (let turn = 0; turn < 100 && !buffer().includes("cleared row 3000"); turn++) {
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    });
+    expect(historyCards(PANE)).toEqual([]);
+    act(() => clearPane(PANE));
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    expect(historyCards(PANE)).toEqual([]);
+    expect(buffer()).not.toContain("cleared row");
+    // The pane releases the next command as it would have without the interruption.
+    output(fastCommand("printf after", "after") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    expect(historyCards(PANE)[0]!.lines.map((row) => row.map((r) => r.text).join(""))).toEqual(["after"]);
+  });
 });

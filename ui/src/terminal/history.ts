@@ -101,7 +101,7 @@ export interface PaneHistory {
   resume(source: UnattributedSource | null): void;
   /** The next release's rows no Block owns came from `source` (a restored session). */
   markSource(source: UnattributedSource): void;
-  /** ⌘K: the cards leave the pane. The Blocks stay in History. */
+  /** ⌘K, after the grid is cleared: the cards leave the pane, with any release still reading. The Blocks stay in History. */
   removeCards(): void;
   cards(): readonly HistoryCard[];
   dispose(): void;
@@ -240,6 +240,8 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
   let released = 0;
   let unattributed = 0;
   let reading: Promise<false> | null = null;
+  /** Moved by ⌘K and by disposal. A sliced read that sees it move has been overtaken. */
+  let generation = 0;
   const records = new Map<number, BlockSummary>();
 
   const syncPending = () => {
@@ -322,14 +324,15 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       };
     });
 
-  const finishRelease = (cards: HistoryCard[]) => {
+  /** `overtaken`: ⌘K cleared the grid and the cards while the rows were read, so neither is touched again. */
+  const finishRelease = (cards: HistoryCard[], overtaken = false) => {
     forget();
     source = null;
     released += 1;
     const entry = byPane.get(paneId);
-    if (cards.length > 0 && entry) publish([...entry.snapshot, ...cards]);
+    if (!overtaken && cards.length > 0 && entry) publish([...entry.snapshot, ...cards]);
     syncPending();
-    clear();
+    if (!overtaken) clear();
     pendingPrompt = term.registerMarker(0) ?? null;
   };
 
@@ -338,8 +341,11 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       finishRelease(toCards(segments(to), (from, end) => logicalLines(term, from, end)));
       return false;
     }
-    // Too many rows for one turn: the parser waits on this promise, so nothing moves the
-    // buffer while it is read, except a resize, which re-wraps it and restarts the read.
+    // Too many rows for one turn: the parser waits on this promise, so no output moves the
+    // buffer while it is read. A resize re-wraps it and restarts the read. ⌘K is not output
+    // either: it clears the grid at once, and `getLine` past the new end still answers with
+    // the rows that were there, so the read stops and publishes none of them.
+    const started = generation;
     reading = (async () => {
       for (;;) {
         const cols = term.cols;
@@ -348,7 +354,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
         for (const s of segs) {
           for (const [a, b] of [[s.from, s.out], [s.out, s.to]] as const) {
             const lines: CardRow[] = [];
-            for (let y = a; y < b && term.cols === cols; ) {
+            for (let y = a; y < b && term.cols === cols && generation === started; ) {
               let next = Math.min(b, y + SLICE_ROWS);
               // A chunk ends where a logical line begins, so the chunks concatenate exactly.
               while (next < b && term.buffer.active.getLine(next)?.isWrapped) next += 1;
@@ -358,6 +364,12 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
             }
             read.set(`${a}:${b}`, lines);
           }
+        }
+        if (generation !== started) {
+          reading = null;
+          // The records of the commands ⌘K removed go with them; a closed pane has nothing to end.
+          if (byPane.get(paneId) === history) finishRelease(toCards(segs, () => []), true);
+          return false as const;
         }
         if (term.cols !== cols) continue;
         finishRelease(toCards(segs, (from, end) => read.get(`${from}:${end}`) ?? []));
@@ -454,6 +466,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       source = next;
     },
     removeCards() {
+      generation += 1;
       const entry = byPane.get(paneId);
       if (!entry || entry.snapshot.length === 0) return;
       entry.clearedAfter = null;
@@ -463,6 +476,7 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       return byPane.get(paneId)?.snapshot ?? EMPTY;
     },
     dispose() {
+      generation += 1;
       clearSub.dispose();
       forget();
       byPane.delete(paneId);
