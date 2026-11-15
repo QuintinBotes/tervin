@@ -560,9 +560,10 @@ export function shortTabTitle(title: string): string {
  * unshortened form, for the tooltip.
  */
 export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
-  const full = tabFullTitle(tab, panes);
-  if (tab.titlePinned) return full;
-  return shortTabTitle(full);
+  if (tab.titlePinned) return tab.title;
+  return tabPaneTitles(tab, panes)
+    .map((t) => t.short)
+    .join(", ");
 }
 
 /**
@@ -573,8 +574,38 @@ export function tabDisplayTitle(tab: Tab, panes: Record<string, Pane>): string {
  */
 export function tabFullTitle(tab: Tab, panes: Record<string, Pane>): string {
   if (tab.titlePinned) return tab.title;
-  const active = tab.activePaneId ? panes[tab.activePaneId] : undefined;
-  return active?.oscTitle ?? tab.title;
+  return tabPaneTitles(tab, panes)
+    .map((t) => t.full)
+    .join(", ");
+}
+
+/**
+ * What each pane in a tab is called, once per distinct name, in tree order.
+ *
+ * A pane is called what its program last titled it, else the directory it is in, else the
+ * tab's own name: the design names a tab by its project (`shop-api`) and a split by both
+ * (`shop-api, shop-web`), where a fixed "Shell" said nothing and a `·2` said only how many.
+ * Joining every pane rather than following focus also keeps a split from flickering
+ * between two shells that retitle themselves independently.
+ */
+function tabPaneTitles(
+  tab: Tab,
+  panes: Record<string, Pane>,
+): { full: string; short: string }[] {
+  const ids = tab.root ? listPanes(tab.root) : tab.activePaneId ? [tab.activePaneId] : [];
+  const seen = new Set<string>();
+  const out: { full: string; short: string }[] = [];
+  for (const id of ids) {
+    const pane = panes[id];
+    // `.` is `makePane`'s placeholder for "no directory known yet", not a name.
+    const dir = pane?.cwd && pane.cwd !== "." ? pane.cwd : null;
+    const full = pane?.oscTitle ?? dir ?? tab.title;
+    const short = shortTabTitle(full);
+    if (seen.has(short)) continue;
+    seen.add(short);
+    out.push({ full, short });
+  }
+  return out.length > 0 ? out : [{ full: tab.title, short: tab.title }];
 }
 
 /**

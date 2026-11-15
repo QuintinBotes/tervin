@@ -286,7 +286,7 @@ describe("searching every pane's scrollback at once", () => {
     expect(foundLines(view)).toEqual([`the ${NEEDLE} is in the other pane`]);
     // Named by the tab it is in and the pane's own title, which is what tells one half of
     // a split from the other.
-    expect(foundIn(view)).toEqual(["Shell · Build"]);
+    expect(foundIn(view)).toEqual(["Shell, tervin · Build"]);
     expect(countLabel(view)).toBe("1 match");
 
     // The group says what it is: not the pane in front of you, all of them. The bound is

@@ -53,8 +53,16 @@ const THEMES = [
  * `theme.css` so that a fourth addition is a decision somebody made in two places.
  */
 const FROM_THE_SCREENS: Record<string, Record<string, string>> = {
-  light: { "--add": "#dcfce7", "--del": "#fee2e2", "--scrim": "rgba(12, 20, 36, 0.35)" },
+  // `--attention-item` is the waiting block's item panel, `rgba(255,255,255,.4)` in
+  // `design/screens/Approval.html` and `ApprovalLight.html` alike.
+  light: {
+    "--add": "#dcfce7",
+    "--del": "#fee2e2",
+    "--scrim": "rgba(12, 20, 36, 0.35)",
+    "--attention-item": "rgba(255, 255, 255, 0.4)",
+  },
   dark: {
+    "--attention-item": "rgba(255, 255, 255, 0.4)",
     "--add": "rgba(74, 222, 128, 0.12)",
     "--del": "rgba(248, 113, 113, 0.12)",
     "--scrim": "rgba(2, 4, 10, 0.6)",

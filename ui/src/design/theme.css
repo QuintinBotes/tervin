@@ -48,6 +48,7 @@
   --attention: #ff5fc4;            /* only for "waiting on you" */
   --attention-foreground: #1f0716;
   --attention-text: #a8126f;
+  --attention-item: rgba(255, 255, 255, 0.4); /* a waiting item on the attention ground */
   --terminal: #f8fafd;
   --terminal-foreground: #1a2233;
   --terminal-muted: #56627a;
@@ -95,6 +96,7 @@
   --attention: #ff5fc4;
   --attention-foreground: #1f0716;
   --attention-text: #ff7fd0;
+  --attention-item: rgba(255, 255, 255, 0.4);
   --terminal: #05070c;             /* always the darkest surface */
   --terminal-foreground: #dbe4f5;
   --terminal-muted: #8a97b3;
@@ -126,6 +128,7 @@
   --color-attention: var(--attention);
   --color-attention-foreground: var(--attention-foreground);
   --color-attention-text: var(--attention-text);
+  --color-attention-item: var(--attention-item);
   --color-terminal: var(--terminal);
   --color-terminal-foreground: var(--terminal-foreground);
   --color-terminal-muted: var(--terminal-muted);

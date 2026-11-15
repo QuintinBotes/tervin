@@ -44,6 +44,13 @@ import { leaf } from "../../lib/panes";
 import { Composer } from "./Composer";
 import { abbreviatePath } from "./useComposer";
 
+/** The composer as a user meets it: focused, which opens it from its one resting line. */
+function openComposer(): ReturnType<typeof render> {
+  const view = render(<Composer />);
+  fireEvent.focus(view.getByTestId("composer-box"));
+  return view;
+}
+
 /** The project the window was launched in — the real repository, in the incident. */
 const PROJECT = "/Users/agent/Projects/tervin";
 /** The scratch checkout the owner believed they were in. */
@@ -167,7 +174,7 @@ describe("the composer, before anything has been sent", () => {
     const start = vi.spyOn(api, "threadStart");
     workspace(SCRATCH);
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
 
     // No Thread, nothing typed, nothing sent — and the directory is already on screen.
     // Said after the fact, in the header of a Thread that is already editing, it is not
@@ -180,7 +187,7 @@ describe("the composer, before anything has been sent", () => {
   it("names the path in full, where the header abbreviates away which checkout it is", () => {
     workspace(DEEP);
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
 
     const said = destination(getByTestId);
     expect(said).toContain(DEEP);
@@ -205,7 +212,7 @@ describe("the composer, before anything has been sent", () => {
     vi.spyOn(api, "followProjectRoot").mockResolvedValue(null);
     workspace(PROJECT);
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
     expect(destination(getByTestId)).toContain(PROJECT);
 
     // The real store action the `pane://cwd` listener calls when a shell reports a `cd`.
@@ -225,7 +232,7 @@ describe("the composer, before anything has been sent", () => {
   it("says the edits land in the directory itself when the project tree is shared", () => {
     workspace(SCRATCH);
 
-    const { getByTestId, getByLabelText } = render(<Composer />);
+    const { getByTestId, getByLabelText } = openComposer();
     fireEvent.click(getByLabelText("Share the project directory"));
 
     // `placementNote`'s shared sentence — "Editing the project directory directly" —
@@ -240,7 +247,7 @@ describe("the composer, before anything has been sent", () => {
     // Before the environment read comes back there is no pane directory and no root to
     // name. `thread_start` with no cwd is not a Thread with no cwd — the host uses its
     // own project root — so the state that is unknown is which directory that is.
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
 
     const said = destination(getByTestId);
     expect(said).toContain("the project root");
@@ -250,7 +257,7 @@ describe("the composer, before anything has been sent", () => {
   it("says nothing about a Thread's directory on the terminal route", () => {
     workspace(SCRATCH);
 
-    const { container, queryByTestId } = render(<Composer />);
+    const { container, queryByTestId } = openComposer();
     expect(queryByTestId("composer-destination")).not.toBeNull();
 
     // The pair is a Glow `Segmented`, so an option is found by the name a reader sees.
@@ -275,7 +282,7 @@ describe("the composer, once a Thread is running", () => {
       threads: { thr_9c2f: runningThread(WORKTREE) },
     });
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
 
     // The next prompt goes to a session already working somewhere, and where that is
     // was decided when it started. The window has moved since — this is exactly the
@@ -293,7 +300,7 @@ describe("the composer, once a Thread is running", () => {
       threads: { thr_9c2f: runningThread(null) },
     });
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
 
     // An absence stated is correct; an absence filled in with the nearest plausible
     // directory is the defect this whole spec is about. The window's directory would
@@ -319,7 +326,7 @@ describe("the sentence and the call it describes", () => {
     vi.spyOn(api, "threadInfo").mockRejectedValue(new Error("no host in a DOM test"));
     workspace(DEEP);
 
-    const { getByTestId } = render(<Composer />);
+    const { getByTestId } = openComposer();
     const said = destination(getByTestId);
 
     fireEvent.change(getByTestId("composer-box"), { target: { value: "rename the parser" } });

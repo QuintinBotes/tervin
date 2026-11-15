@@ -113,7 +113,7 @@ function slot(
           onClick={() => goTo(item)}
           // A darker step of the block's own colour, so a row reads as a row without a
           // second hue. The design draws a lighter one; white is not a token.
-          className="flex flex-col rounded-sm bg-attention-foreground/15 px-2 py-1.5 text-left"
+          className="flex flex-col rounded-md bg-attention-item px-2 py-1.5 text-left"
         >
           <span className="font-semibold">
             {item.agent ?? t("waiting.command")} · {t(`waiting.kind.${item.kind}`)}

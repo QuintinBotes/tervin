@@ -54,7 +54,8 @@ describe("the Block card's header", () => {
     expect(screen.getByText("pnpm test")).toBeTruthy();
     // The state reads as a glyph and a word, never a colour alone.
     expect(screen.getByText("exit 0")).toBeTruthy();
-    expect(screen.getByText("1.3s")).toBeTruthy();
+    // After the state, set off by a middle dot: `exit 0 · 1.3 s`, the design's order.
+    expect(document.querySelector(".block-card-duration")?.textContent).toBe("· 1.3 s");
     // No role badge, because nothing said a Thread ran this. An avatar here would be
     // Tervin drawing a fact it does not have.
     expect(screen.queryByText("agent")).toBeNull();
@@ -248,7 +249,9 @@ describe("the Block card's header", () => {
       const state = host.querySelector(".block-card-state")!;
       expect(state.textContent, `${status} ${exitCode}`).toBe(word);
       expect(state.querySelector("svg")?.getAttribute("class")).toContain(glyph);
-      expect(host.querySelector(".block-card-duration")?.textContent).toBe("1.3s");
+      expect(host.querySelector(".block-card-duration")?.textContent).toBe("· 1.3 s");
+      // The state is read before the duration, as the design writes the pair.
+      expect(host.querySelector(".block-card-state + .block-card-duration")).not.toBeNull();
       expect(host.querySelector(".block-card-prompt")?.textContent?.trim()).toBe("$");
     }
   });

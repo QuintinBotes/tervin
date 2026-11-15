@@ -138,7 +138,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
         <div
           ref={menuRef}
           data-testid="agent-profile-menu"
-          className="absolute top-[calc(100%+4px)] right-0 z-[200] flex w-[300px] flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md outline-none"
+          className="absolute bottom-[calc(100%+4px)] left-0 z-[200] flex w-[300px] flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md outline-none"
           // A group rather than a `menu`: the ARIA menu pattern promises arrow-key
           // navigation and a roving tabindex, and this list is walked with Tab. A role
           // claiming keys that are not implemented is the interface equivalent of a

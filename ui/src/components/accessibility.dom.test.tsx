@@ -35,7 +35,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isRedrawn } from "../design/redrawn";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
-import { SURFACES as DOCK_SURFACES } from "../App";
+import { SURFACES as DOCK_SURFACES, runAction } from "../App";
 import type * as api from "../lib/api";
 import { useWorkspace, type Surface, type ThreadView } from "../lib/store";
 import { containTab } from "../lib/focustrap";
@@ -1635,6 +1635,11 @@ describe("a state that was drawn only as a colour", () => {
       }),
     );
 
+    // On the tab in front the pane header already says Running, and the tab draws nothing
+    // (spec 048, the design's tabs); the marker is for a tab somebody is not looking at.
+    expect(within(document.body).queryAllByRole("img", { name: /running/ })).toEqual([]);
+    act(() => useWorkspace.getState().addTab());
+
     // The sentence the tooltip has always carried, now as the name as well — one string
     // read twice rather than a second one written for the screen reader.
     const marker = within(document.body).getByRole("img", {
@@ -1672,6 +1677,11 @@ describe("a state that was drawn only as a colour", () => {
         activeProfileId: "p1",
       }),
     );
+
+    // The chip draws in the composer while its menu is open (spec 048), which ⇧⌘P does.
+    act(() => {
+      runAction("agent.profile", null);
+    });
 
     // Teal against amber was the whole of this state, and the chip beside it says the
     // runtime and the profile's name — neither of which moves when the mark is set.

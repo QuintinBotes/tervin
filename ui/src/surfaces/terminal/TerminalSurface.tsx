@@ -46,7 +46,6 @@ import { PaneChromeContext, type PaneChrome } from "../../components/panechrome"
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
 import { BackgroundTasks, InspectorToggle, Readouts, ReturnLink } from "./Readouts";
-import { DefaultAgentChip } from "./DefaultAgentChip";
 import { useKeymap, useWorkspace } from "../../lib/store";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -143,65 +142,33 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
     </div>
   );
 
-  // The two column-collapse chevrons, which are Tervin's and not the design's.
+  // The band across the top of the column: the tab strip and nothing else at rest
+  // (`design/screens/Main.html`). It carries the one rule between the tabs and the grid.
   //
-  // **They used to be two full-height columns either side of the well, and that is what
-  // the well's gutter was.** Photographed at 1440x900 the centre column ran 358 to 1066
-  // and the panes ran 408 to 1016: 34px of control and two 8px `.row` gaps on each side,
-  // with the well floating in the middle of what it was supposed to be. The design's well
-  // *is* its column, so the space has to come from somewhere that is not the well, and the
-  // band across the top is the one horizontal rung in this column that the terminal does
-  // not own.
-  //
-  // Not an absolute overlay, which was the other reading of "overlay the well's edge": at
-  // the top the well's edge is the tab strip, and a 34px control laid over its leading end
-  // buries the first tab's glyph and name. Reserving the two ends of the band costs the
-  // strip 68px of a 708px row and costs the well nothing.
-  const threadsToggle = (
+  // What used to share it went where the brief puts it (spec 048, `seen.md`, "The terminal
+  // pass"): the two column chevrons are the palette's "Show Threads" and "Show the dock"
+  // rows (each column's chevron is drawn while it is open, to close it), the default agent
+  // chip is the composer's (it opens there on its chord), and the
+  // inspector is ⌘B and a palette row, with its close control drawn here only while it is
+  // open. Background work and the way back from a reveal stay, and each draws nothing
+  // until there is something to say.
+  // A column's chevron, drawn only while that column is open: the band at rest is the tabs
+  // alone, and a control that closes something has to be where the thing can be seen
+  // going. Opening is the palette's "Show Threads" and "Show the dock".
+  const columnClose = (which: "threads" | "dock") => (
     <Button
       variant="ghost"
       size="icon-xs"
-      data-testid="terminal-threads-toggle"
-      aria-label={layout.threadsLabel}
-      aria-pressed={layout.threadsOpen}
-      onClick={layout.toggleThreads}
+      data-testid={which === "threads" ? "terminal-threads-toggle" : "terminal-dock-toggle"}
+      aria-label={which === "threads" ? layout.threadsLabel : layout.dockLabel}
+      aria-pressed
+      onClick={which === "threads" ? layout.toggleThreads : layout.toggleDock}
     >
-      {/* A chevron turned to point where the press sends the column. A typed guillemet
-          would be a second glyph inside the interface face with nothing saying which
-          typeface draws it. */}
-      <ChevronDown
-        aria-hidden
-        className={layout.threadsOpen ? "rotate-90" : "-rotate-90"}
-      />
+      {/* A chevron turned to point where the press sends the column. */}
+      <ChevronDown aria-hidden className={which === "threads" ? "rotate-90" : "-rotate-90"} />
     </Button>
   );
 
-  const dockToggle = (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      data-testid="terminal-dock-toggle"
-      aria-label={layout.dockLabel}
-      aria-pressed={layout.dockOpen}
-      onClick={layout.toggleDock}
-    >
-      <ChevronDown aria-hidden className={layout.dockOpen ? "-rotate-90" : "rotate-90"} />
-    </Button>
-  );
-
-  // The band across the top of the column: a chevron at each end and, where the tab strip
-  // is horizontal, the strip between them.
-  //
-  // It carries the rule the well used to draw for itself. `Tervin.dc.html:200` puts
-  // a 1px `--bd` rule along the bottom of the strip's own band and gives the section
-  // below it no edge at all, which is the same arrangement read from the other side: one
-  // line between the tabs and the grid, drawn once, by the thing above it.
-  //
-  // **The two vertical strip positions pay for this with a band of their own**, because a
-  // column of tabs has no horizontal rung for the chevrons to ride. That is a fifth box in
-  // a layout R3 cut one out of, and the difference is what it carries: R3's row held two
-  // chords that the status strip and the palette already held, and this one holds the only
-  // controls that reopen a closed column. The default — tabs on top — gains nothing.
   const band = (
     <div
       // Height, ground and rule are `design/tervin/terminal.css`'s; the row itself is here.
@@ -209,21 +176,16 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
         tabBarPosition === "bottom" ? "terminal-band terminal-band-below" : "terminal-band"
       }`}
     >
-      {threadsToggle}
+      {layout.threadsOpen && columnClose("threads")}
       {/* A drag handle for the window where the strip is empty: the sidebar's head is the
-          other one, and the top bar that used to carry it is gone. */}
+          other one. */}
       <div className="terminal-band-strip flex min-w-0 flex-[1_1_0] *:w-full *:min-w-0" data-tauri-drag-region>
         {tabsVertical ? null : <TabStrip />}
       </div>
-      {/* The status bar's three things that are not about one pane, at the band's right end
-          since phase 3 removed the bar: background work, the way back from a reveal, and the
-          inspector. What a launch would use stays here until Agents' "Start agent" opens the
-          same menu (phase 4); the branch moved into each pane's header. */}
       <BackgroundTasks />
       <ReturnLink />
       <InspectorToggle keymap={keymap} />
-      <DefaultAgentChip keymap={keymap} />
-      {dockToggle}
+      {layout.dockOpen && columnClose("dock")}
     </div>
   );
 
@@ -294,10 +256,6 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
             <ThreadsColumn />
           </div>
         )}
-        {/* The collapse controls are in the band at the top of the centre column, not in a
-            column of their own beside the well — see the note on `band` above. They are
-            still outside the columns they close, which is the half that matters: a control
-            that vanishes with what it hides is a control nothing can bring back. */}
         {middle}
         {layout.dockOpen && (
           <div

@@ -1651,39 +1651,29 @@ describe("the sidebar, at the two widths it is drawn at", () => {
  */
 function tabBandAtLabelFloors(): number {
   // The stock `xs` button's own box (`components/ui/button.tsx`): 8px of padding either
-  // side and the 1px border, and a 4px gap between the things inside it.
+  // side and the 1px border.
   const bandBox = 8 * 2 + 2;
-  const bandGap = 4;
 
-  // The hairline between two facts inside one control: `w-px`, one pixel.
-  const hairline = 1;
-
-  // The two chevrons, one at each end: an `icon-xs` button, which is 24 square, holding
-  // the chevron inside it. Two of them are drawn.
+  // The two chevrons, one at each end, each drawn only while its column is open: an
+  // `icon-xs` button, which is 24 square, written once in `columnClose` and drawn twice.
   expect(
     TERMINAL_SURFACE.match(/size="icon-xs"/g),
     "a band chevron is drawn at a size of its own",
-  ).toHaveLength(2);
+  ).toHaveLength(1);
   const chevrons = 24 * 2;
 
-  // The default agent and model chip: the box, the sensitive marker, two hairlines between
-  // its three facts, and the gaps. The display name keeps its cap even at this floor.
-  // Five gaps where the bar's sum had four: the button is a grid of six tracks when a
-  // model is named, and a track at zero width still has a gap on each side of it.
-  // The marker is a 12px lock at its widest (`size-3`), and the name's cap is `max-w-[130px]`.
-  const marker = 12;
-  const nameCap = Number(/max-w-\[(\d+)px\]/.exec(BAND_AGENT_CHIP)![1]);
-  const agentChip = bandBox + marker + hairline * 2 + bandGap * 5 + nameCap;
-
   // The inspector toggle, at the longer of its two labels: a band control does not shrink.
+  // Drawn only while the inspector is open or refused (spec 048), so this is the widest.
   expect(BAND_READOUTS).toContain('{shown ? "hide inspector" : "show inspector"}');
   const toggle = bandBox + width(SANS, "hide inspector", 12);
 
-  // The band declares no gap, so the five children abut.
+  // The band declares no gap, so its children abut.
   const bandClass = /className=\{`(tv flex min-w-0 flex-none items-center) \$\{/.exec(TERMINAL_SURFACE);
   expect(bandClass, "the band is no longer a flex row of abutting children").not.toBeNull();
   expect(bandClass![1]).not.toMatch(/\bgap-/);
-  return chevrons + agentChip + toggle;
+  // The agent chip left the band for the composer (spec 048), so it is no term here.
+  expect(TERMINAL_SURFACE).not.toContain("<DefaultAgentChip");
+  return chevrons + toggle;
 }
 
 describe("the tab band's chip and toggle, which the top bar and the status bar handed down", () => {
@@ -1743,43 +1733,42 @@ describe("the tab band's chip and toggle, which the top bar and the status bar h
     expect(strip).toMatch(/min-w-0/);
     expect(TERMINAL_SURFACE).toMatch(/tv flex min-w-0 flex-none items-center \$\{/);
 
-    // The order the band draws them in: a chevron, the strip, background work, the way
-    // back, the inspector toggle, the agent chip, a chevron.
+    // The order the band draws them in: a chevron while Threads is open, the strip,
+    // background work, the way back, the inspector toggle, a chevron while the dock is open.
+    // The agent chip is the composer's since spec 048.
     expect(
-      /\{threadsToggle\}[\s\S]*?className="terminal-band-strip[^"]*"[\s\S]*?<BackgroundTasks \/>\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*<DefaultAgentChip keymap=\{keymap\} \/>\s*\{dockToggle\}/.test(
+      /\{layout\.threadsOpen && columnClose\("threads"\)\}[\s\S]*?className="terminal-band-strip[^"]*"[\s\S]*?<BackgroundTasks \/>\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*\{layout\.dockOpen && columnClose\("dock"\)\}/.test(
         TERMINAL_SURFACE,
       ),
-      "the tab band no longer draws a chevron, the strip, its three controls, the chip and a chevron",
+      "the tab band no longer draws a chevron, the strip, its three controls and a chevron",
     ).toBe(true);
   });
 
-  it("leaves_the_tab_strip_room_at_the_minimum_window_only_while_the_two_terminal_columns_are_closed", () => {
+  it("leaves_the_tab_strip_room_at_the_minimum_window_even_with_both_terminal_columns_open", () => {
     // What the band's rigid content leaves the tabs, in the centre column of the narrowest
     // window: the window less the sidebar's rail and the surface's own inset.
     const floor = tabBandAtLabelFloors();
-    const centre = MIN_WINDOW - SIDEBAR_W.rail - rung("--surface-pad") * 2;
+    const centre = MIN_WINDOW - SIDEBAR_W.rail;
     expect(
       floor,
       `the band's chevrons and chips at their label floors are ${floor.toFixed(2)}px and a ` +
         `${MIN_WINDOW}px window leaves the centre column ${centre}px`,
     ).toBeLessThanOrEqual(centre);
 
-    // **A measured figure and not a bound that is met.** The Terminal surface can draw a
-    // Threads column and a dock beside the well, both fixed widths; both are closed by
-    // default since spec 048 (T054), and this is what a person gets by opening them.
-    // Beside them the centre column at the minimum window is narrower than the
-    // band's rigid content, with the chip and the toggle drawn and a model named: they cannot go
-    // below this floor, so the band is wider than its column and the strip has nothing.
-    // Asserted in the direction it measures so the number is in the tree. Fitting it is a
-    // decision about product code, which this file does not make.
+    // **A measured figure, and it reversed in spec 048.** The Terminal surface can draw a
+    // Threads column and a dock beside the well, both fixed widths, closed by default
+    // (T054). Beside both, the centre column at the minimum window used to be narrower
+    // than the band's rigid content, because the agent chip and its three facts were in
+    // it. The chip is the composer's now and the band's widest rigid content is the two
+    // chevrons and the inspector toggle, so it fits even with both columns open.
     const columns = terminalColumns();
     const beside = centre - columns.threads - columns.dock;
     expect(
       floor,
       `beside the Threads column (${columns.threads}px) and the dock (${columns.dock}px) the ` +
         `centre column is ${beside}px at ${MIN_WINDOW}px and the band's floor is ` +
-        `${floor.toFixed(2)}px. If this now fits, restate the claim as one that holds.`,
-    ).toBeGreaterThan(beside);
+        `${floor.toFixed(2)}px.`,
+    ).toBeLessThanOrEqual(beside);
     expect(floor).toBeLessThanOrEqual(centre - columns.threads);
   });
 });
@@ -1948,9 +1937,9 @@ function wellColumns(
     dock = false,
   } = {},
 ): number {
-  // The surface area's padding, and one more of it for the gap when the inspector is the
-  // second flex item in that row.
-  const surface = rung("--surface-pad") * (inspector ? 3 : 2);
+  // The surface area has no padding and no gap since spec 048, which runs every surface
+  // to the window's edges, so it takes nothing whether or not the inspector is beside it.
+  const surface = 0;
   // The pane's own inset, the two 1px well borders and xterm's scrollbar gutter, which is
   // 14 and is read out of the addon rather than written here. It was 15 until xterm.js
   // 6.0.0: `FitAddon` reserves a constant now, where it used to subtract a
@@ -2016,11 +2005,13 @@ describe("the terminal well at the narrowest window the config permits", () => {
       bothAtTheFloor: wellColumns(MIN_WINDOW, { explorer, verticalTabs: true }),
       bothAsTheyOpen: wellColumns(MIN_WINDOW, { explorer: opensAt, verticalTabs: true }),
     }).toEqual({
-      explorerAtItsFloor: 73,
-      explorerAsItOpens: 55,
-      verticalTabs: 75,
-      bothAtTheFloor: 52,
-      bothAsTheyOpen: 35,
+      // Each three or four columns wider than before spec 048 ran the surface to the
+      // window's edges, which returned the 28px of inset to the well.
+      explorerAtItsFloor: 76,
+      explorerAsItOpens: 59,
+      verticalTabs: 79,
+      bothAtTheFloor: 55,
+      bothAsTheyOpen: 38,
     });
   });
 
@@ -2039,10 +2030,10 @@ describe("the terminal well at the narrowest window the config permits", () => {
       defaultWindowWithBoth: wellColumns(opensAt, { sidebar: "full", threads: true, dock: true }),
       defaultWindowWithBothAndTheRail: wellColumns(opensAt, { threads: true, dock: true }),
     }).toEqual({
-      minimumWithThreads: 61,
-      minimumWithBoth: 16,
-      defaultWindowWithBoth: 60,
-      defaultWindowWithBothAndTheRail: 84,
+      minimumWithThreads: 65,
+      minimumWithBoth: 20,
+      defaultWindowWithBoth: 63,
+      defaultWindowWithBothAndTheRail: 87,
     });
   });
 
@@ -2114,7 +2105,7 @@ describe("the terminal well at the narrowest window the config permits", () => {
     // else in the suite can see it.
     const stated = constant("App.tsx", "INSPECTOR_FIXED_CHROME");
     const derived =
-      rung("--inspector-w") + rung("--surface-pad") * 3 + sp(3) * 2 + 2 + FIT_SCROLLBAR_GUTTER;
+      rung("--inspector-w") + sp(3) * 2 + 2 + FIT_SCROLLBAR_GUTTER;
     expect(
       derived,
       `App.tsx reserves ${stated}px of fixed chrome beside the well; the tokens it ` +

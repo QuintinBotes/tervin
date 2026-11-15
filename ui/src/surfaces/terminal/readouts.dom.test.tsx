@@ -708,6 +708,9 @@ describe("the controls in the tab band", () => {
 
   it("every_control_is_a_band_button_and_the_task_field_beside_them_is_text", () => {
     useWorkspace.setState({
+      // Open, because at rest the band draws no inspector control (spec 048: the design's
+      // band is the tabs alone, and ⌘B and a palette row open it).
+      inspectorOpen: true,
       returnPlace: { ...BACK },
       tasks: [
         {
@@ -758,46 +761,52 @@ describe("the controls in the tab band", () => {
     expect(back.textContent).toBe("Back to the pane");
   });
 
-  it("names_what_pressing_the_toggle_does_rather_than_the_state_it_is_in", () => {
+  it("names_what_pressing_the_toggle_does_and_draws_it_only_while_there_is_something_to_undo", () => {
     // A control reading `inspector` beside an open inspector reads as a label for the
     // column rather than as a way to close it. `aria-pressed` carries the state for
-    // anything that cannot see the column itself.
+    // anything that cannot see the column itself. At rest the band is the tabs alone
+    // (spec 048), so a closed inspector has no control here: ⌘B and the palette open it.
     useWorkspace.setState({ inspectorOpen: false });
-    const toggle = mountToggle();
-    expect(toggle.textContent).toBe("show inspector");
-    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    render(<Toggle />);
+    expect(document.querySelector('[data-testid="bar-inspector"]')).toBeNull();
 
     act(() => useWorkspace.setState({ inspectorOpen: true }));
+    const toggle = document.querySelector<HTMLButtonElement>('[data-testid="bar-inspector"]')!;
     expect(toggle.textContent).toBe("hide inspector");
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("opens_and_closes_the_context_inspector_from_the_toggle", () => {
-    useWorkspace.setState({ inspectorOpen: false });
+  it("closes_the_context_inspector_from_the_toggle_and_leaves_the_band_at_rest", () => {
+    useWorkspace.setState({ inspectorOpen: true });
     const toggle = mountToggle();
 
     act(() => toggle.click());
-    expect(useWorkspace.getState().inspectorOpen).toBe(true);
-
-    act(() => toggle.click());
     expect(useWorkspace.getState().inspectorOpen).toBe(false);
+    expect(document.querySelector('[data-testid="bar-inspector"]')).toBeNull();
+
+    // And the chord's route opens it again, which is what puts the control back.
+    act(() => useWorkspace.getState().toggleInspector());
+    expect(useWorkspace.getState().inspectorOpen).toBe(true);
+    expect(document.querySelector('[data-testid="bar-inspector"]')).not.toBeNull();
   });
 
   it("says_why_it_cannot_act_before_it_is_pressed_in_the_one_state_where_it_cannot", () => {
     // 15.4's defect-not-to-copy, and the reason this is a tooltip rather than only a
     // notice: a control that changes a label and does nothing is bad enough, and one that
-    // will not say why until it has been clicked is worse.
+    // will not say why until it has been clicked is worse. So a refusal of an inspector the
+    // user asked for draws the control, which is the one closed state that does.
     //
     // One state and not two. `toggleInspector` refuses on the Agents surface as well, and
     // that refusal has no site here, because the band is not drawn on the Agents surface.
-    useWorkspace.setState({ inspectorForceClosed: true });
+    // Asked for and refused by the window, which is the closed state that draws it.
+    useWorkspace.setState({ inspectorForceClosed: true, inspectorOpen: true });
     const toggle = mountToggle();
     expect(toggle.getAttribute("title")).toContain("under 80 columns");
 
-    // And when it can act, the tooltip names the control and the chord that runs it. The
-    // chord itself is not written out here: `withChord` reads it from the keymap, which
-    // renders it per platform, and a literal would be this file asserting the wrong half.
-    act(() => useWorkspace.setState({ inspectorForceClosed: false }));
+    // And where it can act and is open, the tooltip names the control and the chord that
+    // runs it. The chord itself is not written out here: `withChord` reads it from the
+    // keymap, which renders it per platform.
+    act(() => useWorkspace.setState({ inspectorForceClosed: false, inspectorOpen: true }));
     expect(toggle.getAttribute("title")).toMatch(/^The context inspector · \S+$/);
   });
 

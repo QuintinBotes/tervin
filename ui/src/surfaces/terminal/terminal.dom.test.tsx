@@ -18,6 +18,7 @@ import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../../app.harness";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { toggleTerminalColumn } from "./useTerminalSurface";
 
 beforeAll(() => {
   installBrowserGaps();
@@ -45,11 +46,12 @@ describe("the surface's three columns", () => {
   it("the_terminal_opens_with_the_well_alone_and_both_columns_are_one_palette_row_away", async () => {
     // Spec 048 (T054): the design's terminal is the well alone, and with both columns open
     // at the default window the well holds 60 columns (`columns.test.ts`). Each column is a
-    // chevron in the band and a row in the palette, and nothing else is needed to get it.
-    const { container, getByTestId } = await mountApp();
+    // row in the palette, and the band at rest is the tabs alone: no chevron until a column
+    // is open to be closed.
+    const { container, getByTestId, queryByTestId } = await mountApp();
     expect(columns(container)).toEqual(["terminal-stack"]);
-    expect(getByTestId("terminal-threads-toggle").getAttribute("aria-label")).toBe("Show Threads");
-    expect(getByTestId("terminal-dock-toggle").getAttribute("aria-label")).toBe("Show the dock");
+    expect(queryByTestId("terminal-threads-toggle")).toBeNull();
+    expect(queryByTestId("terminal-dock-toggle")).toBeNull();
     act(() => useWorkspace.getState().setPalette(true));
     const input = await waitFor(() => getByTestId("palette-input"));
     fireEvent.change(input, { target: { value: "Show the" } });
@@ -62,9 +64,9 @@ describe("the surface's three columns", () => {
   });
 
   it("stands_threads_and_the_dock_either_side_of_the_well_once_opened", async () => {
-    const { container, getByTestId } = await mountApp();
-    fireEvent.click(getByTestId("terminal-threads-toggle"));
-    fireEvent.click(getByTestId("terminal-dock-toggle"));
+    const { container } = await mountApp();
+    act(() => toggleTerminalColumn("threads"));
+    act(() => toggleTerminalColumn("dock"));
     expect(columns(container)).toEqual([
       "terminal-threads",
       "terminal-stack",
@@ -85,28 +87,26 @@ describe("the surface's three columns", () => {
     expect(container.querySelector('[data-testid="statusbar"]')).toBeNull();
   });
 
-  it("closes_a_side_column_and_leaves_the_control_that_reopens_it_on_screen", async () => {
-    const { container, getByTestId } = await mountApp();
-    fireEvent.click(getByTestId("terminal-threads-toggle"));
+  it("closes_a_side_column_from_its_chevron_and_the_palette_route_brings_it_back", async () => {
+    const { container, getByTestId, queryByTestId } = await mountApp();
+    act(() => toggleTerminalColumn("threads"));
     expect(container.querySelector('[data-testid="terminal-threads"]')).not.toBeNull();
+    // Open, the column has a chevron in the band that closes it, outside the column.
+    expect(getByTestId("terminal-threads-toggle").getAttribute("aria-label")).toBe("Hide Threads");
 
     fireEvent.click(getByTestId("terminal-threads-toggle"));
-
-    // A control that vanishes with what it hides is a control nothing can bring back, so
-    // the toggle sits on the edge rather than inside the column.
     expect(container.querySelector('[data-testid="terminal-threads"]')).toBeNull();
-    expect(getByTestId("terminal-threads-toggle").getAttribute("aria-label")).toBe(
-      "Show Threads",
-    );
+    expect(queryByTestId("terminal-threads-toggle")).toBeNull();
 
-    fireEvent.click(getByTestId("terminal-threads-toggle"));
+    // The route back is the palette row, which runs the same toggle.
+    act(() => toggleTerminalColumn("threads"));
     expect(container.querySelector('[data-testid="terminal-threads"]')).not.toBeNull();
   });
 
   it("writes_a_column_s_state_down_so_a_restart_opens_the_layout_that_was_left", async () => {
     const { getByTestId } = await mountApp();
 
-    fireEvent.click(getByTestId("terminal-dock-toggle"));
+    act(() => toggleTerminalColumn("dock"));
     await waitFor(() =>
       expect(api.settingsSet).toHaveBeenCalledWith("terminalDockOpen", "true"),
     );

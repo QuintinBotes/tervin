@@ -541,8 +541,8 @@ describe("a pane whose own prompt has stopped sending one of its marks", () => {
 
     expect(useWorkspace.getState().panes[paneId]?.unplacedBlocksReason).toBeUndefined();
     expect(useWorkspace.getState().notices).toEqual([]);
-    expect(container.querySelector("[data-testid='recording-note']")?.textContent).toBe(
-      "recording every line",
-    );
+    // The resting state draws nothing (spec 048: the design's band holds tabs only), so
+    // the refusal being taken back is the note going away.
+    expect(container.querySelector("[data-testid='recording-note']")).toBeNull();
   });
 });

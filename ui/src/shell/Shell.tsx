@@ -53,9 +53,9 @@ export function Shell({ keymap, children }: ShellProps) {
             // announced as "main" alone would be the least useful entry in the rotor.
             aria-label={t("nav.surface")}
             className="min-h-0 min-w-0 flex-1"
-            // `display` inline with the old chrome's two tokens: the surfaces and the
-            // inspector beside them are still the old interface, laid out in this row.
-            style={{ display: "flex", padding: "var(--surface-pad)", gap: "var(--surface-pad)" }}
+            // No inset and no gap: every surface in the design runs to the window's edges
+            // and meets its neighbour on a 1px rule (`design/screens/Main.html`).
+            style={{ display: "flex" }}
           >
             {children}
           </main>

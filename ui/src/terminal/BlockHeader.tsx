@@ -211,10 +211,6 @@ export const BlockHeader = memo(function BlockHeader({
         </span>
       )}
 
-      {durationMs !== null && (
-        <span className="block-card-duration tabular">{formatDuration(durationMs)}</span>
-      )}
-
       <span className="block-card-state">
         {/* A glyph and a word together, never a colour alone. Only a status that carries
             a number draws one: a failed Block with no reported exit says "Failed", and an
@@ -230,6 +226,15 @@ export const BlockHeader = memo(function BlockHeader({
           word
         )}
       </span>
+
+      {/* After the state and set off by a middle dot, with a space before the unit:
+          `✓ exit 0 · 0.1 s`, the design's order (`design/screens/Main.html`). */}
+      {durationMs !== null && (
+        <span className="block-card-duration tabular">
+          <span aria-hidden="true">· </span>
+          {formatDuration(durationMs).replace(/^([\d.]+)([a-z]+)$/, "$1 $2")}
+        </span>
+      )}
     </div>
   );
 });

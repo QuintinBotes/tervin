@@ -607,6 +607,11 @@ export function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeyma
   // Drawn with the Terminal surface only: the band it sits in stays mounted, hidden, while
   // another surface is in front, and Agents has no inspector to toggle.
   if (s.surface !== "terminal") return null;
+  // At rest the band is the tabs alone (`design/screens/Main.html`): opening is ⌘B and a
+  // palette row. Drawn while the inspector is up, as the pointer's way to close it, and
+  // while it was asked for and the window is too narrow to hold it, so the reason is at a
+  // control rather than only in a notice.
+  if (!shown && !askedAndRefused && !(refusal && s.inspectorOpen)) return null;
 
   return (
     <>

@@ -365,9 +365,9 @@ const WELL_MIN_COLUMNS = 80;
  * Everything between the window edge and the well that is there whatever the user has
  * configured, in pixels.
  *
- * `--inspector-w` at 330, `--surface-pad` twice for zone 2's padding and once more for
- * its gap (372 in all), then the pane's own `--sp-3` on each side, the two 1px well
- * borders and xterm's 14px scrollbar gutter (32).
+ * `--inspector-w` at 330, then the pane's own `--sp-3` on each side, the two 1px well
+ * borders and xterm's 14px scrollbar gutter (32). Zone 2 had 14px of padding and a 14px
+ * gap, 42 more, until spec 048 ran every surface to the window's edges.
  *
  * The gutter was 15 until xterm.js 6.0.0. `FitAddon` used to subtract the `Viewport`'s
  * own `scrollBarWidth`, which fell back to 15 whenever the measurement came out at zero,
@@ -382,7 +382,7 @@ const WELL_MIN_COLUMNS = 80;
  * `design/columns.test.ts` reads the number back out of the built `lib/addon-fit.js` and
  * fails when the dependency moves it, which is the only warning this line will get.
  */
-const INSPECTOR_FIXED_CHROME = 404;
+const INSPECTOR_FIXED_CHROME = 362;
 
 /**
  * A vertical tab strip's width plus nothing else — it draws no border and no fill.
@@ -2345,6 +2345,10 @@ export function TabStrip({
                 `role="img"` only where there is a sentence to be the name of: an `img`
                 with no name is listed by a rotor and identifies nothing, and a resting
                 tab's brackets are punctuation a screen reader should not read out. */}
+            {/* Nothing at rest, and nothing for a command running in the tab already on
+                screen, whose pane header says Running: the design's tabs carry a glyph only
+                when a pane is waiting on you (`design/screens/Approval.html`). */}
+            {!(mark.glyph === "[ ]" || (selected && mark.glyph === "[…]")) && (
             <span
               data-tab-activity
               className={`tone-${mark.tone}`}
@@ -2378,6 +2382,7 @@ export function TabStrip({
                 mark.glyph
               )}
             </span>
+            )}
             <span
               className="truncate"
               // Named in full on hover, because the strip truncates and a pinned name is
@@ -2411,11 +2416,6 @@ export function TabStrip({
             )}
             {/* Only when split, and marked as a count: a bare number after the title
                 reads as part of the name, which made a new pane look like a rename. */}
-            {panes.length > 1 && (
-              <span className="dim tabular" title={`${panes.length} panes`}>
-                ·{panes.length}
-              </span>
-            )}
             {/* The program's own progress, via OSC 9;4, worded by the same function
                 the Block row uses so the two cannot disagree about one program. Text
                 only, never a bar: `indeterminate` carries no number, and a bar drawn
@@ -2453,16 +2453,18 @@ export function TabStrip({
                 requestCloseTab(tab.id);
               }}
               style={{
-                flex: "none",
-                marginLeft: "auto",
-                paddingLeft: 4,
-                // Held open whether or not the ✕ is showing, so a tab does not change
-                // width on hover and shuffle every tab after it sideways.
-                width: 14,
-                // Twenty tabs each wearing a cross is a row of crosses rather than a
-                // row of tabs. The selected one keeps it because that is the tab the
-                // pointer is heading for anyway.
-                visibility: selected || hovered === tab.id ? "visible" : "hidden",
+                // Laid over the tab's trailing padding rather than reserving a slot, so a
+                // tab is as wide as its name (`design/screens/Main.html`) and still does not
+                // change width on hover and shuffle every tab after it sideways.
+                position: "absolute",
+                right: 2,
+                width: 16,
+                textAlign: "center",
+                borderRadius: 6,
+                background: "var(--accent)",
+                // Shown under the pointer or the keyboard only: the design's selected tab
+                // carries no cross either.
+                visibility: hovered === tab.id ? "visible" : "hidden",
                 color: "var(--tervin-muted)",
                 // A span's cursor is the text caret and a button's is the arrow. This is
                 // a control, so it takes the arrow; base.css carries its hover, which an
@@ -2513,49 +2515,6 @@ export function TabStrip({
 
       <div className="grow" />
 
-      {!vertical && (
-        <button
-          // Outlined rather than ghost, and that is a fix as much as a restyle. Nothing
-          // in `base.css` draws a pressed `.btn`, so a borderless toggle whose whole
-          // state lived in the pressed bit looked identical with the explorer open and
-          // with it shut — a state told to the accessibility tree and to nobody looking
-          // at the screen, which `design/components.test.ts` had already found and
-          // written down. The border makes it read as a control and the fill below is the
-          // state, which is what the redesign draws here: `--panel` when the tree is up.
-          className="btn btn-xs"
-          data-testid="tabstrip-files"
-          onClick={() => {
-            const store = useWorkspace.getState();
-            store.setAppearance({ explorerVisible: !store.appearance.explorerVisible });
-          }}
-          // The state is in the pressed bit rather than in the label, so the control
-          // says one word and a reader is never asked to work out whether "Files" is
-          // what it is or what it would do. The chord is named because it is the other
-          // way to the same toggle and this row is where zone 3 teaches its keys.
-          aria-pressed={s.appearance.explorerVisible}
-          title={withChord(
-            keymap,
-            s.appearance.explorerVisible ? "Hide the file explorer" : "Show the file explorer",
-            "explorer.toggle",
-          )}
-          style={{
-            flex: "none",
-            // Off the well's edge, for the reason the `+` beside it is: the tabs stand on
-            // that line because the selected one *is* the well, and a control standing on
-            // it reads as one more tab.
-            alignSelf: "center",
-            background: s.appearance.explorerVisible ? "var(--tervin-raised)" : "transparent",
-            color: s.appearance.explorerVisible ? "var(--tervin-ink)" : "var(--tervin-ink-2)",
-          }}
-        >
-          {/* The chord in the label, not only in the tooltip. This row is where zone 3
-              teaches its keys — the same argument `ZoneHint` beside it is drawn on — and
-              a tooltip teaches nobody who has not already decided to hover. Dropped
-              rather than faked when the action is unbound, so the label never names a
-              key that answers nothing. */}
-          {[keymap.keysFor("explorer.toggle"), "files"].filter(Boolean).join(" ")}
-        </button>
-      )}
       {!vertical && <RecordingNote />}
 
       {menu && (
@@ -2741,6 +2700,11 @@ function RecordingNote() {
   // The sentence shown in full where there is room for it, which is whichever refusal
   // the note is short for. Read once so the note and its title cannot come apart.
   const reason = noBlocks ?? unplaced;
+
+  // The resting state draws nothing: the design's band holds tabs and `+` only, and
+  // "recording every line" is the state that is true essentially always. The three
+  // refusals below still say so, because each is a capability being withdrawn.
+  if (!refusing) return null;
 
   const note = altScreen
     ? running
@@ -3796,8 +3760,8 @@ export function dispatchAction(
       // The menu the key cap is drawn in, not Settings. Toggled rather than opened, so
       // the chord that summons it also dismisses it.
       //
-      // The menu hangs from the default-agent chip, which is in the Terminal surface's
-      // band since spec 048 removed the top bar, so the surface is shown first: a menu
+      // The menu hangs from the default-agent chip, which the composer draws while the
+      // menu is open (spec 048 took it out of the tab band), so the surface is shown first: a menu
       // opened on a surface nobody is looking at would take the keyboard and draw nothing.
       if (!s.profileMenuOpen) s.setSurface("terminal");
       s.setProfileMenu(!s.profileMenuOpen);

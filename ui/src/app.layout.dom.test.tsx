@@ -47,31 +47,33 @@ import { LAYOUT_MODES, useWorkspace, type ThreadView } from "./lib/store";
  * One pixel either side of the width the inspector needs, named so a failure says which
  * side it is.
  *
- * 1303 is the width at which the well still holds 80 columns with the inspector beside it
- * and the sidebar drawn in full, which is how a workspace starts; 1302 is the width at
- * which it holds 79. It is `inspectorMinWidth`'s own sum at the default appearance: 404 of
- * fixed chrome, 80 cells of 8.0361px (642.888), and the sidebar's 256, rounded up.
+ * 1261 is the width at which the well still holds 80 columns with the inspector beside it
+ * and the sidebar drawn in full, which is how a workspace starts; 1260 is the width at
+ * which it holds 79. It is `inspectorMinWidth`'s own sum at the default appearance: 362 of
+ * fixed chrome, 80 cells of 8.0361px (642.888), and the sidebar's 256, rounded up. It was
+ * 1303 until spec 048 took the surface area's 14px inset and 14px gap away (42px in all).
  *
  * Both are *above* the 900 the window config permits, so a person reaches either side by
  * dragging the window, and at the minimum itself the inspector is closed. That is the
  * trade spec 048 took when it let the window go narrower than the inspector's column.
  */
-const INSPECTOR_FITS = 1303;
-const INSPECTOR_DOES_NOT_FIT = 1302;
+const INSPECTOR_FITS = 1261;
+const INSPECTOR_DOES_NOT_FIT = 1260;
 
 /**
  * The same pair beside the 64px rail, which is the sidebar somebody collapsed.
  *
- * 1111 is the figure that was *measured*: the width at which the well held 80 columns
- * beside the inspector and a 64px rail. It was 1048 before any rail stood between the
- * window edge and every surface, and 1112 until xterm.js 6.0.0: the fit addon reserves
- * 14px for the scrollbar now where it used to reserve a measured 15, so the well is a
- * pixel wider and the threshold a pixel lower. The full sidebar's figure above is this
+ * 1111 was the figure *measured*: the width at which the well held 80 columns beside the
+ * inspector and a 64px rail. It was 1048 before any rail stood between the window edge and
+ * every surface, and 1112 until xterm.js 6.0.0: the fit addon reserves 14px for the
+ * scrollbar now where it used to reserve a measured 15. It is 1069 since spec 048 removed
+ * the surface area's 42px of inset and gap, which is arithmetic on the measurement and not a
+ * second one. The full sidebar's figure above is this
  * one plus the 192px between the two widths, and is arithmetic on it rather than a second
  * measurement.
  */
-const INSPECTOR_FITS_BESIDE_THE_RAIL = 1111;
-const INSPECTOR_DOES_NOT_FIT_BESIDE_THE_RAIL = 1110;
+const INSPECTOR_FITS_BESIDE_THE_RAIL = 1069;
+const INSPECTOR_DOES_NOT_FIT_BESIDE_THE_RAIL = 1068;
 
 /**
  * The two ends of the resize: the design's widest frame, and the narrowest window the
@@ -82,9 +84,9 @@ const NARROWEST = 900;
 
 /**
  * Comfortably past the bare threshold, for the cases that move one control and watch the
- * column go. 97px clear of 1303, where the 1200 these cases used was 89 clear of 1111, and
- * under every figure the three controls raise it to: 1471 with the tabs on the side, 1629
- * with the explorer, 1649 at a 20px font.
+ * column go. 139px clear of 1261, and under every figure the three controls raise it to:
+ * 1429 with the tabs on the side, 1587 with the explorer, 1607 at a 20px font (each 42px
+ * lower than before spec 048 removed the surface inset).
  */
 const PAST_THE_THRESHOLD = 1400;
 
@@ -318,9 +320,10 @@ describe("the context inspector at width", () => {
     expect(dividers(container)).toBe(1);
     expect(inspector(container)).not.toBeNull();
 
-    // 1280, which was the window's minimum and is 23px short of what the well needs beside
-    // the inspector and the full sidebar. The inspector is gone; the list column is not.
-    await resizeTo(1280);
+    // 1250, 11px short of what the well needs beside the inspector and the full sidebar
+    // (1261 since spec 048 removed the surface inset; 1280, the old minimum, fits now). The
+    // inspector is gone; the list column is not.
+    await resizeTo(1250);
     expect(dividers(container)).toBe(1);
     expect(inspector(container)).toBeNull();
 
@@ -433,7 +436,7 @@ describe("the width the inspector needs, against the controls that change it", (
 
   it("closes the inspector when the terminal font grows past what the window can hold", async () => {
     // ⌘= reaches 20 in seven presses. At 20 a cell is about 12.4px, so 80 columns wants
-    // about 989 and the threshold is 1649: the column has to go, and no `resize` event is
+    // about 989 and the threshold is 1607: the column has to go, and no `resize` event is
     // ever fired to prompt it.
     setWindowWidth(PAST_THE_THRESHOLD);
     const { container } = await mountApp();
@@ -476,12 +479,13 @@ describe("the width the inspector needs, against the controls that change it", (
     expect(inspector(container)).not.toBeNull();
   });
 
-  it("still answers 1111 at the appearance the measurement was taken at", async () => {
+  it("still answers the measured figure, less the inset spec 048 removed", async () => {
     // The regression that matters in the other direction. The threshold moved from a
     // constant to a computation, and a computation that quietly disagreed with the
-    // measurement would be a number nobody took. 1111 is 1048 plus the 64px rail, less
-    // the pixel xterm.js 6.0.0 gave back at the scrollbar, and the rail is what the
-    // measurement was taken beside, so the sidebar is collapsed to it here.
+    // measurement would be a number nobody took. 1111 was 1048 plus the 64px rail, less
+    // the pixel xterm.js 6.0.0 gave back at the scrollbar; 1069 is that less the 42px of
+    // surface inset and gap spec 048 removed. The rail is what the measurement was taken
+    // beside, so the sidebar is collapsed to it here.
     useWorkspace.setState({ railExpanded: false });
     setWindowWidth(INSPECTOR_FITS_BESIDE_THE_RAIL);
     const { container } = await mountApp();

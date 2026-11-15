@@ -4195,6 +4195,46 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       publishAltScreen(paneId, term.buffer.active.type === "alternate");
     });
 
+    // Bottom-anchored, the way the design draws a pane (`design/screens/Main.html`): until
+    // the buffer has filled the grid once, the rows in use sit at the bottom with the empty
+    // ones above them, rather than at the top over a well of nothing.
+    //
+    // **An offset on `.xterm-screen` and nothing else.** The grid keeps its full size, so
+    // the shell is never told a smaller one and a program that starts later gets the whole
+    // pane. `top` and not a transform: this element holds the renderer's canvas, and a
+    // transform on it is the second rasterising pass `TerminalSurface.tsx` forbids. xterm
+    // takes mouse coordinates from this element's own box, so selection and clicks follow
+    // it. The rows pushed past the bottom are the empty ones, clipped by the pane. Zero on
+    // the alternate screen and once the buffer has scrolled, which is every pane that has
+    // filled. Written only when the count moves, so a render that changed nothing costs a
+    // comparison; the scan runs only while the buffer has not filled, over one screen.
+    let anchoredBelow = -1;
+    const anchorToBottom = () => {
+      const screen = term.element?.querySelector<HTMLElement>(".xterm-screen");
+      if (!screen) return;
+      const buf = term.buffer.active;
+      let below = 0;
+      if (buf.type === "normal" && buf.baseY === 0) {
+        let used = buf.cursorY;
+        for (let y = term.rows - 1; y > used; y--) {
+          if ((buf.getLine(y)?.translateToString(true) ?? "") !== "") {
+            used = y;
+            break;
+          }
+        }
+        below = Math.max(0, term.rows - 1 - used);
+      }
+      if (below === anchoredBelow) return;
+      anchoredBelow = below;
+      screen.style.position = "relative";
+      // Pixels, read off the screen's own height: a percentage `top` resolves to nothing
+      // against `.xterm`, whose height is its content's.
+      screen.style.top = below === 0 ? "" : `${(below * screen.clientHeight) / term.rows}px`;
+    };
+    const anchorRenderSub = term.onRender(anchorToBottom);
+    const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
+    const anchorResizeSub = term.onResize(anchorToBottom);
+
     // Armed with the terminal rather than with the first Block, because the sentinel is only
     // evidence about the trims that happen after it is registered and a Block's own marker
     // must never be the older of the two by accident.
@@ -5200,6 +5240,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       resizeStickySub.dispose();
       bufferSub.dispose();
       altScreenSub.dispose();
+      anchorRenderSub.dispose();
+      anchorBufferSub.dispose();
+      anchorResizeSub.dispose();
       // And the pane leaves the published set with it. A pane closed while `vim` was up
       // would otherwise stay in the set for the life of the window, and the strip would
       // go on saying a program owns a grid that no longer exists.

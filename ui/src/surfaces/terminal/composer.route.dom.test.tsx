@@ -111,6 +111,8 @@ async function openComposer(): Promise<RenderResult> {
   const view = await mountApp();
   await waitFor(() => expect(feed).not.toBeNull());
   await waitFor(() => expect(paneObservability(activePaneId())).toEqual({ kind: "observed" }));
+  // At rest the composer is one line; focusing it is what opens the route pair and the band.
+  fireEvent.focus(view.container.querySelector('[data-testid="composer-box"]')!);
   return view;
 }
 

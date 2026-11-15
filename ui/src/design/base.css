@@ -3648,7 +3648,7 @@ kbd {
      from the accent rather than from column zero — so the row's first element sits above the
      gutter and not above the output, which is where `Tervin.dc.html:219` insets it. */
   padding: 0 var(--sp-5);
-  background: var(--tervin-well-card);
+  background: var(--terminal-card, var(--tervin-well-card));
   border-top: 1px solid var(--block-card-edge);
   border-right: 1px solid var(--block-card-edge);
   border-left: 3px solid var(--block-card-status);
@@ -4059,6 +4059,14 @@ kbd {
      The design draws it in `--mut` (`Tervin.dc.html:230`), the well's own quietest ink,
      and that token is `#7C7E8C` on both sides. */
   color: var(--tervin-well-muted);
+  /* Recorded and kept, shown on hover only: the design draws no time on an output row
+     (spec 048, the owner's open question, defaulted in `seen.md`). Opacity rather than
+     `visibility`, so the element stays a hover target and its title still answers. */
+  opacity: 0;
+}
+
+.block-card-time:hover {
+  opacity: 1;
 }
 
 /*

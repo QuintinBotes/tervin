@@ -950,6 +950,10 @@ export const STRINGS = {
   "thread.composer.start":
     "Describe a task. @ attaches a file or addresses a live Thread, ⌘⏎ sends.",
   "thread.composer.label": "Prompt",
+  "thread.composer.restReply": "Message {handle}",
+  "thread.composer.restStart": "Describe a task for a new agent",
+  "thread.composer.restTerminal": "Write a line for this pane's prompt",
+  "thread.composer.sends": "to send",
   "thread.attachments.clear": "Clear",
   // Said before the prompt goes, because this is what will leave the machine. The count is
   // the lead rather than a badge: a reader scanning a composer reads the sentence.

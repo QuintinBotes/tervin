@@ -37,7 +37,10 @@
  * still one tab stop from the box in either direction.
  */
 
-import { useId } from "react";
+import { useId, useState } from "react";
+import { Kbd } from "@/components/ui/kbd";
+import { useKeymap, useWorkspace } from "../../lib/store";
+import { DefaultAgentChip } from "./DefaultAgentChip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -114,18 +117,59 @@ function Picker({
   );
 }
 
+/**
+ * Whether focus leaving the composer went somewhere that is still the composer's: a picker's
+ * popup or the agent menu, which are portalled outside it.
+ */
+function stillComposing(next: EventTarget | null, box: HTMLElement): boolean {
+  if (!(next instanceof Element)) return false;
+  return (
+    box.contains(next) ||
+    next.closest('[role="listbox"], [role="dialog"], [role="menu"], [data-slot="select-content"]') !== null
+  );
+}
+
 export function Composer() {
   const composer = useComposer();
+  const keymap = useKeymap();
+  const profileMenuOpen = useWorkspace((s) => s.profileMenuOpen);
   const reasonId = useId();
   const reason = composer.primary.reason;
+  const [focused, setFocused] = useState(false);
+
+  /**
+   * One line at rest, the whole launcher while it is in use (`design/screens/Main.html`
+   * draws `❯ Message claude-1` and nothing else). Open while it has the keyboard, while
+   * anything is typed, staged, held or refused, and while ⇧⌘P's agent menu is up; nothing
+   * the expanded composer can do is lost, only folded until the box is focused.
+   */
+  const expanded =
+    focused ||
+    composer.prompt !== "" ||
+    Boolean(composer.pathQuery) ||
+    Boolean(composer.attachmentsLead) ||
+    Boolean(composer.heldLine) ||
+    Boolean(composer.note) ||
+    profileMenuOpen;
+  const sendChord = keymap.keysFor("composer.send");
 
   return (
     <div
-      className="tv flex flex-none flex-col gap-2 border-t bg-card p-2"
+      className={`tv flex flex-none flex-col gap-2 border-t ${expanded ? "bg-card p-2" : "bg-background px-3 py-1.5"}`}
       data-testid="composer"
+      data-expanded={expanded || undefined}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!stillComposing(event.relatedTarget, event.currentTarget)) setFocused(false);
+      }}
     >
       {/* Row one: the prompt. */}
-      <div className="relative">
+      <div className={expanded ? "relative" : "relative flex min-w-0 items-center gap-2"}>
+        {!expanded && (
+          <span aria-hidden className="flex-none font-mono text-sm text-primary">
+            ❯
+          </span>
+        )}
         {/* Above the box so it never covers what is being typed. */}
         {composer.pathQuery && (
           <div className="absolute inset-x-0 bottom-[calc(100%+0.5rem)] z-40 flex flex-col gap-2">
@@ -214,11 +258,15 @@ export function Composer() {
         <textarea
           ref={composer.inputRef}
           value={composer.prompt}
-          rows={composer.rows}
+          rows={expanded ? composer.rows : 1}
           aria-label={composer.label}
           data-testid="composer-box"
-          placeholder={composer.placeholder}
-          className="w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          placeholder={expanded ? composer.placeholder : composer.restingPlaceholder}
+          className={
+            expanded
+              ? "w-full resize-y rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              : "min-w-0 flex-1 resize-none border-0 bg-transparent py-1 font-mono text-sm outline-none placeholder:text-muted-foreground"
+          }
           onChange={(event) =>
             composer.onPrompt(event.target.value, event.target.selectionStart ?? 0)
           }
@@ -251,8 +299,24 @@ export function Composer() {
               );
           }}
         />
+        {/* The design's `esc to interrupt` is not drawn: Escape interrupts nothing here. The
+            press that does is Stop, offered exactly where the runtime says a turn can be
+            stopped; otherwise the line names the chord that sends. */}
+        {!expanded &&
+          (composer.primary.stops ? (
+            <Button variant="ghost" size="xs" data-testid="composer-rest-stop" onClick={composer.primary.onPress}>
+              {composer.primary.label}
+            </Button>
+          ) : sendChord ? (
+            <span className="flex flex-none items-center gap-1.5 text-xs text-muted-foreground">
+              <Kbd>{sendChord}</Kbd>
+              {t("thread.composer.sends")}
+            </span>
+          ) : null)}
       </div>
 
+      {expanded && (
+      <>
       {/* Row two: the band, and it is one row at the width the surface actually draws it.
           `Tervin.dc.html:254`'s own arrangement: the route at the left, the model chip at
           the right against the primary, and everything the design's prototype does not
@@ -306,6 +370,10 @@ export function Composer() {
             />
           </span>
         )}
+        {/* ⇧⌘P's menu, anchored here since the tab band stopped carrying the chip. The
+            picker beside it is the pointer's route to the same choice, so the chip is drawn
+            only while its menu is open. */}
+        {profileMenuOpen && <DefaultAgentChip keymap={keymap} />}
         {composer.profileAbsence !== null && (
           <span className="text-xs text-muted-foreground" data-testid="composer-profile-absence">
             {composer.profileAbsence}
@@ -513,6 +581,8 @@ export function Composer() {
         <div className="text-xs text-muted-foreground" data-testid="composer-route-note">
           {composer.routeNote}
         </div>
+      )}
+      </>
       )}
     </div>
   );

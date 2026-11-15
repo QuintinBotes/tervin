@@ -253,6 +253,18 @@ const NOT_TEXT: { selector: string; why: string }[] = [
       "nothing. Its ink is then an ordinary declaration and contrast.test.ts measures it.",
   },
   {
+    selector: ".block-card-time",
+    why:
+      "Opacity 0 is the resting state of an output row's received-at time, which the " +
+      "design does not draw (spec 048): there is no colour to measure, it is not drawn.",
+  },
+  {
+    selector: ".block-card-time:hover",
+    why:
+      "Opacity 1, the revealed state of the time above, which composites nothing. Its " +
+      "ink is then an ordinary declaration and contrast.test.ts measures it.",
+  },
+  {
     selector: ".tree-mark",
     why:
       "An SVG mark taking the row's own ink through currentColor, so it fades exactly as " +

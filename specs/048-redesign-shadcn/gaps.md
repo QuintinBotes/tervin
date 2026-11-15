@@ -1,10 +1,11 @@
 # The build beside the design: visible gaps
 
-Each `screens-now/<Name>.png` was rendered by `pnpm screens` from commit `b860309` plus the
-harness, and read beside `design/screens/<Name>.png`. Each list puts the most visible
-difference first. Each item names the file that draws the thing. Where an item is a decision
-recorded in the code rather than an oversight, it says so, because the fix there is a
-conversation with the owner, not an edit.
+Each `screens-now/<Name>.png` was rendered by `pnpm screens` and read beside
+`design/screens/<Name>.png`. First written at `b860309`; the terminal screens were re-rendered
+and re-read after the terminal pass (see `seen.md`, "The terminal pass"), and the items it
+closed are struck from this list rather than kept. Each list puts the most visible difference
+first and names the file that draws it. An item that is not a styling gap says so: "a data gap"
+means the app has no field for what the design shows, and it stays an honest absence.
 
 ## What the harness distorts, so it is not read as a gap
 
@@ -36,153 +37,104 @@ conversation with the owner, not an edit.
   sidebar therefore stretches to the page height.
 - **Not rendered:** Logo. It is a brand sheet, not a screen of the app.
 
-## Every terminal screen (Main, TerminalSplit, Approval, ApprovalLight, Narrow, Wide, Palette)
+## Every terminal screen (Main, TerminalSplit, Approval, ApprovalLight, Narrow, Wide)
 
-These recur on every screen that shows the Terminal. They are listed once here, not seven
-times.
+Closed by the terminal pass: the extra band (files, recording note, inspector, agent chip,
+chevrons), the 250px composer, the inset well, top-anchored cards, the per-row timestamp, the
+header order, tabs named "Shell", the `·2` suffix, the resting `[ ]` glyph and the close mark on
+the selected tab, and the black output rows under the light theme. What remains:
 
-1. **A toolbar row the design removed.** Above the panes there is a strip with a `>`
-   collapse button, the tab strip, `⇧⌘E files`, "recording every line", "show inspector", an
-   agent chip "claude-code | Claude Code" and a `<` button. The design has only the tabs at
-   the very top of the window (y = 0), with nothing to their right. PROMPT.md says "Remove
-   the top bar". The tabs and buttons are in `ui/src/App.tsx`. The right-hand chips are
-   `ui/src/surfaces/terminal/Readouts.tsx` and `DefaultAgentChip.tsx`, mounted by
-   `TerminalSurface.tsx`.
-2. **A large composer under the panes.** "Describe a task…", Agent and Terminal toggle, the
-   profile select, "Start Thread", "Share the project directory" and a paragraph. Together
-   they take about 250 px of every terminal screen. The design has none of it. Main and
-   TerminalSplit show only a one-line `❯ Message claude-1     esc to interrupt` inside the
-   pane, and only when an agent is running. Approval has nothing at all. The composer is
-   `ui/src/surfaces/terminal/Composer.tsx`.
-3. **The well is inset and framed.** The terminal area starts about 22 px from the top and
-   right edges and sits on a slightly lighter panel. The design's pane runs to the window
-   edges with a single 1 px divider. See the layout in `TerminalSurface.tsx` and
-   `ui/src/surfaces/terminal/terminal.css`.
-4. **Cards sit at the top of the pane, not the bottom.** The design anchors the card stack
-   to the bottom of the pane, with empty space above it, the way a terminal fills. The build
-   draws the cards from the top and leaves the space below. This comes from the xterm buffer
-   filling from row 0, in `ui/src/components/TerminalPane.tsx`.
-5. **Command cards are cramped and touch each other.** The design's cards have about 12 px
-   gaps between them, a 10 px corner, a 1 px border, and padded bodies with the output
-   indented about 20 px from the card edge. The build's cards butt together. The output text
-   starts at the card's left edge, outside the header's inset. The header band is about
-   36 px against the design's 50 px. The body has no padding above or below. This is
-   `ui/src/terminal/blockcards.ts` (row tints and the header decoration) and
-   `ui/src/terminal/BlockHeader.tsx`. Note that `blockcards.ts` documents why a decoration
-   cannot add vertical space, so the design's gaps and padding may need form C
-   (`terminal/WellColumn.tsx`) rather than a CSS tweak.
-6. **A timestamp on every output row.** "16:13:38" is drawn at the right of each output row.
-   The design has none. This is a recorded owner decision (`paintRowTime` in
-   `ui/src/terminal/blockcards.ts`, "the owner's decision of 2026-11-14"), so it needs an
-   owner call, not a fix.
-7. **The header reads in the wrong order and loses the dot.** The design has
-   `✓ exit 0 · 0.1 s`, which is glyph, word, code, a middle dot, and the duration with a
-   space before `s`. The build has `0.1s ✓ exit 0`, with the duration first, no separator
-   and no space. Running cards show only "Running", without `claude-1 · Running · 3 min`.
-   See `ui/src/terminal/BlockHeader.tsx`.
-8. **Tabs are named "Shell", not by project.** The design's tabs read `shop-api` and
-   `shop-web`, `shop-api · waiting`, and for a split `shop-api, shop-web`. The build's read
-   `Shell`, `Shell · waiting` and `Shell ·2`, with a `[...]` glyph and a close `×` on the
-   active tab. The design shows no close button and no glyph on an idle tab. The tab strip
-   is in `ui/src/App.tsx`. The title comes from the pane's `title` (`makePane` in `App.tsx`)
-   and not from its project.
-9. **Pane header extras.** The build appends `↑1` (ahead count) to the branch and shows the
-   agent as `claude-code · Running`, which is the runtime id. The design shows
-   `claude-1 · Running`. In a half-width pane the build truncates `~/code/sho…` and
-   `fix/checkou…` and cuts "Running" to "Ru". The design wraps instead. See
-   `ui/src/design/tervin/PaneHeader.tsx`.
-10. **Agent identity.** The design names agents `claude-1`, `codex-1` and `claude-2`.
-    `ThreadView.title` in the store is the task title (`observeThread` in
-    `ui/src/lib/store.ts`), so the waiting block, Board and Agents print "Fix flaky checkout
-    test" or a runtime id ("claude-code", "codex") where the design prints the agent's name.
-    Only the approval card's `actor` reaches the screen as `claude-1`. This is a data-model
-    gap, not styling.
-11. **Missing "Show N more lines" and "Show 6 earlier steps by claude-1".** Neither link is
-    drawn. That follows from item 5's note in `blockcards.ts`, which says there is no
-    collapse.
-12. **Review count badge missing.** The design shows `Review   2` in the sidebar. The build
-    shows no count. See `ui/src/shell/Sidebar.tsx`.
-13. **Sidebar icons differ.** Board is drawn as `I'|` bars, not the design's two-rectangle
-    columns glyph. Terminal is boxed in a square, where the design has a bare `>_`. See
-    `ui/src/shell/nav-icons.ts`.
+1. **Cards touch and have no padding; output starts at the card edge.** The design's cards have
+   about 12px between them, a 1px border on all four sides, a header band about 50px tall, and
+   a body padded about 20px from the card's edge. Form A draws a card out of xterm decorations,
+   which cannot insert vertical space or move a row's text (`terminal/blockcards.ts`, header).
+   Closing this needs form C, a finished Block drawn as DOM above the live grid
+   (`terminal/WellColumn.tsx`, `wellc.ts`, measured in `docs/PERFORMANCE.md`), which changes
+   how copy, search and scroll reach a finished command. That is an architecture decision for
+   the owner, not a styling fix, and it was not taken here.
+2. **No "Show N more lines" and no "Show 6 earlier steps by claude-1".** The same limit: a
+   decoration cannot fold rows away (`blockcards.ts`, R17).
+3. **The agent's own command is not a nested card.** The design nests `npm test -- checkout`
+   with "allowed by your rule npm test*" inside the claude card. Nested agent cards wait for
+   spec 049, and whether a subcommand can be tied to a rule is a data question. Not a styling
+   gap.
+4. **Agent names.** The design says `claude-1`; the build says the runtime id (`claude-code`)
+   in the pane header and the Thread's title elsewhere. `ThreadView` has no agent name. A data
+   gap, not styling.
+5. **The composer line is drawn when no agent runs, and reads "Describe a task for a new
+   agent".** The design draws the line only beside a running agent, and draws none on
+   Approval. It stays so the launcher has a door on screen; it is one 40px line.
+6. **No `esc to interrupt`.** Escape interrupts nothing in this product. The line offers Stop
+   where the runtime declares a turn can be interrupted, and the send chord otherwise.
+7. **A running command on a background tab draws `[…]`.** The design's second tab draws no
+   glyph. That tab has a dev server running in the fixture; the marker is the only place that
+   fact is shown for a tab out of sight, so it stays.
+8. **`↑1` after the branch** in the pane header, which the design does not draw. It is the
+   ahead count the status bar used to carry (`design/tervin/PaneHeader.tsx`).
+9. **Sidebar:** no Review count badge, and the Board glyph is bars rather than two rectangles
+   (`ui/src/shell/Sidebar.tsx`, `nav-icons.ts`).
+10. **The split divider is about 6px of border colour**, where the design's is 1px
+    (`components/PaneTree.tsx`).
 
 ## Main
 
-1. The toolbar row and composer, items 1 and 2 above, are the largest difference.
-2. The second tab is "Shell", where the design has `shop-web` (item 8).
-3. The cards are top-anchored and cramped, and their output has timestamps (items 4 to 6).
-4. The design's agent card nests the agent's own command (`$ npm test -- checkout`,
-   `allowed by your rule npm test*`, `Running · 6 s`) as an inner card. The build prints it
-   as plain lines inside the claude card, with no nested header and no "allowed by your
-   rule" note. See `ui/src/terminal/blockcards.ts`. Whether Tervin can attribute an agent's
-   subcommand to a rule at all is a data question.
-5. The `❯ Message claude-1    esc to interrupt` line inside the pane is absent. The
-   full-width composer stands in for it (`Composer.tsx`).
+Matches apart from the shared items: the cards' spacing (1), the nested agent command (3), the
+runtime id in the pane header (4), and the composer placeholder (5). The second tab reads
+`[…] shop-web` (7).
 
 ## TerminalSplit
 
-1. The toolbar row and the composer (items 1 and 2).
-2. Tab label: `Shell ·2` against the design's `shop-api, shop-web`, and the design's second
-   tab `docs` (item 8).
-3. The left pane's header is truncated (`~/code/sho…`, `fix/checkou…`, "Ru"). The design
-   keeps the full path and branch and wraps. See `PaneHeader.tsx`.
-4. The right pane's cards sit at its top, with about 500 px empty below. The design puts
-   them at the bottom (item 4).
-5. The active-pane indicator is a 2 px accent line over the right pane's header. The design
-   puts it over the left (focused) pane. Which pane has focus depends on the harness's split
-   (the new pane takes focus), so this item is weak. The line itself matches.
+Matches apart from the shared items. The tab reads `shop-api, shop-web` as designed; the
+design's second tab `docs` is fixture data the harness does not open. The left pane's header
+still truncates (`~/code/sho…`, `fix/checkou…`, `Run`) where the design wraps
+(`PaneHeader.tsx`).
 
-## Approval
+## Approval and ApprovalLight
 
-1. **The card's body has two columns, not three.** The design has "Why this was flagged",
-   "Agent's stated reason" with the quote and "Not verified by Tervin.", and "Where" with the
-   task name. The build has no stated-reason column, because `api.ApprovalRequest` has no
-   field for it (see the fixture note in `ui/src/screens.tsx`). It also has no "Task: Fix
-   flaky checkout test" line. See `ui/src/design/tervin/ApprovalCard.tsx`. The missing
-   column is a data gap first.
-2. **Button copy and set.** The design has `Allow once ⌘↵` and `Deny ⌘.` with kbd chips.
-   The build has `Allow once`, `Don't run it` and `More answers ▾`, with no kbd chips. The
-   chords are deliberately unbound (see the header of `app.approval.inline.dom.test.tsx`).
-   The wording is `ApprovalCard.tsx` with `ui/src/lib/strings.ts`.
-3. **Rule line.** The design has "Matches your rule `git push --force*`, set to Ask every
-   time. Edit rule", with the rule in mono and a link. The build has "Matches your rule git
-   push --force*." in body font, with no setting and no link. See `ApprovalCard.tsx`.
-4. **Waiting block items.** The design has `claude-1 · approval` / `git push
-   --force-with-lease` and `codex-1 · question` / `Which migration runs first?`. The build
-   has "Fix flaky checkout test · approval" (wrapping to two lines) with the command
-   truncated "origin …", and "Migrate orders.status to enum · question" / "awaiting input".
-   Item 10 covers the naming. The question text has no source. See
-   `ui/src/design/tervin/WaitingBlock.tsx` and `waitingItems` in `ui/src/lib/store.ts`.
-5. The item cards in the waiting block are a darker magenta than the design's light pink
-   (`#ff9ad5`-like) panels with dark text. See the tokens in `WaitingBlock.tsx`.
-6. The status line reads "claude-1 is paused until you answer. Typing in this pane is held
-   until you answer." The design stops after the first sentence (`ui/src/lib/strings.ts`).
-7. The pause glyph is an outlined double bar in the build. The design uses two thin solid
-   bars. See `StateGlyph.tsx`.
+The light theme's rows are readable now. What remains:
 
-## ApprovalLight
+1. **The card's body has two columns, not three.** No "Agent's stated reason" (and no "Not
+   verified by Tervin.") because `api.ApprovalRequest` has no such field, and no "Task: Fix
+   flaky checkout test" line. A data gap, not styling (`design/tervin/ApprovalCard.tsx`).
+2. **Buttons.** The design has `Allow once ⌘↵` and `Deny ⌘.`; the build has `Allow once`,
+   `Don't run it` and `More answers ▾`, with no chords, which are deliberately unbound (see the
+   header of `app.approval.inline.dom.test.tsx`).
+3. **The rule line** has no "set to Ask every time" and no "Edit rule": rule editing is not in
+   the app. Not a styling gap. The rule is in body font where the design sets it in mono.
+4. **The waiting block's items** read the Thread's title ("Fix flaky checkout test ·
+   approval") and "awaiting input" where the design has `claude-1 · approval` and the question
+   text. Shared item 4, plus no question text: a data gap. Their panels are now the design's
+   `rgba(255,255,255,.4)`.
+5. **The status line** keeps its second sentence, "Typing in this pane is held until you
+   answer.", which the design does not have. It states a real hold on input and stays.
+6. **The pause glyph** is outlined bars where the design has two thin solid bars
+   (`StateGlyph.tsx`).
 
-1. **Finished output rows are black bars with dark text.** Every output row of a finished
-   card is painted near-black under dark-grey text, so it cannot be read. The design has
-   white rows with dark text. This was observed with the theme set before the workspace
-   mounted, so it is not a theme switch leaving stale colours. The row tint in
-   `ui/src/terminal/blockcards.ts` takes a dark colour under the light theme. This was seen
-   under the DOM renderer and not checked under WebGL.
-2. **The toolbar and composer are present (items 1 and 2).** In light they are white
-   panels, which makes them more prominent than in dark.
-3. **The Agent toggle is indigo-violet, not the design's blue.** The design's primary in
-   light is `#0a5ce6`-like blue, and "Allow once" matches it. The composer's Agent segment
-   uses a violet, as in the dark gradient. See `Composer.tsx`.
-4. The other Approval items apply. The light waiting block and approval card colours match
-   the design closely.
+## Narrow (900 px)
+
+Matches apart from the Approval items. The inspector control is no longer drawn at this width
+unless the inspector was asked for.
+
+## Wide (1600 px)
+
+1. **The agents panel.** The design pins "Agents · Pinned ×" as a right-hand column of compact
+   cards (state, name, task, current command; Observed and Finished variants; "Review
+   changes"). The build's Threads column opens on the left with a filter, groups, pills, "can
+   be stopped" and token lines (`surfaces/terminal/ThreadsColumn.tsx`). A different component;
+   not redrawn in this pass.
+2. **The Threads column says "can be stopped" on a completed Thread.** That reads as a claim
+   about something finished. It is the gate word from `useThreads.ts` (`gate.stoppable`, from
+   `status.enforceable`) and is not about the turn. A wording defect, recorded here and not
+   fixed in this pass.
+3. The glow is only on the four running cards; the finished card has none. The earlier note
+   that every card glowed does not hold at this commit.
+4. **No problem row** above Search: the fixtures report no problem, so this is not a gap in the
+   build.
 
 ## Board
 
-1. **Raw status words on every card.** `ready_for_agent`, `in_progress`, `in_review` and
-   `done` are drawn as badges. The design has none. `STATUS_WORD` in
-   `ui/src/surfaces/board/useBoard.ts` maps these to `null`, meaning "no word", but line 764
-   reads `STATUS_WORD[task.status] ?? task.status`, which falls back to the raw id. That
-   looks like a bug, not a styling gap.
+1. ~~Raw status words on every card.~~ Fixed: `useBoard.ts` read `STATUS_WORD[task.status] ??
+   task.status`, which treated the intended `null` ("no word") as missing.
 2. **A "Not built yet" panel at the bottom** with four paragraphs: New task, files changed
    and tests, when accepted, and agents started outside Tervin. The design has none of it.
    It also has a "+ New task" primary button where the build has a `Tasks | Specs` toggle.
@@ -296,34 +248,3 @@ times.
    The list may continue below, so this is unverified past the fold.
 5. The dialog sits about 75 px lower than the design's (top at y ≈ 150 against 75). Waiting
    rows have no `↵` hint on the selected row. The dimmed backdrop matches.
-
-## Narrow (900 px)
-
-1. The icon rail and its waiting square (pause glyph plus count) match the design well.
-2. Items 1 and 2 apply and hurt more here. At 900 px the toolbar truncates
-   ("recording e…") and the composer takes the bottom 26 % of the window. The design has no
-   composer.
-3. The tab strip starts after the rail with a `>` button. The design's tabs start at the
-   rail edge. See `App.tsx`.
-4. The approval card items from Approval apply (two columns, button copy, rule line).
-5. The logo tile in the rail is a dark rounded square in the build. The design shows the
-   cyan `T` on a dark square of the same size, which is close. The only difference is the
-   rail's top padding, which is smaller in the build.
-
-## Wide (1600 px)
-
-1. **The agents panel is on the wrong side and is a different component.** The design pins
-   "Agents · Pinned ×" as a right-hand column of compact cards: `◌ Running  claude-1`, the
-   task, and the current command, with Observed and Finished variants and "Review changes".
-   The build opens the old "THREADS 5" column on the left, between the sidebar and the
-   terminal. It has a filter box, `WORKING · 4` and `DONE · 1` groups, uppercase state
-   badges (`EXECUTING`, `EDITING`), "can be stopped", "no tokens reported / not reported",
-   and a teal glow around every card. See `ui/src/surfaces/terminal/ThreadsColumn.tsx` and
-   its placement in `TerminalSurface.tsx`.
-2. **The glow on idle cards** in that column breaks the rule that glow is only for something
-   running. Every card glows, including the completed one. See `ThreadsColumn.tsx` and its
-   CSS.
-3. **No problem row** ("1 problem  MCP server "github" is disconnected") above Search. The
-   fixtures report no problem, so this is not a gap in the build. It is noted so the next
-   run adds a problem fixture.
-4. Items 1 to 9 apply to the two panes, which here show the same truncation as TerminalSplit.

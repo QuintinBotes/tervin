@@ -1529,7 +1529,9 @@ function paintStatus(card: Card): void {
  */
 function refreshTints(card: Card, at: number | null): void {
   if (card.tintsDropped) return;
-  const colour = chromeColour("--tervin-well-card");
+  // The redesign's card token first (`design/theme.css`, per theme), the old chrome's after:
+  // the old one stays dark under the light theme and painted every row a black bar.
+  const colour = chromeColour("--terminal-card") ?? chromeColour("--tervin-well-card");
   if (!colour) return;
   // Before anything is appended, because the row this reads is the one the next row's
   // scan state comes out of.

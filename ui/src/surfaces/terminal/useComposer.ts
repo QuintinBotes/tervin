@@ -957,6 +957,17 @@ export function useComposer() {
     onCaret: (value: string, cursor: number) => syncPathQuery(value, cursor),
     onBlur: () => setPathQuery(null),
     label: t("thread.composer.label"),
+    /**
+     * What the one-line composer says at rest (`design/screens/Main.html`'s `Message
+     * claude-1`): who a press reaches, which is the route stated in words while the pair
+     * itself is folded away.
+     */
+    restingPlaceholder:
+      route === "terminal"
+        ? t("thread.composer.restTerminal")
+        : continuesThread && thread
+          ? t("thread.composer.restReply", { handle: threadHandle(thread.title, thread.id) })
+          : t("thread.composer.restStart"),
     placeholder:
       route === "terminal"
         ? t("thread.composer.terminal")

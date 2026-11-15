@@ -100,9 +100,9 @@ describe("a program taking the grid, and what the workspace says about it", () =
   it("says_block_capture_has_stopped_rather_than_leaving_the_run_list_to_go_quiet", async () => {
     const paneId = await openWorkspace();
 
-    // The resting claim, and the only state allowed to make it: nothing has taken the
-    // grid and the shell's hook is reporting, so every line really is being recorded.
-    expect(note()).toBe("recording every line");
+    // The resting state: nothing has taken the grid and the shell's hook is reporting. It
+    // draws no note (spec 048, the design's band holds tabs only); only a refusal speaks.
+    expect(note()).toBeNull();
     expect(document.querySelector('[data-testid="alt-screen-paused"]')).toBeNull();
 
     await grid(paneId, CLAIMS_THE_GRID, true);
@@ -172,7 +172,7 @@ describe("a program taking the grid, and what the workspace says about it", () =
     // the failure mode the note exists to fix in the first place.
     expect(document.querySelector('[data-testid="alt-screen-escape"]')).toBeNull();
     expect(document.querySelector('[data-testid="alt-screen-paused"]')).toBeNull();
-    await waitFor(() => expect(note()).toBe("recording every line"));
+    await waitFor(() => expect(note()).toBeNull());
   });
 
   it("marks_the_pane_on_the_alternate_screen_and_keeps_the_grid_on_the_terminal_surface", async () => {
@@ -267,21 +267,16 @@ describe("a program taking the grid, and what the workspace says about it", () =
     expect(note()).toBe("a program owns the grid: not recording");
   });
 
-  it("shouts_the_two_refusals_and_says_the_resting_state_under_its_breath", async () => {
+  it("shouts_the_two_refusals_and_draws_nothing_in_the_resting_state", async () => {
     // The screenshot this answers had `RECORDING EVERY LINE` as the largest signal in
     // zone 3, beside a tab name truncated to make room for it — the loudest text in the
-    // row was the state that is true essentially always. Uppercase and tracking now mark
-    // a capability being withdrawn, which is the only thing in this note worth finding.
+    // row was the state that is true essentially always. Spec 048 took the resting state
+    // off the band entirely; uppercase and tracking mark a capability being withdrawn,
+    // which is the only thing in this note worth finding.
     const paneId = await openWorkspace();
     const mark = () => document.querySelector<HTMLElement>('[data-testid="recording-note"]')!;
 
-    const resting = mark();
-    expect(resting.textContent).toBe("recording every line");
-    expect(resting.style.textTransform).toBe("none");
-    expect(resting.style.letterSpacing).toBe("");
-    expect(resting.style.color).toBe("var(--tervin-dim)");
-    // The words are not hedged and the state is not removed — only its weight moved.
-    expect(resting.getAttribute("data-refusing")).toBeNull();
+    expect(document.querySelector('[data-testid="recording-note"]')).toBeNull();
 
     await grid(paneId, CLAIMS_THE_GRID, true);
 
@@ -292,9 +287,5 @@ describe("a program taking the grid, and what the workspace says about it", () =
     expect(refusing.style.letterSpacing).toBe("0.08em");
     expect(refusing.style.color).toBe("var(--tervin-muted)");
     expect(refusing.getAttribute("data-refusing")).toBe("true");
-
-    // And the size does not move with the state. A caption that grew when a program took
-    // the grid would shove the tab beside it every time somebody opened `less`.
-    expect(resting.style.fontSize).toBe(refusing.style.fontSize);
   });
 });

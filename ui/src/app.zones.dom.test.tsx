@@ -53,8 +53,9 @@ import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { serialisePane } from "./components/TerminalPane";
-import { formatChord } from "./lib/keymap";
 import { useWorkspace, type Pane } from "./lib/store";
+import { runAction } from "./App";
+import { toggleTerminalColumn } from "./surfaces/terminal/useTerminalSurface";
 
 /** The four sides the tab row can be on, as `Appearance` names them. */
 type TabBarPosition = "top" | "bottom" | "left" | "right";
@@ -436,24 +437,16 @@ describe("zone 2, the surface area", () => {
     expect(grid.style.minHeight).toBe("0px");
   });
 
-  it("gaps_the_zones_inside_it_by_the_same_number_it_is_inset_by", async () => {
+  it("runs_the_surface_to_the_window_edges_with_no_inset_and_no_gap", async () => {
     await mountApp();
     const { surface } = zones();
 
-    // The gutter between the canvas and the window and the gutter between the canvas
-    // and the inspector are the same measurement, which is what makes the two zones
-    // read as sitting in one field rather than one inside a frame the other is outside.
-    expect(declared(surface, "gap")).toBe("14px");
-
-    // The inset itself is written from the same token in the same declaration, and it
-    // is not asserted here because it cannot be: jsdom drops any *shorthand* whose
-    // value is a `var()` — `padding` goes, `gap` and `height` survive — so the element
-    // reports a padding of 0 whatever the source says. Asserting the token instead
-    // would be asserting nothing about the element. The painted inset is spec 22's
-    // screenshot.
-    expect(
-      getComputedStyle(document.documentElement).getPropertyValue("--surface-pad").trim(),
-    ).toBe("14px");
+    // Spec 048: every surface in the design runs to the window's edges and meets its
+    // neighbour on a 1px rule (`design/screens/Main.html`), where the old shell inset the
+    // surface by 14px and gapped it from the inspector by the same number. The well was a
+    // framed panel floating in its column, which is the difference the owner photographed.
+    expect(["", "0", "0px"]).toContain(declared(surface, "gap"));
+    expect(["", "0", "0px"]).toContain(declared(surface, "padding"));
   });
 
   it("leaves_a_notice_outside_the_two_fixed_zones_rather_than_inside_the_growing_one", async () => {
@@ -595,11 +588,11 @@ describe("zone 3, the terminal canvas", () => {
     expect(tab.style.height).toBe("");
     expect(strip.className).toContain("tv-tabs");
 
-    // Everything in the row that is not a tab is centred, because it has no join to make.
+    // And nothing else at rest: the design's band holds tabs and `+` only (spec 048). The
+    // files toggle is its chord and a palette row, and the recording note speaks only to
+    // say capture has stopped.
     for (const testid of ["tabstrip-files", "recording-note"]) {
-      const el = document.querySelector<HTMLElement>(`[data-testid="${testid}"]`);
-      expect(el, `${testid} is gone from the tab row`).not.toBeNull();
-      expect({ testid, align: el!.style.alignSelf }).toEqual({ testid, align: "center" });
+      expect(document.querySelector(`[data-testid="${testid}"]`), `${testid} is in the band`).toBeNull();
     }
   });
 
@@ -630,45 +623,19 @@ describe("zone 3, the terminal canvas", () => {
     );
   });
 
-  it("puts_the_explorer_toggle_at_the_end_of_the_strip_and_says_which_way_it_is", async () => {
+  it("opens_the_explorer_from_its_chord_now_that_the_band_carries_no_toggle", async () => {
     await mountApp();
 
-    const files = document.querySelector<HTMLButtonElement>('[data-testid="tabstrip-files"]');
-    if (!files) throw new Error("the tab strip has no files toggle");
-    expect(tabRow().contains(files)).toBe(true);
-
-    // One word for what it is, and the state in `aria-pressed` rather than in the label.
-    // A control whose word changes under the pointer is one whose width moves when you
-    // use it, and one whose label has to be read twice to work out which way round it is
-    // — the explorer's own header carries three of those and this is deliberately not a
-    // fourth. That claim is unchanged by the chord now printed in front of it: the chord
-    // is the same string in both states, so nothing here moves when the toggle is used.
-    //
-    // The chord is *in the label* rather than only in the tooltip, which the redesign
-    // draws and this row is the right place for: zone 3 is where the product teaches its
-    // keys — the argument `ZoneHint` beside it is built on — and a tooltip teaches nobody
-    // who has not already decided to hover. Read from the binding at both ends, so a
-    // rebind moves the label and this assertion together and neither can go stale.
-    const chord = formatChord("mod+shift+e");
-    expect(files.textContent).toBe(`${chord} files`);
-    expect(files.getAttribute("aria-pressed")).toBe("false");
-    expect(files.title).toContain("Show the file explorer");
-    expect(files.title).toContain(chord);
-
-    act(() => files.click());
-
+    // The band's `⇧⌘E files` button went with spec 048 (the design's band is the tabs
+    // alone). The chord and the palette's "Toggle file explorer" row are the routes, and
+    // both run this action, so what is asserted is that the action still shows the column.
+    expect(document.querySelector('[data-testid="tabstrip-files"]')).toBeNull();
+    act(() => {
+      runAction("explorer.toggle", null);
+    });
     await waitFor(() =>
       expect(useWorkspace.getState().appearance.explorerVisible).toBe(true),
     );
-    // Re-queried rather than re-read: the strip re-renders under `display: none` while
-    // another surface is up, and React is free to hand back a different node for the
-    // same button. Holding the first one would assert against an element that has left
-    // the document.
-    const pressed = document.querySelector<HTMLButtonElement>(
-      '[data-testid="tabstrip-files"]',
-    )!;
-    expect(pressed.getAttribute("aria-pressed")).toBe("true");
-    expect(pressed.title).toContain("Hide the file explorer");
     expect(document.querySelector('[data-testid="explorer-column"]')).not.toBeNull();
   });
 
@@ -769,11 +736,9 @@ describe("zone 3, the terminal canvas", () => {
     // of the project sits in none — so a dirty mark per tab would be one fact drawn N
     // times while the bell, the running command and the finish, which are per-tab and are
     // news, had nowhere left to go.
-    expect(read(), "a resting tab").toEqual({
-      glyph: "[ ]",
-      tone: "tone-muted",
-      said: null,
-    });
+    // A resting tab draws no marker at all (spec 048, the design's tabs), where it used to
+    // draw an empty `[ ]` to hold the slot.
+    expect(tabRow().querySelector('[role="tab"] [data-tab-activity]'), "a resting tab").toBeNull();
 
     // The ladder, in the order it is answered, each rung outranking the one below it.
     act(() =>
@@ -821,12 +786,14 @@ describe("zone 3, the terminal canvas", () => {
         },
       }),
     );
+    // A command running in the tab on screen outranks the finish and draws nothing: the
+    // pane's own header says Running, as the design's selected tab shows no glyph.
+    // `accessibility.dom.test.tsx` holds the running marker on a tab out of sight.
     await waitFor(() =>
-      expect(read(), "a command still running").toEqual({
-        glyph: "[…]",
-        tone: "tone-teal",
-        said: "Still running: cargo build",
-      }),
+      expect(
+        tabRow().querySelector('[role="tab"] [data-tab-activity]'),
+        "a command still running in the tab in front",
+      ).toBeNull(),
     );
 
     act(() =>
@@ -851,8 +818,19 @@ describe("zone 3, the terminal canvas", () => {
 
     // The marker beside it is machine vocabulary and stays monospaced, in the chrome's
     // own mono rather than the terminal's: the glyph vocabulary includes ✓ and ✗, and a
-    // user's shell font is not required to have either.
-    const marker = tab.querySelector<HTMLElement>("[data-tab-activity]")!;
+    // user's shell font is not required to have either. A resting tab draws none, so a
+    // state that has one is set first.
+    const paneId = firstPaneId();
+    act(() =>
+      useWorkspace.setState((s) => ({
+        panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, exited: true } },
+      })),
+    );
+    const marker = await waitFor(() => {
+      const found = tabRow().querySelector<HTMLElement>('[role="tab"] [data-tab-activity]');
+      if (!found) throw new Error("the exited tab drew no marker");
+      return found;
+    });
     expect(marker.style.fontFamily).toBe("var(--font-meta)");
   });
 
@@ -906,8 +884,11 @@ describe("zone 3, the terminal canvas", () => {
     // A utility now, and jsdom applies no stylesheet, so the class is what is asserted.
     expect(row.classList.contains("gap-0")).toBe(true);
 
-    // Both controls are still on screen and both are still outside the column they close,
-    // which is the claim that made them live on the edge in the first place.
+    // Both controls are drawn while their column is open (the band at rest is the tabs
+    // alone, spec 048), and both are outside the column they close, which is the claim
+    // that made them live on the edge in the first place.
+    act(() => toggleTerminalColumn("threads"));
+    act(() => toggleTerminalColumn("dock"));
     const band = document.querySelector<HTMLElement>(".terminal-band");
     if (!band) throw new Error("the Terminal surface drew no band");
     for (const id of ["terminal-threads-toggle", "terminal-dock-toggle"]) {

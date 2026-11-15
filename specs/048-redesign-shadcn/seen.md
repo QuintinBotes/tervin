@@ -891,3 +891,93 @@ What a person should look at first, in this order:
    workflows, notebooks, universal search) at 900 wide, and that a pick fills the pane and runs
    nothing.
 4. **The Threads column and the graph dock** (both from the palette), and the toasts.
+
+## The terminal pass: looked at, beside the design (2026-11-15)
+
+Every claim in this section was checked by eye: `pnpm screens` rendered the scenario, and the
+render was read beside `design/screens/<Name>.png`. The harness's own limits (no macOS title
+bar, Chromium for WKWebView, the DOM renderer for WebGL) are in `gaps.md` and are not
+differences.
+
+### Gates
+
+`pnpm exec vitest run --maxWorkers=4`: 5,369 of 5,370 pass; the one failure is the known
+`tests/e2e/app-launcher.test.ts` case. `pnpm typecheck`, `eslint ui/src tests/e2e
+--max-warnings 4` and `vite build` pass. The window was not opened: the screens are the harness's
+Chromium render, not WKWebView.
+
+### What moved, and where each control went
+
+- **The tab band holds the tabs and `+` only.** `⇧⌘E files` left it: the explorer is `⇧⌘E`
+  and the palette's existing "Toggle file explorer" row. "recording every line" is no longer
+  drawn at rest; the three refusals (a program owns the grid, not forming runs, recording runs
+  but not drawing them) still are. "show inspector" is `⌘B` and the palette row; the band draws
+  the control only while the inspector is open (to close it) or while it was asked for and the
+  window is too narrow (with the reason). The two column chevrons are drawn only while their
+  column is open, to close it; opening is the palette's "Show the Threads column" and "Show the
+  agent graph dock". The default-agent chip moved into the composer, drawn while its menu is
+  open, which `⇧⌘P` does; the composer's own profile picker is the pointer's route to the same
+  choice.
+- **The composer is one line at rest:** `❯`, a placeholder that says who a press reaches
+  ("Message <handle>" for a Thread that accepts input, "Describe a task for a new agent", or
+  "Write a line for this pane's prompt" on the terminal route), and at the right either Stop
+  (only where the runtime declares a turn can be interrupted) or the send chord. It opens to the
+  whole launcher on focus, and stays open while anything is typed, staged, held or refused, and
+  while the agent menu is up. **The design's `esc to interrupt` is not drawn: Escape interrupts
+  nothing in this product.** The route pair is folded away at rest; the placeholder states the
+  route in words until the box is focused, which is a narrowing of `docs/UNIVERSAL-INPUT.md`'s
+  "the pair is always on screen with the box" to "always on screen while the box is in use".
+- **No inset.** `main` draws no padding and no gap, so every surface runs to the window's edges.
+  `INSPECTOR_FIXED_CHROME` dropped the 42px it reserved for them (404 to 362), and the column
+  arithmetic in `columns.test.ts` moved with it.
+- **Bottom-anchored panes.** Until the buffer fills the grid once, `.xterm-screen` is offset by
+  `top` so the rows in use sit at the bottom. The grid keeps its full size (the shell is never
+  told a smaller one), the offset is zero on the alternate screen and once the buffer scrolls,
+  and it is written only when the count of empty rows changes. Not a transform: the element
+  holds the canvas.
+- **Tabs are named by their panes:** the program's title, else the pane's directory, else the
+  tab's own name (`.` is `makePane`'s "no directory yet" and is not a name). A split reads
+  `shop-api, shop-web`; the `·2` count is gone. A resting tab draws no glyph, and the tab in
+  front draws none for a running command (its pane header says Running). The close mark shows
+  under the pointer or the keyboard only, laid over the tab's trailing padding.
+- **The Block header reads `✓ exit 0 · 0.1 s`:** state, a middle dot, then the duration with a
+  space before the unit.
+- **The waiting block's items** are on `--attention-item`, the design's `rgba(255,255,255,.4)`
+  (a token in `theme.css`, listed in `theme.test.ts`'s `FROM_THE_SCREENS`).
+- **Row tints read `--terminal-card` first.** Under the light theme they read the old chrome's
+  `--tervin-well-card`, which stays dark, and every finished row was a black bar.
+
+### The owner's open question: a time on every output row
+
+Defaulted to the design: no time is drawn on an output row. The arrival time is still recorded
+and the element is still there; it is at opacity 0 and shows on hover, with its sentence
+("Tervin received this line at …") in the title. Reversing it is one rule in `base.css`
+(`.block-card-time { opacity: 0 }`).
+
+### Tests whose expectations changed, and why
+
+None was deleted. Each was rewritten to the new behaviour:
+
+- `app.zones.dom.test.tsx`: the inset and gap test became
+  `runs_the_surface_to_the_window_edges_with_no_inset_and_no_gap`; the explorer toggle test
+  became `opens_the_explorer_from_its_chord_now_that_the_band_carries_no_toggle`; the tab
+  marker ladder now starts with no marker and asserts no marker for a running command in the
+  tab in front; the face test sets an exited pane so there is a marker to read; the gutter test
+  opens both columns before finding their chevrons.
+- `surfaces/terminal/terminal.dom.test.tsx`, `readouts.dom.test.tsx`,
+  `app.inspectorrefusal.dom.test.tsx`: the chevrons and the inspector control are found only in
+  the states that draw them; the closing route is the control and the opening route is the
+  palette's toggle.
+- `composer.route`, `composer.destination`, `composer.queue`: the composer is focused first,
+  which is what opens it. `app.profilepicker.dom.test.tsx` and `accessibility.dom.test.tsx`
+  open the agent menu with its chord rather than a chip click.
+- `app.tabtitle.dom.test.tsx`: `follows_the_focused_pane_rather_than_whichever_shell_spoke_last`
+  became `names_every_pane_in_a_split_and_does_not_flicker_with_focus`.
+  `store.tabtitle.test.ts` gained the directory case and keeps the "Shell" fallback for `.`.
+- `terminal-altscreen.dom.test.tsx`, `app.integration.dom.test.tsx`: the resting note is absent
+  rather than "recording every line"; the refusal assertions are unchanged.
+- `blockheader.dom.test.tsx`: the duration reads `· 1.3 s` and follows the state.
+- `columns.test.ts`: the band's floor lost the chip (and now fits beside both columns at 900),
+  the well's measured column counts rose by three or four, and the inset term is zero.
+  `components.test.ts`'s pressed-control census lost `App.tsx`'s files toggle.
+  `contrast.composited.test.ts` names the stamp's opacity 0 and its hover.

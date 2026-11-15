@@ -1621,7 +1621,8 @@ describe("two things this pass found and did not build, recorded so they are not
         `anybody looking at it. A new name here needs the label to carry the state or ` +
         `the state to be drawn.`,
     ).toEqual([
-      "App.tsx",
+      // `App.tsx`'s tab-strip `files` toggle left in spec 048's terminal pass: the design's
+      // band holds tabs and `+` only, and the explorer is its chord and a palette row.
       // `ContextInspector.tsx`'s "Pin" / "Unpin" left this census in spec 048 phase 7: it
       // is a stock Button now, outside a scan of `className="btn`, and its label still
       // carries the state.
