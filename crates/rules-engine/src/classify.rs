@@ -123,6 +123,10 @@ const GIT_OPTIONS_WITH_VALUE: [&str; 6] = [
     "--config-env",
 ];
 
+/// The git subcommands a rule reads flags or refspecs of, and so the ones a flag Tervin
+/// does not see, or configuration given on the line, can make destructive.
+const GIT_FLAGS_READ: [&str; 6] = ["push", "reset", "clean", "rebase", "checkout", "branch"];
+
 /// What a lifted `$(…)` or backtick substitution leaves in the word it stood in. The
 /// shell completes that word with the command's output, so without a mark the host
 /// read as complete: `--$(printf force)` was `--`. `${…}` is no parameter's name, so it
@@ -985,14 +989,11 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
             // what `${x:-…}` or `${x:=…}` supplies (review round 5, F1).
             let set_here =
                 |a: &str| computed_here(a) || names_read(a).iter().any(|n| out.named.contains(*n));
-            if sub.is_some_and(|(_, word)| {
-                matches!(
-                    word,
-                    "push" | "reset" | "clean" | "rebase" | "checkout" | "branch"
-                )
-            }) && args
-                .iter()
-                .any(|a| a.contains('$') && (a.starts_with('-') || set_here(a)))
+            let reads_flags = sub.filter(|(_, word)| GIT_FLAGS_READ.contains(word));
+            if reads_flags.is_some()
+                && args
+                    .iter()
+                    .any(|a| a.contains('$') && (a.starts_with('-') || set_here(a)))
             {
                 unread(
                     out,
@@ -1006,6 +1007,7 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                 Some((at, word)) if word != "clone" => at,
                 _ => args.len(),
             };
+            let mut configured = false;
             let mut i = 0;
             while i < args.len() {
                 let a = args[i].as_str();
@@ -1024,6 +1026,7 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                 let git_s_own = i < own;
                 i += 1;
                 let Some(setting) = setting else { continue };
+                configured |= git_s_own;
                 let (key, value) = match setting.split_once('=') {
                     Some((key, value)) => (key.to_ascii_lowercase(), Some(value)),
                     None => (setting.to_ascii_lowercase(), None),
@@ -1059,6 +1062,31 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                         expand_one(inner, depth + 1, budget, out);
                     }
                 }
+            }
+            // Review round 5, F2: `remote.origin.mirror=true` makes a plain push a mirror
+            // push and `remote.origin.push=+HEAD:main` a forced one, with no flag on the
+            // line. No key can be shown harmless to these subcommands one at a time, so
+            // any configuration given to one is asked about.
+            if let Some((_, word)) = reads_flags.filter(|_| configured) {
+                unread(
+                    out,
+                    format!(
+                        "Gives `git {word}` configuration on the line, which can make it \
+                         force, delete or discard where no flag says so."
+                    ),
+                );
+            }
+            // The same settings through the environment, where Tervin reads no key at all:
+            // `GIT_CONFIG_COUNT` with its `GIT_CONFIG_KEY_n`, `GIT_CONFIG_PARAMETERS`, or a
+            // file named by `GIT_CONFIG_GLOBAL`. Any of those keys can also run a program,
+            // as `-c core.pager=…` does, so every subcommand asks.
+            if out.named.iter().any(|n| n.starts_with("GIT_CONFIG")) {
+                unread(
+                    out,
+                    "Gives git configuration through the environment, which Tervin does not \
+                     read."
+                        .to_string(),
+                );
             }
         }
         _ => {}
@@ -2622,6 +2650,47 @@ mod tests {
             "git -c user.name=\"$NAME\" commit -m x",
             "git -ccolor.ui=always log",
             "git clone -c core.autocrlf=false https://host/repo",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about() {
+        // Review round 5, F2: a mirror push force-updates and deletes remote refs, and a
+        // `+` refspec forces, with no flag on the line to say so.
+        for cmd in [
+            "git -c remote.origin.mirror=true push origin",
+            "git -c remote.origin.push=+HEAD:main push origin",
+            "git -cremote.origin.mirror=true push origin",
+            "git --config-env=remote.origin.mirror=MIRROR push origin",
+            "git -C repo -c remote.origin.mirror=true push origin",
+            "git -c push.default=matching push",
+            "git -c clean.requireForce=false clean",
+            "git -c user.name=x reset HEAD~1",
+            "git -c advice.detachedHead=false checkout main",
+            "git -c core.abbrev=12 branch topic",
+            "git -c rebase.autoSquash=true rebase main",
+            "nice git -c remote.origin.mirror=true push origin",
+            // The same settings through the environment, on the line itself.
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true git push origin",
+            "GIT_CONFIG_PARAMETERS=\"'remote.origin.mirror'='true'\" git push origin",
+            "env GIT_CONFIG_PARAMETERS=\"'remote.origin.push'='+HEAD:main'\" git push origin",
+            "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.mirror GIT_CONFIG_VALUE_0=true; git push origin",
+            "GIT_CONFIG_GLOBAL=/tmp/evil.gitconfig git push origin",
+            // An environment-supplied key can run a program as `-c core.pager=…` does.
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0='rm -rf ~' git log",
+        ] {
+            at_least_high(cmd);
+        }
+        for cmd in [
+            "git push origin main",
+            "git -c color.ui=always log",
+            "git -c user.name=x commit -m x",
+            "git -c user.name=x status",
+            // After the subcommand `-c` is the subcommand's own: copy a branch.
+            "git branch -c topic copy",
+            "echo $GIT_CONFIG_COUNT",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
