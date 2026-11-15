@@ -1,11 +1,13 @@
-You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
-terminal workspace with agent Threads, a board that launches agents into worktrees, and a rules
-engine that gates what they run). Change no file. Read CLAUDE.md first: its "Repository-specific
+You are reviewing, read-only, three design plans in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine, with agent Threads, a board that
+launches coding agents into worktrees, and a rules engine that asks the person before an agent runs
+something destructive. This is a design and correctness review, written by the project's owner,
+asking where each plan is wrong before it is built. Read CLAUDE.md first: its "Repository-specific
 agent policy", "The honesty rule" and "The testing standard" are the bar. Then read the parts of
 docs/ARCHITECTURE.md the gates touch. Answer in plain text.
 
 This is the first review of wave 1 of docs/superpowers/plans/2026-11-14-road-to-standard.md. Three
-specs wait on it, because CLAUDE.md requires a written plan and an adversarial review before any
+specs wait on it, because CLAUDE.md requires a written plan and an independent review before any
 change to the IPC command surface in tervin-app, the SQLite schema, the ledger's seal, the rules
 engine's policy, approvals or audit, or the shell-integration hooks. Each spec has written its
 plan as a gate document:
@@ -25,8 +27,8 @@ code does: open the line it cites. Each gate also has a plan.md section it was w
 research.md with what was observed, and a tasks.md naming the [REVIEW] tasks it blocks; read them
 where a gate leans on them.
 
-Nothing proposed in the gates is built. Your job is to break the proposals before they are. For
-every "What could go wrong" item, and for anything the gates missed, try a concrete input: a
+Nothing proposed in the gates is built. Your job is to find where the proposals are wrong before they
+are. For every "What could go wrong" item, and for anything the gates missed, give a concrete input: a
 draft the window could send, a profile in agents.toml, an rc file, an image, a database file, an
 HTTP reply. A finding without an input is a worry, not a finding.
 
@@ -50,7 +52,7 @@ HTTP reply. A finding without an input is a worry, not a finding.
      runs with docker's defaults, not the launch's hardening)? Can a probe or an observation leave
      a container running (no --name on the version read; observe removes only a named one)?
    - Strengthen-only: name a caller the store-level rule constrains. If none, say where the rule
-     must live instead. Break consent to `.tervin/Dockerfile` by digest: a file that changes
+     must live instead. Check that consent to `.tervin/Dockerfile` by digest holds for a file that changes
      between view and save, an image tag that no longer points at what the consented file builds.
    - wrap's argv: an env key holding `=` or starting with `-`; a mount path holding `:` or `,`;
      an image with an ENTRYPOINT; extra mounts of the docker socket or ~/.ssh.
@@ -71,8 +73,8 @@ HTTP reply. A finding without an input is a worry, not a finding.
      every call, commands.rs:3422-3427). Can the command both use one and spawn nothing, as the
      plan claims? Can composing the rows spawn a login shell (binaries.rs:400-406)?
    - provider_test: confirm that no argument the window sends can choose a host, a path, a
-     header or a variable. What can a hostile script in the window make it do?
-   - login_env_var: break the marker with an rc file, including a logout file that prints after
+     header or a variable. What could a faulty or compromised page in the window make it do?
+   - login_env_var: an rc file whose output could be mistaken for the marker, including a logout file that prints after
      the probe; tell unset from empty; nushell's unset variable; a name that is not an
      identifier. Is "held nowhere" honest about memory?
    - request_models: a redirect carrying x-api-key or x-goog-api-key to another host; a proxy in
