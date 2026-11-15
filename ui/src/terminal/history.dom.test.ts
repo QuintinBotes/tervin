@@ -258,6 +258,41 @@ describe("spec 049: every transition keeps the history true", () => {
     expect(lines(cards()[0])).toEqual(["y".repeat(200)]);
   });
 
+  it("a_height_only_resize_mid_release_still_cards_every_row_the_clear_drops", async () => {
+    // A full buffer, so a shorter grid holds fewer rows and xterm trims its top: every row left
+    // moves up, and the width never changes. The sliced read must take its rows from where they
+    // are after the move, so the clear drops only rows a card holds.
+    const { term, clears } = pane(3_000);
+    let out = "";
+    for (let i = 1; i <= 4_000; i++) out += `row ${i}\r\n`;
+    const done = write(term, out + prompt());
+    // The parse reaches the mark in one turn and the read takes a slice a turn after it.
+    for (let turn = 0; turn < 100 && term.buffer.active.baseY === 0; turn++) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    term.resize(80, 12);
+    await done;
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.carded).toEqual(clears[0]?.dropped);
+    expect(clears[0]?.carded.at(-1)).toBe("row 4000");
+  });
+
+  it("a_width_resize_mid_release_still_cards_every_row_the_clear_drops", async () => {
+    // Lines that wrap, so a narrower grid reflows them onto more rows and every row below moves.
+    const { term, clears } = pane(3_000);
+    let out = "";
+    for (let i = 1; i <= 1_500; i++) out += `${"w".repeat(100)} ${i}\r\n`;
+    const done = write(term, out + prompt());
+    for (let turn = 0; turn < 100 && term.buffer.active.baseY === 0; turn++) {
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    term.resize(40, 24);
+    await done;
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.carded).toEqual(clears[0]?.dropped);
+    expect(clears[0]?.carded.at(-1)).toBe(`${"w".repeat(100)} 1500`);
+  });
+
   it("a_block_longer_than_the_scrollback_says_its_head_was_trimmed", async () => {
     // A scrollback of 20 rows and 100 lines of output: the grid has already let the prompt
     // row go when the next prompt releases the command. The card holds what is left and says

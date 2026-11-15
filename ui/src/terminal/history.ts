@@ -342,19 +342,24 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
       return false;
     }
     // Too many rows for one turn: the parser waits on this promise, so no output moves the
-    // buffer while it is read. A resize re-wraps it and restarts the read. ⌘K is not output
-    // either: it clears the grid at once, and `getLine` past the new end still answers with
-    // the rows that were there, so the read stops and publishes none of them.
+    // buffer while it is read. A resize can: a reflow, or a shorter grid trimming the top of a
+    // full buffer, which changes no width. xterm moves a marker with its row, so one on the
+    // cursor line says whether the rows read are still where they were read; if not, the read
+    // restarts. ⌘K is not output either: it clears the grid at once, and `getLine` past the
+    // new end still answers with the rows that were there, so the read stops and publishes
+    // none of them.
     const started = generation;
     reading = (async () => {
       for (;;) {
-        const cols = term.cols;
-        const segs = segments(cursorLine());
+        const to = cursorLine();
+        const anchor = term.registerMarker(0);
+        const moved = () => anchor !== undefined && (anchor.isDisposed || anchor.line !== to);
+        const segs = segments(to);
         const read = new Map<string, CardRow[]>();
         for (const s of segs) {
           for (const [a, b] of [[s.from, s.out], [s.out, s.to]] as const) {
             const lines: CardRow[] = [];
-            for (let y = a; y < b && term.cols === cols && generation === started; ) {
+            for (let y = a; y < b && !moved() && generation === started; ) {
               let next = Math.min(b, y + SLICE_ROWS);
               // A chunk ends where a logical line begins, so the chunks concatenate exactly.
               while (next < b && term.buffer.active.getLine(next)?.isWrapped) next += 1;
@@ -365,13 +370,15 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
             read.set(`${a}:${b}`, lines);
           }
         }
+        const stale = moved();
+        anchor?.dispose();
         if (generation !== started) {
           reading = null;
           // The records of the commands ⌘K removed go with them; a closed pane has nothing to end.
           if (byPane.get(paneId) === history) finishRelease(toCards(segs, () => []), true);
           return false as const;
         }
-        if (term.cols !== cols) continue;
+        if (stale) continue;
         finishRelease(toCards(segs, (from, end) => read.get(`${from}:${end}`) ?? []));
         reading = null;
         return false as const;
