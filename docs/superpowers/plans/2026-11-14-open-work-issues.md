@@ -44,7 +44,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H12 | #156 Reverting a hunk by index can discard a different hunk | bug | US5.3 |
 | H13 | ~~#157 Previewing a launch runs `git fetch --all`, absent from the outbound list~~ **(fixed: the launch fetches, the preview does not, and the fetch is listed)** | bug, honesty | US6.1 |
 | H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded | bug | US6.2, US6.3 |
-| H15 | #159 One blocked PTY write freezes every pane on the daemon connection | bug | US7.1 |
+| H15 | ~~#159 One blocked PTY write freezes every pane on the daemon connection~~ **(fixed: a writer thread per pane, and input past the bound is refused)** | bug | US7.1 |
 | H16 | Synchronized output can be held forever and grow without limit **(built, unreviewed)** | bug | US7.2 |
 | H17 | #160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry | bug | US7.3, US7.4 |
 | H18 | #161 The shell hooks emit raw `$PWD`, and a Block's exit status can be forged from the stream | bug, security | US8 |
