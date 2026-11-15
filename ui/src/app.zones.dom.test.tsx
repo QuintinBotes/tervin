@@ -807,7 +807,7 @@ describe("zone 3, the terminal canvas", () => {
     expect(read().tone).toBe("tone-amber");
   });
 
-  it("sets_a_tab_label_in_the_interface_face_and_its_marker_in_the_chromes_own_mono", async () => {
+  it("sets_a_tab_label_in_the_interface_face_and_its_marker_in_the_interfaces_own_mono", async () => {
     await mountApp();
     const tab = tabRow().querySelector<HTMLElement>('[role="tab"]')!;
 
@@ -816,9 +816,9 @@ describe("zone 3, the terminal canvas", () => {
     expect(tab.style.fontFamily, "the tab label is still in the terminal's face").toBe("");
     expect(tab.style.fontSize).toBe("");
 
-    // The marker beside it is machine vocabulary and stays monospaced, in the chrome's
-    // own mono rather than the terminal's: the glyph vocabulary includes ✓ and ✗, and a
-    // user's shell font is not required to have either. A resting tab draws none, so a
+    // The marker beside it is machine vocabulary and stays monospaced, in the interface's
+    // own mono (Geist Mono) ahead of the terminal's: the glyph vocabulary includes ✓ and
+    // ✗, and a user's shell font is not required to have either. A resting tab draws none, so a
     // state that has one is set first.
     const paneId = firstPaneId();
     act(() =>
@@ -831,7 +831,7 @@ describe("zone 3, the terminal canvas", () => {
       if (!found) throw new Error("the exited tab drew no marker");
       return found;
     });
-    expect(marker.style.fontFamily).toBe("var(--font-meta)");
+    expect(marker.style.fontFamily).toBe('"Geist Mono", var(--font-mono)');
   });
 
   it("draws_the_well_as_its_column_with_no_corner_and_no_resting_border", async () => {

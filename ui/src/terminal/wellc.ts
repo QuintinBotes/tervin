@@ -192,7 +192,7 @@ export function runsOfLine(
         // Inverse is resolved here rather than in CSS: the pair is what the renderer swaps
         // and a span cannot say "whatever the two are, the other way round".
         fg: inverse ? bg : fg,
-        bg: inverse ? (fg ?? "var(--tervin-well-ink)") : bg,
+        bg: inverse ? (fg ?? "var(--terminal-foreground)") : bg,
         bold: cell.isBold() !== 0,
         dim: cell.isDim() !== 0,
         italic: cell.isItalic() !== 0,

@@ -59,7 +59,6 @@ import { resolve } from "node:path";
 import { Terminal } from "@xterm/xterm";
 import type { IDecorationOptions } from "@xterm/xterm";
 import { installMeasuredCell } from "../app.harness";
-import { CHROMES, applyChrome } from "../design/themes";
 import {
   MAX_CARDS,
   MAX_ROW_TINTS,
@@ -159,11 +158,15 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  // The card's fill is read off the properties `applyChrome` writes, because xterm takes
-  // a `#RRGGBB` string and a `var()` is not one. Without a chrome applied there is no
-  // colour to read and the registry declines to tint, which is a state this file also
-  // asserts on rather than one it stumbles into.
-  applyChrome(CHROMES[0]!, document.documentElement);
+  // The card's fill is read off theme tokens, because xterm takes a `#RRGGBB` string and a
+  // `var()` is not one. jsdom loads no stylesheet, so the dark values `design/theme.css`
+  // gives them are written inline. Without them there is no colour to read and the registry
+  // declines to tint, which is a state this file also asserts on rather than one it
+  // stumbles into.
+  const root = document.documentElement.style;
+  root.setProperty("--terminal-card", "#090d16");
+  root.setProperty("--success", "#4ade80");
+  root.setProperty("--destructive", "#f87171");
 });
 
 afterEach(() => {
@@ -318,11 +321,11 @@ describe("opening a Block's card", () => {
     term.dispose();
   });
 
-  it("declines_to_tint_when_no_chrome_has_written_a_card_colour", async () => {
+  it("declines_to_tint_when_no_theme_has_written_a_card_colour", async () => {
     // The honest answer to "there is no colour to draw this in", and the state a card
-    // would be opened in if the registry ran before `applyChrome`. The header still
+    // would be opened in if the registry ran before the theme loaded. The header still
     // draws, because it colours itself from the stylesheet rather than from a string.
-    document.documentElement.style.removeProperty("--tervin-well-card");
+    document.documentElement.style.removeProperty("--terminal-card");
     const { term } = terminal();
     await write(term, `${PROMPT_START}$ ${PROMPT_END}ls\r\n`);
     openCard(term, "block-1", markHere(term), meta("ls"));
@@ -401,7 +404,7 @@ describe("a diff's rows inside a Block", () => {
 
     const grounds = cardsOn(term)[0]!.tints.map((tint) => tint.backgroundColor!);
     expect(grounds).toHaveLength(diff.length + 1);
-    const card = property("--tervin-well-card");
+    const card = property("--terminal-card");
     // The prompt row, the `diff --git` line, the hunk header and the context line: the
     // card's own fill and nothing else. A ground on the `diff --git` row would be Tervin
     // colouring a file name as a change to it.
@@ -411,10 +414,10 @@ describe("a diff's rows inside a Block", () => {
     // state colour*, which is the design's 14% measured rather than the module's own
     // arithmetic restated: the composite is opaque because xterm's `backgroundColor` takes
     // `#RRGGBB` and the renderer masks any alpha off regardless.
-    for (const ratio of travelled(card, grounds[4]!, property("--tervin-well-red"))) {
+    for (const ratio of travelled(card, grounds[4]!, property("--destructive"))) {
       expect(ratio).toBeCloseTo(0.14, 2);
     }
-    for (const ratio of travelled(card, grounds[5]!, property("--tervin-well-green"))) {
+    for (const ratio of travelled(card, grounds[5]!, property("--success"))) {
       expect(ratio).toBeCloseTo(0.14, 2);
     }
     expect(grounds[4]).not.toBe(grounds[5]);
@@ -431,7 +434,7 @@ describe("a diff's rows inside a Block", () => {
     openCard(term, "block-1", term.registerMarker(-2)!, meta("git diff"));
     extendCard("block-1", 3);
 
-    const card = property("--tervin-well-card");
+    const card = property("--terminal-card");
     // Three rows, and the third of them is the cursor's: empty, inside the hunk, so a
     // context line as far as anything can see.
     expect(cardsOn(term)[0]!.tints.map((t) => t.backgroundColor)).toEqual([card, card, card]);
@@ -442,7 +445,7 @@ describe("a diff's rows inside a Block", () => {
     const grounds = cardsOn(term)[0]!.tints.map((tint) => tint.backgroundColor!);
     expect(grounds).toHaveLength(4);
     expect(grounds[2], "the row was left with the ground it had while it was empty").not.toBe(card);
-    for (const ratio of travelled(card, grounds[2]!, property("--tervin-well-green"))) {
+    for (const ratio of travelled(card, grounds[2]!, property("--success"))) {
       expect(ratio).toBeCloseTo(0.14, 2);
     }
     // And one tint per row still, which is what makes the re-read a correction rather than
@@ -468,7 +471,7 @@ describe("a diff's rows inside a Block", () => {
     extendCard("block-2", 2);
     closeCard("block-2", "succeeded", 20, null);
 
-    const card = property("--tervin-well-card");
+    const card = property("--terminal-card");
     const second = cardsOn(term).find((c) => c.blockId === "block-2")!;
     expect(second.tints.map((tint) => tint.backgroundColor)).toEqual([card, card]);
     term.dispose();
@@ -612,22 +615,21 @@ describe("when each of a Block's rows reached this window", () => {
       throw new Error(`${file} was not found from ${process.cwd()}`);
     };
     const pane = read("components/TerminalPane.tsx");
-    const css = read("design/base.css");
+    const css = read("design/tervin/app.css");
 
-    expect(pane).toContain(
-      '"var(--dc-5) var(--sp-7) var(--sp-7) calc(var(--sp-7) + 3px)"',
-    );
+    expect(pane).toContain('"14px 16px 16px calc(16px + 3px)"');
     for (const source of [pane, css, read("terminal/blockcards.ts")]) {
       expect(source).not.toContain("--block-card-gutter");
       expect(source).not.toContain("--block-card-stamp");
     }
     const rule = (selector: string): string => {
       const found = new RegExp(`\\n${selector.replace(".", "\\.")} \\{([^}]*)\\}`).exec(css);
-      if (!found) throw new Error(`base.css has no rule for ${selector}`);
+      if (!found) throw new Error(`tervin/app.css has no rule for ${selector}`);
       return found[1]!.replace(/\/\*[\s\S]*?\*\//g, "");
     };
-    expect(rule(".block-card-accent")).toMatch(/\bleft: -3px;/);
-    expect(rule(".block-card-accent")).toMatch(/\bwidth: 3px;/);
+    // The bar itself is hidden by `cards.css`; its three pixels stay, as the card box's
+    // leading edge, so the box starts where the bar did.
+    expect(rule(".block-card-box")).toMatch(/\bleft: -3px;/);
     // And the figure is anchored to the grid's last column, not to a column of its own.
     expect(rule(".block-card-time")).toMatch(/\bright: 0;/);
     expect(rule(".block-card-time")).not.toMatch(/(?:^|\s)left:/);

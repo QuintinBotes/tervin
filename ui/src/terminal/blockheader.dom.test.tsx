@@ -73,17 +73,16 @@ describe("the Block card's header", () => {
     // **This test used to be `draws_the_role_pair_only_for_a_block_a_thread_ran` and its
     // claim is overturned by R5.** It required the word `agent` in grey for every Block a
     // Thread ran, which is not a role: it is "an agent, and we cannot say which". A role
-    // is now drawn from a role or not at all, and the colour comes from the role's own
-    // class rather than from anything this row writes.
+    // is now drawn from a role or not at all. Role hues went in phase 7: a role is its
+    // glyph and its word, so neither element carries a per-role class.
     draw({ role: { icon: "tester", label: "Tester" } });
     const label = screen.getByText("Tester");
-    expect(label.className).toContain("glow-role-tester");
+    expect(label.className).toBe("block-card-role");
     // The avatar is a picture beside the word rather than the word itself, which is why
-    // it is hidden from the accessibility tree. It carries the same class, because the
-    // design fills it with the role's colour and it fills in `currentColor`.
+    // it is hidden from the accessibility tree.
     const avatar = document.querySelector(".block-card-avatar");
     expect(avatar?.getAttribute("aria-hidden")).toBe("true");
-    expect(avatar?.className).toContain("glow-role-tester");
+    expect(avatar?.querySelector("svg")).not.toBeNull();
   });
 
   it("draws_no_role_element_at_all_for_a_block_that_has_no_role_behind_it", () => {

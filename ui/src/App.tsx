@@ -368,7 +368,7 @@ const WELL_MIN_COLUMNS = 80;
  * Everything between the window edge and the well that is there whatever the user has
  * configured, in pixels.
  *
- * `--inspector-w` at 330, then the pane's own `--sp-3` on each side, the two 1px well
+ * `--inspector-w` at 330, then the pane's own 8px on each side, the two 1px well
  * borders and xterm's 14px scrollbar gutter (32). Zone 2 had 14px of padding and a 14px
  * gap, 42 more, until spec 048 ran every surface to the window's edges.
  *
@@ -1288,7 +1288,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
       aria-modal="true"
       aria-label={t("app.tabClose.label")}
       onClick={dismiss}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+      style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
         className="overlay-surface col"
@@ -1298,15 +1298,15 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderBottom: "1px solid var(--border)",
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Close “{pending.title}”?</strong>
         </div>
 
-        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+        <div style={{ padding: "16px", overflow: "auto" }}>
           {pending.running.length > 0 && (
             <>
               <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
@@ -1315,11 +1315,11 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               <pre
                 className="mono selectable"
                 style={{
-                  margin: "var(--sp-5) 0 0",
-                  padding: "var(--sp-4)",
-                  background: "var(--tervin-bg)",
-                  border: "1px solid var(--tervin-line)",
-                  borderRadius: "var(--radius-button)",
+                  margin: "12px 0 0",
+                  padding: "10px",
+                  background: "var(--background)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "8px",
                   maxHeight: 180,
                   overflow: "auto",
                   fontSize: "var(--font-mono-size)",
@@ -1337,7 +1337,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
               <p
                 className="meta"
                 style={{
-                  margin: pending.running.length > 0 ? "var(--sp-5) 0 0" : 0,
+                  margin: pending.running.length > 0 ? "12px 0 0" : 0,
                   textWrap: "pretty",
                 }}
               >
@@ -1352,7 +1352,7 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
                 <p
                   key={reason}
                   className="meta dim"
-                  style={{ margin: "var(--sp-3) 0 0", textWrap: "pretty" }}
+                  style={{ margin: "8px 0 0", textWrap: "pretty" }}
                 >
                   {reason}
                 </p>
@@ -1364,8 +1364,8 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <span className="meta grow">{t("app.tabClose.ends")}</span>
@@ -1431,8 +1431,8 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
           flex: "none",
           minHeight: 0,
           display: "flex",
-          borderRight: onLeft ? "1px solid var(--tervin-line)" : undefined,
-          borderLeft: onLeft ? undefined : "1px solid var(--tervin-line)",
+          borderRight: onLeft ? "1px solid var(--border)" : undefined,
+          borderLeft: onLeft ? undefined : "1px solid var(--border)",
         }}
       >
         <FileExplorer where={where} />
@@ -1504,7 +1504,7 @@ function ConnectionsOverlay() {
       aria-label="Connections"
       tabIndex={-1}
       onClick={() => s.setConnections(false)}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-6)", zIndex: 150 }}
+      style={{ display: "grid", placeItems: "center", padding: "13px", zIndex: 150 }}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -1518,8 +1518,8 @@ function ConnectionsOverlay() {
           className="row"
           style={{
             flex: "none",
-            padding: "var(--sp-2) var(--sp-3)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "6px 8px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <div className="grow" />
@@ -1697,7 +1697,7 @@ function ColumnHandle({
  * a region inserted together with its own first text is announced by no screen reader
  * reliably. So the waiting sentence needs a host that is always there, and an ordinary
  * empty element cannot be it — the top bar is a flex row with a gap, and a zero-width
- * child would open a `--sp-3` hole in the bar for as long as nothing was waiting.
+ * child would open an 8px hole in the bar for as long as nothing was waiting.
  *
  * Taken out of flow and clipped to a pixel, which is the one shape that costs no layout
  * and stays in the tree: `display: none` and `visibility: hidden` both remove it, and
@@ -1827,8 +1827,8 @@ function dropIndex(from: number, target: number, before: boolean): number {
 function insertionLine(before: boolean, vertical: boolean): string {
   const offset = before ? "2px" : "-2px";
   return vertical
-    ? `inset 0 ${offset} 0 0 var(--tervin-accent)`
-    : `inset ${offset} 0 0 0 var(--tervin-accent)`;
+    ? `inset 0 ${offset} 0 0 var(--primary)`
+    : `inset ${offset} 0 0 0 var(--primary)`;
 }
 
 /**
@@ -2040,8 +2040,8 @@ export function TabStrip({
               flex: "none",
               minHeight: 0,
               overflow: "auto",
-              padding: "var(--sp-2) 0",
-              gap: "var(--sp-0)",
+              padding: "6px 0",
+              gap: "2px",
             }
           : { flex: "none" }
       }
@@ -2168,7 +2168,7 @@ export function TabStrip({
                 // shuffle every tab after it sideways — height and inset both, which is
                 // why they moved together when the tab's did.
                 height: "var(--tabstrip-h)",
-                padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
+                padding: vertical ? "0 8px" : "0 12px",
                 flex: "none",
                 minWidth: 0,
                 // No fill behind the field. It had one while the selected tab had one
@@ -2221,20 +2221,20 @@ export function TabStrip({
                   flex: 1,
                   minWidth: 0,
                   // The accent border, which is the whole of the field's chrome. The
-                  // fill and the ink are the element rule's in `base.css` and were
+                  // fill and the ink are the element rule's in `tervin/app.css` and were
                   // repeated here; the corner was a `2` on no scale this product has,
-                  // and dropping it lets the field take `--radius-button` like every
-                  // other input.
-                  border: "1px solid var(--tervin-accent)",
+                  // and dropping it lets the field take the element rule's corner like
+                  // every other input.
+                  border: "1px solid var(--primary)",
                   // The face comes from `.mono`, which carries the ligature setting
                   // too. Only the size is set here: a form control inherits neither
                   // from the strip around it.
-                  fontSize: "var(--text-meta)",
+                  fontSize: "11.5px",
                   // The inline rung, in a 36px strip. It was `calc(--tabstrip-h - 8px)`
                   // — 21, a height derived from the strip rather than chosen, and one
                   // pixel off the rung the rest of the product's small controls sit on.
-                  padding: "0 var(--sp-1)",
-                  height: "var(--h-28)",
+                  padding: "0 4px",
+                  height: "28px",
                 }}
               />
             </div>
@@ -2337,7 +2337,7 @@ export function TabStrip({
               // would shift while the pointer moved.
               boxShadow:
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
-              ...(vertical ? { justifyContent: "flex-start", margin: "0 var(--sp-2)" } : {}),
+              ...(vertical ? { justifyContent: "flex-start", margin: "0 6px" } : {}),
             }}
           >
             {/* One slot, five things it can say, in the order they need answering.
@@ -2367,8 +2367,8 @@ export function TabStrip({
                 // The chrome's own mono, not the terminal's. `--font-mono` is whatever
                 // face the user chose for their shell and the vocabulary here includes
                 // ✓ and ✗, neither of which a shell font is required to carry.
-                fontFamily: "var(--font-meta)",
-                fontSize: "var(--text-chip)",
+                fontFamily: '"Geist Mono", var(--font-mono)',
+                fontSize: "10.5px",
                 // Three advances of the chrome's own mono, held whatever is in them.
                 // ✓ and ✗ are absent from both bundled faces — `design/glyphs.test.ts`
                 // records which — so they fall to the system face and arrive at a
@@ -2419,7 +2419,7 @@ export function TabStrip({
               <span
                 className="dim"
                 title={t("app.tabTitle.typed")}
-                style={{ flex: "none", fontSize: "var(--text-chip)" }}
+                style={{ flex: "none", fontSize: "10.5px" }}
               >
                 pinned
               </span>
@@ -2475,7 +2475,7 @@ export function TabStrip({
                 // Shown under the pointer or the keyboard only: the design's selected tab
                 // carries no cross either.
                 visibility: hovered === tab.id ? "visible" : "hidden",
-                color: "var(--tervin-muted)",
+                color: "var(--muted-foreground)",
                 // A span's cursor is the text caret and a button's is the arrow. This is
                 // a control, so it takes the arrow; base.css carries its hover, which an
                 // inline style cannot express.
@@ -2612,7 +2612,7 @@ function TabMenu({
         left: Math.min(x, window.innerWidth - 180),
         top: Math.min(y, window.innerHeight - items.length * 26 - 16),
         minWidth: 160,
-        padding: "var(--sp-1) 0",
+        padding: "4px 0",
         zIndex: 300,
       }}
     >
@@ -2624,12 +2624,11 @@ function TabMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The default rung, read rather than written: a menu item is a control and
-            // spec 20.9 pins the set it may be one of.
-            height: "var(--h-32)",
-            padding: "0 var(--sp-6)",
-            fontSize: "var(--text-control)",
-            color: "var(--tervin-ink)",
+            // The default control height: a menu item is a control.
+            height: "32px",
+            padding: "0 13px",
+            fontSize: "12.5px",
+            color: "var(--foreground)",
             textAlign: "left",
           }}
         >
@@ -2683,7 +2682,7 @@ function TabMenu({
  * sentences that say Tervin is **not** recording keep the treatment they had, because
  * each is a capability being withdrawn and that is the whole reason this note exists.
  * The resting one keeps its words — the state is not removed and the claim is not
- * hedged — and gives up the shout: lower case, no tracking, `--tervin-dim`.
+ * hedged — and gives up the shout: lower case, no tracking, `--muted-foreground`.
  *
  * A weight told by case alone is a state told by styling, which `DESIGN.md` refuses
  * everywhere it is the *only* carrier. It is not the only carrier here: all three
@@ -2748,7 +2747,7 @@ function RecordingNote() {
         // on the row rather than something in it, and a size that changed with the state
         // would move the tab beside it every time a program took the grid.
         fontFamily: "var(--font-mono)",
-        fontSize: "var(--text-chip)",
+        fontSize: "10.5px",
         // Case and tracking are the mark, and what they mark is a refusal. All three
         // states wore this, which made the loudest text in zone 3 the one that is true
         // essentially always — `RECORDING EVERY LINE` beside a tab name truncated to make
@@ -2758,7 +2757,7 @@ function RecordingNote() {
         // Muted rather than dim while a refusal is up, and dim while it is not: the two
         // states that say Tervin is *not* recording are the ones worth reading, and the
         // resting one is a caption nobody needs to find.
-        color: refusing ? "var(--tervin-muted)" : "var(--tervin-dim)",
+        color: refusing ? "var(--muted-foreground)" : "var(--muted-foreground)",
         whiteSpace: "nowrap",
       }}
     >
@@ -2774,7 +2773,7 @@ function RecordingNote() {
  * headless browser, so nothing can ask how wide a row came out; the alternative to
  * estimating is a fixed count that is wrong at every width but one. Measured off the
  * design instead: labels in `DEFAULT_BINDINGS` run 8 to 19 characters and average 14,
- * which at `--text-meta` in the interface face is around 90px, plus a two-glyph cap and
+ * which at 11.5px in the interface face is around 90px, plus a two-glyph cap and
  * the gap between the pair.
  *
  * Being wrong is bounded in both directions and silent in neither: too generous and the
@@ -2879,16 +2878,16 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
       className="row"
       data-testid="key-hints"
       style={{
-        height: "var(--keyhint-h)",
+        height: "32px",
         flex: "none",
-        padding: "0 var(--sp-6)",
+        padding: "0 13px",
         // A rule, and therefore `--line`. This band sits directly on the status rail,
         // so its top edge and the rail's are two hairlines a few pixels apart: they
         // have to be the same colour or the pair reads as a mistake.
-        borderTop: "1px solid var(--tervin-line)",
-        gap: "var(--sp-6)",
-        fontSize: "var(--text-meta)",
-        color: "var(--tervin-muted)",
+        borderTop: "1px solid var(--border)",
+        gap: "13px",
+        fontSize: "11.5px",
+        color: "var(--muted-foreground)",
         overflow: "hidden",
         whiteSpace: "nowrap",
       }}
@@ -2898,7 +2897,7 @@ export function KeyHintBar({ keymap }: { keymap: Keymap }) {
           key={binding.id}
           className="row"
           data-testid={`key-hint-${binding.id}`}
-          style={{ gap: "var(--sp-1)", flex: "none" }}
+          style={{ gap: "4px", flex: "none" }}
         >
           <kbd>{formatChord(binding.keys)}</kbd>
           {binding.label}
@@ -3118,17 +3117,17 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
       data-testid="clipboard-request"
       className="row"
       style={{
-        padding: "var(--sp-2) var(--sp-6)",
-        background: "var(--tervin-block-hover)",
-        fontSize: "var(--text-meta)",
-        gap: "var(--sp-2)",
+        padding: "6px 13px",
+        background: "var(--accent)",
+        fontSize: "11.5px",
+        gap: "6px",
         flexWrap: "wrap",
       }}
     >
       <span className="dot dot-amber" aria-hidden="true" />
       <span
         className="col grow"
-        style={{ textWrap: "pretty", minWidth: 240, gap: "var(--sp-1)" }}
+        style={{ textWrap: "pretty", minWidth: 240, gap: "4px" }}
       >
         <span>
           A program on {where} asked to write {request.bytes} bytes to the clipboard.
@@ -3139,7 +3138,7 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
         </span>
         {caveat && <span className="meta">{caveat}</span>}
       </span>
-      <label className="row" style={{ gap: "var(--sp-1)", cursor: "pointer" }}>
+      <label className="row" style={{ gap: "4px", cursor: "pointer" }}>
         <input
           type="checkbox"
           data-testid="clipboard-remember"

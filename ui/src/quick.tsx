@@ -19,7 +19,7 @@ import React, { useEffect, useLayoutEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./design/fonts.css";
 import "./design/tailwind.css";
-import "./design/legacy.css";
+import "./design/app.css";
 import { TerminalPane } from "./components/TerminalPane";
 import { applyTheme, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";

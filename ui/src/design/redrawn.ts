@@ -100,12 +100,14 @@ export function isRedrawn(name: string): boolean {
  * The tests written for the old system (`chrome`, `geometry`, `motion`, `tokens`) walk
  * every `.css` under `ui/src` and hold `base.css`'s rules over what they find. These two
  * are not written to those rules and are not theirs to read: `theme.test.ts` and
- * `tailwind-usage.test.ts` hold them. `legacy.css` is not listed, because it is the old
- * sheets under a new import and the old tests should keep reading it.
+ * `tailwind-usage.test.ts` hold them. `app.css` and `tervin/app.css` replaced `legacy.css`
+ * in phase 8: what the page loads, written on theme tokens, so they are the new system's.
  */
 export const REDESIGN_SHEETS: readonly string[] = [
   "design/tailwind.css",
   "design/theme.css",
+  "design/app.css",
+  "design/tervin/app.css",
   "design/tervin/terminal.css",
   "design/tervin/cards.css",
 ];

@@ -285,7 +285,7 @@ describe("a program taking the grid, and what the workspace says about it", () =
     expect(refusing.style.textTransform).toBe("uppercase");
     // `0.08em`: CSSOM normalises the leading zero the source omits.
     expect(refusing.style.letterSpacing).toBe("0.08em");
-    expect(refusing.style.color).toBe("var(--tervin-muted)");
+    expect(refusing.style.color).toBe("var(--muted-foreground)");
     expect(refusing.getAttribute("data-refusing")).toBe("true");
   });
 });

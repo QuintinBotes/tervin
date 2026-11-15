@@ -33,7 +33,7 @@ import App from "./App";
 // because it declares where the `legacy` layer sits.
 import "./design/fonts.css";
 import "./design/tailwind.css";
-import "./design/legacy.css";
+import "./design/app.css";
 import { clearRendererAttempt } from "./lib/renderer";
 import {
   clearFileDropPreview,

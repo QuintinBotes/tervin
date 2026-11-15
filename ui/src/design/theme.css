@@ -60,6 +60,22 @@
   --add: #dcfce7;                  /* from the screens, not the pack */
   --del: #fee2e2;
   --scrim: rgba(12, 20, 36, 0.35);
+  --path: #22d3ee;                 /* kept from before the redesign; see the foot of this file */
+  --activity: #4442d0;
+
+  /*
+   * The terminal's face and size. `App.tsx` and `quick.tsx` rewrite all three on the root from
+   * the stored appearance, so `font-mono` and every reader of these follow the terminal
+   * font. Unlayered, so this beats the `--font-mono` Tailwind's `theme` layer writes.
+   */
+  --font-mono: "JetBrains Mono", "Berkeley Mono", "Iosevka", ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+  --font-mono-size: 14px;
+  --font-mono-line-height: 1.5;
+  /* A key cap is the system's monospace, not the terminal's face. */
+  --font-keycap: ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The inspector column, read by `ContextInspector.tsx` and the well's column arithmetic. */
+  --inspector-w: 330px;
 }
 
 .dark {
@@ -108,6 +124,8 @@
   --add: rgba(74, 222, 128, 0.12);
   --del: rgba(248, 113, 113, 0.12);
   --scrim: rgba(2, 4, 10, 0.6);
+  --path: #22d3ee;
+  --activity: #8b5cf6;
 }
 
 /*
@@ -178,13 +196,7 @@
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 
-  /*
-   * Inter for the new chrome; `fonts.css` bundles it. `--font-mono` is deliberately not
-   * written here: `base.css` defines it in the `legacy` layer, which is later than
-   * Tailwind's `theme` layer, and `App.tsx` rewrites it from the stored terminal font, so
-   * `font-mono` and the old `.mono` read one value. Phase 8 has to define it here when
-   * `base.css` goes.
-   */
+  /* Inter for the interface; `fonts.css` bundles it. */
   --font-sans: "Inter", system-ui, sans-serif;
 }
 
@@ -200,3 +212,16 @@
     animation: none;
   }
 }
+
+/*
+ * Two colours the design pack does not have, kept at the values the interface drew before
+ * the redesign because the screens draw them (`pnpm screens`, Main and Wide):
+ *
+ *   --path      a file path in terminal output (`terminal/pathdecorations.ts`), the one
+ *               accent-as-text the interface draws; the same cyan in both themes.
+ *   --activity  the tab strip's mark for a command running in a tab that is not in front
+ *               (`[…]`, `.tone-teal`), with its word in the tab's name.
+ *
+ * Moving either onto `--primary` is a decision about the design, not a removal, and it
+ * would change Main, Wide and ApprovalLight.
+ */

@@ -175,18 +175,15 @@ export const BlockHeader = memo(function BlockHeader({
       <span className="block-card-prompt" aria-hidden="true">
         $
       </span>
-      {/* The role pair, in the role's own colour. The colour arrives as `.glow-role-*`,
-          which is a class that sets `color`, so the avatar fills in `currentColor` and
-          the label reads it: a colour literal here would be a role colour written twice,
-          and a `--tervin-role-*` read inside a `.block-card-*` rule is what
-          `design/well.test.ts` refuses on the well. Both elements or neither. */}
+      {/* The role pair: the role's glyph and its word, with no hue of its own (phase 7
+          retired the role colours). Both elements or neither. */}
       {role !== null && (
-        <span className={`block-card-avatar glow-role-${role.icon}`} aria-hidden="true">
+        <span className="block-card-avatar" aria-hidden="true">
           <RoleIcon role={role.icon} size={11} />
         </span>
       )}
       {role !== null && (
-        <span className={`block-card-role glow-role-${role.icon}`}>{role.label}</span>
+        <span className="block-card-role">{role.label}</span>
       )}
 
       <span className="block-card-command truncate" title={command}>

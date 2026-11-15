@@ -40,6 +40,8 @@ const MAY_READ_ATTENTION = new Set([
   "design/tervin/terminal.css",
   // The Agents surface's waiting cards and the glyph on their group's heading (phase 4).
   "design/tervin/Agents.tsx",
+  // The dashed ring on a pane that wants you, the class `PaneTree` writes (phase 8).
+  "design/tervin/app.css",
 ]);
 
 interface Source {
@@ -72,21 +74,21 @@ function hits(file: Source, pattern: RegExp): string[] {
 }
 
 /**
- * Every class name the old interface already means something by: the selectors of the
- * sheets `legacy.css` imports, xterm.js's own sheet included.
+ * Every class name the page's own sheets already mean something by: the selectors of the
+ * sheets `app.css` imports, xterm.js's own sheet included.
  *
- * A Tailwind utility outranks the `legacy` layer, and a utility is emitted for the whole
+ * A Tailwind utility outranks the `app` layer, and a utility is emitted for the whole
  * page, not for the component that wrote it. So `truncate` in a redrawn component also
  * lands on every old element with `class="truncate"`, and `shadow` or `invisible` would
  * land on xterm's scrollbar, which uses both words as class names. That happened in the
  * spike, before Tailwind's scan was confined to the redrawn folders.
  */
-const OLD_SHEETS = [...readFileSync(join(SRC, "design", "legacy.css"), "utf8").matchAll(
-  /@import\s+"([^"]+)"\s+layer\(legacy\)/g,
+const OLD_SHEETS = [...readFileSync(join(SRC, "design", "app.css"), "utf8").matchAll(
+  /@import\s+"([^"]+)"\s+layer\(app\)/g,
 )].map(([, spec]) =>
   spec!.startsWith(".")
     ? join(SRC, "design", spec!)
-    : createRequire(join(SRC, "design", "legacy.css")).resolve(spec!),
+    : createRequire(join(SRC, "design", "app.css")).resolve(spec!),
 );
 
 const OLD_CLASS_NAMES = new Set(
@@ -150,8 +152,13 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
   },
 
   no_class_sets_text_below_twelve_pixels: {
+    // `tervin/app.css` carries the old sheets' `kbd`, `.label`, `.meta`, `.btn-xs` and
+    // `.well-mark` at the sizes they drew (10.5 and 11.5px) for the files that still write
+    // those names; the old 10.5px floor is `type-floor.test.ts`'s, which holds it.
     scan: (file) =>
-      [
+      file.name === "design/tervin/app.css"
+        ? []
+        : [
         ...file.text.matchAll(/\btext-\[([\d.]+)(px|rem|em)\]|font-?[sS]ize["']?\s*:\s*["']?([\d.]+)(px|rem|em)?/g),
       ]
         .filter(([, a, unitA, b, unitB]) => {
@@ -293,7 +300,8 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
 
       expect(emitted.size, "the utilities layer parsed to nothing").toBeGreaterThan(100);
       expect(emitted.has("inline-flex")).toBe(true);
-      expect(OLD_CLASS_NAMES.size, "the old sheets parsed to no class names").toBeGreaterThan(300);
+      // xterm's sheet and `tervin/app.css` define about eighty since phase 8 retired the rest.
+      expect(OLD_CLASS_NAMES.size, "the page's sheets parsed to no class names").toBeGreaterThan(50);
       expect(OLD_CLASS_NAMES.has("truncate") && OLD_CLASS_NAMES.has("invisible")).toBe(true);
 
       expect(

@@ -402,13 +402,16 @@ describe("the bars on the well's edge", () => {
   });
 
   it("the_bars_that_sit_on_the_grid_take_the_grids_own_face", () => {
-    // `--tervin-font-mono` is the pane's terminal font, published per pane by
-    // `TerminalPane`. `--font-mono` is the workspace one. A bar drawn over the grid has
-    // to follow the grid, and on a pane with a terminal profile of its own those two
-    // are different values — which is the case the alias could not reach while it was
-    // only ever declared on `:root`.
-    expect(rule(".well-mark").get("font-family")).toBe("var(--tervin-font-mono, monospace)");
-    expect(rule(".well-mark").get("font-size")).toBe("var(--text-meta)");
+    // `--pane-font` is the pane's terminal font, published per pane by `TerminalPane`.
+    // `--font-mono` is the workspace one. A bar drawn over the grid has to follow the
+    // grid, and on a pane with a terminal profile of its own those two are different
+    // values — which is the case the alias could not reach while it was only ever
+    // declared on `:root`. The rule is `tervin/app.css`'s since phase 8.
+    const wellMark = /\n\.well-mark \{([^}]*)\}/.exec(
+      readFileSync(join(HERE, "tervin", "app.css"), "utf8"),
+    )?.[1];
+    expect(wellMark).toMatch(/font-family: var\(--pane-font, monospace\);/);
+    expect(wellMark).toMatch(/font-size: 11\.5px;/);
 
     const pane = SOURCES.find((s) => s.name === "components/TerminalPane.tsx")!.text;
     expect(
@@ -416,7 +419,7 @@ describe("the bars on the well's edge", () => {
       `TerminalPane no longer publishes the pane's own face. Without it the bars fall ` +
         `back to the workspace font and a pane with a profile font draws its sticky ` +
         `header in one face above the same command in another.`,
-    ).toContain('"--tervin-font-mono": fontFamily');
+    ).toContain('"--pane-font": fontFamily');
   });
 });
 

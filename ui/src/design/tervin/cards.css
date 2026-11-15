@@ -82,7 +82,7 @@
 @layer components {
   .history-column {
     position: absolute;
-    top: var(--dc-5);
+    top: 14px;
     left: 12px;
     right: 12px;
     height: 0;

@@ -600,8 +600,8 @@ const DIFF_GROUND_ALPHA = 0.14;
  * One colour laid over another at an alpha, as the `#RRGGBB` xterm insists on.
  *
  * Computed rather than pinned, so that the two tokens it reads stay the authority: the
- * design's literal falls out of it the moment `--tervin-well-green` is the design's green
- * and `--tervin-well-card` is the design's card, and a table of composites here would be
+ * design's literal falls out of it the moment `--success` is the design's green and
+ * `--terminal-card` is the design's card, and a table of composites here would be
  * a second copy of both free to drift from them.
  */
 function over(top: string, alpha: number, bottom: string): string {
@@ -624,7 +624,7 @@ function over(top: string, alpha: number, bottom: string): string {
  */
 function groundFor(kind: DiffKind, card: string): string {
   if (!kind) return card;
-  const state = chromeColour(kind === "add" ? "--tervin-well-green" : "--tervin-well-red");
+  const state = chromeColour(kind === "add" ? "--success" : "--destructive");
   return state ? over(state, DIFF_GROUND_ALPHA, card) : card;
 }
 
@@ -714,7 +714,7 @@ function childFor(element: HTMLElement, className: string): HTMLElement {
 /**
  * The blank columns a row needs at its end before its received-at time is drawn there.
  *
- * `10:42:11` is eight glyphs at `--text-meta`, 11.5px, in a mono face advancing about
+ * `10:42:11` is eight glyphs at 11.5px, in a mono face advancing about
  * 0.6em: 55.2px, and the stylesheet puts the design's 10px gap before it, so 65.2px. A
  * terminal cell is about 0.618 of the font size (8.0361px measured at 13), and the
  * smallest size Settings offers is 9, a cell of 5.56px: 65.2 / 5.56 is 11.7. Twelve is
@@ -1529,9 +1529,8 @@ function paintStatus(card: Card): void {
  */
 function refreshTints(card: Card, at: number | null): void {
   if (card.tintsDropped) return;
-  // The redesign's card token first (`design/theme.css`, per theme), the old chrome's after:
-  // the old one stays dark under the light theme and painted every row a black bar.
-  const colour = chromeColour("--terminal-card") ?? chromeColour("--tervin-well-card");
+  // The card token `design/theme.css` writes per theme.
+  const colour = chromeColour("--terminal-card");
   if (!colour) return;
   // Before anything is appended, because the row this reads is the one the next row's
   // scan state comes out of.

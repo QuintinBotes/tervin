@@ -493,6 +493,9 @@ describe("the design tokens the interface reads", () => {
       // phase 7 and indent with `pl-6` beside `Mark`, a sum `components.test.ts` holds.
       // Phase 8 deletes the token with `base.css`.
       "--field-detail-indent",
+      // The key-hint bar's height: its reader in `App.tsx` moved to a literal in phase 8,
+      // and the token goes with `base.css` in the next commit.
+      "--keyhint-h",
       "--tervin-amber-bg",
       "--tervin-amber-ink",
       "--tervin-amber-line",

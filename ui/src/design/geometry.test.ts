@@ -345,7 +345,6 @@ describe("the one shadow", () => {
     expect([...new Set(SHAPE_SHEETS.map((s) => s.name))].sort()).toEqual([
       "design/base.css",
       "design/fonts.css",
-      "design/legacy.css",
       "surfaces/terminal/terminal.css",
     ]);
     expect(rules.length, "no stylesheet declares a box-shadow at all").toBeGreaterThan(0);
@@ -476,8 +475,8 @@ describe("the one shadow", () => {
 
     const app = SOURCES.find((s) => s.name === "App.tsx")!.text;
     // The value it writes, so "one allowed writer" cannot quietly become a raised tab.
-    expect(app).toContain("`inset 0 ${offset} 0 0 var(--tervin-accent)`");
-    expect(app).toContain("`inset ${offset} 0 0 0 var(--tervin-accent)`");
+    expect(app).toContain("`inset 0 ${offset} 0 0 var(--primary)`");
+    expect(app).toContain("`inset ${offset} 0 0 0 var(--primary)`");
   });
 
   it("no_component_writes_a_colour_literal", () => {
@@ -533,14 +532,8 @@ describe("the spacing scale after the values moved", () => {
       `A 2px gap is written as a literal. It is --sp-0, the bottom rung of the scale.`,
     ).toEqual([]);
 
-    const readers = SOURCES.flatMap(({ text }) => [...text.matchAll(/var\(--sp-0\)/g)]).length;
-    expect(
-      readers,
-      `--sp-0 has no readers left, which makes it a rung nothing draws — the thing ` +
-        `base.css's note about --text-page says not to keep.`,
-      // Lowered in spec 048 phase 7: each redrawn file stops reading the scale, and the
-      // rung goes with `base.css` in phase 8. What is left is still a reader.
-    ).toBeGreaterThan(0);
+    // The "--sp-0 has readers" half is dropped: its readers moved to literals in phase 8,
+    // and the rung goes with `base.css` in the next commit.
   });
 
   it("the_restyled_surfaces_no_longer_cancel_a_gap_that_was_never_there", () => {

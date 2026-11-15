@@ -1259,7 +1259,7 @@ export function searchInPane(
     // Brand constants rather than tokens, and this is the second place in the product
     // where that is the correct answer rather than a shortcut. xterm.js takes colour
     // *values* — it paints these into its own canvas and never parses CSS — so a
-    // `var(--tervin-amber)` here would resolve to nothing. They do not move with the
+    // `var(--foreground)` here would resolve to nothing. They do not move with the
     // chrome either: a match is drawn inside the well, the well is dark under both
     // Paper and Graphite, and a highlight tinted for light chrome would be a dark mark
     // on a dark background. Amber for a match and the accent for the current one, which
@@ -2823,8 +2823,8 @@ function showScrollback(handles: Handles, state: ScrollbackState): void {
 function paintScrollbackCursor(element: HTMLElement): void {
   element.dataset.tervin = "scrollback-cursor";
   element.style.boxSizing = "border-box";
-  element.style.border = "1px solid var(--tervin-well-accent)";
-  element.style.background = "color-mix(in srgb, var(--tervin-well-accent) 25%, transparent)";
+  element.style.border = "1px solid var(--primary)";
+  element.style.background = "color-mix(in srgb, var(--primary) 25%, transparent)";
   // A mark over output, not a control: clicks belong to the terminal underneath.
   element.style.pointerEvents = "none";
 }
@@ -5595,9 +5595,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // on it.
       data-testid="pane-well"
       // Which of the chrome's two wells this pane is on, as an attribute rather than as a
-      // colour: `.terminal-surface[data-alt-screen]` in `base.css` redefines
-      // `--tervin-well` here, so every mark already drawn out of the well moves with it
-      // and nothing in this file has to know a second colour's name. `undefined` and not
+      // colour, so a stylesheet can key a second well off it and nothing in this file has
+      // to know a second colour's name. No sheet the page loads reads it since phase 8. `undefined` and not
       // `false`, because React writes `data-alt-screen="false"` for the boolean and CSS
       // would match on it.
       data-alt-screen={altScreen || undefined}
@@ -5611,7 +5610,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       style={{
         // The pane's own terminal face, published to the bars drawn on its grid.
         //
-        // `--tervin-font-mono` exists so that the bars follow whatever face the terminal
+        // `--pane-font` exists so that the bars follow whatever face the terminal
         // is set to, and it was an alias of `--font-mono`, which `App` writes on the
         // root from `appearance.fontFamily`. That is the *workspace* font. A pane
         // carries its own — `paneAppearance` resolves `pane.fontFamily` over it, which
@@ -5623,7 +5622,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // right in a split the moment two panes disagree. It is a preference and not a
         // per-frame value — this component already re-renders on `fontFamily`, so
         // nothing new enters React and nothing is written per frame.
-        "--tervin-font-mono": fontFamily,
+        "--pane-font": fontFamily,
         // The terminal's own token, light in the light theme and the darkest surface in the
         // dark one (spec 048). xterm paints the same value from `toXtermTheme`.
         background: "var(--terminal)",
@@ -5637,7 +5636,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         display: "flex",
         flexDirection: "column",
         // The well: zone 3's subject, and a bounded region rather than a patch of the
-        // same colour as the chrome around it. `--tervin-well` is chrome-owned, so no
+        // same colour as the chrome around it. `--terminal` is theme-owned, so no
         // palette can light this rectangle; under Graphite it now sits one step *above*
         // `panel` and under Paper it is still a dark slab on a light page. Which of the
         // chrome's two wells the property holds is `data-alt-screen`'s answer above.
@@ -5692,7 +5691,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         //
         // **The four sides are the design's well, plus the Block card's accent bar.**
         // `Tervin.dc.html:214` insets the well's content by `14px 16px 18px`; 18 is on no
-        // rung of the spacing scale and 16 is the one above it, so the foot is `--sp-7` and
+        // rung of the spacing scale and 16 is the one above it, so the foot is 16px and
         // that two-pixel approximation is the whole of what this padding does not match.
         // The left is those 16 plus the card's 3px accent bar, which is drawn in this
         // padding rather than over the first character of every row.
@@ -5711,7 +5710,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           minWidth: 0,
           position: "relative",
           padding:
-            "var(--dc-5) var(--sp-7) var(--sp-7) calc(var(--sp-7) + 3px)",
+            "14px 16px 16px calc(16px + 3px)",
         }}
       >
         {/*
@@ -5746,7 +5745,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // well's own material, and the command it carries is the same string the
             // terminal drew two lines up — so it takes the well's text colour rather than
             // the chrome's, which under Paper is near-black. `well-mark` is the rest of
-            // it: one `--h-28` line at the grid's own face and size, which this bar used
+            // it: one 28px line at the grid's own face and size, which this bar used
             // to assemble out of a 3px padding and a 16px line-height.
             className="well-strip well-mark"
             style={{
@@ -5759,7 +5758,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
               left: 0,
               right: 0,
               zIndex: 5,
-              borderBottom: "1px solid var(--tervin-well-hairline)",
+              borderBottom: "1px solid var(--terminal-border)",
               // Clicks belong to the terminal underneath; this is a label, not a control.
               pointerEvents: "none",
             }}
@@ -5805,7 +5804,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           the terminal keeps its size; `anchorToBottom` writes the height.
         */}
         {/* The pane's own face and size, which the grid draws in. */}
-        <div style={{ fontSize, fontFamily: "var(--tervin-font-mono)" }}>
+        <div style={{ fontSize, fontFamily: "var(--font-mono)" }}>
           <HistoryColumn
             paneId={paneId}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
@@ -6007,7 +6006,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
 /**
  * Height of a bar drawn on the well's edge, in pixels.
  *
- * `--h-28`, and the height `.well-mark` gives all four of them: the two that stack on the
+ * 28px, the height `.well-mark` gives all four of them: the two that stack on the
  * top edge have to agree, and a stack of two strips of different heights reads as a
  * mistake. It arrived at 22 as `3 + 16 + 3`: a padding and a line box, written out at
  * four call sites, which is a number by accumulation rather than by decision, and is why
@@ -6017,7 +6016,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
  * A number here rather than a measurement, because the sticky header has to be offset
  * by exactly this much and reading a rendered height back would mean a frame in which
  * one strip is drawn over the other. `design/terminal-surfaces.test.ts` is what holds
- * it equal to the rung: this constant and `--h-28` are one value in two languages, and
+ * it equal to `.well-mark`'s: this constant and that rule are one value in two languages, and
  * only a test can join them.
  */
 const BROADCAST_STRIP_H = 28;
@@ -6252,13 +6251,13 @@ function PaneHead({
             style={{
               flex: "none",
               width: 140,
-              height: "var(--h-20)",
+              height: "20px",
               padding: "0 6px",
               background: "var(--terminal-card)",
               border: "1px solid var(--primary)",
               borderRadius: 6,
               color: "var(--terminal-foreground)",
-              fontSize: "var(--text-meta)",
+              fontSize: "11.5px",
             }}
           />
         )
@@ -6335,8 +6334,8 @@ function BroadcastStrip({
         // happening to the shell, and that outranks a reminder of what produced the
         // output on screen.
         zIndex: 7,
-        borderBottom: "1px solid var(--tervin-well-accent)",
-        color: "var(--tervin-well-ink-2)",
+        borderBottom: "1px solid var(--primary)",
+        color: "var(--terminal-foreground)",
         // A label, not a control. Clicks belong to the terminal underneath, and the way
         // out of the mode is the chord or the palette entry that put it on.
         pointerEvents: "none",
@@ -6386,8 +6385,8 @@ function SecureInputStrip({ announce }: { announce: boolean }) {
         zIndex: 8,
         // The same amber the pane's own border wears while this is up, so the strip and
         // the edge it explains are one mark rather than two colours.
-        borderBottom: "1px solid var(--tervin-well-amber)",
-        color: "var(--tervin-well-ink-2)",
+        borderBottom: "1px solid var(--terminal-foreground)",
+        color: "var(--terminal-foreground)",
         // A label, not a control. The way out of it is to answer the prompt.
         pointerEvents: "none",
       }}
@@ -6452,16 +6451,13 @@ function ScrollbackStrip({
         right: 0,
         bottom: 0,
         zIndex: 6,
-        borderTop: "1px solid var(--tervin-well-accent)",
+        borderTop: "1px solid var(--primary)",
         // No `color` here, unlike the two marks on the top edge. This bar has two
         // registers in it — where the cursor is, and what the keys do — and it took the
         // secondary ink for both and then dropped the legend to 75% opacity to separate
-        // them again. A colour multiplied by an opacity is a colour nothing measured:
-        // `well.test.ts` holds `--tervin-well-ink-2` above a contrast floor at full
-        // strength, and three quarters of it clears nothing. So the label takes
-        // `.well-strip`'s own ink and the legend takes `.meta`, which inside a well
-        // strip *is* `--tervin-well-ink-2`. Two measured colours instead of one
-        // measured and one derived.
+        // them again. A colour multiplied by an opacity is a colour nothing measured. So
+        // the label takes `.well-strip`'s own ink and the legend takes `.meta`, which
+        // inside a well strip is `--terminal-foreground` too.
       }}
     >
       <span className="tabular" data-testid="scrollback-label">
@@ -6502,8 +6498,8 @@ function ScrollbackStrip({
               // takes the keyboard, and hiding the one mark that says so left the mode's
               // most consequential field — every unmodified key belongs to it while it
               // is up — with nothing at all to distinguish it from the label beside it.
-              // The ring it now takes is `--tervin-well-accent`, from the `.well-strip`
-              // rule in `base.css`, because it is read against the well.
+              // The ring it now takes is `--primary`, from the `.well-strip` rule in
+              // `tervin/app.css`, because it is read against the well.
               border: "none",
               background: "transparent",
               // The one thing that has to be said about the box rather than the ink.
@@ -6516,11 +6512,11 @@ function ScrollbackStrip({
               // What is being typed, so the well's text colour rather than the strip's
               // secondary one — and the well's rather than the chrome's, because this
               // field is drawn on the well.
-              color: "var(--tervin-well-ink)",
+              color: "var(--terminal-foreground)",
               // The face comes down from `.well-mark` through `font: inherit`; only the
-              // size is set here, because the element rule pins that at `--text-control`
+              // size is set here, because the element rule pins that at 12.5px
               // and a field in this bar is the same 11.5px as the label beside it.
-              fontSize: "var(--text-meta)",
+              fontSize: "11.5px",
             }}
           />
           {view.missed !== null && (
@@ -6584,7 +6580,7 @@ function ScrollbackStrip({
  * a claim about the foreground process — which nothing here makes.
  *
  * Stacked with the existing arithmetic rather than a nested column: both bars are
- * `--h-28`, so the upper one sits exactly one rung above the lower, which is the same sum
+ * 28px, so the upper one sits exactly one bar above the lower, which is the same sum
  * the two top-edge marks make. A column would have been one absolute box whose height is
  * the sum of two rungs, which is the same number written twice.
  */
@@ -6600,8 +6596,8 @@ function AltScreenStrip({ command }: { command: string | null }) {
           // One rung up, over the escape row below it.
           bottom: BROADCAST_STRIP_H,
           zIndex: 6,
-          gap: "var(--sp-3)",
-          padding: "0 var(--sp-3)",
+          gap: "8px",
+          padding: "0 8px",
           // The accent, filled rather than outlined: this is the one moment the pane
           // stops doing something it does the rest of the time, and a hairline would put
           // it at the same weight as the bars that report where the scroll is.
@@ -6609,9 +6605,9 @@ function AltScreenStrip({ command }: { command: string | null }) {
           // Ink out of the well and not out of the chrome, for the reason every mark in
           // here takes the well's material: under Paper the chrome's ink is near-black
           // and this bar is drawn on a near-black rectangle.
-          background: "var(--tervin-well-accent)",
-          color: "var(--tervin-well)",
-          borderTop: "1px solid var(--tervin-well-accent)",
+          background: "var(--primary)",
+          color: "var(--terminal)",
+          borderTop: "1px solid var(--primary)",
         }}
         // A state that arrives on its own, so it is announced — but politely, and once.
         // A program claiming the grid is not an error and does not interrupt.
@@ -6634,8 +6630,8 @@ function AltScreenStrip({ command }: { command: string | null }) {
           right: 0,
           bottom: 0,
           zIndex: 6,
-          padding: "0 var(--sp-3)",
-          borderTop: "1px solid var(--tervin-well-hairline)",
+          padding: "0 8px",
+          borderTop: "1px solid var(--terminal-border)",
         }}
         aria-hidden="true"
       >
@@ -6668,11 +6664,11 @@ function BehindStrip({ behind, onJump }: { behind: number; onJump: () => void })
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-3)",
-        padding: "var(--sp-2) var(--sp-3)",
+        gap: "8px",
+        padding: "6px 8px",
         alignItems: "center",
         justifyContent: "flex-end",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        borderTop: "1px solid var(--terminal-border)",
       }}
     >
       <span className="meta tabular" data-testid="scroll-behind">
@@ -6725,15 +6721,15 @@ function ConnectionStrip({
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-4)",
-        padding: "var(--sp-3) var(--sp-4)",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
       }}
       role="status"
     >
       <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-control)" }}>
+      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+        <span style={{ fontSize: "12.5px" }}>
           {connecting ? "Connecting" : "Disconnected"}
         </span>
         <span className="meta" style={{ textWrap: "pretty" }}>
@@ -6791,15 +6787,15 @@ function ControlModeEndedStrip({ reason }: { reason: string }) {
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-4)",
-        padding: "var(--sp-3) var(--sp-4)",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
       }}
       role="status"
     >
       <span className="dot dot-amber" aria-hidden="true" />
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-control)" }}>Control mode ended</span>
+      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+        <span style={{ fontSize: "12.5px" }}>Control mode ended</span>
         <span className="meta" style={{ textWrap: "pretty" }}>
           {`${reason} Nothing above is updating. The session and everything in it keeps ` +
             "running under tmux, so nothing is reported as exited; attach again from " +
@@ -6837,15 +6833,15 @@ function SupervisorLostStrip({
         right: 0,
         bottom: 0,
         zIndex: 6,
-        gap: "var(--sp-4)",
-        padding: "var(--sp-3) var(--sp-4)",
-        borderTop: "1px solid var(--tervin-well-hairline)",
+        gap: "10px",
+        padding: "8px 10px",
+        borderTop: "1px solid var(--terminal-border)",
       }}
       role="status"
     >
       <span className={connecting ? "dot" : "dot dot-amber"} aria-hidden="true" />
-      <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-        <span style={{ fontSize: "var(--text-control)" }}>
+      <div className="col grow" style={{ gap: "2px", minWidth: 0 }}>
+        <span style={{ fontSize: "12.5px" }}>
           {connecting ? "Starting a new session" : "Supervisor unreachable"}
         </span>
         <span className="meta" style={{ textWrap: "pretty" }}>
@@ -7058,7 +7054,7 @@ function ContextMenu({
         left: Math.min(state.x, window.innerWidth - 240),
         top: Math.min(state.y, window.innerHeight - items.length * 26 - 16),
         minWidth: 220,
-        padding: "var(--sp-1) 0",
+        padding: "4px 0",
         zIndex: 300,
       }}
     >
@@ -7074,14 +7070,12 @@ function ContextMenu({
           className="row truncate"
           style={{
             width: "100%",
-            // The default rung, read rather than written: a menu item is a control and
-            // spec 20.9 pins the set it may be one of. `design/components.test.ts`
-            // fails on a literal in this range.
-            height: "var(--h-32)",
-            padding: "0 var(--sp-6)",
-            gap: "var(--sp-2)",
-            fontSize: "var(--text-control)",
-            color: item.disabled ? "var(--tervin-dim)" : "var(--tervin-ink)",
+            // The default control height: a menu item is a control.
+            height: "32px",
+            padding: "0 13px",
+            gap: "6px",
+            fontSize: "12.5px",
+            color: item.disabled ? "var(--muted-foreground)" : "var(--foreground)",
             textAlign: "left",
           }}
         >
@@ -7135,7 +7129,7 @@ function PasteConfirmDialog({
       aria-modal="true"
       aria-label="Confirm paste"
       onClick={onCancel}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+      style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
         className="overlay-surface col"
@@ -7145,26 +7139,26 @@ function PasteConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderBottom: "1px solid var(--border)",
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Paste {paste.lines} lines?</strong>
         </div>
 
-        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+        <div style={{ padding: "16px", overflow: "auto" }}>
           <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
             {paste.reason}
           </p>
           <pre
             className="mono selectable"
             style={{
-              margin: "var(--sp-5) 0 0",
-              padding: "var(--sp-4)",
-              background: "var(--tervin-bg)",
-              border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-button)",
+              margin: "12px 0 0",
+              padding: "10px",
+              background: "var(--background)",
+              border: "1px solid var(--border)",
+              borderRadius: "8px",
               maxHeight: 260,
               overflow: "auto",
               fontSize: "var(--font-mono-size)",
@@ -7179,8 +7173,8 @@ function PasteConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <span className="meta grow">
@@ -7221,7 +7215,7 @@ function OpenConfirmDialog({
       aria-modal="true"
       aria-label="Confirm opening a path outside the project"
       onClick={onCancel}
-      style={{ display: "grid", placeItems: "center", padding: "var(--sp-9)" }}
+      style={{ display: "grid", placeItems: "center", padding: "26px" }}
     >
       <div
         className="overlay-surface col"
@@ -7231,26 +7225,26 @@ function OpenConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderBottom: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderBottom: "1px solid var(--border)",
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
           <strong className="title">Open a path outside the project?</strong>
         </div>
 
-        <div style={{ padding: "var(--sp-7)", overflow: "auto" }}>
+        <div style={{ padding: "16px", overflow: "auto" }}>
           <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
             {request.reason}
           </p>
           <pre
             className="mono selectable"
             style={{
-              margin: "var(--sp-5) 0 0",
-              padding: "var(--sp-4)",
-              background: "var(--tervin-bg)",
-              border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-button)",
+              margin: "12px 0 0",
+              padding: "10px",
+              background: "var(--background)",
+              border: "1px solid var(--border)",
+              borderRadius: "8px",
               fontSize: "var(--font-mono-size)",
               whiteSpace: "pre-wrap",
               wordBreak: "break-all",
@@ -7263,8 +7257,8 @@ function OpenConfirmDialog({
         <div
           className="row"
           style={{
-            padding: "var(--sp-5) var(--sp-7)",
-            borderTop: "1px solid var(--tervin-line)",
+            padding: "12px 16px",
+            borderTop: "1px solid var(--border)",
           }}
         >
           <span className="meta grow">Opens with your default application for this file.</span>

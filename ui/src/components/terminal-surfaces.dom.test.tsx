@@ -175,7 +175,7 @@ function chromeTokens(chromeId: string): Map<string, string> {
 
 describe("the face a bar over the grid is drawn in", () => {
   it("a_pane_with_its_own_terminal_font_publishes_that_face_to_the_bars_on_its_grid", async () => {
-    // The defect this closes: `--tervin-font-mono` was declared once, on `:root`, as an
+    // The defect this closes: the pane face (now `--pane-font`) was declared once, on `:root`, as an
     // alias of `--font-mono` — which `App` writes from `appearance.fontFamily`, the
     // *workspace* font. A terminal profile sets `pane.fontFamily`, `paneAppearance`
     // resolves it over the workspace value, and neither reaches a root variable. So on
@@ -204,12 +204,12 @@ describe("the face a bar over the grid is drawn in", () => {
     expect(surfaces.length).toBe(2);
 
     expect(
-      surfaces[1]!.style.getPropertyValue("--tervin-font-mono"),
+      surfaces[1]!.style.getPropertyValue("--pane-font"),
       `The pane with a terminal profile of its own is not publishing that face, so a ` +
         `bar over its grid falls back to the workspace font.`,
     ).toBe(PROFILE_FONT);
     expect(
-      surfaces[0]!.style.getPropertyValue("--tervin-font-mono"),
+      surfaces[0]!.style.getPropertyValue("--pane-font"),
       `A pane with no font of its own still has to publish the one it resolved, or the ` +
         `two panes disagree about where the value comes from.`,
     ).toBe(DEFAULT_APPEARANCE.fontFamily);

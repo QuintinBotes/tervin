@@ -1,28 +1,26 @@
 /*
- * Tailwind v4 and the layer order two design systems share a page in.
+ * Tailwind v4, and the layer order the page's sheets share.
  *
- * Spec 048 redraws the interface on Tailwind and shadcn/ui while `base.css`, `glow.css`
- * and the surface sheets stay in charge of everything not yet redrawn. Unlayered CSS beats
- * every layered rule whatever its specificity, so left as they were the old sheets' element
- * rules (`button`, `select`, `a`, `kbd`, `p`) would restyle every new component. Inside
- * `legacy` they lose to a utility and still beat `theme` and `base`. `legacy.css` puts
- * them there; this file only names the order, and has to be imported before it.
+ * `app` holds the page's element rules (`body`, `button`, `input`, `kbd`) and the class names
+ * the terminal's own files write (`tervin/app.css`), plus xterm.js's sheet; `app.css` puts
+ * them there. Inside a layer they lose to a utility and to `components`, and win over `base`,
+ * whose `.tv` reset would otherwise beat the element rules on specificity.
  *
  * Tailwind's preflight is not imported: it resets margins, list styles, heading sizes and
- * `svg { display: block }` on every element, and the old interface relies on the user
- * agent's defaults for all of those. `base` holds the reset the new components need and
- * no more, scoped to `.tv`; it is at the foot of this file and says what it sets.
+ * `svg { display: block }` on every element, and the terminal's markup relies on the user
+ * agent's defaults for those. `base` holds the reset the redrawn components need and no
+ * more, scoped to `.tv`; it is at the foot of this file and says what it sets.
  *
- * `source(none)` and a `@source` per redrawn folder, and this is load-bearing. Tailwind
- * otherwise reads every file in the repository and emits a utility for any word that is
- * one: `fixed`, `shadow`, `invisible`. The old interface and xterm.js use some of those
- * words as class names of their own (`.grow`, `.truncate`, xterm's `.shadow` and
- * `.invisible` on its scrollbar), and a utility outranks `legacy`, so the old elements
- * were restyled by classes nobody wrote for them. **Every phase that redraws a folder
- * adds it here and to `redrawn.ts`**; `tailwind-usage.test.ts` holds the two lists equal
- * and fails on a class in those folders that the old system already means something by.
+ * `source(none)` and a `@source` per redrawn folder or file, and this is load-bearing.
+ * Tailwind otherwise reads every file in the repository and emits a utility for any word
+ * that is one: `fixed`, `shadow`, `invisible`. The terminal's markup and xterm.js use some
+ * of those words as class names of their own (`.grow`, `.truncate`, xterm's `.shadow` and
+ * `.invisible` on its scrollbar), and a utility outranks `app`, so those elements would be
+ * restyled by classes nobody wrote for them. `tailwind-usage.test.ts` holds this list equal
+ * to `redrawn.ts` and fails on a class in those files that `tervin/app.css` already means
+ * something by.
  */
-@layer theme, base, legacy, components, utilities;
+@layer theme, base, app, components, utilities;
 
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
@@ -99,10 +97,11 @@
 @source "../components/SavedCommands.tsx";
 @source not "../**/*.test.{ts,tsx}";
 /*
- * Words a redrawn file says in prose ("shown", "grow", "visible") that are also class
- * names the old sheets define. Tailwind takes any bare word for a utility, and a utility
- * outranks `legacy`, so these are never emitted while the old sheets are on the page.
- * Phase 8 removes this line with them.
+ * Words a redrawn file says in prose ("grow", "visible") that are also class names
+ * `tervin/app.css` or xterm.js define. Tailwind takes any bare word for a utility, and a
+ * utility outranks `app`, so these are never emitted: xterm's scrollbar toggles `visible`
+ * and `invisible` and draws a `shadow`, and the terminal's markup writes `grow` and
+ * `truncate` meaning what `tervin/app.css` says.
  */
 @source not inline("{grow,invisible,visible,shadow,truncate}");
 @import "tw-animate-css";
@@ -130,14 +129,14 @@
  * The reset, scoped to what the redesign draws.
  *
  * `.tv` is on the root of every redrawn region: the sidebar, and each popup a stock
- * component portals out of it (menu, dialog, tooltip). Everything else on the page is the
- * old interface and is not touched.
+ * component portals out of it (menu, dialog, tooltip). The terminal's own markup is not
+ * inside one and is not touched.
  *
- * In `base`, below `legacy`, on purpose. `base.css` already resets `button` and sets
- * `box-sizing` for the whole page, and those rules are right for new components too; a
- * reset above `legacy` would also strip an old component mounted inside a redrawn region.
- * What is set here is only what the old sheets leave to the user agent or set for the old
- * chrome: the face, the size, the ink and the colour a bare `border` draws in.
+ * In `base`, below `app`, on purpose. `tervin/app.css` already resets `button` and sets
+ * `box-sizing` for the whole page, and those rules are right for the components too; a
+ * reset above `app` would also strip the terminal's markup mounted inside a redrawn region.
+ * What is set here is only what `app` leaves to the user agent: the face, the size, the ink
+ * and the colour a bare `border` draws in.
  */
 @layer base {
   .tv {

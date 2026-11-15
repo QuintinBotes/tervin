@@ -69,6 +69,31 @@ const FROM_THE_SCREENS: Record<string, Record<string, string>> = {
   },
 };
 
+/**
+ * Two colours neither the pack nor the screens' token line has, kept at the values the
+ * interface drew before the redesign because the screens draw them: a file path in
+ * terminal output, and the tab strip's mark for a command running in a tab not in front.
+ * The foot of `theme.css` says why each is not `--primary`.
+ */
+const KEPT_FROM_BEFORE: Record<string, Record<string, string>> = {
+  light: { "--path": "#22d3ee", "--activity": "#4442d0" },
+  dark: { "--path": "#22d3ee", "--activity": "#8b5cf6" },
+};
+
+/**
+ * Not colours, so not the pack's to decide: the terminal's face and size, which `App.tsx`
+ * and `quick.tsx` rewrite on the root from the stored appearance, the key cap's face, and
+ * the inspector column's width. Light block only; the dark one inherits them.
+ */
+const NOT_COLOURS_ON_THE_ROOT: Record<string, string> = {
+  "--font-mono":
+    '"JetBrains Mono", "Berkeley Mono", "Iosevka", ui-monospace, SFMono-Regular, Menlo, monospace',
+  "--font-mono-size": "14px",
+  "--font-mono-line-height": "1.5",
+  "--font-keycap": "ui-monospace, SFMono-Regular, Menlo, monospace",
+  "--inspector-w": "330px",
+};
+
 /** Tokens whose value is a length, a shadow or a filter, so there is no colour to measure. */
 const NOT_A_COLOUR = new Set(["--radius", "--live-glow", "--live-filter"]);
 
@@ -79,7 +104,12 @@ describe("the theme the new interface is drawn in", () => {
       const theirs = block(PACK, selector);
       expect(theirs.size, `the pack's ${name} block parsed empty`).toBeGreaterThan(30);
 
-      const expected = new Map([...theirs, ...Object.entries(FROM_THE_SCREENS[name]!)]);
+      const expected = new Map([
+        ...theirs,
+        ...Object.entries(FROM_THE_SCREENS[name]!),
+        ...Object.entries(KEPT_FROM_BEFORE[name]!),
+        ...Object.entries(name === "light" ? NOT_COLOURS_ON_THE_ROOT : {}),
+      ]);
       expect(
         Object.fromEntries(ours),
         `theme.css and the design pack disagree about the ${name} theme. The pack is ` +

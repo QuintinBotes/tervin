@@ -281,11 +281,11 @@ describe("dragging a tab in a top strip", () => {
     await dragOver(a!, b!, 160, 10);
     // The trailing edge, which in a row is the right-hand one. Inset, so the box the tab
     // is laid out in does not change and the strip does not shift while the pointer moves.
-    expect(b!.style.boxShadow).toBe("inset -2px 0 0 0 var(--tervin-accent)");
+    expect(b!.style.boxShadow).toBe("inset -2px 0 0 0 var(--primary)");
 
     // Back across the midpoint, and the line moves with it.
     await dragOver(a!, b!, 120, 10);
-    expect(b!.style.boxShadow).toBe("inset 2px 0 0 0 var(--tervin-accent)");
+    expect(b!.style.boxShadow).toBe("inset 2px 0 0 0 var(--primary)");
     expect(a!.style.boxShadow).toBe("");
   });
 
@@ -322,7 +322,7 @@ describe("dragging a tab in a left strip", () => {
     const [a, b] = tabs(container);
 
     await dragOver(a!, b!, 10, 160);
-    expect(b!.style.boxShadow).toBe("inset 0 -2px 0 0 var(--tervin-accent)");
+    expect(b!.style.boxShadow).toBe("inset 0 -2px 0 0 var(--primary)");
 
     await dropOn(b!, 10, 160);
 
@@ -346,7 +346,7 @@ describe("dragging a tab in a left strip", () => {
     // its horizontal midpoint of 80, so the two axes disagree here as well and the wrong
     // one would put C between A and B.
     await dragOver(c!, a!, 120, 10);
-    expect(a!.style.boxShadow).toBe("inset 0 2px 0 0 var(--tervin-accent)");
+    expect(a!.style.boxShadow).toBe("inset 0 2px 0 0 var(--primary)");
     await dropOn(a!, 120, 10);
 
     expect(shownOrder(container)).toEqual(["C", "A", "B"]);

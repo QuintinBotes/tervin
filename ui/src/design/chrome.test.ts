@@ -504,7 +504,6 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
       "design/base.css",
       "design/fonts.css",
       "design/glow/glow.css",
-      "design/legacy.css",
       "surfaces/terminal/terminal.css",
     ]);
     expect(
