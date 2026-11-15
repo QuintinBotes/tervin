@@ -286,22 +286,72 @@ describe("spec 049: selecting and copying in the column", () => {
     // The other direction is the pane's `onSelectionChange` (`TerminalPane.tsx`), which a
     // terminal that is never opened cannot select in; it is not exercised here.
   });
+});
 
-  it("copy_output_on_a_folded_card_copies_the_whole_stored_output", async () => {
-    const stored = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`).join("\n");
-    const read = vi.spyOn(api, "blockOutput").mockResolvedValue(stored);
+/**
+ * The card's two controls, Copy output and the fold, through the product's own path: a real
+ * `Terminal` releasing real bytes, the real column and card, and `copyOutput` calling the real
+ * `api.blockOutput`. Nothing in `lib/api` is spied on. The two things stubbed are the ones
+ * outside the window: the host, answered at `window.__TAURI_INTERNALS__` as
+ * `components/blocks-capture.dom.test.tsx` answers it, and the system clipboard.
+ */
+describe("spec 049: the card's controls, through the product's own path", () => {
+  const STORED = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`).join("\n");
+  const internals = window as unknown as Record<string, unknown>;
+  let host: { cmd: string; args: Record<string, unknown> }[] = [];
+
+  afterEach(() => {
+    delete internals.__TAURI_INTERNALS__;
+  });
+
+  /** A folded card for `seq 45`, its record bound, and the clipboard the copy reaches. */
+  async function foldedCard() {
+    host = [];
+    internals.__TAURI_INTERNALS__ = {
+      transformCallback: () => 0,
+      invoke: (cmd: string, args: Record<string, unknown> = {}) => {
+        host.push({ cmd, args });
+        if (cmd === "block_output" && args.blockId === "b45") return Promise.resolve(STORED);
+        if (cmd === "plugin:event|listen") return Promise.resolve(0);
+        return Promise.reject(new Error(`unstubbed command: ${cmd}`));
+      },
+    };
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const { history } = await column([{ cmd: "seq 45", out: Array.from({ length: 45 }, (_, i) => String(i + 1)) }]);
+    const paneId = `col-${n++}`;
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    const history = attachHistory(paneId, term);
+    listenForMarks(term, history);
+    render(<HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} />);
+    await act(() => new Promise<void>((resolve) => term.write(session([{ cmd: "seq 45", out: numbered(45) }]), resolve)));
     act(() => history.bind(0, block("b45", "seq 45")));
-    // Folded: four lines drawn, and the copy is still the whole of what the store holds.
-    expect(screen.getByRole("article").querySelectorAll("[data-line]")).toHaveLength(4);
-    await act(async () => {
-      screen.getByRole("button", { name: "Copy output" }).click();
+    return writeText;
+  }
+
+  const press = (name: string | RegExp) =>
+    act(async () => {
+      screen.getByRole("button", { name }).click();
       await new Promise((r) => setTimeout(r, 0));
     });
-    expect(read).toHaveBeenCalledWith("b45");
-    expect(writeText).toHaveBeenCalledWith(stored);
+
+  it("copy_output_on_a_folded_card_copies_the_whole_stored_output", async () => {
+    const clipboard = await foldedCard();
+    // Folded: four lines drawn, and the copy is still the whole of what the store holds.
+    expect(screen.getByRole("article").querySelectorAll("[data-line]")).toHaveLength(4);
+    await press("Copy output");
+    expect(host.filter((c) => c.cmd === "block_output")).toEqual([{ cmd: "block_output", args: { blockId: "b45" } }]);
+    expect(clipboard.mock.calls).toEqual([[STORED]]);
+  });
+
+  it("a_card_carries_no_control_that_writes_to_a_pane", async () => {
+    await foldedCard();
+    const card = screen.getByRole("article");
+    expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Copy output", "Show 41 more lines"]);
+    await press("Copy output");
+    await press("Show 41 more lines");
+    // Both pressed, and past the column's event subscriptions the host was asked to read one
+    // Block and nothing else: no `pty_write`, and no other command a pane could be driven by.
+    expect(host.map((c) => c.cmd).filter((c) => c !== "plugin:event|listen")).toEqual(["block_output"]);
   });
 });
 

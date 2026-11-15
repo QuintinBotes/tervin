@@ -5,9 +5,8 @@
  * it, with rows shaped as `terminal/wellc.ts` reads them off a grid.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import * as api from "@/lib/api";
 import type { CardRow } from "@/terminal/wellc";
 import { CommandCard, FOLD_ROWS } from "./CommandCard";
 
@@ -56,17 +55,6 @@ describe("CommandCard", () => {
     const { container } = card(numbered(1), { status: "running", exitCode: null, durationMs: null });
     expect(container.textContent).toContain("Ended, no status reported yet");
     expect(container.textContent).not.toContain("Running");
-  });
-
-  it("a_card_carries_no_control_that_writes_to_a_pane", () => {
-    const write = vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
-    const copy = vi.fn();
-    card(numbered(45), { onCopy: copy });
-    const names = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(names).toEqual(["Copy output", "Show 41 more lines"]);
-    for (const button of screen.getAllByRole("button")) fireEvent.click(button);
-    expect(write).not.toHaveBeenCalled();
-    expect(copy).toHaveBeenCalledTimes(1);
   });
 
   it("reads_the_well_tokens_and_never_the_chrome_name", () => {
