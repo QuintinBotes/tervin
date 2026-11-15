@@ -491,7 +491,7 @@ mod tests {
         \n\
         ## Decisions\n\
         \n\
-        R3: the transition table is Tervin's, seeded from Forge's.\n";
+        R3: the transition table is Tervin's, seeded from SCF's.\n";
 
     #[test]
     fn a_file_with_every_section_parses() {

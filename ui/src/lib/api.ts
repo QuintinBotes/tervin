@@ -4512,7 +4512,7 @@ export const toolchain = () => invoke<Toolchain>("toolchain");
 /**
  * Where a Spec is in its own lifecycle. `tervin_core::work::SpecStatus`, five arms.
  *
- * Five and not Forge's eight, and the reason is that crate's: Forge's three extra arms
+ * Five and not SCF's eight, and the reason is that crate's: SCF's three extra arms
  * are review decisions a Tervin Spec does not route through. A word arriving here that
  * this union does not name means the host is newer than the interface.
  */

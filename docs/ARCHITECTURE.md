@@ -180,12 +180,12 @@ different thing before it is a different word, durable and moved through a legal
 table against a row the window draws and forgets when it closes.
 
 `SpecStatus` carries five arms, `Draft`, `Clarifying`, `Approved`, `Executing`, `Done`, and not
-Forge's eight. Forge is the second self-hosted repository the board and spec model is drawn
+SCF's eight. SCF is the second self-hosted repository the board and spec model is drawn
 from, checked out on the machines that build Tervin at `~/Projects/forge`, and its own
 `SpecStatus` enum sits one directory away from an implementer's own working tree, which is
 exactly how a state meant for a different product's review flow gets copied in by reflex. Its
 three extra arms are review decisions and a finer split between validated and closed that
-nothing downstream of a Tervin Spec asks for. The spec does ask for Forge's eight verbatim, in
+nothing downstream of a Tervin Spec asks for. The spec does ask for SCF's eight verbatim, in
 section 8.4, but that instruction is about `TaskStatus`, which belongs to the board and lives in
 `tervin-work`, not `SpecStatus`, which belongs here and answers a narrower question: whether a
 file is still being written, still being reviewed, approved, has work running under it, or is
@@ -197,7 +197,7 @@ sentence naming phase 4, rather than left out of the enum: a tier a launch previ
 describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
 instead of a disabled control.
 
-## The board's table is Forge's plus three edges, and a column drops into one status
+## The board's table is SCF's plus three edges, and a column drops into one status
 
 `tervin-work` is the eleventh crate and the board's own: `status.rs` is where a Task may go
 next, `model.rs` is the rows, `store.rs` is the SQLite file with its migration and every query,
@@ -208,18 +208,18 @@ breaks a seal. A verdict writes a `verdicts` row with its human actor and note. 
 overrules decision 28's Ledger sentence: a decision about work is not a command outcome,
 so this flow adds nothing to the sealed chain.
 
-`TaskStatus` is Forge's eight verbatim, which is what spec section 8.4 asks for, and
-`TASK_STATUS_TRANSITIONS` is **not** Forge's table verbatim, which is what the same sentence
+`TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
+`TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.
 Decision 28's Send back reopens a Task as `in_progress` when its Thread is still alive and as
-`ready_for_agent` when it is not, and Forge's `in_review` row carries the first and not the
+`ready_for_agent` when it is not, and SCF's `in_review` row carries the first and not the
 second, so the case where nobody is listening was the one the table would have refused.
 Decision 25 files every Task under an unapproved Spec in `backlog`, and the board lets a card be
 dragged straight into In progress, so without a `backlog` to `in_progress` edge that drag is
 refused for most cards on a new board. The third is the board's leftward drag, `in_progress` to
 `ready_for_agent`, and it is the one that had to be found rather than read: Backlog's drop status
 is `ready_for_agent` precisely so that a card dragged back out of In progress is handed to an
-agent again, and the table forbade the single gesture that choice exists for. Forge sends a card
+agent again, and the table forbade the single gesture that choice exists for. SCF sends a card
 leaving `IN_PROGRESS` to `READY` instead, which would also make the drag legal and was rejected,
 because `ready` is drawn as "Held" and reachable only by hand on purpose: a drop that parked the
 card where no agent collects it is a control that looks like it worked. Those three edges are
