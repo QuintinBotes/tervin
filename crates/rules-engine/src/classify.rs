@@ -62,6 +62,11 @@ impl Segment {
         self.args.iter().any(|a| a.starts_with(prefix))
     }
 
+    /// Whether any argument is git's long option `long`: see [`long_option`].
+    fn has_long(&self, long: &str) -> bool {
+        self.args.iter().any(|a| long_option(a, long))
+    }
+
     /// Whether a short flag letter appears in any clustered short option, so
     /// `-rf`, `-fr`, and `-r -f` are all recognised.
     fn has_short(&self, letter: char) -> bool {
@@ -125,7 +130,101 @@ const GIT_OPTIONS_WITH_VALUE: [&str; 6] = [
 
 /// The git subcommands a rule reads flags or refspecs of, and so the ones a flag Tervin
 /// does not see, or configuration given on the line, can make destructive.
-const GIT_FLAGS_READ: [&str; 6] = ["push", "reset", "clean", "rebase", "checkout", "branch"];
+const GIT_FLAGS_READ: [&str; 8] = [
+    "push", "reset", "clean", "rebase", "checkout", "branch", "switch", "restore",
+];
+
+/// Whether `arg` is git's long option `long`: whole, with a value after `=`, or cut short,
+/// which git's option parser accepts wherever the cut is unique. `git reset --har` is a
+/// hard reset. A cut that is not unique is an error in git and asks here, which costs
+/// nothing because nothing runs.
+fn long_option(arg: &str, long: &str) -> bool {
+    let name = arg.split_once('=').map_or(arg, |(name, _)| name);
+    name.len() > 2 && name.starts_with("--") && long.starts_with(name)
+}
+
+/// Whether a git subcommand's own `args` hold `-letter`, alone or in a cluster (`-df`),
+/// before any `--`, after which every word is a path. A cluster ends at a letter in
+/// `takes_value`, whose value is the rest of the word: `switch -cfix` creates `fix` and
+/// forces nothing.
+fn short_option(args: &[String], letter: char, takes_value: &[char]) -> bool {
+    args.iter().take_while(|a| *a != "--").any(|a| {
+        a.strip_prefix('-').is_some_and(|cluster| {
+            !cluster.starts_with('-')
+                && cluster
+                    .chars()
+                    .take_while(|c| !takes_value.contains(c))
+                    .any(|c| c == letter)
+        })
+    })
+}
+
+/// [`long_option`] over a git subcommand's own `args`, before any `--`.
+fn long_in(args: &[String], long: &str) -> bool {
+    args.iter()
+        .take_while(|a| *a != "--")
+        .any(|a| long_option(a, long))
+}
+
+/// Whether `git checkout`'s own `args` give it paths, which it overwrites from the index
+/// or a commit as `git restore` does. Paths are what follows `--`, a second operand
+/// (`checkout HEAD~1 src/lib.rs`), an operand after `--ours` or `--theirs`, and an operand
+/// no branch or commit can be called: `.`, `src/`, `*.rs`. One plain word is left alone,
+/// because `checkout main` switches branches, and only the disk says whether `main` is a
+/// branch or a file.
+fn checkout_is_given_paths(args: &[String]) -> bool {
+    let mut operands = 0;
+    let mut sides = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        match a {
+            "--" => return i + 1 < args.len() || operands >= 2 || (sides && operands > 0),
+            // Each names the branch it creates.
+            "-b" | "-B" | "--orphan" => i += 1,
+            _ if long_option(a, "--ours") || long_option(a, "--theirs") => sides = true,
+            _ if long_option(a, "--pathspec-from-file") => return true,
+            _ if a.starts_with('-') && a != "-" => {}
+            _ if a.starts_with('.') || a.ends_with('/') || a.contains(['*', '?', '[']) => {
+                return true
+            }
+            _ => operands += 1,
+        }
+        i += 1;
+    }
+    operands >= 2 || (sides && operands > 0)
+}
+
+/// Whether `checkout`, `switch` or `restore`, given its own `args`, overwrites uncommitted
+/// changes in the working tree. `restore` writes the working tree unless it is told to
+/// write only the index, which is the one way `--staged` inverts it.
+fn discards_working_tree(sub: &str, args: &[String]) -> bool {
+    match sub {
+        "checkout" => {
+            short_option(args, 'f', &['b', 'B'])
+                || long_in(args, "--force")
+                || checkout_is_given_paths(args)
+        }
+        "switch" => {
+            short_option(args, 'f', &['c', 'C'])
+                || long_in(args, "--force")
+                || long_in(args, "--discard-changes")
+        }
+        _ => {
+            let staged = short_option(args, 'S', &['s']) || long_in(args, "--staged");
+            !staged || short_option(args, 'W', &['s']) || long_in(args, "--worktree")
+        }
+    }
+}
+
+/// Whether `git branch`'s own `args` delete a branch git would otherwise refuse to,
+/// because its commits are merged nowhere: `-D`, or a delete with a force. A plain `-d`
+/// is refused for exactly that branch, and is left as it was rated.
+fn deletes_an_unmerged_branch(args: &[String]) -> bool {
+    let delete = short_option(args, 'd', &['u']) || long_in(args, "--delete");
+    let force = short_option(args, 'f', &['u']) || long_in(args, "--force");
+    short_option(args, 'D', &['u']) || (delete && force)
+}
 
 /// What a lifted `$(…)` or backtick substitution leaves in the word it stood in. The
 /// shell completes that word with the command's output, so without a mark the host
@@ -979,8 +1078,8 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                         .to_string(),
                 );
             }
-            // The subcommands a rule reads flags or refspecs of, and the two whose flags
-            // discard work. A flag spelled with a variable is any flag: `--$force` is
+            // The subcommands a rule reads flags or refspecs of, [`GIT_FLAGS_READ`]. A
+            // flag spelled with a variable is any flag: `--$force` is
             // `--force` by the time git reads it. So is a whole word whose variable the
             // line itself may set, `b=--force; git push origin "$b"`. A variable the line
             // never names comes from the environment the person set up, and
@@ -1827,11 +1926,11 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
     if program == "git" {
         match seg.git_subcommand() {
             Some((at, "push")) => {
-                let lease = seg.has_flag(&["--force-with-lease"])
-                    || seg.has_arg_prefix("--force-with-lease=");
+                let lease = seg.has_long("--force-with-lease");
                 // `-uf` forces as surely as `-f`, and so does a refspec led by `+`.
                 let force = seg.has_short('f')
-                    || seg.has_flag(&["--force", "--mirror"])
+                    || seg.has_long("--force")
+                    || seg.has_long("--mirror")
                     || seg.args[at + 1..].iter().any(|a| a.starts_with('+'));
                 if force {
                     out.push(Finding {
@@ -1859,7 +1958,7 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     });
                 }
             }
-            Some((_, "reset")) if seg.has_flag(&["--hard"]) => out.push(Finding {
+            Some((_, "reset")) if seg.has_long("--hard") => out.push(Finding {
                 rule: "git.reset_hard",
                 level: RiskLevel::High,
                 categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
@@ -1867,7 +1966,10 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                 side_effects: vec!["Uncommitted work is unrecoverable.".to_string()],
             }),
             Some((_, "clean"))
-                if seg.has_short('f') || seg.has_short('x') || seg.has_short('d') =>
+                if seg.has_short('f')
+                    || seg.has_short('x')
+                    || seg.has_short('d')
+                    || seg.has_long("--force") =>
             {
                 out.push(Finding {
                     rule: "git.clean",
@@ -1876,6 +1978,30 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     reason: "Deletes untracked files from the working tree.".to_string(),
                     side_effects: vec![
                         "Untracked files were never in Git and cannot be restored.".to_string()
+                    ],
+                })
+            }
+            // Review round 5, F3. At `reset --hard`'s level, which is the same loss.
+            Some((at, sub @ ("checkout" | "switch" | "restore")))
+                if discards_working_tree(sub, &seg.args[at + 1..]) =>
+            {
+                out.push(Finding {
+                    rule: "git.discard_changes",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::Destructive],
+                    reason: "Discards uncommitted changes to files in the working tree."
+                        .to_string(),
+                    side_effects: vec!["Uncommitted work is unrecoverable.".to_string()],
+                })
+            }
+            Some((at, "branch")) if deletes_an_unmerged_branch(&seg.args[at + 1..]) => {
+                out.push(Finding {
+                    rule: "git.branch_delete_force",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                    reason: "Deletes a branch whether or not its commits were merged.".to_string(),
+                    side_effects: vec![
+                        "Commits only that branch held are left on no branch.".to_string()
                     ],
                 })
             }
@@ -2691,6 +2817,109 @@ mod tests {
             // After the subcommand `-c` is the subcommand's own: copy a branch.
             "git branch -c topic copy",
             "echo $GIT_CONFIG_COUNT",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level() {
+        // Review round 5, F3. A long option counts cut short too, which git's option
+        // parser accepts wherever the cut is unique: `git reset --har` is a hard reset.
+        for (line, short) in [
+            ("git clean --force", "git clean -f"),
+            ("git clean --forc -d", "git clean -fd"),
+            ("git -c user.name=x clean --force", "git clean -f"),
+            ("git reset --har HEAD~1", "git reset --hard HEAD~1"),
+            ("git push --mirr origin", "git push --mirror origin"),
+            (
+                "git push --force-with=main:abc origin main",
+                "git push --force-with-lease origin main",
+            ),
+        ] {
+            assert_eq!(
+                assess(line).level,
+                assess(short).level,
+                "{line} and {short}"
+            );
+        }
+        // No short form had a rule before: these take reset --hard's level, High.
+        for line in [
+            "git checkout -f -- .",
+            "git checkout --force",
+            "git checkout --forc main",
+            "git checkout -qf main",
+            "git checkout -- .",
+            "git checkout .",
+            "git checkout HEAD -- src",
+            "git checkout HEAD~1 src/lib.rs",
+            "git checkout --ours conflicted.rs",
+            "git checkout --pathspec-from-file=list",
+            "git switch --discard-changes main",
+            "git switch --discard main",
+            "git switch -f main",
+            "git switch --force main",
+            "git restore src",
+            "git restore .",
+            "git restore --worktree src",
+            "git restore -W src",
+            "git restore --staged --worktree src",
+            "git restore -SW src",
+            "git restore --source=HEAD~1 src",
+            "git branch -D topic",
+            "git branch --delete --force topic",
+            "git branch -d -f topic",
+            "git branch -df topic",
+            "git branch --del --forc topic",
+        ] {
+            assert_eq!(assess(line).level, RiskLevel::High, "{line}");
+        }
+        for (wrapped, bare) in [
+            ("git -C dir branch -D topic", "git branch -D topic"),
+            (
+                "git --git-dir=.git --work-tree=. checkout -f",
+                "git checkout -f",
+            ),
+            ("git --git-dir .git restore src", "git restore src"),
+            ("GIT_DIR=.git git restore src", "git restore src"),
+            ("command git switch -f main", "git switch -f main"),
+            ("nice git clean --force", "git clean -f"),
+            (
+                "nice -n 5 git branch --delete --force topic",
+                "git branch -D topic",
+            ),
+            ("env FOO=1 git checkout -- .", "git checkout -- ."),
+            ("bash -c 'git branch -D topic'", "git branch -D topic"),
+            ("git -c user.name=x checkout -f", "git checkout -f"),
+            ("f=-f; git switch $f main", "git switch -f main"),
+        ] {
+            at_least_high(wrapped);
+            as_risky_as(wrapped, bare);
+        }
+        // A delete git refuses when the branch is unmerged stays Low, as it was: the
+        // owner's call. So does what switches, creates, renames, unstages or only looks.
+        for cmd in [
+            "git branch -d merged",
+            "git branch --delete merged",
+            "git branch topic",
+            "git branch -m old new",
+            "git branch -c topic copy",
+            "git log",
+            "git status",
+            "git push origin main",
+            "git checkout main",
+            "git checkout -",
+            "git checkout -b feature",
+            "git checkout -b feature origin/main",
+            "git checkout main --",
+            "git switch main",
+            "git switch -c feature",
+            "git switch -cfix main",
+            "git restore --staged src",
+            "git restore -S src",
+            "git restore --staged --no-worktree src",
+            "git clean -n",
+            "git clean --dry-run",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
