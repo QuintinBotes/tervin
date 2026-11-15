@@ -113,6 +113,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import * as api from "../lib/api";
 import {
   BROADCAST_SECURE_INPUT_NOTICE,
+  anyReadout,
   describeBroadcast,
   describeError,
   keyContextFor,
@@ -5890,7 +5891,7 @@ function PaneHead({
   const broadcast = useWorkspace((s) => s.broadcast?.paneIds.includes(paneId) ?? false);
   // The held first half of a two-chord sequence belongs to the pane with the keyboard.
   const keyPrefix = useWorkspace((s) => (active ? s.pendingKeyPrefix : null));
-  const quiet = useWorkspace((s) => s.appearance.quietChrome);
+  const readoutsOn = useWorkspace((s) => anyReadout(s.appearance.readouts));
   const repo = usePaneRepo(cwd, remote);
   const chrome = useContext(PaneChromeContext);
 
@@ -6074,9 +6075,9 @@ function PaneHead({
       // readouts.
       onSplit={chrome ? () => chrome.split(paneId) : null}
       onClose={chrome && split ? () => chrome.close(paneId) : null}
-      // Off by default (quiet chrome). Drawn in the pane with the keyboard, because every
+      // Off by default, each under its own switch. Drawn in the pane with the keyboard, because every
       // readout is about the session in front of you.
-      readouts={chrome && active && !quiet ? chrome.readouts(paneId) : null}
+      readouts={chrome && active && readoutsOn ? chrome.readouts(paneId) : null}
     />
   );
 }

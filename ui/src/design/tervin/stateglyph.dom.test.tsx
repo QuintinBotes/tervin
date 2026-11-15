@@ -38,6 +38,9 @@ const STATES: Array<[state: GlyphState, word: string]> = [
   ["found", "Found"],
   ["notFound", "Not found"],
   ["couldNotCheck", "Could not check"],
+  ["connected", "Connected"],
+  ["ownedHere", "Owned by this window"],
+  ["lost", "Lost"],
 ];
 
 const draw = (state: GlyphState) => render(<StateGlyph state={state} />).container;

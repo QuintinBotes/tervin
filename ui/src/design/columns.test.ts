@@ -56,7 +56,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { t, type StringKey } from "../lib/strings";
+import { t } from "../lib/strings";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -1081,51 +1081,7 @@ function where(name: string, text: string, index: number): string {
   return `${name}:${text.slice(0, index).split("\n").length}`;
 }
 
-describe("Settings' section rail", () => {
-  it("holds the longest section name in the box the rail leaves a label", () => {
-    // The surface Settings is since phase 2c, rather than the component it replaced.
-    // `SettingsPanel.tsx` drew a rail nobody could reach for the length of that phase, and
-    // 2c's retirement task deleted it.
-    const rail = constant("surfaces/settings/controls.tsx", "NAV_COLUMN");
-    const model = readFileSync(join(SRC, "surfaces/settings/useSettings.ts"), "utf8");
-    const table = /export const SETTINGS_SECTIONS: SettingsSection\[\] = \[([\s\S]*?)\n\];/.exec(
-      model,
-    );
-    expect(table, "useSettings.ts no longer declares a SETTINGS_SECTIONS table").not.toBeNull();
-    // The names arrive as catalogue keys, so the key is read out of the table and
-    // resolved through `t` before it is measured. `prose.test.ts` does the same, for the
-    // same reason: a twenty-character key measured where a sentence should have been is a
-    // measurement of nothing.
-    const labels = [...table![1]!.matchAll(/name: t\("(settings\.nav\.[a-z]+)"\)/g)].map(
-      ([, key]) => t(key as StringKey),
-    );
-    // Nine: the design's eight sections and Advanced beside them. Every one of them is
-    // drawn in the rail, and the count is what says the table was read rather than
-    // missed.
-    expect(labels.length, "the section table was not readable").toBe(9);
 
-    // The rail's own `--sp-2` on each side, the item's `--sp-2` on each side (`.nav-item`
-    // sets `padding: 0 var(--sp-2)`), and the 2px selection edge `.nav-col > .nav-item`
-    // reserves. Every term is read rather than written here, so narrowing the rail or
-    // widening the item's inset fails this instead of clipping a section name.
-    const inset = rung("--sp-2");
-    const box = rail - inset * 2 - inset * 2 - 2;
-    const longest = widest(SANS, labels, rung("--text-secondary"));
-
-    // Non-vacuity, and the one name that decides this: "Isolation defaults" is the
-    // longest of the nine, so a table read as empty or as one row would pass the bound
-    // below on a measurement of nothing.
-    expect(labels).toContain("Isolation defaults");
-
-    expect(
-      longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
-        `${rung("--text-secondary")}px and the rail leaves ${box}px for it. The item ` +
-        `declares no overflow, so a longer name does not truncate — it widens the ` +
-        `button past the rail and paints over the section beside it.`,
-    ).toBeLessThanOrEqual(box);
-  });
-});
 
 describe("Settings' name column", () => {
   it("holds every runtime Tervin ships, and truncates because four of five lists do not", () => {

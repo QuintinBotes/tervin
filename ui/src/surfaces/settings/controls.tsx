@@ -22,17 +22,6 @@ import { Segmented } from "../../design/glow/Segmented";
 import { Toggle } from "../../design/glow/Toggle";
 
 /**
- * The section sub-nav.
- *
- * A ceiling check rather than a derivation: 186 is the width the design pins for this
- * rail, and the label's box inside it is 160, the rail less its own `--sp-2` inset on each
- * side, the item's `--sp-2` on each side, and the 2px selection edge. The longest section
- * name is well inside that, which is deliberate slack: a rail sized to its longest string
- * moves the whole content column every time a section is renamed.
- */
-export const NAV_COLUMN = 186;
-
-/**
  * Where a settings row's control sits, at the row's trailing edge.
  *
  * What 200 buys is that every control in a section lines up on one edge however long the

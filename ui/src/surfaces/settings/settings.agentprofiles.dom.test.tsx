@@ -84,7 +84,6 @@ afterEach(cleanup);
 /** Settings, open on Agents, with the mount fetches flushed. */
 async function agentsSection() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
   return view;

@@ -351,11 +351,6 @@ const CLAUSE_BUDGET = 204;
  * component it draws and not about where its sentence lives.
  */
 const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
-  "surfaces/runs/RunsSurface.tsx": {
-    in: "surfaces/runs/useRuns.ts",
-    from: /line: "[^"]*",/,
-    why: "The hook states the same read boundary in every state of the Runs surface.",
-  },
   "surfaces/specs/SpecsSurface.tsx": {
     in: "surfaces/specs/useSpecs.ts",
     from: /const provenance = \[[\s\S]*?\]\.join/,
@@ -365,16 +360,6 @@ const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
     in: "surfaces/diagnostics/useDebug.ts",
     from: /\n {4}subtitle: `[^`]*`,/,
     why: "A template literal, because the cap is a constant this repository sets and writing it twice is how the sentence and the buffer come apart. The interpolation is a number, so what is measured is the words around it.",
-  },
-  "surfaces/history/HistorySurface.tsx": {
-    in: "surfaces/history/useHistory.ts",
-    from: /\n {4}title: t\("history\.title"\), line: (t\("history\.line"\)),/,
-    why: "One line, from the hook, through the catalogue.",
-  },
-  "surfaces/ledger/LedgerSurface.tsx": {
-    in: "surfaces/ledger/useLedger.ts",
-    from: /\n {4}line: "[^"]*",/,
-    why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it.",
   },
   "surfaces/settings/SettingsSurface.tsx": {
     in: "surfaces/settings/useSettings.ts",
@@ -477,14 +462,16 @@ describe("what a surface may say under its title", () => {
   it("reads a line for every surface header, so a new one cannot arrive unmeasured", () => {
     const lines = surfaceLines();
 
-    // Seven files draw a header and one of them draws eleven, so the floor is well above
-    // the number of files. A scan that read nothing and reported nothing is the failure
-    // mode this whole file is written against.
+    // Spec 048 phase 6 took the two biggest readers away: Settings' nine section lines
+    // (one page now, with a heading and a line per section drawn by `design/tervin`) and
+    // History, Runs and the Ledger (headers drawn by `design/tervin` too). Six lines remain
+    // in the old shapes. The floor stays just under them, so a scan that read nothing still
+    // fails, and the next surface redrawn lowers it in the same change.
     expect(
       lines.length,
       "The surface-header scan found almost nothing, which means the scan broke rather " +
         "than that the product lost its surfaces.",
-    ).toBeGreaterThan(15);
+    ).toBeGreaterThan(5);
 
     expect(
       [...new Set(lines.map((l) => l.file))].sort(),
@@ -504,12 +491,14 @@ describe("what a surface may say under its title", () => {
       // design draws each as a 56px header holding the surface's name and its actions, and
       // no line under it. Review's sentence about which tree it is reading moved under the
       // open change set's title.
+      //
+      // History, and the Runs and Ledger views inside it, left in phase 6: History draws the
+      // design's header with its four tabs, and each view's sentence is drawn beside what it
+      // is about (Runs' read boundary over its table, the Ledger's line beside the seal).
+      // Diagnostics stays: its feed keeps the old header as a section of the redrawn page.
       "surfaces/diagnostics/DebugSurface.tsx",
-      "surfaces/history/HistorySurface.tsx",
-      "surfaces/ledger/LedgerSurface.tsx",
-      // Overview stood here from 2026-11-14 until spec 048 phase 2 removed the surface.
-      "surfaces/runs/RunsSurface.tsx",
-      "surfaces/settings/SettingsSurface.tsx",
+      // Overview stood here from 2026-11-14 until spec 048 phase 2 removed the surface, and
+      // Settings until phase 6 drew it as one page whose section lines are catalogue keys.
       // Specs, which still draws the v2 `<SurfaceHeader>`: phase 3 moved that component
       // into this surface's own folder rather than re-composing it out of Glow.
       "surfaces/specs/SpecsSurface.tsx",
@@ -721,8 +710,8 @@ function rowKey(file: string, label: string): string {
  */
 const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/SettingsSurface.tsx":
-    "The frame: the rail, the section switch and the header. Its rows are the sections' " +
-    "own and each section module carries its own clauses.",
+    "The page: six sections and the rows the design draws, whose sentences are catalogue " +
+    "keys the section table names. The older sections' rows carry their own clauses.",
   "surfaces/settings/controls.tsx":
     "The folder's row primitives. `SettingRow` is where the clause's measure is declared " +
     "and it renders whatever its caller passes; the sentences are the call sites'.",

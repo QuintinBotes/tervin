@@ -94,7 +94,7 @@ describe("Ledger rules through the Tauri boundary", () => {
   it("distinguishes_all_real_gates_from_watching_and_from_no_question", async () => {
     const gates: LedgerGate[] = ["enforced_allow", "enforced_deny", "enforced_unanswered", "observed", "ungated"];
     const hook = await load(gates.map((gate) => run({ id: gate, gate })));
-    expect(hook.result.current.rows.map((row) => row.gate.word)).toEqual(["yes", "yes", "yes", "no", "not asked"]);
+    expect(hook.result.current.rows.map((row) => row.gate.word)).toEqual(["Allowed", "Refused", "Unanswered", "Observed", "Not asked"]);
     expect(hook.result.current.rows[3]!.gate.why).toContain("recorded, not approved");
     expect(hook.result.current.rows[4]!.gate.why).toMatch(/no rule asked/i);
   });

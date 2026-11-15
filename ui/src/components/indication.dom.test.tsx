@@ -414,7 +414,6 @@ describe("Tervin Rules in Settings", () => {
    */
   async function rulesSection() {
     const view = render(<SettingsSurface />);
-    fireEvent.click(view.getByTestId("settings-nav-policy"));
     await act(async () => {});
     return view;
   }
@@ -519,7 +518,6 @@ describe("controls that cannot act", () => {
     const view = render(<SettingsSurface />);
     // Two presses: the shell-integration hook is none of the design's eight sections, so
     // it is a group under Advanced.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
 
     const install = view.getByTestId("shell-install-zsh") as HTMLButtonElement;

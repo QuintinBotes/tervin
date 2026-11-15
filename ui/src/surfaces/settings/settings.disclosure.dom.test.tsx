@@ -46,7 +46,6 @@ afterEach(cleanup);
  */
 function policy() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-policy"));
   return view;
 }
 

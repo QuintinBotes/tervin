@@ -68,9 +68,10 @@ afterEach(() => {
 });
 
 describe("History holds the commands, the runs and the decisions", () => {
-  it("history_has_three_views_and_each_reads_the_command_it_read_before", async () => {
+  it("history_has_four_views_and_each_reads_the_command_it_read_before", async () => {
     render(<HistorySurface />);
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Commands", "Runs", "Decisions"]);
+    // Prompts became a tab in spec 048 phase 6; it was a view reached only from the palette.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Commands", "Runs", "Decisions", "Prompts"]);
     await waitFor(() => expect(asked).toContain("blocks_query"));
     // Lazy, as they were as surfaces: a view nobody opened asked nothing.
     expect(asked).not.toContain("run_list");

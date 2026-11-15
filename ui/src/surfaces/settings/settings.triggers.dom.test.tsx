@@ -74,7 +74,6 @@ async function triggerSection() {
   const view = render(<SettingsSurface />);
   // Two presses: Triggers is filed under Agents since the rail became five pages —
   // what starts without being typed, beside what is allowed to start.
-  fireEvent.click(view.getByTestId("settings-nav-policy"));
   fireEvent.click(view.getByTestId("settings-nav-triggers"));
   await act(async () => {});
   return view;

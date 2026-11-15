@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type SyntheticEvent } from "react";
 import { describeError, useWorkspace } from "../../lib/store";
 import { writeToPane } from "../../components/TerminalPane";
-import { t } from "../../lib/strings";
+import { t, type StringKey } from "../../lib/strings";
 import { formatClock, formatDuration } from "../../lib/time";
 import { sealState } from "../../lib/seal";
 import type { ButtonProps } from "../../design/glow/Button";
@@ -61,28 +61,27 @@ function whoRan(actor: LedgerActor): {
   }
 }
 
-// Ungated is no question; observed is a question Tervin could not enforce.
-function stoppable(run: SealedRun): { word: string; tone: string; why: string } {
+const GATE_WORD: Readonly<Record<string, StringKey>> = {
+  enforced_allow: "decisions.gate.enforced_allow",
+  enforced_deny: "decisions.gate.enforced_deny",
+  enforced_unanswered: "decisions.gate.enforced_unanswered",
+  observed: "decisions.gate.observed",
+  ungated: "decisions.gate.ungated",
+};
+
+// Ungated is no question; observed is a question Tervin could not enforce. The word names
+// the gate, and the tone only repeats it.
+function stoppable(run: SealedRun): { word: string; gate: SealedRun["gate"]; tone: string; why: string } {
+  // A gate from a host newer than this build keeps the host's own word rather than a guess.
+  const key = GATE_WORD[run.gate];
+  const word = key ? t(key) : run.gate;
   if (gateWasEnforceable(run.gate)) {
-    return {
-      word: "yes",
-      tone: "tone-green",
-      why: t("ledger.gate.held"),
-    };
+    return { word, gate: run.gate, tone: "tone-green", why: t("ledger.gate.held") };
   }
   if (run.gate === "observed") {
-    return {
-      word: "no",
-
-      tone: "tone-amber",
-      why: t("ledger.gate.observed"),
-    };
+    return { word, gate: run.gate, tone: "tone-amber", why: t("ledger.gate.observed") };
   }
-  return {
-    word: "not asked",
-    tone: "tone-muted",
-    why: t("ledger.gate.ungated"),
-  };
+  return { word, gate: run.gate, tone: "tone-muted", why: t("ledger.gate.ungated") };
 }
 
 // A refusal or invalid pair is not a measured duration of work.
@@ -278,7 +277,6 @@ export function useLedger() {
   };
 
   return {
-    title: t("ledger.title"),
     line: "One command or one agent turn, each row sealing the one before it.",
     caveat: "Tamper-evident, not signed. Anything that can write this database can also reseal every row in it.",
     unread: unread ? t("ledger.unread", { detail: unread }) : null,
@@ -298,7 +296,7 @@ export function useLedger() {
     noMatchLead: t("ledger.nomatch.lead"),
     noMatchWay: t("ledger.nomatch.way", { n: runs?.length ?? 0 }), noMatchRoute,
     hasRuns: runs !== null && runs.length > 0,
-    columns: ["Who", "What they ran", "When", "Duration", "What happened", "Stoppable"],
+    columns: ["Who", "What they ran", "When", "Duration", "What happened", "Gate"],
     tableLabel: "Ledger runs", stoppableWhy: t("ledger.column.stoppable"),
     stopRowAction,
     rows: shown.map((run) => {

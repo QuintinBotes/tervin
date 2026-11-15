@@ -83,7 +83,6 @@ async function openMacos(row: api.MacosRow) {
   vi.spyOn(api, "macosStatus").mockResolvedValue(status(row));
   const view = render(<SettingsSurface />);
   // Two presses: macOS is filed under About since the rail became five pages.
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-macos"));
   await view.findByTestId("macos-row-touch_id");
   return view;

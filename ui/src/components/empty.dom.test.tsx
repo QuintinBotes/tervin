@@ -566,28 +566,6 @@ const SITES: Site[] = [
       "adds it and the section of the specification that describes it. A control here " +
       "would be a route to something that does not exist.",
   },
-  // Settings' two. The first is one site drawn for whichever unbuilt section is open,
-  // with the words and the route off `SETTINGS_SECTIONS`; the second is the notification
-  // matrix, which is a page rather than a section and says so on its own face.
-  {
-    file: "surfaces/settings/SettingsSurface.tsx", binding: "section.absence.absent",
-    says: null,
-    kind: "unavailable", routes: [{ path: "the specification, by section" }],
-    because:
-      "`useSettings`'s `absence` field, one per unbuilt section, and the type makes an " +
-      "absence with no way out unwritable. " +
-      "`says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section` in " +
-      "`surfaces/settings/settings.nav.dom.test.tsx` is the mounted half and reads the " +
-      "words off the section table.",
-  },
-  {
-    file: "surfaces/settings/SettingsSurface.tsx",
-    says: "The events-by-channel matrix is not built in this tree yet",
-    kind: "unavailable", routes: [{ path: "the specification, by section" }],
-    because:
-      "The same refusal one level in: a page inside a section that the build has not " +
-      "written, naming the phase that adds it rather than offering a control.",
-  },
   {
     file: "surfaces/review/ReviewSurface.tsx", binding: "review.empty", says: null,
     kind: "unavailable",
@@ -1222,11 +1200,9 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/BlocksPanel.tsx": { sites: true },
   "components/CommandHistory.tsx": { sites: true },
-  // Moved out of `shell/` when spec 048 phase 2 removed the top bar. Each draws one fact
-  // or nothing, never a list that could be empty.
-  "components/HealthDot.tsx": {
-    sites: false, because: "One dot with a name, or nothing: a daemon's state is not a list.",
-  },
+  // Moved out of `shell/` when spec 048 phase 2 removed the top bar. It draws one fact or
+  // nothing, never a list that could be empty. (`HealthDot.tsx` stood beside it until
+  // phase 6 moved the daemon's state to Diagnostics.)
   "components/TokenSparkline.tsx": {
     sites: false, because: "A line drawn from readings, and nothing at all without two of them.",
   },
@@ -1272,15 +1248,15 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false, because: "The preserved prompts disclosure contains prose and no list.",
   },
   "surfaces/ledger/LedgerSurface.tsx": { sites: true },
+  // The trace (`RunTrace`) moved to `design/tervin/Runs.tsx` in spec 048 phase 6 and draws
+  // recorded data and named absences; this surface handles an unreadable or unselected trace.
   "surfaces/runs/RunsSurface.tsx": { sites: true },
-  "surfaces/runs/RunTrace.tsx": {
-    sites: false, because: "A selected trace draws recorded data and named absences; the owning surface handles unreadable or unselected traces.",
+  // Settings is one page since spec 048 phase 6 and draws no section it has not built,
+  // so the two Glow Empty sites (the unbuilt sections and the notification matrix) went.
+  "surfaces/settings/SettingsSurface.tsx": {
+    sites: false,
+    because: "One page of rows; a read that failed is a sentence in the row's own place.",
   },
-  // Two Glow Empty call sites: the unbuilt sections, and the notification matrix. Both are
-  // recorded above like every other site since 2c's retirement task; the settings folder's
-  // own `says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section` is the
-  // mounted half and reads the words off the section module.
-  "surfaces/settings/SettingsSurface.tsx": { sites: true },
   "surfaces/settings/rules.tsx": { sites: true },
   "surfaces/settings/about.tsx": { sites: false, because: "A version readout and links; no list." },
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
@@ -1539,7 +1515,7 @@ describe("the composed surfaces' Empty sites, mounted", () => {
       seq: 1, prev_hash: "0".repeat(64), hash: "a".repeat(64),
     }]);
     const { container } = render(<LedgerSurface />);
-    await waitFor(() => expect(container.querySelectorAll(".glow-row")).toHaveLength(1));
+    await waitFor(() => expect(container.querySelectorAll("tbody tr")).toHaveLength(1));
     fireEvent.change(container.querySelector('[data-testid="ledger-search"]')!, { target: { value: "no match" } });
     const site = SITES.find((entry) => entry.testId === "ledger-nomatch")!;
     const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
@@ -1550,7 +1526,7 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     expect("control" in route, "the ledger's no-match state stopped naming a control").toBe(true);
     expect(control.textContent).toBe((route as { control: string }).control);
     fireEvent.click(control);
-    expect(container.querySelectorAll(".glow-row")).toHaveLength(1);
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(1);
     expect(container.querySelector('[data-testid="ledger-nomatch"]')).toBeNull();
   });
 });
@@ -1770,16 +1746,14 @@ describe("an empty state names one action and the route to it", () => {
     // by `UNBUILT` and asserted in the mounted half.
     const paths = SITES.filter((s) => (s.routes ?? []).some((r) => "path" in r));
     expect(paths.map((s) => `${s.file}: ${s.says ?? "(computed)"}`)).toEqual([
-      // The three absences that name a specification instead of a control, and they are one
-      // refusal drawn in three places rather than three: nothing a reader can press builds
+      // The absences that name a specification instead of a control, and they are one
+      // refusal rather than several: nothing a reader can press builds
       // a surface, so the sentence names the phase that adds it and the section that
       // describes it. They were outside this count until 2c's retirement task folded the
       // Glow `Empty` sites into the one census, which is the whole point of there being
       // one: a route of last resort that no list knew about is exactly what this
       // enumeration exists to make impossible.
       "components/UnbuiltSurface.tsx: is not built in this tree yet",
-      "surfaces/settings/SettingsSurface.tsx: (computed)",
-      "surfaces/settings/SettingsSurface.tsx: The events-by-channel matrix is not built in this tree yet",
       "components/ConnectionsPanel.tsx: An arrangement is the tabs and panes you are in",
       // Specs, since phase 3, and it is the `.tervin/` refusal one clause sharper. A Spec
       // is a committed file that arrives with `git clone`, so what fills this list is

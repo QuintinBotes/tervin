@@ -174,7 +174,9 @@ afterEach(() => {
  */
 function renderAll(chromeId: string) {
   applyChrome(CHROMES.find((c) => c.id === chromeId)!);
-  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId } });
+  // The theme is the record that decides since spec 048; the chrome is derived from it.
+  const theme = CHROMES.find((c) => c.id === chromeId)!.appearance;
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId, theme } });
   return render(
     <>
       <ApprovalSheet />
@@ -230,7 +232,8 @@ function palettePreviews(container: HTMLElement): HTMLElement[] {
  */
 function comparable(container: HTMLElement): string {
   const clone = container.cloneNode(true) as HTMLElement;
-  for (const el of clone.querySelectorAll('[data-testid^="chrome-"]')) el.remove();
+  // The Theme row's segments: which one is pressed is the theme in force, by design.
+  for (const el of clone.querySelectorAll('[data-testid="settings-theme"]')) el.remove();
   for (const el of palettePreviews(clone)) el.remove();
   return canonicalIds(clone.innerHTML);
 }
@@ -280,7 +283,7 @@ const VOCABULARY: Array<[name: string, selector: string]> = [
   ["fact key", ".fact-list dt"],
   ["command echo", "code.command-echo"],
   ["changed-file link", "button.file-link"],
-  ["chrome swatch", ".theme-swatch"],
+  // The chrome swatch was pinned here until spec 048 phase 6 removed the chrome picker.
   // The palette's result row was pinned here until spec 048 phase 2 drew the palette on
   // the stock command item. `palette.dom.test.tsx` and `design/components.test.ts` hold
   // its row now, and it is not part of the vocabulary a chrome is swept for.
@@ -337,24 +340,26 @@ describe("every pinned component, under each chrome", () => {
     // regions *do* move with the chrome, and one pair that differs is a demonstration; a
     // walk over every pair would assert that no two chromes ever agree on a ratio, which
     // is not a rule the product holds and would fail the day two wells coincided.
-    const first = renderAll("graphite").container;
+    // Glow and not Graphite: since spec 048 the Dark theme applies Glow, and Graphite is no
+    // longer a chrome the panel can be in.
+    const first = renderAll("glow").container;
     const graphiteRatios = palettePreviews(first).map(
       (b) => b.querySelector('[data-testid^="palette-weakest-"]')!.textContent,
     );
     for (const preview of palettePreviews(first)) {
       expect((preview.firstElementChild as HTMLElement).style.background).toBe(
-        rgb(well("graphite")),
+        rgb(well("glow")),
       );
     }
     cleanup();
     seed();
 
     const container = renderAll("paper").container;
-    // 1. The picker says which chrome is in force, and only the one in force says so.
-    const pressed = [...container.querySelectorAll('[data-testid^="chrome-"]')].filter(
+    // 1. The Theme row says which theme is in force, and only the one in force says so.
+    const pressed = [...container.querySelectorAll('[data-testid^="settings-theme-"]')].filter(
       (el) => el.getAttribute("aria-pressed") === "true",
     );
-    expect(pressed.map((el) => el.getAttribute("data-testid"))).toEqual(["chrome-paper"]);
+    expect(pressed.map((el) => el.getAttribute("data-testid"))).toEqual(["settings-theme-light"]);
 
     // 2. Every palette preview is drawn on the well *this* chrome paints, and the ratio
     //    beside it is measured against that well rather than printed from a store. Two

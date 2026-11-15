@@ -1,6 +1,7 @@
 /**
- * Appearance: the chrome, the terminal palette, the fonts, the renderer, and everything
- * else about how this window reads while you are working in it.
+ * Appearance: the terminal palette, the fonts, the renderer, and everything else about how
+ * a pane reads while you are working in it. The Theme and Terminal colours rows above it are
+ * drawn by `SettingsSurface.tsx`.
  *
  * The design's first section, and the widest: what is here is everything today's
  * Appearance and Terminal sections held, composed on Glow's `Select`, `Segmented`,
@@ -24,7 +25,7 @@ import {
   resetRendererFallback,
   type RendererMode,
 } from "../../lib/renderer";
-import { CHROMES, PALETTES, findChrome, findPalette } from "../../design/themes";
+import { PALETTES, findChrome, findPalette } from "../../design/themes";
 import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { PaletteEditor } from "../../components/ThemeEditor";
@@ -36,169 +37,7 @@ import {
   RENDERER_NAMES,
   rendererFellBackNote,
   rendererInUse,
-  systemAppearanceNote,
 } from "./useSettings";
-
-/**
- * The chrome: Paper or Graphite, chosen or followed from the operating system.
- *
- * **Two, and the list is not going to grow.** Before spec 20.4 this control chose
- * between fifteen full themes twice over, one for when the system was light and one for
- * when it was dark, because a theme carried the terminal's sixteen colours as well as
- * the workspace's furniture. It does not any more, so following the system moves the
- * furniture and leaves the prompt alone, and a pair of pickers has nothing left to
- * express: there is one light chrome and one dark one.
- *
- * Three states for the switch, and the third is why this is a component rather than
- * another `Toggle`. Tervin either has observed the system setting, has not asked yet, or
- * asked and could not be answered, and only the first two are a switch. A host that
- * cannot report its appearance gets a sentence saying so, because a toggle that would
- * never move is the silent dead end this product rejects by name.
- *
- * The observation is shown beside the switch on purpose. "Follow the system" is a
- * promise about something the user cannot see Tervin seeing, and naming what was
- * observed is what makes it checkable rather than trusted.
- */
-function ChromeChoice() {
-  const s = useWorkspace();
-  const a = s.appearance;
-  const system = s.systemAppearance;
-  const inForce = activeChromeId(a, s.systemAppearance);
-  const followable = system !== "unreadable";
-
-  // Why the picker cannot act while the system is deciding. Beside the control as text
-  // rather than in a tooltip, which is Glow's rule for every disabled control: a `title`
-  // is unreadable by touch, by keyboard, and by anyone who does not hover.
-  const locked = a.themeSync && followable;
-
-  return (
-    <Group
-      label={t("settings.label.chrome")}
-      hint={t("settings.chrome.hint")}
-    >
-      {/* Three previews you press, rather than a list you open. The design's own sentence
-          is "chrome selector Glow / Graphite / Paper with a small preview of each", and a
-          `Select` cannot carry the preview: its row is a letter on a provider's colour.
-          What each of these carries is the chrome's furniture and the well inside it, at
-          once, which is the whole reason the swatch exists.
-
-          `Button` with `pressed`, so the state is `aria-pressed` and the refusal is the
-          component's own `disabledReason` drawn beside it. */}
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        {CHROMES.map((c) => {
-          const face = (
-            <>
-              {/* Both halves of the chrome at once: its furniture and the well inside it.
-                  Read off the chrome object rather than written as two literals, so a
-                  token change moves the chip with it, and so this can show the chrome you
-                  are *not* in, which is the whole reason the chip exists.
-
-                  **The one colour in this section that is not a `var()`, and it is the
-                  sanctioned one.** Everything else Tervin draws reads a token off the
-                  running document; a document carries one chrome's tokens, so the chrome
-                  you are not in has no token to read and this control's whole job is to
-                  draw it. The stops are still not a hardcode: they come off the
-                  `ChromeTheme` object, so the chip moves when the chrome does.
-
-                  **Three bands rather than two, and the middle one is why.** The chip was
-                  `bg` against `well` alone, and under Paper that reads as a near-white
-                  half beside a near-black one while under Graphite it reads as a solid
-                  dark square: its `bg` and its `well` are six values apart per channel, a
-                  seam of 1.05:1 that no screen resolves. Neither chip was wrong. Graphite
-                  really is a near-black well inside near-black furniture and the chip was
-                  saying so; what made the pair read as broken is that only one of them
-                  showed a division at all, so the honest drawing of one chrome looked
-                  like a placeholder beside the other. The fix is a hairline in the drawn
-                  chrome's own `line`, the token that separates furniture from well
-                  everywhere else in the product.
-
-                  3%, because a `135deg` gradient across the 26px square runs about 37px
-                  corner to corner and 3% of that is 1.1px, one hairline, the weight
-                  `line` carries wherever else it is drawn. Centred on 55.5% so the two
-                  panels keep the proportion the two-stop version had.
-
-                  `.theme-swatch` owns the geometry, pinned so a second picker cannot
-                  arrive at a different size. */}
-              <span
-                aria-hidden
-                className="theme-swatch"
-                style={{
-                  background: `linear-gradient(135deg, ${c.tokens.bg} 0 54%, ${c.tokens.line} 54% 57%, ${c.tokens.well} 57% 100%)`,
-                }}
-              />
-              {c.name}
-            </>
-          );
-          return locked ? (
-            <Button
-              key={c.id}
-              variant="ghost"
-              size="inline"
-              testId={`chrome-${c.id}`}
-              pressed={inForce === c.id}
-              disabled
-              // On each of the three, and the repetition is the point rather than a cost:
-              // Glow's rule is that a disabled control carries its own reason, because a
-              // reader lands on one control and not on the row. The line under them says
-              // the same thing in full and names what the system was observed to be.
-              disabledReason={t("settings.chrome.systemDeciding")}
-              onClick={() => s.setAppearance({ chromeId: c.id })}
-            >
-              {face}
-            </Button>
-          ) : (
-            <Button
-              key={c.id}
-              variant="ghost"
-              size="inline"
-              testId={`chrome-${c.id}`}
-              pressed={inForce === c.id}
-              title={c.note}
-              onClick={() => s.setAppearance({ chromeId: c.id })}
-            >
-              {face}
-            </Button>
-          );
-        })}
-      </div>
-
-      {followable ? (
-        <>
-          <SwitchRow
-            on={a.themeSync}
-            onChange={(themeSync) => s.setAppearance({ themeSync })}
-            label={t("settings.label.followTheSystemLight")}
-            testId="theme-sync"
-            // What was actually observed, named. `null` is startup and nothing else: the
-            // system is read once before the first paint, so this settles immediately.
-            hint={systemAppearanceNote(system)}
-          />
-          {a.themeSync && (
-            // The DEC mode 2031 clause is a comment now rather than a third line here.
-            // Nothing on this row claims a program is told when the chrome changes, so
-            // dropping the sentence cannot make Tervin look more capable than it is.
-            // and the fact behind it is that there would be nothing to tell: a program
-            // that set 2031 asked to hear about the *well* it draws in, and the well is
-            // dark under every chrome, so this control moves nothing it can see.
-            <div className="meta" data-testid="chrome-followed">
-              Paper while the system is light, Graphite while it is dark. The system is
-              choosing, so the buttons above are disabled.
-            </div>
-          )}
-        </>
-      ) : (
-        // Both halves an empty state owes a reader, what is absent and the way out,
-        // in one sentence each. What went is the mechanism: the window theme is a macOS
-        // 10.14 feature and a host that cannot report it cannot be followed, which is
-        // why this arm exists and is not something the reader has to be told to act.
-        <div className="meta" data-testid="theme-sync-unavailable">
-          Following the system is not available here: this machine did not answer when
-          Tervin asked. The chrome stays the one chosen above.
-        </div>
-      )}
-    </Group>
-  );
-}
 
 /**
  * The least scrollback the slider offers.
@@ -260,11 +99,9 @@ export function AppearanceSection() {
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
-      <ChromeChoice />
-
       <Group
         label={t("settings.label.terminalPalette")}
-        hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The chrome above does not change them.`}
+        hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The theme above does not change them.`}
       >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))", gap: "var(--sp-2)" }}>
           {choices.map((p) => {
@@ -640,14 +477,6 @@ export function AppearanceSection() {
           // route back off it, the bar's own Hide control, went, because the switch a
           // reader of this row is looking at is the same one.
           hint={t("settings.keyHints.hint")}
-        />
-        <SwitchRow
-          on={a.quietChrome}
-          onChange={(quietChrome) => s.setAppearance({ quietChrome })}
-          label={t("settings.label.quietChrome")}
-          // The hint lists what goes rather than saying "secondary items": a switch that
-          // hides things has to name them, or the reader finds out by looking for one.
-          hint={t("settings.quietChrome.hint")}
         />
       </div>
 

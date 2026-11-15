@@ -12,9 +12,10 @@
  * - A remote pane's host and whether its session ended are the pane's own strip and the
  *   problem row.
  * - Agents running and waiting are the waiting slot's and the Agents surface's.
- * - The readouts nobody is asked to act on (the two tool versions, the model, the cost, the
- *   disclosure level and the machine load) are [`Readouts`], drawn in the focused pane's
- *   header only while quiet chrome is off. Phase 6 gives them their own switches.
+ * - The readouts nobody is asked to act on are [`Readouts`], drawn in the focused pane's
+ *   header, each under its own switch in Settings, Readouts (phase 6): token use (with the
+ *   model it was spent on), cost, machine load and tool versions. All four are off by
+ *   default. The disclosure level is not one of them: Settings, Approvals says it.
  * - Background tasks, the way back from a reveal and the inspector toggle are at the right
  *   end of the terminal's tab band: [`BackgroundTasks`], [`ReturnLink`], [`InspectorToggle`].
  *
@@ -26,7 +27,6 @@ import { useEffect, useState } from "react";
 import { formatTokens, formatUsd, railCost, withChord } from "../../App";
 import * as api from "../../lib/api";
 import { Button } from "../../design/glow";
-import { disclosureRailLabel, disclosureRailTitle } from "../../lib/disclosure";
 import { t } from "../../lib/strings";
 import {
   inspectorVisible,
@@ -45,6 +45,7 @@ import {
  */
 export function Readouts({ paneId }: { paneId: string | null }) {
   const s = useWorkspace();
+  const on = s.appearance.readouts;
   const paneThread = (() => {
     const id = paneId ? s.panes[paneId]?.threadId : null;
     return id ? (s.threads[id] ?? null) : null;
@@ -54,6 +55,9 @@ export function Readouts({ paneId }: { paneId: string | null }) {
   // What the session has actually reported spending. Null for a runtime that has reported
   // nothing, which is not the same as free: there is no `$0.00` anywhere here.
   const cost = railCost(thread);
+  const tokens = on.tokens && cost?.tokens != null ? `${formatTokens(cost.tokens)} tok` : null;
+  // Money only where a runtime reported it; Tervin never prices tokens itself.
+  const usd = on.cost && cost?.usd != null ? formatUsd(cost.usd) : null;
 
   return (
     <span
@@ -69,9 +73,9 @@ export function Readouts({ paneId }: { paneId: string | null }) {
         whiteSpace: "nowrap",
       }}
     >
-      <ToolVersions />
+      {on.versions && <ToolVersions />}
 
-      {meta?.model && (
+      {on.tokens && meta?.model && (
         <span
           className="truncate"
           data-testid="bar-model"
@@ -81,7 +85,7 @@ export function Readouts({ paneId }: { paneId: string | null }) {
         </span>
       )}
 
-      {cost && (
+      {cost && (tokens || usd) && (
         <span
           className="truncate"
           data-testid="bar-cost"
@@ -89,29 +93,18 @@ export function Readouts({ paneId }: { paneId: string | null }) {
             cost.breakdown.length > 0
               ? `Reported by this session:\n${cost.breakdown.join("\n")}`
               : [
-                  cost.tokens !== null ? `${cost.tokens.toLocaleString()} tokens` : null,
-                  cost.usd !== null ? formatUsd(cost.usd) : null,
+                  on.tokens && cost.tokens !== null ? `${cost.tokens.toLocaleString()} tokens` : null,
+                  usd,
                 ]
                   .filter(Boolean)
                   .join(" · ")
           }
         >
-          {[
-            cost.tokens !== null ? `${formatTokens(cost.tokens)} tok` : null,
-            cost.usd !== null ? formatUsd(cost.usd) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          {[tokens, usd].filter(Boolean).join(" · ")}
         </span>
       )}
 
-      {/* Drawn for all three levels: the person who needs it is the one who chose Expert
-          weeks ago and is now wondering where the explanations went. */}
-      <span className="truncate" data-testid="bar-disclosure" title={disclosureRailTitle(s.disclosure)}>
-        {disclosureRailLabel(s.disclosure)}
-      </span>
-
-      <MachineLoad />
+      {on.load && <MachineLoad />}
     </span>
   );
 }

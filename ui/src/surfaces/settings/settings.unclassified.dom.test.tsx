@@ -69,7 +69,6 @@ afterEach(cleanup);
  */
 async function bridgeSection() {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-bridge"));
   await act(async () => {});
   return view;

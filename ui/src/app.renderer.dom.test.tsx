@@ -94,7 +94,6 @@ async function openSettings(container: HTMLElement): Promise<HTMLElement> {
   );
   const dialog = container.querySelector<HTMLElement>('[data-testid="settings-surface"]');
   if (!dialog) throw new Error("Settings did not open");
-  fireEvent.click(dialog.querySelector('[data-testid="settings-nav-appearance"]')!);
   return dialog;
 }
 

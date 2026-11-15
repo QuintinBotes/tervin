@@ -1,16 +1,24 @@
 import { Fragment } from "react";
 import { Button, Cell, Chip, Empty, Field, Panel, Pill, Row, Table } from "../../design/glow";
 import { PathLabel } from "../../lib/pathlabel";
+import { DiagnosticsFrame } from "../../design/tervin/Diagnostics";
 import { useDebug } from "./useDebug";
+import { useStatus } from "./useStatus";
 
+/**
+ * Diagnostics (spec 048, T081). The page, the header and the four status cards are drawn by
+ * `design/tervin/Diagnostics.tsx`, which Tailwind reads. The event log and the diagnostics
+ * dock below them are still the Glow pieces they were: not redrawn in this pass, and the
+ * empty states `components/empty.dom.test.tsx` reads stay in this file.
+ */
 export function DebugSurface() {
   const debug = useDebug();
+  const status = useStatus();
   return (
-    <div className="col grow" data-testid="debug-surface"
-      style={{ minWidth: 0, minHeight: 0, gap: "var(--sp-5)" }}>
+    <DiagnosticsFrame status={status}>
+    <div className="col grow" style={{ minWidth: 0, minHeight: 0, gap: "var(--sp-5)" }}>
       <div className="row" style={{ flex: "none", alignItems: "flex-end", gap: "var(--sp-4)", flexWrap: "wrap" }}>
         <header className="surface-head grow" data-testid="debug-header">
-          <div className="label">debug</div>
           <h2 className="surface-title">{debug.title}</h2>
           <p className="surface-line">{debug.subtitle}</p>
         </header>
@@ -145,6 +153,7 @@ export function DebugSurface() {
         </Panel>
       </div>
     </div>
+    </DiagnosticsFrame>
   );
 }
 

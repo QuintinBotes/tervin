@@ -36,7 +36,13 @@ import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
-import { CHROMES, PALETTES } from "./design/themes";
+import { CHROMES, GRAPHITE_CHROME_ID, PALETTES } from "./design/themes";
+
+/**
+ * The chromes a theme still puts on screen. Since spec 048 the window is Light or Dark,
+ * which apply Paper and Glow; Graphite is no longer reachable and has no well to measure.
+ */
+const REACHED = CHROMES.filter((c) => c.id !== GRAPHITE_CHROME_ID);
 import { isHexColor, relativeLuminance } from "./design/contrast";
 import { toggleScrollback } from "./components/TerminalPane";
 import { installThemeSheet, terminalPainted } from "./design/themesheet.testkit";
@@ -140,10 +146,10 @@ function viewportBackground(): string {
 }
 
 describe("the well against the workspace behind it", () => {
-  for (const chrome of CHROMES) {
+  for (const chrome of REACHED) {
     it(`the_well_is_the_terminal_surface_and_the_darkest_thing_in_the_dark_${chrome.id}`, async () => {
       await mountApp();
-      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
+      act(() => useWorkspace.getState().setAppearance({ theme: chrome.appearance }));
 
       // The pane paints the theme's `--terminal` since spec 048, light under the light
       // theme and the darkest surface under the dark one; it was the chrome's own well.
@@ -190,8 +196,8 @@ describe("the well against the workspace behind it", () => {
   it("no_palette_moves_the_colour_xterm_paints_the_well", async () => {
     await mountApp();
 
-    for (const chrome of CHROMES) {
-      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
+    for (const chrome of REACHED) {
+      act(() => useWorkspace.getState().setAppearance({ theme: chrome.appearance }));
       for (const palette of PALETTES) {
         act(() => useWorkspace.getState().setAppearance({ themeId: palette.id }));
         expect(

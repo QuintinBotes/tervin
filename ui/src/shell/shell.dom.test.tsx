@@ -280,8 +280,8 @@ describe("the problem row", () => {
     useWorkspace.setState({
       environment: supervisor("the socket closed"),
       unseenLogErrors: 1,
-      // Quiet chrome is a preference about readouts and may not hide this.
-      appearance: { ...DEFAULT_APPEARANCE, quietChrome: true },
+      // Every readout off: readouts are a preference and may not hide this.
+      appearance: { ...DEFAULT_APPEARANCE },
     });
     mountShell();
     const row = screen.getByTestId("problem-row");
@@ -390,18 +390,33 @@ describe("what the shell mounts once", () => {
   });
 });
 
-describe("the readouts quiet chrome hides", () => {
-  it("is_on_for_a_workspace_that_has_never_been_asked", () => {
-    expect(DEFAULT_APPEARANCE.quietChrome).toBe(true);
+describe("the readouts the sidebar draws", () => {
+  it("are_off_for_a_workspace_that_has_never_been_asked", () => {
+    expect(DEFAULT_APPEARANCE.readouts).toEqual({
+      tokens: false,
+      cost: false,
+      load: false,
+      versions: false,
+    });
   });
 
-  it("draws_no_daemon_dot_while_quiet_and_says_the_daemon_is_connected_when_switched_off", () => {
+  it("draws_token_use_only_while_its_switch_is_on_and_never_a_daemon_dot", () => {
+    // A healthy daemon is Diagnostics' to say, in words; a lost one is the problem row's.
     useWorkspace.setState({ environment: supervisor(null) });
     mountShell();
+    expect(screen.queryByTestId("sidebar-readouts")).toBeNull();
     expect(screen.queryByTestId("health-dot")).toBeNull();
 
-    act(() => useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, quietChrome: false } }));
-    expect(screen.getByTestId("health-dot").getAttribute("aria-label")).toBe("Daemon connected");
+    act(() =>
+      useWorkspace.setState({
+        appearance: {
+          ...DEFAULT_APPEARANCE,
+          readouts: { tokens: true, cost: false, load: false, versions: false },
+        },
+      }),
+    );
+    expect(screen.getByTestId("sidebar-readouts")).toBeTruthy();
+    expect(screen.queryByTestId("health-dot")).toBeNull();
   });
 });
 

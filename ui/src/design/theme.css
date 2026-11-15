@@ -108,6 +108,19 @@
   --scrim: rgba(2, 4, 10, 0.6);
 }
 
+/*
+ * Settings, Terminal colours, "Always dark": the dark theme's terminal tokens under either
+ * window. `applyTheme` puts the class on the root; `theme.test.ts` holds these five equal
+ * to the `.dark` block's.
+ */
+:root.terminal-dark {
+  --terminal: #05070c;
+  --terminal-foreground: #dbe4f5;
+  --terminal-muted: #8a97b3;
+  --terminal-border: #182033;
+  --terminal-card: #090d16;
+}
+
 @theme inline {
   --color-success: var(--success);
   --color-attention: var(--attention);

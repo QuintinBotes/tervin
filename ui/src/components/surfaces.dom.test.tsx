@@ -1996,7 +1996,6 @@ describe("agent profiles in Settings", () => {
     const view = render(<SettingsSurface />);
     // Two presses: the agents' profiles are none of the design's eight sections, so they
     // are a group under Advanced.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-agents"));
     return view;
   }
@@ -2062,7 +2061,6 @@ describe("clipboard permissions in Settings", () => {
     const view = render(<SettingsSurface />);
     // One press. Tervin Rules is the body of Policy now rather than a row filed under
     // another section: what an agent may run is the question the section is named for.
-    fireEvent.click(view.getByTestId("settings-nav-policy"));
     return view;
   }
 

@@ -20,6 +20,7 @@ import {
   LoaderCircle,
   Pause,
   Square,
+  Unplug,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -51,6 +52,11 @@ const STATES = {
   notFound: { icon: X, word: "glyph.notFound", tone: "bad" },
   // Not `notFound`: Tervin could not look, which is a different sentence from "absent".
   couldNotCheck: { icon: CircleAlert, word: "glyph.couldNotCheck", tone: "quiet" },
+  // Who holds the panes (Diagnostics). `lost` is not an exit: the window cannot reach the
+  // daemon and does not know whether the processes are running.
+  connected: { icon: Check, word: "glyph.connected", tone: "good" },
+  ownedHere: { icon: Square, word: "glyph.ownedHere", tone: "quiet" },
+  lost: { icon: Unplug, word: "glyph.lost", tone: "bad" },
 } as const satisfies Record<string, Drawn>;
 
 /** A named state, or a process's exit status, which carries its own number. */

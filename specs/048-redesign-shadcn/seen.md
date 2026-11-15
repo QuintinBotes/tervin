@@ -572,3 +572,170 @@ What a person should look at first, in this order:
   or the padding to 4px, would fit five; the design's number was kept.
 - **The per-hunk answers are gone** until #156 is fixed in the host; a partial accept is
   `git add -p` in a shell meanwhile.
+
+## Phase 6: History, Diagnostics, Settings and the two themes
+
+### Gates (T093), 2026-11-15
+
+| Gate | Result |
+|---|---|
+| `pnpm exec vitest run --maxWorkers=4` | 5,413 passed, 1 failed (the known `tests/e2e/app-launcher.test.ts`), 387 files |
+| `pnpm typecheck` | clean |
+| `pnpm exec eslint ui/src tests/e2e --max-warnings 4` | clean |
+| `pnpm exec vite build` | succeeds |
+| `ui/src/lib/ipc.registered.test.ts` | green, unedited; no Tauri command added, removed or reshaped, and no file under `crates/` changed |
+| `cargo test`, `pnpm e2e` | not run: no Rust, `tauri.conf.json` or icon changed, and `pnpm e2e` needs the built app |
+
+### The two themes (T084, T085)
+
+`appearance.theme` is `system`, `dark` or `light`; `appearance.terminalColours` is `follow` or
+`dark`. `themeFromStored` in `ui/src/lib/store.ts` reads a record written before the redesign:
+
+| Stored | Opens in |
+|---|---|
+| `theme` already set | that theme |
+| `themeSync: true` | System |
+| `chromeId: "paper"` | Light |
+| `chromeId: "glow"`, `"graphite"`, or none | Dark |
+| any other `chromeId` | Dark, and a notice names the id at startup |
+
+A record with no `chromeId` (older than spec 20.4) first gets its chrome from its palette as
+before, so a light-palette workspace still opens Light. `chromeId`, `themeSync` and
+`quietChrome` are left in the record and no longer decide anything. `activeChromeId` is now
+derived from the theme (Dark gives Glow, Light gives Paper; System follows the observed system,
+and a system not yet read or unreadable is Dark), so every surface not yet redrawn keeps drawing
+from a chrome. Graphite can no longer be reached. "Always dark" is a `terminal-dark` class on the
+root that `theme.css` answers with the dark theme's five terminal tokens; `applyTheme` writes it
+beside `dark`, and a program's colour-scheme query is told dark while it is set.
+
+### Readouts (T086)
+
+`appearance.readouts` holds four switches, all off on a new workspace. A stored `quietChrome:
+false` starts all four on, once; `true` or absent starts them off. Each switch draws:
+
+| Switch | Where | What |
+|---|---|---|
+| Token use | the focused pane's header, and the sidebar's token line | the model and the tokens the session reported |
+| Cost | the focused pane's header | money, only where a runtime reported it |
+| Machine load | the focused pane's header | CPU and memory |
+| Tool versions | the focused pane's header | node and pnpm |
+
+The palette's Show group answers each once as a notice and leaves the switch alone; "Tool
+versions" joined it. The disclosure level is no longer a readout: Settings, Approvals draws it.
+The sidebar's daemon dot is gone: a healthy daemon is Diagnostics' card, and a lost one is the
+problem row, as before.
+
+### Where every old setting went (T082, T083, T087, T089, T091)
+
+| Old place | New place |
+|---|---|
+| Appearance: chrome picker, Follow the system | Appearance: Theme (System, Dark, Light) |
+| Appearance: Quiet chrome | Readouts: four switches |
+| Appearance: everything else (palette, font, cursor, dim, bells, scrollback, renderer, explorer, tab bar, key hints, paste history, restore) | Appearance, unchanged, under the Theme and Terminal colours rows |
+| Appearance group: Terminal profiles | Appearance group |
+| Policy: disclosure, clipboard writes, policy rules, audit log | Approvals, inline, under "Your rules" and the Observed line |
+| Policy group: Triggers | Approvals group |
+| Notifications: the macOS notification rows | Notifications |
+| Notifications: the events-by-channel matrix (an absence) | removed: the design draws no matrix |
+| Model providers, Isolation defaults, Integrations, Team, Board rules (five absences) | removed: the design draws none of them |
+| Advanced groups: Agents, Bridge | Agent tools groups |
+| Advanced groups: Roles, Keyboard, Shell integration, Hosts, Ledger, macOS, About | Advanced groups |
+
+New rows: Theme, Terminal colours, "Your rules" (read-only from `rules_list`: each rule's
+pattern in mono and its effect as Allow, Ask every time or Always deny, "Switched off" for a
+disabled one, and the sentence "Tervin cannot add or change a rule from here yet."), "Agents
+started outside Tervin" (Observed only), the four readouts, Agent tools (one row per runtime from
+`agents_discovery`, Found with its path or Not found; a probe that failed says Tervin could not
+check and draws no row), "Open diagnostics" and "Open in History" (Decisions). Not drawn: Account
+(owner), Add rule, the per-rule select and the five category switches (nothing saves a rule; no
+rule has a category), Sound and the Dock count switch (no stored setting), Locate (no profile
+field stores a binary path).
+
+The audit log stays in Approvals rather than moving to History: History's Decisions reads the
+Ledger, which is a different record (`ledger_recent`, sealed) from the rules engine's audit log
+(`audit_recent`), and `audit_recent` has one caller, which is this section.
+
+### History and Diagnostics (T079 to T081)
+
+History is four tabs drawn by `design/tervin/History.tsx`: Commands (`blocks_query`,
+`block_hosts_all`, `block_tags_all`, through `useHistory`; search, the six filters, the host, the
+300-row page, sessions, bookmarks, notes and tags), Runs (`run_list` by 50 with Older runs,
+`run_trace`, `run_trace_markdown`, `ledger_verify`), Decisions (`ledger_recent`, `ledger_verify`;
+Check the seal and Export in the view's header; Export is disabled with its reason drawn beside
+it, because no command exports the Ledger) and Prompts (`PromptHistory`, unchanged). A decision
+says its gate in a word: Allowed, Refused, Unanswered, Observed, Not asked. `BlocksPanel.tsx`'s
+rows, the host Select and the Diagnostics log and dock are the old components inside the new
+frames.
+
+Diagnostics draws four cards above the log: the daemon (Connected, Owned by this window, or
+Lost with its reason and never an exit), the file index (`path_index_status`, Rebuild through
+`path_index_rebuild`), tool versions (`toolchain`), and background work (a count with no total).
+
+### Tests removed because their subject is gone
+
+- `settings.nav.dom.test.tsx` became `settings.dom.test.tsx`. Removed with the sub-nav:
+  `draws_the_designs_eight_sections_in_the_designs_order_and_advanced_last`,
+  `marks_the_section_you_are_on_with_a_word_a_screen_reader_reads`,
+  `moves_the_focus_with_the_arrows_and_selects_only_when_a_row_is_pressed`,
+  `reaches_every_section_from_the_nav_in_at_most_two_presses`,
+  `says_what_is_absent_and_which_phase_brings_it_on_every_unbuilt_section`,
+  `draws_the_notification_rows_it_has_beside_the_matrix_it_does_not`. Kept and rewritten: the
+  census of groups (`every_setting_the_old_sections_held_is_on_the_page`), one group open at a
+  time, the group control's name, the full name of Terminal profiles.
+- `usesettings.test.ts`: `says_what_a_phase_will_bring_on_every_section_that_is_not_built`,
+  `files_a_group_under_exactly_one_of_the_nine_and_none_under_the_five_that_are_absent` (now
+  `is_the_designs_order_less_account_and_files_each_group_once`),
+  `walks_the_nine_with_the_arrows_and_clamps_at_both_ends`.
+- `settings.themesync.dom.test.tsx` became `settings.theme.dom.test.tsx`: the three chrome
+  buttons, their lock while the system decided, and the sync switch went with the picker.
+- `settings.chrome.dom.test.tsx`: the two section-rail claims. The heading claims became
+  `is_not_drawn_smaller_than_the_rows_underneath_it` and
+  `opens_every_section_with_a_heading_and_a_line_and_every_group_with_one_sentence`.
+- `components.test.ts`: the chrome swatch's rung and the stacked navigation (`.nav-col`);
+  both rules stay in `base.css` until phase 8 deletes it.
+- `accent.test.ts`: the swatch's hard divisions and its seams under every chrome; the gradient
+  census is now the Glow token alone.
+- `columns.test.ts`: "holds the longest section name in the box the rail leaves a label";
+  `NAV_COLUMN` went with it.
+- `app.well.dom.test.tsx`: the Graphite row, which no theme reaches.
+- `readouts.dom.test.tsx`: `names_the_disclosure_level_in_force`. The level is Settings'.
+- `healthdot.dom.test.tsx` with `HealthDot.tsx`: the daemon's three sentences are
+  `diagnostics_says_the_daemon_is_connected_owned_or_lost_in_words`.
+- `shell.dom.test.tsx`: the daemon dot claim became
+  `draws_token_use_only_while_its_switch_is_on_and_never_a_daemon_dot`.
+- `plan-history.dom.test.tsx`: `keeps_the_amber_on_a_value_the_rule_would_otherwise_outrank`,
+  since the summary facts carry no amber tone (amber is the waiting colour).
+- `empty.dom.test.tsx`: Settings' two Glow Empty sites, and the `RunTrace.tsx` and
+  `HealthDot.tsx` entries.
+- `lib/disclosure.ts`: `disclosureRailLabel` and `disclosureRailTitle`, which only the readout
+  read.
+
+The theme switch test (`app.themeswitch.dom.test.tsx`) and the new Settings tests were written
+with the code, not run red against the old code first; the History gate-word and observed tests
+and the Diagnostics daemon test were seen to fail first.
+
+### Not seen (T094)
+
+The window was not opened at any point in this phase and `pnpm e2e` was not run, so
+`persistence.e2e.ts` (T092) was not extended: it needs the built app to run, and a test nobody
+ran is not a check. None of this was seen: Settings against `Settings.png`; a switch surviving a
+relaunch; Theme through System, Dark and Light with macOS appearance changed underneath; Always
+dark under Light; a custom palette after the migration; History's tabs against rows that
+existed before the phase; the seal check; a profile copied from before the redesign.
+
+What a person should look at first, in this order:
+
+1. **Settings in the running window**, top to bottom: the Theme and Terminal colours segments,
+   then the old Appearance controls under them, which are still the Glow components inside the
+   new page and will look it.
+2. **Theme to Light, then Always dark**: the terminal stays dark, `vim` and a prompt read.
+3. **A profile from before the redesign** (Paper opens Light, Graphite opens Dark).
+4. **History's four tabs and the seal check**, and Diagnostics' daemon card.
+
+### Open, for the owner
+
+- **Graphite users open on Glow.** Both are Dark; Graphite's own colours are gone with the
+  chromes.
+- **The old sections inside the page are still Glow.** Appearance's palette grid and font
+  picker, the disclosure and clipboard rows, the audit log, the macOS table and every group's
+  body are drawn as they were. Redrawing them is phase 7's (T096, T097) or a later pass.

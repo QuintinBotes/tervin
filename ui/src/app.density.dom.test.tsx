@@ -564,7 +564,9 @@ describe("the shell, at the narrowest window", () => {
     // Quiet chrome off: the widest header is the one with every readout on it, and a claim
     // about truncation is a claim about that one.
     await act(async () => {
-      useWorkspace.getState().setAppearance({ quietChrome: false });
+      useWorkspace.getState().setAppearance({
+        readouts: { tokens: true, cost: true, load: true, versions: true },
+      });
     });
 
     const head = document.querySelector<HTMLElement>('[data-testid="pane-head"]');
@@ -581,7 +583,7 @@ describe("the shell, at the narrowest window", () => {
     // its own overflow. A field is only in the tree where its fact exists, so this is a
     // claim about the fields this fixture draws, and the disclosure level is always one.
     const readouts = head!.querySelector<HTMLElement>('[data-testid="readouts"]');
-    expect(readouts, "quiet chrome is off and the focused pane drew no readouts").not.toBeNull();
+    expect(readouts, "every readout is on and the focused pane drew none").not.toBeNull();
     const slots = [...readouts!.querySelectorAll<HTMLElement>("[data-testid^='bar-']")];
     expect(slots.length, "the readouts drew no fields, so this proves nothing").toBeGreaterThan(0);
     for (const slot of slots) {

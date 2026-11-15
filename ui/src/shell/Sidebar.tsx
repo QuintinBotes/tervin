@@ -26,7 +26,6 @@
 import { useSyncExternalStore } from "react";
 import { Search } from "lucide-react";
 import { badgeFor, SIDEBAR_W, sidebarIsRail, SURFACES } from "@/App";
-import { HealthDot } from "@/components/HealthDot";
 import { Mark } from "@/components/Mark";
 import { TokenSparkline } from "@/components/TokenSparkline";
 import { Kbd } from "@/components/ui/kbd";
@@ -139,10 +138,11 @@ export function Sidebar({ keymap }: { keymap: Keymap }) {
 
         <div className="flex-1" />
 
-        {!rail && !s.appearance.quietChrome && (
+        {/* Token use, under its own switch in Settings, Readouts. The daemon's state is
+            Diagnostics' and, when it is lost, the problem row's. */}
+        {!rail && s.appearance.readouts.tokens && (
           <div data-testid="sidebar-readouts" className="flex flex-none items-center gap-2 px-2">
             <TokenSparkline />
-            <HealthDot />
           </div>
         )}
 

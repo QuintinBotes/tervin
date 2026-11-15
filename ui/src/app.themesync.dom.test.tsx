@@ -74,11 +74,10 @@ describe("the system appearance reaching the app", () => {
   it("a_theme_changed_event_moves_the_workspace_onto_the_matching_chrome", async () => {
     await mountApp();
     act(() => {
-      useWorkspace.getState().setAppearance({ themeSync: true, themeId: "ember" });
+      useWorkspace.getState().setAppearance({ theme: "system", themeId: "ember" });
       useWorkspace.getState().observeSystemAppearance("dark");
     });
-    // Dark is Glow, the default chrome, rather than Graphite: there are two dark chromes
-    // and sync names the product's own.
+    // Dark is Glow: since spec 048 the theme decides and the old chrome is derived from it.
     expect(inForce()).toBe(GLOW_CHROME_ID);
 
     systemChangesTo("light");

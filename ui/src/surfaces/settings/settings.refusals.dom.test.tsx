@@ -53,7 +53,6 @@ afterEach(cleanup);
  */
 async function open(group: string) {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId(`settings-nav-${group}`));
   await act(async () => {});
   return view;

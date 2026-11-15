@@ -507,9 +507,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       });
     }
 
-    // The three readouts the design hides by default, each said once as a notice. Phase 6
-    // gives them switches in Settings; until then the status bar under the terminal draws
-    // them while quiet chrome is off, and these rows are how to ask without switching it.
+    // The readouts the design hides by default, each said once as a notice. Each has its
+    // own switch in Settings, Readouts; these rows answer once and leave the switch alone.
     out.push({
       id: "show.tokens",
       label: "Token use for this pane",
@@ -552,6 +551,19 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         void api.systemLoad().then(
           (load) => s.pushNotice(`${says("CPU", load.cpu)}. ${says("Memory", load.memory)}.`),
           (error: unknown) => s.pushNotice(`Tervin could not ask this machine for its load: ${String(error)}`),
+        );
+      },
+    });
+    out.push({
+      id: "show.versions",
+      label: "Tool versions",
+      category: "Show",
+      run: () => {
+        const says = (name: string, v: api.ToolVersion) =>
+          v.state === "version" ? `${name} ${v.text}` : `${name}: ${v.reason}`;
+        void api.toolchain().then(
+          (tools) => s.pushNotice(`${says("Node", tools.node)}. ${says("pnpm", tools.pnpm)}.`),
+          (error: unknown) => s.pushNotice(`Tervin could not ask this machine which versions are installed: ${String(error)}`),
         );
       },
     });

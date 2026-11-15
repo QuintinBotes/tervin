@@ -113,6 +113,15 @@ describe("the theme the new interface is drawn in", () => {
     expect(relativeLuminance(block(THEME, ".dark").get("--terminal")!)).toBeLessThan(0.5);
   });
 
+  it("always_dark_holds_the_dark_themes_terminal_tokens_and_nothing_else", () => {
+    const dark = block(THEME, ".dark");
+    const always = block(THEME, ":root.terminal-dark");
+    expect([...always.keys()].sort()).toEqual(
+      [...dark.keys()].filter((name) => name.startsWith("--terminal")).sort(),
+    );
+    for (const [name, value] of always) expect(value, name).toBe(dark.get(name));
+  });
+
   it("foreground_on_each_surface_meets_contrast_in_both_themes", () => {
     // Text on the surface it is actually drawn on. The terminal has its own ink, so its
     // two surfaces are paired with that and not with the chrome's foreground.

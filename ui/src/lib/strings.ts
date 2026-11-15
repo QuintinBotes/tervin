@@ -409,7 +409,6 @@ export const STRINGS = {
 
   /* ------------------------------------------------------------------ the Ledger */
 
-  "ledger.title": "Everything that ran",
   "ledger.unread":
     "The ledger could not be read: this window could not ask, which says nothing about what ran. {detail}",
   "ledger.reading": "Reading the ledger…",
@@ -506,12 +505,6 @@ export const STRINGS = {
 
   "history.list.commands": "History",
   "history.list.prompts": "Prompts",
-  "history.title": "Everything you've run",
-  // One sentence, which is what `SurfaceHeader` takes and what `prose.test.ts` counts.
-  // The second clause is the claim: a shell's history is the text you typed, and this is
-  // the text plus what came back out of it.
-  "history.line":
-    "Grouped by the session it happened in: a shell keeps what you typed; this keeps what came back.",
   "history.controls.label": "Search and narrow history",
   // "No matches" before "Nothing captured yet": `blocks` is the answer to the last query
   // rather than the archive, and a filter matching nothing once made a machine holding a
@@ -1694,32 +1687,61 @@ export const STRINGS = {
   // description of a live section, so the line and the `Empty` under it agree instead of
   // the line promising a section the surface then says is absent.
   "settings.nav.appearance": "Appearance",
-  "settings.nav.appearance.line":
-    "The chrome, the terminal palette, the fonts, the renderer, and the profiles a pane opens with.",
-  "settings.nav.providers": "Model providers",
-  "settings.nav.providers.line":
-    "Phase 4 brings providers: Anthropic, OpenAI, Google and the local endpoints, each with a key and what it answered.",
-  "settings.nav.isolation": "Isolation defaults",
-  "settings.nav.isolation.line":
-    "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",
-  "settings.nav.integrations": "Integrations",
-  "settings.nav.integrations.line":
-    "Phase 8 brings integrations: GitHub, Slack, the trackers a board syncs with, and the MCP connectors.",
-  "settings.nav.policy": "Policy",
-  "settings.nav.policy.line":
-    "What an agent may run, what it may reach, how much Tervin explains, and what starts without being typed.",
-  "settings.nav.team": "Team",
-  "settings.nav.team.line":
-    "Phase 8 brings Team: single sign-on, provisioning, and what each role may do in Tervin Rules terms.",
+  "settings.nav.appearance.line": "The window, the terminal's colours and font, and how a pane behaves.",
+  "settings.nav.approvals": "Approvals",
+  "settings.nav.approvals.line":
+    "Tervin stops the agent and asks you before it runs any of these. Every answer is recorded in History.",
   "settings.nav.notifications": "Notifications",
-  "settings.nav.notifications.line":
-    "What Tervin posts to Notification Center, and what this unsigned build cannot post at all.",
-  "settings.nav.board": "Board rules",
-  "settings.nav.board.line":
-    "Phase 6 brings board rules: what moves a card, what a column admits, and what a transition starts.",
+  "settings.nav.notifications.line": "When an agent is waiting on you, and what macOS lets Tervin post.",
+  "settings.nav.readouts": "Readouts",
+  "settings.nav.readouts.line":
+    "Hidden unless you turn them on. Each one is also available from the command palette. Problems and pending decisions are always shown.",
+  "settings.nav.agentTools": "Agent tools",
+  "settings.nav.agentTools.line": "The agents Tervin found on this machine, and the profiles that launch them.",
   "settings.nav.advanced": "Advanced",
   "settings.nav.advanced.line":
-    "The keyboard, the shell hook, the terminal profiles, the agents, the bridge, the hosts, the Ledger, macOS, and what this build is.",
+    "The keyboard, the shell hook, roles, hosts, the Ledger, macOS, and what this build is.",
+  "settings.theme": "Theme",
+  "settings.theme.line": "Applies to the window around the terminal.",
+  "settings.theme.system": "System",
+  "settings.theme.dark": "Dark",
+  "settings.theme.light": "Light",
+  "settings.theme.unreadable":
+    "This machine did not answer when Tervin asked for its appearance, so System is dark.",
+  "settings.terminalColours": "Terminal colours",
+  "settings.terminalColours.line": "The terminal keeps its own palette.",
+  "settings.terminalColours.follow": "Follow theme",
+  "settings.terminalColours.dark": "Always dark",
+  "settings.on": "On",
+  "settings.off": "Off",
+  "settings.rules.title": "Your rules",
+  "settings.rules.readOnly":
+    "These are read from the rules engine. Tervin cannot add or change a rule from here yet.",
+  "settings.rules.none": "No rules are configured.",
+  "settings.rules.unread":
+    "Tervin could not read its rules, so none are listed. The engine still applies its own copy. {reason}",
+  "settings.rules.effect.allow": "Allow",
+  "settings.rules.effect.ask": "Ask every time",
+  "settings.rules.effect.deny": "Always deny",
+  "settings.rules.disabled": "Switched off",
+  "settings.observed.title": "Agents started outside Tervin",
+  "settings.observed.line":
+    "Observed only. Tervin records their commands but cannot pause or stop them, so these rules do not apply.",
+  "settings.readout.tokens": "Token use",
+  "settings.readout.tokens.line": "Shown in the pane header of the agent it belongs to.",
+  "settings.readout.cost": "Cost",
+  "settings.readout.cost.line": "Only where a runtime reports money. Tervin never estimates a price.",
+  "settings.readout.load": "Machine load",
+  "settings.readout.versions": "Tool versions",
+  "settings.tools.unread": "Tervin could not check which agent tools are installed. {reason}",
+  "settings.tools.checking": "Checking which agent tools are installed.",
+  "settings.tools.none": "Tervin knows of no agent tools to look for.",
+  "settings.diagnostics": "Diagnostics",
+  "settings.diagnostics.line": "Logs, the daemon, the path index, and tool versions.",
+  "settings.diagnostics.open": "Open diagnostics",
+  "settings.decisions": "Decision history",
+  "settings.decisions.line": "Every Allow once, Deny, and observed command, with the seal check and the export.",
+  "settings.decisions.open": "Open in History",
   "settings.field.scope": "Scope",
   "settings.field.scrollbackLinesPerPane": "Scrollback lines per pane",
   "settings.field.settings": "Settings",
@@ -2224,6 +2246,43 @@ export const STRINGS = {
   "glyph.found": "Found",
   "glyph.notFound": "Not found",
   "glyph.couldNotCheck": "Could not check",
+
+  // History's Decisions and Diagnostics, redrawn (spec 048 phase 6, T080 and T081).
+  // The gate a decision went through, one word each. `Observed` is Tervin watching
+  // something it could not stop, and `Not asked` is no question at all: neither is a
+  // weaker `Allowed`.
+  "decisions.gate.enforced_allow": "Allowed",
+  "decisions.gate.enforced_deny": "Refused",
+  "decisions.gate.enforced_unanswered": "Unanswered",
+  "decisions.gate.observed": "Observed",
+  "decisions.gate.ungated": "Not asked",
+  // Who owns this window's panes, in the three states the supervisor reports. There is
+  // no "reconnecting": nothing observes one (the sidebar's daemon dot said the same before
+  // phase 6 replaced it), and a lost connection is never worded as an exit.
+  "glyph.connected": "Connected",
+  "glyph.ownedHere": "Owned by this window",
+  "glyph.lost": "Lost",
+  "diagnostics.daemon": "Daemon",
+  "diagnostics.daemon.connected":
+    "The daemon at {socket} holds this window's panes, so they outlive a restart of the window.",
+  "diagnostics.daemon.window": "This window holds its own panes: {reason}",
+  "diagnostics.daemon.lost":
+    "This window cannot reach the daemon: {reason}. It does not know whether the processes in those panes are still running.",
+  "diagnostics.daemon.pending": "The environment has not answered yet, so nothing is said about who holds the panes.",
+  "diagnostics.index": "File index",
+  "diagnostics.index.held":
+    "{files, plural, one {# file} other {# files}} and {directories, plural, one {# directory} other {# directories}} under {root}, walked in {ms} ms.",
+  "diagnostics.index.truncated": "The walk stopped at its limit, so files past it are not in the index.",
+  "diagnostics.index.reading": "Reading the file index…",
+  "diagnostics.index.unread": "The file index could not be read: {detail}",
+  "diagnostics.index.rebuild": "Rebuild index",
+  "diagnostics.index.rebuilding": "Walking the project again…",
+  "diagnostics.tools": "Tool versions",
+  "diagnostics.tools.reading": "Asking the login shell…",
+  "diagnostics.tools.unread": "The versions could not be read: {detail}",
+  "diagnostics.tasks": "Background work",
+  "diagnostics.tasks.running": "{n} running",
+  "diagnostics.tasks.none": "Nothing has run in the background this session.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

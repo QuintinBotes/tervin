@@ -35,7 +35,6 @@ import {
   DEFAULT_CHROME_ID,
   DEFAULT_PALETTE_ID,
   GLOW_CHROME_ID,
-  GRAPHITE_CHROME_ID,
   PAPER_CHROME_ID,
   findChrome,
   findPalette,
@@ -96,11 +95,10 @@ function paletteInForce(): string {
 }
 
 describe("an observed change in the system setting", () => {
-  it("with_sync_on_moves_the_chrome_and_leaves_the_palette_alone", () => {
-    // Dark resolves to Glow, which is the default chrome and the product's own answer
-    // for a dark room. Graphite is the other dark chrome and sync never picks it: it is
-    // reached by choosing it, and choosing a chrome is what switches sync off.
-    given({ themeSync: true, themeId: "ember" }, "dark");
+  it("on_system_moves_the_theme_and_leaves_the_palette_alone", () => {
+    // Since spec 048 the theme is System, Dark or Light, and the chrome the old interface
+    // still reads is derived from it: dark gives Glow and light gives Paper.
+    given({ theme: "system", themeId: "ember" }, "dark");
     expect(inForce()).toBe(GLOW_CHROME_ID);
 
     useWorkspace.getState().observeSystemAppearance("light");
@@ -112,8 +110,8 @@ describe("an observed change in the system setting", () => {
     expect(paletteInForce()).toBe("ember");
   });
 
-  it("with_sync_off_applies_nothing_and_reports_nothing", () => {
-    given({ themeSync: false, chromeId: GRAPHITE_CHROME_ID }, "dark");
+  it("on_a_chosen_theme_applies_nothing_and_reports_nothing", () => {
+    given({ theme: "dark" }, "dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
 
@@ -121,12 +119,12 @@ describe("an observed change in the system setting", () => {
     // it acted on it, and a sync toggle switched on later needs it already known.
     expect(useWorkspace.getState().systemAppearance).toBe("light");
     // What must not have happened.
-    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
+    expect(inForce()).toBe(GLOW_CHROME_ID);
     expect(reported).toEqual([]);
   });
 
   it("that_repeats_the_last_one_is_not_reported_again", () => {
-    given({ themeSync: true }, "dark");
+    given({ theme: "system" }, "dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
     useWorkspace.getState().observeSystemAppearance("light");
@@ -139,23 +137,22 @@ describe("an observed change in the system setting", () => {
     expect(reported).toHaveLength(1);
   });
 
-  it("never_overwrites_the_chrome_the_user_picked_by_hand", () => {
-    given({ themeSync: true, chromeId: PAPER_CHROME_ID }, "dark");
+  it("never_writes_what_the_system_said_into_the_record", () => {
+    given({ theme: "system" }, "dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
     useWorkspace.getState().observeSystemAppearance("dark");
     expect(inForce()).toBe(GLOW_CHROME_ID);
 
-    // The field is still Paper after two switches, which is the whole reason the
-    // effective chrome is computed rather than stored: turning sync off has to give back
-    // the chrome the user chose, not whichever one the system last happened to be on.
-    expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
-    useWorkspace.getState().setAppearance({ themeSync: false });
+    // Still System after two switches: what is in force is computed, not stored, so a
+    // later choice of Light or Dark is the person's and not the room's.
+    expect(useWorkspace.getState().appearance.theme).toBe("system");
+    useWorkspace.getState().setAppearance({ theme: "light" });
     expect(inForce()).toBe(PAPER_CHROME_ID);
   });
 
   it("is_not_written_to_the_settings_database", () => {
-    given({ themeSync: true }, "dark");
+    given({ theme: "system" }, "dark");
     delete stored.appearance;
 
     useWorkspace.getState().observeSystemAppearance("light");
@@ -171,12 +168,22 @@ describe("an observed change in the system setting", () => {
     // under the light theme. Telling a TUI "dark" there would have it draw light text on
     // a light background, which is the failure this report used to prevent in the other
     // direction when Paper's well was near-black.
-    given({ themeSync: true }, "dark");
+    given({ theme: "system" }, "dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
 
     expect(inForce()).toBe(PAPER_CHROME_ID);
     expect(reported).toEqual([false]);
+  });
+
+  it("tells_a_program_the_background_is_dark_under_always_dark", () => {
+    given({ theme: "system", terminalColours: "dark" }, "dark");
+
+    useWorkspace.getState().observeSystemAppearance("light");
+
+    // The window went light; the terminal did not, and the question is about the terminal.
+    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(reported).toEqual([true]);
   });
 
   it("the_report_follows_each_chrome_so_it_is_not_a_constant", () => {
@@ -189,40 +196,33 @@ describe("an observed change in the system setting", () => {
   });
 });
 
-describe("the sync toggle itself", () => {
-  it("switching_it_on_follows_the_system_and_switching_it_off_restores_the_chosen_chrome", () => {
-    given({ themeSync: false, chromeId: GRAPHITE_CHROME_ID }, "light");
+describe("the theme row itself", () => {
+  it("choosing_system_follows_the_system_and_choosing_a_theme_stops_following_it", () => {
+    given({ theme: "dark" }, "light");
 
-    useWorkspace.getState().setAppearance({ themeSync: true });
+    useWorkspace.getState().setAppearance({ theme: "system" });
     expect(inForce()).toBe(PAPER_CHROME_ID);
 
-    useWorkspace.getState().setAppearance({ themeSync: false });
-    // Exactly what the user had, not whatever the system happened to be set to. This is
-    // why `chromeId` is never overwritten by sync.
-    expect(inForce()).toBe(GRAPHITE_CHROME_ID);
+    useWorkspace.getState().setAppearance({ theme: "dark" });
+    expect(inForce()).toBe(GLOW_CHROME_ID);
   });
 
-  it("does_nothing_while_the_system_has_not_been_observed", () => {
-    // The honesty half. A capability is upgraded by evidence, not by configuration: sync
-    // switched on with nothing observed leaves the chosen chrome exactly where it was,
-    // rather than assuming dark because most workspaces are.
-    given({ themeSync: false, chromeId: PAPER_CHROME_ID }, null);
-
-    useWorkspace.getState().setAppearance({ themeSync: true });
-
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+  it("system_unobserved_is_dark_rather_than_a_guess_at_light", () => {
+    // Nothing observed is not evidence of light. Dark is the design's default and the
+    // window a launch on a machine that cannot answer opens in.
+    given({ theme: "system" }, null);
+    expect(inForce()).toBe(GLOW_CHROME_ID);
+    useWorkspace.setState({ systemAppearance: "unreadable" });
+    expect(inForce()).toBe(GLOW_CHROME_ID);
   });
 
-  it("choosing_a_palette_does_not_move_the_chrome_and_the_reverse", () => {
-    // Two settings, and the whole point of 20.4 is that neither reaches the other. A
-    // picker that also repainted the workspace would put the user back where the fused
-    // theme left them.
-    given({ themeSync: false, chromeId: PAPER_CHROME_ID, themeId: "ember" }, "dark");
+  it("choosing_a_palette_does_not_move_the_theme_and_the_reverse", () => {
+    given({ theme: "light", themeId: "ember" }, "dark");
 
     useWorkspace.getState().setAppearance({ themeId: "nocturne" });
     expect(inForce()).toBe(PAPER_CHROME_ID);
 
-    useWorkspace.getState().setAppearance({ chromeId: GRAPHITE_CHROME_ID });
+    useWorkspace.getState().setAppearance({ theme: "dark" });
     expect(paletteInForce()).toBe("nocturne");
   });
 });
@@ -232,8 +232,7 @@ describe("startup", () => {
     hostAppearance = () => Promise.resolve("light");
     stored.appearance = JSON.stringify({
       ...DEFAULT_APPEARANCE,
-      themeSync: true,
-      chromeId: GRAPHITE_CHROME_ID,
+      theme: "system",
     });
 
     await useWorkspace.getState().loadAppearance();
@@ -241,19 +240,16 @@ describe("startup", () => {
     expect(useWorkspace.getState().systemAppearance).toBe("light");
     expect(inForce()).toBe(PAPER_CHROME_ID);
     // The ordering claim, and the reason the system is read first. Asking afterwards
-    // would resolve the chrome against an unobserved system — the one the user goes back
-    // to when sync is off, not the one on screen — for one whole startup. Since spec 048
-    // the two chromes give different answers (Graphite's terminal is dark, Paper's light),
-    // so a report taken before the system was read would be `true` here.
+    // would resolve System against an unobserved system, which is dark, for one whole
+    // startup, so a report taken before the system was read would be `true` here.
     expect(reported).toEqual([false]);
   });
 
-  it("a_host_that_cannot_answer_leaves_the_chosen_chrome_in_force", async () => {
+  it("a_host_that_cannot_answer_leaves_system_on_the_dark_theme", async () => {
     hostAppearance = () => Promise.reject(new Error("the window theme is not available"));
     stored.appearance = JSON.stringify({
       ...DEFAULT_APPEARANCE,
-      themeSync: true,
-      chromeId: PAPER_CHROME_ID,
+      theme: "system",
     });
 
     await useWorkspace.getState().loadAppearance();
@@ -262,7 +258,7 @@ describe("startup", () => {
     // the user this machine cannot be followed instead of showing a switch that would
     // never move.
     expect(useWorkspace.getState().systemAppearance).toBe("unreadable");
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe(GLOW_CHROME_ID);
   });
 
   it("a_host_that_cannot_answer_does_not_cost_the_rest_of_the_record", async () => {

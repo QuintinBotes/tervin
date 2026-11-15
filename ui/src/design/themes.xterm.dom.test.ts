@@ -28,7 +28,7 @@ const PALETTE = PALETTES.find((p) => p.id !== PALETTES[0]!.id) ?? PALETTES[0]!;
 
 beforeAll(installThemeSheet);
 
-afterEach(() => document.documentElement.classList.remove("dark"));
+afterEach(() => document.documentElement.classList.remove("dark", "terminal-dark"));
 
 describe("toXtermTheme", () => {
   it("the_terminal_background_and_selection_come_from_the_terminal_tokens", () => {
@@ -48,6 +48,14 @@ describe("toXtermTheme", () => {
     document.documentElement.classList.add("dark");
     // The darkest is `theme.test.ts`'s claim about the token; this is that xterm gets it.
     expect(toXtermTheme(PALETTE).background).toBe("#05070c");
+  });
+
+  it("always_dark_uses_the_dark_terminal_tokens_under_the_light_theme", () => {
+    document.documentElement.classList.add("terminal-dark");
+    const theme = toXtermTheme(PALETTE);
+    expect(theme.background).toBe(written(".dark", "--terminal"));
+    expect(theme.foreground).toBe(written(".dark", "--terminal-foreground"));
+    expect(relativeLuminance(theme.background!)).toBeLessThan(0.5);
   });
 
   it("a_stored_palette_still_supplies_the_sixteen_colours", () => {

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "../../lib/api";
 import { historyDetailPlace, useWorkspace } from "../../lib/store";
 import { formatBytes } from "../../components/BlocksPanel";
-import type { PillState } from "../../design/glow/Pill";
 import { t } from "../../lib/strings";
 import { dayLabel, formatClock, formatDuration } from "../../lib/time";
 
@@ -278,11 +277,11 @@ export function useHistory() {
   const failed = s.blocks.filter((block) => block.status === "failed" || block.error_count > 0).length;
   const truncated = s.blocks.filter((block) => block.output_truncated).length;
   const facts = [
-    { label: t("history.stat.blocks"), value: String(blockCount), className: "tabular", hint: undefined },
-    { label: t("history.stat.failures"), value: String(failed), className: failed > 0 ? "tabular tone-amber" : "tabular", hint: undefined },
-    { label: t("history.stat.withTests"), value: String(s.blocks.filter((block) => block.tests !== null).length), className: "tabular", hint: undefined },
-    { label: t("history.stat.outputStored"), value: formatBytes(s.blocks.reduce((sum, block) => sum + block.output_total, 0)), className: "tabular", hint: undefined },
-    ...(truncated > 0 ? [{ label: t("history.stat.truncated"), value: String(truncated), className: "tabular tone-amber", hint: t("history.stat.truncated.hint") }] : []),
+    { label: t("history.stat.blocks"), value: String(blockCount), hint: undefined },
+    { label: t("history.stat.failures"), value: String(failed), hint: undefined },
+    { label: t("history.stat.withTests"), value: String(s.blocks.filter((block) => block.tests !== null).length), hint: undefined },
+    { label: t("history.stat.outputStored"), value: formatBytes(s.blocks.reduce((sum, block) => sum + block.output_total, 0)), hint: undefined },
+    ...(truncated > 0 ? [{ label: t("history.stat.truncated"), value: String(truncated), hint: t("history.stat.truncated.hint") }] : []),
   ];
   const slowest = [...s.blocks]
     .filter((block) => block.duration_ms !== null)
@@ -290,7 +289,7 @@ export function useHistory() {
     .slice(0, SLOWEST_ROWS)
     .map((block) => ({
       id: block.id, command: block.command, duration: formatDuration(block.duration_ms!),
-      status: block.status, state: PILL_STATE[block.status],
+      status: block.status,
     }));
 
   function clearFilters() {
@@ -303,7 +302,6 @@ export function useHistory() {
   }
 
   return {
-    title: t("history.title"), line: t("history.line"),
     query, setQuery, searchLabel: t("history.search.label"), searchPlaceholder: t("history.search.placeholder"),
     controlsLabel: t("history.controls.label"), chips,
     host: host ?? "", hostGroups, hostLabel: t("history.filter.host"), hostHint: t("history.filter.host.hint"),
@@ -326,9 +324,6 @@ export function useHistory() {
 
 // Five rows preserve the summary's scope without competing with the full list above it.
 const SLOWEST_ROWS = 5;
-const PILL_STATE: Record<api.BlockStatus, PillState> = {
-  running: "running", succeeded: "done", failed: "failed", interrupted: "paused", unknown: "held",
-};
 
 /** Contiguous groups preserve chronology when a pane is returned to later. */
 function sessionGroups(blocks: readonly api.BlockSummary[]) {

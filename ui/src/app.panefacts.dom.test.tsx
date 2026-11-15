@@ -349,14 +349,18 @@ describe("the pane header's agent", () => {
 });
 
 describe("the readouts in the pane header", () => {
-  it("draws_the_readouts_in_the_focused_pane_only_while_quiet_chrome_is_off", async () => {
-    useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, quietChrome: false } });
+  it("draws_the_readouts_in_the_focused_pane_only_while_one_is_switched_on", async () => {
+    useWorkspace.setState({
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        readouts: { tokens: false, cost: false, load: true, versions: true },
+      },
+    });
     await openWorkspace();
 
     // One set, in the pane with the keyboard, and it asks the host for what it shows.
     expect(document.querySelectorAll('[data-testid="readouts"]')).toHaveLength(1);
     expect(head().querySelector('[data-testid="readouts"]')).not.toBeNull();
-    expect(field("bar-disclosure")).not.toBeNull();
     expect(api.systemLoad).toHaveBeenCalled();
     expect(api.toolchain).toHaveBeenCalled();
   });
@@ -364,7 +368,7 @@ describe("the readouts in the pane header", () => {
   it("hides_the_readouts_by_default_and_asks_the_host_for_neither_of_the_two_it_polls", async () => {
     // Not mounted rather than mounted and invisible: a hidden gauge that went on reading
     // the machine every few seconds would be the cost of the field without the field.
-    expect(DEFAULT_APPEARANCE.quietChrome).toBe(true);
+    expect(Object.values(DEFAULT_APPEARANCE.readouts)).toEqual([false, false, false, false]);
     await openWorkspace();
 
     expect(document.querySelector('[data-testid="readouts"]')).toBeNull();

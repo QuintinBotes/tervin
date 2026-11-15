@@ -644,8 +644,10 @@ describe("the header the Debug surface opens with", () => {
     await mountApp();
     act(() => useWorkspace.getState().setSurface("diagnostics"));
 
+    // Since spec 048 phase 6 the page is "Diagnostics" and the feed is a section of it, so
+    // its heading is a section heading and the kicker over it is gone.
+    expect(document.querySelector('[data-testid="debug-surface"] h1')?.textContent).toBe("Diagnostics");
     const head = document.querySelector('[data-testid="debug-header"]')!;
-    expect(head.querySelector(".label")?.textContent).toBe("debug");
     expect(head.querySelector("h2")?.textContent).toBe("Live event feed");
 
     const line = head.querySelector("p")!.textContent!;

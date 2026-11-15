@@ -232,34 +232,12 @@ function openControl(row: Element): HTMLButtonElement {
 }
 
 /**
- * Which page each section this file reaches is filed under.
- *
- * Only the sections named here, because a full copy of the arrangement belongs in one
- * place and that place is `settings.nav.dom.test.tsx`. What this needs is the route.
- */
-/**
- * Which of the design's nine sections files each of these under.
- *
- * All three are under Advanced: the shell-integration hook, the bridge and the hosts are
- * none of the design's eight, and the ninth section is where what does not fit under
- * those eight keeps its home.
- */
-const SECTION_OF: Record<string, string> = {
-  agents: "advanced",
-  shell: "advanced",
-  bridge: "advanced",
-  hosts: "advanced",
-};
-
-/**
  * Settings, opened on one section, with the reads that section fires on mount flushed.
  *
- * Two presses: the section in the sub-nav, then the row inside it that opens the group.
+ * One press since Settings became one page: the row that opens the group.
  */
 async function section(id: string) {
   const view = render(<SettingsSurface />);
-  const page = SECTION_OF[id];
-  if (page) fireEvent.click(view.getByTestId(`settings-nav-${page}`));
   fireEvent.click(view.getByTestId(`settings-nav-${id}`));
   await act(async () => {});
   return view;
@@ -272,7 +250,6 @@ describe("Settings' sections", () => {
     // What this claim was always worth is unchanged: no section came off the rail when it
     // was rearranged. Neither the bridge nor a host is one of the design's eight, so both
     // are filed under Advanced, and each opens from a row there under its own name.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     expect(view.getByTestId("settings-group-bridge").textContent).toContain("Bridge");
     expect(view.getByTestId("settings-group-hosts").textContent).toContain("Hosts");
 
@@ -296,7 +273,6 @@ describe("a capability degradation, stated once", () => {
 
     // Two presses: Shell integration is filed under Advanced, which is where every
     // section that is none of the design's eight keeps its home.
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-shell"));
     await act(async () => {});
     const shellText = view.getByTestId("settings-surface").textContent ?? "";

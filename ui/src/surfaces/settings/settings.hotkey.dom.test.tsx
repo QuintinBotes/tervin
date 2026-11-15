@@ -85,8 +85,7 @@ async function keyboardSection(): Promise<RenderResult> {
   });
   // Settings is fetched when it is opened, so the first frame is the empty fallback.
   // The suite's 30-second deadline also allows that first fetch to finish under load.
-  await view.findByTestId("settings-nav-advanced", {}, { timeout: 30_000 });
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
+  await view.findByTestId("settings-surface", {}, { timeout: 30_000 });
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   // The status is asked on mount; without settling it the first assertion would be
   // made against "Reading the setting…" whatever the host answered.
@@ -141,8 +140,7 @@ describe("the global hotkey", () => {
     expect(useWorkspace.getState().surface).toBe("terminal");
 
     act(() => useWorkspace.getState().setSurface("settings"));
-    await view.findByTestId("settings-nav-advanced");
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
+    await view.findByTestId("settings-surface");
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;

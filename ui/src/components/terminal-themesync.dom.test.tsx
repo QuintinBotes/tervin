@@ -91,7 +91,7 @@ beforeEach(() => {
   useWorkspace.setState({
     appearance: {
       ...DEFAULT_APPEARANCE,
-      themeSync: true,
+      theme: "system",
       themeId: "ember",
       chromeId: PAPER_CHROME_ID,
     },

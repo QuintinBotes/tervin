@@ -1054,19 +1054,9 @@ describe("teal as text", () => {
   });
 });
 
-describe("the chrome swatch, the nav badge and the tab label", () => {
-  it("sizes_the_swatch_from_a_rung_and_leaves_only_its_two_colours_at_the_call_site", () => {
-    const swatch = rule(".theme-swatch");
-    expect(declaration(swatch, "width")).toBe("var(--h-32)");
-    expect(declaration(swatch, "height")).toBe("var(--h-32)");
-    expect(declaration(swatch, "border-radius")).toBe("var(--radius-chip)");
-    // The gradient cannot live in the stylesheet: a running document carries one chrome's
-    // tokens and this control's job is to draw the other one. So the rule owns the
-    // geometry and the call site owns the stops, read off the `ChromeTheme` object.
-    expect(declaration(swatch, "background")).toBeNull();
-    expect(SETTINGS_TEXT).toMatch(/className="theme-swatch"/);
-    expect(SETTINGS_TEXT).toMatch(/linear-gradient\(135deg, \$\{c\.tokens\.bg\}/);
-  });
+describe("the nav badge and the tab label", () => {
+  // `sizes_the_swatch_from_a_rung_and_leaves_only_its_two_colours_at_the_call_site` went
+  // with the chrome picker in spec 048 phase 6; `.theme-swatch` goes with `base.css`.
 
   it("keeps_no_nav_badge_rule_in_the_sheet_now_that_nothing_wears_one", () => {
     // This test used to read the rule and then check the call site in `App.tsx` for a
@@ -1251,49 +1241,8 @@ describe("where a line written about a settings row starts", () => {
   });
 });
 
-describe("the stacked navigation, which is the second one in the product", () => {
-  it("moves_the_mark_to_the_leading_edge_and_fills_the_selected_row_with_the_accent", () => {
-    const stacked = rule(".nav-col > .nav-item");
-    const selected = rule('.nav-col > .nav-item[aria-selected="true"]');
-    // The bottom border is switched off rather than left at zero width, so the box stays
-    // exactly its rung under `box-sizing: border-box`, and the 2px is reserved on every
-    // item for `.nav-item`'s own reason: a mark that appears from nothing shifts the
-    // label as the selection walks the rail.
-    expect(declaration(stacked, "border-bottom")).toBe("none");
-    expect(declaration(stacked, "border-left")).toBe("2px solid transparent");
-    expect(declaration(selected, "border-left-color")).toBe("var(--tervin-accent)");
-
-    // The fill, which the reference draws and both settings screenshots show: the accent
-    // with the label as a hole in it, the same recipe `.btn-primary` uses.
-    //
-    // This assertion used to say the opposite — "no fill" — and the difference is worth
-    // being exact about, because the argument it was written against is still right. The
-    // rail once marked its current section with an inline `--tervin-raised`, which is
-    // Paper Chrome's `panel2` and under Paper is *darker* than the dialog card it sits
-    // on, so the current section sank while every other selected row in the product
-    // lifts. What was wrong there was a *surface* used as a selection mark: a ground has
-    // to invert between a light chrome and a dark one, so one of them always reads
-    // backwards. The accent does not invert: it is a violet under all three rather than a
-    // value that flips with the page, so a filled row reads as the same mark whichever
-    // chrome is on, and its ink is the token that exists for text drawn on it.
-    expect(declaration(selected, "background")).toBe("var(--tervin-accent)");
-    expect(declaration(selected, "color")).toBe("var(--tervin-accent-ink)");
-    // Never on the unselected row, which is where a fill would become a tint on a region.
-    expect(declaration(stacked, "background")).toBeNull();
-
-    // The height is on this rule rather than inherited, and that is load-bearing twice:
-    // `design/accent.test.ts` measures an accent fill against the box the rule declares,
-    // and 36 is under the 44 at which the accent stops being a control. A rail row that
-    // grew past the pill rung would have to give the fill up.
-    expect(declaration(stacked, "height")).toBe("var(--h-36)");
-    expect(declaration(stacked, "border-radius")).toBe("var(--radius-panel)");
-
-    const settings = SOURCES.find((s) => s.name === "surfaces/settings/SettingsSurface.tsx")!;
-    const railTag = openingTag(settings.text, settings.text.indexOf('className="nav-item"'));
-    expect(railTag).not.toMatch(/style=/);
-    expect(railTag).toMatch(/aria-selected=/);
-  });
-});
+// "The stacked navigation" was Settings' section rail, which spec 048 phase 6 replaced with
+// one page; `.nav-col` goes with `base.css` in phase 8.
 
 describe("the plan step, which is the run row in the one list that is numbered", () => {
   it("takes_the_hairline_and_the_single_line_inset_that_a_run_row_cannot_own", () => {

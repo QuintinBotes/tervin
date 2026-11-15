@@ -84,6 +84,26 @@ describe("the palette's four groups", () => {
     ]);
   });
 
+  it("a_readout_called_from_the_palette_shows_once_without_changing_the_switch", async () => {
+    const view = await mountApp();
+    const off = { tokens: false, cost: false, load: false, versions: false };
+    act(() =>
+      useWorkspace.setState({
+        appearance: { ...useWorkspace.getState().appearance, readouts: off },
+        notices: [],
+      }),
+    );
+    vi.spyOn(api, "systemLoad").mockResolvedValue({
+      cpu: { state: "observed", percent: 34, share: null },
+      memory: { state: "observed", percent: 41, share: null },
+    });
+    open(view, "machine load");
+    fireEvent.keyDown(view.getByTestId("palette-input"), { key: "Enter" });
+    await act(async () => {});
+    expect(useWorkspace.getState().notices).toContain("CPU 34%. Memory 41%.");
+    expect(useWorkspace.getState().appearance.readouts).toEqual(off);
+  });
+
   it("draws_no_waiting_group_while_nothing_waits", async () => {
     const view = await mountApp();
     const groups = within(open(view)).getAllByRole("group").map((group) => group.getAttribute("aria-label"));

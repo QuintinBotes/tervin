@@ -48,8 +48,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { contrastRatio } from "./contrast";
-import { CHROMES, type ChromeTokens } from "./themes";
+import { CHROMES } from "./themes";
 
 /**
  * The widest a control may be across and still take an accent fill.
@@ -170,35 +169,6 @@ function accentRules(): string[] {
   return rules()
     .filter((r) => ACCENT.test(r.body))
     .map((r) => r.selector);
-}
-
-/**
- * The chrome swatch's gradient, read back as bands rather than as a string.
- *
- * The stops are template literals — `${c.tokens.line} 54% 57%` — so the source text
- * carries both the token each band is drawn with and the span it covers. Parsing them
- * apart is what lets the two tests below make claims a substring match cannot: that
- * every band ends where the next begins, and that the tokens either side of a seam are
- * separable colours under each chrome. A stop this does not recognise fails loudly
- * rather than dropping out of the list, because a band silently missing from the parse
- * is a seam silently exempt from both checks.
- */
-function swatchBands(stops: string): Array<{ token: keyof ChromeTokens; from: number; to: number }> {
-  const [angle, ...bands] = stops.split(",").map((s) => s.trim());
-  expect(angle, `the swatch's gradient no longer starts with an angle`).toBe("135deg");
-  return bands.map((band) => {
-    const parsed = /^\$\{c\.tokens\.(\w+)\}\s+(\d+)%?\s+(\d+)%$/.exec(band);
-    expect(
-      parsed,
-      `\`${band}\` is not \`\${c.tokens.<name>} <from> <to>\`. The swatch's stops are read ` +
-        `back here to check them; one written another way is one nothing checks.`,
-    ).not.toBeNull();
-    return {
-      token: parsed![1]! as keyof ChromeTokens,
-      from: Number(parsed![2]),
-      to: Number(parsed![3]),
-    };
-  });
 }
 
 /* --------------------------------------------------------- the closed list */
@@ -499,163 +469,18 @@ describe("the accent as a fill", () => {
     ).toEqual([]);
   });
 
-  it("holds_the_swatchs_gradient_to_hard_divisions_of_flat_colour_and_names_the_other_one", () => {
+  it("names_the_one_gradient_the_old_sources_still_write", () => {
     const found = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/(linear|radial|conic)-gradient\(([^`]*?)\)/g)].map((m) => ({
         where: at(s.name, s.text, m.index),
-        stops: m[2]!,
       })),
     );
-    // **Two now, and the second one is a chrome token rather than a call site.**
-    //
-    // The first is the chrome swatch: both halves of a chrome at once, which is the only
-    // way to show the chrome you are *not* in. Spec 20.8 forbade gradients except this
-    // seam, and the seam is a solid path rather than a blend, so what the swatch draws is
-    // three flat bands with hard divisions between them and the assertions below hold it
-    // to that.
-    //
-    // The second is `ChromeTokens.gradient` under Glow, and the rule it lives under is a
-    // different one. The v3 specification's decision 1 replaced "no gradients" with
-    // *gradient and glow encode state and focus only*, which is a claim about where a
-    // value may be read rather than about whether it may exist. So a gradient in
-    // `themes.ts` is a token like any other and is checked by
-    // `a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in
-    // `chrome.test.ts`, which is the test that enumerates the selectors allowed to paint
-    // with it. The flat chromes fill the same field with their accent, which is why no
-    // component ever asks which chrome it is in to find out whether it may blend.
-    //
-    // Both are named here rather than the scan being narrowed to one directory, because
-    // the value of this assertion is that a *third* gradient has to be argued for. It was
-    // three for the length of phase 2c, which had both copies of the swatch on disk;
-    // `components/SettingsPanel.tsx` drew the third and 2c's retirement task deleted it,
-    // so what is left is the chrome token and the picker Settings draws now.
-    expect(found.map((f) => f.where.split(":")[0]).sort()).toEqual([
-      "design/themes.ts",
-      "surfaces/settings/appearance.tsx",
-    ]);
-    const swatch = found.find((f) =>
-      f.where.startsWith("surfaces/settings/appearance.tsx"),
-    )!;
-    const bands = swatchBands(swatch.stops);
-    // Furniture, the chrome's own rule, then the well. The middle band is 3% because a
-    // `135deg` run across the 26px square is about 37px and 3% of that is 1.1px — see
-    // the comment at the call site for why a rule had to be there at all.
-    expect(bands).toEqual([
-      { token: "bg", from: 0, to: 54 },
-      { token: "line", from: 54, to: 57 },
-      { token: "well", from: 57, to: 100 },
-    ]);
-    // The claim the two-stop version made, held over every pair: each band ends exactly
-    // where the next begins. One position apart is a blend, and a blend is the thing
-    // spec 20.8 does not allow anywhere in the product.
-    for (let i = 1; i < bands.length; i++) {
-      expect(
-        bands[i]!.from,
-        `The swatch's \`${bands[i - 1]!.token}\` and \`${bands[i]!.token}\` stops no longer ` +
-          `meet at one position, which makes that seam a blend rather than a division ` +
-          `and puts a gradient in the interface.`,
-      ).toBe(bands[i - 1]!.to);
-    }
-  });
-
-  it("keeps_every_seam_in_the_swatch_visible_under_every_chrome", () => {
-    // Read off `CHROMES` rather than off a screenshot, because the defect this replaces
-    // was invisible to every test in the repository and visible to anyone who opened
-    // Settings: the chip was `bg` against `well` alone, and under Graphite that is
-    // `#141514` against `#0E0F0E` — a seam of 1.05:1, one flat dark square where the
-    // control's whole job is to show furniture *around* a well.
-    //
-    // The floor is the chrome's own answer to "how much separation is a division a
-    // reader can see": `bg` against `line`, the rule it draws between its own regions
-    // everywhere else. Not a threshold invented here — a threshold the product already
-    // ships and the user already reads. Under Graphite it is 1.20:1 and under Paper
-    // 1.26:1, and the seam that was there before clears neither.
-    //
-    // **The first seam is the floor**, so that one pass is arithmetic rather than a
-    // measurement, and reading this test's green as two measurements would overstate it.
-    // What it holds is every *other* seam to the reference the first one sets, and what
-    // it holds all of them to is a colour distance. A distance is not a rendering: a
-    // 1.1px band on a 135° diagonal inside a 26px chip is a different perceptual case
-    // from a full-width rule between two panels, and nothing in this repository draws
-    // the control to find out. Nobody has looked, so the claim here is about the values
-    // and not about the chip.
-    //
-    // **One seam is under the floor, and it is enumerated rather than excused by moving
-    // the floor.** The redesign lifted Graphite's ordinary well off `#050506` so that the
-    // alt-screen well has somewhere darker to be, and the lifted well is nearer the rule
-    // than the page is — so the chip's second seam went from 1.3845:1 to 1.2901:1 while
-    // the floor stayed at 1.3599:1. It used to clear by 0.02 and then missed by 0.07,
-    // which was the honest size of it: this seam was never comfortable.
-    //
-    // The violet pass took the well two levels darker again, from `#101014` to `#0F0E13`,
-    // and the seam recovered to 1.3063:1 — still under the floor, by 0.05 instead of
-    // 0.07. It is a partial recovery and is recorded as one rather than deleted, because
-    // the entry has to carry its measured value for any further erosion to fail here. The
-    // cost of the same two levels is at the other seam: `bg` against `well`, the two
-    // fields the rule divides, fell from 1.0542:1 to 1.0411:1. Neither number changes
-    // which side of the defect the chip is on — the flat square this test replaced
-    // measured 1.05:1.
-    //
-    // **A second seam joined it with Glow, and it is the same seam under a chrome whose
-    // page sits below its well.** Glow's `bg` is `#0A0B0F` and its `well` is `#0D0E14`,
-    // so the rule between them divides two near-identical near-blacks. It is here for the
-    // same reason as Graphite's: the entry carries its measured value, so any further
-    // erosion fails rather than being renumbered. The chip is the one control in the
-    // product that draws a whole chrome's worth of surfaces in 26 pixels, and it is the
-    // first place a chrome with a very short value range shows that it has one.
-    //
-    // **Glow's number moved when `line` took the mockup's single border, and the miss got
-    // smaller rather than larger.** `#232530` was +3/+4/+11 off `rgba(255,255,255,0.09)`
-    // over the page, so the rule was bluer and lighter than anything the design draws;
-    // `#202125` is that border resolved. Both halves of this comparison moved with it,
-    // because the floor *is* `bg` against `line`: the floor fell 1.2914 to 1.2229 and the
-    // seam 1.2649 to 1.1978, so the gap went from 0.027 to 0.025. That is the one shape
-    // of renumbering this entry allows: the reference colour itself changed, and the
-    // seam did not erode against it.
-    const BELOW_THE_RULE: Record<string, number> = {
-      "glow line/well": 1.1978,
-      "graphite line/well": 1.3063,
-    };
-
-    const source = SOURCES.find((s) => s.name === "surfaces/settings/appearance.tsx")!;
-    const gradient = /linear-gradient\(([^`]*?)\)/.exec(source.text)![1]!;
-    const tokens = swatchBands(gradient).map((b) => b.token);
-    const excused = new Set<string>();
-    for (const chrome of CHROMES) {
-      const floor = contrastRatio(chrome.tokens.bg, chrome.tokens.line);
-      for (let i = 1; i < tokens.length; i++) {
-        const before = chrome.tokens[tokens[i - 1]!];
-        const after = chrome.tokens[tokens[i]!];
-        expect(
-          after.toLowerCase(),
-          `Under ${chrome.name} the swatch draws \`${tokens[i - 1]}\` and \`${tokens[i]}\` ` +
-            `at the same value, so that seam is not there and the chip is one flat field.`,
-        ).not.toBe(before.toLowerCase());
-
-        const seam = `${chrome.id} ${tokens[i - 1]}/${tokens[i]}`;
-        const measured = Number(contrastRatio(before, after).toFixed(4));
-        const stated = BELOW_THE_RULE[seam];
-        if (stated !== undefined) {
-          excused.add(seam);
-          expect(
-            measured,
-            `${seam} is listed as the one seam under the floor, at ${stated}:1. It now ` +
-              `measures ${measured}:1 — if it improved, delete the entry; if it fell ` +
-              `further, the chip needs fixing rather than renumbering.`,
-          ).toBe(stated);
-          continue;
-        }
-        expect(
-          measured,
-          `Under ${chrome.name} the swatch's \`${tokens[i - 1]}\`/\`${tokens[i]}\` seam is ` +
-            `weaker than the rule that chrome draws between its own regions, so the ` +
-            `division is one the reader cannot resolve and the chip reads as broken.`,
-        ).toBeGreaterThanOrEqual(Number(floor.toFixed(4)));
-      }
-    }
-    // And the list holds nothing that is no longer a seam, which is how an exception
-    // outlives the thing it excused.
-    expect([...excused].sort()).toEqual(Object.keys(BELOW_THE_RULE).sort());
+    // **One, and it is a chrome token rather than a call site.** `ChromeTokens.gradient`
+    // under Glow, held by `chrome.test.ts`'s live-state rule. The chrome swatch in Settings
+    // was the other, and it went with the chrome picker in spec 048 phase 6; its two claims
+    // (hard divisions, and every seam visible under every chrome) went with it. A second
+    // gradient still has to be argued for here.
+    expect(found.map((f) => f.where.split(":")[0]).sort()).toEqual(["design/themes.ts"]);
   });
 });
 

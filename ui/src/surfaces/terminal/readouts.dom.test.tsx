@@ -40,7 +40,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../../lib/api";
-import { DEFAULT_APPEARANCE, useKeymap, useWorkspace, type ThreadView } from "../../lib/store";
+import {
+  DEFAULT_APPEARANCE,
+  appearanceFromStored,
+  useKeymap,
+  useWorkspace,
+  type ThreadView,
+} from "../../lib/store";
 import { DEFAULT_DISCLOSURE } from "../../lib/disclosure";
 import {
   BackgroundTasks,
@@ -168,7 +174,9 @@ beforeEach(() => {
   vi.spyOn(api, "toolchain").mockReturnValue(new Promise<api.Toolchain>(() => {}));
 
   useWorkspace.setState({
-    appearance: { ...DEFAULT_APPEARANCE, quietChrome: false },
+    // All four switched on, so each claim below is about the field and not the switch;
+    // "each of the four has its own switch" turns them off one at a time.
+    appearance: { ...DEFAULT_APPEARANCE, readouts: { tokens: true, cost: true, load: true, versions: true } },
     threads: {},
     activeThreadId: null,
     pendingApprovals: [],
@@ -187,7 +195,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("the cost, the model and the disclosure level", () => {
+describe("the cost and the model", () => {
   it("shows_no_cost_at_all_for_a_runtime_that_has_reported_none", () => {
     useWorkspace.setState({
       threads: {
@@ -322,47 +330,16 @@ describe("the cost, the model and the disclosure level", () => {
     expect(slot(readouts(), "bar-model")).toBe("claude-opus-4");
   });
 
-  it("names_the_disclosure_level_in_force", () => {
-    // Spec 19.4's `{{levelLabel}} mode`. The store is driven through the real action
-    // rather than through `setState`, because the claim is about the pair: the level
-    // Settings writes is the level the readout reads, and a slot fed from a second copy of
-    // that value could agree with the store and disagree with the control.
-    const el = readouts();
-    // The default is drawn, not skipped. This is the one slot in the line that is present
-    // in every state, and the reason is the user who chose Expert weeks ago and is now
-    // looking for where the explanations went.
-    expect(slot(el, "bar-disclosure")).toBe("Standard mode");
-
-    act(() => useWorkspace.getState().setDisclosure("guided"));
-    expect(slot(el, "bar-disclosure")).toBe("Guided mode");
-
-    act(() => useWorkspace.getState().setDisclosure("expert"));
-    expect(slot(el, "bar-disclosure")).toBe("Expert mode");
-
-    // What Expert does and does not do, in the tooltip, because a level chosen to be
-    // asked less is exactly where someone would assume the safety questions went too.
-    const title = el.querySelector('[data-testid="bar-disclosure"]')?.getAttribute("title");
-    expect(title).toContain("Safety confirmations stay");
-    expect(title).toContain("Settings");
-    // And what actually reads the level, said where the level is shown rather than only
-    // in the panel. One surface does; a readout that named a level and left the reader to
-    // discover that nearly nothing turns on it is the claim this project's honesty rule
-    // exists to stop. Narrow this in the change that widens what reads the level.
-    expect(title).toContain("One surface reads the level");
-    expect(title).toContain("Expert removes no text");
-  });
-
   it("renders_no_element_for_a_field_with_nothing_behind_it_rather_than_an_empty_one", () => {
-    // The rule in one assertion, over the whole line at once. An empty workspace has a
-    // disclosure level, because the user set one. It has no session and no cost, and the
-    // versions and the load have not been answered, so every one of those is absent from
-    // the tree rather than present and blank: a slot drawn with nothing in it is a gap in
-    // a line read left to right.
+    // The rule in one assertion, over the whole line at once. An empty workspace has no
+    // session and no cost, and the versions and the load have not been answered, so every
+    // one of those is absent from the tree rather than present and blank: a slot drawn with
+    // nothing in it is a gap in a line read left to right.
     const drawn = [...readouts().querySelectorAll("[data-testid]")].map((node) =>
       node.getAttribute("data-testid"),
     );
 
-    expect(drawn).toEqual(["bar-disclosure"]);
+    expect(drawn).toEqual([]);
   });
 });
 
@@ -647,7 +624,6 @@ describe("the two versions the readouts draw", () => {
       "bar-pnpm",
       "bar-model",
       "bar-cost",
-      "bar-disclosure",
       "bar-cpu",
       "bar-ram",
     ]);
@@ -1136,4 +1112,71 @@ describe("what mounting the readouts asks the host", () => {
     expect(api.systemLoad).toHaveBeenCalled();
     expect(api.toolchain).toHaveBeenCalled();
   });
+});
+
+describe("the four switches", () => {
+  const ALL_OFF = { tokens: false, cost: false, load: false, versions: false };
+
+  it("each_of_the_four_has_its_own_switch", async () => {
+    useWorkspace.setState({
+      threads: {
+        [THREAD]: thread({
+          events: [costUpdated({ input_tokens: 14_000, total_cost_usd: 0.03 })],
+          info: info({ model: "claude-opus-4" }, { level: "supported" }),
+        }),
+      },
+      activeThreadId: THREAD,
+    });
+    vi.spyOn(api, "systemLoad").mockResolvedValue({
+      cpu: { state: "observed", percent: 34, share: null },
+      memory: { state: "observed", percent: 41, share: null },
+    });
+    vi.spyOn(api, "toolchain").mockResolvedValue({
+      node: { state: "version", text: "v22.11.0", note: "" },
+      pnpm: { state: "version", text: "10.32.1", note: "" },
+    });
+
+    const drawnWith = async (on: Partial<typeof ALL_OFF>) => {
+      cleanup();
+      act(() =>
+        useWorkspace.setState({
+          appearance: { ...DEFAULT_APPEARANCE, readouts: { ...ALL_OFF, ...on } },
+        }),
+      );
+      const el = readouts();
+      await act(async () => {});
+      return [...el.querySelectorAll("[data-testid]")].map((n) => n.getAttribute("data-testid"));
+    };
+
+    expect(await drawnWith({})).toEqual([]);
+    expect(await drawnWith({ versions: true })).toEqual(["bar-node", "bar-pnpm"]);
+    // Token use carries the model it was spent on, and no price.
+    expect(await drawnWith({ tokens: true })).toEqual(["bar-model", "bar-cost"]);
+    expect(slot(readouts(), "bar-cost")).not.toContain("$");
+    cleanup();
+    // Cost alone is the money the runtime reported, and no token count.
+    expect(await drawnWith({ cost: true })).toEqual(["bar-cost"]);
+    expect(slot(readouts(), "bar-cost")).not.toContain("tok");
+    cleanup();
+    expect(await drawnWith({ load: true })).toEqual(["bar-cpu", "bar-ram"]);
+  });
+
+  it("quiet_chrome_off_starts_all_four_on", () => {
+    expect(appearanceFromStored({ quietChrome: false }).readouts).toEqual({
+      tokens: true,
+      cost: true,
+      load: true,
+      versions: true,
+    });
+    expect(appearanceFromStored({ quietChrome: true }).readouts).toEqual(ALL_OFF);
+    expect(appearanceFromStored({}).readouts).toEqual(ALL_OFF);
+    expect(DEFAULT_APPEARANCE.readouts).toEqual(ALL_OFF);
+    // Once a choice is stored it is the choice, whatever the old field still says.
+    expect(
+      appearanceFromStored({ quietChrome: false, readouts: { ...ALL_OFF, load: true } }).readouts,
+    ).toEqual({ ...ALL_OFF, load: true });
+  });
+
+  // `a_readout_called_from_the_palette_shows_once_without_changing_the_switch` is in
+  // `components/palette.dom.test.tsx`, which mounts the palette the way the app does.
 });

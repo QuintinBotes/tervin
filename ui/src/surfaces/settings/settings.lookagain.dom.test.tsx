@@ -86,7 +86,6 @@ describe("looking for agents again", () => {
     } as unknown as api.AgentsDiscovery);
 
     render(<SettingsSurface />);
-    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
 
@@ -112,7 +111,6 @@ describe("looking for agents again", () => {
     } as unknown as api.AgentsDiscovery);
 
     render(<SettingsSurface />);
-    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
     fireEvent.click(await screen.findByTestId("settings-nav-agents"));
     fireEvent.click(await screen.findByTestId("agents-look-again"));
 

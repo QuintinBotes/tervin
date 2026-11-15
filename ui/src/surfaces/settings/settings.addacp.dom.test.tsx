@@ -53,7 +53,6 @@ afterEach(cleanup);
 /** Settings, open on Agents, with a command typed and submitted. */
 async function addAgent(command = "gemini --experimental-acp") {
   const view = render(<SettingsSurface />);
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
   fireEvent.click(view.getByTestId("settings-nav-agents"));
   await act(async () => {});
 

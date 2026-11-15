@@ -81,8 +81,7 @@ async function keyboardSection(): Promise<RenderResult> {
   });
   // Settings is fetched when it is opened, so the first frame is the empty fallback.
   // The suite's 30-second deadline also allows that first fetch to finish under load.
-  await view.findByTestId("settings-nav-advanced", {}, { timeout: 30_000 });
-  fireEvent.click(view.getByTestId("settings-nav-advanced"));
+  await view.findByTestId("settings-surface", {}, { timeout: 30_000 });
   fireEvent.click(view.getByTestId("settings-nav-keys"));
   return view;
 }
@@ -171,7 +170,6 @@ describe("recording a chord in Settings", () => {
     expect(useWorkspace.getState().surface).toBe("terminal");
 
     act(() => useWorkspace.getState().setSurface("settings"));
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
     const opened = Object.keys(useWorkspace.getState().panes).length;
@@ -422,7 +420,6 @@ describe("resetting a binding", () => {
     act(() => {
       useWorkspace.getState().setSurface("settings");
     });
-    fireEvent.click(view.getByTestId("settings-nav-advanced"));
     fireEvent.click(view.getByTestId("settings-nav-about"));
 
     // The group's own body, which is what `aria-controls` names. About is a group under

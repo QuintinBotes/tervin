@@ -1,42 +1,29 @@
 /**
- * Settings' section model: the design's eight, the ninth that keeps what does not fit,
- * and which phase brings the five that are not built.
+ * Settings' arrangement: one scrolling page of six sections, in the design's order, and
+ * the groups each files under it.
  *
  * ## One list
  *
- * `SETTINGS_SECTIONS` is the whole of the arrangement. The sub-nav draws it, the content
- * column switches on it, and the keyboard walks it, so the three cannot disagree about
- * which sections exist or what order they are in. It is the rule `SURFACES` is under one
- * level up, for the reason `App.tsx` gives: two lists cannot disagree if there is one.
+ * `SETTINGS_SECTIONS` is the whole of the arrangement. The page draws it in order and
+ * nothing else names a section, for the reason `SURFACES` is one list one level up: two
+ * lists cannot disagree if there is one.
  *
- * ## The eight, and the ninth
+ * ## The six
  *
- * The design draws Appearance, Model providers, Isolation defaults, Integrations, Policy,
- * Team, Notifications and Board rules, in that order. Five of those have nothing behind
- * them in this tree, and each says so on its own face with the phase that brings it: an
- * absence a reader can act on rather than a nav row that opens onto a blank.
- *
- * **Advanced is the ninth and it is not a category, it is an honest remainder.** Settings
- * today holds a keybinding editor, the shell-integration hook, the agents' profiles and
- * what was discovered on this machine, the bridge, the hosts, the Ledger's two controls,
- * what this build does natively on macOS, and About. None of those is one of the design's
- * eight and not one of them may go missing, because nothing Settings can do today is
- * allowed to be lost in a re-composition. Filing them under a heading that says
- * "Advanced" is the honest arrangement: a reader who came for one of them finds it in one
- * place, and the design's eight stay the eight.
+ * `design/screens/Settings.png` draws Appearance, Approvals, Notifications, Readouts,
+ * Agent tools, Account and Advanced. Account is not drawn (the owner, 2026-11-15): Tervin
+ * has no account, and a section that drew a git identity under that heading would be a
+ * name for something else. Every control the old nine sections held is on this page,
+ * either in the row the design draws for it or in a group under the section whose
+ * question it answers; `seen.md` lists where each went.
  *
  * ## What is deliberately not here
  *
  * **The sections' own reads and writes.** Each section is a component that reads what it
- * reports when it mounts, and there are a dozen of them: the shells this machine has, the
- * profiles, the keymap, the discovered runtimes, the audit log, the macOS capability
- * table, the ledger's seal. Pulling all of that into one hook would make it a second
- * store with a dozen unrelated loading states in it, and every section would re-read on
- * every other section's answer. What the hook owns is the arrangement; what a section
- * owns is the question it asks.
+ * reports when it mounts. What this module owns is the arrangement; what a section owns is
+ * the question it asks.
  */
 
-import { useState } from "react";
 import * as api from "../../lib/api";
 import {
   DEFAULT_BINDINGS,
@@ -50,112 +37,43 @@ import {
   type CustomBinding,
 } from "../../lib/keymap";
 import type { RendererMode } from "../../lib/renderer";
-import { t } from "../../lib/strings";
-import type { EmptyRoute } from "../../design/glow/Empty";
+import { t, type StringKey } from "../../lib/strings";
 
-/** One of the nine. A section id that is not here does not compile. */
+/** One of the six. A section id that is not here does not compile. */
 export type SettingsSectionId =
   | "appearance"
-  | "providers"
-  | "isolation"
-  | "integrations"
-  | "policy"
-  | "team"
+  | "approvals"
   | "notifications"
-  | "board"
+  | "readouts"
+  | "agentTools"
   | "advanced";
 
 export interface SettingsSection {
   id: SettingsSectionId;
-  /** What the nav row and the section header both say. One name, given once. */
+  /** The section's heading. */
   name: string;
-  /**
-   * The one line under the title.
-   *
-   * One sentence, and that is a rule rather than a style: a section needing two
-   * paragraphs of explanation is a section that is not clear, and everything longer
-   * belongs on the row it is about.
-   */
+  /** The one line under the heading. One sentence, or two short ones at most. */
   line: string;
-  /**
-   * What this section says instead of controls, where the tree has none.
-   *
-   * Present on exactly the five the v3 build has not written. `absent` is the noun
-   * phrase, `route` is the way out, and both are handed to Glow's `Empty`, whose type
-   * makes an absence with no way out unwritable.
-   */
-  absence?: { absent: string; route: EmptyRoute };
 }
-
-/**
- * Where a reader is sent for a section this tree has not built.
- *
- * A `path` route and not a control, and the reason is the one Glow's `Empty` states about
- * the third route: nothing a reader can press writes a settings section. The specification
- * is what says what will be here, and the phase is what says when.
- */
-function unbuilt(section: string, spec: string, phase: string): SettingsSection["absence"] {
-  return {
-    absent: `The ${section} settings are not built in this tree yet`,
-    route: { kind: "path", path: spec, because: phase },
-  };
-}
-
-/** The specification the five absences point at. */
-const SPEC = "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md";
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "appearance", name: t("settings.nav.appearance"), line: t("settings.nav.appearance.line") },
-  {
-    id: "providers",
-    name: t("settings.nav.providers"),
-    // Section 9 is where the launcher, `models.rs` and Test connection are specified, and
-    // phase 4 is the one that builds them. What exists today is the discovered-runtime
-    // list under Advanced, which is an observation rather than a provider setting.
-    line: t("settings.nav.providers.line"),
-    absence: unbuilt("Model providers", `${SPEC} section 9`, "phase 4 of the v3 build adds them"),
-  },
-  {
-    id: "isolation",
-    name: t("settings.nav.isolation"),
-    line: t("settings.nav.isolation.line"),
-    absence: unbuilt("Isolation defaults", `${SPEC} section 9`, "phase 4 of the v3 build adds them"),
-  },
-  {
-    id: "integrations",
-    name: t("settings.nav.integrations"),
-    line: t("settings.nav.integrations.line"),
-    absence: unbuilt("Integrations", `${SPEC} section 9`, "phase 8 of the v3 build adds them"),
-  },
-  { id: "policy", name: t("settings.nav.policy"), line: t("settings.nav.policy.line") },
-  {
-    id: "team",
-    name: t("settings.nav.team"),
-    line: t("settings.nav.team.line"),
-    absence: unbuilt("Team", `${SPEC} section 9`, "phase 8 of the v3 build adds them"),
-  },
+  { id: "approvals", name: t("settings.nav.approvals"), line: t("settings.nav.approvals.line") },
   {
     id: "notifications",
     name: t("settings.nav.notifications"),
     line: t("settings.nav.notifications.line"),
   },
-  {
-    id: "board",
-    name: t("settings.nav.board"),
-    // Section 8 is the work model: the transition table a board rule is written against.
-    line: t("settings.nav.board.line"),
-    absence: unbuilt("Board rules", `${SPEC} section 8`, "phase 6 of the v3 build adds them"),
-  },
+  { id: "readouts", name: t("settings.nav.readouts"), line: t("settings.nav.readouts.line") },
+  { id: "agentTools", name: t("settings.nav.agentTools"), line: t("settings.nav.agentTools.line") },
   { id: "advanced", name: t("settings.nav.advanced"), line: t("settings.nav.advanced.line") },
 ];
 
 /**
- * A section that opens *inside* one of the nine rather than being one.
+ * A part of a section that opens in place rather than standing open.
  *
- * These are not the design's sections: they are what today's Settings holds that the
- * design's eight do not name, kept because nothing Settings can do is allowed to be lost
- * in a re-composition. When a phase builds the section that supersedes one of them, the
- * group goes and the section arrives.
+ * Each reads from the host when it mounts, so a page that opened all of them would ask a
+ * dozen questions to draw one scroll. One stands open at a time.
  */
 export interface SettingsGroup {
   id: string;
@@ -164,76 +82,72 @@ export interface SettingsGroup {
   line: string;
 }
 
-const APPEARANCE_GROUPS: SettingsGroup[] = [
-  {
-    id: "terminals",
-    // Never "Profiles". The agents have profiles of their own that mean something else
-    // entirely, and one word for both is how a user ends up editing the wrong file.
-    name: "Terminal profiles",
-    line: t("settings.section.terminals"),
-  },
-];
+const GROUPS: Record<SettingsSectionId, SettingsGroup[]> = {
+  appearance: [
+    {
+      id: "terminals",
+      // Never "Profiles". The agents have profiles of their own that mean something else
+      // entirely, and one word for both is how a user ends up editing the wrong file.
+      name: "Terminal profiles",
+      line: t("settings.section.terminals"),
+    },
+  ],
+  approvals: [{ id: "triggers", name: "Triggers", line: t("settings.section.triggers") }],
+  notifications: [],
+  readouts: [],
+  agentTools: [
+    { id: "agents", name: "Agents", line: t("settings.section.agents") },
+    { id: "bridge", name: "Bridge", line: t("settings.section.bridge") },
+  ],
+  advanced: [
+    // A Role is board vocabulary, and no section on this page is about the board.
+    { id: "roles", name: "Roles", line: t("settings.section.roles") },
+    { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
+    { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
+    { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
+    { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
+    { id: "macos", name: "macOS", line: t("settings.section.macos") },
+    { id: "about", name: "About", line: t("settings.section.about") },
+  ],
+};
 
-const POLICY_GROUPS: SettingsGroup[] = [
-  { id: "triggers", name: "Triggers", line: t("settings.section.triggers") },
-];
-
-const ADVANCED_GROUPS: SettingsGroup[] = [
-  // Not one of the design's eight and not a category of its own either, which is exactly
-  // what Advanced is for. A Role is board vocabulary, and Board rules — the section it
-  // would otherwise sit under — is one of the five this tree has not built, so filing it
-  // there would put a live control under a sentence saying the section is absent.
-  { id: "roles", name: "Roles", line: t("settings.section.roles") },
-  { id: "keys", name: "Keyboard", line: t("settings.section.keys") },
-  { id: "shell", name: "Shell integration", line: t("settings.section.shell") },
-  { id: "agents", name: "Agents", line: t("settings.section.agents") },
-  { id: "bridge", name: "Bridge", line: t("settings.section.bridge") },
-  { id: "hosts", name: "Hosts", line: t("settings.section.hosts") },
-  { id: "ledger", name: "Ledger", line: t("settings.section.ledger") },
-  { id: "macos", name: "macOS", line: t("settings.section.macos") },
-  { id: "about", name: "About", line: t("settings.section.about") },
-];
-
-/**
- * Which groups a section files under it. Empty for the six that file none.
- *
- * Here rather than in the surface for the reason this module's header gives: the
- * arrangement is one list, and a second copy of which section holds what is the defect
- * `SETTINGS_SECTIONS` exists to prevent one level up.
- */
+/** Which groups a section files under it. */
 export function groupsOf(id: SettingsSectionId): SettingsGroup[] {
-  if (id === "appearance") return APPEARANCE_GROUPS;
-  if (id === "policy") return POLICY_GROUPS;
-  if (id === "advanced") return ADVANCED_GROUPS;
-  return [];
+  return GROUPS[id];
 }
 
 /**
- * The section the keyboard moves to, or null where the key is not one this nav claims.
+ * A rule's pattern as somebody would type it.
  *
- * Clamped at the ends rather than wrapping. A rail that wraps makes the last row and the
- * first row neighbours, which is true of a menu you are cycling and false of a list you
- * are reading down: pressing Down at the bottom should do nothing visible, not jump the
- * focus back past everything you just walked.
- *
- * Pure, and here rather than in the surface, because "which section is next" is the
- * arrangement's fact and the arrangement is this module's.
+ * The four arms of the engine's `Pattern` (`crates/rules-engine/src/policy.rs`): the whole
+ * command, a prefix (drawn with the `*` the design writes), a program by name, and a
+ * regular expression between slashes. A pattern this build does not know is drawn as the
+ * engine sent it rather than dropped.
  */
-export function nextSection(from: SettingsSectionId, key: string): SettingsSectionId | null {
-  const at = SETTINGS_SECTIONS.findIndex((s) => s.id === from);
-  const last = SETTINGS_SECTIONS.length - 1;
-  const to =
-    key === "ArrowDown" || key === "ArrowRight"
-      ? Math.min(last, at + 1)
-      : key === "ArrowUp" || key === "ArrowLeft"
-        ? Math.max(0, at - 1)
-        : key === "Home"
-          ? 0
-          : key === "End"
-            ? last
-            : null;
-  if (to === null || to === at) return null;
-  return SETTINGS_SECTIONS[to]!.id;
+export function rulePattern(pattern: Record<string, unknown>): string {
+  const text = (key: string) => (typeof pattern[key] === "string" ? (pattern[key] as string) : null);
+  switch (pattern.match) {
+    case "exact":
+      return text("command") ?? JSON.stringify(pattern);
+    case "prefix":
+      return text("prefix") !== null ? `${text("prefix")}*` : JSON.stringify(pattern);
+    case "program":
+      return text("program") !== null ? `${text("program")} (any use)` : JSON.stringify(pattern);
+    case "regex":
+      return text("pattern") !== null ? `/${text("pattern")}/` : JSON.stringify(pattern);
+    default:
+      return JSON.stringify(pattern);
+  }
+}
+
+/** A rule's effect as the word the design uses. */
+export function ruleEffect(effect: api.PolicyRule["effect"]): string {
+  const key: Record<api.PolicyRule["effect"], StringKey> = {
+    allow: "settings.rules.effect.allow",
+    require_approval: "settings.rules.effect.ask",
+    deny: "settings.rules.effect.deny",
+  };
+  return t(key[effect]);
 }
 
 /* ------------------------------------------------------------------ derivations
@@ -692,32 +606,3 @@ export const RENDERER_NAMES: Record<RendererMode, string> = {
 };
 
 
-export interface Settings {
-  sections: SettingsSection[];
-  /** The section on screen. */
-  section: SettingsSection;
-  show: (id: SettingsSectionId) => void;
-  /**
-   * Where a key would move the focus, from the row it is on.
-   *
-   * `from` is the row the keyboard is *on* and not the section that is selected, and the
-   * two genuinely differ: the arrows move without selecting, so after two presses the
-   * focus is two rows past the current section. Taking the selected one instead makes
-   * every arrow jump the focus back to it, which reads as the rail fighting the keyboard.
-   *
-   * The surface calls this and then moves the focus, because moving focus is a DOM act
-   * and a ref is the surface's to hold. What is decided here is which section that is.
-   */
-  moveTo: (key: string, from: SettingsSectionId) => SettingsSectionId | null;
-}
-
-export function useSettings(): Settings {
-  const [id, setId] = useState<SettingsSectionId>("appearance");
-  const section = SETTINGS_SECTIONS.find((s) => s.id === id)!;
-  return {
-    sections: SETTINGS_SECTIONS,
-    section,
-    show: setId,
-    moveTo: (key, from) => nextSection(from, key),
-  };
-}

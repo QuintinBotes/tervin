@@ -21,8 +21,7 @@ import "./design/fonts.css";
 import "./design/tailwind.css";
 import "./design/legacy.css";
 import { TerminalPane } from "./components/TerminalPane";
-import { activeChromeId, useWorkspace, type Pane } from "./lib/store";
-import { applyChrome, findChrome } from "./design/themes";
+import { applyTheme, useWorkspace, type Pane } from "./lib/store";
 import * as api from "./lib/api";
 
 /**
@@ -40,7 +39,7 @@ export function QuickTerminal() {
   // The same tokens `App` writes, so the pane is drawn in the chrome the workspace is in.
   // A layout effect for `App`'s reason: the pane reads the `dark` class in its own effects.
   useLayoutEffect(() => {
-    applyChrome(findChrome(activeChromeId(appearance, systemAppearance)));
+    applyTheme(appearance, systemAppearance);
     const root = document.documentElement;
     root.style.setProperty("--font-mono", appearance.fontFamily);
     root.style.setProperty("--font-mono-size", `${appearance.fontSize}px`);

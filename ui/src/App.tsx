@@ -32,7 +32,7 @@ import {
 import * as api from "./lib/api";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
-  activeChromeId,
+  applyTheme,
   approvalSheetOpen,
   defaultPaneFields,
   describeError,
@@ -55,7 +55,6 @@ import {
   type PendingClose,
   type ThreadView,
 } from "./lib/store";
-import { applyChrome, findChrome } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
@@ -487,7 +486,7 @@ export default function App() {
   // reads the terminal colours off the `dark` class this sets (`toXtermTheme`), and a
   // child's ordinary effect runs before its parent's.
   useLayoutEffect(() => {
-    applyChrome(findChrome(activeChromeId(s.appearance, s.systemAppearance)));
+    applyTheme(s.appearance, s.systemAppearance);
     const root = document.documentElement;
     root.style.setProperty("--font-mono", s.appearance.fontFamily);
     root.style.setProperty("--font-mono-size", `${s.appearance.fontSize}px`);

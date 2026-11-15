@@ -953,12 +953,12 @@ moments side by side.
 `composer.mention.dom.test.tsx`: **9**;
 `dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **21**;
 `usecomposer.test.ts`: **23**; `usefleet.test.ts`: **12**;
-`readouts.dom.test.tsx`: **42**; `agentchip.dom.test.tsx`: **6**, the last two having arrived
+`readouts.dom.test.tsx`: **43**; `agentchip.dom.test.tsx`: **6**, the last two having arrived
 with the band and the chip that spec 048 phase 2 moved here from `shell/`; the first is
 `statusbar.dom.test.tsx` rewritten when phase 3 removed the bar. The status bar's claims about a
 pane's own facts are held in `app.panefacts.dom.test.tsx` and `app.panehead.dom.test.tsx`, which
 mount the real app and are not in this folder.
-**214 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+**215 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own
@@ -999,7 +999,7 @@ route, its mode and its isolation tier are in the agent field, and the pane's di
 and transport are the directory's tooltip. "No Blocks" and "Blocks not drawn" are no longer a
 field: the header's tooltip says them, and the sidebar's problem row does not yet.
 
-`readouts.dom.test.tsx`: 42 tests, which also hold `isolationOf` and `modeOf` as functions of a
+`readouts.dom.test.tsx`: 43 tests, which also hold `isolationOf` and `modeOf` as functions of a
 Thread.
 
 ### DefaultAgentChip: what a launch will use

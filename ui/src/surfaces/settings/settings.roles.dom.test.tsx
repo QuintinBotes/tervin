@@ -58,7 +58,6 @@ afterEach(() => {
 /** Settings, open on the Roles section under Advanced. */
 async function rolesSection() {
   const rendered = render(<SettingsSurface />);
-  fireEvent.click(rendered.getByTestId("settings-nav-advanced"));
   fireEvent.click(rendered.getByTestId("settings-nav-roles"));
   await act(async () => {});
   return rendered;

@@ -34,7 +34,6 @@ import { resolve } from "node:path";
 import * as api from "../../lib/api";
 import { CHROMES, applyChrome } from "../../design/themes";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
-import { dayLabel } from "../../lib/time";
 import { HistorySurface } from "./HistorySurface";
 import { SpecsSurface, forgetPlanRevisions } from "../specs/SpecsSurface";
 import { ProjectInstructions } from "../../components/ProjectInstructions";
@@ -279,7 +278,8 @@ function describeElement(el: HTMLElement): string {
 /** Whether an element, or anything above it inside the surface, asks for tabular figures. */
 function tabular(el: HTMLElement, root: HTMLElement): boolean {
   for (let at: HTMLElement | null = el; at; at = at.parentElement) {
-    if (at.classList.contains("tabular")) return true;
+    // `tabular-nums` is the same request in the redrawn surfaces' utilities (spec 048).
+    if (at.classList.contains("tabular") || at.classList.contains("tabular-nums")) return true;
     if (at === root) break;
   }
   return false;
@@ -328,7 +328,7 @@ describe("no surface in this slice branches on the chrome", () => {
     // one a chrome sweep walks past.
     for (const chrome of CHROMES) {
       const view = await settled(<HistorySurface />, chrome.id);
-      // The palette's route to it: prompt search has no tab since spec 048.
+      // The store's route to it, which the Prompts tab and the palette's row both take.
       act(() => useWorkspace.getState().showHistory("prompts"));
       await waitFor(() => expect(view.container.textContent).toContain("About prompt history"));
       cleanup();
@@ -395,17 +395,18 @@ describe("the section label, at the twelve call sites this slice owns", () => {
     // and cannot see `{group.day}`, so the twelfth call site is invisible to it before
     // and after this change. Two honest counts of the same product, not one drifting
     // out of step with the other.
-    const dayKicker = dayLabel(BLOCKS[0]!.started_at);
+    //
+    // **History left this census in spec 048 phase 6.** Its frame, its session headings and
+    // its summary are drawn on the redesign's tokens (`design/tervin/History.tsx`), so "About
+    // these results", "Slowest here", the day over each session and the "history" kicker
+    // are no longer `.label` and are not in the meta face this test is about. "Running" stays:
+    // it is `BlocksPanel`'s, which History still mounts unchanged.
     expect(seen.sort(), "the section labels on these three surfaces have moved").toEqual(
       [
-        "About these results",
         "Could be adopted",
         "Instructions in force",
         "MCP servers",
         "Running",
-        "Slowest here",
-        dayKicker,
-        "history",
         // The Specs surface draws two: the kicker over its title, and the label over the
         // project's spec files. The second arrived in phase 3 with the half of that
         // surface that reads `.tervin/specs/`, and it is a section label in the ordinary
@@ -444,13 +445,11 @@ describe("the meta numerals these surfaces redraw in place", () => {
     const view = await settled(<HistorySurface />, "graphite");
     await waitFor(() => expect(view.container.textContent).toContain("running"));
 
-    const header = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find(
-      (el) => /\d+ Blocks? · \d+ running/.test(el.textContent ?? ""),
-    );
-    expect(header, "History's header no longer names the two counts").toBeTruthy();
+    const header = view.getByTestId("history-count");
+    expect(header.textContent, "History's header no longer names the two counts").toMatch(/\d+ Blocks? · \d+ running/);
     expect(
-      header!.classList.contains("tabular"),
-      `${describeElement(header!)} redraws two counts without tabular figures.`,
+      header.classList.contains("tabular-nums"),
+      `${describeElement(header)} redraws two counts without tabular figures.`,
     ).toBe(true);
   });
 
@@ -510,12 +509,14 @@ describe("the meta numerals these surfaces redraw in place", () => {
   });
 });
 
-describe("History's summary is the fact list rather than a sixth key column", () => {
-  it("draws_a_real_definition_list_at_the_one_pinned_key_width", async () => {
+describe("History's summary is a definition list", () => {
+  it("draws_a_real_definition_list_with_a_value_for_every_key", async () => {
+    // The old `.fact-list` and its pinned 118px key column went with the old summary in
+    // spec 048 phase 6; what stays is that the summary is a real `dl`, one value per key.
     const view = await settled(<HistorySurface />, "graphite");
-
-    const list = view.container.querySelector<HTMLElement>("dl.fact-list");
-    expect(list, "History's summary is not a fact list").toBeTruthy();
+    act(() => { (view.getByTestId("history-about") as HTMLElement).click(); });
+    const list = view.container.querySelector<HTMLElement>("#history-about-body dl");
+    expect(list, "History's summary is not a definition list").toBeTruthy();
     // Four always, and Truncated when there is one; the fixture has one.
     const keys = list!.querySelectorAll("dt");
     expect(Array.from(keys).map((k) => k.textContent)).toEqual([
@@ -526,44 +527,6 @@ describe("History's summary is the fact list rather than a sixth key column", ()
       "Truncated",
     ]);
     expect(list!.querySelectorAll("dd").length).toBe(keys.length);
-
-    // Read back through the cascade: a key column written inline again would fail here
-    // where a class check would not. `flex-basis` is the longhand the rule sets, and a
-    // longhand holding no `var()` is one jsdom reports faithfully.
-    for (const key of keys) {
-      expect(
-        getComputedStyle(key).width,
-        `${describeElement(key as HTMLElement)} sets a key column of its own`,
-      ).toBe("118px");
-      expect((key as HTMLElement).style.width, "a fact key writes its width inline").toBe("");
-    }
-  });
-
-  it("keeps_the_amber_on_a_value_the_rule_would_otherwise_outrank", async () => {
-    // `.fact-list dd` sets a colour and beats `.tone-amber`, a class and a type against
-    // a class alone, so a tone written on the `dd` would be silently lost, and the one
-    // thing on this panel that says a number is worth looking at would stop saying it.
-    const view = await settled(<HistorySurface />, "graphite");
-
-    // The defect stated as its own assertion, because the selector below only reports
-    // an absence: a tone written on the `dd` renders, reads as ink-2, and looks exactly
-    // like the four facts that are not worth looking at.
-    const toned = Array.from(view.container.querySelectorAll<HTMLElement>("dd")).filter((dd) =>
-      /(^|\s)tone-/.test(dd.className),
-    );
-    expect(
-      toned.map(describeElement),
-      `A fact's tone is on the <dd>. \`.fact-list dd\` sets a colour at (0,1,1) and ` +
-        `\`.tone-amber\` is (0,1,0), so the rule wins and the state colour is dropped ` +
-        `with nothing failing. Put the tone on a span inside the value.`,
-    ).toEqual([]);
-
-    // One failed Block in the fixture and one truncated, so both amber facts are drawn.
-    const amber = view.container.querySelectorAll<HTMLElement>("dd .tone-amber");
-    expect(amber.length, "neither amber fact was drawn").toBe(2);
-    for (const el of amber) {
-      expect(el.classList.contains("tabular"), "an amber fact lost its tabular figures").toBe(true);
-    }
   });
 });
 
