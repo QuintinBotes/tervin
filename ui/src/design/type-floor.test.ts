@@ -118,14 +118,7 @@ const TERMINAL_TEXT = new Set([
   'surfaces/settings/useSettings.ts: fontSize: profile.font_size ? String(profile.font_size) : "",',
   // The fourth, `terminal.tsx`'s own font-size input, became `LabelledInput`'s
   // `onChange={(fontSize) => …}` in phase 7 and is no longer a line this scan reads.
-  // The form C prototype's two, which are the *terminal's* own size travelling from
-  // `term.options.fontSize` onto the column of DOM cards drawn beside the grid: a card whose
-  // rows are a different size from the grid's is a different measurement, and the value is
-  // the user's setting rather than anything this file may judge. Both belong to
-  // `docs/PERFORMANCE.md`'s "The glass well, form C" and **must be deleted with the
-  // prototype**, which the stale-exemption check below will insist on.
-  "terminal/wellc-probe.ts: container.style.fontSize = `${size}px`;",
-  "terminal/wellc-probe.ts: fontSize: size,",
+  // The form C prototype's two went with it (spec 049, T041), as this comment asked.
 ]);
 
 /**

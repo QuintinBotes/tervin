@@ -41,6 +41,9 @@ const SCENARIOS = {
   Palette: [1280, 800],
   Narrow: [900, 760],
   Wide: [1600, 900],
+  // No design PNG: spec 049's nested agent commands, which the design draws only inside a
+  // running card.
+  Nested: [1280, 800],
 };
 
 function findChrome() {

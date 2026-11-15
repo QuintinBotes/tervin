@@ -1263,6 +1263,32 @@ glyph fails to compile. That file replaced `RAIL_ICONS` as the typed binding bet
 glyphs and the one list. The sidebar has no test file of its own: its claims are the frame's,
 in `shell.dom.test.tsx`.
 
+### CommandCard: a finished command (spec 049)
+
+`CommandCard`, `ui/src/design/tervin/CommandCard.tsx`, drawn by `terminal/HistoryColumn.tsx` in
+the grid's unused rows above the prompt. An `article` with a 1px `--terminal-border` on four
+sides, `rounded-lg`, on `--terminal-card` (on `--terminal` when nested in another card). The
+header band is padded **6 12**: `$`, the command from the Block record, then the glyph and
+`exit N` from `StateGlyph`, a middle dot and the duration. The body is padded **8 12** at the
+pane's own face and size, line height **1.55**, one `div` per logical line wrapped by CSS.
+Cards are **10** apart. `Main.html` is the source of every number.
+
+- **The fold**: `FOLD_ROWS = 4` (the design's) and `FOLD_MIN_HIDDEN = 3`. A longer card shows
+  its last four lines and a button, "Show 41 more lines", `aria-expanded="false"`, with
+  "Showing the last 4 of 45 lines" for a screen reader. Opening keeps the control where it was
+  on screen.
+- **Copy output** is drawn on hover or keyboard focus, reads the whole stored output through
+  `blockOutput`, and is the card's only other control. Nothing on a card writes to a pane.
+- **Notes** under the body: the capture limit's sentence, a head the scrollback trimmed, and a
+  command no record reached ("Drawn from the screen.").
+- **Nested**, an agent's command says "claude-code ran this" and "As the agent reported it. It
+  may be incomplete."
+- Links come from `findLinks` and open through the pane's `activateLink`; the find bar's current
+  match is marked on its line and opens a folded card.
+
+`commandcard.dom.test.tsx` holds the shape and the fold; `historycolumn.dom.test.tsx` holds the
+column, the nesting, selection, copy and links.
+
 ### WaitingBlock: who is waiting on you
 
 `WaitingBlock({ rail })`, `ui/src/design/tervin/WaitingBlock.tsx`. The slot is always there.

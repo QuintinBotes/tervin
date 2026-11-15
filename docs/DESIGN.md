@@ -916,6 +916,16 @@ component:
 - **A secret value is never rendered.** A permission card shows `$DATABASE_URL`, the variable, and never
   its contents.
 
+
+### What a command card does not carry (spec 049)
+
+A finished command's card is drawn from the cells the grid held, through `IBufferCell`, so it
+carries colour, bold, faint, italic, underline, strikethrough and inverse, and nothing else:
+not an OSC 8 hyperlink's target where the visible text is not the URL (no public cell API
+exposes one), not images, not blink, not an underline's own colour or style, and not exact
+wide-glyph alignment, which the card's font and CSS wrapping decide. Links in a card are the
+ones `findLinks` finds in its text, as on the grid.
+
 ## Layout
 
 **The window is one row, and it has two regions.** The sidebar on the left and the surface's

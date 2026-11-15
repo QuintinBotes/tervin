@@ -15,7 +15,15 @@ import { useEffect, useRef, useState } from "react";
 import { useWorkspace } from "../lib/store";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { clearSearch, searchInPane, type SearchOptions } from "./TerminalPane";
+import { clearSearch, findInPane, type FindResult, type SearchOptions } from "./TerminalPane";
+
+/** Where the matches are, in words: the finished commands and the grid are separate places. */
+export function findStatus(result: FindResult): string {
+  if (!result.found) return "no match";
+  if (result.commands === 0) return "match";
+  const commands = result.commands === 1 ? "in 1 command" : `in ${result.commands} commands`;
+  return result.onScreen ? `${commands} and on screen` : commands;
+}
 
 export function SearchOverlay({ paneId }: { paneId: string | null }) {
   const s = useWorkspace();
@@ -25,7 +33,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
     caseSensitive: false,
     wholeWord: false,
   });
-  const [found, setFound] = useState<boolean | null>(null);
+  const [found, setFound] = useState<FindResult | null>(null);
   const [regexError, setRegexError] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -56,7 +64,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
       }
     }
 
-    setFound(searchInPane(paneId, query, true, options));
+    setFound(findInPane(paneId, query, true, options, true));
   }, [paneId, query, options]);
 
   // Leave no highlights behind when the overlay closes.
@@ -68,7 +76,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
 
   function step(forward: boolean) {
     if (!paneId || !query) return;
-    setFound(searchInPane(paneId, query, forward, options));
+    setFound(findInPane(paneId, query, forward, options, false));
   }
 
   function close() {
@@ -121,7 +129,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
         // Destructive only for a genuine miss, never while a regex is half-typed, and the
         // status word beside it says the same thing in words.
         className={
-          found === false && !regexError
+          found?.found === false && !regexError
             ? "h-7 min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-destructive focus-visible:ring-0 dark:bg-transparent"
             : "h-7 min-w-0 flex-1 border-0 bg-transparent px-1 font-mono text-foreground focus-visible:ring-0 dark:bg-transparent"
         }
@@ -147,9 +155,7 @@ export function SearchOverlay({ paneId }: { paneId: string | null }) {
               ? ""
               : found === null
                 ? ""
-                : found
-                  ? "match"
-                  : "no match"}
+                : findStatus(found)}
       </span>
 
       {toggle("caseSensitive", "Aa", "Match case")}

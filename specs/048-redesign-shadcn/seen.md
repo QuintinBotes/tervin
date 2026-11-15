@@ -1155,3 +1155,22 @@ Tests rewritten, none deleted:
 - `terminal/spike049.dom.test.ts` drives the shipped `attachHistory` through an adapter of the
   spike's shape; its six assertions are unchanged.
 
+### Spec 049, second pass: find, copy, links, transitions (2026-11-15)
+
+- **A defect seen in TerminalSplit and fixed:** the agent's running `npm test -- checkout` was
+  drawn nested inside the user's earlier `npm test` card, saying "Ended, no status reported
+  yet". Two causes: the harness started every command at `NOW - ms`, so intervals overlapped,
+  and `nestedIn` nested an agent command still running, which spec US7 AS5 refuses. Both fixed;
+  `a_running_pane_block_nests_nothing_and_its_agents_commands_are_counted` holds the second.
+- **A new scenario, `Nested`**, with no design PNG: Main's pane after `claude` finished. The
+  `claude` card nests `npm test -- checkout` and `git diff --stat`, each saying "claude-code ran
+  this" and "As the agent reported it. It may be incomplete." The pane header still says
+  Running because the harness's Thread state is `executing`.
+- In the split, the pane header's "· 1 command running" is cut to "· 1" by the narrow header's
+  existing truncation.
+
+Tests rewritten, none deleted:
+
+- `design/type-floor.test.ts`: the two exemptions for `wellc-probe.ts`, whose own comment asked
+  for their removal with the prototype, are gone with it.
+

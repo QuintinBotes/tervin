@@ -52,6 +52,8 @@ export function nestedIn(
   return agentBlocks
     .filter((a) => {
       if (!isAgentBlock(a) || a.thread_id === null || !threads.has(a.thread_id)) return false;
+      // Still running: counted in the pane header, never drawn as a card (spec US7, AS5).
+      if (a.duration_ms === null) return false;
       const at = startOf(a);
       return at >= span[0] && at <= span[1];
     })

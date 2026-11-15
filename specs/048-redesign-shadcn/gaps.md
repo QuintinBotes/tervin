@@ -35,6 +35,8 @@ means the app has no field for what the design shows, and it stays an honest abs
   removed from the store. Every other notice is left alone.
 - **Settings is a full-page capture** of the scrolling column, like the design's. The
   sidebar therefore stretches to the page height.
+- **`Nested` has no design PNG.** It is Main's pane after `claude` finished, the one place the
+  nested agent commands of spec 049 are seen in a browser. It is not a comparison.
 - **Not rendered:** Logo. It is a brand sheet, not a screen of the app.
 
 ## Every terminal screen (Main, TerminalSplit, Approval, ApprovalLight, Narrow, Wide)

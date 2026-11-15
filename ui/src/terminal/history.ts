@@ -110,6 +110,12 @@ export interface PaneHistory {
 const EMPTY: readonly HistoryCard[] = [];
 type Entry = PaneHistory & {
   snapshot: readonly HistoryCard[];
+  /**
+   * The newest card when the shell last cleared the screen (`clear`, `ESC[2J`), or null. The
+   * column scrolls everything up to it out of view and keeps it (spec Q4's default); ⌘K is
+   * what removes cards.
+   */
+  clearedAfter: string | null;
   evicted: number;
   /** Records bound to a command that has not been released: the one running, usually. */
   pending: readonly BlockSummary[];
@@ -128,6 +134,29 @@ export function subscribeHistory(listener: () => void): () => void {
 /** The cards a pane is holding, oldest first; the same array until one changes. */
 export function historyCards(paneId: string): readonly HistoryCard[] {
   return byPane.get(paneId)?.snapshot ?? EMPTY;
+}
+
+/**
+ * The lines a card draws: its output, or, for a command no record reached, the screen's own
+ * prompt rows as well, since they are all that says what ran.
+ */
+export const bodyOf = (card: HistoryCard): CardRow[] =>
+  card.block || card.source ? card.lines : [...card.prompt, ...card.lines];
+
+/** The find bar's current match in a card, per pane: the card opens its fold to show it. */
+const finds = new Map<string, { key: string; line: number }>();
+
+export function currentFind(paneId: string): { key: string; line: number } | null {
+  return finds.get(paneId) ?? null;
+}
+
+export function setCurrentFind(paneId: string, match: { key: string; line: number } | null): void {
+  const was = finds.get(paneId);
+  if (!match && !was) return;
+  if (match && was && was.key === match.key && was.line === match.line) return;
+  if (match) finds.set(paneId, match);
+  else finds.delete(paneId);
+  notify();
 }
 
 /** Records of this pane's commands that are not cards yet, which is the running one. */
@@ -169,6 +198,11 @@ export function noteAgentBlocks(blocks: readonly BlockSummary[]): void {
 
 export function agentBlocks(): readonly BlockSummary[] {
   return agentSnapshot;
+}
+
+/** The card a shell's `clear` left above the fold of the column, or null. */
+export function clearedAfter(paneId: string): string | null {
+  return byPane.get(paneId)?.clearedAfter ?? null;
 }
 
 /** How many of this pane's oldest cards went to History at the ceiling. */
@@ -334,8 +368,23 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     return reading;
   };
 
+  // The shell clearing the screen. Erase-in-display 2 and 3 on the normal buffer is what
+  // `clear` and Ctrl-L write; the cards it leaves above are scrolled away, not deleted.
+  const clearSub = term.parser.registerCsiHandler({ final: "J" }, (params) => {
+    const mode = params[0];
+    if (term.buffer.active.type !== "normal" || (mode !== 2 && mode !== 3)) return false;
+    const entry = byPane.get(paneId);
+    const newest = entry?.snapshot[entry.snapshot.length - 1]?.key ?? null;
+    if (entry && newest && entry.clearedAfter !== newest) {
+      entry.clearedAfter = newest;
+      notify();
+    }
+    return false;
+  });
+
   const history: Entry = {
     snapshot: EMPTY,
+    clearedAfter: null,
     evicted: 0,
     pending: NO_BLOCKS,
     promptStart() {
@@ -406,12 +455,15 @@ export function attachHistory(paneId: string, term: Terminal, clear: () => void 
     },
     removeCards() {
       const entry = byPane.get(paneId);
-      if (entry && entry.snapshot.length > 0) publish(EMPTY);
+      if (!entry || entry.snapshot.length === 0) return;
+      entry.clearedAfter = null;
+      publish(EMPTY);
     },
     cards() {
       return byPane.get(paneId)?.snapshot ?? EMPTY;
     },
     dispose() {
+      clearSub.dispose();
       forget();
       byPane.delete(paneId);
       notify();

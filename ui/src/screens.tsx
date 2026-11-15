@@ -93,6 +93,20 @@ const API_PANE: Transcript = {
   agent: [{ cmd: "npm test -- checkout", out: "RUNS tests/checkout.test.ts", exit: null, ms: 6000 }],
 };
 
+/**
+ * Main's pane once `claude` has finished, which the design never draws: its card is released
+ * and nests the agent's own commands (spec 049, US7). Not a design comparison; it is the one
+ * place the nesting is seen in a browser.
+ */
+const API_FINISHED: Transcript = {
+  ...API_PANE,
+  commands: API_PANE.commands.map((c) => (c.exit === null ? { ...c, exit: 0 } : c)),
+  agent: [
+    { cmd: "npm test -- checkout", out: "Tests: 24 passed, 0 failed, 24 total", exit: 0, ms: 6100 },
+    { cmd: "git diff --stat", out: " src/checkout/retry.ts | 16 ++++++++++------", exit: 0, ms: 100 },
+  ],
+};
+
 const API_WAITING: Transcript = {
   cwd: API,
   branch: "fix/checkout-retry",
@@ -138,6 +152,7 @@ const SCENARIOS: Record<string, Scenario> = {
   Palette: { surface: "terminal", appearance: "dark", panes: [API_WAITING, WEB_PANE], secondTab: true, waiting: true, palette: true },
   Narrow: { surface: "terminal", appearance: "dark", panes: [API_WAITING, WEB_PANE], secondTab: true, waiting: true },
   Wide: { surface: "terminal", appearance: "dark", panes: [API_PANE, WEB_PANE], split: true, agentsColumn: true },
+  Nested: { surface: "terminal", appearance: "dark", panes: [API_FINISHED, WEB_PANE], secondTab: true },
 };
 
 const name = new URLSearchParams(location.search).get("s") ?? "Main";
@@ -469,6 +484,22 @@ mockIPC(
 const OSC = (body: string) => `\x1b]133;${body}\x07`;
 const PROMPT = `${OSC("A")}\x1b[2m$\x1b[0m ${OSC("B")}`;
 
+/**
+ * When command `i` started: one after another, the last ending now (or running since its
+ * `ms`), a second apart. The agent's commands are timed inside the transcript's last command,
+ * which is what nesting joins on.
+ */
+function startOf(t: Transcript, c: Command, i: number): number {
+  if (t.agent?.includes(c)) {
+    // Inside the transcript's last command: a minute after it started, a minute apart.
+    const last = t.commands[t.commands.length - 1]!;
+    return NOW - last.ms + 60_000 * (t.agent.indexOf(c) + 1);
+  }
+  let end = NOW;
+  for (let j = t.commands.length - 1; j > i; j--) end -= t.commands[j]!.ms + 1000;
+  return end - c.ms;
+}
+
 function summary(paneId: string, t: Transcript, c: Command, i: number, finished: boolean): api.BlockSummary {
   const exit = finished ? c.exit : null;
   return {
@@ -479,7 +510,7 @@ function summary(paneId: string, t: Transcript, c: Command, i: number, finished:
     cwd: t.cwd,
     host: "local",
     project: t.cwd,
-    started_at: new Date(NOW - c.ms).toISOString(),
+    started_at: new Date(startOf(t, c, i)).toISOString(),
     duration_ms: exit === null ? null : c.ms,
     exit_code: exit,
     status: exit === null ? "running" : exit === 0 ? "succeeded" : "failed",

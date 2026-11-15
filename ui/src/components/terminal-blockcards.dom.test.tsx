@@ -1514,6 +1514,44 @@ describe("a Block becoming a card in a mounted pane", () => {
 });
 
 describe("spec 049: the release in a mounted pane", () => {
+  it("the_alternate_screen_hides_the_column_and_pauses_release", async () => {
+    holdReleases(false);
+    await mounted();
+    output(fastCommand("seq 2", "1\r\n2") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    const column = document.querySelector<HTMLElement>('[data-testid="history-column"]')!;
+    await waitFor(() => expect(column.hidden).toBe(false));
+    // vim takes the grid: the column gives up its rows, and a prompt mark drawn on the
+    // program's screen releases nothing.
+    output("vim\r\n" + COMMAND_START + ALT_ON + PROMPT_START + "~");
+    await waitFor(() => expect(column.hidden).toBe(true));
+    expect(historyCards(PANE)).toHaveLength(1);
+    output(ALT_OFF + commandEnd(0) + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(2));
+    await waitFor(() => expect(column.hidden).toBe(false));
+  });
+
+  it("a_reattach_replay_becomes_one_card_before_the_next_clear", async () => {
+    holdReleases(false);
+    act(() => {
+      useWorkspace.setState({
+        panes: { [PANE]: { ...useWorkspace.getState().panes[PANE]!, attachId: "session_from_the_last_window" } },
+      });
+    });
+    render(<TerminalPane paneId={PANE} active onFocus={() => {}} />);
+    await waitFor(() => expect(document.body.textContent).toContain("reattached"));
+    // The replay's own marks made no card: no event is coming for them.
+    expect(historyCards(PANE)).toEqual([]);
+    output(fastCommand("printf live", "live") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(2));
+    const [replay, live] = historyCards(PANE);
+    const text = (row: { text: string }[]) => row.map((r) => r.text).join("");
+    expect(replay!.source).toBe("replay");
+    expect(replay!.lines.map(text).join("\n")).toContain("from-the-daemon");
+    expect(replay!.lines.map(text).join("\n")).toContain("reattached");
+    expect(live!.lines.map(text)).toEqual(["live"]);
+  });
+
   it("a_release_never_resizes_the_pty", async () => {
     holdReleases(false);
     await mounted();

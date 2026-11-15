@@ -220,3 +220,70 @@ describe("spec 049: a finished command is a card", () => {
     expect(cards()).toHaveLength(1);
   });
 });
+
+describe("spec 049: every transition keeps the history true", () => {
+  it("clear_scrolls_the_cards_out_of_view_and_keeps_them", async () => {
+    const { term, cards } = pane();
+    const id = `pane-${panes - 1}`;
+    await write(term, session([{ cmd: "seq 2", out: numbered(2) }]));
+    // `clear` as zsh runs it: home, erase the screen and the scrollback.
+    await write(term, command("clear", ["\x1b[H\x1b[2J\x1b[3J"]) + prompt());
+    // `clear` erased its own echo, so its card's prompt row is blank: its header takes the
+    // command from the record.
+    expect(cards().map((c) => c.prompt.map(text).join(""))).toEqual(["% seq 2", ""]);
+    // Nothing was deleted; the column is told where the clear fell.
+    const { clearedAfter } = await import("./history");
+    expect(clearedAfter(id)).toBe(cards()[0]!.key);
+  });
+
+  it("command_k_removes_the_panes_cards_and_history_keeps_the_blocks", async () => {
+    const { term, history, cards } = pane();
+    history.bind(0, record("b0", "seq 2"));
+    await write(term, session([{ cmd: "seq 2", out: numbered(2) }]));
+    expect(cards()).toHaveLength(1);
+    history.removeCards();
+    expect(cards()).toEqual([]);
+    // The pane's cards are a view; the Block is the store's, and nothing here writes to it.
+    // `clearPane` (⌘K) calls this and `term.clear()`, and no IPC call deletes a Block.
+  });
+
+  it("a_resize_rewraps_cards_without_reading_anything", async () => {
+    const { term, cards } = pane();
+    await write(term, session([{ cmd: "printf long", out: ["y".repeat(200)] }]));
+    const before = cards();
+    term.resize(40, 24);
+    await write(term, "");
+    // The same cards, the same object: a card is logical lines, and CSS wraps them.
+    expect(cards()).toBe(before);
+    expect(lines(cards()[0])).toEqual(["y".repeat(200)]);
+  });
+
+  it("a_block_longer_than_the_scrollback_says_its_head_was_trimmed", async () => {
+    // A scrollback of 20 rows and 100 lines of output: the grid has already let the prompt
+    // row go when the next prompt releases the command. The card holds what is left and says
+    // so; the whole output is the store's (spec 049 T013, under review).
+    const { term, cards } = pane(20);
+    await write(term, session([{ cmd: "seq 100", out: numbered(100) }]));
+    expect(cards()[0]?.trimmed).toBe(true);
+    expect(lines(cards()[0]).at(-1)).toBe("100");
+  });
+
+  it("a_restored_pane_draws_its_history_once", async () => {
+    const { cardsAsAnsi } = await import("./historyansi");
+    const first = pane();
+    first.history.bind(0, record("b0", "seq 3"));
+    await write(first.term, "\x1b[31mred\x1b[0m before\r\n" + session([{ cmd: "seq 3", out: numbered(3) }]));
+    const saved = cardsAsAnsi(first.cards(), 2000);
+
+    // What `restoreScrollback` writes into a new pane, then the new shell's first prompt.
+    const second = pane();
+    second.history.markSource("restore");
+    await write(second.term, saved + prompt());
+    expect(second.cards()).toHaveLength(1);
+    expect(second.cards()[0]?.source).toBe("restore");
+    expect(lines(second.cards()[0])).toEqual(["red before", "$ seq 3", "1", "2", "3"]);
+    // Its colour came back with it, and the grid holds the prompt alone: drawn once.
+    expect(second.cards()[0]?.lines[0]?.[0]?.fg).toBe(first.cards()[0]?.lines[0]?.[0]?.fg);
+    expect(grid(second.term)).toEqual(["% "]);
+  });
+});

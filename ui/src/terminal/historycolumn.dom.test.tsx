@@ -233,3 +233,123 @@ describe("spec 049: a running agent's commands", () => {
     expect(screen.getByTestId("pane-head-agent-commands").textContent).toBe(" · 1 command running");
   });
 });
+
+describe("spec 049: selecting and copying in the column", () => {
+  function selectAcross(from: Node, to: Node) {
+    const range = document.createRange();
+    range.setStart(from, 0);
+    range.setEnd(to, to.childNodes.length);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return selection;
+  }
+
+  it("a_selection_across_two_cards_copies_both_with_real_line_breaks", async () => {
+    const { history } = await column([
+      { cmd: "seq 2", out: ["1", "2"] },
+      { cmd: "printf done", out: ["done"] },
+    ]);
+    act(() => {
+      history.bind(0, block("b0", "seq 2"));
+      history.bind(1, block("b1", "printf done"));
+    });
+    const feed = screen.getByRole("feed");
+    const lines = feed.querySelectorAll("[data-line]");
+    const selection = selectAcross(lines[0]!, lines[lines.length - 1]!);
+    const { selectedText } = await import("./HistoryColumn");
+    expect(selectedText(feed, selection)).toBe("1\n2\n$ printf done\ndone");
+  });
+
+  it("a_wrapped_line_copies_without_a_break", async () => {
+    // 200 columns at an 80-column grid: three rows in the terminal, one line in the card.
+    const long = "x".repeat(200);
+    await column([{ cmd: "printf long", out: [long] }]);
+    const feed = screen.getByRole("feed");
+    const line = [...feed.querySelectorAll("[data-line]")].find((l) => l.textContent === long)!;
+    const { selectedText } = await import("./HistoryColumn");
+    expect(selectedText(feed, selectAcross(line, line))).toBe(long);
+  });
+
+  it("starting_a_selection_in_the_cards_clears_the_grids", async () => {
+    const onSelectStart = vi.fn();
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    const paneId = `col-${n++}`;
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    listenForMarks(term, attachHistory(paneId, term));
+    render(<HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} onSelectStart={onSelectStart} />);
+    await act(() => new Promise<void>((resolve) => term.write(session([{ cmd: "ls", out: ["a"] }]), resolve)));
+    // A press in the cards asks the pane to drop the grid's selection.
+    const card = screen.getByRole("article");
+    card.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(onSelectStart).toHaveBeenCalledTimes(1);
+    // The other direction is the pane's `onSelectionChange` (`TerminalPane.tsx`), which a
+    // terminal that is never opened cannot select in; it is not exercised here.
+  });
+
+  it("copy_output_on_a_folded_card_copies_the_whole_stored_output", async () => {
+    const stored = Array.from({ length: 45 }, (_, i) => `line ${i + 1}`).join("\n");
+    const read = vi.spyOn(api, "blockOutput").mockResolvedValue(stored);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { history } = await column([{ cmd: "seq 45", out: Array.from({ length: 45 }, (_, i) => String(i + 1)) }]);
+    act(() => history.bind(0, block("b45", "seq 45")));
+    // Folded: four lines drawn, and the copy is still the whole of what the store holds.
+    expect(screen.getByRole("article").querySelectorAll("[data-line]")).toHaveLength(4);
+    await act(async () => {
+      screen.getByRole("button", { name: "Copy output" }).click();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(read).toHaveBeenCalledWith("b45");
+    expect(writeText).toHaveBeenCalledWith(stored);
+  });
+});
+
+describe("spec 049: links in a card", () => {
+  it("a_path_in_a_card_is_the_same_link_the_grid_would_make", async () => {
+    const { findLinks } = await import("../lib/links");
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    const paneId = `col-${n++}`;
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    listenForMarks(term, attachHistory(paneId, term));
+    const opened: string[] = [];
+    render(<HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} onLink={(m) => opened.push(m.text)} />);
+    const out = "error at src/checkout/retry.ts:42:7 see https://example.com/x";
+    await act(() => new Promise<void>((resolve) => term.write(session([{ cmd: "npm test", out: [out] }]), resolve)));
+    const links = screen.getAllByRole("link");
+    // The grid's matcher, run over the same text, finds exactly these.
+    expect(links.map((l) => l.textContent)).toEqual(findLinks(out).map((m) => m.text));
+    expect(links.map((l) => l.getAttribute("title"))).toEqual(findLinks(out).map((m) => m.hint));
+  });
+
+  it("a_link_in_a_card_opens_through_the_grids_route_and_confirmation", async () => {
+    vi.spyOn(api, "on").mockResolvedValue(() => {});
+    const paneId = `col-${n++}`;
+    const term = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
+    listenForMarks(term, attachHistory(paneId, term));
+    const onLink = vi.fn();
+    render(<HistoryColumn paneId={paneId} columnRef={() => {}} onEscape={() => {}} onLink={onLink} />);
+    await act(() => new Promise<void>((resolve) => term.write(session([{ cmd: "cat", out: ["see https://example.com/x"] }]), resolve)));
+    screen.getByRole("link").click();
+    // `onLink` is the pane's `activateLink`, the grid provider's route and its confirmation.
+    expect(onLink).toHaveBeenCalledWith(expect.objectContaining({ text: "https://example.com/x" }));
+  });
+});
+
+describe("spec 049: thousands of commands", () => {
+  it(
+    "past_the_ceiling_the_oldest_cards_become_one_row_that_opens_history",
+    async () => {
+      const { MAX_PANE_CARDS } = await import("./history");
+      const commands = Array.from({ length: MAX_PANE_CARDS + 3 }, (_, i) => ({ cmd: `echo ${i}`, out: [String(i)] }));
+      await column(commands);
+      const feed = screen.getByRole("feed");
+      expect(within(feed).getAllByRole("article")).toHaveLength(MAX_PANE_CARDS);
+      const row = screen.getByRole("button", { name: "3 older commands are in History" });
+      act(() => row.click());
+      expect(useWorkspace.getState().surface).toBe("history");
+    },
+    // Two thousand cards drawn by jsdom; a bound on a loaded machine, not an estimate.
+    60_000,
+  );
+});

@@ -85,6 +85,9 @@ describe("spec 049: nesting an agent's commands", () => {
     const live = block("p3", "claude", 0, null);
     const runningTests = agent("a1", "npm test -- checkout", 60, null);
     expect(nestedIn(live, [runningTests], bound)).toEqual([]);
+    // Nor inside a finished pane Block whose interval its start falls in: a running agent
+    // command is counted, and no card says it ended.
+    expect(nestedIn(claude, [runningTests], bound)).toEqual([]);
     expect(runningAgentCommands([runningTests, agent("a2", "ls", 10)], bound)).toBe(1);
   });
 });

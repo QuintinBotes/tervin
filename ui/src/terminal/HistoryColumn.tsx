@@ -18,11 +18,15 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type Ref } from "react";
 import * as api from "../lib/api";
 import { writeClipboard } from "../lib/clipboard";
+import { findLinks, type LinkMatch } from "../lib/links";
 import { t, type StringKey } from "../lib/strings";
 import { useWorkspace } from "../lib/store";
 import { CommandCard } from "../design/tervin/CommandCard";
 import {
   agentBlocks,
+  bodyOf,
+  clearedAfter,
+  currentFind,
   evictedCards,
   historyCards,
   noteAgentBlocks,
@@ -62,6 +66,30 @@ export function followBottom(el: HTMLElement | null): void {
   if (el && el.dataset.follow !== "off") el.scrollTop = el.scrollHeight;
 }
 
+/**
+ * The text of a selection inside the column, as the output had it: one line per logical
+ * line, a command header as `$ command`, and nothing else the cards draw (the fold control,
+ * its screen-reader sentence, the notes). Null when the selection is not in the column.
+ *
+ * Built here rather than left to the browser, whose plain text of a selection across block
+ * elements is its own and includes every text node in the range.
+ */
+export function selectedText(column: HTMLElement, selection: Selection | null): string | null {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!column.contains(range.commonAncestorContainer)) return null;
+  const out: string[] = [];
+  for (const el of column.querySelectorAll<HTMLElement>("[data-line], [data-command]")) {
+    if (!range.intersectsNode(el)) continue;
+    const part = document.createRange();
+    part.selectNodeContents(el);
+    if (el.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+    if (el.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+    out.push((el.dataset.command === undefined ? "" : "$ ") + part.toString());
+  }
+  return out.join("\n");
+}
+
 function copyOutput(block: api.BlockSummary): void {
   void api
     .blockOutput(block.id)
@@ -77,16 +105,24 @@ export function HistoryColumn({
   paneId,
   columnRef,
   onEscape,
+  onSelectStart,
+  onLink,
 }: {
   paneId: string;
   columnRef: Ref<HTMLDivElement>;
   /** Escape in a card: the keyboard goes back to the grid. */
   onEscape: () => void;
+  /** A selection is starting in the column, so the grid's goes: only one is ever copied. */
+  onSelectStart?: () => void;
+  /** Open a link the way the grid's link provider opens it (`activateLink`). */
+  onLink?: (match: LinkMatch) => void;
 }) {
   const cards = useSyncExternalStore(subscribeHistory, () => historyCards(paneId));
   const pending = useSyncExternalStore(subscribeHistory, () => pendingBlocks(paneId));
   const agents = useSyncExternalStore(subscribeHistory, agentBlocks);
   const evicted = useSyncExternalStore(subscribeHistory, () => evictedCards(paneId));
+  const found = useSyncExternalStore(subscribeHistory, () => currentFind(paneId));
+  const cleared = useSyncExternalStore(subscribeHistory, () => clearedAfter(paneId));
   const threadId = useWorkspace((s) => s.panes[paneId]?.threadId ?? null);
   const threads = useWorkspace((s) => s.threads);
   // Every Thread this pane has been bound to over its life: a later `claude` rebinds the pane,
@@ -110,6 +146,11 @@ export function HistoryColumn({
 
   // The name the pane's header gives the same Thread.
   const name = (thread: string | null) => (thread && threads[thread]?.runtimeId) || t("card.agent.someone");
+  // The grid's own matcher, so a path or URL is the same link in a card as on screen.
+  const linkify = onLink
+    ? (text: string) =>
+        findLinks(text).map((m) => ({ start: m.start, end: m.end, title: m.hint, open: () => onLink(m) }))
+    : undefined;
   const records = cards.flatMap((c) => (c.block ? [c.block] : []));
   const outside = outsideAny([...records, ...pending], agents, bound);
 
@@ -125,6 +166,13 @@ export function HistoryColumn({
       aria-busy={false}
       data-testid="history-column"
       className="history-column"
+      onMouseDown={() => onSelectStart?.()}
+      onCopy={(event) => {
+        const text = selectedText(event.currentTarget, window.getSelection());
+        if (text === null) return;
+        event.clipboardData.setData("text/plain", text);
+        event.preventDefault();
+      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -146,7 +194,7 @@ export function HistoryColumn({
         if (card.ordinal !== null && !block) notes.push(t("card.unrecorded"));
         if (block?.output_truncated) notes.push(t("block.truncated.shell"));
         const inside = block ? nestedIn(block, agents, bound) : [];
-        return (
+        const drawn = (
           <CommandCard
             key={card.key}
             command={block?.command ?? null}
@@ -154,8 +202,9 @@ export function HistoryColumn({
             status={block?.status ?? null}
             exitCode={block?.exit_code ?? null}
             durationMs={block?.duration_ms ?? null}
-            // With no record, the screen's own prompt rows are all that says what ran.
-            lines={block || card.source ? card.lines : [...card.prompt, ...card.lines]}
+            lines={bodyOf(card)}
+            match={found?.key === card.key ? found.line : null}
+            linkify={linkify}
             notes={notes}
             onCopy={block ? () => copyOutput(block) : undefined}
             posinset={i + 1}
@@ -167,6 +216,9 @@ export function HistoryColumn({
             }
           />
         );
+        // After the newest card a `clear` left: a column's height of nothing, so the cards
+        // above it are scrolled out of view and are still there to scroll back to.
+        return card.key === cleared ? [drawn, <div key="cleared" data-testid="history-cleared" className="history-cleared" />] : drawn;
       })}
       {outside.length > 0 && (
         <CommandCard

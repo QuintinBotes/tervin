@@ -171,7 +171,15 @@ import { ROLE_ICONS, type Role } from "../design/tervin/roles";
 import { watchFrontTrims } from "../terminal/fronttrim";
 import { disposePathsOn, refreshPaths } from "../terminal/pathdecorations";
 import { BlockHeader } from "../terminal/BlockHeader";
-import { agentBlocks, attachHistory, subscribeHistory, type PaneHistory } from "../terminal/history";
+import {
+  agentBlocks,
+  attachHistory,
+  historyCards,
+  setCurrentFind,
+  subscribeHistory,
+  type PaneHistory,
+} from "../terminal/history";
+import { cardMatches, commandsMatched, firstStop, nextStop, type FindStop } from "../terminal/historyfind";
 import { runningAgentCommands } from "../terminal/nesting";
 import { cardsAsAnsi } from "../terminal/historyansi";
 import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
@@ -1282,6 +1290,51 @@ export function searchInPane(
 export function clearSearch(paneId: string): void {
   // `?.` on the addon too: a pane that was never searched has no decorations to clear.
   handlesByPane.get(paneId)?.search?.clearDecorations();
+  findStops.delete(paneId);
+  setCurrentFind(paneId, null);
+}
+
+/** Where each pane's find bar stands: a card's line, or the grid. */
+const findStops = new Map<string, { query: string; stop: FindStop | null; grid: boolean }>();
+
+/** What one press of the find bar found: whether anything, in how many commands, and on screen. */
+export interface FindResult {
+  found: boolean;
+  /** Finished commands (cards) with a match. */
+  commands: number;
+  /** The grid has a match: the running command or the prompt. */
+  onScreen: boolean;
+}
+
+/**
+ * Find across a pane's finished commands and its grid (spec 049, `terminal/historyfind.ts`).
+ *
+ * `restart` is a new query: it lands on the grid when the grid has a match and on the newest
+ * matching card otherwise. A step walks the cards oldest to newest and then the grid.
+ */
+export function findInPane(
+  paneId: string,
+  query: string,
+  forward: boolean,
+  options: SearchOptions,
+  restart: boolean,
+): FindResult {
+  const matches = cardMatches(historyCards(paneId), query, options);
+  const held = findStops.get(paneId);
+  let grid = held?.grid ?? false;
+  let stop: FindStop | null;
+  if (restart || !held || held.query !== query) {
+    grid = searchInPane(paneId, query, true, options);
+    stop = firstStop(matches, grid);
+  } else {
+    stop = nextStop(matches, held.stop, forward, grid);
+    if (stop?.kind === "grid") grid = searchInPane(paneId, query, forward, options);
+  }
+  // A card's match is drawn by the card; the grid's by the addon, cleared while a card holds it.
+  if (stop?.kind === "card") handlesByPane.get(paneId)?.search?.clearDecorations();
+  findStops.set(paneId, { query, stop, grid });
+  setCurrentFind(paneId, stop?.kind === "card" ? { key: stop.key, line: stop.line } : null);
+  return { found: matches.length > 0 || grid, commands: commandsMatched(matches), onScreen: grid };
 }
 
 /**
@@ -4302,6 +4355,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         followBottom(column);
       }
     };
+    // A selection in the grid takes the one in the cards away, and a press in the cards takes
+    // the grid's (`onSelectStart` below): the two cannot cross, so only one is ever copied.
+    const exclusiveSelectionSub = term.onSelectionChange(() => {
+      if (!term.hasSelection()) return;
+      const selection = window.getSelection();
+      const column = columnsByPane.get(paneId);
+      if (selection?.anchorNode && column?.contains(selection.anchorNode)) selection.removeAllRanges();
+    });
     const anchorRenderSub = term.onRender(anchorToBottom);
     const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
     const anchorResizeSub = term.onResize(anchorToBottom);
@@ -5323,6 +5384,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       bufferSub.dispose();
       altScreenSub.dispose();
       anchorRenderSub.dispose();
+      exclusiveSelectionSub.dispose();
       anchorBufferSub.dispose();
       anchorResizeSub.dispose();
       // And the pane leaves the published set with it. A pane closed while `vim` was up
@@ -5747,6 +5809,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           <HistoryColumn
             paneId={paneId}
             onEscape={() => handlesByPane.get(paneId)?.term.focus()}
+            onSelectStart={() => handlesByPane.get(paneId)?.term.clearSelection()}
+            onLink={(match) => void activateLink(match, paneId)}
             columnRef={(el) => {
               if (el) columnsByPane.set(paneId, el);
               else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);

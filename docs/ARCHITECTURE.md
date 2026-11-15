@@ -2314,6 +2314,11 @@ spell.
 
 ### The glass well is decorations, and what a decoration cannot do
 
+**Since spec 049 this covers the running command only.** A finished command leaves the grid at the
+next prompt and is a DOM card (the next section but one, "Finished Blocks are DOM"). Everything
+below still holds for the Block that is running, and for every Block in a pane that sends no
+OSC 133 marks, where nothing is released.
+
 The v3 design draws each command as a glass card: an accent bar down its side, an 18px header row
 with a role, a command, a duration and a status pill, a tinted body, a collapse, and file paths in
 cyan. **The collapse is the one of those this tree does not draw**, and the second bullet below is
@@ -2442,6 +2447,37 @@ row down at one `requestAnimationFrame` per card, and say *began before the scro
 rows are here* in `BlockHeader.tsx`) is what the subsection above describes. The pairing this
 subsection used to run on into is the second. The third is the trim evidence in
 `ui/src/terminal/fronttrim.ts`, which both forms read and which form A still does.
+
+### Finished Blocks are DOM (spec 049)
+
+At each `133;A` on the normal buffer, the rows above the cursor line are read into cards and only
+then is the grid cleared, inside the OSC 133 handler `TerminalPane.tsx` already has
+(`ui/src/terminal/history.ts`). The handler's order is the design: `recordBlockEndRow`, then the
+release, so the end channel has counted the command before the clear disposes its marker. A
+release reads every row it is about to drop, and `no_row_leaves_the_grid_without_a_card_holding_it`
+holds that at each clear over a real zsh session and over a 3,000-row replay. Form C's loss in
+`docs/PERFORMANCE.md` (a reattach going from 10,011 rows to 11) cannot recur through this path.
+
+- **Records join by ordinal.** A card is keyed by the start ordinal the pane's pairing gives its
+  `133;C`, and `drawBlockStart` hands the record over with the same ordinal, so a record that
+  arrives after the release lands on its card. A card whose record never came draws the screen's
+  prompt rows and says it was drawn from the screen.
+- **Large releases hold the parser.** More than 500 rows are read in slices with the OSC handler
+  returning a promise, which xterm waits on; a resize mid-read restarts it.
+- **Rows no Block owns are one card that names its source**: printed before the first prompt, a
+  supervisor's replay (recording is suspended from `ptyAttach` until the replay is parsed), a
+  restored session, or output no captured command owns.
+- **The column lives in the grid's unused rows.** The pane is bottom-anchored, and the empty rows
+  above the prompt are `HistoryColumn`'s; `anchorToBottom` writes its height from xterm's render
+  callbacks. The terminal keeps every row the shell was told, so no card resizes the PTY. A
+  running command that fills the pane, and every full-screen program, take the whole height.
+- **What it costs.** Selection cannot cross from a card into the grid (spec Q7); the two are made
+  exclusive. ⌘F searches the cards' text and then the grid (`historyfind.ts`). ⌘↑ walks from the
+  grid's first command into the cards. Vi-mode scrollback walks the grid only (spec Q3).
+  `serialisePane` writes the cards before the grid, so a relaunch restores them as one card.
+- **Not built yet:** the redraw from stored bytes over a paged raw-output command (spec 049,
+  T011 to T013, under review). Until it lands a card is the screen's rows, and a Block whose head
+  the scrollback had trimmed says so instead of drawing it whole.
 
 ### A Block's position comes from the shell's own marks, and the two channels that meet there
 

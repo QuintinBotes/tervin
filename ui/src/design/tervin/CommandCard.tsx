@@ -43,14 +43,78 @@ function runStyle(run: CellRun): CSSProperties | undefined {
   };
 }
 
-function Line({ row }: { row: CardRow }) {
+/** A link inside a line, by character offsets into the line's text. */
+export interface CardLink {
+  start: number;
+  end: number;
+  /** What opening it does, as the grid's tooltip says it. */
+  title: string;
+  open: () => void;
+}
+
+/** The runs, cut at each link's edges and grouped so one link is one element. */
+function linked(row: CardRow, links: CardLink[]): { link: CardLink | null; parts: { run: CellRun; text: string }[] }[] {
+  const groups: { link: CardLink | null; parts: { run: CellRun; text: string }[] }[] = [];
+  let at = 0;
+  for (const run of row) {
+    let from = 0;
+    while (from < run.text.length) {
+      const here = at + from;
+      const link = links.find((l) => l.start <= here && here < l.end) ?? null;
+      const next = link ? link.end : Math.min(...links.map((l) => l.start).filter((s) => s > here), Infinity);
+      const to = Math.min(run.text.length, next - at);
+      const last = groups[groups.length - 1];
+      const part = { run, text: run.text.slice(from, to) };
+      if (last && last.link === link) last.parts.push(part);
+      else groups.push({ link, parts: [part] });
+      from = to;
+    }
+    at += run.text.length;
+  }
+  return groups;
+}
+
+function Line({ row, current = false, linkify }: { row: CardRow; current?: boolean; linkify?: (text: string) => CardLink[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // The find bar's match is brought into view. jsdom has no layout and no `scrollIntoView`.
+    if (current && typeof ref.current?.scrollIntoView === "function") ref.current.scrollIntoView({ block: "nearest" });
+  }, [current]);
   return (
-    <div className="min-h-[1lh] whitespace-pre-wrap [overflow-wrap:anywhere]">
-      {row.map((run, i) => (
-        <span key={i} style={runStyle(run)} className={run.bold ? "font-bold" : undefined}>
-          {run.text}
-        </span>
-      ))}
+    <div
+      ref={ref}
+      data-line=""
+      data-match={current ? "current" : undefined}
+      className={cn("min-h-[1lh] whitespace-pre-wrap [overflow-wrap:anywhere]", current && "rounded-sm bg-primary/25")}
+    >
+      {linked(row, linkify ? linkify(row.map((r) => r.text).join("")) : []).map((group, g) => {
+        const parts = group.parts.map((part, i) => (
+          <span key={i} style={runStyle(part.run)} className={part.run.bold ? "font-bold" : undefined}>
+            {part.text}
+          </span>
+        ));
+        if (!group.link) return parts;
+        const link = group.link;
+        // The grid underlines a link under the pointer; a card does the same, and the text
+        // keeps the program's own colour.
+        return (
+          <span
+            key={`l${g}`}
+            role="link"
+            tabIndex={0}
+            title={link.title}
+            className="cursor-pointer underline-offset-2 hover:underline focus-visible:underline"
+            onClick={link.open}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              link.open();
+            }}
+          >
+            {parts}
+          </span>
+        );
+      })}
     </div>
   );
 }
@@ -116,6 +180,10 @@ export interface CommandCardProps {
   setsize?: number;
   /** Inside another card: the well's own colour, as the design draws it. */
   inner?: boolean;
+  /** The find bar's current match, as an index into `lines`; a folded card opens to show it. */
+  match?: number | null;
+  /** The links in a line's text: the grid's matcher, passed in so this stays presentational. */
+  linkify?: (text: string) => CardLink[];
 }
 
 export function CommandCard({
@@ -132,12 +200,16 @@ export function CommandCard({
   posinset,
   setsize,
   inner = false,
+  match = null,
+  linkify,
 }: CommandCardProps) {
-  const [open, setOpen] = useState(false);
+  const [opened, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   // Where the control sat in its scroller before a press, so the press can put it back.
   const before = useRef<number | null>(null);
   const hidden = lines.length - FOLD_ROWS >= FOLD_MIN_HIDDEN ? lines.length - FOLD_ROWS : 0;
+  // A match in the folded part opens the card, as pressing the control would.
+  const open = opened || (match !== null && match < hidden);
   const shown = open || hidden === 0 ? lines : lines.slice(hidden);
 
   useLayoutEffect(() => {
@@ -173,7 +245,7 @@ export function CommandCard({
             <span aria-hidden className="text-terminal-muted">
               $
             </span>
-            <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={command}>
+            <span data-command="" className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap" title={command}>
               {command}
             </span>
           </>
@@ -205,9 +277,10 @@ export function CommandCard({
       {(shown.length > 0 || hidden > 0 || notes.length > 0 || nested) && (
         <div data-slot="command-card-body" className="select-text px-3 py-2">
           {hidden > 0 && !open && <span className="sr-only">{t("card.fold.showing", { shown: FOLD_ROWS, total: lines.length })}</span>}
-          {shown.map((row, i) => (
-            <Line key={(open || hidden === 0 ? 0 : hidden) + i} row={row} />
-          ))}
+          {shown.map((row, i) => {
+            const at = (open || hidden === 0 ? 0 : hidden) + i;
+            return <Line key={at} row={row} current={at === match} linkify={linkify} />;
+          })}
           {hidden > 0 && (
             <button
               ref={toggle}

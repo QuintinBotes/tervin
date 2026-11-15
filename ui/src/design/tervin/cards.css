@@ -104,6 +104,11 @@
     margin-top: auto;
   }
 
+  .history-cleared {
+    flex: none;
+    height: 100%;
+  }
+
   .history-evicted {
     flex: none;
     align-self: flex-start;
