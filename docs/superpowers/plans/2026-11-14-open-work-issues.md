@@ -35,7 +35,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H3 | A committed symlink at `<name>.tervin-tmp` redirects a save outside the project **(built, unreviewed)** | bug, security | US2.1 |
 | H4 | `notebook_save` follows committed symlinks **(built, unreviewed)** | bug, security | US2.2 |
 | H5 | A `tervin://project/…` link can make the home directory the project root **(built, unreviewed)** | bug, security | US2.3 |
-| H6 | `writeToPane` accepts a line break, so an insert can run a command **(built, unreviewed; five callers still ignore the answer)** | bug, security | US3 |
+| H6 | `writeToPane` accepts a line break, so an insert can run a command **(built, unreviewed)** | bug, security | US3 |
 | H7 | A workflow step can hide a second command behind `\r` or end bracketed paste early **(built, unreviewed)** | bug, security | US3 |
 | H8 | Two ACP routes proceed when the arbiter was not answered **(built, unreviewed)** | bug, security | US4.1 |
 | H9 | #153 "Edit and run" leaves an agent's held request waiting forever | bug | US4.2 |

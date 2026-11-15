@@ -24,6 +24,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useKeymap, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
 import { writeToPane } from "./TerminalPane";
 
@@ -98,8 +99,15 @@ export function DirectoryJump() {
       s.pushNotice("There is no pane to change the directory of.");
       return;
     }
-    // Typed, not run. The newline is the user's to send.
-    writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
+    // Typed, not run. The newline is the user's to send. Open over a refusal, so the
+    // picker never closes as though it had typed a `cd` it did not.
+    const wrote = writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
+    if (wrote !== "written") {
+      s.pushNotice(
+        wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
+      );
+      return;
+    }
     close();
   }
 

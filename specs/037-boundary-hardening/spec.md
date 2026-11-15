@@ -150,7 +150,7 @@ Built, uncommitted, each with a test that was seen failing before its fix. On th
 
 **Left open inside the built stories.**
 - The classifier does not parse a foreign language: a non-literal command inside perl, php or awk code is High, not Critical. Still Low: `cargo +nightly publish`, a `case … in a) rm …` arm, sed's `e`, `GIT_CONFIG_PARAMETERS`, `git PUSH`. An awk pattern holding `|` is now asked about (a recorded shortcut).
-- Five callers of `writeToPane` still ignore its answer (CompletionMenu, FileExplorer, DirectoryJump, the drop-path write, the palette's empty-state query): a name holding a line break is refused there with no notice.
+- ~~Five callers of `writeToPane` still ignore its answer~~: closed 2026-11-15 (T092 to T098). Each says why a write was refused and stays open, and `no_caller_of_write_to_pane_discards_its_answer` fails on a caller that discards the answer.
 - The temporary-file logic exists twice, in `work::replace_file` and `replace_beside`.
 - Whether the UI draws the new `home_directory` refusal differently from the others was not looked at.
 - None of it was run in the real application.

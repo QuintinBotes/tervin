@@ -224,13 +224,13 @@ whichever lands second takes the next number.
 A name holding a line break is refused at each of these today with no notice. Each gets the notice
 `app.notice.notOneLine`, which the other callers already push. No protected area.
 
-- [ ] T092 [P] [US3] Failing DOM test `a_completion_holding_a_line_break_writes_nothing_and_says_why` beside `ui/src/components/CompletionMenu.tsx`'s tests.
-- [ ] T093 [P] [US3] Failing DOM test `a_file_whose_name_holds_a_line_break_is_not_typed_and_says_why` beside `ui/src/components/FileExplorer.tsx`'s tests.
-- [ ] T094 [P] [US3] Failing DOM test `a_directory_whose_name_holds_a_line_break_is_not_jumped_to_and_says_why` beside `ui/src/components/DirectoryJump.tsx`'s tests.
-- [ ] T095 [P] [US3] Failing DOM test `a_dropped_path_holding_a_line_break_writes_nothing_and_says_why` in `ui/src/components/pane-oneline.dom.test.tsx`.
-- [ ] T096 [P] [US3] Failing DOM test `a_palette_query_holding_a_line_break_is_not_typed_and_says_why` in `ui/src/components/palette.sources.dom.test.tsx`.
-- [ ] T097 [US3] Implement: each of the five call sites reads the answer and pushes the notice on `notOneLine`: `ui/src/components/CompletionMenu.tsx`, `FileExplorer.tsx`, `DirectoryJump.tsx`, the drop-path write in `TerminalPane.tsx`, the empty-state query in `CommandPalette.tsx`. T092 to T096 pass.
-- [ ] T098 [US3] Make ignoring the answer a compile error rather than a habit: no call of `writeToPane` in `ui/src` is an expression statement. Test first, a source-reading test in `ui/src/components/pane-oneline.dom.test.tsx` or beside it: `no_caller_of_write_to_pane_discards_its_answer`. Strike the "five callers" note from H6.
+- [x] T092 [P] [US3] Failing DOM test `a_completion_holding_a_line_break_writes_nothing_and_says_why` beside `ui/src/components/CompletionMenu.tsx`'s tests. Landed in `ui/src/components/pane-oneline.dom.test.tsx`; seen failing on the missing notice.
+- [x] T093 [P] [US3] Failing DOM test `a_file_whose_name_holds_a_line_break_is_not_typed_and_says_why` beside `ui/src/components/FileExplorer.tsx`'s tests. Landed in `ui/src/components/pane-oneline.dom.test.tsx`; seen failing on the missing notice.
+- [x] T094 [P] [US3] Failing DOM test `a_directory_whose_name_holds_a_line_break_is_not_jumped_to_and_says_why` beside `ui/src/components/DirectoryJump.tsx`'s tests. Landed in `ui/src/components/pane-oneline.dom.test.tsx`; seen failing on the missing notice.
+- [x] T095 [P] [US3] Failing DOM test `a_dropped_path_holding_a_line_break_writes_nothing_and_says_why` in `ui/src/components/pane-oneline.dom.test.tsx`. Seen failing on the missing notice.
+- [x] T096 [P] [US3] Failing DOM test `a_palette_query_holding_a_line_break_is_not_typed_and_says_why` in `ui/src/components/palette.sources.dom.test.tsx`. Changed: the query is an `<input>`, whose value strips every line break, so this case cannot occur. Landed instead as `a_palette_query_with_no_shell_to_reach_is_not_typed_and_says_why` in `ui/src/components/pane-oneline.dom.test.tsx`, which asserts the stripping first and then the refusal the palette can meet (no shell); seen failing on the missing notice.
+- [x] T097 [US3] Implement: each of the five call sites reads the answer and pushes the notice on `notOneLine`: `ui/src/components/CompletionMenu.tsx`, `FileExplorer.tsx`, `DirectoryJump.tsx`, the drop-path write in `TerminalPane.tsx`, the empty-state query in `CommandPalette.tsx`. T092 to T096 pass.
+- [x] T098 [US3] Make ignoring the answer a compile error rather than a habit: no call of `writeToPane` in `ui/src` is an expression statement. Test first, a source-reading test in `ui/src/components/pane-oneline.dom.test.tsx` or beside it: `no_caller_of_write_to_pane_discards_its_answer`. Strike the "five callers" note from H6. Landed in `ui/src/components/pane-oneline.dom.test.tsx`, reading the syntax tree; seen failing with the five call sites listed before T097.
 
 ---
 
