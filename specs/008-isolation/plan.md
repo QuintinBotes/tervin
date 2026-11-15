@@ -32,10 +32,13 @@ tier as an approval.
 **Primary Dependencies**: none new. `tokio::process`, `serde_json`, `tervin_core::binaries`.
 Docker is a CLI and its JSON output (FR-007); no docker crate.
 
-**Storage**: one new table, `project_isolation`, in the board store
-(`crates/tervin-work/src/store.rs`), taking the next free `SCHEMA_VERSION` (5 today) when it
-lands. Reviewed before code. The block-engine schema and the Ledger's seal are not touched: the
-new facts are keys inside the existing sealed `intent` string.
+**Storage**: **pending the owner (round 1; `architecture-decision.md` A3).** Either one new
+table, `project_isolation`, in the board store (`crates/tervin-work/src/store.rs`), taking the
+next free `SCHEMA_VERSION` (5 today) when it lands, or a configuration file,
+`config_dir()/isolation.toml`, with no schema step; the recommendation is the file, because a
+schema step makes every other build on the machine refuse the board. The block-engine schema and
+the Ledger's seal are not touched: the new facts are one nested key inside the existing sealed
+`intent` string.
 
 **Testing**: `cargo test --workspace --no-fail-fast` and `pnpm exec vitest run --maxWorkers=4`.
 Container tests drive a real `docker` and return early, naming what was absent, when
@@ -83,7 +86,7 @@ That is an owner question (Q7), not something this plan works around.
 | I Honesty | Pass | `Supported` needs `observe`; "docker found" and "image set" are `Partial` with a note. `Unproven` is "could not check", never "not installed". A stopped daemon is "docker client exited", never "agent exited". Claude in a container is "observed". |
 | II Real-thing testing | Pass with a stated gap | Real docker, real container, real ACP peer over the container's stdio. Returns early without docker. See the section above for what that leaves unobserved. |
 | III Consent | Pass | Only named variables cross, by name. `--pull never`. A `.tervin/Dockerfile` proposes and the user consents to its bytes by digest. "Build image" fills a pane and sends no carriage return. |
-| IV Gate integrity | Pass with required review | T017 writes `review-gate.md` and requests an adversarial Codex review before any `[REVIEW]` task: two new IPC commands, two reshaped IPC payloads, one board schema step, one board store write. Rules, approvals, audit, the seal and the shell hooks are not changed. |
+| IV Gate integrity | Pass with required review; two findings wait on the owner | T017 writes `review-gate.md` and requests an adversarial Codex review before any `[REVIEW]` task: two new IPC commands, two reshaped IPC payloads, one board schema step or a configuration file (A3), one board store write. Round 1 corrected the inventory: the Claude adapter omits its native approval bridge for a container launch (`claude/mod.rs:498`, built with T025), which is an approvals change and is now listed. Rules, audit, the seal and the shell hooks are not changed. Round 1 ruled two findings architectural (A1, A2), which stops the tasks they touch until the owner decides. |
 | V Out-of-process | Pass | The agent stays a child over stdio; docker is one more process in front of it. |
 | VI Host neutrality | Pass | The wrapper knows no runtime. The one runtime-specific fact (Claude's hook) stays in `claude/mod.rs`. |
 | VII One list | Pass | One probe composes every sentence (segment, modal, Settings). One field carries the tier word. The UI's second copy of the refusal sentence (`LaunchModal.tsx:209`) is deleted. |
@@ -146,6 +149,14 @@ observe(&Plan, scratch: &Path) -> CapabilityLevel    runs one container, researc
 `TERVIN_PORT` and each key of `config.env` whose value is not empty. An empty value is a removal
 and emits nothing. `env` is left on the config so the client inherits it.
 
+Round 1 changes to this module (amendments 4, 5, 6 and 8 above; T045 to T049): `--entrypoint
+<agent>` before the image id, and `<image id> <profile args>` after it; `--mount
+type=bind,...` in place of `-v`, with a refusal for a path it cannot carry exactly; `Plan` gains
+`name` and `labels` (round 1 found `Plan.name` already built, `isolation.rs:176`, and never set),
+and, when A2 is decided, the destination; the version read is `wrap` of a Plan with no mount and
+`--network none`; `observe` returns an observation `{ level, observed_at, check, image_id, agent,
+daemon_id }` and checks the owner of what it wrote; every docker call runs under one deadline.
+
 `LaunchConfig` gains `#[serde(default)] pub isolation: Isolation` (`Worktree` by default). The
 Claude adapter reads it: no hook gate, no `--settings`, no `launched_version` run, and the
 FR-004 note on the session until a `can_use_tool` arrives.
@@ -160,6 +171,11 @@ FR-004 note on the session until a `can_use_tool` arrives.
   Sign-in reaches the container only as a variable passed by name.
 - **Egress (Decision 1)**: docker's default bridge, named "network: bridge, egress open".
 - **Claude (Decision 2)**: allowed in a container, drawn observed.
+
+Round 1 decided none of these and recorded two warnings: the Claude default is unsafe to build on
+while the permission bridge and Stop behaviour are unverified, and the config-directory default
+is unsafe as a confinement claim (`CLAUDE_CONFIG_DIR=/` is still "a directory the profile
+names"). Both are in `review-gate.md`, "The owner decisions still open".
 
 ### What the UI reads
 
@@ -187,6 +203,45 @@ defaults together, and writes through `isolation_defaults_save`.
 A finding that needs an architectural change stops the `[REVIEW]` tasks. Every task not marked
 `[REVIEW]` needs no review and proceeds meanwhile.
 
+### Round 1 amendments (2026-11-15)
+
+Round 1 returned NO-GO (`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`). It ruled
+two findings architectural, container lifecycle ownership and binding every docker call to one
+destination; they are written up with the storage choice in
+[architecture-decision.md](architecture-decision.md) as owner questions A1, A2 and A3, and the
+tasks that depend on them are `[BLOCKED: owner, architecture-decision.md]`. Everything else
+stays inside the existing architecture and is now the design:
+
+1. **The complete Plan is retained.** `preview_launch` composes the `Plan` and stores it in
+   `PreparedLaunch` before returning the preview; the preview's mounts and detail, the argv, the
+   Task's tier, the placement's tier and the Ledger's `isolation_detail` are all derived from it.
+   A submit-time check (tier still offered, image id still present, destination unchanged) may
+   refuse it and never replaces it. `uid:gid` come from the repository's owner, and the worktree
+   `attempt_launch` creates is checked against them.
+2. **The probe has a closed action.** `Read` starts no container and is what Settings sends on
+   mount; `CheckImage { profile_id }` runs the version read and `observe` for that profile's
+   agent, on a press only. The project is always `project_key(&state.project_root())`.
+3. **The strengthen-only rule lives in launch preparation**, not the store: the person's modal
+   choice wins; otherwise the highest of the Task's tier, the saved default and a consented
+   `.tervin/` proposal. Consent is re-read and compared at save and at launch. The chosen image is
+   pinned by id and read back with the label the build line writes ("labelled", never "built
+   from").
+4. **Every container obeys an entrypoint contract and every mount is passed exactly.**
+   `--entrypoint` on the launch, the version read and `observe`; the version read runs under the
+   launch's hardening with `--network none`; mounts go through `--mount`, refusing a path docker
+   cannot be given exactly; a mount that reaches past a worktree is named in the preview.
+5. **Bounds are real.** One deadline per probe call, covering the lookup (`locate_cached`, from
+   spec 009), each docker call (`run_briefly_bounded`, from spec 009) and a reserved removal
+   bound. The two short containers are named, labelled and removed inside it.
+6. **Evidence is dated and attributed.** Each observation records when it returned, which check
+   ran and against which docker; the preview shows "observed at HH:MM" and never the preview's own
+   time; an observation for another daemon, image or agent does not count.
+7. **The agent's environment is not the docker client's.** A container launch refuses a profile
+   env name that is not a variable name, and any `DOCKER_` variable; none is forwarded. Which
+   daemon the client talks to is A2.
+8. **`observe` checks ownership.** The file it writes inside the mount must reach the host owned by
+   the Plan's `uid:gid`, or the level stays `Partial` saying whose it was.
+
 ## Open questions
 
 Each is a `[BLOCKED: owner]` task in tasks.md with the default above.
@@ -205,6 +260,9 @@ Each is a `[BLOCKED: owner]` task in tasks.md with the default above.
   captures the `docker info` reply? Default: build, return early, record as unverified.
 - **Q7** gVisor on macOS: if Docker Desktop cannot register `runsc`, does the segment ship as
   permanently unmet on this platform? Default: yes, with the sentence D:503 gives.
+- **A1, A2, A3** (round 1, in [architecture-decision.md](architecture-decision.md)): who owns a
+  container's life; which docker every call talks to; the board or a configuration file. No
+  default is built for any of them: the tasks that need an answer are blocked.
 
 ## Project Structure
 
@@ -216,7 +274,8 @@ specs/008-isolation/
 ├── plan.md           # this file
 ├── research.md       # what the tree holds today
 ├── tasks.md
-└── review-gate.md    # written by T017, before any [REVIEW] task
+├── review-gate.md    # written by T017, before any [REVIEW] task
+└── architecture-decision.md   # round 1: A1, A2, A3 for the owner
 ```
 
 ### Source Code (repository root)
