@@ -639,7 +639,7 @@ export const STRINGS = {
   "inbox.count":
     "{n, plural, one {# decision waiting on you} other {# decisions waiting on you}}",
   "inbox.order": "ordered by what they reach",
-  "inbox.held": "held {age}",
+  "inbox.held": "waiting {age}",
   "inbox.gate.stoppable.why":
     "Tervin is holding this action and will not run it until you answer.",
   "inbox.gate.unstoppable.why":
@@ -845,6 +845,7 @@ export const STRINGS = {
   "agents.answerTerminal": "Answer in terminal",
   "agents.open": "Open",
   "agents.stop": "Stop",
+  "agents.running.for": "running {span}",
   "agents.stop.why": "Stop the turn in flight. The session stays open.",
   "agents.reviewChanges": "Review changes",
   "agents.reviewChanges.why": "Tervin gave this agent a worktree of its own; Review reads it.",

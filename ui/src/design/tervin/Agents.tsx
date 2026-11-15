@@ -91,7 +91,16 @@ export function DecisionCard({ request }: { request: InboxRow }) {
         {request.action}
       </div>
       <span className="text-xs text-muted-foreground">{request.flagged}</span>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" title={request.reachWhy}>
+      {/* Only what is news: a known reach, a gate Tervin cannot hold, a deadline the agent
+          is under. The ordinary case of each is the design's silence, kept in the title and
+          for a screen reader. */}
+      <div
+        className={cn(
+          "flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground",
+          !request.reach && request.gate.stoppable && request.deadline.open && "sr-only",
+        )}
+        title={request.reachWhy}
+      >
         {request.reach ? (
           <span
             data-testid="approval-inbox-reach"
@@ -102,12 +111,20 @@ export function DecisionCard({ request }: { request: InboxRow }) {
             {request.reach.text}
           </span>
         ) : (
-          <span data-testid="approval-inbox-reach-unknown">{request.reachNone}</span>
+          <span data-testid="approval-inbox-reach-unknown" className="sr-only">{request.reachNone}</span>
         )}
-        <span data-testid="approval-inbox-gate" title={request.gate.why}>
+        <span
+          data-testid="approval-inbox-gate"
+          title={request.gate.why}
+          className={request.gate.stoppable ? "sr-only" : undefined}
+        >
           {request.gate.word}
         </span>
-        <span data-testid="approval-inbox-deadline" title={request.deadline.why}>
+        <span
+          data-testid="approval-inbox-deadline"
+          title={request.deadline.why}
+          className={request.deadline.open ? "sr-only" : undefined}
+        >
           {request.deadline.word}
         </span>
       </div>
@@ -129,7 +146,16 @@ export function DecisionCard({ request }: { request: InboxRow }) {
             {t("agents.openTerminal")}
           </Button>
         )}
-        <Answer props={request.detail} variant="ghost" />
+        {/* Detail reopens the sheet, which answers only the request asked first. On any
+            other row it could not work: the design draws no Detail, so there it is not
+            drawn, and why not is left for a screen reader rather than shown as a dim button. */}
+        {request.detail.disabled ? (
+          <span className="sr-only" data-testid="approval-inbox-detail-elsewhere">
+            {request.detail.disabledReason}
+          </span>
+        ) : (
+          <Answer props={request.detail} variant="ghost" />
+        )}
       </div>
     </WaitingFrame>
   );
@@ -164,7 +190,7 @@ export function QuestionCard({ question }: { question: QuestionRow }) {
         )}
       </span>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="lg" onClick={question.answer}>
+        <Button variant="ghost" size="lg" onClick={question.answer}>
           {t("agents.answerTerminal")}
         </Button>
       </div>
@@ -178,7 +204,7 @@ export function AgentRowView({ row }: { row: AgentRow }) {
     <div
       data-testid="agents-row"
       data-selected={row.selected ? "" : undefined}
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-3.5 py-3 first:border-t-0 data-[selected]:bg-accent"
+      className="group/row flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-3.5 py-3 first:border-t-0 data-[selected]:bg-accent"
     >
       <span className="w-[110px] flex-none" data-testid="agents-status" title={row.gate.why}>
         {row.glyph ? <StateGlyph state={row.glyph} /> : <span>{row.pill.label}</span>}
@@ -194,8 +220,8 @@ export function AgentRowView({ row }: { row: AgentRow }) {
           {row.outside ? t("agents.outside.note") : row.title}
         </span>
         {row.outside && <span className="text-xs text-muted-foreground">{row.title}</span>}
-        <span className="text-xs text-muted-foreground">
-          {[row.doing, row.observedAt, row.duration].filter(Boolean).join(" · ")}
+        <span className="text-xs text-muted-foreground empty:hidden" title={row.durationWhy}>
+          {[row.activity, row.observedAt].filter(Boolean).join(" · ")}
           {row.deadline && (
             <span data-testid="agents-deadline" title={row.deadline.why}>
               {" · "}
@@ -205,20 +231,23 @@ export function AgentRowView({ row }: { row: AgentRow }) {
         </span>
       </div>
       <div className="flex items-center gap-2">
-        <Button variant="outline" onClick={row.onOpen} data-testid="agents-open">
+        <Button variant="outline" size="sm" onClick={row.onOpen} data-testid="agents-open">
           {t("agents.open")}
         </Button>
         {row.stop && (
-          <Button variant="outline" onClick={row.stop} title={t("agents.stop.why")} data-testid="agents-stop">
+          <Button variant="outline" size="sm" onClick={row.stop} title={t("agents.stop.why")} data-testid="agents-stop">
             {t("agents.stop")}
           </Button>
         )}
         {row.review && (
-          <Button variant="outline" onClick={row.review} title={t("agents.reviewChanges.why")} data-testid="agents-review">
+          <Button variant="outline" size="sm" onClick={row.review} title={t("agents.reviewChanges.why")} data-testid="agents-review">
             {t("agents.reviewChanges")}
           </Button>
         )}
-        <RowMenu items={row.kebab} />
+        {/* The design draws no menu on a row: shown under the pointer, the keyboard, or open. */}
+        <span className="opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+          <RowMenu items={row.kebab} />
+        </span>
       </div>
     </div>
   );

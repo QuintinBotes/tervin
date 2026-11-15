@@ -951,14 +951,14 @@ moments side by side.
 `composer.destination.dom.test.tsx`: **9**; `composer.continue.dom.test.tsx`: **7**;
 `composer.queue.dom.test.tsx`: **7**; `composer.turnactive.dom.test.tsx`: **3**;
 `composer.mention.dom.test.tsx`: **9**;
-`dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **21**;
+`dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **22**;
 `usecomposer.test.ts`: **23**; `usefleet.test.ts`: **12**;
 `readouts.dom.test.tsx`: **43**; `agentchip.dom.test.tsx`: **6**, the last two having arrived
 with the band and the chip that spec 048 phase 2 moved here from `shell/`; the first is
 `statusbar.dom.test.tsx` rewritten when phase 3 removed the bar. The status bar's claims about a
 pane's own facts are held in `app.panefacts.dom.test.tsx` and `app.panehead.dom.test.tsx`, which
 mount the real app and are not in this folder.
-**215 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+**216 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own

@@ -237,7 +237,11 @@ export interface ThreadCard {
   pill: { state: StateWord; label: string };
   /** Which of the Card's five states this card is drawn in. */
   card: CardState;
-  gate: { word: string; why: string; enforceable: boolean };
+  /**
+   * Whether an answer would stop anything. `word` is null on a Thread with nothing in
+   * flight: "can be stopped" under a completed one read as a claim about finished work.
+   */
+  gate: { word: string | null; why: string; enforceable: boolean };
   /** What it last did, or the restart that took its events. Null on a fresh Thread. */
   action: string | null;
   actionWhy: string | null;
@@ -513,7 +517,12 @@ export function useThreads() {
                 ? "waiting"
                 : "idle",
         gate: {
-          word: status.enforceable ? t("gate.stoppable") : t("gate.unstoppable"),
+          word:
+            group !== "working" && group !== "waiting"
+              ? null
+              : status.enforceable
+                ? t("gate.stoppable")
+                : t("gate.unstoppable"),
           why: status.note ?? t("deck.gate.why"),
           enforceable: status.enforceable,
         },

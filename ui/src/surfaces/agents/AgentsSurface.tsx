@@ -14,7 +14,7 @@
  * how the tests read these rows, and what changed is what draws them.
  */
 
-import { Check, CircleDashed, LoaderCircle, X, type LucideIcon } from "lucide-react";
+import { Check, CircleDashed, LoaderCircle, Plus, X, type LucideIcon } from "lucide-react";
 import { Empty } from "../../design/tervin/Empty";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
@@ -66,12 +66,14 @@ export function AgentsSurface() {
             title={agents.newThread.title}
             onClick={agents.newThread.onClick}
           >
+            <Plus aria-hidden />
             {agents.newThread.children}
           </Button>
         </PageHeader>
       }
     >
-      <p className="m-0 text-xs text-muted-foreground" data-testid="agents-summary">
+      {/* The design draws neither count; the group headings carry them on screen. */}
+      <p className="sr-only" data-testid="agents-summary">
         {agents.summary}
       </p>
 
@@ -81,7 +83,7 @@ export function AgentsSurface() {
       <section aria-label={agents.inboxLabel} data-testid="approval-inbox" className="flex min-w-0 flex-col gap-3">
         <GroupHeading label={t("agents.group.waiting")} count={agents.waitingCount} waiting />
         {agents.inboxCount && (
-          <span className="text-xs text-muted-foreground">
+          <span className="sr-only">
             <span data-testid="approval-inbox-count">{agents.inboxCount}</span>
             {agents.inboxOrder && ` · ${agents.inboxOrder}`}
           </span>

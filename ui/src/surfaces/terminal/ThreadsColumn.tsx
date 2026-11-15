@@ -372,20 +372,23 @@ export function ThreadsColumn() {
 
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {/* Whether an answer here would actually stop anything, as a word on
-                        every card rather than only on the ones where the answer is no: a
-                        marker that appears only in the bad case is one a reader has to
-                        know the absence of. */}
-                    <span
-                      className={cn(
-                        "text-xs",
-                        card.gate.enforceable ? "text-success" : "text-muted-foreground",
-                      )}
-                      data-testid="threads-gate"
-                      data-enforceable={card.gate.enforceable ? "true" : "false"}
-                      title={card.gate.why}
-                    >
-                      {card.gate.word}
-                    </span>
+                        every card with something in flight rather than only on the ones
+                        where the answer is no: a marker that appears only in the bad case
+                        is one a reader has to know the absence of. A finished Thread has
+                        nothing to stop, and draws no word. */}
+                    {card.gate.word && (
+                      <span
+                        className={cn(
+                          "text-xs",
+                          card.gate.enforceable ? "text-success" : "text-muted-foreground",
+                        )}
+                        data-testid="threads-gate"
+                        data-enforceable={card.gate.enforceable ? "true" : "false"}
+                        title={card.gate.why}
+                      >
+                        {card.gate.word}
+                      </span>
+                    )}
                     {card.deadline && (
                       <span className="text-xs" data-testid="threads-deadline" title={card.deadline.why}>
                         {card.deadline.word}

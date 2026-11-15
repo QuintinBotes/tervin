@@ -36,7 +36,7 @@ import { deadlineFor, deadlineKind, type Deadline } from "../../lib/deadline";
 import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
-import { formatDuration, formatElapsed } from "../../lib/time";
+import { formatDuration, formatElapsed, formatWaited } from "../../lib/time";
 import type { EmptyRoute } from "../../design/tervin/Empty";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { Role } from "../../design/tervin/roles";
@@ -129,11 +129,36 @@ function whoAsked(actor: string, profiles: { name: string; runtime_id: string }[
   if (actor.includes(" ")) return actor;
   const profile = profiles.find((p) => p.runtime_id === actor);
   if (profile) return profile.name;
+  // A numbered handle (`claude-1`) is the agent's own name, as the sidebar and the pane
+  // write it. A bare runtime id is an identifier, and reads as the product's name.
+  if (/-\d+$/.test(actor)) return actor;
   return actor
     .split(/[-_]/)
     .filter(Boolean)
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
+}
+
+/**
+ * The runtime's own product name, `Claude Code`, from the newest event that carried one.
+ *
+ * The id where no event has: a Thread read back from disk has none until it is opened.
+ */
+function runtimeName(view: ThreadView): string {
+  for (let i = view.events.length - 1; i >= 0; i--) {
+    const name = view.events[i]!.agent?.display_name;
+    if (name) return name;
+  }
+  return view.displayName ?? view.runtimeId;
+}
+
+function sentenceCase(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+/** "Force push can..." read as the end of "Flagged because": lower-case unless an acronym. */
+function asClause(reason: string): string {
+  return /^[A-Z][a-z]/.test(reason) ? reason.charAt(0).toLowerCase() + reason.slice(1) : reason;
 }
 
 /**
@@ -311,6 +336,11 @@ export interface AgentRow {
   kebab: KebabItem[];
   /** The runtime's own state in words, `editing` or `testing`, beside the glyph's word. */
   doing: string;
+  /**
+   * The activity line the row draws: the state as a sentence start, then the span where one
+   * was observed. Null for a finished row with no span, where the glyph's word says it all.
+   */
+  activity: string | null;
   /** Which of the design's three groups the row is drawn under. */
   group: "waiting" | "running" | "finished";
   /** The state as a glyph and a word, or null where Tervin cannot say: the label is drawn. */
@@ -611,8 +641,15 @@ export function useAgents() {
         kebab,
         group: DRAWN_GROUP[group],
         doing: status.label,
+        activity:
+          [
+            DRAWN_GROUP[group] === "finished" ? null : sentenceCase(status.label),
+            span === null ? null : running ? t("agents.running.for", { span: formatWaited(span) }) : formatDuration(span),
+          ]
+            .filter(Boolean)
+            .join(" · ") || null,
         glyph: outside && group === "working" ? "observed" : agentGlyph(view, s.pendingApprovals),
-        sub: [outside ? t("agents.outside") : profile ? view.runtimeId : null, repoOf(cwd)]
+        sub: [outside ? t("agents.outside") : runtimeName(view), repoOf(cwd)]
           .filter(Boolean)
           .join(" · "),
         outside,
@@ -655,7 +692,7 @@ export function useAgents() {
       const reach = widestReach(request);
       const createdAt = Date.parse(request.created_at);
       // An unreadable stamp is no evidence of how long somebody has been waiting.
-      const held = Number.isFinite(createdAt) ? formatElapsed(now - createdAt) : null;
+      const held = Number.isFinite(createdAt) ? formatWaited(now - createdAt) : null;
       const stoppable = request.interceptable;
       // The one request the sheet can be re-opened on. `approvalSheetOpen` derives its
       // visibility from `sheetRequest` and from nothing else, so Detail is a route for
@@ -665,9 +702,9 @@ export function useAgents() {
       const pane = asker?.windowPaneId ?? null;
       return {
         id: request.id,
-        sub: asker ? [asker.runtimeId, repoOf(asker.info?.metadata?.cwd ?? request.cwd)].filter(Boolean).join(" · ") : null,
+        sub: asker ? [runtimeName(asker), repoOf(asker.info?.metadata?.cwd ?? request.cwd)].filter(Boolean).join(" · ") : null,
         task: asker?.title ?? null,
-        flagged: t("agents.flagged", { reason: request.reason }),
+        flagged: t("agents.flagged", { reason: asClause(request.reason) }),
         openInTerminal:
           pane !== null && s.panes[pane]
             ? () => {
@@ -794,7 +831,7 @@ export function useAgents() {
       return {
         id: view.id,
         who: profile?.name ?? view.runtimeId,
-        sub: [profile ? view.runtimeId : null, repoOf(view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
+        sub: [runtimeName(view), repoOf(view.info?.metadata?.cwd)].filter(Boolean).join(" · "),
         kind:
           view.state === "awaiting_input"
             ? "question"

@@ -122,10 +122,8 @@ unless the inspector was asked for.
    changes"). The build's Threads column opens on the left with a filter, groups, pills, "can
    be stopped" and token lines (`surfaces/terminal/ThreadsColumn.tsx`). A different component;
    not redrawn in this pass.
-2. **The Threads column says "can be stopped" on a completed Thread.** That reads as a claim
-   about something finished. It is the gate word from `useThreads.ts` (`gate.stoppable`, from
-   `status.enforceable`) and is not about the turn. A wording defect, recorded here and not
-   fixed in this pass.
+2. ~~The Threads column says "can be stopped" on a completed Thread.~~ Fixed: the gate word
+   is drawn only on a Thread that is working or waiting (`useThreads.ts`).
 3. The glow is only on the four running cards; the finished card has none. The earlier note
    that every card glowed does not hold at this commit.
 4. **No problem row** above Search: the fixtures report no problem, so this is not a gap in the
@@ -173,29 +171,32 @@ gap.
 
 ## Agents
 
-1. **Extra explanatory lines.** These include "2 of 5 agents need you", "1 decision waiting
-   on you · ordered by what they reach", "Tervin found no paths here, so where it reaches is
-   not known.", "can be stopped", "waits for your answer", a "Detail" link, and "The sheet
-   answers whichever request was asked first, not this one. Answer it here instead." None
-   of them is in the design. See `ui/src/design/tervin/Agents.tsx` and
-   `ui/src/surfaces/agents/useAgents.ts`.
-2. **The question card.** The design shows the question, "Two migrations change
-   orders.status. Which should run first?", and two answer buttons in mono. The build has
-   "Tervin receives no question event from an agent, so it cannot draw the answers here"
-   and only "Answer in terminal". That is a data gap the copy states honestly. See
-   `Agents.tsx`.
-3. **Header line.** The design has `claude-1  Claude Code · shop-api · fix/checkout-retry`
-   and `waiting 2 min`. The build has `Claude 1  claude-code · shop-api` and `held 2m 01s`,
-   with no branch, the runtime id in place of the product name, and a different time format.
-   See `Agents.tsx`.
-4. **Running and Finished rows.** The design's rows have a second line (`Claude Code ·
-   shop-web`), an activity line (`Editing src/cart/CartSummary.tsx`), `6 files changed ·
-   running 14 min`, and `Open` plus `Stop`. The build has `editing · not recorded`, `Open`
-   and a `⋮` menu, no Stop, and no second identity line. The observed aider row should read
-   `Observed` with an eye glyph and the observation note, but the fixture cannot show that
-   (see the harness notes).
-5. "Start agent" has no `+` icon. The flag sentence reads "Flagged because Force push…",
-   with a capital mid-sentence, where the design lower-cases it. See `Agents.tsx`.
+Re-read after the fidelity pass. Gone from the screen: "2 of 5 agents need you", "1 decision
+waiting on you · ordered by what they reach", "Tervin found no paths here…", "can be stopped",
+"waits for your answer", the dim Detail and the sheet sentence beside it, the resting `⋮`, and
+"not recorded" in the running rows. Each is still said where it is news (a gate Tervin cannot
+hold, a hook's deadline, a known reach, Detail on the one request the sheet shows) and is
+otherwise left for a screen reader or a title. The header reads `claude-1  Claude Code ·
+shop-api` and `waiting 2 min`; "Start agent" has its `+`; the flag sentence is lower-case. What
+remains:
+
+1. **The question card.** The design shows the question and two answer buttons in mono. The
+   build says "Tervin receives no question event from an agent, so it cannot draw the answers
+   here" and offers "Answer in terminal". A data gap the copy states (spec 003), not styling.
+2. **No branch in the header line** (`fix/checkout-retry`). A Thread carries no branch. A
+   data gap.
+3. **Running rows.** No `Editing src/cart/CartSummary.tsx` (the state word only: no event
+   names the file being edited), no `6 files changed` (nothing counts them per Thread), and
+   no Stop in the harness: Stop is drawn where the runtime declares a turn can be interrupted,
+   and the fixture's Threads are observed ones with no capabilities. No repo on the rows: an
+   observed Thread's `cwd` is not kept by `observeThread` (harness and data gap).
+4. **The aider row** reads `observed` / `aider` / Running: the fixture cannot model an agent
+   started outside Tervin (see the harness notes). Agent names are runtime ids (shared item 4).
+5. **Deny reads "Don't run it"**, the approval card's word everywhere in the build (see
+   Approval item 2).
+6. **The composer under the groups** (Agent/Terminal, profile picker, "Share the project
+   directory", the prompt box) is not in the design. It is how a reply reaches the selected
+   agent from this surface, and stays.
 
 ## Review
 

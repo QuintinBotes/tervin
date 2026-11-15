@@ -1013,3 +1013,30 @@ Tests rewritten, none deleted:
   became `hands_the_surface_no_list_of_absences_to_draw`.
 - `app.density.dom.test.tsx`: Board's `present` string is "The board could not be read",
   the sentence the harness's rejected read draws, instead of the panel's first entry.
+
+### Agents
+
+- **Quiet by default, news when it is news.** The summary and the decision count are
+  screen-reader-only (the group headings carry the counts). On a decision card the reach, the
+  gate word and the deadline word are drawn only when they say something unusual: a known
+  reach, a gate Tervin cannot hold, a hook's deadline. `Deadline` gained `open`, set in
+  `lib/deadline.ts`, so no second file reads `holds_until`.
+- **Detail is drawn only on the request the sheet can show.** On any other row the reason is
+  screen-reader-only text in place of a dim button.
+- **Identity.** A numbered actor (`claude-1`) is kept as written; a bare runtime id still
+  reads as a product name. The second line is the runtime's product name from the host
+  (`ThreadView.displayName`, kept by `observeThread` from `agent.display_name`, or from the
+  newest event), then the repo. Held time reads `waiting 2 min` (`formatWaited`).
+- **Rows.** The activity line is the state as a sentence start and, where observed, `running
+  14 min`; a finished row drops the state word its glyph already says; "not recorded" is in
+  the line's title. Open, Stop and Review changes are the 32px button; the `⋮` is out of
+  sight at rest. "Start agent" has its `+`; "Answer in terminal" is a ghost button.
+- **The completed Thread's "can be stopped" is fixed** in `useThreads.ts`: the gate word is
+  null on a Thread that is not working or waiting, and the column draws none.
+
+Tests rewritten, none deleted:
+
+- `inbox.dom.test.tsx`: `offers_the_sheet_only_for_the_request_the_sheet_can_show_and_says_why_not`
+  now asserts no Detail button on the other row and the reason in its screen-reader text.
+- `usethreads.test.ts`: the open deadline carries `open: true`. Added
+  `says_nothing_about_stopping_a_thread_that_has_finished`.

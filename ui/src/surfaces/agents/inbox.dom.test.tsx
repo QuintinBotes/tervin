@@ -362,9 +362,9 @@ describe("The queue of decisions waiting on you", () => {
   it("offers_the_sheet_only_for_the_request_the_sheet_can_show_and_says_why_not", () => {
     // `approvalSheetOpen` derives its visibility from `pendingApprovals[0]` and from
     // nothing else, so Detail is a route for that one request and a dead end for every
-    // other. A dead end is drawn as one, with the reason, rather than as a button that
-    // opens nothing — and rather than hidden, which teaches the reader the route does not
-    // exist at all.
+    // other. Since the fidelity pass the dead end is not drawn, because the design draws no
+    // Detail at all; the reason is still in the row for a screen reader, so the route is
+    // not taught as missing, and the row it does work on still offers it.
     // A reach of its own, so the pair is ranked rather than tied: an unclassified request
     // sorts above every classified one, which would otherwise put `first` on top for a
     // reason this claim is not about.
@@ -406,8 +406,9 @@ describe("The queue of decisions waiting on you", () => {
     const detail = (row: Element) =>
       row.querySelector<HTMLButtonElement>('[data-testid="approval-inbox-detail"]')!;
     expect(rows[0]?.textContent).toContain("/usr/local/lib");
-    expect(detail(rows[0]!).disabled).toBe(true);
-    expect(detail(rows[0]!).title).toContain("asked first");
+    const row0 = rows[0]!;
+    expect(row0.querySelector('[data-testid="approval-inbox-detail"]')).toBeNull();
+    expect(row0.querySelector('[data-testid="approval-inbox-detail-elsewhere"]')?.textContent).toContain("asked first");
     expect(detail(rows[1]!).disabled).toBe(false);
   });
 

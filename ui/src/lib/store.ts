@@ -2871,6 +2871,8 @@ export interface ThreadView {
    * instead of merely unlabelled.
    */
   role?: { id: string; name: string } | null;
+  /** The runtime's product name (`Claude Code`) where the host sent one with the Thread. */
+  displayName?: string;
   /**
    * The pane this Thread is being observed in, for a session the user started
    * themselves rather than one Tervin launched.
@@ -7445,6 +7447,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
             id: thread.id,
             profileId: existing?.profileId ?? "",
             runtimeId: thread.agent.runtime_id,
+            displayName: thread.agent.display_name || existing?.displayName,
             // The same fallback the history path already had, and this path did not.
             // `task_title` is a `String` on the wire rather than an `Option`, so a
             // Thread with no title reaches here as `""` — which is not null and so
