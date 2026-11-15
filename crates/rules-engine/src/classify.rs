@@ -19,7 +19,7 @@ use tervin_core::{RiskAssessment, RiskCategory, RiskLevel};
 
 #[allow(
     dead_code,
-    reason = "a frozen copy: only its `classify` is read, as the floor `assess` holds every line to"
+    reason = "a frozen copy: its `classify` is the floor `assess` holds every line to, and its `expand_line` the one policy's covering check holds every allow rule to"
 )]
 #[path = "../legacy/classify_c1a352a.rs"]
 mod legacy;
@@ -123,6 +123,12 @@ const GIT_OPTIONS_WITH_VALUE: [&str; 6] = [
     "--config-env",
 ];
 
+/// What a lifted `$(…)` or backtick substitution leaves in the word it stood in. The
+/// shell completes that word with the command's output, so without a mark the host
+/// read as complete: `--$(printf force)` was `--`. `${…}` is no parameter's name, so it
+/// reads as an expansion and as nothing the line could have set.
+const SUBSTITUTED: &str = "${…}";
+
 /// Split a command line into segments on `&&`, `||`, `;`, `|`, newlines, and the
 /// parentheses of a subshell.
 ///
@@ -218,9 +224,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             subst_depth = 1;
             // The host is handed a file name in place of a process substitution, and
             // that file name is what `bash <(curl …)` runs as its script.
-            if c != '$' {
-                current.push_str("/dev/fd/63");
-            }
+            current.push_str(if c == '$' { SUBSTITUTED } else { "/dev/fd/63" });
             i += 2;
             continue;
         }
@@ -239,6 +243,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         if c == '`' {
             if subst_depth == 0 {
                 subst_depth = 1;
+                current.push_str(SUBSTITUTED);
             } else {
                 subst_depth = 0;
                 pieces.push((std::mem::take(&mut subst), false, true));
@@ -565,6 +570,25 @@ pub(crate) fn expand(segments: Vec<Segment>) -> Expanded {
 /// to see the same commands the classifier judges.
 pub(crate) fn expand_line(command: &str) -> Expanded {
     expand(split_segments(command))
+}
+
+/// The text of every command the reading at c1a352a found `command` to run, or `None`
+/// where that reading found something it could not read. For policy's covering check,
+/// which answers before the classifier and so before the floor in [`assess`].
+pub(crate) fn commands_at_c1a352a(command: &str) -> Option<Vec<String>> {
+    let expanded = legacy::expand_line(command);
+    expanded
+        .fully_read()
+        .then(|| expanded.segments.into_iter().map(|s| s.raw).collect())
+}
+
+/// The programs the reading at c1a352a found `command` to run, wrappers looked through.
+pub(crate) fn programs_at_c1a352a(command: &str) -> Vec<String> {
+    legacy::expand_line(command)
+        .segments
+        .into_iter()
+        .map(|s| s.program)
+        .collect()
 }
 
 fn unread(out: &mut Expanded, reason: String) {
@@ -940,7 +964,10 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
             // line itself may set, `b=--force; git push origin "$b"`. A variable the line
             // never names comes from the environment the person set up, and
             // `git push origin "$branch"` stays as it was rated.
-            let set_here = |a: &str| names_read(a).iter().any(|n| out.named.contains(*n));
+            // A substitution's output is made on the line as surely as `b=…` is.
+            let set_here = |a: &str| {
+                a.contains(SUBSTITUTED) || names_read(a).iter().any(|n| out.named.contains(*n))
+            };
             if sub.is_some_and(|(_, word)| {
                 matches!(
                     word,
@@ -2148,6 +2175,7 @@ fn piped_remote_execution(pipeline: &[&Segment]) -> Option<Finding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::policy::{covers_everything_that_runs, Pattern};
 
     fn assess(cmd: &str) -> RiskAssessment {
         classify(cmd, "/Users/dev/proj")
@@ -2665,6 +2693,26 @@ mod tests {
         assert_eq!(inspect(line, "/Users/dev/proj").line.level, RiskLevel::High);
     }
 
+    /// Whether an allow rule with `pattern` covered `line` at c1a352a. That build's
+    /// `covers_everything_that_runs` is today's, with the reading at c1a352a behind it.
+    fn covered_at_c1a352a(pattern: &Pattern, line: &str) -> bool {
+        let matches = |text: &str| match pattern {
+            Pattern::Program { program } => legacy::expand_line(text)
+                .segments
+                .iter()
+                .any(|s| &s.program == program),
+            Pattern::Regex { pattern } => {
+                regex::Regex::new(pattern).is_ok_and(|re| re.is_match(text))
+            }
+            other => unreachable!("the corpus asks no {other:?}"),
+        };
+        let expanded = legacy::expand_line(line);
+        matches(line)
+            && expanded.fully_read()
+            && !expanded.segments.is_empty()
+            && expanded.segments.iter().all(|s| matches(&s.raw))
+    }
+
     /// Every string literal in `source`: the commands the crate's tests already hold,
     /// and whatever else is quoted there, which is as good an input as any.
     fn literals(source: &str) -> Vec<String> {
@@ -2915,6 +2963,8 @@ mod tests {
 
         let cwd = "/Users/dev/proj";
         let mut raised = 0;
+        let mut covering = 0;
+        let mut wider = Vec::new();
         for line in &corpus {
             let before = legacy::classify(line, cwd).level;
             let gated = classify(line, cwd).level;
@@ -2924,10 +2974,41 @@ mod tests {
             );
             assert_eq!(inspect(line, cwd).line.level, gated, "`{line}`");
             raised += usize::from(read(&split_segments(line), cwd).level < before);
+
+            // Review round 4, C1: the floor holds the level, and an allow rule answers
+            // before the level is asked, so it has to cover no more than it did then.
+            // Every program the line runs as a rule, and a regex that matches any line.
+            let programs: HashSet<String> = expand_line(line)
+                .segments
+                .into_iter()
+                .map(|s| s.program)
+                .collect();
+            for pattern in programs
+                .into_iter()
+                .map(|program| Pattern::Program { program })
+                .chain([Pattern::Regex {
+                    pattern: ".".to_string(),
+                }])
+            {
+                if !covers_everything_that_runs(&pattern, line) {
+                    continue;
+                }
+                covering += 1;
+                if !covered_at_c1a352a(&pattern, line) {
+                    wider.push(format!("`{line}` by {pattern:?}"));
+                }
+            }
         }
+        assert!(
+            wider.is_empty(),
+            "{} allow rules cover a line they did not cover at c1a352a, among them:\n{}",
+            wider.len(),
+            wider[..wider.len().min(40)].join("\n")
+        );
         // The cost the floor carries, printed so it can be read with `--nocapture`.
         eprintln!(
-            "{} lines ({from_tests} from the tests); the old reading raised {raised}",
+            "{} lines ({from_tests} from the tests); the old reading raised {raised}; \
+             {covering} allow rules that cover their line now",
             corpus.len()
         );
     }
@@ -2959,6 +3040,49 @@ mod tests {
         assert_eq!(assess("git commit -m \"$msg\"").level, RiskLevel::Low);
         assert_eq!(assess("git push origin \"$branch\"").level, RiskLevel::Low);
         assert_eq!(assess("git log $range").level, RiskLevel::Low);
+    }
+
+    #[test]
+    fn a_substitution_in_a_git_command_that_reads_flags_is_asked_about() {
+        // Review round 4, C2: the shell builds `--force` from what `printf` prints.
+        for cmd in [
+            "git push --$(printf force) origin main",
+            "git push --`printf force` origin main",
+            "git push \"--$(printf force)\" origin main",
+            "git push --force-with-lease=$(git rev-parse HEAD) origin main",
+            "git push origin $(echo --force)",
+            "git push origin \"+$(git branch --show-current)\"",
+            "git reset $(echo --hard) HEAD~1",
+            "git clean -$(echo fdx)",
+            "git rebase `echo -i` main",
+            "git checkout -$(echo f) .",
+            "git branch -$(echo D) feature",
+        ] {
+            at_least_high(cmd);
+        }
+        // `log` reads no flag a rule rates, so a substitution in it asks nothing.
+        assert_eq!(
+            assess("git log $(git merge-base main HEAD)..HEAD").level,
+            RiskLevel::Low
+        );
+    }
+
+    #[test]
+    fn a_lifted_substitution_leaves_its_host_word_marked() {
+        // The substitution runs as its own command, and the word it stood in is still
+        // one the shell completes: it does not read as `--`, or vanish.
+        for (line, word) in [
+            ("git push --$(printf force) origin main", 1),
+            ("git push --`printf force` origin main", 1),
+            ("rm -rf $(pwd)", 1),
+        ] {
+            let split = split_segments(line);
+            let host = split
+                .iter()
+                .find(|s| s.program == "git" || s.program == "rm")
+                .unwrap_or_else(|| panic!("no host in {split:?}"));
+            assert!(host.args[word].contains('$'), "{line}: {:?}", host.args);
+        }
     }
 
     #[test]
