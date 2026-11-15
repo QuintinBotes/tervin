@@ -916,6 +916,15 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
     out.push({
+      id: "terminal.agents",
+      label: s.agentsPanelOpen ? "Hide the pinned Agents panel" : "Show the pinned Agents panel",
+      category: "Show",
+      run: () => {
+        s.setSurface("terminal");
+        s.setAgentsPanel(!s.agentsPanelOpen);
+      },
+    });
+    out.push({
       id: "review.repository",
       label: s.repositoryColumnOpen
         ? "Hide the repository beside Review"

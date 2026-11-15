@@ -185,6 +185,9 @@ const SettingsSurface = lazy(() =>
 const AgentsView = lazy(() =>
   import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
 );
+const PinnedAgents = lazy(() =>
+  import("./surfaces/agents/PinnedAgents").then((m) => ({ default: m.PinnedAgents })),
+);
 
 /**
  * Every Block that finishes, which is how both trigger actions learn that the command a
@@ -1199,6 +1202,10 @@ export default function App() {
               which is why there is no condition here: the list of which one is the
               component's, and a copy of it in this switch would be the second list. */}
           <UnbuiltSurface surface={s.surface} />
+          {/* The pinned Agents panel, at the Terminal's right. Inside the boundary because it
+              is lazy and conditional; on the Terminal surface nothing else in here is drawn,
+              so its first fetch hides nothing. */}
+          {s.surface === "terminal" && s.agentsPanelOpen && <PinnedAgents />}
         </Suspense>
 
         {/*

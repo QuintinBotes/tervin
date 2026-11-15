@@ -567,7 +567,8 @@ describe("the spacing scale after the values moved", () => {
           "components/ThemeEditor.tsx",
         ].includes(name) || name.startsWith("surfaces/agents/"),
     );
-    expect(owned.length, "the restyled surfaces were not found to scan").toBe(6);
+    // Seven since the fidelity pass added `PinnedAgents.tsx` to the Agents folder.
+    expect(owned.length, "the restyled surfaces were not found to scan").toBe(7);
 
     const literals: string[] = [];
     for (const { name, text } of owned) {

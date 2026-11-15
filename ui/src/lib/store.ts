@@ -1985,6 +1985,12 @@ interface WorkspaceState {
    * it, the way it opens the Terminal surface's undrawn columns. Not persisted.
    */
   repositoryColumnOpen: boolean;
+  /**
+   * Whether the Terminal surface draws the pinned Agents panel at its right
+   * (`design/screens/Wide.png`). Off by default, as the design calls it optional; the
+   * palette's "Show the pinned Agents panel" opens it and its own close mark shuts it.
+   */
+  agentsPanelOpen: boolean;
   /** What Board is showing. Not persisted: a launch opens on the tasks. */
   boardView: BoardView;
   /**
@@ -3061,6 +3067,7 @@ interface WorkspaceActions {
   /** Open or close the Terminal surface's Threads column, or its graph dock. */
   setTerminalColumn: (column: "threads" | "dock", open: boolean) => void;
   setRepositoryColumn: (open: boolean) => void;
+  setAgentsPanel: (open: boolean) => void;
   /**
    * Go to something that is waiting on you, without answering it: the pane its Thread
    * sits in, the plan review for a plan, and otherwise Agents, where it is answered.
@@ -4905,6 +4912,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   threadsColumnOpen: false,
   graphDockOpen: false,
   repositoryColumnOpen: false,
+  agentsPanelOpen: false,
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
@@ -5045,6 +5053,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   setRepositoryColumn: (repositoryColumnOpen) => set({ repositoryColumnOpen }),
+  setAgentsPanel: (agentsPanelOpen) => set({ agentsPanelOpen }),
 
   setTerminalColumn: (column, open) =>
     set(column === "threads" ? { threadsColumnOpen: open } : { graphDockOpen: open }),

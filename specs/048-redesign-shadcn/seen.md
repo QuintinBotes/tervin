@@ -1102,3 +1102,18 @@ Tests rewritten, none deleted:
 - `palette.dom.test.tsx`: `the_groups_are_waiting_on_you_go_to_terminal_and_show_in_that_order`
   now expects the design's place names, exactly the seven places in Go to, and exactly three
   Terminal rows.
+
+### Wide
+
+- **The pinned Agents panel** is new: `PinnedAgentsPanel` (presentational, in
+  `design/tervin/Agents.tsx`) and `PinnedAgents` (the hook, in `surfaces/agents/`), lazy in
+  `App.tsx` and drawn inside the one `Suspense` boundary only on the Terminal surface while
+  `agentsPanelOpen` is set. Cards: state glyph and word, agent name, task (or the observed
+  note), activity, and Review changes where offered. No Stop: the design's panel has none.
+- **Palette:** "Show the pinned Agents panel" / "Hide …" (category Show).
+- **Harness:** the Wide scenario opens the panel instead of the Threads column.
+- New test `surfaces/agents/pinned.dom.test.tsx`; `docs/COMPONENTS.md` counts it.
+- Census tests updated, not loosened: `empty.dom.test.tsx` names `PinnedAgents.tsx` with its
+  reason; `geometry.test.ts` scans seven files in `surfaces/agents/` (was six).
+- **Not seen:** the panel beside an open inspector, and the well's column count with the panel
+  open at 1280 px.

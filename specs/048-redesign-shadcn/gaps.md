@@ -117,17 +117,30 @@ unless the inspector was asked for.
 
 ## Wide (1600 px)
 
-1. **The agents panel.** The design pins "Agents · Pinned ×" as a right-hand column of compact
-   cards (state, name, task, current command; Observed and Finished variants; "Review
-   changes"). The build's Threads column opens on the left with a filter, groups, pills, "can
-   be stopped" and token lines (`surfaces/terminal/ThreadsColumn.tsx`). A different component;
-   not redrawn in this pass.
-2. ~~The Threads column says "can be stopped" on a completed Thread.~~ Fixed: the gate word
-   is drawn only on a Thread that is working or waiting (`useThreads.ts`).
-3. The glow is only on the four running cards; the finished card has none. The earlier note
-   that every card glowed does not hold at this commit.
-4. **No problem row** above Search: the fixtures report no problem, so this is not a gap in the
-   build.
+Re-read after the fidelity pass. The design's "Agents · Pinned ×" panel is drawn at the
+Terminal's right (`PinnedAgentsPanel` in `design/tervin/Agents.tsx`, read through
+`surfaces/agents/PinnedAgents.tsx` from `useAgents()`, the Agents surface's own hook). It is
+optional and off by default: the palette's "Show the pinned Agents panel" opens it (store flag
+`agentsPanelOpen`) and its close mark shuts it. The Threads column is no longer the Wide
+screen's default; the palette's "Show the Threads column" still opens it. Its "can be stopped"
+under a completed Thread is fixed (the Agents commit). What remains:
+
+1. **Agent names are runtime ids** (`claude-code`, `codex`, `observed`) where the design has
+   `claude-1`, `claude-2`, `codex-1`, `aider`. Shared item 4.
+2. **The activity line is the state word** ("Editing", "Reading") where the design names the
+   command or file (`npm test -- checkout`, `Editing src/cart/CartSummary.tsx`). No event in
+   the fixture carries it, and the build has no "current command" field per Thread.
+3. **The first card reads Observed** because the harness attaches that Thread to a pane, which
+   is how the store marks an agent started outside Tervin; the aider card reads Running with
+   runtime `observed`. Harness, as in the Board and Agents notes.
+4. **The finished card has no "Finished 14:05 · 9 files changed · 23 passed, 1 failed" and no
+   Review changes** in the harness: the time, files and tests are data gaps (Agents 3), and
+   Review changes is offered only where Tervin gave the agent a worktree, which the fixture's
+   Threads do not have.
+5. **The panel takes 336px from the well without the inspector's arithmetic** (`columns.test.ts`
+   knows nothing of it). It is off unless asked for; the window's widths with it open were not
+   measured.
+6. **No problem row** above Search: the fixtures report no problem.
 
 ## Board
 

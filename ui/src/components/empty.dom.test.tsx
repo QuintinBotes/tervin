@@ -1302,6 +1302,13 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "beside it, and it is not an empty state either, because the graph is not empty.",
   },
   "surfaces/agents/AgentsSurface.tsx": { sites: true },
+  "surfaces/agents/PinnedAgents.tsx": {
+    sites: false,
+    because:
+      "Reads the Agents surface's hook and draws nothing itself. With no Threads the panel " +
+      "says 'No agent Threads yet.', the Agents surface's own words, and offers no route: " +
+      "the panel is a view beside the Terminal, and Start agent is on the surface it mirrors.",
+  },
   // Board's two, above: the empty project and the read that failed. `useBoard.ts` decides
   // every other word on the surface, and these two stay literal in the markup because that
   // is what the scan above reads.

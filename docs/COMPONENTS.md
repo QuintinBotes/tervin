@@ -1194,7 +1194,8 @@ because nothing a person presses puts a request there.
 `surfaces/agents/useagents.test.ts`: **22 tests**; `inbox.dom.test.tsx`: **17**;
 `background.dom.test.tsx`: **13**; `agents.dom.test.tsx`: **10**;
 `agents.table.dom.test.tsx`: **7**; `agents.header.dom.test.tsx`: **5**;
-`agents.approvals.dom.test.tsx`: **1**. **75 in the folder**, and `lib/deadline.test.ts`:
+`agents.approvals.dom.test.tsx`: **1**; `pinned.dom.test.tsx`: **1**, the pinned Agents
+panel beside the Terminal. **76 in the folder**, and `lib/deadline.test.ts`:
 **9** beside it. `AgentDeck.tsx` and `ApprovalInbox.tsx` were deleted by 2c's retirement
 task and every claim they carried is in this folder; `ThreadPanel.tsx` is still drawn here,
 for the Thread's timeline and for the composer under the table, and is the one file under

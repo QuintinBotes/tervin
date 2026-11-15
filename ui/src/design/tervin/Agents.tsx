@@ -14,7 +14,7 @@
  */
 
 import type { ReactNode } from "react";
-import { Pause, TriangleAlert } from "lucide-react";
+import { Pause, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RowMenu } from "./RowMenu";
 import type { ActionProps } from "./shapes";
@@ -261,5 +261,62 @@ export function AgentGroup({ rows, label }: { rows: AgentRow[]; label: string })
         <AgentRowView key={row.id} row={row} />
       ))}
     </section>
+  );
+}
+
+/**
+ * The pinned Agents panel beside the Terminal (`design/screens/Wide.html`): one compact card
+ * per agent, the state as a glyph and a word with the agent's name at the right, then its
+ * task and what it is doing. The same rows the Agents surface draws, from the same hook, so
+ * the two cannot disagree. Observed agents say so in place of a task line, and a finished
+ * agent Tervin gave a worktree offers Review changes. Nothing on a card stops anything.
+ */
+export function PinnedAgentsPanel({ rows, onClose }: { rows: AgentRow[]; onClose: () => void }) {
+  return (
+    <aside
+      aria-label={t("agents.pinned.label")}
+      data-testid="pinned-agents"
+      className="tv flex w-84 flex-none flex-col border-l bg-sidebar text-foreground"
+    >
+      <div className="flex h-10 flex-none items-center gap-2 pr-1.5 pl-4">
+        <h2 className="m-0 flex-1 text-sm font-semibold">{t("agents.pinned.title")}</h2>
+        <span className="text-xs text-muted-foreground">{t("agents.pinned.word")}</span>
+        <Button variant="ghost" size="icon-sm" aria-label={t("agents.pinned.close")} onClick={onClose}>
+          <X aria-hidden />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto px-2 pb-2">
+        {rows.length === 0 && (
+          <p className="m-0 px-2 py-3 text-xs text-muted-foreground">{t("agents.pinned.none")}</p>
+        )}
+        {rows.map((row) => (
+          <article
+            key={row.id}
+            data-testid="pinned-agent"
+            className="flex flex-col gap-1 rounded-xl border bg-card px-3.5 py-3 text-card-foreground"
+          >
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1" title={row.gate.why}>
+                {row.glyph ? <StateGlyph state={row.glyph} /> : <span>{row.pill.label}</span>}
+              </span>
+              <span className="min-w-0 overflow-hidden font-semibold text-ellipsis whitespace-nowrap">{row.agent}</span>
+            </div>
+            <span className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+              {row.outside ? t("agents.outside.note") : row.title}
+            </span>
+            {(row.activity || row.observedAt) && (
+              <span className="font-mono text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                {[row.activity, row.observedAt].filter(Boolean).join(" · ")}
+              </span>
+            )}
+            {row.review && (
+              <Button variant="outline" size="sm" className="mt-1 self-start" onClick={row.review}>
+                {t("agents.reviewChanges")}
+              </Button>
+            )}
+          </article>
+        ))}
+      </div>
+    </aside>
   );
 }
