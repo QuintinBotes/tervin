@@ -761,7 +761,8 @@ export function useBoard(): BoardView {
       status: task.status,
       column,
       repo: repoOf(task.project_root),
-      statusWord: STATUS_WORD[task.status] ?? task.status,
+      // `null` is an answer, "no word": the column title says it.
+      statusWord: STATUS_WORD[task.status],
       ended,
       criteria:
         entry.criteria.length === 0
