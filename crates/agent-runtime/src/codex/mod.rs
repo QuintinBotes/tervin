@@ -1,11 +1,12 @@
 //! Codex: OpenAI's coding agent, over `codex app-server` and, as a fallback, `codex exec --json`.
 //!
-//! A new Thread is held open over the app-server ([`app_server`]), which asks its client
-//! before acting outside its sandbox. Until Tervin Rules are wired to it, every such
-//! request is declined and the session says so.
+//! A Thread, new or resumed, is held open over the app-server ([`app_server`]), which
+//! asks its client before acting outside its sandbox. That path is gated: a command Codex
+//! asks to run goes to a person through Tervin Rules, everything else it asks for is
+//! declined, and what its sandbox allows is observed.
 //!
-//! `codex exec` is the path a binary that does not answer as an app-server, or a resume,
-//! takes. It prints structured JSONL, which makes it a Tier 1 integration for *reading*:
+//! `codex exec` is the path a binary that does not answer as an app-server takes, and
+//! the one `permission_mode: "exec"` selects. It is observed only. It prints structured JSONL, which makes it a Tier 1 integration for *reading*:
 //! every message, command, file change and token count arrives as data. What it is not is
 //! steerable: one non-interactive turn, with no permission request to answer, because the
 //! sandbox and approval policy are decided by the flags it was launched with. So Tervin

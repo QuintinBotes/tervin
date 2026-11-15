@@ -825,8 +825,12 @@ rejects every approval request itself, so nothing on that path can be asked, whi
 asks its client before anything leaves the sandbox. Both paths feed one item mapping,
 `CodexNormalizer`, because the item vocabulary is the same one in two casings. Each command Codex asks
 to run outside its sandbox goes to a person through `Answering::HumanOnce`, and file changes, network
-access and wider grants are declined, because Tervin cannot confine where Codex writes. A resumed
-Thread is held open the same way with `thread/resume`. The fallback to `exec` is said in the session's
+access and wider grants are declined, because Tervin cannot confine where Codex writes. The answer
+is a closed three-variant type, so an answer that widens Codex's own cache has no spelling in the
+adapter, and an unanswered request is `cancel`, never `accept`. A resumed
+Thread is held open the same way with `thread/resume`. A prompt during a turn is `turn/steer`, and
+a message the adapter does not know is `runtime.unclassified` with its whole body behind the
+event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
