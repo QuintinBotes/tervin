@@ -650,3 +650,90 @@ fn a_pane_is_not_a_continuation_of_an_agent_session() {
         "the pane inherited state from whatever launched Tervin:\n{text}"
     );
 }
+
+// ------------------------------------------- a child that closes its terminal
+
+/// How long a pane whose child closed its descriptors is watched for end-of-file.
+///
+/// The reader marks a session dead within one read of end-of-file, which is
+/// microseconds. Half a second is far past that and short enough not to slow the file.
+const WATCHED: Duration = Duration::from_millis(500);
+
+/// Spec 037 US7.4 held that a child which closes its terminal and keeps running leaves
+/// the pump waiting on it with the child's mutex held, so closing that pane, or reaping,
+/// stalls the registry. On macOS the state is not reachable, and this test pins why.
+///
+/// The child Tervin waits on is the session leader, and a session holds its controlling
+/// terminal open through the session itself, so closing its three descriptors does not
+/// close the terminal. Nor can a session leader let go of it: `TIOCNOTTY` on `/dev/tty`
+/// answers `EINVAL` to a leader and succeeds for a process that is not one (seen
+/// 2026-11-15 on Darwin 27.2, with `perl` under `script`). So the master reads no
+/// end-of-file while that child runs, and the pump never waits on a live child.
+///
+/// If this fails, the stall is reachable: the pump must stop holding the child's mutex
+/// across `wait`, and `TerminalRegistry::close` and `reap` must stop killing under their
+/// lock. On Linux the premise is false, which is why the test is macOS's alone and why
+/// Linux is not claimed.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_child_that_closes_its_descriptors_still_holds_its_terminal_open() {
+    let registry = terminal_core::TerminalRegistry::new();
+    let pane_id = PaneId::new();
+    let (said, heard) = mpsc::channel();
+    let (exited, exit) = mpsc::channel();
+    let session = registry
+        .spawn(
+            PtyConfig::command(
+                pane_id.clone(),
+                "/bin/sh",
+                vec![
+                    "-c".to_string(),
+                    "printf closing; exec </dev/null >/dev/null 2>&1; sleep 60".to_string(),
+                ],
+                None,
+            ),
+            Arc::new(move |event| match event {
+                PtyEvent::Chunk(chunk) => {
+                    let _ = said.send(chunk.bytes);
+                }
+                PtyEvent::Exited { exit_code, .. } => {
+                    let _ = exited.send(exit_code);
+                }
+                _ => {}
+            }),
+        )
+        .expect("could not open a pane");
+
+    // The last thing the child writes before it lets go of all three descriptors, so
+    // the watch below starts with the terminal already given up.
+    let deadline = Instant::now() + TIMEOUT;
+    let mut output = Vec::new();
+    while !String::from_utf8_lossy(&output).contains("closing") {
+        let left = deadline.saturating_duration_since(Instant::now());
+        output.extend(
+            heard
+                .recv_timeout(left)
+                .expect("the child never reached the point of closing its terminal"),
+        );
+    }
+    std::thread::sleep(WATCHED);
+    assert!(
+        session.is_alive(),
+        "the terminal reached end-of-file while the child that holds it was still running, \
+         so a pump can now wait on a live child"
+    );
+    assert!(
+        exit.try_recv().is_err(),
+        "the child exited on its own, so nothing was held"
+    );
+
+    registry.close(&pane_id).expect("could not close the pane");
+    let status = exit
+        .recv_timeout(TIMEOUT)
+        .expect("the pane was closed and its child was never reported as gone");
+    assert_ne!(
+        status,
+        Some(0),
+        "a killed child was reported as a clean exit"
+    );
+}

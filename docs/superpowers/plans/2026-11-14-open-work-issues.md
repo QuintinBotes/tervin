@@ -46,7 +46,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded | bug | US6.2, US6.3 |
 | H15 | ~~#159 One blocked PTY write freezes every pane on the daemon connection~~ **(fixed: a writer thread per pane, and input past the bound is refused)** | bug | US7.1 |
 | H16 | Synchronized output can be held forever and grow without limit **(built, unreviewed)** | bug | US7.2 |
-| H17 | #160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry | bug | US7.3, US7.4 |
+| H17 | ~~#160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry~~ **(the first fixed with daemon protocol 5; the second not reachable on macOS, where the child is a session leader that holds its terminal while it runs; see plan.md finding 4)** | bug | US7.3, US7.4 |
 | H18 | #161 The shell hooks emit raw `$PWD`, and a Block's exit status can be forged from the stream | bug, security | US8 |
 | H19 | #162 Blocks, spill files and `audit` are never pruned | bug | US9.1 |
 | H20 | #163 Two processes opening a database one version behind: one fails; the annotation index can double | bug | US9.2 |

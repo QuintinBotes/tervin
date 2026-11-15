@@ -83,7 +83,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 1. **Given** 2 KB pasted into a pane whose program is not reading, **Then** input, resize and spawn for other panes continue (`daemon/server.rs:436` → `pty.rs:970`; a writer per pane).
 2. **Given** a program repeating `CSI ?2026h` every 100 ms with no `l`, **Then** the pane still flushes within `MAX_SYNC_HOLD` of the first, and a chunk never passes a byte cap (`pty.rs:771-773`).
 3. **Given** a `Refused` for an unacknowledged resize arrives before a `Spawn`'s answer, **Then** the spawn is not reported as refused (`daemon/client.rs:753-760`).
-4. **Given** a child that outlives its PTY, **Then** reaping another pane does not block on it (`pty.rs:827-831`, `registry.rs:52-80`).
+4. **Given** a child that outlives its PTY, **Then** reaping another pane does not block on it (`pty.rs:827-831`, `registry.rs:52-80`). **Not reachable on macOS (2026-11-15):** the child Tervin waits on is the session leader, which holds its terminal open while it runs and cannot give it up (`TIOCNOTTY` answers `EINVAL` to a leader), so the pump never waits on a live child. Pinned by `a_child_that_closes_its_descriptors_still_holds_its_terminal_open`; plan.md finding 4 has the rest.
 
 ### User Story 8 - A Block's status says where it came from (Priority: P3)
 
@@ -155,4 +155,4 @@ Built, uncommitted, each with a test that was seen failing before its fix. On th
 - Whether the UI draws the new `home_directory` refusal differently from the others was not looked at.
 - None of it was run in the real application.
 
-US1.2's policy half, US4.2, US5, US6, US7.1, US7.3, US7.4, US8 and the rest of US9 are open.
+US1.2's policy half, US4.2, US5, US6.2, US6.3, US8 and the rest of US9 are open. US6.1, US7.1 and US7.3 were built and committed on 2026-11-15; US7.4 did not reproduce on macOS and changed no code (AS4 says why).
