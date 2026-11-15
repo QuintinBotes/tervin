@@ -259,18 +259,24 @@ render. What remains:
 
 ## Palette
 
-1. **A category column on every row.** "Waiting", "Surface" and "Workspace" are drawn as a
-   left column, with no icons. The design has an icon per row (pause, question, `>_`, the
-   board glyph, `···`, `+`, split, eye) and no category text. See
-   `ui/src/components/CommandPalette.tsx`.
-2. **Copy.** The build has "Go to Terminal" and the rest. The design has "Terminal",
-   "Board", "History: commands, runs, and decisions" and "Usage: tokens and cost". The build
-   also lists `Specs (on the Board)`, `Runs (in History)` and `Decisions, the Ledger (in
-   History)` as separate rows, which the design folds into History. Usage is missing.
-3. **Terminal group.** The design has `New tab ⌘T`, `Split right ⌘D` and `Start an agent in
-   this pane`. The build shows `New pane ⌘T` first. In this build ⌘T is "New pane" and a new
-   tab is ⌘⇧N (`ui/src/lib/keymap.ts`), which disagrees with the design's chord.
-4. **No Show group** (token use, cost today, machine load) is visible in the first screen.
-   The list may continue below, so this is unverified past the fold.
-5. The dialog sits about 75 px lower than the design's (top at y ≈ 150 against 75). Waiting
-   rows have no `↵` hint on the selected row. The dimmed backdrop matches.
+Re-read after the fidelity pass. Untyped, the palette is the design's menu: a glyph per row in
+place of the category column (the category is screen-reader text; the attention glyph on
+waiting rows is `StateGlyph`'s `WaitingGlyph`), the places under their own names, History
+named "History: commands, runs, and decisions", Specs, Runs and Decisions found by typing
+rather than listed, the Terminal and Show groups three rows each so all four groups are on
+screen, `↵` on the selected row, and the dialog at 6vh (design: about 6vh; it was 12vh). Once
+something is typed the category column returns, because results of every kind are mixed there,
+and a place is "Go to Board" again, so a search for "go to" still finds it. What remains:
+
+1. **Waiting rows name the Thread's title** ("Answer Fix flaky checkout test: approve …") where
+   the design says `claude-1`, and the question row says "awaiting input" where the design
+   has the question. Agent names and question text are data gaps (shared item 4; Agents 1).
+2. **Terminal group: `New pane ⌘T`, `Split right ⌘D`, `New Thread ⇧⌘I`** where the design has
+   `New tab ⌘T`, `Split right ⌘D`, `Start an agent in this pane`. In this build ⌘T is New pane
+   and ⇧⌘N does the same thing (the palette deliberately offers no "New tab" row that would
+   promise a tab), and a new Thread starts on Agents rather than in a pane. Behaviour, not
+   styling.
+3. **No Usage row.** Usage is not built, and the owner's decision is that nothing offers it
+   until it is.
+4. **"Cost reported in this window"** where the design says "Cost today": Tervin keeps no
+   per-day cost, so "today" would be a claim it cannot make.

@@ -1083,3 +1083,22 @@ Tests rewritten, none deleted:
   rows; `agents_discovery` answers with the design's three tools.
 
 No test was rewritten for Settings.
+
+### Palette
+
+- **Untyped rows draw a glyph, typed rows the category column.** `Entry` gained `icon`,
+  `waiting`, `menuLabel` and `typedOnly`. The category span is still the row's first span in
+  both modes (screen-reader-only untyped), so the tests that walk spans by index read the same
+  positions; the blank glyph is an `svg`, not a span.
+- **The untyped groups:** Go to holds the places only (category Surface, Usage hidden, the
+  three folded views `typedOnly`); Terminal leads with New pane, Split right, New Thread and
+  stops at three; Show stops at three.
+- **The waiting glyph is `WaitingGlyph`** in `design/tervin/StateGlyph.tsx`, which may read
+  the attention colour; the palette file still reads none of it.
+- **The dialog sits at `top-[6vh]` with `max-h-[86vh]`** (`components/ui/command.tsx`).
+
+Tests rewritten, none deleted:
+
+- `palette.dom.test.tsx`: `the_groups_are_waiting_on_you_go_to_terminal_and_show_in_that_order`
+  now expects the design's place names, exactly the seven places in Go to, and exactly three
+  Terminal rows.

@@ -72,13 +72,16 @@ describe("the palette's four groups", () => {
       "Waiting on you", "Go to", "Terminal", "Show",
     ]);
 
-    // Go to leads with the places, from the one list, and Usage is not among them.
-    expect(labels(groups[1]!).slice(0, 7)).toEqual([
-      "Go to Terminal", "Go to Board", "Go to Agents", "Go to Review",
-      "Go to History", "Go to Diagnostics", "Go to Settings",
+    // Go to is the places, from the one list, in the design's words, and nothing else
+    // while untyped: Specs, Runs and Decisions are what History's own row names, and are
+    // found by typing. Usage is not among them. Typed, a place is "Go to …" again.
+    expect(labels(groups[1]!)).toEqual([
+      "Terminal", "Board", "Agents", "Review",
+      "History: commands, runs, and decisions", "Diagnostics", "Settings",
     ]);
     expect(labels(dialog).join("\n")).not.toContain("Usage");
-    expect(labels(groups[2]!)).toContain("Split right");
+    // Three Terminal rows, the design's first three that this build has, so Show is in view.
+    expect(labels(groups[2]!)).toEqual(["New pane", "Split right", "New Thread"]);
     expect(labels(groups[3]!).slice(0, 3)).toEqual([
       "Token use for this pane", "Cost reported in this window", "Machine load",
     ]);

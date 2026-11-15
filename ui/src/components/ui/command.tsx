@@ -40,7 +40,7 @@ function CommandDialog({
         aria-modal="true"
         showCloseButton={false}
         className={cn(
-          "top-[12vh] flex max-h-[70vh] w-[600px] max-w-[92vw] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[92vw]",
+          "top-[6vh] flex max-h-[86vh] w-[600px] max-w-[92vw] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[92vw]",
           className
         )}
         {...props}

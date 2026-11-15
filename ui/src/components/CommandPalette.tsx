@@ -67,6 +67,9 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Bot, Columns2, CornerDownLeft, Ellipsis, Eye, Plus, SquareTerminal, type LucideIcon } from "lucide-react";
+import { WaitingGlyph } from "../design/tervin/StateGlyph";
+import { NAV_ICONS } from "../shell/nav-icons";
 import * as api from "../lib/api";
 import {
   CommandDialog,
@@ -140,11 +143,40 @@ function groupOf(entry: Entry): PaletteGroup {
  */
 const UNTYPED_ROWS_PER_GROUP = 10;
 
+/**
+ * The Terminal and Show groups are three rows each while nothing is typed, as the design
+ * draws them, so all four groups are on screen on first open. The rest is one character
+ * away. The Terminal group leads with these three, in this order.
+ */
+const UNTYPED_SHORT_GROUP = 3;
+const UNTYPED_TERMINAL_FIRST = ["pane.new", "split.h", "thread.new"];
+
+/** The four places the sidebar names; the rest live under More and wear its glyph. */
+const SIDEBAR_PLACES = new Set(["terminal", "board", "agents", "review"]);
+
+/** The glyph an untyped row is drawn with, where its own entry does not name one. */
+const CATEGORY_ICON: Record<string, LucideIcon> = {
+  Show: Eye,
+  Workspace: SquareTerminal,
+  Agents: Bot,
+};
+
 /** A row. Exported with {@link rank}, which cannot be tested without one. */
 export interface Entry {
   id: string;
   label: string;
   category: string;
+  /** The glyph drawn in place of the category while nothing is typed. */
+  icon?: LucideIcon;
+  /** A waiting row's state, drawn as its glyph in the attention colour. */
+  waiting?: "waitingApproval" | "waitingAnswer";
+  /** The design's shorter label, drawn in the untyped menu; `label` is what typing finds. */
+  menuLabel?: string;
+  /**
+   * Found by typing and not listed in the untyped menu: the views spec 048 folded into
+   * Board and History, which the History row's own label names.
+   */
+  typedOnly?: boolean;
   /** The group this row is drawn in, where its category does not decide it. */
   group?: PaletteGroup;
   /**
@@ -503,6 +535,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         id: `waiting.${item.id}`,
         label: item.agent === null ? `Answer: ${needs}` : `Answer ${item.agent}: ${needs}`,
         category: "Waiting",
+        waiting: item.kind === "approval" ? "waitingApproval" : "waitingAnswer",
         run: () => s.showWaiting(item),
       });
     }
@@ -572,6 +605,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "pane.new",
       label: "New pane",
       category: "Workspace",
+      icon: Plus,
       hint: chord("pane.new"),
       run: onNewPane,
     });
@@ -757,6 +791,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       id: "split.h",
       label: "Split right",
       category: "Workspace",
+      icon: Columns2,
       hint: chord("pane.split.right"),
       run: () => s.splitFocusedPane("row", freshPane()),
     });
@@ -831,7 +866,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       out.push({
         id: `surface.${surface.id}`,
         label: `Go to ${surface.label}`,
+        // The design's words in the menu: the place's name, and History says what it holds.
+        menuLabel: surface.id === "history" ? "History: commands, runs, and decisions" : surface.label,
         category: "Surface",
+        icon: SIDEBAR_PLACES.has(surface.id) ? NAV_ICONS[surface.id] : Ellipsis,
         // Settings' one default chord is ⌘, and it is `settings.open`'s; drawn here too,
         // because a person reading "Go to Settings" is looking for the key that does it.
         hint: chord(`surface.${surface.id}`) ?? (surface.id === "settings" ? chord("settings.open") : undefined),
@@ -840,12 +878,13 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
     // The four surfaces spec 048 folded into Board and History, each under the name it
     // had, opening the view it became. A search for "ledger" or "runs" still finds it.
-    out.push({ id: "view.specs", label: "Specs", category: "Surface", hint: "on the Board", run: () => s.showBoard("specs") });
-    out.push({ id: "view.runs", label: "Runs", category: "Surface", hint: "in History", run: () => s.showHistory("runs") });
+    out.push({ id: "view.specs", label: "Specs", category: "Surface", hint: "on the Board", typedOnly: true, run: () => s.showBoard("specs") });
+    out.push({ id: "view.runs", label: "Runs", category: "Surface", hint: "in History", typedOnly: true, run: () => s.showHistory("runs") });
     out.push({
       id: "view.decisions",
       label: "Decisions, the Ledger",
       category: "Surface",
+      typedOnly: true,
       hint: "in History",
       run: () => s.showHistory("decisions"),
     });
@@ -1427,7 +1466,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // Untyped, every row is a candidate and the cap is per group, below.
     const matched = looksLikePath
       ? [...fileEntries, ...ranked]
-      : [...(typed ? ranked : entries), ...fileEntries];
+      : [...(typed ? ranked : entries.filter((entry) => !entry.typedOnly)), ...fileEntries];
 
     // Into the four groups. Each keeps the order its rows already had, which is the
     // ranking; the groups themselves are in the design's order while nothing is typed and
@@ -1438,7 +1477,18 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       rows: matched.filter((entry) => groupOf(entry) === id),
     })).filter((group) => group.rows.length > 0);
     if (!typed) {
-      for (const group of groups) group.rows = group.rows.slice(0, UNTYPED_ROWS_PER_GROUP);
+      for (const group of groups) {
+        if (group.id === "terminal") {
+          const first = UNTYPED_TERMINAL_FIRST.flatMap((id) => group.rows.filter((row) => row.id === id));
+          group.rows = [...first, ...group.rows.filter((row) => !first.includes(row))].slice(0, UNTYPED_SHORT_GROUP);
+        } else if (group.id === "goto") {
+          // The places alone, as the design lists them; tabs, layouts and arrangements are
+          // found by typing.
+          group.rows = group.rows.filter((row) => row.category === "Surface").slice(0, UNTYPED_ROWS_PER_GROUP);
+        } else {
+          group.rows = group.rows.slice(0, group.id === "show" ? UNTYPED_SHORT_GROUP : UNTYPED_ROWS_PER_GROUP);
+        }
+      }
       return groups;
     }
     groups.sort((a, b) => matched.indexOf(a.rows[0]!) - matched.indexOf(b.rows[0]!));
@@ -1450,6 +1500,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     }
     return groups.filter((group) => group.rows.length > 0);
   }, [entries, query, files, s]);
+
+  const typed = query.trim().length > 0;
 
   /** The rows in the order they are drawn, which is the order the arrow keys walk. */
   const results = useMemo(() => grouped.flatMap((group) => group.rows), [grouped]);
@@ -1623,10 +1675,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                       onClick={runSelected}
                     >
                       {/* What kind of thing the row is, inside its group: a file, a
-                          branch and a commit are all Terminal rows and not the same. */}
-                      <span style={{ width: CATEGORY_COLUMN, flex: "none", fontSize: 12 }}>
-                        {entry.category}
-                      </span>
+                          branch and a commit are all Terminal rows and not the same. A
+                          column once something is typed, where results of every kind are
+                          mixed; untyped, the menu the design draws, a glyph, with the word
+                          kept for a screen reader. */}
+                      {typed ? (
+                        <span style={{ width: CATEGORY_COLUMN, flex: "none", fontSize: 12 }}>
+                          {entry.category}
+                        </span>
+                      ) : (
+                        <>
+                          <RowIcon entry={entry} />
+                          <span className="sr-only">{entry.category}</span>
+                        </>
+                      )}
                       {/*
                         The face is the row's, not the list's. See `Entry.mono`: an
                         action's name is prose and a command out of history is not.
@@ -1642,7 +1704,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                           fontFamily: entry.mono ? "var(--font-mono)" : undefined,
                         }}
                       >
-                        {entry.label}
+                        {typed ? entry.label : (entry.menuLabel ?? entry.label)}
                       </span>
                       {/*
                         One right-hand column, filled by whichever of the two the row
@@ -1657,6 +1719,9 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
                         </span>
                       ) : entry.hint ? (
                         <span style={{ ...HINT, maxWidth: 200 }}>{entry.hint}</span>
+                      ) : i === index ? (
+                        // What Return does here, on the row it would do it to.
+                        <CornerDownLeft aria-hidden className="size-3.5 flex-none text-muted-foreground" />
                       ) : null}
                     </CommandItem>
                   );
@@ -1667,6 +1732,17 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         )}
       </CommandList>
     </CommandDialog>
+  );
+}
+
+/** An untyped row's glyph, or a blank of the same width so the labels line up. */
+function RowIcon({ entry }: { entry: Entry }) {
+  if (entry.waiting) return <WaitingGlyph state={entry.waiting} />;
+  const Icon = entry.icon ?? CATEGORY_ICON[entry.category];
+  return Icon ? (
+    <Icon aria-hidden className="size-4 flex-none text-muted-foreground" />
+  ) : (
+    <svg aria-hidden className="size-4 flex-none" />
   );
 }
 

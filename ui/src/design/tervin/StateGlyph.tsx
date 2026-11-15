@@ -91,6 +91,15 @@ export function StateGlyph({ state, className }: { state: GlyphState; className?
 }
 
 /**
+ * A waiting state's glyph alone, for a row whose own words already say what it waits for
+ * (the palette's "Answer claude-1: approve …"). Never the only statement of the state.
+ */
+export function WaitingGlyph({ state }: { state: "waitingApproval" | "waitingAnswer" }) {
+  const Icon = STATES[state].icon;
+  return <Icon aria-hidden className={cn("size-4 shrink-0", TONES.attention)} />;
+}
+
+/**
  * A waiting state as the solid badge the Board and Agents draw (`design/screens/Board.html`).
  *
  * The attention colour behind the same glyph and word `StateGlyph` draws, so the word is
