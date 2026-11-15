@@ -536,7 +536,7 @@ What is not claimed:
 - [ ] **File changes stay declined** (T015) and `apply_patch` is not an arbiter tool name
       (T003): both wait on a plan and a review for a route that judges paths. open.
 - [ ] **A Reviewer role does not yet launch Codex read-only** (T036, T038): the Board launch in
-      `tervin-app/src/work.rs` was another agent's in-flight file. open.
+      `tervin-app/src/work.rs` was another agent's in-flight file then; now the block is that the launch prompt asks every agent to write a notes file, which a read-only Codex cannot. Owner's call. open.
 - [ ] **`a_real_codex_thread_survives_its_second_prompt` is not rewritten for the held
       session**: it needs a signed-in Codex. Its `drain_one_turn` waits for a `thread.state` the
       app-server path does not emit, so it would wait out its two minutes as written. open.
