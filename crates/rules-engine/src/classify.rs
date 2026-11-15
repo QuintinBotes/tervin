@@ -1932,6 +1932,31 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     || seg.has_long("--force")
                     || seg.has_long("--mirror")
                     || seg.args[at + 1..].iter().any(|a| a.starts_with('+'));
+                // `--delete` deletes the refs it names on the remote, and `--prune` every
+                // one there with no local copy. A refspec with no source, `:main`, deletes
+                // too and is not read here yet: explain.rs holds that `git push origin :main`
+                // gets no Guided sentence, and a finding's reason would be one.
+                let own = &seg.args[at + 1..];
+                let deletes = short_option(own, 'd', &['o'])
+                    || long_in(own, "--delete")
+                    || long_in(own, "--prune");
+                if deletes {
+                    out.push(Finding {
+                        rule: "git.push_delete",
+                        // `--mirror`'s level, which deletes in the same way.
+                        level: RiskLevel::Critical,
+                        categories: &[
+                            RiskCategory::GitHistory,
+                            RiskCategory::Network,
+                            RiskCategory::Destructive,
+                        ],
+                        reason: "Deletes branches or tags on the remote.".to_string(),
+                        side_effects: vec![
+                            "Commits only those branches held on the remote are left on no branch there."
+                                .to_string(),
+                        ],
+                    });
+                }
                 if force {
                     out.push(Finding {
                         rule: "git.force_push",
@@ -2920,6 +2945,49 @@ mod tests {
             "git restore --staged --no-worktree src",
             "git clean -n",
             "git clean --dry-run",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_push_that_deletes_on_the_remote_asks_as_a_force_push_does() {
+        // Left after review round 5: each deletes what the remote holds, as `--mirror`
+        // already did, and the delete and prune forms were Low.
+        for cmd in [
+            "git push origin --delete main",
+            "git push origin -d main",
+            "git push -d origin main",
+            "git push -qd origin main",
+            "git push --del origin main",
+            "git push origin --delete refs/tags/v1.0",
+            "git push origin +:main",
+            "git push --prune origin",
+            "git push --prune origin 'refs/heads/*:refs/heads/*'",
+            "git push --mirror",
+            "git push --mirror origin",
+            "git -C repo push origin --delete main",
+            "nice git push origin --delete main",
+            "bash -c 'git push origin -d main'",
+        ] {
+            assert_eq!(
+                assess(cmd).level,
+                assess("git push --force origin main").level,
+                "{cmd}"
+            );
+        }
+        // A refspec with a source and no `+` neither forces nor deletes, and a lone `:` is
+        // git's matching push.
+        for cmd in [
+            "git push origin main",
+            "git push origin main:main",
+            "git push origin src:dst",
+            "git push origin HEAD:refs/heads/topic",
+            "git push origin :",
+            "git push --no-prune origin",
+            "git push -o ci.skip origin main",
+            "git push --dry-run origin main",
+            "git push origin \"$branch\"",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
