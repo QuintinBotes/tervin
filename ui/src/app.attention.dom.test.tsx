@@ -196,6 +196,54 @@ describe("a click on a program's banner", () => {
   });
 });
 
+describe("the menu bar extra (spec 050)", () => {
+  async function menu(event: string, payload?: unknown): Promise<void> {
+    const handler = handlers.get(event);
+    if (!handler) throw new Error(`App registered no ${event} listener`);
+    await act(async () => handler(payload));
+  }
+
+  it("its_go_to_the_waiting_pane_item_is_the_chords_own_action", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    await notify("backend-/split");
+    await act(async () => useWorkspace.getState().setSurface("review"));
+
+    await menu(api.MENU_ACTION_EVENT, { action: "pane.focus.waiting" });
+
+    const s = useWorkspace.getState();
+    expect(s.surface).toBe("terminal");
+    expect(s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId).toBe(second);
+    expect(ringed(container)).toEqual([]);
+  });
+
+  it("opens_the_surface_it_names", async () => {
+    backend();
+    await mountApp();
+    await twoPanes();
+
+    await menu(api.MENU_ACTION_EVENT, { action: "surface.debug" });
+
+    expect(useWorkspace.getState().surface).toBe("debug");
+  });
+
+  it("mark_read_clears_every_bell_and_leaves_the_keyboard_where_it_was", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { first, second } = await twoPanes();
+    await notify("backend-/split");
+    expect(ringed(container)).toEqual([second]);
+
+    await menu(api.ATTENTION_CLEARED_EVENT);
+
+    expect(ringed(container)).toEqual([]);
+    expect(Object.values(useWorkspace.getState().panes).some((p) => p.bell)).toBe(false);
+    const s = useWorkspace.getState();
+    expect(s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId).toBe(first);
+  });
+});
+
 describe("the chord for the pane waiting on you", () => {
   it("moves_the_keyboard_to_it_and_answers_it", async () => {
     backend();

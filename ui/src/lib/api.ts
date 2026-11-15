@@ -2214,6 +2214,16 @@ export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
  */
 export const PANE_FOCUS_REQUEST_EVENT = "pane://focus-request";
 
+/**
+ * Spec 050: the menu bar extra asks the window to run a keymap action, `{ action }`. The
+ * host sends only ids from its own `menu_bar::WINDOW_ACTIONS`, and the window runs them
+ * through `runAction`, so this reaches nothing a keystroke cannot.
+ */
+export const MENU_ACTION_EVENT = "menu://action";
+
+/** Spec 050: the menu bar extra marked the program notifications read. No payload. */
+export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
+
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
 

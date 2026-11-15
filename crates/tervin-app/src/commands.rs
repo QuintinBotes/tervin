@@ -1387,6 +1387,10 @@ fn handle_block_events(state: &Arc<AppState>, app: &AppHandle, events: Vec<Block
                 // system notification only when the person turned on the switch for it:
                 // a process asking for one is not the same as the person wanting one, and
                 // the sequence can arrive from a remote host. `notify_program` decides.
+                //
+                // Noted for the menu bar extra first, because the emit below is one of the
+                // events it rebuilds on (spec 050).
+                crate::macos::menu_bar::note_program_notification(state, &pane_id, &title, &body);
                 let _ = app.emit(
                     "pane://notification",
                     serde_json::json!({
