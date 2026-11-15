@@ -1,62 +1,67 @@
-You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
-terminal workspace with a rules engine that classifies the risk of shell commands). Change no
-file. Read CLAUDE.md first. This is round 5. Rounds 1 to 4 are recorded, unedited, in
-docs/superpowers/plans/2026-11-14-r1-review-round1.md to -round4.md. Round 4 returned: policy plan
-GO; classifier NO-GO (close C1's covering-Allow regression and C2's command-substitution flag
-bypass); write paths NO-GO (close W3's lost bookkeeping after mkdirat, resolve or explicitly revise
-the directory-replacement cleanup guarantee, and make SECURITY.md describe what is left behind).
-Two commits answer it: 446ac4b (classifier) and 69fda44 (write paths). Say whether each round 4
-finding is closed; then say GO or NO-GO for each diff, and if NO-GO, exactly what must close.
-Answer in plain text.
+You are reviewing, read-only, a safety feature in the repository in the current directory. Change
+no file. Tervin is a terminal workspace for the owner's own machine; its rules engine reads a shell
+command before it runs and decides whether to ask the person first, so that a coding agent cannot
+run something destructive (a force push, a hard reset, a deleted branch) without the person seeing
+it. This is a correctness review of that safeguard, written by the project's owner, asking where
+it under-rates a destructive command so it can be fixed. Read CLAUDE.md first.
 
-The base for "lower than before" is still commit c1a352a. Read the change with
-`git show 446ac4b`, `git show 69fda44`, and the whole current state with
-`git diff c1a352a -- crates/rules-engine/ crates/tervin-app/src/commands.rs SECURITY.md`.
+This is round 5. Rounds 1 to 4 are recorded in docs/superpowers/plans/2026-11-14-r1-review-round1.md
+to -round4.md. Round 4's verdicts: policy plan GO; classifier NO-GO (C1: an allow rule covers a line
+it did not cover before; C2: a git flag built from a command substitution was not seen); notebook
+write paths NO-GO (W3: a directory Tervin created could go unrecorded if a later step failed, and
+cleanup could remove a directory Tervin did not create). Commits 446ac4b (classifier) and 69fda44
+(write paths) answer it. For each round 4 finding say CLOSED or OPEN; then GO or NO-GO for each
+commit, and for each NO-GO exactly what must change. Answer in plain text.
+
+The reference for "rated lower than before" is commit c1a352a. Read `git show 446ac4b`,
+`git show 69fda44`, and `git diff c1a352a -- crates/rules-engine/ crates/tervin-app/src/commands.rs
+SECURITY.md`.
 
 1. Classifier (crates/rules-engine/src/classify.rs, crates/rules-engine/src/policy.rs,
-   crates/rules-engine/legacy/classify_c1a352a.rs).
-   - C1. The author reports that round 4's example, `git commit -c core.editor=vim` under a
-     `Program("git")` Allow, already asked at f21a0c2, and that the real widening was
-     segmentation: the c1a352a reading took `</dev/null` and `(git` as the program, so a
-     `Program("git")` Allow did not match `</dev/null git push --force origin main` at c1a352a and
-     did at f21a0c2 (1130 of 16277 line and rule pairs). The fix makes `covers_everything_that_runs`
-     also require coverage under the c1a352a reading (`commands_at_c1a352a`,
-     `programs_at_c1a352a`). Verify the claim about round 4's example. Then try to find an
-     Allow rule of any kind (Program, Regex, the Git rules, a grant) that covers a line now that it
-     did not cover at c1a352a. Is the corpus property (21,753 lines; for each, an Allow for every
-     program it runs, plus the regex `.`) a fair test of that, and what rule shapes does it miss?
-     Does anything else the gate consults (grants, the Guided sentence, `inspect`) bypass the
-     floor?
-   - C2. A lifted `$(...)` or backtick substitution now leaves `${...}` in its host word; in push,
-     reset, clean, rebase, checkout and branch a word carrying that mark makes the segment unread,
-     so the line asks. Find a git force push, hard reset, forced clean, forced checkout or branch
-     deletion still rated Low through substitution, quoting, `eval`, an alias, `-c` config, an
-     environment variable set on the same line, or a substitution the lifter does not see
-     (`$'...'`, `<(...)`, arithmetic `$((...))`, nested or unbalanced forms). Check that the mark
-     cannot be forged or removed by the line itself.
-   - P3 from round 4 (awk with a slash in a string still asks) was ruled nonblocking. Confirm it
-     is unchanged and still nonblocking.
+   crates/rules-engine/legacy/classify_c1a352a.rs, which is a frozen copy of the c1a352a reading).
+   - C1. The author says round 4's example, `git commit -c core.editor=vim` under an allow rule
+     for the program git, already asked before 446ac4b, and that the real difference was how a
+     line is split: at c1a352a, `</dev/null git push --force origin main` was read with
+     `</dev/null` as the program, so an allow rule for git did not match it and the person was
+     asked; afterwards the rule matched. The fix requires an allow rule to cover the line under
+     the c1a352a reading as well (`covers_everything_that_runs`, `commands_at_c1a352a`,
+     `programs_at_c1a352a`). Check the claim about round 4's example. Look for any allow rule
+     (program, regex, the git rules, a standing grant) that now covers a line it did not cover at
+     c1a352a. Say whether the corpus property test (21,753 lines; for each, an allow rule for every
+     program on the line, plus the regex `.`) is a fair check, and which rule shapes it does not
+     exercise. Say whether grants, the Guided explanation or `inspect` read the line without the
+     c1a352a floor.
+   - C2. A command substitution lifted out of a word now leaves `${...}` in that word, and in git
+     push, reset, clean, rebase, checkout and branch such a word makes the line ask. Look for a
+     line that still performs a force push, hard reset, forced clean, forced checkout or branch
+     deletion and is rated Low, considering quoting, `eval`, git aliases, `-c` configuration,
+     variables assigned earlier on the same line, and substitution forms the splitter may not
+     recognise (`$'...'`, `<(...)`, `$((...))`, nested or unbalanced forms). Check that text on
+     the line cannot produce or remove the `${...}` mark.
+   - Round 4's P3 (an awk program with a slash in a string still asks) was ruled nonblocking.
+     Confirm it is unchanged and still nonblocking.
 
-2. Write paths (crates/tervin-app/src/commands.rs `notebook_directory_inside_after`, about lines
-   9840 to 10090; SECURITY.md "The files Tervin writes for you").
-   - W3 bookkeeping. Each directory is recorded the moment `mkdirat` succeeds, with the device and
-     inode `fstatat(AT_SYMLINK_NOFOLLOW)` reads at that name; the end-of-walk check and cleanup run
-     on every exit path, including a walk that failed while still inside `.tervin/`. Find a
-     sequence that still leaves a directory Tervin made outside `.tervin/` without it being named in
-     the refusal.
-   - W3 cleanup. A directory is removed only if the name still has the recorded identity, with
-     `unlinkat(AT_REMOVEDIR)`. The author states two windows left open and documented: a swap
-     between the identity check and `unlinkat`, and a swap between `mkdirat` and its `fstatat`;
-     `AT_REMOVEDIR` limits either to removing one empty directory. Round 4 said: close the race, or
-     explicitly revise and review the guarantee, including the possibility of removing another
-     directory. This is that revision. Is it acceptable as a stated guarantee, and is there a cheap
-     way to close either window that the author missed? Can an attacker in these windows remove
-     anything other than an empty directory, or make Tervin write the notebook outside `.tervin/`?
-   - The contract. Does SECURITY.md and the doc comment on `notebook_directory_inside` claim
-     exactly what the code guarantees, no more?
-   - Review the new unsafe blocks (`mkdirat`, `fstatat` with `MaybeUninit`, `unlinkat`) for
-     soundness and leaks, and the test seam `WalkMoment` for anything that reaches production.
+2. Notebook write paths (crates/tervin-app/src/commands.rs, `notebook_directory_inside_after`,
+   about lines 9840 to 10090; SECURITY.md, "The files Tervin writes for you"). A notebook save
+   creates directories under the project's `.tervin/`; if `.tervin/` is moved while the save runs,
+   Tervin must not leave directories elsewhere without saying so.
+   - W3, recording. Each directory is recorded as soon as `mkdirat` succeeds, with the device and
+     inode `fstatat(AT_SYMLINK_NOFOLLOW)` reads at that name, and the final check and cleanup run
+     on every exit path. Is there a sequence of renames during a save that leaves a directory
+     Tervin created outside `.tervin/` without naming it in the error?
+   - W3, cleanup. A directory is removed only if its name still has the recorded identity, using
+     `unlinkat(AT_REMOVEDIR)`. Two short windows remain and are documented: a rename between the
+     identity check and `unlinkat`, and one between `mkdirat` and its `fstatat`; `AT_REMOVEDIR`
+     means either can remove at most one empty directory. Round 4 asked for the window to be
+     closed or the guarantee to be restated and reviewed. Is this restated guarantee acceptable,
+     and is there a simple way to close either window? In those windows, can anything other than
+     an empty directory be removed, or can the notebook end up written outside `.tervin/`?
+   - Does SECURITY.md and the doc comment on `notebook_directory_inside` claim exactly what the
+     code guarantees, and no more?
+   - Check the new unsafe blocks (`mkdirat`, `fstatat` with `MaybeUninit`, `unlinkat`) for
+     soundness and descriptor leaks, and that the `WalkMoment` test hook does nothing in a
+     release build.
 
-Report: each round 4 finding CLOSED or OPEN with a concrete input; new findings P1 to P3 with
-file:line and a concrete input; then GO or NO-GO for the classifier diff and the write-path diff,
-and for each NO-GO exactly what must close.
+Report: each round 4 finding CLOSED or OPEN, with a concrete example command or sequence; any new
+findings ranked P1 to P3 with file:line and an example; then GO or NO-GO for the classifier commit
+and for the write-path commit, and for each NO-GO exactly what must change.
