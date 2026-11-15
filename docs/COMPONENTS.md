@@ -1247,35 +1247,33 @@ bell's badge is a longer list, and two amber counts in one bar would be two answ
 The bar's two live regions stay exactly where they were: they are what a screen reader hears, and a
 popover nobody has opened announces nothing.
 
-### Mark and wordmark: the identity menu's glyph, and the lockup
+### Mark and wordmark: the lockup, and the identity menu's glyph
 
-`Mark({ size })`, `ui/src/components/Mark.tsx`, inline SVG in a **64**-unit box: two rounded
-rectangles, the stem first and the crossing bar over it, at the numbers
+`Mark({ size })`, `ui/src/components/Mark.tsx`, inline SVG in a **512**-unit box: the logo's rounded
+tile and, on it, two rounded bars that stand upright and do not touch, at the numbers
 [`DESIGN.md`](./DESIGN.md)'s mark section prints, which `design-doc.test.ts` reads back out of the
 file and `mark.dom.test.tsx` holds against the brand asset both were drawn from. It lives under
 `components/` rather than under `shell/` because it is a glyph rather than furniture: nothing about
 it is the window's frame, and a surface that ever needs the product's own mark reaches for it there.
 
-**One call site, and it is the identity menu's footer**, at **16**, beside the version readout, so a
-person building from source finds the glyph and the number on one line. It is `aria-hidden`, because
-the sentence beside it says the product's name already. The top bar's lockup draws the wordmark
-image alone, as the design's own header does, because that image already has the T in it.
+**Two call sites.** The top bar's lockup, at **32**, beside the word `Tervin` as text, which is the
+button's whole accessible name; and the identity menu's footer, at **16**, beside the version
+readout, so a person building from source finds the glyph and the number on one line. It is
+`aria-hidden` at both, because the text beside it says the product's name already.
 
-The fill is a two-stop `<linearGradient>` of `--tervin-role-coder` and `--tervin-accent`, because
-an SVG fill takes a paint server rather than a CSS gradient string and `--tervin-gradient` is a
-string. No colour literal is in the file. The blurred copy of the same two bars underneath is
-declared once and drawn twice through `<use>`, and its opacity is `--tervin-mark-glow`, `0.9` under
-Glow and `0` under the flat chromes, with `--tervin-mark-glow-hover` when the element the mark sits
-in is hovered, which is what the rule reads rather than the glyph's own 16px box. This is one of
-the three elements `design/live.ts` allows to carry the accent at rest.
+The bars' fill is a two-stop `<linearGradient>` of `--tervin-role-coder` and `--tervin-accent`,
+because an SVG fill takes a paint server rather than a CSS gradient string and `--tervin-gradient` is
+a string. The tile's fill and hairline are the only colour literals in the file, and they are the
+logo's own ground under every chrome. The blurred copy of the two bars underneath is declared once
+and drawn twice through `<use>`, and its opacity is `--tervin-mark-glow`, `0.9` under Glow and `0`
+under the flat chromes, with `--tervin-mark-glow-hover` when the element the mark sits in is
+hovered, which is what the rule reads rather than the glyph's own box. This is one of the three
+elements `design/live.ts` allows to carry the accent at rest.
 
-The wordmark is `ui/src/assets/tervin-logo.png`, the design's own export with its near-black ground
-keyed out, at `--wordmark-h` and with no blend mode: the design's header hides that ground with
-`mix-blend-mode: lighten`, which keeps the page instead of the art under Paper and lost the whole
-wordmark there. **Under Paper it draws pale**, because the art is light-on-dark, and the section in
-[`DESIGN.md`](./DESIGN.md) carries the keying rule and says what would fix the paleness, which is a
-Paper export this tree does not have. The image's `alt` is the lockup's whole accessible name.
-`mark.dom.test.tsx`: 8 tests.
+The wordmark is `.wordmark`, the word at `--text-section` and weight 600 in the chrome's ink. It was
+an image holding the previous mark and the word together until 2026-11-15, and
+[`DESIGN.md`](./DESIGN.md) says why it is text again.
+`mark.dom.test.tsx`: 12 tests.
 
 ### DefaultAgentChip: what a launch will use
 

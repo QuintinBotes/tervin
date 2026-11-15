@@ -288,15 +288,22 @@ function panePointedAt(cwd: string): void {
     //
     // Where the project's name is now is the identity, at the other end of the bar, under
     // the project root itself rather than under anything a pane can walk out of.
-    // The product's name is the wordmark's `alt` now, where it used to be the word set
-    // beside the mark, so both halves are asserted: the name is there, and there is no
-    // text in the button that could name anything else.
+    // The product's name is the word beside the mark and the button's whole text, so the
+    // control announces it once: the mark is `aria-hidden` and carries no label, and
+    // there is no other text in the button that could name anything else. It was the
+    // `alt` of the old lockup image until the logo became an upright T on a tile, which
+    // that image did not draw.
     const lockup = await findByTestId("lockup");
-    expect(
-      lockup.querySelector("img")?.getAttribute("alt"),
-      "the lockup names a project rather than the product",
-    ).toBe("Tervin");
-    expect(lockup.textContent, "the lockup has text in it again").toBe("");
+    expect(lockup.textContent, "the lockup names a project rather than the product").toBe(
+      "Tervin",
+    );
+    const mark = lockup.querySelector("svg.tervin-mark");
+    expect(mark, "the lockup no longer draws the mark beside the word").toBeTruthy();
+    expect(mark!.getAttribute("aria-hidden"), "the mark names the product a second time").toBe(
+      "true",
+    );
+    expect(lockup.getAttribute("aria-label")).toBeNull();
+    expect(lockup.querySelector("img"), "the old lockup image is drawn again").toBeNull();
     expect((await findByTestId("identity-project")).textContent).toBe("tervin");
 
     // The branch is its own control, because the mark opens the palette and this opens

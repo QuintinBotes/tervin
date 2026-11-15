@@ -95,10 +95,6 @@ function written(chromeId: string): Map<string, string> {
  */
 const NOT_A_COLOUR = new Map<string, string>([
   ["--tervin-glass-blur", "a filter function: blur and saturate, or none"],
-  // A blend mode. The design's wordmark is dark art on a near-black rectangle with no
-  // true alpha, so the chrome says how it sits on its own ground rather than the asset
-  // being keyed, which was tried twice and lost colour in both directions.
-  ["--tervin-mark-blend", "a blend mode: screen on a dark chrome, normal on a light one"],
   ["--tervin-gradient", "a gradient under Glow and a flat accent under the others"],
   ["--tervin-glow-cyan", "a box-shadow"],
   ["--tervin-glow-violet", "a box-shadow"],

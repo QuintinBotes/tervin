@@ -379,16 +379,6 @@ export interface ChromeTokens {
    * chromes write `0` because a flat chrome never glows**, which is the same answer they
    * give the three `glow*` box-shadows, in the one form an SVG group can take it.
    */
-  /**
-   * How the wordmark image sits on the chrome's ground.
-   *
-   * The design's own asset is dark art on a near-black rectangle with no true alpha, so
-   * keying it out is lossy in both directions: keyed toward white it ships pale, and
-   * unpremultiplied it ships too bright. Both were tried. `screen` lets the near-black
-   * ground disappear into a dark chrome without touching the art, and Paper writes
-   * `normal` because screening onto a light ground would erase the mark instead.
-   */
-  markBlend: string;
   markGlow: string;
   /**
    * The same, while the pointer is on the mark: `1` under Glow and `0` under the others.
@@ -688,10 +678,6 @@ const FLAT_MATERIAL = {
   // The mark's glow, at rest and under the pointer, in the one form an opacity can say
   // `none`. Both are zero for the same reason the three box-shadows above are: a flat
   // chrome never glows, and it does not start glowing because a pointer arrived.
-  //
-  // `markBlend` is deliberately not here. It answers how dark the ground is rather than
-  // whether the chrome glows, and Graphite is flat and dark at once, so grouping it with
-  // the glows would have made every flat chrome stop screening.
   markGlow: "0",
   markGlowHover: "0",
   scrim: "rgba(4,4,6,0.42)",
@@ -888,7 +874,6 @@ export const CHROMES: ChromeTheme[] = [
       // Section 15's own two figures for the mark: drawn at 0.9 at rest and in full when
       // the pointer is on it. This is the chrome the design was drawn in, so it is the one
       // chrome where the pair differs.
-      markBlend: "screen",
       markGlow: "0.9",
       markGlowHover: "1",
       // Deeper than the flat chromes' 0.42, because this scrim is cast on a near-black
@@ -990,10 +975,6 @@ export const CHROMES: ChromeTheme[] = [
       // The accent, because a flat chrome has one accent and no blend.
       gradient: BRAND.accent,
       ...FLAT_MATERIAL,
-      // Dark ground, so the wordmark's near-black rectangle disappears into it the way it
-      // does under Glow. After the spread, because the flat group is spread over whatever
-      // precedes it.
-      markBlend: "screen",
       // The 14% tint `docs/DESIGN.md` pins for a diff row, now a token rather than a
       // literal at the call site, written from this chrome's own state colours.
       diffAdd: "color-mix(in srgb, #4ADE80 14%, transparent)",
@@ -1122,9 +1103,6 @@ export const CHROMES: ChromeTheme[] = [
       // of the two violets, which is what a fill on a light page wants.
       gradient: "#4442D0",
       ...FLAT_MATERIAL,
-      // A light ground: screening the wordmark onto it would erase the mark rather than its
-      // rectangle, which is the one direction this cannot go.
-      markBlend: "normal",
       // This chrome's own green and red at 14%, which are the deep pair a light page
       // needs rather than the values Graphite tints from.
       diffAdd: "color-mix(in srgb, #137A40 14%, transparent)",
@@ -1775,7 +1753,6 @@ export const CHROME_REQUIRED = keysOf<RequiredKeys<ChromeTokens>>({
   glowCyan: true,
   glowViolet: true,
   glowAmber: true,
-  markBlend: true,
   markGlow: true,
   markGlowHover: true,
   scrim: true,
@@ -2071,7 +2048,6 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
   // An opacity rather than a shadow, because the mark's glow is a blurred copy of the mark
   // itself and a box-shadow follows an element's box rather than its shape. `.tervin-mark`
   // in `base.css` is the one reader of each.
-  set("--tervin-mark-blend", t.markBlend);
   set("--tervin-mark-glow", t.markGlow);
   set("--tervin-mark-glow-hover", t.markGlowHover);
   set("--tervin-scrim", t.scrim);

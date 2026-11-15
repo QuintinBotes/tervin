@@ -1,5 +1,5 @@
 /**
- * The 56px band across the top: the wordmark, the palette pill, and the cluster.
+ * The 56px band across the top: the mark and the name, the palette pill, and the cluster.
  *
  * The design's own order, left to right, and this file is the composition rather than the
  * band: `design/glow/TopBar` is the three slots, and the grid whose tracks decide what gives
@@ -53,7 +53,6 @@ import { TopBar as GlowTopBar } from "../design/glow";
 // deriving a sentence from a copy of the rule is one answer and a divergence waiting to
 // happen.
 import { finishedElsewhere, OFF_SCREEN, waitingPhrase } from "../App";
-import wordmark from "../assets/tervin-logo.png";
 import { Bell } from "./Bell";
 import { DefaultAgentChip } from "./DefaultAgentChip";
 import { GitChip } from "./GitChip";
@@ -61,6 +60,7 @@ import { HealthDot } from "./HealthDot";
 import { Identity } from "./Identity";
 import { TokenSparkline } from "./TokenSparkline";
 import type { Keymap } from "../lib/keymap";
+import { Mark } from "../components/Mark";
 import { useWorkspace } from "../lib/store";
 
 /**
@@ -109,15 +109,16 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
           data-tauri-drag-region
           style={{ gap: "var(--sp-4)", paddingLeft: TRAFFIC_LIGHTS }}
         >
-          {/* The design's own wordmark, which is where the project name that was removed
-              twice used to sit: a fact about the application cannot go stale the way a name
-              the focused pane had walked out of did. It replaced the word `tervin` set at
-              17px, so what is drawn here is the asset rather than a reconstruction of it.
+          {/* The logo's own lockup, the mark and the product's name beside it, which is
+              where the project name that was removed twice used to sit: a fact about the
+              application cannot go stale the way a name the focused pane had walked out of
+              did.
 
-              **The mark is not beside it, and that is the design's arrangement.** The
-              wordmark already has the T in it, so `Tervin.dc.html`'s header draws the image
-              alone: the `<svg>` next to it in that file holds only `<defs>` and paints
-              nothing. Two marks in one button is what this looked like for one commit. */}
+              **It was one image until 2026-11-15, and that is why the old mark outlived
+              the new logo here.** The image held the tilted T and the word in one export,
+              so regenerating the app icon changed the Dock and left this. It is the
+              `Mark` component and text now, so the window draws the same asset the menu
+              bar and the icon are derived from and has no picture of its own to go stale. */}
           <button
             className="lockup"
             data-testid="lockup"
@@ -129,11 +130,14 @@ export function TopBar({ keymap, waitingCount }: { keymap: Keymap; waitingCount:
             title="Opens the command palette."
             style={{ flex: "0 0 auto" }}
           >
-            {/* `alt` is the product's name rather than a description of a picture, because
-                this image *is* the word: a reader who cannot see it needs the word and
-                nothing else. It is also the button's whole accessible name, so the control
-                announces "Tervin" once. */}
-            <img className="wordmark" src={wordmark} alt="Tervin" />
+            {/* 32 is the lockup's own height, `--h-32`, so the logo's box fills the button
+                and its tile, which is four fifths of the box, sits inside the band with
+                room around it. A number because `Mark` takes one; `columns.test.ts` reads
+                it from here for the bar's width. */}
+            <Mark size={32} />
+            {/* The button's whole accessible name: the mark is `aria-hidden`, so the
+                control announces "Tervin" once. */}
+            <span className="wordmark">Tervin</span>
           </button>
         </div>
       }

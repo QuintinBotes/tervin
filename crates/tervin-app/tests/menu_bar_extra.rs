@@ -954,11 +954,65 @@ mod menu_bar_extra {
             opaque > 0 && clear > 0,
             "the icon is not a shape: {opaque} pixels drawn, {clear} left clear"
         );
-        // The mark's inner edges are diagonals, so anti-aliasing is what stops them
-        // reading as a staircase at 18 points.
+        // The bars' corners are arcs, so anti-aliasing is what stops them reading as a
+        // staircase at 18 points.
         assert!(
             rgba.chunks_exact(4).any(|px| px[3] > 0 && px[3] < 255),
-            "no pixel is partly covered, so the diagonals were drawn without anti-aliasing"
+            "no pixel is partly covered, so the corners were drawn without anti-aliasing"
+        );
+    }
+
+    /// The menu bar draws the logo's T: upright, and two bars that do not touch.
+    ///
+    /// The mark before it was the same two bars tilted, the crossbar by -7 degrees and the
+    /// stem by 19, and crossing where they met. Both differences are visible in the alpha
+    /// alone, which is all a template image has: an upright T is its own mirror image, and
+    /// there are rows between the crossbar and the stem with nothing drawn in them. The
+    /// tilted mark fails both, so this is the claim that the menu bar left the old brand.
+    #[test]
+    fn the_menu_bar_mark_is_an_upright_t_of_two_bars_that_do_not_touch() {
+        let rgba = menu_bar::mark_rgba();
+        let (width, height) = (
+            menu_bar::MARK_WIDTH as usize,
+            menu_bar::MARK_HEIGHT as usize,
+        );
+        let alpha = |x: usize, y: usize| i32::from(rgba[(y * width + x) * 4 + 3]);
+
+        // One sub-sample of sixteen is the most that rounding at an edge can move a pixel.
+        let lopsided = (0..height)
+            .flat_map(|y| (0..width / 2).map(move |x| (x, y)))
+            .filter(|&(x, y)| (alpha(x, y) - alpha(width - 1 - x, y)).abs() > 16)
+            .count();
+        assert_eq!(
+            lopsided, 0,
+            "{lopsided} pixels differ from their mirror image, so the mark is tilted"
+        );
+
+        let drawn: Vec<usize> = (0..height)
+            .map(|y| (0..width).filter(|&x| alpha(x, y) > 0).count())
+            .collect();
+        let first = drawn.iter().position(|&n| n > 0).expect("nothing is drawn");
+        let gap = first
+            + drawn[first..]
+                .iter()
+                .position(|&n| n == 0)
+                .expect("the mark runs off the bottom of the bitmap");
+        let below = &drawn[gap..];
+        let clear = below.iter().take_while(|&&n| n == 0).count();
+        assert!(
+            below[clear..].iter().any(|&n| n > 0),
+            "nothing is drawn under the crossbar, so there is no stem"
+        );
+        // Counted on any ink at all, so an anti-aliased edge is part of its bar and a row
+        // counted clear has nothing in it.
+        assert!(
+            clear >= 2,
+            "{clear} clear rows between the bars, so they touch as the old mark's did"
+        );
+        let stem = below[clear..].iter().copied().max().unwrap_or(0);
+        assert!(
+            drawn[first..gap].iter().copied().max().unwrap_or(0) > 2 * stem,
+            "the upper bar is not the wide one, so this is not a T"
         );
     }
 

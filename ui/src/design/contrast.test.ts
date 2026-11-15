@@ -1822,7 +1822,11 @@ describe("the chrome's text at the size it is drawn", () => {
       // one ink on five grounds, plus `wellMuted` and `well` reaching the card and the
       // raised bar. A glyph punched out of a filled tile is a pair nothing measured before
       // the Block card drew one.
-      expect(PROPERTIES.get(chrome.id)!.size).toBe(64);
+      //
+      // And it is 63 again, from 64: the wordmark's blend mode left on 2026-11-15, when the
+      // lockup stopped being an image of the old mark and became the mark and a word, and
+      // a word needs no blend to sit on its ground.
+      expect(PROPERTIES.get(chrome.id)!.size).toBe(63);
       expect(familyPairs(chrome)).toHaveLength(68);
     }
   });

@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * The mark, rendered: the two bars of section 15, the blend they are filled with, and the
- * glow whose opacity is the chrome's answer rather than the component's.
+ * The mark, rendered: the logo's tile and its two upright bars, the blend the bars are
+ * filled with, and the glow whose opacity is the chrome's answer rather than the component's.
  *
  * **Why this exists beside the two source scans rather than instead of them.**
  * `design/design-doc.test.ts` reads the geometry out of `Mark.tsx` as text and compares it
@@ -59,24 +59,48 @@ describe("the mark", () => {
   it("draws_the_asset_two_bars_once_and_uses_them_twice", () => {
     const { container } = render(<Mark />);
     const svg = container.querySelector("svg")!;
-    expect(svg.getAttribute("viewBox")).toBe("0 0 64 64");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 512 512");
 
-    // Two rectangles, not four. The blurred copy and the crisp one are the same geometry
-    // by construction, which is the whole reason the bars are a `<defs>` group: four
+    // Two bars, not four. The blurred copy and the crisp one are the same geometry by
+    // construction, which is the whole reason the bars are a `<defs>` group: four
     // rectangles holding two sets of identical numbers is a drift waiting for the day
     // somebody edits one pair.
-    const bars = [...container.querySelectorAll("rect")];
+    const bars = [...container.querySelectorAll("#tervin-mark-bars rect")];
     expect(bars).toHaveLength(2);
     expect(container.querySelectorAll("use")).toHaveLength(2);
-
-    // The stem first and the bar over it, which is the asset's own order and is what makes
-    // two rounded rectangles read as one letter rather than as a cross.
-    expect(bars.map((r) => r.getAttribute("width"))).toEqual(["11", "42"]);
-    expect(bars.map((r) => r.getAttribute("transform"))).toEqual([
-      "rotate(19 32.5 37)",
-      "rotate(-7 33 17.5)",
-    ]);
     for (const bar of bars) expect(bar.getAttribute("fill")).toBe("url(#tervin-mark-fill)");
+  });
+
+  it("stands_the_t_upright_with_the_crossbar_clear_of_the_stem", () => {
+    // What the logo of 2026-11-15 changed about the letter, as the element tree: the mark
+    // before it was the same two bars rotated, the crossbar by -7 degrees and the stem by
+    // 19, and crossing where they met.
+    const { container } = render(<Mark />);
+    const [crossbar, stem] = [...container.querySelectorAll("#tervin-mark-bars rect")];
+    const n = (rect: Element, name: string) => Number(rect.getAttribute(name));
+
+    for (const bar of [crossbar!, stem!]) expect(bar.getAttribute("transform")).toBeNull();
+    expect(n(crossbar!, "width")).toBeGreaterThan(n(stem!, "width"));
+    expect(
+      n(stem!, "y"),
+      "the stem starts inside the crossbar, which is the old mark's crossing",
+    ).toBeGreaterThan(n(crossbar!, "y") + n(crossbar!, "height"));
+    // Both bars centred on one axis, which is what upright means for a T.
+    expect(n(crossbar!, "x") + n(crossbar!, "width") / 2).toBe(n(stem!, "x") + n(stem!, "width") / 2);
+  });
+
+  it("sets_the_bars_on_the_logos_own_tile_under_every_chrome", () => {
+    // The tile is the logo's ground and not the chrome's: the design's light lockup draws
+    // the same near-black tile on a white page. So it is a literal where everything else
+    // in the mark is a token, and `design/accent.test.ts` holds that it is the only one.
+    const { container } = render(<Mark />);
+    const tile = container.querySelector("rect.tervin-mark-tile")!;
+    expect(tile, "the mark is drawn without its tile").toBeTruthy();
+    expect(tile.getAttribute("fill")).toBe("#060911");
+    expect(tile.getAttribute("stroke")).toBe("#1c2740");
+    // Under the bars rather than over them, which in SVG is before them.
+    const order = [...container.querySelector("svg")!.children].map((child) => child.tagName);
+    expect(order).toEqual(["defs", "rect", "g", "use"]);
   });
 
   it("names_the_product_once_in_the_lockup_and_not_twice", () => {
@@ -91,12 +115,12 @@ describe("the mark", () => {
   });
 
   it("takes_the_size_it_is_given_and_keeps_the_box_the_geometry_is_in", () => {
-    // The one prop. 16px is the size section 15 says the mark has to survive, and the
-    // viewBox is what makes that a scale rather than a redraw.
+    // The one prop. 16px is the smallest the product draws the mark at, and the viewBox
+    // is what makes that a scale rather than a redraw.
     const { container } = render(<Mark size={16} />);
     const svg = container.querySelector("svg")!;
     expect([svg.getAttribute("width"), svg.getAttribute("height")]).toEqual(["16", "16"]);
-    expect(svg.getAttribute("viewBox")).toBe("0 0 64 64");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 512 512");
   });
 
   it("blends_between_the_running_colour_and_whichever_accent_the_chrome_has", () => {
@@ -174,63 +198,100 @@ function rectsIn(svg: string): Array<Record<string, string>> {
 }
 
 describe("the mark against the asset it is drawn from", () => {
-  it("carries_the_twelve_numbers_and_the_two_rotations_the_brand_asset_declares", () => {
+  const geometry = (rect: Record<string, string>) =>
+    [rect.x, rect.y, rect.width, rect.height, rect.rx].join(" ");
+
+  function drawn(selector: string): string[] {
+    const { container } = render(<Mark />);
+    return [...container.querySelectorAll(selector)].map((rect) => {
+      const out: Record<string, string> = {};
+      for (const name of ["x", "y", "width", "height", "rx"]) {
+        out[name] = rect.getAttribute(name) ?? "";
+      }
+      return geometry(out);
+    });
+  }
+
+  it("carries_the_ten_numbers_the_brand_asset_declares_for_its_two_bars", () => {
     // **The asset is the authority for the component and for the document.**
     // `design/design-doc.test.ts` holds `docs/DESIGN.md`'s geometry table against
     // `Mark.tsx`, which makes the two agree with each other and says nothing about whether
     // either agrees with the file both were copied from. Nothing bound them until this: a
-    // redrawn asset would have left the component and the table agreeing on the old shape.
+    // redrawn asset would have left the component and the table agreeing on the old shape,
+    // which is what happened to the menu bar on 2026-11-15.
     //
-    // The asset draws the two bars twice, once inside the filtered group and once crisp,
+    // The asset draws the two bars twice, once inside the blurred group and once crisp,
     // and the component draws them once and uses them twice, so the asset's list is halved
     // before it is compared. That the two halves are identical is asserted first, because
     // an asset whose glow copy had drifted from its crisp one would otherwise be compared
-    // against whichever half came first.
-    const declared = rectsIn(asset());
-    expect(declared.length, "the brand asset no longer draws four rectangles").toBe(4);
-    const glow = [declared[0]!, declared[1]!];
-    const crisp = [declared[2]!, declared[3]!];
-    // The asset draws the bar first inside the glow group and the stem first outside it,
-    // which is a quirk of the file rather than a decision: a blur of two shapes is the same
-    // blur whichever order they went down in. So the two halves are compared as sets of
-    // geometry, keyed on the one attribute that tells the bars apart.
-    const geometry = (rect: Record<string, string>) =>
-      [rect.x, rect.y, rect.width, rect.height, rect.rx, rect.transform].join(" ");
-    expect([...glow].map(geometry).sort()).toEqual([...crisp].map(geometry).sort());
-
-    const { container } = render(<Mark />);
-    const drawn = [...container.querySelectorAll("rect")].map((rect) => {
-      const out: Record<string, string> = {};
-      for (const name of ["x", "y", "width", "height", "rx", "transform"]) {
-        out[name] = rect.getAttribute(name) ?? "";
-      }
-      return out;
-    });
+    // against whichever half came first. A bar is a rectangle the gradient fills, which
+    // is what tells the four of them from the tile's two.
+    const bars = rectsIn(asset()).filter((rect) => rect.fill?.startsWith("url("));
+    expect(bars.length, "the brand asset no longer draws its two bars twice").toBe(4);
+    const glow = bars.slice(0, 2).map(geometry);
+    const crisp = bars.slice(2).map(geometry);
+    expect(glow).toEqual(crisp);
+    for (const bar of bars) expect(bar.transform, "the asset's T is tilted").toBeUndefined();
 
     expect(
-      drawn.map(geometry).sort(),
+      drawn("#tervin-mark-bars rect"),
       `The mark and docs/superpowers/specs/assets/tervin-mark.svg have parted. The asset ` +
-        `is the authority: it is what section 15 of the specification points at, what ` +
-        `docs/DESIGN.md's geometry table was written from, and what the app icon is ` +
-        `rendered from. A component that has drifted from it is a second mark.`,
-    ).toEqual([...crisp].map(geometry).sort());
-
-    // And the stem is still first in the component, which the sorted comparison above
-    // deliberately cannot see. The order is what makes two rectangles read as one letter.
-    expect(drawn.map((rect) => rect.width)).toEqual(["11", "42"]);
+        `is the authority: it is the logo, what docs/DESIGN.md's geometry table was written ` +
+        `from, and what the app icon and the menu bar's template image are drawn from. A ` +
+        `component that has drifted from it is a second mark.`,
+    ).toEqual(crisp);
   });
 
-  it("blends_across_the_same_two_stop_offsets_the_asset_does", () => {
-    // The offsets and not the colours: the asset writes the design's two hexes, because a
-    // standalone file cannot read a custom property, and the component writes the two
-    // chrome tokens those hexes are the Glow values of. What has to match is the shape of
-    // the blend, which is where each stop sits along it.
-    const stops = [...asset().matchAll(/<stop offset="([\d.]+)"/g)].map(([, offset]) => offset);
-    expect(stops, "the brand asset no longer declares a two-stop gradient").toEqual(["0", "1"]);
+  it("draws_the_tile_at_the_edge_the_brand_asset_draws_it_at", () => {
+    // The asset draws the tile as two rectangles, a fill and a 2-unit hairline inset by
+    // one so its outer edge is the fill's. The component draws the hairline's rectangle
+    // once with both paints, which covers the same pixels, so that is the one compared.
+    const edge = rectsIn(asset()).filter((rect) => rect.stroke !== undefined);
+    expect(edge.length, "the brand asset no longer draws one tile edge").toBe(1);
+    expect(drawn("rect.tervin-mark-tile")).toEqual(edge.map(geometry));
 
     const { container } = render(<Mark />);
-    expect([...container.querySelectorAll("stop")].map((s) => s.getAttribute("offset"))).toEqual(
-      stops,
+    const tile = container.querySelector("rect.tervin-mark-tile")!;
+    expect(tile.getAttribute("stroke")).toBe(edge[0]!.stroke);
+    expect(tile.getAttribute("stroke-width")).toBe(edge[0]!["stroke-width"]);
+    const fill = rectsIn(asset()).find((rect) => rect.fill?.startsWith("#"));
+    expect(tile.getAttribute("fill")).toBe(fill?.fill);
+  });
+
+  it("runs_the_blend_along_the_asset_own_line_between_its_first_stop_and_its_last", () => {
+    // The line and the ends, and not the colours or the middle. The asset writes the
+    // logo's three hexes, because a standalone file cannot read a custom property, and the
+    // component writes the two chrome tokens its blend runs between: no chrome token
+    // carries the asset's middle blue, so the component does not draw a middle stop, and
+    // that is a difference from the logo this test states rather than hides. What has to
+    // match is where the blend starts and ends across the letter, which is what makes the
+    // crossbar and the stem one gradient rather than two.
+    const declared = /<linearGradient\b([^>]*)>/.exec(asset())![1]!;
+    const attribute = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(declared)?.[1];
+    const offsets = [...asset().matchAll(/<stop offset="([\d.]+)"/g)].map(([, offset]) => offset);
+    expect(offsets, "the brand asset no longer declares three stops").toEqual(["0", ".55", "1"]);
+
+    const { container } = render(<Mark />);
+    const gradient = container.querySelector("linearGradient")!;
+    for (const name of ["x1", "y1", "x2", "y2", "gradientUnits"]) {
+      expect(gradient.getAttribute(name), `the blend's ${name}`).toBe(attribute(name));
+    }
+    expect([...container.querySelectorAll("stop")].map((s) => s.getAttribute("offset"))).toEqual([
+      offsets[0],
+      offsets[offsets.length - 1],
+    ]);
+  });
+
+  it("blurs_the_glow_by_the_asset_own_radius_and_holds_it_at_the_asset_own_strength", () => {
+    // The chrome's token decides whether the glow shows at all; this is what it shows
+    // when it does. The asset's figures are the ceiling the token scales.
+    const blur = /<feGaussianBlur stdDeviation="([\d.]+)"/.exec(asset())![1];
+    const strength = /<g filter="[^"]*" opacity="([\d.]+)"/.exec(asset())![1];
+
+    const { container } = render(<Mark />);
+    expect(container.querySelector("feGaussianBlur")!.getAttribute("stdDeviation")).toBe(blur);
+    expect(container.querySelector(".tervin-mark-glow use")!.getAttribute("opacity")).toBe(
+      strength,
     );
   });
 });

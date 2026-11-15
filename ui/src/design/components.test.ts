@@ -229,12 +229,9 @@ describe("the control heights, which is one closed set and not an open one", () 
     // - **`--review-dock-h`, 172px.** Above the scale, like the stat chip and the chart in
     //   the Glow sheet, and for the same kind of reason: four `.list-row`s and part of a
     //   fifth, where the part of the fifth is what tells a reader the band scrolls.
-    // - **`--wordmark-h`, 34px.** The one entry here that is not a band at all: it is the
-    //   height an *image* is drawn at, the design's own figure for the logotype in the top
-    //   bar. It falls between the form rung and the search pill and is neither, and a
-    //   seventh rung carrying it would put a logotype's dimension in the set every button
-    //   in the product chooses from. It is a token rather than a literal at `.wordmark` for
-    //   the reason `--topbar-h` is one: the number is argued in `:root` and read once.
+    // - **`--wordmark-h`, 34px, was here and has left.** It was the height the old lockup
+    //   image was drawn at. The lockup is the mark and the word now, the mark at the
+    //   lockup's own `--h-32` and the word on the type scale, so nothing reads a 34.
     //
     // `--review-tree-w`, `--inspector-w` and `--handle-w` are widths and are not in the
     // range this is about; `--topbar-h` is absent because it reads a rung and so is not a
@@ -244,7 +241,6 @@ describe("the control heights, which is one closed set and not an open one", () 
       "--panelheader-h": 38,
       "--keyhint-h": 32,
       "--review-dock-h": 172,
-      "--wordmark-h": 34,
     };
 
     const declared: Array<{ name: string; px: number }> = [];
@@ -971,10 +967,10 @@ describe("teal as text", () => {
       // **`.lockup` was the second and has left.** It was the product's own name set in
       // the accent, the single place on screen where the colour was an identity rather
       // than a state or a destination, and what it coloured was the word `tervin` beside
-      // the mark. The wordmark is the design's own image now, so the declaration painted
-      // nothing that renders and went with the text. The identity reading did not go with
-      // it: the accent is the far stop of the mark's own gradient, which
-      // `design/accent.test.ts` holds.
+      // the mark. The word is back beside the mark since 2026-11-15 and is set in the ink
+      // rather than the accent, as the logo's own lockup draws it, so `.lockup` is still
+      // not on this list. The identity reading is the far stop of the mark's own gradient,
+      // which `design/accent.test.ts` holds.
       //
       // `.run-glyph` is the second and it is the only one of the four that the discipline
       // names outright: **a prompt glyph** is one of the six entries on spec 20.8's own
@@ -1468,8 +1464,8 @@ describe("the section title, which is the fourth type role", () => {
   });
 });
 
-describe("the one colour a component writes that is not a token", () => {
-  it("is_the_chrome_swatch_and_the_native_colour_inputs_own_fallback", () => {
+describe("the colours a component writes that are not tokens", () => {
+  it("are_the_logos_own_tile_and_the_native_colour_inputs_own_fallback", () => {
     // Spec 20.4's grep, as an assertion. A component that writes a colour literal is a
     // component whose colour cannot move when a chrome does — so each one has to be here
     // with the reason it is not a token.
@@ -1495,7 +1491,16 @@ describe("the one colour a component writes that is not a token", () => {
       // something when the field holds a half-typed value. It is the control's own
       // format and its own fallback rather than a design colour, and it is annotated at
       // the call site.
-    ).toEqual(["components/ThemeEditor.tsx #000000"]);
+      //
+      // The mark's two are its tile: the logo's own near-black ground and the hairline
+      // around it, which the design draws identically on a dark page and a light one. A
+      // tile that moved with the chrome would not be the logo's. `accent.test.ts` holds
+      // that the mark writes no third, and that its bars still take the chrome.
+    ).toEqual([
+      "components/Mark.tsx #060911",
+      "components/Mark.tsx #1c2740",
+      "components/ThemeEditor.tsx #000000",
+    ]);
   });
 });
 
