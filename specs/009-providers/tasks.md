@@ -21,7 +21,7 @@ Nothing here adds a command, reshapes one, or handles a key's value. It can proc
 review of Phase 2 is pending. T002 to T004 are written against the wire types in plan.md,
 Design; if the review reshapes them, these move with it.
 
-- [ ] T001 [US1] Provider table. Tests first, in `crates/agent-runtime/src/models.rs`:
+- [x] T001 [US1] Provider table. Tests first, in `crates/agent-runtime/src/models.rs`:
   `every_registered_runtime_belongs_to_exactly_one_provider` (build `RuntimeRegistry::new(None)`,
   take every `runtime_id` plus every `GENERIC_AGENTS` id, and assert each maps through
   `provider_of` to one provider or is in `OWN_CONFIGURATION`);

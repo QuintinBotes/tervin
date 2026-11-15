@@ -959,6 +959,18 @@ enumeration lists it as its own call site for that reason. The same argument dec
 built-in endpoint is `local-<port>`, because an id reaches `agents.toml`, a Thread's `runtime_id`
 and every table keyed on one.
 
+### A provider is a row in one table, and an agent that chooses its own is in none
+
+`agent-runtime/src/models.rs` says whose models a runtime reaches: five providers, Anthropic,
+OpenAI, Google, Meta and Local, each with the *name* of its key variable, its CLI and the one route
+a test may ask, and `provider_of` from a runtime id to one of them. It lives beside the runtime ids
+for the reason `tier_for` asks the registry: a second copy of the ids is a second answer. `None` is
+an answer rather than a gap. Aider, OpenCode, Cursor Agent and Copilot pick a provider in their own
+configuration, which Tervin does not read, so they sit in `OWN_CONFIGURATION` and under no row; an
+ACP agent the user added is in neither, whatever its name starts with. A unit test fails the build
+when a registered runtime is in both or in neither. Google's route is the Gemini API's public
+reference and has not been observed from this machine.
+
 ### The hook client is the same binary
 
 Tervin's `PreToolUse` hook is Tervin itself, invoked as `tervin --tervin-hook <socket>`, and
