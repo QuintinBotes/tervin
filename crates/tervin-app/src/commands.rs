@@ -9837,8 +9837,11 @@ fn save_notebook(
 ///
 /// What comes back is `target` in the directory the walk ended holding, by the kernel's
 /// name for it, and [`replace_beside`] asks [`inside_tervin`] again about the directory
-/// it opens there. Before that, the walk asks where it ended: `.tervin` can be renamed
-/// out of the project while it is held, and everything made below it then goes with it.
+/// it opens there. Before that, the walk asks where every directory it holds is, and
+/// not only the last: `.tervin` can be renamed out of the project while it is held,
+/// everything made below it then goes with it, and the last can be moved back in alone.
+/// A directory the walk makes is opened only if it is still the one `fstatat` found
+/// there, so the walk never goes on through one put at that name in the meantime.
 ///
 /// Each directory the walk makes, `.tervin` itself included, is recorded the moment
 /// `mkdirat` succeeds, with the device and inode `fstatat` finds at that name straight
@@ -9951,12 +9954,25 @@ fn notebook_directory_inside_after(
             at.push(name);
             let name_c = c_string(name, &at)?;
             let parent = chain.len() - 1;
+            let mut made_as = None;
             if make(&chain[parent], &name_c, &at)? {
                 let id = identity(&chain[parent], &name_c);
+                made_as = id.as_ref().ok().copied();
                 made.push((parent, name_c.clone(), at.clone(), id));
                 interference(WalkMoment::Made);
             }
             let next = open(&chain[parent], &name_c, &at)?;
+            // What was opened is what was made, or the walk would go on through a directory
+            // put at that name while Tervin's went wherever it was moved.
+            if made_as.is_some_and(|made_as| identity(&next, c".").ok() != Some(made_as)) {
+                return Err(CommandError::new(
+                    "notebook_not_written",
+                    format!(
+                        "{} was replaced after Tervin made it. Nothing was written.",
+                        at.display()
+                    ),
+                ));
+            }
             chain.push(next);
             // `.tervin`, asked where it is before anything is made below it.
             if parent == 0 {
@@ -9976,19 +9992,34 @@ fn notebook_directory_inside_after(
     interference(WalkMoment::Ended);
 
     // `.tervin` was inside when it was asked, and can have been renamed away since; the
-    // directories made after that are then outside. A walk that failed is undone too,
-    // wherever it is, because a refused save keeps nothing it made.
-    let ended = chain[1..].last().map(held_directory_path);
-    let why = match ended {
-        Some(Err(e)) => format!("The directory for {handle} could not be found again ({e})"),
-        Some(Ok(real)) if !inside_tervin(root, &real) => format!(
-            "The directory for {handle} is now {}, outside the project's .tervin/",
+    // directories made after that are then outside. So every directory held below the
+    // project is asked again, and not only the last: one moved out takes what was made in
+    // it along, and the last can be moved back in on its own. A walk that failed is undone
+    // too, wherever it is, because a refused save keeps nothing it made.
+    let mut away = None;
+    let mut ended = None;
+    let mut asked = root.to_path_buf();
+    for (dir, name) in chain[1..].iter().zip(below_root) {
+        asked.push(name);
+        match held_directory_path(dir) {
+            Ok(real) if inside_tervin(root, &real) => ended = Some(real),
+            place => {
+                away = Some((asked, place));
+                break;
+            }
+        }
+    }
+    let why = match away {
+        Some((asked, Err(e))) => format!("{} could not be found again ({e})", asked.display()),
+        Some((asked, Ok(real))) => format!(
+            "{} is now {}, outside the project's .tervin/",
+            asked.display(),
             real.display()
         ),
-        ended => {
+        None => {
             let refused = match (walked, ended) {
                 (Err(e), _) => e,
-                (Ok(()), Some(Ok(real))) => {
+                (Ok(()), Some(real)) => {
                     let resolved = real.join(target.file_name().unwrap_or_default());
                     let link = std::fs::symlink_metadata(&resolved)
                         .is_ok_and(|m| m.file_type().is_symlink());
@@ -9998,7 +10029,7 @@ fn notebook_directory_inside_after(
                     refuse(format!("{handle} is a symbolic link"))
                 }
                 // A walk that held nothing below the project ended nowhere under `.tervin`.
-                (Ok(()), _) => outside(),
+                (Ok(()), None) => outside(),
             };
             // Nothing was made and nothing moved, so the refusal is the whole account.
             if made.is_empty() {
@@ -14640,6 +14671,96 @@ mod tests {
         assert!(
             refused.message.contains("Nothing was written"),
             "{refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_made_outside_refuses_the_save_even_when_the_last_one_is_moved_back_in() {
+        // Round 5's F5: `.tervin` is renamed out after it is asked, the walk makes
+        // `notebooks/new` there, and then a new `.tervin/notebooks` is made in the project
+        // and only `new` moved into it. The last directory is inside again; the
+        // `notebooks` Tervin made is not, and `.tervin` never came back.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir(&tervin).unwrap();
+        let moved = outside.join("moved");
+
+        let refused = notebook_directory_inside_after(
+            &project,
+            &tervin.join("notebooks/new/plan.md"),
+            "notebooks/new/plan.md",
+            |moment| match moment {
+                WalkMoment::TervinHeld => std::fs::rename(&tervin, &moved).unwrap(),
+                WalkMoment::Made => {}
+                WalkMoment::Ended => {
+                    std::fs::create_dir_all(tervin.join("notebooks")).unwrap();
+                    let new = tervin.join("notebooks/new");
+                    std::fs::rename(moved.join("notebooks/new"), new).unwrap();
+                }
+            },
+        );
+
+        let refused =
+            refused.expect_err("a save that made a directory outside the project was accepted");
+        let notebooks = moved.join("notebooks");
+        assert!(
+            !notebooks.exists() && refused.message.contains(&notebooks.display().to_string()),
+            "the directory Tervin made outside is not removed and named: {refused:?}"
+        );
+        // `new` was made there too, and is no longer at that name to be checked.
+        assert!(
+            refused.message.contains(&format!(
+                "{} (it could not be identified again",
+                notebooks.join("new").display()
+            )),
+            "{refused:?}"
+        );
+        assert!(
+            refused.message.contains(&moved.display().to_string()),
+            "the refusal does not say where .tervin went: {refused:?}"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_directory_swapped_in_where_one_was_made_is_not_walked_through() {
+        // F5's second half: `notebooks` is made inside, then renamed out of the project
+        // and another real directory made at its name before the walk opens it. Every
+        // directory the walk then holds is inside; the one Tervin made is not.
+        let project_dir = tempfile::tempdir().unwrap();
+        let sibling_dir = tempfile::tempdir().unwrap();
+        let project = scratch(&project_dir);
+        let outside = scratch(&sibling_dir);
+        let tervin = project.join(".tervin");
+        std::fs::create_dir(&tervin).unwrap();
+        let notebooks = tervin.join("notebooks");
+        let taken = outside.join("taken");
+
+        let refused = notebook_directory_inside_after(
+            &project,
+            &notebooks.join("plan.md"),
+            "notebooks/plan.md",
+            |moment| {
+                if let WalkMoment::Made = moment {
+                    std::fs::rename(&notebooks, &taken).unwrap();
+                    std::fs::create_dir(&notebooks).unwrap();
+                }
+            },
+        );
+
+        let refused =
+            refused.expect_err("a walk through a directory Tervin did not make was accepted");
+        assert!(taken.is_dir() && notebooks.is_dir());
+        assert!(
+            refused.message.contains(&format!(
+                "{} (that name now holds something Tervin did not make",
+                notebooks.display()
+            )),
+            "the directory Tervin made and lost is not reported: {refused:?}"
         );
     }
 
