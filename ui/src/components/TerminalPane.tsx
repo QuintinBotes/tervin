@@ -2030,9 +2030,13 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   try {
-    // The cards first, as the terminal output they were read from, so a relaunch restores the
-    // finished commands as well as the grid; they are no longer in the buffer to serialise.
-    return cardsAsAnsi(handles.history.cards(), lines) + handles.serialize.serialize({ scrollback: lines });
+    // The cards go first, as the terminal output they were read from, so a relaunch restores the
+    // finished commands as well as the grid; they are no longer in the buffer to serialise. The
+    // bound is on the two together: the grid, being the newest, takes its share first, and the
+    // screen's own rows are always written, so its scrollback is the bound less them.
+    // shortcut: a bound below the pane's height is exceeded by the difference; every caller passes 2,000.
+    const grid = handles.serialize.serialize({ scrollback: Math.max(0, lines - handles.term.rows) });
+    return cardsAsAnsi(handles.history.cards(), Math.max(0, lines - grid.split("\r\n").length)) + grid;
   } catch {
     // Serialising is a convenience, and a renderer in an odd state must not be able to
     // stop the session from being saved at all.

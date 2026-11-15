@@ -1631,4 +1631,28 @@ describe("spec 049: the release in a mounted pane", () => {
     await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
     expect(historyCards(PANE)[0]!.lines.map((row) => row.map((r) => r.text).join(""))).toEqual(["after"]);
   });
+
+  it("the_saved_history_holds_its_line_bound_across_cards_and_grid", async () => {
+    holdReleases(false);
+    await mounted();
+    const lines = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\r\n");
+    // Sixty finished lines in a card, then a running command's forty rows in the grid.
+    output(
+      fastCommand("seq 60", lines(60, "done")) +
+        PROMPT_START +
+        PROMPT +
+        PROMPT_END +
+        "seq 40\r\n" +
+        COMMAND_START +
+        lines(40, "running") +
+        "\r\n",
+    );
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    await waitFor(() => expect(buffer()).toContain("running 40"));
+    const saved = serialisePane(PANE, 50)!;
+    expect(saved.split("\r\n").length).toBeLessThanOrEqual(50);
+    // What the bound keeps is the newest: the grid whole, then the card's last lines.
+    expect(saved).toContain("running 1\r\n");
+    expect(saved).toContain("done 60");
+  });
 });
