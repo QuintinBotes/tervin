@@ -21,7 +21,10 @@ jobs:
     # macOS because that is the platform Tervin is tested on, and because the PTY
     # tests drive the real vim and less that ship with it. Running them on Linux
     # would be testing a different terminal.
-    runs-on: macos-14
+    # macos-15, not macos-14: from 2026-11 GitHub refuses the macos-14 label with "The
+    # configuration 'macos-14-arm64-us-xl' is not supported", and every macOS job was
+    # cancelled within a second of starting, before a step ran.
+    runs-on: macos-15
     steps:
       # Every `uses:` in this file names a commit, not a tag. A third-party action runs
       # with this repository's token in this repository's checkout, and a tag is a
@@ -302,7 +305,7 @@ jobs:
     # changed" about a display, which is the kind of red people learn to skip. Read a
     # refusal as "these pictures are not comparable here", and see SECURITY.md for
     # what could then be claimed and what could not.
-    runs-on: macos-14
+    runs-on: macos-15
     # Generous enough for a cold Tauri build of the whole workspace, short enough that a
     # window which never appears does not hold a macOS runner for the six-hour default.
     # The run itself is about twenty seconds warm on a developer's machine.
@@ -424,7 +427,7 @@ jobs:
   bundle:
     # Proves the thing users actually install still builds. Not gated on the other
     # jobs: a bundling break is worth knowing about even when a test fails.
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # See the `rust` job for why this is the action's `v1` with the toolchain named
