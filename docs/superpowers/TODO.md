@@ -41,6 +41,9 @@ its own `tasks.md`:
   copy taken 2026-11-15, keeps unknown distribution kinds and entries missing fields, and fetches
   nothing. The fetch, its `OUTBOUND` row and the IPC are blocked on the review briefed in
   `specs/033-protocol-currency/reviews/us5-registry.md`; the picker waits for spec 048.
+- [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
+  `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
+  registry copy. Neither agent was run.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until

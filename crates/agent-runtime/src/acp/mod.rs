@@ -130,8 +130,8 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             runtime_id: "gemini-acp".into(),
             display_name: "Gemini CLI".into(),
             binary: "gemini".into(),
-            // Gemini CLI speaks ACP behind an experimental flag.
-            args: vec!["--experimental-acp".into()],
+            // The ACP registry's flag for Gemini, which replaced `--experimental-acp`.
+            args: vec!["--acp".into()],
             note: "Structured integration over the Agent Client Protocol. Tervin Rules \
                    gate every action the agent asks about."
                 .into(),
@@ -150,13 +150,16 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
         AcpAgentSpec {
             runtime_id: "claude-code-acp".into(),
             display_name: "Claude Code (ACP)".into(),
-            binary: "claude-code-acp".into(),
+            // The renamed bridge's binary. The runtime id stays, because profiles and the
+            // Ledger already carry it.
+            binary: "claude-agent-acp".into(),
             args: Vec::new(),
             note: "Claude Code through its ACP bridge. Unlike the direct adapter, this \
                    route gives Tervin a real pre-execution gate, at the cost of going \
                    through a third-party bridge."
                 .into(),
-            install_hint: "Install the bridge (`npm i -g @zed-industries/claude-code-acp`).".into(),
+            install_hint: "Install the bridge (`npm i -g @agentclientprotocol/claude-agent-acp`)."
+                .into(),
         },
     ]
 }
@@ -2543,7 +2546,7 @@ mod tests {
             .into_iter()
             .find(|a| a.binary == "gemini")
             .expect("no gemini entry");
-        assert!(gemini.args.iter().any(|a| a == "--experimental-acp"));
+        assert!(gemini.args.iter().any(|a| a == "--acp"));
     }
 
     // --- the filesystem boundary ------------------------------------------------
