@@ -118,11 +118,8 @@ fn git(root: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().into()
 }
 
-#[test]
-fn preview_fetches_before_naming_the_tip_and_launch_checks_out_that_exact_commit() {
-    if !git_service::GitService::new().is_available() {
-        return;
-    }
+/// A clone tracking `upstream/main`, with one commit upstream that it has not fetched.
+fn behind_its_upstream() -> (Fixture, Fixture, String, String) {
     let upstream = Fixture::new();
     let f = Fixture::new();
     f.git(&[
@@ -134,19 +131,66 @@ fn preview_fetches_before_naming_the_tip_and_launch_checks_out_that_exact_commit
     f.git(&["fetch", "upstream"]);
     f.git(&["branch", "--set-upstream-to=upstream/main", "main"]);
     let old = f.git(&["rev-parse", "upstream/main"]);
-    upstream.commit("fetched");
+    upstream.commit("not fetched yet");
     let tip = upstream.git(&["rev-parse", "HEAD"]);
     assert_ne!(old, tip, "fixture must need a fetch");
+    (upstream, f, old, tip)
+}
+
+#[test]
+fn a_launch_preview_runs_no_fetch() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let (_upstream, f, old, _tip) = behind_its_upstream();
+    let preview = f.preview(&f.draft());
+    assert_eq!(
+        f.git(&["rev-parse", "upstream/main"]),
+        old,
+        "the preview moved a tracking ref, so it reached the remote"
+    );
+    assert_eq!(preview.view.base_sha, old);
+    assert!(
+        preview.view.fetch_note.contains("does not fetch"),
+        "the preview does not say its base is as last fetched: {}",
+        preview.view.fetch_note
+    );
+}
+
+#[test]
+fn a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved() {
+    if !git_service::GitService::new().is_available() {
+        return;
+    }
+    let (_upstream, f, _old, tip) = behind_its_upstream();
     let draft = f.draft();
-    let preview = f.preview(&draft);
-    assert_eq!(preview.view.base_sha, tip, "preview read before fetching");
-    upstream.commit("later");
-    f.git(&["fetch", "upstream"]);
-    assert_ne!(
+    let stale = f.preview(&draft);
+    let refused = attempt_launch(
+        &f.board,
+        &f.ledger,
+        &git_service::GitService::new(),
+        &stale,
+        |_| -> Result<(), tervin_app::commands::CommandError> {
+            panic!("an agent was started on a base the person was not shown")
+        },
+    )
+    .err()
+    .expect("a launch whose base moved under its fetch went ahead");
+    assert_eq!(refused.code, "stale_preview");
+    assert_eq!(
         f.git(&["rev-parse", "upstream/main"]),
         tip,
-        "fixture must move after preview"
+        "the launch did not fetch"
     );
+    assert!(
+        !Path::new(&stale.view.worktree).exists(),
+        "a refused launch left a checkout"
+    );
+    assert!(f.ledger.all_runs().unwrap().is_empty());
+
+    // The refusal claimed nothing, so the same Task previews again, on the tip this time.
+    let preview = f.preview(&draft);
+    assert_eq!(preview.view.base_sha, tip);
     let started = attempt_launch(
         &f.board,
         &f.ledger,

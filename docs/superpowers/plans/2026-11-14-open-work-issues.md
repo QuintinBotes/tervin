@@ -42,7 +42,7 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H10 | #154 A "this workspace" grant ignores the directory and the agent | bug, security | US5.1 |
 | H11 | #155 Deleting the newest ledger rows still verifies as intact | bug, security | US5.2 |
 | H12 | #156 Reverting a hunk by index can discard a different hunk | bug | US5.3 |
-| H13 | #157 Previewing a launch runs `git fetch --all`, absent from the outbound list | bug, honesty | US6.1 |
+| H13 | ~~#157 Previewing a launch runs `git fetch --all`, absent from the outbound list~~ **(fixed: the launch fetches, the preview does not, and the fetch is listed)** | bug, honesty | US6.1 |
 | H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded | bug | US6.2, US6.3 |
 | H15 | #159 One blocked PTY write freezes every pane on the daemon connection | bug | US7.1 |
 | H16 | Synchronized output can be held forever and grow without limit **(built, unreviewed)** | bug | US7.2 |
