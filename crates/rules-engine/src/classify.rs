@@ -135,6 +135,28 @@ const GIT_FLAGS_READ: [&str; 14] = [
     "worktree", "stash", "reflog", "gc", "prune",
 ];
 
+/// The environment variables git runs as a program, or runs programs from: a command line
+/// (`GIT_SSH_COMMAND`, the pagers and editors, of which `PAGER`, `EDITOR` and `VISUAL` are
+/// git's fallbacks), a program (`GIT_SSH`, the askpass helpers, `GIT_EXTERNAL_DIFF`,
+/// `GIT_PROXY_COMMAND`), or a directory (`GIT_EXEC_PATH`, where git finds its
+/// subcommands, and `GIT_TEMPLATE_DIR`, whose hooks a new repository is given).
+const GIT_PROGRAM_VARIABLES: [&str; 14] = [
+    "GIT_SSH_COMMAND",
+    "GIT_SSH",
+    "GIT_PAGER",
+    "PAGER",
+    "GIT_EDITOR",
+    "GIT_SEQUENCE_EDITOR",
+    "EDITOR",
+    "VISUAL",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GIT_PROXY_COMMAND",
+    "GIT_EXEC_PATH",
+    "GIT_TEMPLATE_DIR",
+];
+
 /// Whether `arg` is git's long option `long`: whole, with a value after `=`, or cut short,
 /// which git's option parser accepts wherever the cut is unique. `git reset --har` is a
 /// hard reset. A cut that is not unique is an error in git and asks here, which costs
@@ -1241,6 +1263,31 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                      read."
                         .to_string(),
                 );
+            }
+            // A variable git runs as a program, set on the line, is asked about as
+            // `-c core.sshCommand=…` is, and a command line in its value is read as that
+            // one's is. `GIT_DIR` and `GIT_WORK_TREE` are not here: they name a repository,
+            // whose own configuration can name a program as it can for `git -C dir`, and
+            // Tervin reads that configuration for neither.
+            if out
+                .named
+                .iter()
+                .any(|n| GIT_PROGRAM_VARIABLES.contains(&n.as_str()))
+            {
+                unread(
+                    out,
+                    "Sets a variable git runs as a program, which Tervin does not read."
+                        .to_string(),
+                );
+                for (name, value) in &seg.env {
+                    if GIT_PROGRAM_VARIABLES.contains(&name.as_str())
+                        && !matches!(name.as_str(), "GIT_EXEC_PATH" | "GIT_TEMPLATE_DIR")
+                    {
+                        for inner in split_segments(value) {
+                            expand_one(inner, depth + 1, budget, out);
+                        }
+                    }
+                }
             }
         }
         _ => {}
@@ -3210,6 +3257,58 @@ mod tests {
             "git checkout -b topic",
             "git switch -c topic",
             "git reset --soft HEAD~1",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn an_environment_variable_that_makes_git_run_a_program_is_asked_about() {
+        // Left after review round 5: what `-c core.sshCommand=…` or `-c core.pager=…`
+        // asks about, set through the environment on the same line, was Low.
+        for cmd in [
+            "GIT_SSH_COMMAND='ssh -i key' git fetch",
+            "GIT_SSH=/tmp/x git fetch",
+            "GIT_PAGER=cat git log",
+            "PAGER=less git log",
+            "GIT_EDITOR=vim git commit",
+            "EDITOR=vim git commit",
+            "VISUAL=vim git commit --amend",
+            "GIT_SEQUENCE_EDITOR=true git rebase -i main",
+            "GIT_EXTERNAL_DIFF=/tmp/x git diff",
+            "GIT_ASKPASS=/tmp/x git fetch",
+            "SSH_ASKPASS=/tmp/x git fetch",
+            "GIT_PROXY_COMMAND=/tmp/x git fetch",
+            "GIT_EXEC_PATH=/tmp/x git status",
+            "GIT_TEMPLATE_DIR=/tmp/t git init",
+            "env GIT_PAGER=cat git log",
+            "export GIT_PAGER=cat; git log",
+            "export GIT_SSH_COMMAND='ssh -i key'; git push origin main",
+            "bash -c 'GIT_PAGER=cat git log'",
+            "nice env GIT_EDITOR=vim git commit",
+            "GIT_PAGER=cat command git log",
+        ] {
+            at_least_high(cmd);
+        }
+        // A command line in the value is read as `-c`'s is.
+        for (line, inside) in [
+            ("GIT_SSH_COMMAND='rm -rf ~' git fetch", "rm -rf ~"),
+            (
+                "GIT_SEQUENCE_EDITOR='rm -rf ~' git rebase -i main",
+                "rm -rf ~",
+            ),
+            ("env GIT_PAGER='rm -rf ~' git log", "rm -rf ~"),
+        ] {
+            as_risky_as(line, inside);
+        }
+        // `GIT_DIR` and `GIT_WORK_TREE` name a repository and its files, not a program.
+        for cmd in [
+            "GIT_DIR=.git git status",
+            "GIT_WORK_TREE=. git status",
+            "GIT_DIR=.git GIT_WORK_TREE=. git log",
+            "git --no-pager log",
+            "echo $GIT_PAGER",
+            "PAGER=less man git",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
