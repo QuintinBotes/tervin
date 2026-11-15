@@ -1021,6 +1021,16 @@ deadline: the existing ones wait as long as git does.
 `a_checkpoint_holds_the_tracked_and_untracked_files_and_touches_nothing_git_status_can_see` holds
 the byte-identity of status, stash, branches, `HEAD` and the index file before and after.
 
+**The refs leave with the worktree and stay with a kept one.** `work::remove_thread_worktree` is
+the one place a Thread's checkout is removed: `git worktree remove` without `--force`, then every
+ref under the Thread's prefix, before any caller deletes the branch. `thread_stop`, a failed
+`thread_start`, a placement undone, the verdict's cleanup, archive and a failed Task launch all
+reach it, and
+`no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints` fails on a
+`remove_worktree` call anywhere else in `tervin-app/src`. The Thread is read off the directory's
+name, which both creators set to the Thread id; a refusal from git keeps the checkout and so keeps
+its refs.
+
 ### Who a commit here would be signed with, and why git is asked rather than read
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the

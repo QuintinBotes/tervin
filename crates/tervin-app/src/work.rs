@@ -1594,6 +1594,29 @@ fn squash_for_verdict(
     }))
 }
 
+/// The one way a Thread's worktree is removed: `git worktree remove` without
+/// `--force`, then the Thread's checkpoint refs, so they leave with the checkout and
+/// stay with a kept one. Callers delete the branch afterwards, if they do.
+///
+/// The Thread is the directory's name: `place_thread` and a Task launch both cut the
+/// checkout as `<worktrees_dir>/<thread-id>`, and `delete_checkpoints` refuses a name
+/// that is not one ref component, so a directory named otherwise deletes nothing.
+pub(crate) fn remove_thread_worktree(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &Path,
+) -> std::result::Result<(), git_service::GitError> {
+    git.remove_worktree(repo, path, false)?;
+    if let Some(thread) = path.file_name().and_then(|name| name.to_str()) {
+        // The checkout is gone either way; a ref left behind is a listing nobody
+        // reads, so it is logged rather than reported as a failed removal.
+        if let Err(e) = git.delete_checkpoints(repo, thread) {
+            tracing::warn!(thread, error = %e, "checkpoint refs outlived their worktree");
+        }
+    }
+    Ok(())
+}
+
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
@@ -1613,14 +1636,13 @@ fn cleanup_approved(
     unchanged()?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    git.remove_worktree(&merged.repo, &merged.path, false)
-        .map_err(|e| {
-            format!(
-                "Worktree {} and branch {} were kept: {e}",
-                merged.path.display(),
-                merged.branch
-            )
-        })?;
+    remove_thread_worktree(git, &merged.repo, &merged.path).map_err(|e| {
+        format!(
+            "Worktree {} and branch {} were kept: {e}",
+            merged.path.display(),
+            merged.branch
+        )
+    })?;
     unchanged()?;
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
@@ -4002,7 +4024,7 @@ pub fn attempt_launch<T>(
             if let Some(worktree) = created {
                 // Git owns the dirty-work refusal. A failed runtime may have written
                 // before refusing, so never force-delete this checkout or its branch.
-                if let Err(e) = git.remove_worktree(&worktree.repo, &worktree.path, false) {
+                if let Err(e) = remove_thread_worktree(git, &worktree.repo, &worktree.path) {
                     message.push_str(&format!(
                         " Worktree kept at {}: {e}",
                         worktree.path.display()
@@ -4331,6 +4353,39 @@ with open(sys.argv[1], 'a') as lock:
         assert!(
             blocked,
             "a different host's Spec lock was bypassed through a database alias"
+        );
+    }
+
+    #[test]
+    fn no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints() {
+        // Split so this test's own text is not a call it finds.
+        let needle = concat!(".remove_", "worktree(");
+        fn walk(dir: &Path, found: &mut Vec<(PathBuf, usize)>, needle: &str) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, found, needle);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let calls = text.matches(needle).count();
+                    if calls > 0 {
+                        found.push((path, calls));
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+            needle,
+        );
+        let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/work.rs");
+        assert_eq!(
+            found,
+            [(work, 1)],
+            "a Thread worktree removed anywhere but `remove_thread_worktree` leaves its \
+             checkpoint refs behind; call that function instead"
         );
     }
 
