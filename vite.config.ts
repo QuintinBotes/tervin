@@ -40,6 +40,11 @@ export default defineConfig({
     // red suite trains people to re-run rather than read, and it hides the failures
     // that mean something. Per-test speed is not what this suite is watching.
     testTimeout: 30_000,
+    // Node 26 has its own `localStorage` global on by default, and it shadows the one
+    // jsdom installs: on Node 26 every dom test that touches storage threw at
+    // `localStorage.setItem`, 110 files of them. This spelling is the one both Node 22,
+    // which CI runs, and Node 26 accept; `--no-webstorage` is refused by Node 22.
+    execArgv: ["--no-experimental-webstorage"],
   },
   build: {
     outDir: "../ui-dist",
