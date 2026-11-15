@@ -73,13 +73,24 @@ host and nothing is reachable from Settings.
 
 ## Phase 2: Review gate
 
-- [ ] T005 Write `specs/009-providers/review-gate.md`: the two commands with their exact
+- [x] T005 Write `specs/009-providers/review-gate.md`: the two commands with their exact
   signatures and wire types, the `Discovery.endpoint` addition to what `agents_discovery`
   returns, the secret table from plan.md ("Where a key lives, and what proves it"), and the
   threat list from plan.md, Review gate. Request the adversarial Codex review of it. Record each
   finding and its disposition in the same file. No `[REVIEW]` task starts before that record
   exists; a finding that changes a wire type is applied to plan.md, T002 to T004 and the tasks
   below before work resumes.
+  - Ticked 2026-11-15 for the document only. `review-gate.md` is written against `5fc74f1`: six
+    items (the two commands, `Discovery.endpoint`, `login_env_var`, `request_models` with its
+    `OUTBOUND` row, the host's resolution and CLI form), each with its current shape at
+    `file:line`, the proposed signature and wire types, what a caller sees, what could go wrong
+    and the tests; the secret table; the threat list with inputs; the Google route that T016's
+    answer adds, marked unverified. The review has not run. It is requested in
+    `docs/superpowers/plans/2026-11-15-wave1-review-brief.txt`, the findings table is empty, and
+    no `[REVIEW]` task starts until a verdict is recorded there. Found while writing it, and for
+    the review to rule on: `OUTBOUND` holds nine sites, not six, so T010's count is "Ten" and the
+    numeral array in `nothing_leaves_this_machine.rs` stops at "Nine"; the host keeps no
+    discovery, so `providers_status` cannot both read it and spawn nothing.
 
 ## Phase 3: User Story 1, which provider serves which runtime (P1)
 
