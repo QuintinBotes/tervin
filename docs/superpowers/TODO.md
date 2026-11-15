@@ -373,6 +373,14 @@ items are at the end of the note.
 - [ ] **A Task launched from the Board cannot choose a reasoning effort at all.** open, found 2026-09-19 while the per-model efforts landed: `grep -rn effort crates/tervin-work/src/` returns nothing, and `LaunchDraft`/`LaunchPreview` carry `model` with no `effort`. The per-model lists already reach that modal in `LaunchProfile.models[].efforts` and are ignored. A fix touches `crates/tervin-work/src/`, `crates/tervin-app/src/work.rs` (IPC surface, so a plan and an adversarial review first), `ui/src/lib/api.ts` and `ui/src/components/LaunchModal.tsx`. `LaunchConfig.effort` already exists, so `agent-runtime` needs nothing.
 - [ ] `Discovery` gains a typed discriminant for "could not establish" and a `checked_at`;
       not a match on the note's text, which `binaries.rs:99-111` forbids by name. open.
+      **The type landed on 2026-11-15 and is a field of nothing yet** (spec 007, T005 and
+      T006): `agent_runtime::Presence` has the three arms and is built from `Located` and from
+      the local adapter's `ProbeOutcome`, held by
+      `a_binary_found_on_either_path_is_observed_and_could_not_check_keeps_its_reason` and
+      `an_endpoint_that_answered_is_observed_a_refusal_is_absent_and_an_undecided_one_says_why`.
+      `Discovery` does not carry it and has no `checked_at`: both change what
+      `agents_discovery` returns, so they wait for the review in
+      `specs/007-launch-choices/review-gate.md`, which has not run.
 
 ## Phase 5: the live picture (spec 6)
 
