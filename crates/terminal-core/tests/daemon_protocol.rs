@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use terminal_core::daemon::protocol::{
     encode_chunk, encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus,
-    ProtocolError, SpawnConfig, PROTOCOL_VERSION,
+    ProtocolError, Request, SpawnConfig, PROTOCOL_VERSION,
 };
 use terminal_core::{
     ChunkAssembler, ModeChange, PendingMarker, PositionedSignal, PrivateMode, ProgramStatus,
@@ -176,6 +176,14 @@ fn every_control_message_survives_the_socket_unchanged() {
         },
         ControlMessage::Refused {
             reason: "This daemon speaks protocol 1; the app asked for 2.".to_string(),
+            about: None,
+        },
+        // What protocol 5 was taken for: a refusal that says which request it refuses.
+        ControlMessage::Refused {
+            reason: "could not resize pane pane_gone: session pane_gone is not running".to_string(),
+            about: Some(Request::Resize {
+                pane_id: PaneId::from("pane_gone"),
+            }),
         },
     ];
 

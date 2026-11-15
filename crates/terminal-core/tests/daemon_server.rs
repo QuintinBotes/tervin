@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use terminal_core::daemon::protocol::{
-    encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus, SpawnConfig,
-    MAX_FRAME_BYTES, PROTOCOL_VERSION,
+    encode_control, encode_input, ControlMessage, Decoder, Message, PaneStatus, Request,
+    SpawnConfig, MAX_FRAME_BYTES, PROTOCOL_VERSION,
 };
 use terminal_core::daemon::server::lock_path;
 use terminal_core::daemon::{Supervisor, SupervisorError};
@@ -167,7 +167,7 @@ impl RawClient {
     fn expect_panes(&mut self) -> Vec<PaneStatus> {
         match self.expect_control() {
             ControlMessage::Panes { panes } => panes,
-            ControlMessage::Refused { reason } => panic!("the daemon refused: {reason}"),
+            ControlMessage::Refused { reason, .. } => panic!("the daemon refused: {reason}"),
             other => panic!("expected a pane list, got {other:?}"),
         }
     }
@@ -486,7 +486,7 @@ fn input_for_a_pane_the_daemon_does_not_have_is_refused_rather_than_swallowed() 
     client.send_input(&pane, b"ls\n");
 
     match client.expect_control() {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("pane_absent"),
             "the refusal does not say which pane the input was lost for: {reason}"
         ),
@@ -604,7 +604,7 @@ fn a_client_that_stops_reading_is_told_it_lost_output_instead_of_being_shown_a_p
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying anything"));
     match last {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("behind"),
             "the client was disconnected without being told it had lost output: {reason}"
         ),
@@ -628,7 +628,7 @@ fn a_client_speaking_a_different_protocol_version_is_refused_and_told_both_numbe
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
     match last {
-        ControlMessage::Refused { reason } => {
+        ControlMessage::Refused { reason, .. } => {
             assert!(
                 reason.contains(&PROTOCOL_VERSION.to_string())
                     && reason.contains(&(PROTOCOL_VERSION + 1).to_string()),
@@ -658,7 +658,7 @@ fn an_app_from_the_protocol_2_release_is_refused_not_half_understood() {
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
     match last {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("2") && reason.contains(&PROTOCOL_VERSION.to_string()),
             "the skew message has to name the old release's version and this one's: {reason}"
         ),
@@ -689,7 +689,7 @@ fn an_app_from_the_release_before_program_status_is_refused_not_half_understood(
         .last()
         .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
     match last {
-        ControlMessage::Refused { reason } => assert!(
+        ControlMessage::Refused { reason, .. } => assert!(
             reason.contains("3") && reason.contains(&PROTOCOL_VERSION.to_string()),
             "the skew message has to name the old release's version and this one's: {reason}"
         ),
@@ -698,6 +698,91 @@ fn an_app_from_the_release_before_program_status_is_refused_not_half_understood(
     assert!(
         supervisor.pane_ids().is_empty(),
         "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood() {
+    // Protocol 5 added `about` to a refusal. A v4 app reads a v5 daemon well enough;
+    // it is a v5 app on a v4 daemon that would be wrong, and one number serves both
+    // directions. The literal 4 is the release this change leaves behind, so the test
+    // keeps its meaning when a later change takes the number after 5.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 4 });
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
+    match last {
+        ControlMessage::Refused { reason, about } => {
+            assert!(
+                reason.contains("4") && reason.contains(&PROTOCOL_VERSION.to_string()),
+                "the skew message has to name the old release's version and this one's: {reason}"
+            );
+            assert_eq!(
+                about, &None,
+                "version skew is about the connection, and an app from any release has to \
+                 be able to read it as that"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
+fn a_refusal_names_the_request_it_refuses() {
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let _supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.handshake();
+    let pane = PaneId::from("pane_absent");
+
+    // The three a client never waits on, then the one it does: none of these panes
+    // exists, so each is refused, in the order it was asked.
+    client.send(&ControlMessage::Resize {
+        pane_id: pane.clone(),
+        cols: 80,
+        rows: 24,
+    });
+    client.send_input(&pane, b"ls\n");
+    client.send(&ControlMessage::Close {
+        pane_id: pane.clone(),
+    });
+    client.send(&ControlMessage::Attach {
+        pane_id: pane.clone(),
+    });
+
+    let named: Vec<Option<Request>> = (0..4)
+        .map(|_| match client.expect_control() {
+            ControlMessage::Refused { about, .. } => about,
+            other => panic!("expected a refusal, got {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        named,
+        vec![
+            Some(Request::Resize {
+                pane_id: pane.clone()
+            }),
+            Some(Request::Input {
+                pane_id: pane.clone()
+            }),
+            Some(Request::Close {
+                pane_id: pane.clone()
+            }),
+            Some(Request::Attach { pane_id: pane }),
+        ]
     );
 }
 
