@@ -1018,7 +1018,7 @@ two arrays read by index, because a `cost.updated` arrives once per *turn* — s
 and a ten-second one each contribute one point, and a picture that spaces them evenly is claiming a
 sampling interval nobody measured. A stamp that would not parse is kept as `NaN` beside the delta it
 belongs to; the reader puts the whole series back on even spacing and says which axis it got. A Claude Code hook reports no usage, and a runtime can
-price the work in dollars without counting tokens. The sparkline, which the sidebar's foot draws when quiet chrome is off, rests entirely on that
+price the work in dollars without counting tokens. The sparkline, which the sidebar's foot draws when Settings, Readouts, turns token use on, rests entirely on that
 distinction: it draws the sum of the running Threads' series and draws nothing at all when there is
 none, because a flat line at zero is a measurement and "nobody reported one" is not.
 
@@ -1897,7 +1897,7 @@ are, and a claim is where this can go wrong quietly.
 and every agent an adapter launches is spawned here, so the descendants of `std::process::id` are
 exactly the processes Tervin started — and this process is not among them, because Tervin did not
 start Tervin. That is also what makes an absent share mean something: a window with no pane open
-has no descendants, so `Reading::Observed` carries `share: None` and the status bar draws no share
+has no descendants, so `Reading::Observed` carries `share: None` and the load readout draws no share
 element. A `0%` there would be a measurement of something that is not there, and a reader has no
 way to tell one from the other.
 
@@ -1922,9 +1922,10 @@ The two figures sit on one denominator each so that "8% of 34%" is a comparison:
 plus compressor-occupied over physical RAM, with the share the attributed processes' resident size
 over the same RAM. Resident size counts a page in every process that maps it, which the interface
 says in those words rather than implying a sum of private footprints. `ps`'s own `%cpu` is a
-decaying average over up to a minute of real time, which is the argument for `MACHINE_POLL_MS` in
-`ui/src/surfaces/terminal/StatusBar.tsx`: a reading costs 27ms of subprocess on a ten-core machine, and one a
-second would be a status bar spending 2.7% of a core to move the number it reports.
+decaying average over up to a minute of real time, which is the argument for `MACHINE_POLL_MS`: a reading costs 27ms of subprocess on a ten-core
+machine, and one a second would be a readout spending 2.7% of a core to move the number it reports.
+The readout is drawn in the focused pane's header, under its switch in Settings, Readouts, since the
+status bar went in spec 048 phase 3.
 
 ## A version has three answers, and two of them are not a number
 
@@ -1936,7 +1937,7 @@ refuses. What changed is that there is a source, not that the rule relaxed.
 
 **The module is `Located` carried one step further.** `tervin_core::binaries::locate` is the one
 PATH implementation and this goes through it, which is not a formality: a second `which` here would
-be the launchd-PATH bug back in a status bar, reporting a `pnpm` as missing on a machine that has
+be the launchd-PATH bug back in a readout, reporting a `pnpm` as missing on a machine that has
 one. `OnPath` and `OnLoginPath` are a program to run, and the second carries `Located::note`'s
 login-shell sentence into the tooltip so the user is told Tervin's own PATH does not reach that
 install. `NotInstalled` is an *observation* — the login shell answered and neither PATH has it — and
@@ -2220,10 +2221,22 @@ holds the three surfaces that are not places, then Keyboard shortcuts, Documenta
 notes, Report an issue, the version and the git identity, read through `useAbout` in
 `shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
 nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
-`Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar, the
-git chip and the default-agent chip moved to `surfaces/terminal/`, which is the surface that
-draws them: the status bar is still under the well, and the two chips are interim controls in
-the Terminal's tab band.
+`Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar under
+the terminal was removed in spec 048 phase 3, and `surfaces/terminal/Readouts.tsx` says where each
+of its fields went: a pane's own facts to its header, the faults to the problem row, the readouts
+to the focused pane's header under their switches, and background tasks, the way back from a
+reveal and the inspector toggle to the right end of the Terminal's tab band.
+
+**What the frame is built from.** `ui/src/components/ui/` is shadcn/ui on Base UI, vendored, and
+`ui/src/design/tervin/` is Tervin's own components and the presentational half of each surface; a
+surface's hook and state stay in its `ui/src/surfaces/` folder. Tailwind v4 reads only the folders
+and files `ui/src/design/redrawn.ts` lists, because a utility emitted for a word in a file that
+still writes an old class name would restyle that element. The two themes are
+`ui/src/design/theme.css`, the only redrawn file that writes a colour, and `applyTheme` in
+`store.ts` puts `dark` and `terminal-dark` on the root. `ui/src/design/tervin/app.css` styles the
+class names `App.tsx`, `TerminalPane.tsx` and `ui/src/terminal/` still write, in a cascade layer
+between Tailwind's `base` and `components`. `docs/COMPONENTS.md` lists the parts and
+`docs/DESIGN.md` the tokens and the rules.
 
 **A surface is fetched when it is opened, and two are not.** The switch is
 `React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
@@ -2260,28 +2273,22 @@ event this argument would have to be revisited for. `docs/PERFORMANCE.md`'s "The
 load when opened" has the sizes either side and a last row whose method column says the
 launch reading was not taken.
 
-**Chrome and palette are two types, and the well belongs to the chrome.** A `ChromeTheme` is the
-workspace furniture and there are exactly three, Glow, Graphite and Paper, with Glow the one a new
-workspace starts on; a `TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor,
-and fifteen ship. A palette carries **no background at all**, because the terminal well is
-`ChromeTheme.tokens.well`, and `tokens.wellAlt` replaces it the moment a program claims the
-alternate screen.
+**The theme and the palette are two things, and the terminal's ground belongs to the theme.**
+The theme is light or dark, and it is the workspace furniture: `theme.css` answers the root's
+`dark` class with its second block of tokens, and a component never asks which one is on. A
+`TerminalPalette` is the sixteen ANSI colours, the foreground and the cursor, and fifteen ship. A
+palette carries **no background at all**, because the terminal's ground is the theme's
+`--terminal`, one per theme. In the dark theme it is the darkest colour the theme writes, which
+`the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `design/theme.test.ts` measures,
+compositing a translucent token over the page first. Settings' Terminal colours row can hold the
+terminal dark under a light window, which is the root's `terminal-dark` class and the dark theme's
+five terminal tokens. The old system had three chromes and a second, darker ground for the
+alternate screen; spec 048 replaced both, and phase 8 deleted them on 2026-11-15.
 
-**That second well is the floor, and the ordinary one is not.** `wellAlt` is `#050506` under all
-three chromes and is the darkest colour any of them writes, strictly and with no exceptions, which
-`design/chrome.test.ts` measures against every property `applyChrome` writes, compositing a
-translucent value over its own chrome's page first. The ordinary well is free to sit above the
-chrome around it and does: Glow's `#0D0E14` is lighter than that chrome's own page, and under
-Graphite four of the chrome's colours are darker than the well. A well is identified by being a
-bounded surface with its own edge, corner and interior palette rather than by being the darkest
-thing in the room, and the rule had to move down a surface to say so, because one making the
-ordinary well the floor forbids the second well outright. `docs/DESIGN.md`'s well section carries
-the argument and the table.
-
-The two are chosen independently and "follow the system light/dark setting" moves the chrome alone,
-because a user whose room gets dark must not watch powerlevel10k change colour. A component never
-branches on which chrome is active, only tokens do, and `app.chromeswitch.dom.test.tsx` walks the
-mounted workspace under all three.
+A stored appearance record from before spec 048 names a chrome; `themeFromStored` in `store.ts`
+maps Paper to Light and the two dark chromes to Dark, and an id it does not know to Dark with the
+id handed back so the window can say so. The palette is chosen independently of the theme,
+because a user whose room gets dark must not watch powerlevel10k change colour.
 
 **The palette registry is module state, and its load order is load-bearing.** One function resolves the
 fifteen and any a user registered, and it is called from `TerminalPane` and from the store, neither
@@ -2312,14 +2319,14 @@ A record written by an older build can still name that rung, and `lib/renderer.t
 is where a marker naming it is read as the crash it was rather than as a word this build cannot
 spell.
 
-### The glass well is decorations, and what a decoration cannot do
+### The command card is decorations, and what a decoration cannot do
 
 **Since spec 049 this covers the running command only.** A finished command leaves the grid at the
 next prompt and is a DOM card (the next section but one, "Finished Blocks are DOM"). Everything
 below still holds for the Block that is running, and for every Block in a pane that sends no
 OSC 133 marks, where nothing is released.
 
-The v3 design draws each command as a glass card: an accent bar down its side, an 18px header row
+The v3 design drew each command as a glass card: an accent bar down its side, an 18px header row
 with a role, a command, a duration and a status pill, a tinted body, a collapse, and file paths in
 cyan. **The collapse is the one of those this tree does not draw**, and the second bullet below is
 why. Decision 37 of the specification is *decorations first, measured, with the two-instance
@@ -2341,7 +2348,7 @@ the first mechanism; the card's fill and the cyan paths are the second.
 - **It cannot insert vertical space.** There is no row between two buffer lines, so the header is
   drawn *over* the row the shell wrote its prompt on, which is the row `block://started` marks. The
   prompt text stays in the buffer and is still what copy, search and `serialize` return. What it
-  does not stay is *visible*: `.block-card-header` is opaque `--tervin-well-card` across
+  does not stay is *visible*: `.block-card-header` is opaque `--terminal-card` across
   `width: term.cols` on the top layer, so a selection that covers the command line is painted over
   while it is drawn. The text can still be selected, copied, searched and serialised; it cannot be
   seen while the card is there.
@@ -2361,22 +2368,21 @@ the first mechanism; the card's fill and the cyan paths are the second.
   does with no card there.
 - **It cannot carry an alpha, a gradient or a blur.** `backgroundColor` is documented as `#RRGGBB`
   only, and the renderer masks the alpha byte off regardless. The card's fill is therefore flat, at
-  `--tervin-well-card`.
+  `--terminal-card`.
 - **It has no margin to draw in.** A 3px accent bar at column zero covers the left third of the
   first character on every row of the Block, so the bar sits three pixels to the *left* of column
   zero, in the padding the pane already draws around the grid. xterm 6.0.0 removed the overflow that
   used to clip a decoration outside the terminal, and `.terminal-surface`'s own `overflow: hidden` is
   where the bleed stops.
 
-**The glass is not on the well, and that is a decision rather than an omission.** The obvious move,
-once the card cannot be glass, is to wrap the terminal in a glass panel and put the material there.
-Three things in this tree refuse it. `app.zones.dom.test.tsx` walks the terminal stack's whole
-ancestor chain for `backdrop-filter` by name, because a compositing pass per frame over a streaming
-canvas is a cost nobody has priced; the same file asserts the stack carries no border, because the
-v3 shell decided the well *is* the surface rather than a rectangle placed on a page; and `themes.ts`
-and `glow.css` both state that blur over a flat background is invisible, which is what sits behind
-that stack. A pass per frame that shows nothing is decoration claiming a material. The card's edge
-is its accent bar and its header's hairline, which is as far as a decoration goes.
+**There is no glass anywhere, and the terminal is not on a panel.** The obvious move, once the
+card cannot be glass, was to wrap the terminal in a glass panel and put the material there.
+`app.zones.dom.test.tsx` walks the terminal stack's whole ancestor chain for `backdrop-filter` by
+name, because a compositing pass per frame over a streaming canvas is a cost nobody has priced, and
+asserts the stack carries no border, because the terminal *is* the surface rather than a rectangle
+placed on a page. Spec 048 then took glass out of the product altogether:
+`nothing_of_the_old_system_remains` in `design/tailwind-usage.test.ts` fails on a blur anywhere in
+`ui/src`. The card's edge is its border and its header, which is as far as a decoration goes.
 
 **Everything hangs off xterm's own markers, and the count is per row.** A marker moves with its line
 through scrolling and reflow and disposes itself when the line is trimmed out of scrollback, and
@@ -2409,7 +2415,7 @@ sections are the reason form A is what you are reading about above: a measuremen
 been deleted is worse than no measurement, so the subject is written down.
 
 **What it was.** A finished Block became a read-only `Terminal` of its own, opened at the Block's row
-count above the live shell; the header was an ordinary DOM row on `--h-32` rather than a box drawn
+count above the live shell; the header was an ordinary DOM row 32px tall rather than a box drawn
 over a terminal line, and a collapse unmounted the instance, so the rows really stopped taking
 height. Those two were the whole of what it bought, and they are exactly the two things a decoration
 cannot do — which is why the first is still written as a cost in the decorations subsection above,

@@ -142,7 +142,7 @@ describe("the status dots", () => {
 
   it("reads_enough_of_the_tree_that_an_empty_walk_cannot_pass", () => {
     // The assertion above compares against an empty array and a walk that found nothing
-    // would agree with it. This is the same guard `emdash.test.ts` and `glyphs.test.ts`
+    // would agree with it. This is the same guard `emdash.test.ts` and `columns.test.ts`
     // carry, and it is the one that matters most here: the two scans this file replaces
     // failed by measuring the wrong thing rather than by measuring nothing, and a third
     // that measured nothing would look identical to a clean result.
@@ -155,34 +155,11 @@ describe("the status dots", () => {
       "a test file entered the scan, and its markup quotes the product rather than being it",
     ).toEqual([]);
 
-    // And the walk reaches the Glow library, which is a second directory rather than a
-    // second component. A walk that stopped recursing would go on passing every assertion
-    // above, because a scan that reads nothing agrees with an empty list, so the files are
-    // named, with the *answer* each of them gives beside it.
-    //
-    // Four dots and both answers are represented, which is what makes this more than a path
-    // check. The pill's, the toast's and the diff badge's are decorative: each has its state
-    // written in words immediately beside it, so announcing the dot would say the same thing
-    // twice in a less useful way. The timeline's is the rarer answer, `role="img"` with a
-    // name, and it has to be: an event on a 48px track has no word beside it at all, so the
-    // dot is the whole statement and its kind would otherwise be carried by colour alone.
-    expect(
-      DOTS.filter((d) => d.file.startsWith("./design/glow/")).map((d) => {
-        // The first two class names and the answer. `classes` holds the whole expression,
-        // which for the timeline is a template literal with a ternary in it, and comparing
-        // that would make this assertion fail for a whitespace change inside the component.
-        const named = d.classes.replace(/[`"']/g, "").trim().split(/\s+/).slice(0, 2).join(" ");
-        return `${d.file.slice("./design/glow/".length)} ${named} ${
-          d.declared ? "declared" : "silent"
-        }`;
-      }),
-      "the walk no longer reaches every Glow component that draws a dot",
-    ).toEqual([
-      "Pill.tsx dot glow-pill-dot declared",
-      // `Timeline.tsx` was the third and the `role="img"` answer; phase 7 moved it to
-      // `design/tervin/Timeline.tsx`, so only the decorative answer is represented here.
-      "Toast.tsx dot glow-toast-dot declared",
-    ]);
+    // And the walk recurses: a walk that stopped at the top folder would go on passing every
+    // assertion above. The Glow library was the second directory named here until phase 8
+    // deleted it; `components/` is one folder down from where the walk starts.
+    expect(DOTS.some((d) => d.file.startsWith("./components/")), "the walk no longer recurses")
+      .toBe(true);
   });
 
   it("finds_a_dot_written_as_a_ternary_and_ignores_one_written_in_a_comment", () => {

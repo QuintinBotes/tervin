@@ -9,10 +9,9 @@
  *
  * **Spec 20.4 changed what follows.** The setting used to swap a whole theme, which
  * carried the terminal's sixteen colours with it: a user whose room got dark watched
- * powerlevel10k change colour. Chrome and palette are separate now, there is exactly one
- * light chrome and one dark one, and the pair of pickers is gone — so the claims below
- * are "the chrome moves" and "the palette does not", and the second is the one that was
- * previously impossible to make.
+ * powerlevel10k change colour. The theme and the palette are separate now, so the claims
+ * below are "the theme moves" and "the palette does not", and the second is the one that
+ * was previously impossible to make.
  *
  * Two things this file cannot reach, said plainly rather than implied:
  *
@@ -29,17 +28,14 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "./api";
-import { DEFAULT_APPEARANCE, activeChromeId, useWorkspace, type Appearance } from "./store";
 import {
-  CHROMES,
-  DEFAULT_CHROME_ID,
-  DEFAULT_PALETTE_ID,
-  GLOW_CHROME_ID,
-  PAPER_CHROME_ID,
-  findChrome,
-  findPalette,
-  wellIsDark,
-} from "../design/themes";
+  DEFAULT_APPEARANCE,
+  terminalIsDark,
+  themeIsDark,
+  useWorkspace,
+  type Appearance,
+} from "./store";
+import { DEFAULT_PALETTE_ID, findPalette } from "../design/themes";
 
 /** What the settings database answers with, by key. Empty means a fresh profile. */
 let stored: Record<string, string>;
@@ -83,10 +79,10 @@ function given(appearance: Partial<Appearance>, system: api.SystemAppearance | n
   reported = [];
 }
 
-/** The chrome the workspace is actually painted with right now. */
-function inForce(): string {
+/** The theme the window is actually painted in right now. */
+function inForce(): "dark" | "light" {
   const s = useWorkspace.getState();
-  return activeChromeId(s.appearance, s.systemAppearance);
+  return themeIsDark(s.appearance.theme, s.systemAppearance) ? "dark" : "light";
 }
 
 /** The palette in force, which no observation of the system may move. */
@@ -96,15 +92,13 @@ function paletteInForce(): string {
 
 describe("an observed change in the system setting", () => {
   it("on_system_moves_the_theme_and_leaves_the_palette_alone", () => {
-    // Since spec 048 the theme is System, Dark or Light, and the chrome the old interface
-    // still reads is derived from it: dark gives Glow and light gives Paper.
     given({ theme: "system", themeId: "ember" }, "dark");
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
 
     expect(useWorkspace.getState().systemAppearance).toBe("light");
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
     // The claim the split exists for. Nothing about the sixteen colours a prompt
     // framework draws itself out of is a function of what the room is doing.
     expect(paletteInForce()).toBe("ember");
@@ -119,7 +113,7 @@ describe("an observed change in the system setting", () => {
     // it acted on it, and a sync toggle switched on later needs it already known.
     expect(useWorkspace.getState().systemAppearance).toBe("light");
     // What must not have happened.
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
     expect(reported).toEqual([]);
   });
 
@@ -132,7 +126,7 @@ describe("an observed change in the system setting", () => {
 
     // One report for one change. Programs redraw on this, macOS emits its appearance
     // notification more than once per switch, and three redraws for one change is a
-    // visible flicker. The second and third observations move no chrome, so nothing
+    // visible flicker. The second and third observations move no theme, so nothing
     // downstream is asked anything.
     expect(reported).toHaveLength(1);
   });
@@ -142,13 +136,13 @@ describe("an observed change in the system setting", () => {
 
     useWorkspace.getState().observeSystemAppearance("light");
     useWorkspace.getState().observeSystemAppearance("dark");
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
 
     // Still System after two switches: what is in force is computed, not stored, so a
     // later choice of Light or Dark is the person's and not the room's.
     expect(useWorkspace.getState().appearance.theme).toBe("system");
     useWorkspace.getState().setAppearance({ theme: "light" });
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
   });
 
   it("is_not_written_to_the_settings_database", () => {
@@ -166,13 +160,12 @@ describe("an observed change in the system setting", () => {
   it("tells_a_program_the_background_is_light_when_the_theme_goes_light", () => {
     // Since spec 048 the terminal is drawn on the theme's `--terminal`, which is light
     // under the light theme. Telling a TUI "dark" there would have it draw light text on
-    // a light background, which is the failure this report used to prevent in the other
-    // direction when Paper's well was near-black.
+    // a light background.
     given({ theme: "system" }, "dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
 
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
     expect(reported).toEqual([false]);
   });
 
@@ -182,17 +175,19 @@ describe("an observed change in the system setting", () => {
     useWorkspace.getState().observeSystemAppearance("light");
 
     // The window went light; the terminal did not, and the question is about the terminal.
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
     expect(reported).toEqual([true]);
   });
 
-  it("the_report_follows_each_chrome_so_it_is_not_a_constant", () => {
+  it("the_report_follows_the_terminal_so_it_is_not_a_constant", () => {
     // Both answers occur, so the call is doing something. `theme.test.ts` measures the
     // two terminal tokens the answer stands for.
-    for (const chrome of CHROMES) {
-      expect(wellIsDark(chrome), chrome.id).toBe(chrome.appearance === "dark");
-    }
-    expect(new Set(CHROMES.map(wellIsDark)).size).toBe(2);
+    const asked = (a: Partial<Appearance>) =>
+      terminalIsDark({ ...DEFAULT_APPEARANCE, ...a }, "light");
+    expect(asked({ theme: "dark" })).toBe(true);
+    expect(asked({ theme: "light" })).toBe(false);
+    expect(asked({ theme: "system" })).toBe(false);
+    expect(asked({ theme: "light", terminalColours: "dark" })).toBe(true);
   });
 });
 
@@ -201,26 +196,26 @@ describe("the theme row itself", () => {
     given({ theme: "dark" }, "light");
 
     useWorkspace.getState().setAppearance({ theme: "system" });
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
 
     useWorkspace.getState().setAppearance({ theme: "dark" });
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
   });
 
   it("system_unobserved_is_dark_rather_than_a_guess_at_light", () => {
     // Nothing observed is not evidence of light. Dark is the design's default and the
     // window a launch on a machine that cannot answer opens in.
     given({ theme: "system" }, null);
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
     useWorkspace.setState({ systemAppearance: "unreadable" });
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
   });
 
   it("choosing_a_palette_does_not_move_the_theme_and_the_reverse", () => {
     given({ theme: "light", themeId: "ember" }, "dark");
 
     useWorkspace.getState().setAppearance({ themeId: "nocturne" });
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
 
     useWorkspace.getState().setAppearance({ theme: "dark" });
     expect(paletteInForce()).toBe("nocturne");
@@ -238,7 +233,7 @@ describe("startup", () => {
     await useWorkspace.getState().loadAppearance();
 
     expect(useWorkspace.getState().systemAppearance).toBe("light");
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
     // The ordering claim, and the reason the system is read first. Asking afterwards
     // would resolve System against an unobserved system, which is dark, for one whole
     // startup, so a report taken before the system was read would be `true` here.
@@ -258,7 +253,7 @@ describe("startup", () => {
     // the user this machine cannot be followed instead of showing a switch that would
     // never move.
     expect(useWorkspace.getState().systemAppearance).toBe("unreadable");
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
   });
 
   it("a_host_that_cannot_answer_does_not_cost_the_rest_of_the_record", async () => {
@@ -272,19 +267,16 @@ describe("startup", () => {
     expect(useWorkspace.getState().appearance.fontSize).toBe(17);
   });
 
-  it("a_fresh_profile_starts_on_a_chrome_and_a_palette_that_both_resolve", () => {
-    expect(DEFAULT_APPEARANCE.themeSync).toBe(false);
-    expect(DEFAULT_APPEARANCE.chromeId).toBe(DEFAULT_CHROME_ID);
+  it("a_fresh_profile_starts_on_the_dark_theme_and_a_palette_that_resolves", () => {
+    // A chosen theme rather than System, so a fresh window does not repaint at sunset.
+    expect(DEFAULT_APPEARANCE.theme).toBe("dark");
     expect(DEFAULT_APPEARANCE.themeId).toBe(DEFAULT_PALETTE_ID);
-    // Both have to resolve to something that is actually what it claims, or the first
-    // observed change would paint a workspace nobody chose.
-    expect(findChrome(DEFAULT_APPEARANCE.chromeId).id).toBe(DEFAULT_CHROME_ID);
     expect(findPalette(DEFAULT_APPEARANCE.themeId).id).toBe(DEFAULT_PALETTE_ID);
   });
 
-  it("an_older_stored_record_arrives_on_the_chrome_it_was_showing", async () => {
+  it("an_older_stored_record_arrives_on_the_theme_it_was_showing", async () => {
     // What a workspace written before 20.4 holds: a fused theme id, a pair, and no
-    // `chromeId` at all. `appearanceFromStored` is what carries the chrome across, and
+    // `chromeId` at all. `appearanceFromStored` is what carries the theme across, and
     // `themes.custom.test.ts` owns the detail; what is asserted here is that the loader
     // actually runs it rather than spreading the raw record.
     stored.appearance = JSON.stringify({
@@ -297,10 +289,8 @@ describe("startup", () => {
     await useWorkspace.getState().loadAppearance();
 
     const a = useWorkspace.getState().appearance;
-    expect(a.themeSync).toBe(false);
-    // `porcelain` was drawn for a light page, so the workspace it was in was the light
-    // one — which is Paper.
-    expect(a.chromeId).toBe(PAPER_CHROME_ID);
+    // `porcelain` was drawn for a light page, so the workspace it was in was the light one.
+    expect(a.theme).toBe("light");
     expect(a.themeId).toBe("porcelain");
     expect(a.fontSize).toBe(15);
     expect("lightThemeId" in a).toBe(false);

@@ -192,10 +192,10 @@ crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ct
 ui/                       React 19 + xterm.js workspace
 ui/src/shell              the frame: the sidebar, the More menu, the problem row, the live regions, the toast host
 ui/src/surfaces           one folder per surface: its components, its hook and its tests
-ui/src/terminal           the well's own modules: the Block card registry and what it draws
-ui/src/design/glow        the component library every surface not yet redrawn is composed from
-ui/src/components/ui      shadcn/ui on Base UI, vendored: what a redrawn folder is composed from
-ui/src/design/tervin      the redesign's own components: the waiting slot and the state glyph
+ui/src/terminal           the terminal's own modules: the command card registry and what it draws
+ui/src/components/ui      shadcn/ui on Base UI, vendored: the stock components every surface is built from
+ui/src/design/tervin      Tervin's own components: the waiting slot, the state glyph, the approval card, the cards
+ui/src/design             the two themes (theme.css), Tailwind's entry, the fonts and the page's element rules
 ```
 
 `tervin-core` depends on none of the others by design. Everything shared — the event
@@ -213,11 +213,12 @@ three that stopped being surfaces: `specs` is drawn as a view of Board, and `run
 `ledger` as views of History. `ui/src/components` is where the overlays, the panels and the
 pane tree live, so a component that is not a surface belongs there whatever phase it was
 written in. `ui/src/terminal` is the fourth row and is neither
-of those: it is what is drawn *inside* the well, on elements xterm.js owns, so nothing in it
-is a surface and nothing in it is chrome. `ui/src/design/glow` is the
-vocabulary the surfaces are built out of until spec 048 redraws them, and the last two rows
-are what replaces it: `ui/src/design/redrawn.ts` lists the folders already redrawn, which
-are `components/ui`, `design/tervin` and `shell`. `docs.cratemap.test.ts` holds the crate rows against
+of those: it is what is drawn *inside* the terminal, on elements xterm.js owns, so nothing in it
+is a surface and nothing in it is chrome. `ui/src/components/ui` and `ui/src/design/tervin`
+are the vocabulary every surface is built out of. `ui/src/design/redrawn.ts` lists the folders
+and files Tailwind reads, and `tailwind.css`'s `@source` lines are held equal to it, because a
+utility emitted from a file that still writes an old class name would restyle that element.
+`docs.cratemap.test.ts` holds the crate rows against
 `docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
 deliberate: they are not crates, and the two documents describe the UI at different
 resolutions.
@@ -451,110 +452,83 @@ Breaking one of these looks harmless and is not.
 
 ## Interface rules
 
-The design system is **Glow**, and Paper and Graphite are the flat chromes beside it. Glow
-is the near-black glass chrome the v3 design is drawn in and the one a new workspace starts
-on; Graphite is dark and Paper is light, and all three carry the rule DESIGN.md is still
-named for, Paper Chrome: the terminal well is its own surface with its own ink, and chrome
-is furniture around it. A component never branches on which is on; only tokens do, which
-`ui/src/app.chromeswitch.dom.test.tsx` holds by proving a switch writes custom properties on
-the root and touches no class and no inline style.
+The system is **shadcn/ui on Base UI, with Tailwind v4 and two themes**, light and dark. Spec
+048 replaced the old glass design system with it, and phase 8 deleted the old one. A component
+never branches on which theme is on; only tokens do. `applyTheme` in `lib/store.ts` puts
+`dark` on the root and `ui/src/design/theme.css` answers it, and no redrawn file writes a
+colour: `no_colour_is_written_outside_the_theme_file` in `design/tailwind-usage.test.ts` holds
+that over the files `redrawn.ts` lists. The terminal palettes, the two terminal surfaces and the
+search-match colours in `design/themes.ts`, and xterm's 256-colour table in `terminal/wellc.ts`,
+are colours that test does not read. `theme.test.ts` holds every value of `theme.css` to the design
+pack's `specs/048-redesign-shadcn/design/tervin-theme.css`.
 
-**Glow's glass, gradient and glow are a superset of the chrome tokens, not a set of its
-own**, and the flat chromes fill every one of them with a flat answer: glass is the panel,
-because nothing is behind it to blur; gradient is the accent, because a flat chrome has one
-accent; the glows are `none`, because a flat chrome never glows. A token that some chromes
-have and others do not is a branch waiting to be written.
+**The terminal is its own surface, and in the dark theme it is the darkest.** It has five
+tokens of its own, `--terminal` and its ink, muted ink, border and card, and a pane, a command
+card and the diff view sit on them rather than on the chrome's.
+`the_terminal_is_the_darkest_colour_the_dark_theme_writes` in `theme.test.ts` measures every dark
+token against it, compositing a translucent one over the page first. Under the light theme the
+terminal is light, unless Settings says Always dark, which puts `terminal-dark` on the root and
+gives the terminal the dark theme's five tokens. There is one terminal surface per theme; the
+old system's second, darker ground for the alternate screen went with it.
 
-**There are two wells, and the second one is the floor.** `--tervin-well` is what a shell
-draws into; `--tervin-well-alt` replaces it on a pane the moment a program claims the
-alternate screen, and *that* is the darkest colour any chrome writes, strictly, with
-no exceptions, which `chrome.test.ts` holds by compositing a translucent token over its
-own chrome's page before measuring it. The floor has one reader that is not a pane, and
-the diff view sits on the same value, the design's choice: `Components.dc.html` draws the
-diff container on its own `--wellalt`, and the argument is that a diff is somebody's source
-read the way a full-screen program's grid is read. This sentence used to read "the well is
-always the darkest surface on screen" and it was overturned deliberately: the product was
-painting the alt-screen value all the time, so it had nowhere darker to go and `vim`
-arrived on the same rectangle the prompt had been on. Under Graphite the ordinary well
-now sits *above* `panel`, and under Glow it sits above the page. That is the trade, and
-DESIGN.md argues it where the table is.
+**The attention colour means "waiting on you" and nothing else.** `--attention` is a neon
+magenta, and `the_attention_colour_is_read_by_the_waiting_components_and_no_other_file` in
+`design/tailwind-usage.test.ts` names the files that may read it: the waiting slot, the
+approval card and sheet, the state glyph, the pane header, the tab strip, the Agents surface's
+waiting cards and the dashed ring on a pane that wants you. Every one puts a glyph and a word
+beside it.
 
-**Quiet chrome is on by default and may hide only a readout.** `appearance.quietChrome`
-takes the token line and the daemon dot out of the sidebar's foot, and the tool
-versions, the model, the cost, the disclosure level and the machine load out of the focused
-pane's header. It never takes anything waiting on you, anything amber or red, a live region or a
-control. A lost daemon is the problem row's and not the dot's, so the setting cannot reach
-it: `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell quiet and reads the
-sentence. The two live regions are mounted by the shell rather than by a readout:
+**Glow marks something running, and nothing else.** `--live-border`, `--live-glow` and
+`--live-filter` are read only under `data-[live]` or a `[data-live]` selector,
+`the_live_tokens_are_read_only_under_a_live_selector` fails on any other reader, and the light
+theme sets the glow and the filter to `none`. No file blurs a backdrop and the one gradient is
+the mark's (`nothing_blurs_a_backdrop_and_nothing_draws_a_gradient_but_the_logo`). A loop runs
+only on something live and between one and two seconds, and nothing that runs once is longer
+than 400ms: `a_class_starts_a_loop_only_on_something_live` and
+`nothing_that_runs_once_is_timed_longer_than_the_ceiling` in `motion.test.ts`.
+
+**Readouts are off by default and may hide only a readout.** Settings, Readouts, has four
+switches, token use, cost, machine load and tool versions, and all four start off. They never
+take anything waiting on you, a fault, a live region or a control. A lost daemon is the problem
+row's at the sidebar's foot, which no switch reaches:
+`a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell and reads the sentence. The
+two live regions are mounted by the shell rather than by a readout:
 `a_waiting_agent_is_announced_and_not_only_drawn` and
-`a_command_finished_elsewhere_is_still_announced`, all three in
-`shell/shell.dom.test.tsx`, and
-`keeps_the_agent_and_the_pending_key_prefix_while_quiet` in
-`app.panefacts.dom.test.tsx`. A new field in either place is shown unless it is argued onto
-that list.
-**Gradient and glow encode state and focus only.** An idle, unselected, not-running element
-carries neither, and glass is honest about where it shows: blur over a flat background is
-invisible, so the material reads on overlays, modals, the palette, the toasts and anything
-over the terminal well.
-`a_gradient_a_glow_or_a_blur_appears_only_under_a_live_state_selector` in `chrome.test.ts`
-holds it over the stylesheets as text, by selector rather than by whether the value exists.
+`a_command_finished_elsewhere_is_still_announced`, all three in `shell/shell.dom.test.tsx`, and
+`keeps_the_agent_and_the_pending_key_prefix_while_quiet` in `app.panefacts.dom.test.tsx`. A new
+field is shown unless it is argued onto the readout list.
 
-**One geometry, and the three chromes share it.** Six control heights, `--h-20` through
-`--h-56`, and five corners, 6 for a chip, 8 for a button, 10 for a card, 12 for a panel and
-16 for a modal, each written once by every chrome as a `--tervin-radius-*` and read through
-`base.css`. There is no per-chrome override of either, and there is no size name: a rung is
-its own pixel count, because `--radius-sm` next to `--radius-md` said which was bigger and
-never which surface it was for. `defines_six_rungs_shared_by_the_three_chromes_and_no_others`
-and `reads_a_rung_for_every_height_but_the_nine_that_are_not_control_heights` in
-`components.test.ts` fail on a height written anywhere in `ui/src` outside the six and the
-enumerated graphics, `reads_a_role_token_for_every_corner_but_the_graphics_that_are_not_surfaces`
-does the same for corners, and `token-values.test.ts` pins the corners to what `applyChrome`
-writes, following each `var()` chain to the literal at its end. Only the corners: the six
-heights are `components.test.ts`'s alone, because `--h-20` through `--h-56` are `base.css`'s
-own and no chrome writes one of them.
+**One geometry, and it is shadcn's.** One radius, `--radius` at 10px, with every rung Tailwind
+offers derived from it; `the_radius_is_one_value` in `theme.test.ts` fails on a second length.
+The control heights are the stock components' own. Text is Inter at 14px, no text in the chrome
+is below 12px except the sites `design/type-floor.test.ts` names (it fails on a new one and on a
+stale one), and the terminal defaults to JetBrains Mono at 13px.
 
-**The component vocabulary of every surface not yet redrawn is `ui/src/design/glow/`**,
-twelve primitives and nine composites, each with a dom test asserting every state the design
-draws for it. The top bar and the rail were the eleventh and twelfth composites and were
-deleted with the frame they drew, in spec 048 phase 2; DiffView was the tenth and was redrawn
-in `ui/src/design/tervin/` in phase 5. **A redrawn folder is built out of
-`ui/src/components/ui/` instead**, shadcn/ui on Base UI with Tailwind v4, and the two
-systems sit side by side until phase 8 of that spec removes Glow.
-`tailwind_reads_the_redrawn_folders_and_no_other` in `design/tailwind-usage.test.ts` keeps
-the new one inside the folders `redrawn.ts` lists, and the same file holds that the
-attention colour, `--attention`, is read only by the components that say something is
-waiting on you. The surface vocabulary in `ui/src/surfaces/specs/Surface.tsx` is
-what it replaces, and it is retired one reader at a time as phase 2c re-composes them, which
-is why both sets are in the tree and why `docs/COMPONENTS.md` documents both. Phase 3 moved
-the two that are left out of `components/` and into the one surface that draws them.
+**The component vocabulary is `ui/src/components/ui/` and `ui/src/design/tervin/`.** The first
+is stock shadcn/ui on Base UI, vendored, with the edits `docs/COMPONENTS.md` lists; the second
+is Tervin's own, the waiting slot, the state glyph, the approval card, the command card, the
+diff view and the presentational parts of each surface. A surface's hook stays in its
+`ui/src/surfaces/` folder and its markup goes in `design/tervin`, because Tailwind reads that
+folder. `tailwind_reads_the_redrawn_folders_and_no_other` keeps Tailwind inside the list
+`redrawn.ts` holds, and `nothing_of_the_old_system_remains` fails on any old token, Glow
+import, blur or gradient anywhere in `ui/src`.
 
-Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the authority. Much of it is
-machine-checked: `ui/src/design/design-doc.test.ts` reads the scales, the rungs, the
-chrome heights, the fixed surface dimensions, the materials, the motion table with its
-400ms ceiling and every hex in the colour table back out of `base.css`, `themes.ts`,
-`keymap.ts` and `App.tsx`, and fails when either side moves. `motion.test.ts` is the
-other half of the motion claim and reads the stylesheets rather than the document:
-`nothing_that_runs_once_is_timed_longer_than_the_ceiling` and
-`a_loop_runs_only_on_something_live` are what make a loop under a live-state selector the
-only loop the product may draw. **Not all of it, and the document says which parts.** Read
-"What that does not cover" there before treating a number as settled. The contrast
-ratios, the glyph advances and the Layout section's pixel widths are checked elsewhere
-or, in a few cases, by nobody: those are written as approximations because they are
-argument rather than specification. Correcting code to match an unchecked number is how
-an illustration becomes a spec with nothing failing.
-The instant rejects:
+Full system in [docs/DESIGN.md](docs/DESIGN.md), which is the reference. Much of it is
+machine-checked: `ui/src/design/design-doc.test.ts` reads every token, the type sizes, the
+radius, the layout widths, the motion table and its ceiling, the focus ring, the keyboard
+table and the mark back out of `theme.css`, `tervin/app.css`, `keymap.ts`, `App.tsx`,
+`tauri.conf.json` and the components, and fails when either side moves. **Not all of it, and
+the document says which parts.** Read "What that does not cover" there before treating a
+number as settled. Correcting code to match an unchecked number is how an illustration becomes
+a spec with nothing failing.
+The instant rejects, in the brief's words:
 
-> **Emoji** · Chat bubbles · Icons in coloured circles as decoration (a stat chip badge is
-> tinted, and glows only while its count is live) · Ambient gradient or glow on anything
-> idle · Looping animation on anything not live · Colour as the only statement of a state ·
-> Fake feature parity · Silent disabled controls · Body text below 12px · A progress bar
-> whose denominator is not the criteria you wrote · Gradient on text (the one
-> accent-as-text exception is cyan on file paths)
-
-The first three used to be *Gradients*, *Glassmorphism* and *Glowing orbs*, flat. The v3
-design replaced the ban with the rule above, which is narrower rather than looser and is
-the one a test can hold: a census of `linear-gradient` could say a value exists and never
-say whether the element carrying it was running.
+> No emoji, no chat bubbles, no icons in coloured circles · No glass and no decorative
+> gradients; glow is only for something running · Never show state by colour alone; pair it
+> with a glyph, shape, or word · No looping animation unless something is running · No
+> progress bars with a made-up end point; show a count instead · Never "magical",
+> "seamless", or "AI-powered" · If Tervin can see something but cannot stop it, say
+> "observed", never "approved"
 
 Copy is precise, candid, calm, technical. "Agent is waiting for approval", not "AI
 needs your attention!". "23 passed, 1 failed", not "Almost there!". Never *magical*,
@@ -568,13 +542,16 @@ this tree builds v2.2.0 with `pnpm app:build`, and the `curl` installer, Homebre
 `.dmg` were removed on 2026-09-01; the npm channel had gone at 2.0.0. The number is not a
 stability promise: local data formats are still not stable and the SQLite schema gains
 columns as features land. macOS is the only exercised platform, and Linux and Windows are
-not claimed.
+not claimed. **Phase 8 of spec 048 removed the old design system on 2026-11-15**: the Glow,
+Graphite and Paper chromes, their stylesheet and the Glow component folder are gone, and the
+interface is shadcn/ui on Base UI with two themes. The twelve `pnpm screens` scenarios were identical to the pixel before and after,
+apart from the pixels a turning spinner changes between any two runs.
 
 ## Further reading
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — the crate graph and the decisions that were hard to get right
-- [docs/DESIGN.md](docs/DESIGN.md): Paper Chrome, the three chromes' tokens, the scales, the geometry, and what the interface may not do
-- [docs/COMPONENTS.md](docs/COMPONENTS.md) — every component and its pinned geometry, including the ones the design brief never names
+- [docs/DESIGN.md](docs/DESIGN.md): the two themes and every token, the terminal's surface, the attention colour, type, layout, motion, and what the interface may not do
+- [docs/COMPONENTS.md](docs/COMPONENTS.md) — the stock components and the edits made to them, Tervin's own components with the states each draws, and the shell
 - [docs/INDICATION.md](docs/INDICATION.md) — what the interface may say about work in progress, and why the progress rule above has no bar behind it
 - [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) — what a screen reader and a keyboard can reach, what the terminal's canvas publishes instead, and the honest list of what nobody has listened to
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — where a launch with several panes open goes, measured against the real app, and which of it is the user's login shell rather than Tervin

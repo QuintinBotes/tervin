@@ -1,9 +1,7 @@
 /**
- * Data shapes the hooks hand to presentational components, moved off the Glow library.
- *
- * Phase 8 deletes `design/glow`, and a hook that imports a type from it breaks with it.
- * These are the same shapes the Glow components took, minus anything that only described
- * how Glow drew them, so a hook keeps its descriptions and a redrawn component reads them.
+ * Data shapes the hooks hand to presentational components. A shape here describes the data
+ * and nothing about how a component draws it, so a hook keeps its descriptions and any
+ * component can read them.
  */
 
 import type { ReactNode } from "react";

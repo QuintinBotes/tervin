@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Every surface at 900, 1440 and 2560, under every chrome.
+ * Every surface at 900, 1440 and 2560, under both themes.
  *
  * Spec 20.14's exit criterion, and it is written as a *record* rather than as a single
  * verdict: each surface is checked at each width and the failures are named. 900 is the
@@ -20,7 +20,7 @@
  * **What this lane can and cannot say.** jsdom lays nothing out. It cannot tell you that
  * two boxes overlap, that a row overflowed, or that a 2560px window looks empty. What it
  * can tell you is what is *declared*: which columns are in the tree, what width each of
- * them asked for, and whether a component drew itself differently because of the chrome.
+ * them asked for, and whether a component drew itself differently because of the theme.
  * So the claims here are about declarations, and every one of them is written to fail on
  * a declaration that could not be honoured at the width in question. The pixels are
  * spec 22's screenshots.
@@ -38,8 +38,7 @@ import { act, cleanup } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import * as api from "./lib/api";
 import { SIDEBAR_W, sidebarIsRail } from "./App";
-import { useWorkspace, type Surface, type ThreadView } from "./lib/store";
-import { CHROMES, GRAPHITE_CHROME_ID } from "./design/themes";
+import { useWorkspace, type Surface, type Theme, type ThreadView } from "./lib/store";
 
 /**
  * Every control the sidebar draws: the waiting square when something waits, the four
@@ -59,28 +58,8 @@ const SIZES = [
   { width: 2560, what: "a 27\" display" },
 ] as const;
 
-/**
- * Every chrome the product ships, read from `themes.ts` rather than listed here.
- *
- * It was a literal of two for as long as there were two, and Glow arriving made it a list
- * that agreed with nothing: the default chrome, the one a new workspace starts on, was the
- * one this slice never opened. A fourth chrome would have been invisible here for the same
- * reason, which is the defect `CLAUDE.md` calls two lists that cannot disagree if there is
- * one.
- */
-const CHROME_IDS = CHROMES.map((chrome) => chrome.id);
-
-/**
- * Every unordered pair of chromes, which is three for the three that ship.
- *
- * The comparison below is *this chrome draws what that chrome draws*, and with two chromes
- * "the other one" was a well-defined phrase. With three it is not: a component that branched
- * on Glow alone passes a Paper-against-Graphite comparison, so the claim has to be made of
- * every pair rather than of one.
- */
-const CHROME_PAIRS = CHROME_IDS.flatMap((first, index) =>
-  CHROME_IDS.slice(index + 1).map((second) => [first, second] as const),
-);
+/** The two themes a window is drawn in. System resolves to one of them. */
+const THEMES: Theme[] = ["dark", "light"];
 
 /**
  * Zone 2's padding, as the token declares it.
@@ -286,21 +265,21 @@ function name(element: HTMLElement): string {
   return `${element.tagName.toLowerCase()}${id ? `[${id}]` : ""}.${element.className || "—"}`;
 }
 
-/** Everything a component says about how it is drawn, for the two-chrome comparison. */
+/** Everything a component says about how it is drawn, for the two-theme comparison. */
 function drawnWith(): string[] {
   return [...document.body.querySelectorAll("*")]
-    // xterm paints its own scrollable element from the chrome's well, which is the one
-    // thing that has to move; `app.chromeswitch.dom.test.tsx` owns that claim.
+    // xterm paints its own scrollable element from the theme's `--terminal`, which is the
+    // one thing that has to move; `app.themeswitch.dom.test.tsx` owns that claim.
     .filter((el) => !el.classList.contains("xterm-scrollable-element"))
     .map((el) => `${el.tagName}.${el.className} {${(el as HTMLElement).style.cssText}}`);
 }
 
-/** Mount at a width, under a chrome, with the workspace already busy. */
-async function open(surface: Surface, width: number, chromeId: string): Promise<void> {
+/** Mount at a width, under a theme, with the workspace already busy. */
+async function open(surface: Surface, width: number, theme: Theme = "dark"): Promise<void> {
   setWindowWidth(width);
   seed(surface);
   useWorkspace.setState({
-    appearance: { ...useWorkspace.getState().appearance, chromeId },
+    appearance: { ...useWorkspace.getState().appearance, theme },
   });
   await mountApp();
   // `mountApp` runs the startup effect, which can reset the surface as it restores a
@@ -369,15 +348,13 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
     keeps: null,
   },
   // Settings is deliberately absent, and the reason is the one claim this table makes
-  // that it cannot honour. Every row here is drawn three times and the three renderings
-  // are compared span by span, on the rule that a component never branches on which
-  // chrome is on. Settings' Appearance page is the chrome *picker*: the chosen chrome
-  // takes the accent pair, and the theme previews under it are drawn on the chrome's own
-  // well. That is a selection differing between three runs that each select a different
-  // thing, not a component branching, and folding it into this comparison would mean
-  // filtering out the swatches, which is the half of the page worth comparing.
-  // `app.chromeswitch.dom.test.tsx` holds the no-branch claim over the mounted workspace,
-  // and `columns.test.ts` holds the page rail's fixed 186px column.
+  // that it cannot honour. Every row here is drawn under both themes and the two
+  // renderings are compared span by span, on the rule that a component never branches on
+  // the theme. Settings' Theme row presses a different button under each, and its palette
+  // previews are drawn on the terminal surface in force. That is a selection differing
+  // between two runs that each select a different thing, not a component branching.
+  // `surfaces/settings/settings.chrome.dom.test.tsx` holds the no-branch claim over the
+  // panel's structure, and `columns.test.ts` holds the page rail's fixed column.
   {
     id: "history",
     label: "History",
@@ -394,10 +371,10 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   },
 ];
 
-describe.each(SURFACES)("$label, across the three sizes and every chrome", (surface) => {
+describe.each(SURFACES)("$label, across the three sizes and both themes", (surface) => {
   describe.each(SIZES)("at $width — $what", ({ width }) => {
-    it.each(CHROME_IDS)("declares no box wider than the window it is in, under %s", async (chromeId) => {
-      await open(surface.id, width, chromeId);
+    it.each(THEMES)("declares no box wider than the window it is in, under %s", async (theme) => {
+      await open(surface.id, width, theme);
 
       // The surface area is the window less the sidebar and its own padding on both
       // sides; a column inside it that asks for more than that cannot be drawn whole at
@@ -411,23 +388,19 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
       ).toEqual([]);
     });
 
-    it.each(CHROME_PAIRS)(
+    it.each([["dark", "light"]] as const)(
       "draws itself the same way under %s as under %s",
       async (from, to) => {
-        // The chrome-switch invariant, re-checked at each width rather than only at the
-        // one `app.chromeswitch.dom.test.tsx` mounts at. A component that branched on the
-        // chrome *and* on the width, a narrow layout written twice, would pass there.
-        //
-        // Every pair rather than one switch: with three chromes, a branch on the default
-        // one survives a comparison between the other two, and the default is the chrome
-        // most of this product will be looked at in.
+        // The theme-switch invariant, re-checked at each width rather than only at the
+        // one `app.themeswitch.dom.test.tsx` mounts at. A component that branched on the
+        // theme *and* on the width, a narrow layout written twice, would pass there.
         await open(surface.id, width, from);
         const first = drawnWith();
         expect(first.length, "nothing was mounted, so the comparison is vacuous")
           .toBeGreaterThan(40);
 
         await act(async () => {
-          useWorkspace.getState().setAppearance({ chromeId: to });
+          useWorkspace.getState().setAppearance({ theme: to });
         });
 
         expect(drawnWith()).toEqual(first);
@@ -436,7 +409,7 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
   });
 
   it("is still on screen and still says what it is at the narrowest window", async () => {
-    await open(surface.id, 900, GRAPHITE_CHROME_ID);
+    await open(surface.id, 900);
     expect(useWorkspace.getState().surface).toBe(surface.id);
     if (surface.present) {
       expect(document.body.textContent, `${surface.label} lost its own content at 900`)
@@ -476,7 +449,7 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
   });
 
   it("caps nothing of its own at 2560, so a wide window is filled rather than banded", async () => {
-    await open(surface.id, 2560, GRAPHITE_CHROME_ID);
+    await open(surface.id, 2560);
 
     // A `max-width` inside zone 2 is a surface refusing the width it was given. The
     // product does cap a *measure* — 68ch of prose is the right cap and there are forty
@@ -506,7 +479,7 @@ describe.each(SURFACES)("$label, across the three sizes and every chrome", (surf
 
 describe("the shell, at the narrowest window", () => {
   it("keeps every control in the rail when an agent is waiting, which is when it says most", async () => {
-    await open("terminal", 900, GRAPHITE_CHROME_ID);
+    await open("terminal", 900);
 
     // The rail is the sidebar with its words taken off, not a sidebar with controls taken
     // away: the count, the four places, Search and More are all drawn at 900.
@@ -521,7 +494,7 @@ describe("the shell, at the narrowest window", () => {
   });
 
   it("marks the place you are on exactly once in the rail", async () => {
-    await open("review", 900, GRAPHITE_CHROME_ID);
+    await open("review", 900);
     const marked = sidebarControls().filter((el) => el.getAttribute("aria-current") === "page");
     expect(marked).toHaveLength(1);
     expect(nameOf(marked[0]!)).toContain("Review");
@@ -530,7 +503,7 @@ describe("the shell, at the narrowest window", () => {
   it("says the whole sentence to a screen reader as well as in the square", async () => {
     // The half that must not collapse. The square is drawn; the live region is announced,
     // and it is the only channel a screen reader has for an agent stopping to ask.
-    await open("terminal", 900, GRAPHITE_CHROME_ID);
+    await open("terminal", 900);
     expect(
       document.querySelector('[data-testid="waiting-announcement"]')?.textContent,
     ).toBe("1 agent is waiting on you");
@@ -539,7 +512,7 @@ describe("the shell, at the narrowest window", () => {
   it("draws the same controls at 900 and at 1440, and only their words change", async () => {
     // Widening the window gives the sidebar its labels back and nothing else: no control
     // appears that the rail did not have, and none is lost to it.
-    await open("terminal", 900, GRAPHITE_CHROME_ID);
+    await open("terminal", 900);
     const narrow = sidebarControls().length;
     expect(document.querySelector('[data-testid="waiting-sentence"]')).toBeNull();
 
@@ -561,8 +534,8 @@ describe("the shell, at the narrowest window", () => {
     // to its longest word and then wraps, which would paint the overflow over the grid's
     // first row. It holds the fields the status bar held until spec 048's phase 3, so the
     // claim moved with them.
-    await open("terminal", 900, GRAPHITE_CHROME_ID);
-    // Quiet chrome off: the widest header is the one with every readout on it, and a claim
+    await open("terminal", 900);
+    // Every readout on: the widest header is the one with all of them on it, and a claim
     // about truncation is a claim about that one.
     await act(async () => {
       useWorkspace.getState().setAppearance({
@@ -613,7 +586,7 @@ describe("the overlays, at the narrowest window", () => {
   ];
 
   it.each(OVERLAYS)("$label asks for a width a 900px window can give it", async ({ flag }) => {
-    await open("terminal", 900, GRAPHITE_CHROME_ID);
+    await open("terminal", 900);
     await act(async () => {
       useWorkspace.setState({ [flag]: true } as never);
     });
@@ -659,7 +632,7 @@ describe("the overlays, at the narrowest window", () => {
   it("the command palette asks for a width a 900px window can give it", async () => {
     // Spec 048 drew the palette on Base UI's Dialog with Tailwind, so its width is a class
     // and not an inline style: 600px, capped at a share of the window.
-    await open("terminal", 900, GRAPHITE_CHROME_ID);
+    await open("terminal", 900);
     await act(async () => {
       useWorkspace.setState({ paletteOpen: true });
     });

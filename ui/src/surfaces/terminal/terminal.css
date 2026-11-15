@@ -1,8 +1,0 @@
-/*
- * The Terminal surface's own rules, which are none now.
- *
- * The Threads column, the composer, the dock, the three-column row and the band across the top
- * of the centre column are drawn with utilities (spec 048, phase 7), and the band's height,
- * ground and rule are `design/tervin/terminal.css`'s. The file stays, empty, because
- * `design/legacy.css` imports it and phase 8 deletes the import with the file.
- */

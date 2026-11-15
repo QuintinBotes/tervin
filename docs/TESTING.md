@@ -124,7 +124,7 @@ compare at all where the display conditions do not match the ones a stored pictu
 taken under. Two mechanisms photographing the same window and disagreeing about which is
 authoritative is worse than one, so the lane keeps the pictures and Warden gets the pass or
 fail. What the lane keeps is twelve pictures under `tests/e2e/baselines/`, three surfaces
-under two chromes at two widths, recorded on 2026-09-13 against the v3 shell after that
+under two of the old system's chromes, Graphite and Paper, at two widths, recorded on 2026-09-13 against the v3 shell after that
 frame had replaced every band the twelve before them showed. Its README says what each was
 taken on, and what a run does on a machine whose display does not match.
 

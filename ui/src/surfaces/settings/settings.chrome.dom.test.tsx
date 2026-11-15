@@ -8,16 +8,9 @@
  * panel *says*; this one owns how it is drawn, and it exists because three of the four
  * things it asserts were invisible to every one of them.
  *
- * The claims are made against the cascade rather than against a class attribute,
- * with the shipped `base.css` in the document — the same arrangement
- * `overlays.dom.test.tsx` uses and for its reason: the failure worth catching is not "a
- * class went missing" but a call site that wears the class and then beats it inline,
- * which reading `className` cannot see.
- *
- * **What jsdom cannot say, stated once.** It performs no layout and does not resolve
- * `var()`. So "the rail's mark is two device-independent pixels of teal" is a
- * screenshot's claim and spec 22 owns it; what is asserted here is which declaration
- * reaches the element and what the stylesheet gives that declaration.
+ * The claims are made against the rendered elements' classes and attributes. jsdom
+ * performs no layout and does not resolve `var()`, so what a class paints is the
+ * window's claim; what is asserted here is which elements exist, in which state.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,18 +18,12 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
-import { CHROMES, PALETTES, applyChrome } from "../../design/themes";
+import { DEFAULT_APPEARANCE, applyTheme, useWorkspace, type Theme } from "../../lib/store";
+import { PALETTES } from "../../design/themes";
 import { SettingsSurface } from "./SettingsSurface";
 
-/** The shipped stylesheet, found from either working directory vitest may run in. */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
+/** The two themes a window can be drawn in. System resolves to one of them. */
+const THEMES: readonly Theme[] = ["dark", "light"];
 
 /**
  * How many renderings the walk below compares: the one page, and each of the eleven
@@ -79,9 +66,6 @@ const MACOS_STATUS: api.MacosStatus = {
 beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
   Element.prototype.scrollTo = () => {};
-  const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
-  document.head.append(sheet);
 });
 
 beforeEach(() => {
@@ -135,14 +119,16 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
-  // The chrome is written on the document root, which outlives `cleanup()`.
+  // The theme is written on the document root, which outlives `cleanup()`.
   document.documentElement.removeAttribute("style");
+  document.documentElement.className = "";
 });
 
-/** Mount the panel with a chrome applied, exactly as `App` applies it. */
-function open(chromeId = "graphite") {
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
-  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId } });
+/** Mount the panel with a theme applied, exactly as `App` applies it. */
+function open(theme: Theme = "dark") {
+  const appearance = { ...DEFAULT_APPEARANCE, theme };
+  applyTheme(appearance, null);
+  useWorkspace.setState({ appearance });
   return render(<SettingsSurface />);
 }
 
@@ -281,7 +267,7 @@ describe("the terminal font picker", () => {
   });
 });
 
-describe("the whole panel under every chrome", () => {
+describe("the whole panel under every theme", () => {
   /** Every element, as tag, classes, testid and order — the shape, without the paint. */
   function shape(root: HTMLElement): string[] {
     return [...root.querySelectorAll("*")].map((el) => {
@@ -291,29 +277,25 @@ describe("the whole panel under every chrome", () => {
     });
   }
 
-  it("draws_the_same_elements_under_every_chrome_on_every_section", async () => {
+  it("draws_the_same_elements_under_every_theme_on_every_section", async () => {
     // Spec 20.10's exit criterion over the surface with the most branches in it: no
     // component branches on the theme.
     //
-    // **What this compares and why it is the structure rather than the markup.** Three
-    // things in this panel legitimately carry a chrome's *values* into what is drawn,
-    // and all three are spec 20.4's design rather than a branch: the chrome swatch draws
-    // the chrome you are **not** in, which no token on the running document can say;
-    // every palette preview is painted on the well the workspace is currently showing,
-    // so it shows what the terminal will look like; and the contrast figure under each
-    // preview is measured against that well, so it moves with it. A byte-for-byte
-    // comparison would fail on all three and would have to be taught to ignore them one
-    // at a time, which is a list that grows until it covers the thing it was written to
-    // catch. What cannot legitimately differ is which elements exist, in which order,
-    // wearing which classes — that is what a `chromeId ===` in a render changes.
+    // **What this compares and why it is the structure rather than the markup.** Two
+    // things in this panel legitimately carry the theme's *values* into what is drawn:
+    // every palette preview is painted on the terminal surface in force, so it shows what
+    // the terminal will look like, and the contrast figure under each preview is measured
+    // against that surface, so it moves with it. A byte-for-byte comparison would fail on
+    // both. What cannot legitimately differ is which elements exist, in which order,
+    // wearing which classes — that is what a branch on the theme in a render changes.
     // The one page, then each group on it opened one at a time. The names are collected
     // as the walk goes rather than listed, so a group filed under a different section is
     // still covered.
     const drawn: Record<string, string[][]> = {};
     const walked: string[] = [];
-    for (const chrome of CHROMES) {
-      drawn[chrome.id] = [];
-      const view = open(chrome.id);
+    for (const theme of THEMES) {
+      drawn[theme] = [];
+      const view = open(theme);
       const dialog = view.getByTestId("settings-surface");
 
       /**
@@ -342,14 +324,14 @@ describe("the whole panel under every chrome", () => {
       // Settle the reads the page fires on mount, so the comparison is of two finished
       // renderings rather than of two races.
       await settle();
-      drawn[chrome.id]!.push(shape(dialog));
-      if (chrome.id === CHROMES[0]!.id) walked.push("page");
+      drawn[theme]!.push(shape(dialog));
+      if (theme === THEMES[0]) walked.push("page");
 
       for (const group of groupsOn(dialog)) {
         fireEvent.click(view.getByTestId(`settings-nav-${group}`));
         await settle();
-        drawn[chrome.id]!.push(shape(dialog));
-        if (chrome.id === CHROMES[0]!.id) walked.push(group);
+        drawn[theme]!.push(shape(dialog));
+        if (theme === THEMES[0]) walked.push(group);
         // Shut it again, so the next group is compared against the same page rather
         // than against a page that has grown whatever the last one drew.
         fireEvent.click(view.getByTestId(`settings-nav-${group}`));
@@ -357,24 +339,15 @@ describe("the whole panel under every chrome", () => {
       cleanup();
     }
 
-    // **Every pair, which is three for the three chromes that ship.** The walk already
-    // opened all three and the comparison read two of them, so a branch on the chrome a new
-    // workspace actually starts on was drawn twice and compared with nothing. With three
-    // chromes there is no "the other one", and a claim made of one pair is a claim about
-    // two thirds of the product.
-    for (const [index, chrome] of CHROMES.entries()) {
-      for (const other of CHROMES.slice(index + 1)) {
-        for (const [i, id] of walked.entries()) {
-          expect(
-            drawn[chrome.id]![i],
-            `the ${id} section draws different elements under ${chrome.id} than under ${other.id}`,
-          ).toEqual(drawn[other.id]![i]);
-          expect(
-            drawn[other.id]![i]!.length,
-            `the ${id} section rendered nothing, so the comparison proved nothing`,
-          ).toBeGreaterThan(3);
-        }
-      }
+    for (const [i, id] of walked.entries()) {
+      expect(
+        drawn.dark![i],
+        `the ${id} section draws different elements under the dark theme than the light`,
+      ).toEqual(drawn.light![i]);
+      expect(
+        drawn.light![i]!.length,
+        `the ${id} section rendered nothing, so the comparison proved nothing`,
+      ).toBeGreaterThan(3);
     }
 
     // And the walk really reached every section, rather than proving twenty things
@@ -382,7 +355,7 @@ describe("the whole panel under every chrome", () => {
     expect(walked.length, "the walk did not reach every section").toBe(SECTION_COUNT);
   });
 
-  it("names_no_chrome_anywhere_in_the_sources_this_dialog_is_built_from", () => {
+  it("asks_which_theme_is_in_force_nowhere_in_the_sources_this_dialog_is_built_from", () => {
     // The other half, and the one that catches a branch the structural walk cannot: a
     // ternary picking between two *strings* changes no element. Scanned over the four
     // files the dialog is assembled from rather than over `ui/src`, because this is the
@@ -409,18 +382,14 @@ describe("the whole panel under every chrome", () => {
         const path = resolve(process.cwd(), candidate);
         if (!existsSync(path)) continue;
         const text = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-        // Symmetric across every chrome that ships, which it was not: the alternation
-        // named `paper`, `graphite` and `PAPER_CHROME_ID` alone, so a component comparing
-        // against `"glow"` or `GLOW_CHROME_ID` walked straight past a test whose name says
-        // no chrome is named anywhere. A guard that covers part of the set is a guard
-        // whose name is false, and the id it would miss is the default chrome's.
+        // The old chrome ids as well as the theme field, so neither question comes back.
         expect(
           text,
-          `${file} decides something by asking which chrome is in force. A chrome is a ` +
-            `token set on the document root; a component that reads its id is a surface ` +
-            `that has to be re-checked every time any chrome moves.`,
+          `${file} decides something by asking which theme is in force. A theme is a ` +
+            `token set on the document root; a component that reads it is a surface ` +
+            `that has to be re-checked every time a theme moves.`,
         ).not.toMatch(
-          /chromeId\s*===|===\s*["'](?:glow|graphite|paper)["']|(?:GLOW|GRAPHITE|PAPER)_CHROME_ID\s*===/,
+          /chromeId|_CHROME_ID|\.theme\s*===|===\s*["'](?:glow|graphite|paper)["']/,
         );
         read += 1;
         break;

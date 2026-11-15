@@ -9,9 +9,9 @@
  * Auto-follow and the track's own Live control are one fact rather than two.
  *
  * **And what neither the stylesheet scans nor the component tests could say.**
- * `design/motion.test.ts` reads `glow.css`, where the one loop is correctly written under
- * `[data-live]`, and `pill.dom.test.tsx` reads a pill in isolation, where the attribute is
- * correctly derived from the state. Both stayed green while this panel put two pulsing dots
+ * `design/motion.test.ts` read the old Glow sheet, where the one loop was correctly written
+ * under `[data-live]`, and the Glow pill's own test read a pill in isolation, where the
+ * attribute was correctly derived from the state. Both stayed green while this panel put two pulsing dots
  * beside "No agents running", because the missing claim was about the condition a composed
  * surface applies the selector under. That is what the first group below is.
  */
@@ -79,8 +79,8 @@ describe("what the dock animates, and what it only says", () => {
     // present, which is true of an empty dock, so two dots pulsed beside "No agents
     // running" and "No handoffs recorded".
     //
-    // `[data-live]` and not the pill, because that attribute is the whole of what
-    // `glow.css` keys its one loop and its three glows on: anything in this panel wearing
+    // `[data-live]` and not the pill, because that attribute is the whole of what a loop
+    // and a glow are keyed on (`data-[live]:` in the class strings): anything in this panel wearing
     // it while nothing is in flight is the same defect wherever it was written.
     const view = render(<Dock />);
     expect(view.container.querySelectorAll("[data-live]")).toHaveLength(0);
@@ -146,16 +146,15 @@ describe("the two controls that are one fact", () => {
  *
  * `Tervin.dc.html:309-333` draws this aside as four boxes stacked down it: a 44px head with
  * the panel's name and its Live pill, a 36px ruled control band, the canvas, and the track
- * ruled off below. Three of the four are inside Glow's `Graph`, and
- * `design/glow/graph.dom.test.tsx` holds the band there against a caller that passes a
- * marker — which is the component's half. **This is the dock's half, and it is a different
+ * ruled off below. Three of the four are inside `design/tervin/Graph.tsx`, and
+ * `design/tervin/graph.dom.test.tsx` holds the component's half. **This is the dock's half, and it is a different
  * claim**: that the real controls go *into* that band rather than into a row of the dock's
  * own above the picture, and that the two boxes below the canvas carry the inset and the
  * rule the design gives them. The glow agent that rebuilt `Dock.tsx` said plainly that
  * nothing below the band was held by a test; these are those claims.
  *
- * **Arrangement rather than geometry.** The 44 and the 36 are `glow.css`'s and belong to the
- * design tests that read the stylesheets as text; jsdom performs no layout and resolves no
+ * **Arrangement rather than geometry.** The 44 and the 36 are utilities in the components'
+ * class strings; jsdom performs no layout and resolves no
  * `var()`, so what a rendered dock can honestly answer is which box is where, what is inside
  * it, and which declarations the dock itself wrote inline.
  */

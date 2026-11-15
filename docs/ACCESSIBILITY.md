@@ -72,14 +72,11 @@ says it is waiting for input" in place of "waiting on you", and the tab's marker
 `the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). Nobody has
 listened to any of it: these assert the names jsdom computes, not what VoiceOver says.
 
-**In a split, that element is the one the pane head draws and the name announced is the
-name drawn.** On a single pane it is not drawn at all: R3 made the head a split-only band,
-on the grounds that a line reading `pane 1 · ~/proj · focused` beside nothing is 29px of
-the well spent answering a question nobody has. The name element survives the band —
-`.pane-name-only` in `base.css`, out of flow and clipped to nothing — because the
-alternative is a single pane becoming exactly the unnamed box this section is about. So on
-one pane the announced name is a place name with nothing on screen to match it against,
-which is a smaller gap than no name at all and is written here rather than discovered.
+**That element is the one the pane header draws, and the name announced is the name
+drawn.** Since spec 048 every pane has a header, a single pane included, because the folder
+and the branch moved into it from the top bar; `design/tervin/PaneHeader.tsx` draws it. In a
+split the focused pane's header also says "focused", so the state is a word as well as the
+line along its top.
 
 `group` rather than `region`, deliberately: landmarks are how the shape of the whole
 window is found, and four panes in the landmark rotor would bury the four the workspace
@@ -98,10 +95,12 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 ### Supported — observed in a test
 
-- **Four landmarks**: the sidebar (`navigation`, named "Places"), the toast host (`log`,
-  named "Notices"), the surface (`main`, named "Surface"), and the status bar
-  (`contentinfo`, named "Workspace status"). There is no `banner`: the command bar was the
-  top bar, which spec 048 phase 2 removed, and `there_is_no_top_bar` holds its absence.
+- **Three landmarks**: the sidebar (`navigation`, named "Places"), the toast host (`log`,
+  named "Notices"), and the surface (`main`, named "Surface"). There is no `banner`: the
+  command bar was the top bar, which spec 048 phase 2 removed, and `there_is_no_top_bar`
+  holds its absence. There is no `contentinfo` either: the status bar under the terminal was
+  removed in spec 048, and what it said went to the pane header, the problem row and the
+  readouts.
   Every operable control inside each of them answers to a name, on every surface the
   sidebar reaches, and a name made only of a glyph does not count.
   `every_control_in_the_<surface>_chrome_answers_to_a_name` is one test per surface,
@@ -109,12 +108,6 @@ Everything in §1 above is the mechanism; none of it is a report.
   `SURFACES` in `App.tsx` rather than written down here or in the test — which is also
   what makes those tests the whole rather than a sample — so this sentence cannot again
   be a count taken from a copy: it said "eight" while the dock listed seven.
-- **The fourth is on the Terminal and nowhere else, and that is the honest count.** The
-  status bar is drawn under the terminal well, so `contentinfo` exists on one surface of
-  the seven that can be opened. It replaced a status rail along the bottom of the *window*,
-  which was in the rotor from everywhere and read out a shell, a directory and a host
-  belonging to a rectangle nobody was looking at. Three landmarks on six surfaces and four
-  on one is a smaller claim than the old four-everywhere, and it is the true one.
 - **The surface list has one rendering in the frame, and it says where you are.** The
   sidebar is a `navigation` landmark of buttons, one tab stop each, and the one you are on
   carries `aria-current="page"`, which is announced as "current page" rather than as
@@ -129,8 +122,8 @@ Everything in §1 above is the mechanism; none of it is a report.
   surface on the mounted shell both ways, and
   `more_opens_history_diagnostics_and_settings_and_does_not_offer_usage` holds that the
   hidden surface is not a row. The top bar's tab row, a `tablist` of five, was removed on
-  2026-11-14 and the top bar itself by spec 048 phase 2; the Glow `Tabs` pattern it used
-  is still what Review's tabs are, and its three tests are unchanged.
+  2026-11-14 and the top bar itself by spec 048 phase 2. History's and Board's views are the
+  vendored shadcn Tabs on Base UI, whose keyboard is Base UI's.
 - **What is waiting on you is a region, and it is in the sidebar on every surface.** The
   waiting slot holds a `role="status"` region that is in the document from the start and
   empty, so the sentence arriving is a change: "1 agent is waiting on you",
@@ -144,11 +137,11 @@ Everything in §1 above is the mechanism; none of it is a report.
 - **A command that finished out of sight is still announced.** The second live region was
   the top bar's and is `shell/Announcements.tsx` now, a `status` with `aria-live="polite"`
   mounted empty by the shell: `a_command_finished_elsewhere_is_still_announced`.
-- **Quiet chrome hides readouts and no announcement.** Both live regions, the waiting
-  slot, the problem row and every amber field under the well stay whatever the setting
-  says. A lost daemon is the problem row's sentence and not the daemon dot's, which is why
-  hiding the dot cannot hide it: `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts
-  the shell quiet and reads it. The row says how many problems there are in words and
+- **The readout switches hide readouts and no announcement.** Settings, Readouts, turns
+  token use, cost, machine load and tool versions on and off, and all four start off. Both
+  live regions, the waiting slot and the problem row stay whatever they say. A lost daemon
+  is the problem row's sentence, which no switch reaches:
+  `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell and reads it. The row says how many problems there are in words and
   carries a glyph beside them, so the colour is not the statement:
   `the_problem_row_is_absent_until_a_problem_exists`. Nobody has listened to the More menu,
   the waiting slot or the problem row with a screen reader; these are claims about roles
@@ -157,27 +150,15 @@ Everything in §1 above is the mechanism; none of it is a report.
   where the person chose it, the sidebar is 64px of icons, and each one carries the label
   its row showed: `names_every_control_it_draws_as_an_icon`. There is no chevron on the
   sidebar since spec 048 phase 2; the choice is a row in the palette.
-- **A Glow `Kebab` can be walked with the arrows.** The component claims
-  `role="menu"`, and a menu a keyboard can only Tab through is a promise the role makes and
-  the component does not keep. One row is in the tab order, ArrowDown and ArrowUp move
-  between rows and wrap at both ends, Home and End reach the ends, Escape closes and puts
-  the keyboard back on the trigger, and opening from the keyboard lands on the first
-  walkable row while opening with a pointer moves nothing:
-  `walks_down_the_rows_and_wraps_at_the_bottom`, `walks_up_the_rows_and_wraps_at_the_top`,
-  `reaches_the_ends_with_home_and_end`,
-  `lands_on_the_first_row_when_the_menu_is_opened_from_the_keyboard`,
-  `leaves_the_keyboard_where_it_was_when_the_menu_is_opened_with_a_pointer` and
-  `closes_on_escape_from_a_row_and_puts_the_keyboard_back_on_the_trigger`. The identity
-  menu in the top bar was the reader this paragraph was written for, and it was removed by
-  spec 048 phase 2: its rows are the foot of the More menu now, which is a Base UI menu
-  and not a `Kebab`, and no test here walks that menu's rows with the arrows.
-  **The walk steps over a disabled row and has no choice**, because the refusal is the
-  native `disabled` attribute and a disabled button cannot take focus:
-  `steps_over_a_disabled_row_because_a_disabled_row_cannot_take_focus_at_all`. That is a
-  claim about the `Kebab`. In the More menu the three outward rows are disabled when the
-  build has no opener, and the reason is a sentence under them that is drawn the whole
-  time they are; whether a walk with the arrows lands on a disabled row there has not been
-  observed.
+- **A row's menu is the vendored DropdownMenu, and its keyboard is Base UI's.** The Glow
+  `Kebab` and the six tests that walked its rows with the arrows were deleted with the old
+  system in spec 048 phase 8. `design/tervin/RowMenu.tsx` keeps the props and the one rule a
+  stock menu does not have: a disabled row says why at the foot of the menu, joined to the
+  first such row by `aria-describedby`. The arrows, Home, End and Escape with focus back on
+  the trigger are Base UI's, and no test in this tree walks a menu's rows with the arrows. In
+  the More menu the three outward rows are disabled when the build has no opener, and the
+  reason is a sentence under them; whether a walk with the arrows lands on a disabled row
+  there has not been observed.
 - **No control is nested inside another on any of the surfaces.** A button inside a
   button is rearranged by the parser into a sibling, so the tree a person operates stops
   being the tree anybody wrote:
@@ -287,9 +268,10 @@ progress count. The last of those has a rule of its own — see `docs/INDICATION
   and pulling focus back after one would take the keyboard away from what was just pressed
   — `leaves_the_keyboard_where_a_click_put_it_when_the_field_closes_by_losing_focus`.
 - **The focus ring is one rule and no component may answer the question locally.**
-  `outline: 2px solid var(--tervin-accent)` at `2px` offset, recoloured to the well's
-  accent on a bar inside the terminal well, and the only exemption left in the product is
-  xterm's own helper textarea — the terminal draws its own cursor.
+  `outline: 2px solid var(--ring)` at `2px` offset, in `design/tervin/app.css`, and
+  `--primary` on a strip inside a pane. The exemptions are xterm's own helper textarea,
+  because the terminal draws its own cursor, and a target focused by script that is in no
+  tab order. The stock components draw shadcn's own 3px ring in `--ring`.
   `no_component_answers_the_focus_question_for_itself` asserts the list of components
   writing an outline is empty.
 - **Unhandled keys reach the terminal.** `runAction` returns a bool and only a handled
@@ -341,6 +323,12 @@ announcement as new cards arrive at each prompt is unheard.
 - **Specs plan-step reorder is pointer-only.** `SpecsSurface.tsx` uses `reorder.ts`;
   the step's drag handle has no tabIndex, arrow-key reorder, or chord. This is a missing
   keyboard path, not a supported claim from the mounted pointer tests.
+- **An approval in a pane is answered by a press, not by a chord.** The card the pane
+  draws (`design/tervin/ApprovalCard.tsx`) takes no focus, the pane refuses typing while it
+  is drawn, and its buttons are reached with Tab like any others. The brief draws ⌘⏎ on
+  Allow once and ⌘. on Deny; neither is bound, because ⌘. already interrupts the current
+  turn and the chords wait for a review. The modal approval sheet keeps its own order,
+  above. Nobody has answered one with VoiceOver.
 - **No skip link.** There is no "skip to the terminal" and no way to jump between
   landmarks other than the rotor.
 - **The keyboard reference is a reference, not a route.** ⌘/ lists the bindings; it does
@@ -366,24 +354,42 @@ History's slowest list, a Thread diagnostic's severity, and two rows in Settings
 an adapter's binary resolved and whether an MCP session is still running — plus the shell
 integration row.
 
-**The sweep behind that was by hand**, over every `.dot` in `ui/src`. Two attempts at a
-source scan for "every dot declares itself" both matched prose inside comments and both
-missed a ternary that spelled its two classes out; a scan wrong in both directions is
-worse than an audit that says plainly how it was done. What is machine-checked is the
-outcome for two of the eight —
-`the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it` and
-`the_profile_marker_says_sensitive_rather_than_turning_amber` — and the rest are asserted
-by nothing. If a ninth appears, this paragraph is the only thing that will catch it.
+**The first sweep was by hand**, over every `.dot` in `ui/src`. Two of the eight are held
+by name, `the_tab_marker_says_what_it_is_marking_rather_than_only_colouring_it` and
+`the_profile_marker_says_sensitive_rather_than_turning_amber`, and
+`ui/src/design/dots.test.ts` now holds the rest as a scan:
+`every_dot_says_whether_it_is_the_state_or_only_the_colour_on_it`, with a positive control
+that finds a dot written as a ternary and ignores one written in a comment, which is what
+the two earlier attempts at a scan got wrong.
+
+**The redrawn interface draws state through one component.** `design/tervin/StateGlyph.tsx`
+cannot draw a state without its word, and the two waiting states, the only readers of the
+attention colour among the glyphs, are a pause and a question mark as well as magenta.
+`every_state_draws_a_glyph_and_a_word` holds it.
+
+**Text is 12px or larger in the chrome, with named exceptions.** The interface is Inter at
+14px. `ui/src/design/type-floor.test.ts` fails on any size below 12px except the sites it
+names: the key caps and the section label at 10.5px, and the metadata line and a few inline
+sizes at 11.5px, all kept from the old system because changing them moves what is on screen.
+The terminal's size is the user's and is not held to it.
+
+**Text clears 4.5:1 in both themes, except two kept colours.**
+`foreground_on_each_surface_meets_contrast_in_both_themes` in `ui/src/design/theme.test.ts`
+measures the foreground, the muted foreground, the terminal's two inks and the labels on a
+primary button and an attention block, on each surface they are drawn on, light and dark.
+The two colours the redesign kept from before are under it and are listed in
+[DESIGN.md](DESIGN.md): a file path in terminal output on the light terminal measures 1.73,
+and the tab strip's activity mark on the dark page 4.45.
 
 A marker with nothing to say carries no role at all rather than an empty one: an `img`
 with no name is listed by a rotor and identifies nothing.
 
 ### Unverified
 
-Contrast. `ui/src/design/contrast.test.ts` measures the pairs the design system defines
-against both chromes, which is a stronger check than most products have — but nothing
-measures a terminal *theme* the user imported, and the well is where most of the text on
-screen is. A palette pasted in from anywhere can be illegible and Tervin will not say so.
+Contrast on screen. The ratios above are computed from the tokens, and
+`ui/src/design/contrast.test.ts` measures every shipped palette on both terminal grounds, but
+nothing measures a terminal palette the user imported, and the terminal is where most of the
+text on screen is. A palette pasted in from anywhere can be illegible and Tervin will not say so.
 
 ---
 
@@ -410,5 +416,5 @@ carefully and checked mechanically, and nobody has listened to it.*
 
 - [DESIGN.md](DESIGN.md) — the colour rule, the focus ring, and what the interface may not do
 - [INDICATION.md](INDICATION.md) — what may be said about work in progress, and why no bar
-- [COMPONENTS.md](COMPONENTS.md) — every component and its pinned geometry
+- [COMPONENTS.md](COMPONENTS.md) — the stock components, Tervin's own, and the shell
 - [ARCHITECTURE.md](ARCHITECTURE.md) — where the boundaries are and why

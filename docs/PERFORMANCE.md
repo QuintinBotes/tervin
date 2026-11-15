@@ -139,8 +139,9 @@ changes not to make.
   attaching contexts only to visible panes would buy that 3% at the price of a blank first
   frame and a more complicated fallback marker.
 - **Fonts are not the cost.** Every family the terminal asks for is local or generic, and
-  `ui/src/design/fonts.css` declares `@font-face` only for the chrome's faces, so nothing
-  the terminal needs is ever fetched. Confirmed behaviourally: exactly one `term.onResize`
+  `ui/src/design/fonts.css` declares `@font-face` for the interface's faces and the
+  terminal's default, JetBrains Mono, all from local files, so nothing the terminal needs is
+  ever fetched from a network. Confirmed behaviourally: exactly one `term.onResize`
   per pane, ever.
 - **Neither is a serial spawn or the restore replay.** At twelve panes the first `ptySpawn`
   request to the last resolve is 139 ms while the durations sum to 932 — they are
@@ -332,6 +333,16 @@ modules to evaluate here, and none of the 177,214 came out of them.
 
 ## The glass well, form A
 
+> **These three sections are dated records, and the design they measured is gone.** "The
+> glass well" was the old design system's name for the terminal's surface. Spec 048 replaced
+> that system with two themes and one `--terminal` token per theme, and phase 8 deleted the
+> old stylesheet and every `--tervin-*` token on 2026-11-15. The command cards are still
+> drawn out of xterm.js decorations by `ui/src/terminal/blockcards.ts`, so the costs below
+> that are about decorations still describe the product; a sentence below that names a
+> token, a stylesheet or a colour of the old system describes the build it was measured on.
+> The headings keep their names because `tests/e2e/well.e2e.ts` names them, and the
+> scenarios in that file have not been re-run since phase 8.
+
 Form A is phase 2d's first prototype of the Block well: every Block drawn as a card out of
 xterm.js decorations, one bottom-layer `backgroundColor` decoration per row of output, a
 top-layer header portalled over the row the Block starts on, and an accent bar the height of
@@ -449,10 +460,12 @@ is named where it appears.
 ### (1) There is no blur to time
 
 The brief asked for the frame cost of `backdrop-filter` on the glass panel while a build
-streams underneath. Task 2 did not build the panel, and the reason is three refusals already
-in the tree: `app.zones.dom.test.tsx` walks the terminal stack's ancestors for
-`backdrop-filter` by name, and `themes.ts` and `glow.css` both record that blur over a flat
-background is invisible. What is behind the well is `--tervin-bg`, flat.
+streams underneath. Task 2 did not build the panel, and the reason was three refusals in the
+tree at the time: `app.zones.dom.test.tsx` walks the terminal stack's ancestors for
+`backdrop-filter` by name, and two files of the old system recorded that blur over a flat
+background is invisible. What was behind the well was the old page colour, flat. Since spec
+048 nothing in `ui/src` blurs a backdrop at all, which
+`nothing_of_the_old_system_remains` in `design/tailwind-usage.test.ts` holds.
 
 So the row is **not taken**, and the running window was asked to confirm the premise rather
 than the premise being assumed: every one of the 16 ancestors of `[data-testid="pane-well"]`
@@ -947,7 +960,7 @@ them says so.
   elements pushed behind the canvas at `z-index: -1`.
 
 **As shipped, the fill reaches the screen exactly.** A pixel inside a tinted row, at a
-column holding no glyph, reads `#12131A`, which is `--tervin-well-card` to the byte. The
+column holding no glyph, reads `#12131A`, which was the old system's card colour for the well to the byte. The
 override is resolved per cell inside the renderer, under the glyphs, which is what the row
 asked about and the answer is yes.
 
@@ -1129,8 +1142,9 @@ was correct, and the Block was one row tall because of the marker defect (4) rec
 control drawn over a live terminal row could take a click without eating the drag beside it,
 and the answer was yes. The card has no control at all now, so the question has no subject
 and the stronger property holds by construction: `pointer-events: none` on the header slot
-with nothing turning it back on. That is asserted over `base.css` as text in
-`design/terminal-surfaces.test.ts` rather than in a window, and **no e2e run has been taken
+with nothing turning it back on. That was asserted over the old stylesheet as text rather
+than in a window; the rule is `.block-card-header-slot` in `ui/src/design/tervin/app.css`
+now, and **no e2e run has been taken
 against the header since the control went.**
 
 ### The three readings `9f49c92` left unmeasured
@@ -2020,7 +2034,7 @@ So a native selection cannot cross this boundary in either direction, and a copy
 carry the cards' half only. **Form A has no boundary at all**: its rows are the terminal's own
 and its header is `pointer-events: none` over them, which is what row (7) above measures.
 
-**One thing the prototype had to add, and it is worth writing down.** `base.css` sets
+**One thing the prototype had to add, and it is worth writing down.** The page's stylesheet sets
 `user-select: none` on the body — *"selection is enabled per surface, so a stray drag never
 selects chrome"* — so a card is a surface that has to opt in. The first reading of this row
 was taken without that line and reported a selection of nothing; the cause was the

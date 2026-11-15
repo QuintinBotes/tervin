@@ -476,8 +476,8 @@ export default function App() {
 
   // Theme as CSS variables: one style recalculation, no reflow, no flash.
   //
-  // The *effective* chrome, which is not always the one in the picker: with sync on it
-  // is Paper or Graphite according to the observed system.
+  // The *effective* theme, which is not always the one in the picker: with sync on it
+  // is light or dark according to the observed system.
   //
   // The custom-palette registry is deliberately *not* an input here any more. Before
   // spec 20.4 it was, because a saved edit could change the colours the workspace itself
@@ -1818,12 +1818,11 @@ function dropIndex(from: number, target: number, before: boolean): number {
  *
  * The only `box-shadow` any component writes, and deliberately not the product's one
  * shadow. `--shadow-overlay` is *elevation* — the thing that says a surface is floating
- * above the app — and Paper Chrome allows it on overlays and nowhere else. This is an
+ * above the app — and the design allows it on overlays and nowhere else. This is an
  * inset 2px rule in the accent, which is a line drawn with the shadow property rather
  * than an elevation: the same 2px accent edge `.nav-item` and `.list-row` draw with a
  * border, on the one control where a border cannot be used. See the note at the call
- * site for why. `design/geometry.test.ts` allows this one and fails on a second.
- */
+ * site for why.  */
 function insertionLine(before: boolean, vertical: boolean): string {
   const offset = before ? "2px" : "-2px";
   return vertical
@@ -2017,8 +2016,8 @@ export function TabStrip({
       className={vertical ? "col" : "row tv-tabs"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
-      // surface area: the Terminal surface's composer draws the route pair as a Glow
-      // `Segmented`, which is a tablist too, and the dock draws a second one. A query
+      // surface area: the Terminal surface's composer draws the route pair as a
+      // segmented control, which is a tablist too, and the dock draws a second one. A query
       // that found the strip by its role alone would now pick whichever came first in
       // document order, which is the same ambiguity `ExplorerColumn` names above.
       data-testid="pane-tab-strip"
@@ -2370,8 +2369,8 @@ export function TabStrip({
                 fontFamily: '"Geist Mono", var(--font-mono)',
                 fontSize: "10.5px",
                 // Three advances of the chrome's own mono, held whatever is in them.
-                // ✓ and ✗ are absent from both bundled faces — `design/glyphs.test.ts`
-                // records which — so they fall to the system face and arrive at a
+                // ✓ and ✗ are absent from both bundled faces,
+                // so they fall to the system face and arrive at a
                 // different advance from the brackets around them. Without a fixed slot
                 // the tab's label would move a pixel or two the moment a command
                 // finished, which is the same treatment and the same reason the close ✕
@@ -2477,8 +2476,8 @@ export function TabStrip({
                 visibility: hovered === tab.id ? "visible" : "hidden",
                 color: "var(--muted-foreground)",
                 // A span's cursor is the text caret and a button's is the arrow. This is
-                // a control, so it takes the arrow; base.css carries its hover, which an
-                // inline style cannot express.
+                // a control, so it takes the arrow; `[data-tab-close]:hover` in
+                // `tervin/app.css` carries its hover, which an inline style cannot express.
                 cursor: "default",
               }}
             >

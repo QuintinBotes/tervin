@@ -81,9 +81,8 @@ describe("the graph", () => {
 
   it("marks_a_handoff_still_in_flight_live_and_leaves_a_resolved_one_still", () => {
     // `data-live` and not a class of its own: the flow loop and the running stroke are both
-    // keyed on it, and `design/live.ts` closes the list of selectors a loop may be read from
-    // at eight, of which the attribute is one. A rule keyed on `.is-live` would be an
-    // animation the motion scan cannot see is allowed.
+    // keyed on it, and `data-[live]:` is the one variant `design/motion.test.ts` lets a loop
+    // be read from. A class keyed on `.is-live` would be a loop that scan refuses.
     const { container } = graph();
     const edges = [...container.querySelectorAll('[data-slot="graph-edge"]')];
     expect(edges.map((edge) => edge.hasAttribute("data-live"))).toEqual([true, false]);

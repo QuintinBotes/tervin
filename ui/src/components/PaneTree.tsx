@@ -195,7 +195,7 @@ function PaneLeaf({
         .filter(Boolean)
         .join(" ")}
       // The focused pane is marked by a hairline, not a glow or an elevation — and what that
-      // hairline is lives in `base.css`'s `[data-pane][data-focused]` rule (an attribute
+      // hairline is lives in `tervin/app.css`'s `[data-split] [data-pane][data-focused]` rule (an attribute
       // selector, so it needs no class from this file), which carries the argument for its
       // weight, its offset and its colour. This is the state only.
       //
@@ -256,7 +256,7 @@ function PaneLeaf({
         frame it paints. A sibling layer composites once and leaves the grid alone.
 
         Mounted for the focused pane too, at zero, because that is what the fade in
-        `base.css` runs on: a layer that only appeared on the pane losing focus would
+        `transition-opacity` below runs on: a layer that only appeared on the pane losing focus would
         arrive already dimmed and there would be no transition to make. Nothing is
         rendered at all while the preference is off, which is the default — the layer is
         the cost of asking for it, not the resting state of every pane.
@@ -268,7 +268,7 @@ function PaneLeaf({
           style={{
             position: "absolute",
             inset: 0,
-            // The terminal's background rather than the chrome's, so a light theme
+            // The terminal's background rather than the page's, so a light theme
             // fades a pane out toward its own paper instead of tinting it.
             background: "var(--terminal)",
             opacity: active ? 0 : dim,

@@ -407,7 +407,7 @@ const RISK_TONE: Record<RiskLevel, string> = {
   critical: "red",
 };
 
-/** The `tone-`, `dot-` and `--tervin-` suffix for a risk level. See {@link RISK_TONE}. */
+/** The `tone-` and `dot-` suffix for a risk level. See {@link RISK_TONE}. */
 export function riskTone(level: RiskLevel): string {
   return RISK_TONE[level];
 }
@@ -4781,7 +4781,7 @@ export const taskVerdict = (taskId: string, verdict: Verdict, note?: string) =>
 /**
  * Which of the design's five tiles a Role is drawn with.
  *
- * The same five `design/glow/icons.tsx` draws and the same five the host stores, and it is
+ * The same five `design/tervin/roles.tsx` draws and the same five the host stores, and it is
  * a *separate fact from the colour*: the tile's shape is the design's vocabulary and the
  * colour is the user's, which is why one is a closed union and the other a free string.
  *

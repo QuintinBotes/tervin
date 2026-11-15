@@ -8,8 +8,8 @@
  * screens give them (the token line at the top of `design/screens/Main.html`): `--add`,
  * `--del` and `--scrim`, which the screens draw with and the pack's file leaves out.
  *
- * The root carries `dark` when the old chrome's appearance is dark (`applyChrome`), so
- * until the Theme setting exists the new components follow the old picker.
+ * The root carries `dark` when the Theme setting resolves dark (`applyTheme` in
+ * `lib/store.ts`), and `terminal-dark` under "Always dark".
  */
 
 :root {

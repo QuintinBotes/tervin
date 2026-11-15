@@ -78,8 +78,6 @@ function shippedSources(): string[] {
   return out;
 }
 
-const BASE_CSS = source("design/base.css");
-
 /**
  * A string a call site holds, or the sentence the catalogue holds under it.
  *
@@ -260,19 +258,24 @@ function sentences(line: string): number {
  */
 
 /**
- * The measure a rule in `base.css` sets, in `ch`.
+ * The measure a surface line is drawn in, in `ch`, read off the elements that draw one.
  *
- * Throws when the rule or the property is gone, for the reason `design-doc.test.ts` gives
- * about its own parses: the dangerous failure is not a wrong number but a pattern that
- * stops matching and leaves the assertion comparing two empty lists.
+ * `.surface-line` was a rule in the old sheet until phase 8 deleted it; a surface line is
+ * `data-surface-line` with a `max-w-[Nch]` utility now. Every one that caps a measure has
+ * to cap the same one, and one at least has to, so a pattern that stops matching throws
+ * rather than leaving the budget compared with nothing.
  */
-function measure(selector: string): number {
-  const css = BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = new RegExp(`(?:^|[},])\\s*${selector}\\s*\\{([^}]*)\\}`, "m").exec(css);
-  if (!rule) throw new Error(`base.css has no ${selector} rule`);
-  const width = /max-width\s*:\s*(\d+)ch/.exec(rule[1]!);
-  if (!width) throw new Error(`${selector} no longer caps a measure in ch`);
-  return Number(width[1]);
+function surfaceLineMeasure(): number {
+  const found = new Set<number>();
+  for (const file of shippedSources()) {
+    for (const m of source(file).matchAll(/data-surface-line=""[^>]*?max-w-\[(\d+)ch\]/g)) {
+      found.add(Number(m[1]));
+    }
+  }
+  if (found.size !== 1) {
+    throw new Error(`surface lines cap ${found.size} measures, not one: ${[...found].join(", ")}`);
+  }
+  return [...found][0]!;
 }
 
 /**
@@ -434,7 +437,7 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
     //
     // `.review-line` is the third shape and is one surface's. Review's heading is a column
     // heading inside the surface rather than the window's own, so it takes a role of its
-    // own in `base.css` at the body rung instead of `.surface-line`'s. It is still the one
+    // of its own at the body rung instead of `.surface-line`'s. It is still the one
     // sentence under the one title a reader arrives at, so it is budgeted with the rest;
     // measuring it against `.surface-line`'s 76ch is an approximation in Review's favour,
     // because `.review-line` caps no measure at all and its column is narrower than that.
@@ -548,7 +551,7 @@ describe("what a surface may say under its title", () => {
     expect(
       offenders,
       `A surface line runs past ${SURFACE_LINE_BUDGET} characters, which is two lines of ` +
-        `the ${measure("\\.surface-line")}ch measure .surface-line sets. Three lines under ` +
+        `the ${surfaceLineMeasure()}ch measure a surface line is drawn in. Three lines under ` +
         `a title stops being the caption of a heading and becomes the first section of the ` +
         `surface.`,
     ).toEqual([]);
@@ -558,7 +561,7 @@ describe("what a surface may say under its title", () => {
     // The numbers are literals above so `design-doc.test.ts` can read them back out of
     // this file and compare them with what docs/DESIGN.md publishes. This is the other
     // half: a literal nobody checks is how a document ends up authoritative and wrong.
-    expect(measure("\\.surface-line") * 2).toBe(SURFACE_LINE_BUDGET);
+    expect(surfaceLineMeasure() * 2).toBe(SURFACE_LINE_BUDGET);
     expect(clauseMeasure() * 3).toBe(CLAUSE_BUDGET);
   });
 });

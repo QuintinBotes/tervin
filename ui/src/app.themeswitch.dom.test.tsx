@@ -118,10 +118,13 @@ describe("switching the theme", () => {
     act(() => useWorkspace.getState().setAppearance({ theme: "system" }));
     act(() => useWorkspace.getState().observeSystemAppearance("light"));
     expect(root.classList.contains("dark")).toBe(false);
+    // The WebView's own controls and scrollbars, and a `prefers-color-scheme` rule.
     expect(root.style.colorScheme).toBe("light");
+    expect(root.dataset.appearance).toBe("light");
     act(() => useWorkspace.getState().observeSystemAppearance("dark"));
     expect(root.classList.contains("dark")).toBe(true);
     expect(root.style.colorScheme).toBe("dark");
+    expect(root.dataset.appearance).toBe("dark");
     // A system that cannot be read is the design's default, dark, and not a guess at light.
     act(() => useWorkspace.getState().observeSystemAppearance("unreadable"));
     expect(root.classList.contains("dark")).toBe(true);
@@ -205,11 +208,25 @@ describe("a stored chrome, read by this build", () => {
     );
   });
 
-  it("the_old_fields_are_left_in_the_record", () => {
+  it("the_three_chrome_keys_are_read_once_and_never_written_back", async () => {
     const a = appearanceFromStored({ chromeId: "graphite", themeSync: false, quietChrome: false });
-    expect(a.chromeId).toBe("graphite");
-    expect(a.themeSync).toBe(false);
-    expect(a.quietChrome).toBe(false);
     expect(a.theme).toBe("dark");
+    // Quiet chrome off drew every readout, so all four start on.
+    expect(a.readouts).toEqual({ tokens: true, cost: true, load: true, versions: true });
+    for (const key of ["chromeId", "themeSync", "quietChrome"]) {
+      expect(Object.keys(a), key).not.toContain(key);
+    }
+
+    // And what is persisted after the next change carries none of them either.
+    vi.spyOn(api, "settingsGet").mockImplementation(async (key: string) =>
+      key === "appearance" ? JSON.stringify({ chromeId: "paper", quietChrome: true }) : null,
+    );
+    const saved = vi.spyOn(api, "settingsSet").mockResolvedValue(undefined);
+    await useWorkspace.getState().loadAppearance();
+    act(() => useWorkspace.getState().setAppearance({ fontSize: 14 }));
+    const written = JSON.parse(saved.mock.calls.at(-1)![1]) as Record<string, unknown>;
+    expect(written.theme).toBe("light");
+    expect(Object.keys(written)).not.toContain("chromeId");
+    expect(Object.keys(written)).not.toContain("quietChrome");
   });
 });

@@ -131,10 +131,11 @@ mechanisms again:
   now returns 42. Mechanism 6 found four more that the name scan calls read and that
   nothing reads: §6.
 - **The two instances spec 20.1 seeds the table with are both already closed**, and it is
-  written down here so a third sweep does not go looking. The status bar's inspector toggle
-  reads `inspectorVisible` and carries its refusal as a `title` before the click rather
-  than a label change after it (`surfaces/terminal/StatusBar.tsx`, `InspectorToggle`); "apply the pending
-  migration" survives only as a fixture string in three test files and is not a palette row.
+  written down here so a third sweep does not go looking. The inspector toggle reads
+  `inspectorVisible` and carries its refusal as a `title` before the click and a sentence
+  beside it after (`surfaces/terminal/Readouts.tsx`, `InspectorToggle`, at the right end of
+  the tab band since the status bar went in spec 048 phase 3); "apply the pending migration" survives only as a fixture string
+  in three test files and is not a palette row.
 
 ## 2. Asynchronous actions on the store
 
@@ -278,11 +279,11 @@ and the question each row answers is what the flag *shows* while it is set.
 | `Workflows` | run a sequence | the footer states which of three conditions is unmet | present |
 | `ReviewSurface` | refresh | the button reads "…" | present |
 | `ReviewSurface` verdict bar | list, refresh, Approve and merge, Send back, Reject | reading and recording sentences, disabled reasons, durable-result notice or host error, then a fresh listing; no automatic retry | Task 13: mounted tests include empty and failed diffs, required notes, stale project/Task responses and duplicate clicks |
-| `surfaces/terminal/StatusBar.tsx`, `InspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming the refusal in force, and taken back when it stops being. It named one of *two* while the toggle sat in the status rail: the band is drawn under the terminal well only, so the Agents surface has no control to press and `⌘B` is the route that refuses there | fixed by spec 37.3 |
+| `surfaces/terminal/Readouts.tsx`, `InspectorToggle` | show or hide the context inspector | a sentence beside the control, from the press, naming the refusal in force, and taken back when it stops being. The toggle sat in the status bar until spec 048 phase 3 removed the bar; it is at the right end of the terminal's tab band now, drawn while the inspector is up or was asked for and refused, and on the Terminal surface only, so on Agents `⌘B` is the route that refuses | fixed by spec 37.3, moved by spec 048 |
 | `ContextInspector` — the Block card | read a selected Block's full output | the box is never empty and never silent: it draws the preview the row already carried and says it is the preview while the read is out, says it is the whole stored output once the read lands, and on a refusal keeps the preview standing and says the full output could not be read, with the host's reason. A card that swapped the preview in without a word would be claiming to show an output nobody read — and the line count under it, which is what an annotation anchors to, would be a number over the wrong text | added here, with History's side panel |
-| `components/HealthDot.tsx` | the connection to the pane supervisor changes | three states and three sentences, in the dot's own name and its `title`: "Daemon connected" green, "Daemon lost: <the supervisor's own reason>" red, and "This window owns its panes" muted. **There is no fourth**, and the absence is the row: the design draws an amber *reconnecting* between green and red, and nothing in this product observes one. `DaemonSupervisor::reconnected` re-probes when a pane opens, so between the loss and the next pane there is no attempt in flight to report. Nothing at all is drawn before the environment has answered, because a muted dot then would be a claim about a read that has not come back | added by the v3 cluster. The red arm says the connection went and never that anything exited, which is `pane://supervisor-lost`'s invariant one zone up. Since spec 048 phase 2 the dot is a readout in the sidebar's foot, drawn only while quiet chrome is off, and it is not what reports a loss: that is the problem row below, which no setting hides |
+| who holds the panes, formerly `components/HealthDot.tsx` | the connection to the pane supervisor changes | Diagnostics draws it with `StateGlyph` as a glyph and a word: Connected, Lost, or Owned by this window. **There is no fourth**: the design drew an amber *reconnecting*, and nothing in this product observes one. A lost connection is also the problem row's sentence, below, on every surface | the dot went with the old system in spec 048; Lost says the connection went and never that anything exited, which is `pane://supervisor-lost`'s invariant |
 | `design/tervin/WaitingBlock.tsx` | an agent stops to ask or to wait, a plan waits for approval, a command is held for an answer | the slot at the top of the sidebar, on every surface: "Nothing is waiting on you" as a quiet outlined row, or a solid block in the attention colour with a pause glyph, the count as a sentence and one row per agent naming the kind of request and what it needs. A Thread holding three requests is one row, and a held command no agent is behind is listed and not counted as an agent. A row goes to that agent's pane and answers nothing. The same sentence is in a `role="status"` region that is mounted empty | added by spec 048 phase 2, which removed `shell/Bell.tsx` with the top bar. The bell's badge counted four kinds of thing; this slot counts only what waits on a person, and the other three went to the two rows below. The bell's rows also named the deadline a request was under, and this slot does not |
-| `shell/ProblemRow.tsx` | the daemon holding the panes can no longer be reached, an error is logged, a remote session ends | a row at the sidebar's foot that is absent until `problems(state)` is non-empty: a glyph, the count in words and the first problem as a sentence. A lost daemon reads as a lost connection and says Tervin cannot tell whether the commands are still running; it never says anything exited. Logged errors clear when Diagnostics is opened, and an ended remote session goes to its pane | added by spec 048 phase 2. Quiet chrome cannot hide it |
+| `shell/ProblemRow.tsx` | the daemon holding the panes can no longer be reached, an error is logged, a remote session ends | a row at the sidebar's foot that is absent until `problems(state)` is non-empty: a glyph, the count in words and the first problem as a sentence. A lost daemon reads as a lost connection and says Tervin cannot tell whether the commands are still running; it never says anything exited. Logged errors clear when Diagnostics is opened, and an ended remote session goes to its pane | added by spec 048 phase 2. No readout switch can hide it |
 | `shell/Announcements.tsx` | a command finishes in a pane nobody is looking at | one sentence in a polite `status` region mounted empty by the shell, naming the command and how it ended. Nothing is drawn in the sidebar for it: the tab strip's marker is its visible form | moved out of the top bar by spec 048 phase 2. The bell drew a row for this and nothing in the frame does now |
 
 **The inspector toggle is the case for putting a reason at the control rather than only
@@ -312,7 +313,7 @@ saying who is holding the prompt, and a cancel beside it.
 
 **The grep reads JSX, and phase 2c gave the product dim controls it cannot see.** A
 re-composed surface holds no derivation in its markup: the hook returns the whole of a
-Glow `ButtonProps`, so the flag is written `disabled: true` in a `.ts` file rather than
+button's props, so the flag is written `disabled: true` in a `.ts` file rather than
 `disabled={…}` in a `.tsx` one. `useLedger.ts`, `useChanges.ts`, `useAgents.ts`,
 `useComposer.ts` and `useThreads.ts` each build at least one, and every one of them is a
 control this section is about. They are in the table with the rest and are marked *not
@@ -360,10 +361,10 @@ settles it, and nobody has done that hover.
 | `surfaces/ledger/useLedger.ts` · Check the seal | a check already running | the label itself, which reads "Checking…" for as long as it is. The strongest of the three indications rather than the weakest: the control says what it is doing in the place a reader is already looking, so nothing has to be hovered and nothing has to be inferred from a tint. The walk is the whole ledger from the first row, which is why it can take long enough to be worth saying at all | present, and not one of the 49: the hook builds the whole `ButtonProps` and the grep reads JSX |
 | `surfaces/review/ReviewSurface.tsx` · Refresh | never dimmed: a press while a read is out starts a read that supersedes it | the label reads "Refreshing" while a read is out | changed by spec 048 phase 5, which dropped the dim state |
 | `design/tervin/Review.tsx` · Accept file, Reject file, Accept all, Reject all | a read or an apply is in flight | "Applying" is drawn under the change set's title while an apply runs, and the header's Refresh reads "Refreshing" while a read does. Outside the grep, which does not read `design/tervin` | added by spec 048 phase 5 |
-| `settings/appearance.tsx` · Paper, Graphite | "Follow the system light/dark setting" is on, so the chrome is the system's to choose | the `chrome-followed` sentence directly under the row, which renders on exactly the condition that dims them and says what decides the chrome instead | present, added by spec 20.4 and read by the re-run |
-| `settings/controls.tsx` · `BusyButton`, the shared busy-button primitive | nothing of its own: `busy` is a pass-through, and it renders whichever of Glow's two `Button` spellings the flag asks for | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Six controls in Settings have this shape, and the union on Glow's `Button` is what stops any of them being dim and silent: `disabled={busy}` does not compile without a reason beside it. `ChoiceRow` beside it is the second pass-through, for a `Segmented` rather than a `Button`, and the chrome pair below is its one disabling caller; the rows under it that name a section file are describing controls whose expression is one of these two | recorded, and it replaced `Choice`, which was `SettingsPanel.tsx`'s and went with that file |
+| `settings/appearance.tsx` · the chrome choices | retired: the Theme row is System, Dark and Light, and none is ever dimmed | none needed | the dimmed Paper and Graphite choices went with the chromes in spec 048 |
+| `settings/controls.tsx` · `BusyButton`, the shared busy-button primitive | nothing of its own: `busy` is a pass-through, and it renders whichever of `SettingsButton`'s two spellings the flag asks for | the caller's row. Counted because the grep counts expressions and this is one, listed because a reader who found it and no entry would not know whether it had been missed. Six controls in Settings have this shape, and the union on `SettingsButtonProps` is what stops any of them being dim and silent: `disabled={busy}` does not compile without a reason beside it. `ChoiceRow` beside it is the second pass-through, for a `ToggleGroup` rather than a button, and it has no disabling caller since the chrome pair above it went; the rows under it that name a section file are describing controls whose expression is one of these two | recorded, and it replaced `Choice`, which was `SettingsPanel.tsx`'s and went with that file |
 | `surfaces/review/VerdictBar.tsx` · the verdict's three endings | a verdict is being sent, or the gate is not waiting on one | the reason drawn as text beside each button and joined to it by `aria-describedby`. Three expressions | added by spec 048 phase 7, which redrew the bar on the stock Button |
-| `surfaces/specs/SpecFiles.tsx` · `Guarded`, the Specs view's guarded button | the action's own precondition, which the caller passes as a reason | the reason drawn beside the control and joined by `aria-describedby`, the rule the Glow `Button`'s union used to hold | added by spec 048 phase 7 |
+| `surfaces/specs/SpecFiles.tsx` · `Guarded`, the Specs view's guarded button | the action's own precondition, which the caller passes as a reason | the reason drawn beside the control and joined by `aria-describedby`, the rule the old `Button`'s union used to hold | added by spec 048 phase 7 |
 | `settings/controls.tsx` · `ToggleRow`'s Switch, `SettingsButton`, `ChoiceRow`'s ToggleGroup | the caller's condition | a visible reason under the control, joined by `aria-describedby`. Three pass-throughs for the stock Switch, Button and ToggleGroup that replaced Glow's `Toggle`, `Button` and `Segmented` in spec 048 phase 7 | added by spec 048 phase 7 |
 | `settings/terminal.tsx` · Install / Remove | that shell's install is running | the label | fixed here |
 | `settings/terminal.tsx` · Reload from shell | the aliases are being read again | the label becomes "Reading your shell…". It is a subprocess and two round trips, the same cost Install and Remove above carry a changing label for, and it had neither the label nor the flag: the counts line beside it does not move until the answer lands, so the button read as dead | added here, with the missing `.catch` beside it, §4 |
@@ -375,8 +376,8 @@ settles it, and nobody has done that hover.
 | `settings/ledger.tsx` · Export (Ledger) | there is no host route that writes the ledger out; `ledger_recent` and `ledger_verify` are the whole of the vocabulary | the row's own clause, on screen above it: nothing here writes the file out, and *proof* is the one word a tamper-evident seal may not be described with, plus the same sentence in a `title`. Dim rather than a `refused` sentence in the control column: the three `refused` rows in that panel are decisions Tervin has taken, and this is a route nobody has built, which is a different fact. Dim rather than absent for this section's own reason, and the clause is on screen rather than only in the `title` because a browser dispatches no pointer events to a disabled control | added with Settings' Ledger section, and it is the same missing route the Ledger surface already draws |
 | `shell/MoreMenu.tsx` · the Documentation, Release notes and Report an issue rows | the probe for the opener plugin answered that this build has none, so a URL cannot be handed to a browser | the refusal drawn under the three rows, "This build has no opener, so a link cannot be handed to your browser." One line for three rows, because it is one fact about the build rather than three about the links, and on screen rather than only in a tooltip for this section's own reason: a browser dispatches no pointer events to a disabled control. Dim rather than absent, because a row that is not there says nothing about why it is not there, and these three are the only rows in the menu that leave the window | added by the application menu; the rows became the identity's with the v3 cluster and the More menu's with spec 048 phase 2, which removed the top bar the identity menu hung from. `shell/Identity.tsx` still decides them, in `useAbout`. Two things changed with the move. The sentence is no longer joined to a row by `aria-describedby`. And the refusal is a `disabled={…}` attribute on a menu item now rather than a `disabled` field on a `KebabItem`, so grep 3 sees it: it is the fifty-third expression, one site for the three rows, where the count used to leave these rows out |
 | `SavedCommands` · Save | name or template is empty | as above | present |
-| `LaunchModal` · Launch agent, Cancel | the latest preview is pending or refused, or a launch attempt is in flight | Glow Button draws the host refusal or pending sentence beside the disabled control and joins it with `aria-describedby`; Cancel says the attempt is still returning | Task 12: two expressions; the model, cost and isolation absences remain visible without hover |
-| `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | Glow Button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
+| `LaunchModal` · Launch agent, Cancel | the latest preview is pending or refused, or a launch attempt is in flight | the button draws the host refusal or pending sentence beside the disabled control and joins it with `aria-describedby`; Cancel says the attempt is still returning | Task 12: two expressions; the model, cost and isolation absences remain visible without hover |
+| `ThreadPanel` · `HandoffModal` Launch or Send | a send is returning, the box is empty, the host said the packet is used up (it may have gone, expired, or went with a forgotten Thread), or there is no destination (no profile and no running Thread that takes a prompt) | the button draws that sentence beside the disabled control and joins it with `aria-describedby`; Close stays live while a send returns, and the window says the send carries on | spec 028 stage 4: one expression |
 | `ConnectionsPanel` · every row, `Row.disabled` | a connection is opening | §4 | recorded |
 | `ConnectionsPanel` · `name`, `rename`, `forget`, `history`, Attach as tabs, Detach | the same panel-wide flag: a connection is opening | §4, the same as the row each sits on. Six expressions where there used to be none, and nothing about the drawing changed: these controls were inside the row's own `<button>` and inherited its `disabled`, which is also why a screen reader announced them as part of the row's label rather than as controls. A button may not contain a button, so they are siblings now, and what they inherited they carry | recorded. The inheritance is made explicit rather than a new state |
 | `ConnectionsPanel` · check | that host is being probed, or a connection is opening | the label becomes "checking…" for the first; §4 for the second, which is the condition every other control in the row is dim on and which used to arrive through the button this one sat inside | present |
@@ -576,37 +577,23 @@ so the next sweep does not "fix" them.
   ends. No capability row and no Settings row describes this, because there is nothing to
   switch: it raises no banner and sends nothing.
 
-  **This entry said "anywhere" until the Glow component library, and the word was doing two
-  jobs.** One of them it still does: no bar may be drawn over work in flight, in any voice,
-  from any of the three sources above. The other was an accident of when the list was
-  written, because at the time there was no number in the product with a denominator at
-  all. There is now. `Bar` in `ui/src/design/glow/Bar.tsx` draws acceptance criteria met
-  against acceptance criteria written, and both halves of that fraction are things a person
-  typed into a spec. Nothing about it is an estimate, nothing about it is somebody else's
-  claim rendered in Tervin's geometry, and it does not move under Tervin's hand: it changes
-  when a criterion is checked off, which is a fact rather than a projection. `CLAUDE.md`'s
-  instant reject has always been worded for exactly this shape, *a progress bar whose
-  denominator is not the criteria you wrote*, and the sentence carves the exception out by
-  naming what a legitimate denominator is.
+  **This entry said "anywhere", then allowed one exception, and the exception is gone.** No
+  bar may be drawn over work in flight, in any voice, from any of the three sources above.
+  The Glow library had a criteria meter, `Bar`, which drew acceptance criteria met against
+  acceptance criteria written, both halves typed into a spec by a person; it was the one
+  legitimate denominator in the product, and it was deleted with the Glow library in spec
+  048 phase 8. Nothing draws a criteria meter now: a Board card states its criteria as a
+  count in words. `no_component_outside_the_criteria_meter_renders_a_bar_element` keeps its
+  name and is the scan, over every file in `ui/src`, and a file allowed to draw a bar is a
+  decision somebody makes in this document rather than in a commit.
 
-  The component carries the same discipline in the one place it could be lost: **with no
-  criteria written it draws no track at all** and says "no acceptance criteria written"
-  instead, in the muted mono the percentage above a real meter is set in, with no `title`.
-  A track at 0% would be a picture of a measurement that does not exist, which is why the
-  design file's own fourth swatch, a track labelled "no criteria", is not followed. Drawing
-  nothing whatsoever was the first answer and it is wrong for the same reason: a card with no
-  meter and a card whose meter has not loaded then look identical, and "this spec has no
-  acceptance criteria" is a fact worth reading. `no_component_outside_the_criteria_meter_renders_a_bar_element` is the scan, and it
-  is the "anywhere" half kept: a named file may draw a bar and every other file in `ui/src`
-  may not, so a second one is a decision somebody makes in this document rather than a commit.
-
-  **The Glow composites made that second decision, and it is a narrower one than the
-  first.** `Timeline` in `ui/src/design/glow/Timeline.tsx` draws a playhead over a recorded
-  run, and a playhead is a `role="slider"`, which cannot exist without the attribute that
-  states its current value. That attribute is one of the four the scan looks for, so the
-  exemption is written per attribute rather than per file: `Timeline` may state a slider's
-  value and may not draw a progress bar, a `<progress>` or a `<meter>`, and a scan that
-  exempted the whole file would have licensed all four.
+  **One file may state a current value, and it is not a bar.** `Timeline` in
+  `ui/src/design/tervin/Timeline.tsx` draws a playhead over a recorded run, and a playhead is a
+  `role="slider"`, which cannot exist without the attribute that states its current value.
+  That attribute is one of the four the scan looks for, so the exemption is written per
+  attribute rather than per file: `Timeline` may state a slider's value and may not draw a
+  progress bar, a `<progress>` or a `<meter>`, and a scan that exempted the whole file would
+  have licensed all four.
 
   What earns it is the relationship the number describes. Everything this entry refuses is
   Tervin narrating somebody else's work: an estimate of when a command will finish, a
@@ -640,10 +627,10 @@ so the next sweep does not "fix" them.
   out identically, a track needs no role to be one. The refusal is a claim about `ui/src`
   rather than about one row, and
   `no_component_outside_the_criteria_meter_renders_a_bar_element` is what holds it, together
-  with the two named exemptions §8 argues for and the assertion beside them that each exempt
-  file still writes the thing its entry was written for. Their own evidence is
-  `ui/src/design/glow/bar.dom.test.tsx` for the meter and
-  `ui/src/design/glow/timeline.dom.test.tsx`'s
-  `is_a_slider_that_reports_where_the_reader_put_it` for the playhead.
+  with the one named exemption §8 argues for and the assertion beside it that the exempt
+  file still writes the thing its entry was written for. Its own evidence is
+  `ui/src/design/tervin/timeline.dom.test.tsx`'s
+  `is_a_slider_that_reports_where_the_reader_put_it` for the playhead. The criteria meter's
+  evidence went with the meter.
   Where the number's own behaviour is covered, from the event through the tab to the row,
   is `ui/src/app.progress.dom.test.tsx`.

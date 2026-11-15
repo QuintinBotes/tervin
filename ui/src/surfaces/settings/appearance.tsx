@@ -7,13 +7,13 @@
  * Appearance and Terminal sections held, composed on the stock `Select`,
  * `ToggleGroup`, `Switch` and the settings row.
  *
- * Everything previews live. A chrome or a font change is applied as CSS variables and
+ * Everything previews live. A theme or a font change is applied as CSS variables and
  * pushed into the running terminals in place, so you judge a choice by looking at your
  * actual work rather than at a swatch.
  */
 
 import { useState } from "react";
-import { MAX_INACTIVE_PANE_DIM, activeChromeId, useWorkspace } from "../../lib/store";
+import { MAX_INACTIVE_PANE_DIM, terminalIsDark, useWorkspace } from "../../lib/store";
 import { PASTE_HISTORY_CAP } from "../../lib/pasteboard";
 import { restoreClaim } from "../../lib/session";
 import { t } from "../../lib/strings";
@@ -25,7 +25,7 @@ import {
   resetRendererFallback,
   type RendererMode,
 } from "../../lib/renderer";
-import { PALETTES, findChrome, findPalette } from "../../design/themes";
+import { PALETTES, findPalette, terminalSurface } from "../../design/themes";
 import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { PaletteEditor } from "../../components/ThemeEditor";
@@ -93,14 +93,14 @@ export function AppearanceSection() {
     null,
   );
 
-  // The palette on screen. There is one, not two: sync moves the chrome now, so this
+  // The palette on screen. There is one, not two: sync moves the theme now, so this
   // does not depend on what the operating system is doing.
   const applied = findPalette(a.themeId);
   const appliedIsCustom = s.customPalettes.some((p) => p.id === applied.id);
   /** Every palette that can be applied. */
   const choices = [...PALETTES, ...s.customPalettes];
-  // The well every swatch below is drawn on, which is the one the workspace is showing.
-  const chrome = findChrome(activeChromeId(a, s.systemAppearance));
+  // The terminal surface every swatch below is drawn on, which is the one in force.
+  const surface = terminalSurface(terminalIsDark(a, s.systemAppearance));
 
   // In place of the section rather than over it. Settings is already a dialog holding
   // the keyboard, and a second overlay inside the first would need its own answer to
@@ -127,11 +127,11 @@ export function AppearanceSection() {
             // light page, and on the well their hues read low, a fact the preview shows
             // and this number sizes: those four land under 1.5:1 and the other eleven
             // over 2.7:1, so the ordering separates them without a threshold. It is the
-            // weakest pair under the chrome in force, which is the one the swatch above
+            // weakest pair on the surface in force, which is the one the swatch above
             // it is drawn on, and it excludes `ansi black`, a fill that measures near
             // 1:1 in every palette and so ranked all fifteen cards identically while it
             // was in.
-            const weakest = weakestPair(p, chrome);
+            const weakest = weakestPair(p, surface);
             return (
               <button
                 key={p.id}
@@ -144,10 +144,10 @@ export function AppearanceSection() {
                 // which one is current, and this is the largest of them.
                 aria-pressed={a.themeId === p.id}
               >
-                {/* A real preview, on the real well. The background is the chrome's
-                    under both themes, so what this shows is what the terminal will
-                    look like rather than what the palette wishes it looked like. */}
-                <div className="p-2" style={{ background: chrome.tokens.well }}>
+                {/* A real preview, on the terminal's own background, so what this shows is
+                    what the terminal will look like rather than what the palette wishes
+                    it looked like. */}
+                <div className="p-2" style={{ background: surface.background }}>
                   <div className="mb-2 flex min-w-0 items-center gap-1">
                     {[p.ansi.red, p.ansi.green, p.ansi.yellow, p.ansi.blue, p.ansi.magenta, p.ansi.cyan].map(
                       (c) => (

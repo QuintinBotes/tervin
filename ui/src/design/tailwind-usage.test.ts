@@ -3,9 +3,9 @@
  *
  * Spec 048 keeps the rules the old design system had tests for (no glass, glow only on
  * something running, no text under 12px, no bar with an invented end) and adds one: the
- * attention colour is for "waiting on you" and nothing else. The old tests read
- * `base.css` and the Glow components and retire with them in phase 8. These read the new
- * folders from the first phase, so no rule has a phase without a test.
+ * attention colour is for "waiting on you" and nothing else. The old system's tests retired
+ * with it in phase 8; these read the redrawn folders, and `nothing_of_the_old_system_remains`
+ * reads every file, so no rule has a phase without a test.
  *
  * Source scans, all of them: a class string is text, and what a class does is decided by
  * Tailwind at build time, so the claim is "nothing here asks for it" and not "nothing is
@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -132,6 +132,30 @@ function classLiterals(text: string): string[] {
   return out;
 }
 
+/** The old system's tokens: `--tervin-*`, the control-height rungs and its two faces. */
+const OLD_TOKEN = /--tervin-[\w-]+|var\(--h-\d+|--font-(?:ui|meta)\b/g;
+
+const GLOW_IMPORT = /from\s+["'][^"']*design\/glow\b[^"']*["']/g;
+
+/** A CSS gradient, a Tailwind one, or an SVG one. */
+const GRADIENT = /bg-gradient|bg-(?:linear|radial|conic)\b|(?:linear|radial|conic)-gradient|<(?:linear|radial)Gradient\b/g;
+
+/**
+ * The logo, the one gradient there is: drawn inline by `Mark.tsx` so its stops are theme
+ * tokens, and shipped as `assets/tervin-logo.svg`, which no scan here walks.
+ */
+const LOGO = new Set(["components/Mark.tsx"]);
+
+/** Every file under a folder, of any kind, so a sheet by a forbidden name is found too. */
+function walkAll(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) walkAll(path, out);
+    else out.push(path);
+  }
+  return out;
+}
+
 const PALETTE =
   "black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const PAINTS = "bg|text|border|ring|outline|fill|stroke|shadow|decoration|divide|caret|accent|from|via|to";
@@ -154,7 +178,8 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
   no_class_sets_text_below_twelve_pixels: {
     // `tervin/app.css` carries the old sheets' `kbd`, `.label`, `.meta`, `.btn-xs` and
     // `.well-mark` at the sizes they drew (10.5 and 11.5px) for the files that still write
-    // those names; the old 10.5px floor is `type-floor.test.ts`'s, which holds it.
+    // those names. `type-floor.test.ts` holds the 12px floor over every file, those five
+    // included, and names each site kept below it.
     scan: (file) =>
       file.name === "design/tervin/app.css"
         ? []
@@ -211,24 +236,16 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
   },
 
   nothing_redrawn_reads_the_old_system: {
-    // Phase 7's done condition, one file at a time: a redrawn file reads no old token,
-    // imports no Glow component and asks for no class the old sheets define. Phase 8
-    // deletes those sheets, and a file that still leaned on them would lose its look
-    // without a test going red.
-    scan: (file) => [
-      ...hits(file, /--tervin-[\w-]+|var\(--h-\d+|--font-(?:ui|meta)\b/g),
-      ...hits(file, /from\s+["'][^"']*design\/glow\b[^"']*["']/g),
-      ...classLiterals(file.text)
+    // A redrawn file asks for no class the page's own sheets define (`tervin/app.css` and
+    // xterm's), because a utility of the same name would restyle every element that still
+    // wears it. The old tokens and the Glow imports are `nothing_of_the_old_system_remains`'s,
+    // over every file.
+    scan: (file) =>
+      classLiterals(file.text)
         .flatMap((literal) => literal.split(/\s+/))
         .filter((name) => OLD_CLASS_NAMES.has(name))
         .map((name) => `${file.name}: class ${name}`),
-    ],
-    breaks: {
-      name: "components/X.tsx",
-      text:
-        `import { Pill } from "../design/glow/Pill";\n` +
-        `<i className={cn("meta", ok && "flex")} style={{ color: "var(--tervin-ink)" }} />`,
-    },
+    breaks: { name: "components/X.tsx", text: `<i className={cn("meta", ok && "flex")} />` },
   },
 
   nothing_draws_a_progress_bar: {
@@ -240,8 +257,8 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
 describe("what the redrawn interface is allowed to ask Tailwind for", () => {
   for (const [name, rule] of Object.entries(RULES)) {
     it(name, () => {
-      // The attention colour is forbidden to every file but the ones named, old code
-      // included; the other rules are the new folders', because the old tests hold the old.
+      // The attention colour is forbidden to every file but the ones named; the other rules
+      // are the redrawn files', because a file not yet redrawn still writes the old shapes.
       const corpus = name.startsWith("the_attention_colour") ? EVERYTHING : REDRAWN;
       expect(corpus.flatMap(rule.scan)).toEqual([]);
     });
@@ -251,6 +268,41 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
     for (const [name, rule] of Object.entries(RULES)) {
       expect(rule.scan(rule.breaks).length, `${name} passes a file written to break it`)
         .toBeGreaterThan(0);
+    }
+  });
+
+  it("nothing_of_the_old_system_remains", () => {
+    // Phase 8's done condition (T114), over every source file in `ui/src` and not only the
+    // redrawn ones: no old token read or written, no Glow import, no blur and no gradient
+    // but the logo's, and neither of the two sheets on disk. Comments are prose and are
+    // stripped by `read`; several still tell the history these names belong to.
+    const ALL = walkAll(SRC);
+    // This file's own fixture below writes the import it forbids, so it is not its own subject.
+    const TESTS = ALL.filter((path) => /\.tsx?$/.test(path) && /\.test\./.test(path))
+      .map(read)
+      .filter((file) => file.name !== "design/tailwind-usage.test.ts");
+    const found = [
+      ...EVERYTHING.flatMap((file) => hits(file, OLD_TOKEN)),
+      ...[...EVERYTHING, ...TESTS].flatMap((file) => hits(file, GLOW_IMPORT)),
+      ...EVERYTHING.flatMap((file) => hits(file, /backdrop-blur|backdrop-filter/g)),
+      ...EVERYTHING.filter((file) => !LOGO.has(file.name)).flatMap((file) => hits(file, GRADIENT)),
+      ...ALL.filter((path) => /(?:^|\/)(?:base|glow)\.css$/.test(path)).map((path) => path.slice(SRC.length + 1)),
+    ];
+    expect(found, "the old design system is still in ui/src").toEqual([]);
+    expect(existsSync(join(SRC, "design", "glow")), "design/glow is still on disk").toBe(false);
+
+    // The scans fail on a file written to break them, and the logo's own file holds the
+    // gradient the exemption is for.
+    const broken: Source = {
+      name: "components/X.tsx",
+      text:
+        `import { Pill } from "../design/glow/Pill";\n` +
+        `<i style={{ color: "var(--tervin-ink)", height: "var(--h-28)", backdropFilter: "blur(4px)" }} />\n` +
+        `<svg><linearGradient id="g" /></svg>`,
+    };
+    expect([OLD_TOKEN, GLOW_IMPORT, GRADIENT].map((pattern) => hits(broken, pattern).length)).toEqual([2, 1, 1]);
+    for (const logo of LOGO) {
+      expect(hits(read(join(SRC, logo)), GRADIENT).length, `${logo} draws no gradient`).toBeGreaterThan(0);
     }
   });
 

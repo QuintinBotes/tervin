@@ -64,14 +64,16 @@ Anything that speaks ACP or the OpenAI dialect can be added from Settings. The t
 Terminal ⌘1, Board ⌘2, Agents ⌘3 and Review ⌘4 are the four places a working session moves between, and each is a row in the sidebar. History, Diagnostics and Settings are under More at the sidebar's foot: Settings is also ⌘, and the other two have an action with no default chord, which Settings can bind. The sidebar down the left side is the one navigation and there is no top bar. It is 256px wide, and a 64px icon rail below 1000px of window width or where you chose it. Above the four places it says what is waiting on you: "Nothing is waiting on you", or a count and one row per agent, and a row goes to that agent's pane and answers nothing. A problem row is drawn at its foot only while there is a problem: a daemon Tervin can no longer reach, errors logged since you last opened Diagnostics, a remote session that ended. A launch opens on the Terminal.
 
 - **Agents** is where something is waiting on you, and the block at the top of the sidebar is the same list from anywhere else.
-- **Board** is the work in flight. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in. Specs was a surface of its own and is a view of Board now.
+- **Board** is the work in flight. Four columns, To do, In progress, In review and Done, over the Task transition table; a card names its task, its repository and the agent on it with that agent's state, and moves by dragging, with Done taking no drop. Specs was a surface of its own and is a view of Board now.
 - **Review** is the working tree's changes, read hunk by hunk. Its row in the sidebar counts the files changed.
 - **History** is what ran, what was launched and what was answered, in three views. Commands is the Blocks. Runs lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events, which can be copied as Markdown. Decisions is the Ledger, every command and every refusal in order, each row sealed against the one before it: tamper-evident, not signed. Runs and the Ledger were surfaces of their own, and each loads when its view is opened.
 - **Diagnostics** is the log and the parsed diagnostics, and was called Debug.
-- **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
+- **Settings** is a surface rather than a dialog over one: one scrolling page of sections, not an interruption.
 - **Usage is the one surface not built in this tree yet, and it is hidden until it is; seven are built.** It was called Insights. It keeps its place in the list, and no sidebar row, palette row or chord offers it, so nothing on screen names a place that is not there.
 
 Overview was the twelfth surface and is removed. The sidebar, the More menu, the command palette and the keymap's dispatch read one list, so a surface cannot be in the navigation and missing from a search.
+
+The interface is shadcn/ui on Base UI with Tailwind v4, in a light theme and a dark one; Settings follows the system or picks one. The terminal has its own colours and is the darkest thing in the dark window. One colour, a neon magenta, means an agent is waiting on you and is used for nothing else, and only something running glows. Token use, cost, machine load and tool versions are hidden until you turn them on under Settings, Readouts. [DESIGN.md](docs/DESIGN.md) has every token and the rules the interface keeps.
 
 ## Keys
 
@@ -129,8 +131,8 @@ pnpm typecheck                          # tsconfig.json, then tests/e2e/tsconfig
 ## Documentation
 
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): the crate graph and the decisions behind it.
-- [DESIGN.md](docs/DESIGN.md): tokens, geometry, and what the interface may not do.
-- [COMPONENTS.md](docs/COMPONENTS.md): every component and its pinned geometry.
+- [DESIGN.md](docs/DESIGN.md): the two themes, every token, and what the interface may not do.
+- [COMPONENTS.md](docs/COMPONENTS.md): the stock components, the edits made to them, and Tervin's own.
 - [INDICATION.md](docs/INDICATION.md): what may be said about work in progress.
 - [AGENTS.md](docs/AGENTS.md): runtimes, accounts, permission status, MCP, handoff.
 - [ACCESSIBILITY.md](docs/ACCESSIBILITY.md): what a screen reader and a keyboard can reach.

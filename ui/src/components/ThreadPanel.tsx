@@ -3114,8 +3114,8 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
  * `KIND_COLUMN` was 108 and had been since the app rendered in `system-ui`. Under the
  * IBM Plex Sans that is now actually bundled, `permission.requested` measures 112.96px
  * at 11.5px, so the most common event in a gated Thread was painting five pixels of
- * itself across its own summary. 116 is that measurement with the three pixels of
- * clearance a following column wants; the clock is 48.12px inside its 52.
+ * itself across its own summary. Phase 7 set the row in Inter at 12px (`text-xs`), where
+ * it measures 123.15px, so the column is 126: that with three pixels of clearance.
  *
  * `ROW_GAP` is `--sp-2` copied into TypeScript because the indent is arithmetic and
  * the gap is CSS; the copy is checked against `base.css` rather than trusted. And
@@ -3124,7 +3124,7 @@ function sameEvent(a: api.TervinEvent, b: api.TervinEvent): boolean {
  * middle of a word is not the kind of thing anybody notices in a diff.
  */
 const TIME_COLUMN = 54;
-const KIND_COLUMN = 118;
+const KIND_COLUMN = 126;
 const ROW_GAP = 6;
 const DETAIL_INDENT = TIME_COLUMN + KIND_COLUMN + ROW_GAP * 2;
 

@@ -15,9 +15,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import * as api from "../../lib/api";
-import { DEFAULT_APPEARANCE, activeChromeId, useWorkspace } from "../../lib/store";
+import { DEFAULT_APPEARANCE, themeIsDark, useWorkspace } from "../../lib/store";
 import { SettingsSurface } from "./SettingsSurface";
-import { GLOW_CHROME_ID, PAPER_CHROME_ID, registerCustomPalettes } from "../../design/themes";
+import { registerCustomPalettes } from "../../design/themes";
 
 beforeEach(() => {
   registerCustomPalettes([]);
@@ -32,18 +32,18 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function inForce(): string {
+function inForce(): "dark" | "light" {
   const s = useWorkspace.getState();
-  return activeChromeId(s.appearance, s.systemAppearance);
+  return themeIsDark(s.appearance.theme, s.systemAppearance) ? "dark" : "light";
 }
 
 describe("choosing the theme", () => {
   it("pressing_a_theme_repaints_the_workspace_and_stores_the_choice", () => {
     const view = render(<SettingsSurface />);
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
 
     fireEvent.click(view.getByTestId("settings-theme-light"));
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
     expect(view.getByTestId("settings-theme-light").getAttribute("aria-pressed")).toBe("true");
     expect(view.getByTestId("settings-theme-dark").getAttribute("aria-pressed")).toBe("false");
     expect(api.settingsSet).toHaveBeenLastCalledWith(
@@ -69,7 +69,7 @@ describe("choosing the theme", () => {
     expect(view.getByTestId("settings-theme-row").textContent).toContain(
       "The system is currently light.",
     );
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
   });
 
   it("a_host_that_cannot_be_asked_gets_a_sentence_and_system_stays_offered", () => {
@@ -81,7 +81,7 @@ describe("choosing the theme", () => {
     expect(view.getByTestId("settings-theme-row").textContent).toContain(
       "did not answer when Tervin asked for its appearance, so System is dark",
     );
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
     act(() => useWorkspace.setState({ systemAppearance: "dark" }));
     expect(view.getByTestId("settings-theme-row").textContent).not.toContain("did not answer");
   });

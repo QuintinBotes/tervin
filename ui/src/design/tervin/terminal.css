@@ -2,8 +2,8 @@
  * The terminal's furniture that is still drawn by old markup: the band the tab strip sits
  * in, and the tabs (`design/screens/Main.html`).
  *
- * In `components`, which outranks `legacy`, so these rules win over the old sheets without
- * touching them. The tab strip stays Tervin's own component (reorder, rename, close and
+ * In `components`, which outranks the `app` layer, so these rules win over `tervin/app.css`.
+ * The tab strip stays Tervin's own component (reorder, rename, close and
  * `tabBarPosition` are not in shadcn Tabs), so it is restyled by its own class names here
  * and reads the theme's tokens. `TabStrip` in `App.tsx` writes no inline colour or box for
  * the horizontal tab, so nothing there outranks these.

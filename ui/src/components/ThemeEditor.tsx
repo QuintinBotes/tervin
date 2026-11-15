@@ -5,12 +5,10 @@
  * change the sixteen ANSI colours, save it, export it as a file. The picker in Settings
  * already draws each palette on the well, so this is that preview made editable.
  *
- * Spec 20.4 took the chrome away from it, and the subtraction is the point rather than a
- * loss. There are exactly three chromes and none is authorable, so a form that offered
- * fourteen surface colours would have been offering to author a fourth, and the well the
- * palette is drawn on is the chrome's under all of them. What is left is what a palette actually
- * is: the sixteen slots a program picks from, the foreground the well is read through,
- * and the cursor.
+ * Spec 20.4 took the surface colours away from it: the background a palette is drawn on
+ * is the theme's, and neither theme is authorable. What is left is what a palette
+ * actually is: the sixteen slots a program picks from, the foreground the well is read
+ * through, and the cursor.
  *
  * Three decisions worth knowing before reading the code.
  *
@@ -36,16 +34,10 @@ import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as api from "../lib/api";
-import { activeChromeId, describeError, useWorkspace } from "../lib/store";
+import { describeError, terminalIsDark, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
-import {
-  ANSI_REQUIRED,
-  CHROMES,
-  PALETTE_REQUIRED,
-  findChrome,
-  findPalette,
-} from "../design/themes";
-import type { ChromeTheme, TerminalPalette } from "../design/themes";
+import { ANSI_REQUIRED, PALETTE_REQUIRED, findPalette, terminalSurface } from "../design/themes";
+import type { TerminalPalette, TerminalSurface } from "../design/themes";
 import {
   draftFrom,
   isThemeId,
@@ -108,10 +100,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
 
   const built = useMemo(() => paletteFromDraft(draft), [draft]);
   const palette = "palette" in built ? built.palette : null;
-  // The chrome the workspace is actually in. The preview needs a well and there are only
-  // two; showing the one on screen means the colours are judged against the background
-  // they will be read on rather than against a background chosen for the editor.
-  const chrome = findChrome(activeChromeId(s.appearance, s.systemAppearance));
+  // The terminal surface actually in force, so the colours are judged against the
+  // background they will be read on rather than one chosen for the editor.
+  const surface = terminalSurface(terminalIsDark(s.appearance, s.systemAppearance));
 
   const set = (patch: Partial<PaletteDraft>) => {
     setMessage(null);
@@ -140,7 +131,7 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
     //
     // One field, and only since 20.4. Applying used to have to choose between three,
     // because with sync on the palette in force was half of a light/dark pair; sync
-    // moves the chrome now and the palette is a single choice again.
+    // moves the theme now and the palette is a single choice again.
     if (!editing) s.setAppearance({ themeId: palette.id });
     onClose();
   };
@@ -200,10 +191,10 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           {/* "Every colour is a hex value" is what the eighteen fields below show, and
               "so a prompt framework follows this palette" is one instance of the clause
               before it. The boundary is the half that stays: a palette does not reach the
-              background, and every chrome puts the same dark well under it. */}
+              background, which is the theme's. */}
           <div className={`${NOTE} max-w-[68ch]`}>
             These are what programs draw themselves with. The background behind them is the
-            chrome's, and a palette cannot change it.
+            theme's, and a palette cannot change it.
           </div>
         </div>
         <div className="min-h-0 min-w-0 flex-1" />
@@ -275,8 +266,8 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
           {/* The measurements below are what say by how much, which is the report's own
               job rather than something this field has to promise. */}
           <span className={NOTE}>
-            Says what these hues were chosen against. The well is dark under every chrome,
-            so a palette drawn for a light page reads low here.
+            Says what these hues were chosen against. A palette drawn for a light page reads
+            low on the dark terminal.
           </span>
         </label>
       </div>
@@ -292,9 +283,9 @@ export function PaletteEditor({ base, editing, onClose }: PaletteEditorProps) {
         <span className={NOTE}>One line on what this palette is for. Shown in the picker.</span>
       </label>
 
-      <Preview draft={draft} palette={palette} chrome={chrome} />
+      <Preview draft={draft} palette={palette} surface={surface} />
 
-      <ContrastReport palette={palette} />
+      <ContrastReport palette={palette} surface={surface} />
 
       <ColourGroup
         title={t("palette.title.terminalPalette")}
@@ -387,26 +378,23 @@ function suggestId(base: TerminalPalette, existing: readonly TerminalPalette[]):
  * The draft rendered on the well it will actually be drawn on.
  *
  * A miniature of the real thing rather than a row of swatches: the terminal line proves
- * the palette against the background a program will see. The background is the chrome's
- * and comes from the chrome object rather than from a token, because this element is not
- * the workspace and must show the well even while sitting inside a light panel.
+ * the palette against the background a program will see. The background is the surface's
+ * hex rather than a token, because the draft is measured against that same value.
  */
 function Preview({
   draft,
   palette,
-  chrome,
+  surface,
 }: {
   draft: PaletteDraft;
   palette: TerminalPalette | null;
-  chrome: ChromeTheme;
+  surface: TerminalSurface;
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className={FIELD_LABEL}>Preview · {chrome.name}</div>
+      <div className={FIELD_LABEL}>Preview · {surface.name} terminal</div>
       <div data-testid="theme-preview" className="overflow-hidden rounded-md border border-terminal-border">
-        {/* The background is the chrome object's own well, not a token: this element sits
-            inside a panel of the other lightness and must show the well it will be read on. */}
-        <div className="p-3" style={{ background: chrome.tokens.well }}>
+        <div className="p-3" style={{ background: surface.background }}>
           <div className="overflow-hidden font-mono text-sm whitespace-nowrap" style={{ color: draft.text.foreground }}>
             <span style={{ color: draft.ansi.brightCyan }}>~/proj</span>{" "}
             <span style={{ color: draft.ansi.brightGreen }}>main</span>{" "}
@@ -447,7 +435,7 @@ function formatRatio(ratio: number): string {
 }
 
 /**
- * What the palette measures, under every chrome, and what about it is actually wrong.
+ * What the palette measures on the terminal surface in force, and what about it is wrong.
  *
  * A flag, never a gate: the spec says so, and it is right — a low-contrast palette is a
  * legitimate thing to author, and a Save that refuses would be the dead end DESIGN.md
@@ -465,11 +453,19 @@ function formatRatio(ratio: number): string {
  * 3. `ansi black` exactly equal to the well, which makes a block filled with `setab 0`
  *    paint nothing at all.
  *
- * Every number is taken against **both** wells and the weaker is the one shown. A
- * palette is not chosen per chrome, so a measurement against the chrome that happens to
- * be on would be a number that changes when the room gets dark.
+ * Every number is taken on the surface the preview is drawn on, which is the one the
+ * terminal is on now. Taking the weaker of the two surfaces flags every palette: one
+ * drawn for a dark page cannot be read on the light terminal and the reverse, so the
+ * warning would always be on. "Always dark" is how a dark palette is kept readable under
+ * the light theme, and the report follows it.
  */
-function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
+function ContrastReport({
+  palette,
+  surface,
+}: {
+  palette: TerminalPalette | null;
+  surface: TerminalSurface;
+}) {
   if (palette === null) {
     return (
       <div className={NOTE} data-testid="theme-contrast-unmeasurable">
@@ -478,25 +474,11 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
     );
   }
 
-  // The chrome each number came from, kept beside the number: "1.9:1" with no well named
-  // is a measurement nobody can reproduce.
-  const measured = CHROMES.map((c) => ({ chrome: c, groups: contrastGroups(palette, c) }));
-  const worstOf = (pick: (g: (typeof measured)[number]["groups"]) => ContrastPair) =>
-    measured.reduce(
-      (worst, m) => (pick(m.groups).ratio < pick(worst.groups).ratio ? m : worst),
-      measured[0]!,
-    );
-
-  const textWorst = worstOf((g) => g.text);
-  const text = textWorst.groups.text;
-  const slotsWorst = measured.reduce((worst, m) => {
-    const low = (x: typeof m) => Math.min(...x.groups.palette.map((p) => p.ratio));
-    return low(m) < low(worst) ? m : worst;
-  }, measured[0]!);
-  const slots = slotsWorst.groups.palette;
+  // The surface is named beside each number: "1.9:1" with no background named is a
+  // measurement nobody can reproduce.
+  const { text, palette: slots, background } = contrastGroups(palette, surface);
   const weakestSlot = slots.reduce((worst, p) => (p.ratio < worst.ratio ? p : worst), slots[0]!);
   const underAa = slots.filter((p) => p.ratio < WCAG.aa);
-  const background = slotsWorst.groups.background;
 
   // Each carries the threshold it missed rather than one sentence for both groups: a
   // slot printed beside "WCAG AA is 4.5:1" would be reporting the wrong number as the
@@ -517,9 +499,7 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
         because: `a program's own output, unreadable under ${WCAG.aaLarge}:1`,
       })),
   ];
-  const blackIsTheWell = CHROMES.some(
-    (c) => palette.ansi.black.toLowerCase() === c.tokens.well.toLowerCase(),
-  );
+  const blackIsTheWell = palette.ansi.black.toLowerCase() === surface.background.toLowerCase();
 
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="theme-contrast">
@@ -561,10 +541,10 @@ function ContrastReport({ palette }: { palette: TerminalPalette | null }) {
       >
         <li>
           {text.name} · {formatRatio(text.ratio)} · {wcagLevel(text.ratio)} · measured on
-          the {textWorst.chrome.name} well, the weaker of the two
+          the {surface.name} terminal, the one in force
         </li>
         <li>
-          {slots.length} palette slots on the {slotsWorst.chrome.name} well · weakest{" "}
+          {slots.length} palette slots on the {surface.name} terminal · weakest{" "}
           {weakestSlot.name.replace(/ on .*/, "")} at {formatRatio(weakestSlot.ratio)} ·{" "}
           {underAa.length} below WCAG AA, which is ordinary for the bright and dim slots
         </li>

@@ -87,8 +87,8 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
    * no second one: a layout effect would reach the same outcome by a different route, and
    * two mechanisms for one rule is a mechanism no test can hold on its own.
    *
-   * Cleared whenever this surface moves the keyboard itself, below. `Modal` returns focus
-   * `MODAL_EXIT_MS` after it closes, which is long after a removal's own focus request has
+   * Cleared whenever this surface moves the keyboard itself, below. The dialog returns focus
+   * after its exit animation, which is long after a removal's own focus request has
    * landed, so a stale value here would take the keyboard back off the card this surface
    * had just put it on.
    *

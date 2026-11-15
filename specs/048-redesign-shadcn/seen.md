@@ -1174,3 +1174,155 @@ Tests rewritten, none deleted:
 - `design/type-floor.test.ts`: the two exemptions for `wellc-probe.ts`, whose own comment asked
   for their removal with the prototype, are gone with it.
 
+## Phase 8: the old system removed (2026-11-15)
+
+### How "the screens did not move" was checked
+
+`pnpm screens` was run on the tree before any change and kept as the baseline. Every later run
+was compared with it pixel by pixel (`pngjs`, threshold 0), ignoring only the pixels that
+already differ between ten runs of the unchanged tree: the two spinners in Main, Nested,
+TerminalSplit, Wide and Board, which turn while the page is photographed. Each remaining
+difference was opened and read. Two removals did change a screen and were not made as first
+written; both are under "Kept, and why".
+
+### Step 1: the page stops loading the old sheets (commit `d6704e3`)
+
+The page's element rules (`body`, `button`, `input`, `kbd`, focus, scrollbars, the reduced
+motion block) and the class names the terminal's own files still write (`row`, `col`, `btn`,
+`well-strip`, `terminal-surface`, `block-card-*`, the pane rings, the `edge-flow`,
+`overlay-scrim-in` and `bell-pulse` keyframes) moved to `design/tervin/app.css`, in a layer named
+`app` where `legacy` was, each colour on a theme token. `theme.css` took `--font-mono`,
+`--font-mono-size`, `--font-mono-line-height`, `--font-keycap` and `--inspector-w`. The seven
+terminal files read theme tokens or literals in place of `--tervin-*`, `--sp-*`, `--text-*`,
+`--h-*`, `--dc-*`, `--radius-button` and `--font-meta`. All twelve scenarios identical.
+
+Found while doing it: with the old sheets gone the "Ligatures in the interface" switch had no
+reader, a control that silently does nothing. `.mono` reads `--mono-ligatures` again.
+
+### Kept, and why
+
+- **`--path`** (`#22d3ee` in both themes): a file path in terminal output. Mapping it to
+  `--primary` changed Wide (the `/src/cart/CartSummary.tsx` lines).
+- **`--activity`** (`#8b5cf6` dark, `#4442d0` light) and **Geist Mono** for the tab strip's
+  `[…]` mark of a command running in a tab that is not in front. `--primary` changed Main and
+  ApprovalLight, and JetBrains Mono changed the bracket glyphs. Geist Mono stays bundled for
+  this one reader; Geist sans is gone.
+- **Sizes under 12px** that the screens draw: `kbd` and `.label` at 10.5px, `.meta`, `.btn-xs`
+  and `.well-mark` at 11.5px, and five inline sizes in `App.tsx` and `TerminalPane.tsx`.
+  `type-floor.test.ts` names each and fails on any new one. Raising them is a design decision
+  that moves the screens.
+- **The `@source not inline(...)` line** in `tailwind.css`: xterm.js toggles `visible` and
+  `invisible` on its scrollbar and draws a `shadow`, and a Tailwind utility of the same name
+  would restyle them. The line now excludes those words for xterm's sake, and `grow` and
+  `truncate` for the terminal's own markup.
+
+### Changes no screen shows
+
+- Text outside the redrawn regions (the close-tab confirmation, the connections overlay frame,
+  the key-hint bar, the clipboard question) inherits Inter where it inherited Geist.
+- Old colours that no scenario draws moved to the nearest theme token: a link and its hover,
+  the focus ring, button hover, the scrim and overlay card, a pane's secure-input and file-drop
+  rings (amber to the terminal's ink, violet to `--primary`), the pane waiting ring (amber to
+  `--attention`), the hover-only time stamp on a card (11.5px to 12px).
+- Settings, Appearance: a palette swatch is drawn on the terminal surface the window shows
+  (`#05070c`, or `#f8fafd` under the light theme), not on the old chrome's well, and the
+  "weakest" figure and the editor's contrast report are measured on that surface. The old
+  figure measured a background the terminal stopped painting in phase 3.
+- A role on a card header is its glyph and its word; the role hue went with phase 7's decision.
+
+### Tests retired, and what holds each rule now
+
+| Retired | What holds its rule now |
+| --- | --- |
+| `accent.test.ts`, `chrome.test.ts`, `well.test.ts` | the darkest-terminal and contrast rules: `theme.test.ts` (`the_terminal_is_the_darkest_colour_the_dark_theme_writes`, `foreground_on_each_surface_meets_contrast_in_both_themes`) |
+| `chrome.test.ts`'s glow and blur only on something live | `tailwind-usage.test.ts` (`the_live_tokens_are_read_only_under_a_live_selector`, `nothing_blurs_a_backdrop_and_nothing_draws_a_gradient_but_the_logo`) |
+| `bell-pulse.test.ts`, the old-CSS half of `motion.test.ts` | the rewritten `motion.test.ts`: loops only on something live, the 400ms ceiling, reduced motion, the bell pulse |
+| `components.test.ts`, `dim.test.ts`, `geometry.test.ts`, `token-values.test.ts` | one geometry: `theme.test.ts` `the_radius_is_one_value` |
+| `glyphs.test.ts` | its real claim, the glyph advances, moved to `columns.test.ts` |
+| `overlays.test.ts` | `components/overlays.dom.test.tsx` |
+| `themes.dom.test.ts` | `app.themeswitch.dom.test.tsx` (`system_follows_the_system…`, `a_switch_changes_one_class_on_the_root_and_no_component`) |
+| `contrast.composited.test.ts` | every case read `base.css`; the compositing arithmetic is `contrast.test.ts` `half_white_over_black…` |
+| `contrast.test.ts`'s chrome rows | text contrast per theme: `theme.test.ts` `foreground_on_each_surface_meets_contrast_in_both_themes` |
+| `review.test.ts`, `surface-vocabulary.test.ts`, `terminal-surfaces.test.ts`, `tokens.test.ts` | they read the deleted sheets; `nothing_of_the_old_system_remains` in `tailwind-usage.test.ts` fails on any old token or Glow import anywhere in `ui/src` |
+| every `design/glow/*.dom.test.tsx` and `glow/reachable.test.ts` | the components they tested are deleted; the stock components are `components/ui/ui.dom.test.tsx`'s and the custom ones `design/tervin/*.dom.test.tsx`'s |
+| `fonts.test.ts`'s Geist sans weight scan and `base.css` checks | Inter and JetBrains Mono by the pack-weight tests; Geist Mono by `bundles_one_weight_of_geist_mono_because_its_one_reader_sets_none` |
+
+`dots.test.ts` was kept: with `stateglyph.dom.test.tsx` it holds "never colour alone".
+
+Not kept, for the owner to judge: `tokens.test.ts`'s "every `var()` read resolves to
+something", the glyph census, and `empty.dom.test.tsx`'s `base.css` half (the empty states
+now disagree on ink and max-width).
+
+### Tests rewritten
+
+- `motion`, `type-floor` (the 12px floor with named exceptions, failing on a new one and a
+  stale one), `tailwind-usage` (gains `nothing_of_the_old_system_remains`, T114), `fonts`,
+  `contrast` (the dark-terminal table, the light terminal, the hue check on `--activity`),
+  `accessibility.dom`, `columns`, `app.density` (over the two themes; it passes in full,
+  Diagnostics at 900 included).
+- `theme.test.ts` gains `the_terminal_surfaces_a_palette_is_measured_on_are_the_two_terminal_tokens`;
+  `app.themeswitch` gains `the_three_chrome_keys_are_read_once_and_never_written_back`.
+- Moved from chromes to the two themes: `themes.custom`, `store.themesync`, `app.themesync`,
+  `app.themeedit`, `app.well`, `settings.chrome`, `settings.theme`, `settings.themes`,
+  `components.dom`, `overlays.dom`, `terminal-surfaces.dom`, `terminal-themesync.dom`,
+  `agents.dom`, `plan-history.dom`, and about fifteen other dom tests.
+- `design-doc.test.ts` was rewritten with `docs/DESIGN.md`: it reads every token, the type
+  sizes, the radius, the layout widths, the motion table, the focus ring, the keyboard table and
+  the mark back out of `theme.css`, `tervin/app.css`, `keymap.ts`, `App.tsx`, `tauri.conf.json`
+  and the components. `docs.citations` now scans `.css` and names `theme.css`; `docs.evidence`
+  accepts a test named by a table key, which is how `tailwind-usage.test.ts` writes its rules.
+- New: `ui/src/design/pagesheets.testkit.ts`.
+- Two real overflows, present since phase 7 and found by the rewritten `columns.test.ts`, are
+  fixed: `ThreadPanel`'s `KIND_COLUMN` 118 to 126 (`permission.requested` is 123.15px) and
+  `AUDIT_ACTOR_COLUMN` 94 to 99 (`claude-code-acp` is 98.31px).
+
+### Gates
+
+Taken on the final tree of step 2, on a machine at a load average near 200 (other sessions'
+suites):
+
+- `pnpm exec vitest run --maxWorkers=4` under Node 22.23.5: 360 files, 4917 passed, 1 failed.
+  The failure is `tests/e2e/app-launcher.test.ts` "execs the binary it was given even when its
+  path contains a quote or a space", which failed before phase 8 as well and is not touched here.
+- Under Node 26 the same suite fails 110 files at `localStorage.setItem` in `app.harness.tsx`:
+  Node 26 defines its own `localStorage` global, which shadows jsdom's and is undefined without
+  `--localstorage-file`. With `NODE_OPTIONS=--no-webstorage` it ran 4915 passed and 3 failed,
+  and the app-launcher test passed. The three were `app.themeedit`, `app.renderer` and
+  `panetree.dim`, each waiting with `waitFor`'s one-second default for the first fetch of the
+  lazy Settings chunk. Each now waits up to 30 seconds, the bound `app.sendtext` and
+  `settings.hotkey` already give the same wait, and the three pass alone and in the full run.
+  Node 26 itself is not fixed here; CI runs Node 22.
+- `pnpm typecheck`: clean. `pnpm lint`: clean. `pnpm exec vite build`: built.
+- The NUL-byte sweep, run with `bash`: only `ui/src/lib/markdown.test.ts` (the known literal
+  NUL) and `contrast.composited.test.ts` as unreadable, which is this commit's deletion.
+- `node scripts/warden.mjs --dry-run` prints its plan. The Warden CLI is not built here, so
+  the ingest was not run.
+- `pnpm screens` against the baseline: Agents, Approval, ApprovalLight, Narrow, Palette,
+  Review, Settings and Wide identical; Board (990 pixels), TerminalSplit (676), Main (106) and
+  Nested (40) differ only inside the Running spinners, each opened and read, a spinner at a
+  different point of its turn than any of the ten masked runs caught.
+- Not run: `cargo test`, `cargo fmt --check` and `cargo clippy`, because no Rust file changed;
+  `pnpm e2e`.
+
+### The documents, read against the code
+
+Every test a changed document names in backticks was searched for and exists, and every file
+it names exists or is named as removed. Four sentences said more than the code does and were
+corrected: CLAUDE.md, DESIGN.md and ARCHITECTURE.md each said `theme.css` is the only file in
+`ui/src` that writes a colour, but `no_colour_is_written_outside_the_theme_file` reads only the
+redrawn files, and `design/themes.ts` (the palettes, the two terminal surfaces, the search-match
+colours) and `terminal/wellc.ts` (xterm's 256-colour table) hold colours it does not read; each
+now says so. DESIGN.md named `--font-mono-size` as 14px beside a 13px terminal default without
+saying `App.tsx` writes the store's value over it at run time; it says so now. CLAUDE.md's
+status line said "identical to the pixel" and now names the spinner pixels it excludes. The
+UNIVERSAL-INPUT.md sentence that the route control exposes `aria-pressed` is observed, by
+`composer.route.dom.test.tsx`. Three stale source comments were corrected (`tervin/terminal.css`,
+`tervin/Diagnostics.tsx`, `components/Mark.tsx`), and `tests/e2e/well.e2e.ts` reads `--path`
+where it read the deleted `--tervin-well-path`.
+
+### Not seen
+
+The window was not opened and `pnpm e2e` was not run: the screens are the harness's Chromium
+render, not WKWebView. `tests/e2e/appearance.e2e.ts` presses chrome buttons Settings stopped
+drawing in phase 6 and is dead until rewritten for the two themes (T112). Nobody looked at the
+Settings palette cards after their background changed.

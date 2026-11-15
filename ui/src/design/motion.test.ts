@@ -31,15 +31,12 @@
  * transition the product had. Spec 20.11 removed it; the box-model ban below is what
  * stops it coming back as `left` rather than as the transform the design asks for.
  *
- * **The three loop assertions now run over two real loops**, and each still has a positive
- * control beside it: the same predicate is run over a stylesheet written to fail it, so a
- * green run is evidence the scan works rather than evidence it found nothing to check.
- * They passed over an empty set for as long as `base.css` declared the loop keyframes and
- * nothing read them; `ui/src/design/glow/glow.css` brought the readers, the status pill's
- * dot and the graph's live edge, and this file picked them up without being told because it
- * walks the directory rather than naming a file. `LOOPS` is counted below for that reason:
- * a parse that stopped recognising `infinite` would send all three scans back over an empty
- * set and report the same green.
+ * **No stylesheet declares a loop now.** The redrawn interface starts its loops through
+ * classes (`data-[live]:animate-spin`, and the graph's `data-[live]:animate-[edge-flow_…]`),
+ * which the last describe reads, so the three loop predicates over the sheets each run over
+ * an empty set and each keeps a positive control beside it: the same predicate is run over
+ * a stylesheet written to fail it, so a green run is evidence the scan works rather than
+ * evidence it found nothing to check. The old sheets' loops retired with them in phase 8.
  *
  * Three things this cannot say, all of them the same shape. Nothing here renders: jsdom
  * performs no layout, resolves no `var()`, and runs no clock, so "the hover settles in
@@ -55,8 +52,6 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REDESIGN_SHEETS, isRedrawn } from "./redrawn";
-import { LIVE_STATE_SELECTORS, stopsAnimationOn, withoutNegations } from "./live";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const SRC = join(DESIGN, "..");
@@ -84,17 +79,12 @@ function stylesheets(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-// Less the two sheets spec 048 added for Tailwind (`redrawn.ts`): what follows parses
-// `base.css`'s own rules and live states. The redrawn code animates through classes, and
-// the last describe in this file reads those.
-const SHEETS = stylesheets(SRC)
-  .map((path) => ({
-    name: path.slice(SRC.length + 1),
-    text: blankComments(readFileSync(path, "utf8"), false),
-  }))
-  .filter((sheet) => !REDESIGN_SHEETS.includes(sheet.name));
-
-const BASE = SHEETS.find((s) => s.name === "design/base.css")!;
+// Every sheet under `ui/src`: the ones the page loads (`tailwind.css`, `theme.css`,
+// `app.css` and the three in `tervin/`) and `fonts.css`, which declares no motion.
+const SHEETS = stylesheets(SRC).map((path) => ({
+  name: path.slice(SRC.length + 1),
+  text: blankComments(readFileSync(path, "utf8"), false),
+}));
 
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
@@ -172,7 +162,7 @@ function rules(name: string, css: string): Rule[] {
 /** The `:root` custom properties, so a declaration reading `var()` can be resolved. */
 const ROOT: Map<string, string> = (() => {
   const map = new Map<string, string>();
-  for (const rule of rules(BASE.name, BASE.text)) {
+  for (const rule of SHEETS.flatMap((sheet) => rules(sheet.name, sheet.text))) {
     if (!rule.where.endsWith(":root")) continue;
     for (const match of rule.body.matchAll(/(--[A-Za-z0-9_-]+)\s*:([^;]*)/g)) {
       map.set(match[1]!, match[2]!.trim());
@@ -183,9 +173,8 @@ const ROOT: Map<string, string> = (() => {
 
 /**
  * `var(--x)` expanded through the `:root` block. Bounded rather than looped to
- * exhaustion: the token file aliases at most a rung or two deep, `--radius-card` to the
- * chrome's own corner, and an unresolved name left in place fails the assertions below
- * loudly instead of hanging here.
+ * exhaustion: the token file aliases at most a rung or two deep, and an unresolved name
+ * left in place fails the assertions below loudly instead of hanging here.
  */
 function resolve(value: string): string {
   let out = value;
@@ -392,14 +381,24 @@ const LOOP_FLOOR_MS = 1000;
 const LOOP_CEILING_MS = 2000;
 
 /**
- * The selectors a loop may be read from.
- *
- * `design/live.ts` owns the list and argues there why it is two arrays rather than one.
- * This file reads only the eight states and deliberately not the two elements that carry
- * the gradient at rest, which `chrome.test.ts` reads beside them: a loop may sit on a
- * state and may not sit on an identity.
+ * The selector a loop may be read from: the attribute a component sets only while the thing
+ * it draws is running. The class scans below read the same state as the `data-[live]:`
+ * variant, so the sheets and the classes key a loop on one word.
  */
-const LIVE = [...LIVE_STATE_SELECTORS];
+const LIVE = ["[data-live]"];
+
+/**
+ * One selector with every `:not(...)` argument taken out, because `:not([data-live])` names
+ * the state and says the element is not in it. Four passes: `:not(:not(x))` is legal and
+ * nothing here nests further.
+ */
+function withoutNegations(selector: string): string {
+  let out = selector;
+  for (let pass = 0; pass < 4 && out.includes(":not("); pass++) {
+    out = out.replace(/:not\([^()]*\)/g, "");
+  }
+  return out;
+}
 
 /** Whether a rule sits inside the block that answers `prefers-reduced-motion: reduce`. */
 function underReduce(rule: Rule): boolean {
@@ -492,13 +491,18 @@ const ANIMATED = started(ALL_RULES);
 
 const LOOPS = ANIMATED.filter(({ animation }) => animation.infinite);
 
-/** The selectors the reduced-motion block sets `animation: none` on. */
+/**
+ * The selectors the reduced-motion block stops: `animation: none`, or an iteration count of
+ * one, which ends a loop after a single 0.01ms pass under the blanket rule.
+ */
 function stoppedSelectors(all: Rule[]): Set<string> {
   const out = new Set<string>();
   for (const rule of all) {
     if (!underReduce(rule)) continue;
     const stops = declarations(rule).some(
-      (d) => d.property === "animation" && resolve(d.value).trim() === "none",
+      (d) =>
+        (d.property === "animation" && resolve(d.value).trim() === "none") ||
+        (d.property === "animation-iteration-count" && resolve(d.value).trim() === "1"),
     );
     if (!stops) continue;
     for (const part of rule.selector.split(",")) out.add(part.trim());
@@ -536,10 +540,9 @@ function loopsOutsideTheBand(loops: Started[]): string[] {
 /**
  * A loop on a selector that does not say the element is doing anything.
  *
- * `withoutNegations` first, because `:not(.is-running)` is the one place a state name means
+ * `withoutNegations` first, because `:not([data-live])` is the one place a state name means
  * the opposite of itself and `includes` cannot tell the two apart. A state anywhere else in
- * the selector counts, including on an ancestor: the pill's dot pulses under
- * `.glow-pill[data-live] .glow-pill-dot`, and a loop on a child of something live is live.
+ * the selector counts, including on an ancestor: a loop on a child of something live is live.
  */
 function loopsOnSomethingIdle(loops: Started[]): string[] {
   return loops
@@ -551,16 +554,15 @@ function loopsOnSomethingIdle(loops: Started[]): string[] {
 }
 
 /**
- * A loop with no rule in the reduced-motion block that reaches the element it is on.
+ * A loop with no rule in the reduced-motion block that reaches the element it is on: the
+ * universal selector, which reaches everything, or the loop's own selector.
  *
- * `stopsAnimationOn` and not `includes`, which is the difference between a claim about text
- * and a claim about the cascade: `.glow-pill[data-live] .glow-pill-dot` contains
- * `[data-live]`, and a rule on `[data-live]` stops the pill rather than the dot inside it.
- * `design/live.ts` argues the matcher where it is written.
+ * Deliberately not a substring match: `[data-live] .dot` contains `[data-live]`, and a rule
+ * on `[data-live]` stops the parent rather than the dot inside it.
  */
 function unstoppedLoops(loops: Started[], stopped: Set<string>): string[] {
   return loops
-    .filter(({ rule }) => ![...stopped].some((selector) => stopsAnimationOn(rule.selector, selector)))
+    .filter(({ rule }) => !stopped.has("*") && !stopped.has(rule.selector))
     .map(({ rule, animation }) => `${rule.where} { ${animation.name} }`);
 }
 
@@ -668,54 +670,16 @@ describe("what the stylesheet is allowed to animate", () => {
     ).toEqual([]);
   });
 
-  it("the_motion_scale_is_the_durations_the_table_names_and_no_others", () => {
-    // One rung per row of the table, and the two that share a number keep two names:
-    // the tab underline and the rail's active border are both 200ms and both slide,
-    // and a single `--motion-200` would say what the number is rather than what it
-    // times. Every one of these is under the ceiling, asserted rather than assumed,
-    // because a token is the one place a duration can be written that no rule reads
-    // yet and so no scan above would reach.
-    const scale = [...ROOT.entries()]
-      .filter(([name]) => name.startsWith("--motion-"))
-      .map(([name, value]) => `${name}: ${value}`)
-      .sort();
-
-    expect(scale).toEqual([
-      "--motion-fast: 120ms",
-      "--motion-modal-in: 180ms",
-      "--motion-modal-out: 140ms",
-      "--motion-node: 320ms",
-      "--motion-pill: 240ms",
-      "--motion-toast-in: 240ms",
-      "--motion-toast-out: 200ms",
-      "--motion-underline: 200ms",
-    ]);
-
-    const over = scale.filter((rung) => {
-      const ms = milliseconds(rung.split(": ")[1]!);
-      return ms === null || ms > CEILING_MS;
-    });
-    expect(over, `A rung of the motion scale is above the ceiling.`).toEqual([]);
-  });
-
-  it("finds_both_of_the_loops_the_shipped_stylesheets_declare", () => {
-    // The non-vacuity guard for the three scans below, and it is not hypothetical: all
-    // three answered with an empty list for four specs, and a parse that stopped
-    // recognising `infinite` would put them back there and report exactly the same green.
-    // Two, counted from a run rather than reasoned about: `glow-pulse` on the status pill's
-    // dot and `edge-flow` on a graph edge carrying a handoff still in flight. A third
-    // keyframe, `accent-pulse`, is declared in `base.css` and read by nothing until phase
-    // 2c, which is why the number here is two and not three.
+  it("no_stylesheet_declares_a_loop", () => {
+    // The non-vacuity guard for the three scans below, inverted: the old sheets declared
+    // two loops and phase 8 deleted both with them. A loop arriving in a sheet is a decision
+    // the brief has to carry, and the three predicates below are what it would meet.
     expect(
-      LOOPS.map(({ rule, animation }) => `${rule.selector} { ${animation.name} }`).sort(),
-      `The loops the shipped stylesheets declare changed. A loop arriving is a decision ` +
-        `docs/DESIGN.md's motion table has to carry; a loop disappearing from this list ` +
-        `without leaving the sheets is a parse that has stopped seeing them, and the ` +
-        `three scans below would go green over nothing.`,
-    ).toEqual([
-      ".glow-graph-edge[data-live] { edge-flow }",
-      ".glow-pill[data-live] .glow-pill-dot { glow-pulse }",
-    ]);
+      LOOPS.map(({ rule, animation }) => `${rule.selector} { ${animation.name} }`),
+      `A stylesheet declares a loop. The redrawn interface loops through a class under ` +
+        `data-[live]:, which the last describe holds; a loop in a sheet has to pass the ` +
+        `three scans below as well.`,
+    ).toEqual([]);
   });
 
   it("every_infinite_keyframe_runs_between_one_and_two_seconds", () => {
@@ -733,131 +697,105 @@ describe("what the stylesheet is allowed to animate", () => {
       loopsOnSomethingIdle(LOOPS),
       `A loop is declared on a selector that does not say the element is doing ` +
         `anything. An animation running forever on an idle element is ambient motion, ` +
-        `which docs/DESIGN.md refuses and CLAUDE.md lists as an instant reject: put the ` +
-        `loop behind ${LIVE.join(", ")}, or carry the state in a word instead.`,
+        `which the brief refuses: put the loop behind ${LIVE.join(", ")}.`,
     ).toEqual([]);
   });
 
   it("every_loop_has_a_reduced_motion_rule_that_stops_it", () => {
-    // Two halves, and the first is what makes the second hold over a set that is empty
-    // today. A loop must sit under a live-state selector, so a reduced-motion block that
-    // stops *every* live-state selector stops every loop that can legally exist, and
-    // the pairing then has no hole for a component stylesheet to fall into when it adds
-    // the first reader. The second half is the pairing itself, for a loop written under
-    // some longer selector that the block would have to name.
-    expect(
-      LIVE.flatMap((state) => [state, `${state} *`]).filter((form) => !STOPPED.has(form)),
-      `The reduced-motion block no longer sets animation: none on every live-state ` +
-        `selector in both of its forms. A loop is only ever declared under one of them, so ` +
-        `this rule is what stops all of them at once; a selector missing here is a loop ` +
-        `that keeps running for somebody who asked for less motion. The descendant form is ` +
-        `half of that: the loop is as often on a child of the element carrying the state ` +
-        `as on the element itself, and the pill's dot is the case that proved it.`,
-    ).toEqual([]);
-
-    expect(
-      unstoppedLoops(LOOPS, STOPPED),
-      `A loop has no rule in the reduced-motion block that names a selector it sits ` +
-        `under. Add one with animation: none.`,
-    ).toEqual([]);
+    // The universal half is what makes this hold over a set that is empty today: a block
+    // that ends every animation on every element ends every loop that can legally exist,
+    // so a sheet adding the first one has no hole to fall into.
+    expect(STOPPED.has("*"), "no reduced-motion rule reaches every element").toBe(true);
+    expect(unstoppedLoops(LOOPS, STOPPED)).toEqual([]);
   });
 
-  it("the_reduced_motion_block_stops_exactly_the_live_states", () => {
-    // The assertion above says every name in `design/live.ts` is stopped, which a rule
-    // listing the eight and six more would also satisfy. This is the other direction, and
-    // it is what keeps the stylesheet from being a third copy of the list: the selectors
-    // `base.css` sets `animation: none` on are the exported array and nothing else. A name
-    // here that is not there is a state nothing else in the product knows about.
-    //
-    // **Each state twice, as itself and as `S *`, and the expected set is derived rather
-    // than typed out.** Hand-listing sixteen strings here would be the third copy this
-    // assertion exists to prevent. The shape is what `base.css` writes and what
-    // `stopsAnimationOn` reads: `S` is the element, `S *` is every descendant of it, and
-    // between them they cover everything a loop under that state can sit on.
-    const expected = [...LIVE_STATE_SELECTORS].flatMap((state) => [state, `${state} *`]);
-    expect([...STOPPED].sort()).toEqual(expected.sort());
+  it("the_reduced_motion_block_ends_every_animation_and_transition_on_every_element", () => {
+    // `tervin/app.css`'s block, unconditional on anything but the preference. `!important`
+    // because that is what beats an inline style and a utility; read off the text, since
+    // `declarations` strips the flag. `components/accessibility.dom.test.tsx` reads the
+    // same block through a real CSSOM.
+    const app = SHEETS.find((sheet) => sheet.name === "design/tervin/app.css")!;
+    const universal = rules(app.name, app.text).find(
+      (rule) => underReduce(rule) && rule.selector.split(",").map((x) => x.trim()).includes("*"),
+    );
+    expect(universal, "tervin/app.css has no universal reduced-motion rule").toBeDefined();
+    for (const declaration of [
+      /animation-duration:\s*0\.01ms\s*!important/,
+      /animation-iteration-count:\s*1\s*!important/,
+      /transition-duration:\s*0\.01ms\s*!important/,
+    ]) {
+      expect(universal!.body).toMatch(declaration);
+    }
+    expect(universal!.context, "the block sits inside something other than the preference")
+      .toEqual(["@media (prefers-reduced-motion: reduce)"]);
   });
 
   it("the_same_three_scans_fail_on_a_stylesheet_written_to_break_them", () => {
     // The positive control, and it is what makes the three green results above worth
-    // reading: two of these branches are taken by no rule the product ships, so without a
-    // fixture a scan that had stopped working would look exactly like a sheet that was
-    // clean.
+    // reading: no rule the product ships takes any branch here, so without a fixture a scan
+    // that had stopped working would look exactly like a sheet that was clean.
     //
-    // Eight rules, one per branch each predicate can take, and one of them is correct so
-    // the control cannot pass by rejecting everything. The band has three ways to fail and
-    // all three are here: below the floor, above the ceiling, and no period at all, which
-    // is the one a filter written as `ms < floor || ms > ceiling` would let through as a
-    // `null` that compares false both ways.
-    //
-    // **The last two rules are the two defects this file could not previously see.**
-    // `.ghost:not(.is-running)` names a live state and says the element is *not* in it, and
-    // `includes` read that as live; `.is-running .inner` is a loop on a child of the live
-    // element, which a reduce block naming `.is-running` alone does not reach, and
-    // `includes` read that as stopped. Both are in the control because both were true of
-    // the shipped sheets on the day they were written.
-    //
-    // The three assertions call the same functions the three tests above call. Written
-    // inline here, this would be a second implementation free to agree with a broken
-    // original, which is the failure a positive control exists to rule out.
+    // Seven rules, one per branch each predicate can take, and one of them is correct so
+    // the control cannot pass by rejecting everything. The band has three ways to fail:
+    // below the floor, above the ceiling, and no period at all, which a filter written as
+    // `ms < floor || ms > ceiling` would let through as a `null` that compares false both
+    // ways. `.ghost:not([data-live])` names the state and says the element is not in it;
+    // `[data-live] .inner` is a loop on a child, which a stop on `[data-live]` does not reach.
     const broken = rules(
       "control.css",
       `
         .spinner { animation: edge-flow 800ms linear infinite; }
-        .drift.is-running { animation: edge-flow 3s linear infinite; }
-        .timeless.is-running { animation: glow-pulse linear infinite; }
-        .badge { animation: glow-pulse 1.6s ease-in-out infinite; }
-        .card.is-waiting { animation: glow-pulse 1.6s ease-in-out infinite; }
-        .bar.is-running { animation: accent-pulse 1.2s ease-in-out infinite; }
-        .ghost:not(.is-running) { animation: glow-pulse 1.6s ease-in-out infinite; }
-        .is-running .inner { animation: glow-pulse 1.6s ease-in-out infinite; }
+        .drift[data-live] { animation: edge-flow 3s linear infinite; }
+        .timeless[data-live] { animation: edge-flow linear infinite; }
+        .badge { animation: edge-flow 1.6s ease-in-out infinite; }
+        .ok[data-live] { animation: edge-flow 1.2s linear infinite; }
+        .ghost:not([data-live]) { animation: edge-flow 1.6s ease-in-out infinite; }
+        [data-live] .inner { animation: edge-flow 1.6s ease-in-out infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .is-running { animation: none; }
+          .ok[data-live], .drift[data-live], .timeless[data-live] { animation: none; }
         }
       `,
     );
     const loops = started(broken).filter(({ animation }) => animation.infinite);
 
-    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(8);
+    expect(loops.length, "the control stylesheet parsed as no loops at all").toBe(7);
 
     expect(loopsOutsideTheBand(loops)).toEqual([
       "control.css:2 .spinner { edge-flow: 800ms }",
-      "control.css:3 .drift.is-running { edge-flow: 3000ms }",
-      "control.css:4 .timeless.is-running { glow-pulse: no period }",
+      "control.css:3 .drift[data-live] { edge-flow: 3000ms }",
+      "control.css:4 .timeless[data-live] { edge-flow: no period }",
     ]);
 
     expect(loopsOnSomethingIdle(loops)).toEqual([
       "control.css:2 .spinner { edge-flow }",
-      "control.css:5 .badge { glow-pulse }",
-      "control.css:8 .ghost:not(.is-running) { glow-pulse }",
+      "control.css:5 .badge { edge-flow }",
+      "control.css:7 .ghost:not([data-live]) { edge-flow }",
     ]);
 
     expect(unstoppedLoops(loops, stoppedSelectors(broken))).toEqual([
       "control.css:2 .spinner { edge-flow }",
-      "control.css:5 .badge { glow-pulse }",
-      "control.css:6 .card.is-waiting { glow-pulse }",
-      "control.css:8 .ghost:not(.is-running) { glow-pulse }",
-      "control.css:9 .is-running .inner { glow-pulse }",
+      "control.css:5 .badge { edge-flow }",
+      "control.css:7 .ghost:not([data-live]) { edge-flow }",
+      "control.css:8 [data-live] .inner { edge-flow }",
     ]);
   });
 
   it("a_one_shot_listed_beside_a_loop_is_still_held_to_the_ceiling", () => {
-    // The ceiling's exemption is per animation, and this is the shape that made it worth
-    // being: one `animation` shorthand with a loop in it and a 900ms enter beside it. A
-    // rule-wide exemption reads the `infinite` on the second and lets the first through.
+    // The ceiling's exemption is per animation: one `animation` shorthand with a loop in it
+    // and a 900ms enter beside it. A rule-wide exemption reads the `infinite` on the second
+    // and lets the first through.
     const rule = rules(
       "control.css",
-      `.card.is-running { animation: fade-in 900ms ease-out 1, accent-pulse 1.2s linear infinite; }`,
+      `.card[data-live] { animation: fade-in 900ms ease-out 1, edge-flow 1.2s linear infinite; }`,
     )[0]!;
     const parts = segments(rule.body.slice(rule.body.indexOf(":") + 1));
 
     expect(loopingPerSegment(rule, "animation", parts)).toEqual([false, true]);
 
-    // And the longhand spelling of the same thing, where one iteration count applies to
-    // every animation in the list because the shorthand repeats a single value.
+    // And the longhand spelling, where one iteration count applies to every animation.
     const longhand = rules(
       "control.css",
-      `.card.is-running { animation-name: glow-pulse, edge-flow; animation-iteration-count: infinite; }`,
+      `.card[data-live] { animation-name: bell-pulse, edge-flow; animation-iteration-count: infinite; }`,
     )[0]!;
     expect(loopingPerSegment(longhand, "animation-duration", ["1.6s", "1.2s"])).toEqual([
       true,
@@ -866,9 +804,8 @@ describe("what the stylesheet is allowed to animate", () => {
   });
 
   it("no_keyframe_is_declared_twice_across_the_stylesheets", () => {
-    // `base.css` owns the vocabulary and a component stylesheet reads it. Two
-    // declarations of one name is the last one winning silently, which is how a loop
-    // this file has measured becomes a different loop on screen.
+    // Two declarations of one name is the last one winning silently, which is how a
+    // measured animation becomes a different one on screen.
     const declared = SHEETS.flatMap((sheet) =>
       [...sheet.text.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)].map(
         (match) => `${sheet.name} ${match[1]}`,
@@ -882,199 +819,113 @@ describe("what the stylesheet is allowed to animate", () => {
     expect(twice, `A keyframe is declared in two stylesheets.`).toEqual([]);
   });
 
-  it("the_fade_reduced_motion_substitutes_for_an_enter_moves_nothing", () => {
-    // Under `prefers-reduced-motion` every enter becomes this one, so it is the single
-    // keyframe that must be safe on anything: an opacity change and nothing else. A
-    // transform here would move every entering surface for somebody who asked for no
-    // movement, and it would do it from one line nobody would think to look at.
-    const steps = KEYFRAME_STEPS.filter((rule) => rule.where.includes("@keyframes fade-in"));
-    expect(steps.length, "base.css declares no fade-in").toBeGreaterThan(0);
-    expect(steps.flatMap((step) => declarations(step).map((d) => d.property))).toEqual(["opacity"]);
-  });
+  it("every_keyframe_is_started_by_a_rule_or_by_a_class_under_a_live_state", () => {
+    // The census that replaced the old sheets' loop list. A keyframe nothing starts is a
+    // decision nobody is making; one a class starts is read here off the class string,
+    // because no sheet scan can see `animate-[edge-flow_…]` until the build.
+    const census = SHEETS.flatMap((sheet) =>
+      [...sheet.text.matchAll(/@keyframes\s+([A-Za-z0-9_-]+)/g)].map((match) => match[1]!),
+    )
+      .sort()
+      .map((name) => {
+        const byRule = ANIMATED.filter(({ animation }) => animation.name === name).map(
+          ({ rule }) =>
+            `${rule.selector}${rule.context.length ? ` under ${rule.context.join(" ")}` : ""}`,
+        );
+        const byClass = SOURCES.flatMap((file) =>
+          [...file.text.matchAll(new RegExp(`[\\w:\\[\\]-]*animate-\\[${name}_[^\\]\\s"'\`]*\\]`, "g"))].map(
+            (match) => `${file.name}: ${match[0]}`,
+          ),
+        );
+        const by = [...byRule, ...byClass];
+        return `${name}: ${by.length ? by.join("; ") : "started by nothing"}`;
+      });
 
-  it("the_toggle_says_its_state_changed_without_the_track_and_the_knob_both_going_quiet", () => {
-    const toggle = rules(BASE.name, BASE.text).filter((r) => /\.toggle(\[|::|$| )/.test(r.where));
-    // Four rules: the track, the checked track, the knob, the checked knob. If the
-    // control is restyled into fewer, this count is what asks for the test to be
-    // re-read rather than letting it pass over a `.toggle` that no longer exists.
-    expect(toggle.map((r) => r.selector)).toEqual([
-      ".toggle",
-      '.toggle[aria-checked="true"]',
-      ".toggle::after",
-      '.toggle[aria-checked="true"]::after',
+    expect(census).toEqual([
+      // A pane ringing its bell: once, and only where the preference allows motion at all.
+      "bell-pulse: .terminal-surface[data-bell] under @media (prefers-reduced-motion: no-preference)",
+      // The one loop, on a graph edge carrying a handoff still in flight.
+      "edge-flow: design/tervin/Graph.tsx: data-[live]:animate-[edge-flow_1.2s_linear_infinite]",
+      "overlay-scrim-in: .overlay-scrim",
     ]);
-
-    // This used to assert the knob declared no transition at all, under a rule that has
-    // been overturned: the table moves the design's switch thumb by transform, and the
-    // ban is now on the box model, which `no_transition_in_the_product_names_a_layout_
-    // property` holds over this rule as over every other. What is left worth asserting
-    // is the half that ban never covered. Deleting the knob's slide *and* the track's
-    // colour together satisfied every rule in the file and left a switch that changes
-    // with no feedback at all.
-    expect(toggle[0]!.body).toMatch(/transition:\s*background var\(--motion-fast\)/);
-    expect(toggle[1]!.body).toMatch(/background:\s*var\(--tervin-accent\)/);
   });
 
   it("the_scrim_fades_and_the_card_it_covers_is_legible_from_the_first_frame", () => {
-    const scrim = ALL_RULES.find((r) => r.where.endsWith(".overlay-scrim"))!;
-    expect(scrim.body).toMatch(/animation:\s*overlay-scrim-in var\(--motion-fast\)/);
+    const scrim = ALL_RULES.find((r) => r.selector === ".overlay-scrim")!;
+    expect(scrim.body).toMatch(/animation:\s*overlay-scrim-in 120ms ease 1/);
 
-    // Every dialog in the product is a child of the scrim, so this is the assertion
-    // that matters and it is easy to lose: fading `opacity` here would be a shorter
-    // rule that looks equivalent and would hold the card's own text at partial
-    // contrast for 120ms, which is motion applied to something somebody is trying to read.
-    const step = KEYFRAME_STEPS.find((r) => r.where.includes("overlay-scrim-in"))!;
-    expect(declarations(step).map((d) => d.property)).toEqual(["background-color"]);
-    expect(step.body).toContain("rgba(4, 4, 6, 0)");
+    // Every dialog in the product is a child of the scrim, so this is the assertion that
+    // matters and it is easy to lose: fading `opacity` here would hold the card's own text
+    // at partial contrast for 120ms, which is motion applied to something being read.
+    const steps = KEYFRAME_STEPS.filter((r) => r.where.includes("overlay-scrim-in"));
+    expect(steps.flatMap((step) => declarations(step).map((d) => d.property))).toEqual([
+      "background-color",
+    ]);
+    // `from` alone: the end of the fade is the element's own computed value, so the scrim's
+    // colour is written once.
+    expect(steps.map((r) => r.selector)).toEqual(["from"]);
+  });
 
-    // `from` alone: the end of the fade is the element's own computed value, so the
-    // 0.42 is written once. A `to` here would be a second copy of the scrim's colour
-    // that nothing compares against the first.
-    expect(
-      KEYFRAME_STEPS.filter((r) => r.where.includes("overlay-scrim-in")).map((r) => r.selector),
-    ).toEqual(["from"]);
+  it("the_bell_pulse_the_sheet_animates_is_the_pulse_the_pane_times", () => {
+    // Moved from `bell-pulse.test.ts`, which retired with the old sheet. `TerminalPane.tsx`
+    // owns how long `data-bell` stays on; `tervin/app.css` owns what the pane looks like
+    // meanwhile. An animation longer than the attribute is cut off mid-fade, and a shorter
+    // one leaves the border at full strength for the rest.
+    const pane = readFileSync(join(SRC, "components", "TerminalPane.tsx"), "utf8");
+    const timed = /BELL_PULSE_MS = (\d+)/.exec(pane);
+    const pulse = ALL_RULES.find(
+      (r) => r.selector === ".terminal-surface[data-bell]" && /animation:/.test(r.body),
+    );
+    expect(timed, "TerminalPane.tsx no longer declares BELL_PULSE_MS").not.toBeNull();
+    expect(pulse?.body).toMatch(new RegExp(`animation:\\s*bell-pulse ${timed![1]}ms`));
+
+    // The blanket reduced-motion rule collapses every animation to 0.01ms, so a fade that
+    // ends on a transparent border would end unseen. The fade is guarded by the opposite
+    // preference, and the mark itself sits outside both blocks where neither reaches it.
+    expect(pulse!.context).toEqual(["@media (prefers-reduced-motion: no-preference)"]);
+    const mark = ALL_RULES.filter(
+      (r) =>
+        r.context.length === 0 &&
+        r.selector.split(",").map((x) => x.trim()).includes(".terminal-surface[data-bell]"),
+    );
+    expect(mark.some((r) => /box-shadow:\s*inset/.test(r.body)), "the bell draws no mark of its own")
+      .toBe(true);
   });
 
   it("reads_enough_of_the_stylesheet_that_a_broken_parse_cannot_pass_silently", () => {
-    // Every assertion above is a filter over a set, and an empty set passes all of
-    // them. The counts are the ones the product has today: seven transitions before
-    // 20.11 and six after, since the knob's was the one deleted, and seven again now
-    // that `.terminal-surface` times the switch between the two wells. That one is also
-    // the only duration in `base.css` that is not `--motion-fast`: 160ms is the redesign's
-    // own figure for it and the reason is written at the rule.
-    //
-    // **Twenty-three now: seven in `base.css` and sixteen in `design/glow/glow.css`**, and
-    // the count is deliberately still an equality rather than a floor: a transition arriving
-    // is the thing this file exists to notice, and a floor would let the next one through in
-    // silence. The Glow primitives brought seven, the card's edge and lift, the pill's
-    // colour change at `--motion-pill`, the chip's, the button's six properties, the
-    // segment's fill, the switch track's colour and the switch thumb's travel at
-    // `--motion-modal-in`. The composites brought nine: the select's edge, its chevron's
-    // turn and its row's fill; the tab's ink and the underline's travel at
-    // `--motion-underline`; the rail item's ink and fill, its bar's colour and its chevron's
-    // turn, all four on the same rung, because the strip and the rail slide together in the
-    // design's own table. And the stat badge's glow, which is the one transition in the
-    // library that times a `box-shadow` appearing rather than a colour changing.
-    //
-    // Two stylesheets is now three; `SHEETS.length` stays a floor because that is a count of
-    // files rather than of decisions.
-    expect(SHEETS.length).toBeGreaterThanOrEqual(3);
+    // Every assertion above is a filter over a set, and an empty set passes all of them.
+    // The counts are the product's today and are equalities, because a transition or a
+    // keyframe arriving is what this file exists to notice: the button's ink, the column
+    // handle's fill and the switch between the two wells.
+    expect(SHEETS.map((sheet) => sheet.name).sort()).toEqual([
+      "design/app.css",
+      "design/fonts.css",
+      "design/tailwind.css",
+      "design/tervin/app.css",
+      "design/tervin/cards.css",
+      "design/tervin/terminal.css",
+      "design/theme.css",
+    ]);
     expect(ROOT.size).toBeGreaterThan(40);
-    // Twenty-four with phase 2d's, and the twenty-fourth was the Block card's chevron: one
-    // path rotated for the collapsed state, timed at `--motion-fast`. Phase 3's Board target
-    // added the twenty-fifth, its fill and inset ring sharing the mockup's 160ms transition,
-    // pinned in board.dom.test.tsx.
-    //
-    // **Twenty-four again since 2026-09-20, and the one that went is the chevron's.** R17 in
-    // `.superpowers/sdd/2026-09-19-design-fidelity/rulings.md` deleted the Block card's
-    // collapse — a decoration cannot take a row's height away, so the fold was a curtain over
-    // rows that kept theirs — and the rotation went with the glyph. That is the count moving
-    // *down*, which is the direction an equality is here to make visible either way.
-    //
-    // **Twenty-three since spec 048's phase 4**, which deleted `board.css`: the Board target's
-    // 160ms transition is a utility on the column now, held by `tailwind-usage.test.ts`'s
-    // ceiling and pinned in board.dom.test.tsx.
-    expect(TRANSITIONS.length).toBe(23);
+    expect(TRANSITIONS.map((d) => d.where.replace(/^\S+ /, ""))).toEqual([
+      ".btn",
+      ".handle-col",
+      ".terminal-surface",
+    ]);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
-    // Eleven keyframes, and the walk reaches inside every one. `@keyframes` nests, so a
-    // brace walk that treated it as a style rule would collect one body of gibberish
-    // here and check nothing, which is the failure the layout test above would not
-    // notice, since it reports what it found rather than what it looked at.
-    //
-    // **The last five are `glow.css`'s and the split between the two files is deliberate.**
-    // `base.css` owns the three loops, because a loop's period is a system-wide decision
-    // this file holds a band over, and it owns `fade-in`, because every enter in the product
-    // collapses to that one under reduced motion. A one-shot enter belongs to the component
-    // that enters: a modal scaling in, a toast rising, a graph node springing. Each is
-    // declared once, which
-    // `no_keyframe_is_declared_twice_across_the_stylesheets` is what keeps true, and each
-    // has a `prefers-reduced-motion` rule in its own sheet replacing it with `fade-in`.
-    //
-    // Each is written with one edge only, `from` for an enter and `to` for an exit, so the
-    // settled state is the element's own computed style and no value in a keyframe is a
-    // second copy of a declaration above it. That is the same pattern `overlay-scrim-in`
-    // established and the reason its own assertion further up asserts the `from` alone.
-    //
-    // `accent-pulse` is the one keyframe still read by nothing. It is the running Block's
-    // 3px accent bar, which is phase 2c's, and it stays declared because the two pulses are
-    // specified apart: retiming one must not silently retime the other.
+    // The walk reaches inside every keyframe. `@keyframes` nests, so a brace walk that
+    // treated it as a style rule would collect one body of gibberish here and check nothing.
     expect(KEYFRAME_STEPS.map((r) => r.where.replace(/^\S+ /, ""))).toEqual([
-      "@keyframes glow-pulse 0%, 100%",
-      "@keyframes glow-pulse 50%",
-      "@keyframes accent-pulse 0%, 100%",
-      "@keyframes accent-pulse 50%",
       "@keyframes edge-flow to",
-      "@keyframes fade-in from",
       "@keyframes overlay-scrim-in from",
       "@keyframes bell-pulse from",
       "@keyframes bell-pulse to",
-      "@keyframes glow-modal-in from",
-      "@keyframes glow-modal-out to",
-      "@keyframes glow-toast-in from",
-      "@keyframes glow-toast-out to",
-      "@keyframes glow-node-in from",
     ]);
-
-    // The one-shot animations the product declares, so the loop census above is read
-    // against a sheet whose other animations are known rather than against silence.
-    //
-    // **Two of the nine Glow entries are `fade-in` itself and five move.** The kebab menu
-    // and the select's list simply appear, which is why the Glow primitives needed no
-    // `prefers-reduced-motion` block: the reduced form of a fade is the same fade with no
-    // time in it, and the blanket rule in `base.css` already produces that. The five below
-    // them do move, a modal scaling and a toast rising in each direction and the graph node
-    // springing, so `glow.css` carries a block that replaces each of their names with
-    // `fade-in`. Rules under that query are excluded from this census by `started()`, which
-    // is why the five appear once here rather than twice, and the assertion after this list
-    // is what reads them back: the count in this sentence is the length of that array, and
-    // a sentence that counts on its own is a sentence that goes stale.
-    expect(
-      ANIMATED.filter(({ animation }) => !animation.infinite).map(
-        ({ rule, animation }) => `${rule.selector} { ${animation.name} }`,
-      ),
-    ).toEqual([
-      ".overlay-scrim { overlay-scrim-in }",
-      ".terminal-surface[data-bell] { bell-pulse }",
-      ".glow-kebab { fade-in }",
-      ".glow-select-list { fade-in }",
-      ".glow-modal { glow-modal-in }",
-      ".glow-modal.is-leaving { glow-modal-out }",
-      ".glow-toast { glow-toast-in }",
-      ".glow-toast.is-leaving { glow-toast-out }",
-      ".glow-graph-node { glow-node-in }",
-    ]);
-
-    // And every one of those six that moves has a reduced-motion rule replacing its name
-    // with `fade-in`. Asserted here rather than left to the blanket duration rule, because
-    // a duration collapsed to 0.01ms makes a transform *correct by accident*: the moment one
-    // of them gains a delay, or a browser honours the query differently, the accident stops
-    // holding and nothing would have said so.
-    const substituted = ALL_RULES.filter(underReduce).flatMap((rule) =>
-      declarations(rule)
-        .filter((d) => d.property === "animation-name" && d.value.trim() === "fade-in")
-        .flatMap(() => rule.selector.split(",").map((part) => part.trim())),
-    );
-    expect(substituted).toEqual([
-      ".glow-modal",
-      ".glow-modal.is-leaving",
-      ".glow-toast",
-      ".glow-toast.is-leaving",
-      ".glow-graph-node",
-    ]);
-
-    // The two counts in the paragraph above, read back off the census rather than written
-    // out: the prose said "six move" while this array held five, which is the drift a number
-    // repeated in prose always produces.
-    const glow = ANIMATED.filter(
-      ({ rule, animation }) => rule.selector.startsWith(".glow-") && !animation.infinite,
-    );
-    expect(glow.filter(({ animation }) => animation.name === "fade-in")).toHaveLength(2);
-    expect(substituted).toHaveLength(glow.length - 2);
 
     // The parser resolves and takes apart real declarations, rather than being trusted
     // because the files it read happened to contain nothing wrong.
-    expect(transitionedProperties("background var(--motion-fast) var(--ease), left 1s")).toEqual([
+    expect(transitionedProperties("background 120ms ease, left 1s")).toEqual([
       "background",
       "left",
     ]);
@@ -1084,9 +935,9 @@ describe("what the stylesheet is allowed to animate", () => {
         where: "x",
         selector: ".x",
         context: [],
-        body: "animation: edge-flow var(--motion-fast) linear infinite;",
+        body: "animation: edge-flow 1.2s linear infinite;",
       }),
-    ).toEqual([{ name: "edge-flow", ms: 120, infinite: true }]);
+    ).toEqual([{ name: "edge-flow", ms: 1200, infinite: true }]);
   });
 });
 
@@ -1116,8 +967,8 @@ describe("what the components are allowed to animate", () => {
     // arrive. If a surface genuinely needs one, it gets a class.
     expect(
       declared,
-      `A component declares motion inline. Motion belongs in base.css, where the ` +
-        `duration is one value and this file can read it.`,
+      `A component declares motion inline. Motion belongs in a class or a sheet, where ` +
+        `this file can read it.`,
     ).toEqual([]);
   });
 
@@ -1166,13 +1017,16 @@ describe("what the components are allowed to animate", () => {
 });
 
 /**
- * The same three rules over the redrawn folders, where motion is a class.
+ * The same rules over the class strings, where the redrawn interface writes its motion.
  *
  * Spec 048's components animate through Tailwind classes, which no stylesheet scan above
  * can see: `animate-spin` is text in a `.tsx` until the build. So the rules are read off
- * the class strings of the folders `redrawn.ts` names.
+ * the class strings of every source file. A loop is a stock looping utility or an arbitrary
+ * `animate-[…]` with `infinite` in it; a one-shot's time is a `duration-N` or the time
+ * inside an arbitrary `animate-[…]`.
  */
-const LOOPING_CLASS = /animate-(?:spin|ping|pulse|bounce)\b/;
+// `_` separates the parts of an arbitrary value and is a word character, so `\b` cannot.
+const LOOPING_CLASS = /animate-(?:spin|ping|pulse|bounce)\b|animate-\[(?:[^\]]*_)?infinite(?:_[^\]]*)?\]/;
 
 function classTokens(folderFiles: { name: string; text: string }[]) {
   return folderFiles.flatMap((file) =>
@@ -1186,28 +1040,35 @@ const loopsOffSomethingLive = (tokens: { file: string; token: string }[]) =>
     .filter(({ token }) => !/(?:^|:)data-\[live\]:/.test(token))
     .map(({ file, token }) => `${file}: ${token}`);
 
+/** A class's one-shot time in milliseconds, or null where it names none or loops. */
+function classMs(token: string): number | null {
+  const duration = /(?:^|:)duration-(\d+)$/.exec(token);
+  if (duration) return Number(duration[1]);
+  const arbitrary = /animate-\[([^\]]*)\]/.exec(token);
+  if (!arbitrary || arbitrary[1]!.split("_").includes("infinite")) return null;
+  const time = arbitrary[1]!.split("_").map(milliseconds).find((ms) => ms !== null);
+  return time ?? null;
+}
+
 const slowerThanTheCeiling = (tokens: { file: string; token: string }[]) =>
   tokens
-    .map(({ file, token }) => ({ file, token, ms: /(?:^|:)duration-(\d+)$/.exec(token)?.[1] }))
-    .filter(({ ms }) => ms !== undefined && Number(ms) > CEILING_MS)
+    .filter(({ token }) => (classMs(token) ?? 0) > CEILING_MS)
     .map(({ file, token }) => `${file}: ${token}`);
 
-describe("what a redrawn component is allowed to animate", () => {
-  const REDRAWN = classTokens(
-    SOURCES.filter((file) => isRedrawn(file.name)),
-  );
+describe("what a class is allowed to animate", () => {
+  const CLASSES = classTokens(SOURCES);
 
   it("a_class_starts_a_loop_only_on_something_live", () => {
     expect(
-      loopsOffSomethingLive(REDRAWN),
-      `A redrawn component loops an animation on something that is not running. The one ` +
-        `loop the product may draw is under a live state: write it as ` +
-        `\`data-[live]:animate-spin\` and set \`data-live\` only while the thing runs.`,
+      loopsOffSomethingLive(CLASSES),
+      `A component loops an animation on something that is not running. The one loop the ` +
+        `product may draw is under a live state: write it as \`data-[live]:animate-spin\` ` +
+        `and set \`data-live\` only while the thing runs.`,
     ).toEqual([]);
   });
 
   it("no_class_times_a_one_shot_longer_than_the_ceiling", () => {
-    expect(slowerThanTheCeiling(REDRAWN)).toEqual([]);
+    expect(slowerThanTheCeiling(CLASSES)).toEqual([]);
   });
 
   it("one_unlayered_rule_stops_every_animating_class_under_reduced_motion", () => {
@@ -1222,17 +1083,24 @@ describe("what a redrawn component is allowed to animate", () => {
 
   it("the_class_scans_fail_on_classes_written_to_break_them", () => {
     const broken = classTokens([
-      { name: "x.tsx", text: `<i className="animate-spin hover:animate-pulse duration-700" />` },
+      {
+        name: "x.tsx",
+        text: `<i className="animate-spin hover:animate-pulse animate-[edge-flow_1s_infinite] duration-700 animate-[fade_900ms]" />`,
+      },
     ]);
-    expect(loopsOffSomethingLive(broken)).toHaveLength(2);
-    expect(slowerThanTheCeiling(broken)).toHaveLength(1);
+    expect(loopsOffSomethingLive(broken)).toHaveLength(3);
+    expect(slowerThanTheCeiling(broken)).toHaveLength(2);
     const allowed = classTokens([
-      { name: "x.tsx", text: `<i className="data-[live]:animate-spin data-open:animate-in duration-200" />` },
+      {
+        name: "x.tsx",
+        text: `<i className="data-[live]:animate-spin data-[live]:animate-[edge-flow_1.2s_linear_infinite] data-open:animate-in duration-200" />`,
+      },
     ]);
     expect([...loopsOffSomethingLive(allowed), ...slowerThanTheCeiling(allowed)]).toEqual([]);
   });
 
-  it("reads_the_redrawn_folders_so_an_empty_walk_cannot_pass", () => {
-    expect(REDRAWN.some(({ token }) => token.includes("animate-"))).toBe(true);
+  it("reads_class_strings_so_an_empty_walk_cannot_pass", () => {
+    expect(CLASSES.filter(({ token }) => LOOPING_CLASS.test(token)).length).toBeGreaterThan(3);
+    expect(CLASSES.some(({ token }) => classMs(token) !== null)).toBe(true);
   });
 });

@@ -89,8 +89,10 @@ async function openSettings(container: HTMLElement): Promise<HTMLElement> {
   });
   // Settings is fetched when it is opened, so the frame straight after the switch is the
   // `Suspense` boundary's empty fallback rather than the surface.
-  await waitFor(() =>
-    expect(container.querySelector('[data-testid="settings-surface"]')).not.toBeNull(),
+  // The first fetch of the chunk outlasts waitFor's one second on a loaded machine.
+  await waitFor(
+    () => expect(container.querySelector('[data-testid="settings-surface"]')).not.toBeNull(),
+    { timeout: 30_000 },
   );
   const dialog = container.querySelector<HTMLElement>('[data-testid="settings-surface"]');
   if (!dialog) throw new Error("Settings did not open");

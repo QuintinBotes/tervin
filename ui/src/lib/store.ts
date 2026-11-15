@@ -10,19 +10,12 @@
 import { create } from "zustand";
 import * as api from "./api";
 import {
-  DEFAULT_CHROME_ID,
   DEFAULT_PALETTE_ID,
-  GLOW_CHROME_ID,
-  GRAPHITE_CHROME_ID,
-  PAPER_CHROME_ID,
   RENAMED_PALETTES,
-  findChrome,
   findPalette,
   paletteExists,
-  applyChrome,
   registerCustomPalettes,
   resolvePalette,
-  wellIsDark,
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
 import {
@@ -934,8 +927,8 @@ export interface Appearance {
    *
    * Still called `themeId` because it is a persisted row and the ids in it are the ones
    * it always held — the field names a `TerminalPalette` now, and no stored workspace
-   * has to be migrated for that to be true. Nothing here decides the chrome; that is
-   * `chromeId`, and the two never move together.
+   * has to be migrated for that to be true. Nothing here decides the window's light or
+   * dark; that is `theme`, and the two never move together.
    */
   themeId: string;
   fontFamily: string;
@@ -1064,12 +1057,6 @@ export interface Appearance {
    */
   keyHints: boolean;
   /**
-   * Quiet chrome, which hid every readout at once. Replaced by `readouts` in spec 048 and
-   * read only by `readoutsFromStored`, once, so a person who had switched it off keeps
-   * their readouts. Left in the record until phase 8 deletes the old system.
-   */
-  quietChrome: boolean;
-  /**
    * Reopen the last session's tabs, panes, directories and recent output.
    *
    * On by default. Losing the arrangement you built — four panes, each in the right
@@ -1094,38 +1081,11 @@ export interface Appearance {
    */
   inactivePaneDim: number;
   /**
-   * Follow the operating system's light/dark setting, switching between the pair below.
-   *
-   * Off by default, and this one is not timidity either: a terminal is a thing people
-   * pick a theme for deliberately, and a workspace that repainted itself at sunset
-   * because macOS is on Auto would be overriding a choice that was already made. It is
-   * on for whoever asks for it.
-   *
-   * Nothing here upgrades on configuration. Sync only does anything once Tervin has
-   * actually *observed* the system setting — see [`SystemAppearance`] — because a
-   * theme switched on the strength of a setting that could not be read is a guess
-   * wearing the clothes of an observation.
-   */
-  themeSync: boolean;
-  /**
-   * The chrome in force when sync is off, or when the system could not be read.
-   *
-   * There is no light/dark *pair* any more, and its absence is the point of spec 20.4
-   * rather than a simplification on the way past. The pair existed because a theme
-   * carried the terminal's sixteen colours as well as the chrome, so following the
-   * system meant repainting the prompt: a user whose room got dark watched powerlevel10k
-   * change colour. Chrome and palette are separate now, and sync moves the chrome alone.
-   * There is one light chrome and two dark ones, so following the system is not a
-   * bijection: dark resolves to the default, and the other dark chrome is reached by
-   * choosing it.
-   */
-  chromeId: string;
-  /**
    * The window's theme: the operating system's, or one of the two the design draws.
    *
-   * Spec 048 replaced the three chromes with this. `chromeId` and `themeSync` are left in
-   * the stored record and no longer decide anything, so a return to a build from before
-   * the redesign finds what it wrote; `themeFromStored` is the one place they are read.
+   * Spec 048 replaced the three chromes with this. A record written before it holds
+   * `chromeId` and `themeSync` instead, which `themeFromStored` reads once and nothing
+   * writes back.
    */
   theme: Theme;
   /**
@@ -1183,8 +1143,8 @@ export function themeFromStored(stored: Record<string, unknown>): {
   }
   if (stored.themeSync === true) return { theme: "system", unknownChrome: null };
   const chrome = stored.chromeId;
-  if (chrome === PAPER_CHROME_ID) return { theme: "light", unknownChrome: null };
-  if (chrome === undefined || chrome === GLOW_CHROME_ID || chrome === GRAPHITE_CHROME_ID) {
+  if (chrome === "paper") return { theme: "light", unknownChrome: null };
+  if (chrome === undefined || chrome === "glow" || chrome === "graphite") {
     return { theme: "dark", unknownChrome: null };
   }
   return { theme: "dark", unknownChrome: String(chrome) };
@@ -1224,52 +1184,36 @@ function readoutsFromStored(stored: Record<string, unknown>): ReadoutSwitches {
 export type SystemAppearance = "light" | "dark" | "unreadable";
 
 /**
- * The chrome actually in force: the user's, or the one the system chose for them.
- *
- * A function of the record rather than a field on it, because `chromeId` has to survive
- * sync being switched on and off. Storing the resolved id would overwrite the user's
- * choice the first time the OS was observed, and turning sync back off would restore
- * whatever the system happened to be set to that morning.
- *
- * An unobserved system — not asked yet, or unreadable — resolves to the manual choice.
- * That is what makes the toggle inert rather than wrong on a host that cannot answer.
- *
- * **Dark resolves to Glow and not to Graphite**, which is the one thing that moved when
- * the third chrome arrived. There are two dark chromes now and sync has to name one of
- * them, and the one it names is the product's own answer for a dark room. Nothing here
- * migrates a stored `chromeId`: a user who chose Graphite still opens in Graphite,
- * because choosing a chrome by hand is what switches this function off.
- */
-export function activeChromeId(
-  appearance: Appearance,
-  system: SystemAppearance | null,
-): string {
-  return themeIsDark(appearance.theme, system) ? GLOW_CHROME_ID : PAPER_CHROME_ID;
-}
-
-/**
  * Whether the window is dark.
  *
  * System follows what was observed, and a system not yet read or unreadable is dark: the
  * dark theme is the design's default, and guessing light on no evidence would be a flash
  * of the wrong window at every launch on a machine that cannot answer.
  */
-function themeIsDark(theme: Theme, system: SystemAppearance | null): boolean {
+export function themeIsDark(theme: Theme, system: SystemAppearance | null): boolean {
   if (theme === "system") return system !== "light";
   return theme === "dark";
 }
 
+/** Whether the terminal is on its dark surface: a dark window, or "Always dark". */
+export function terminalIsDark(appearance: Appearance, system: SystemAppearance | null): boolean {
+  return appearance.terminalColours === "dark" || themeIsDark(appearance.theme, system);
+}
+
 /**
- * Put the theme on the root: the chrome's properties and `dark` from `applyChrome`, and
- * `terminal-dark` for "Always dark", which `theme.css` answers with the dark terminal
- * tokens. Custom properties and two classes on the root; no component is touched.
+ * Put the theme on the root: `dark` and `terminal-dark` (for "Always dark"), which
+ * `theme.css` answers with its tokens, and the appearance for the WebView's own controls
+ * and scrollbars. Two classes and two attributes on the root; no component is touched.
  */
 export function applyTheme(
   appearance: Appearance,
   system: SystemAppearance | null,
   root: HTMLElement = document.documentElement,
 ): void {
-  applyChrome(findChrome(activeChromeId(appearance, system)), root);
+  const dark = themeIsDark(appearance.theme, system);
+  root.dataset.appearance = dark ? "dark" : "light";
+  root.style.colorScheme = dark ? "dark" : "light";
+  root.classList.toggle("dark", dark);
   root.classList.toggle("terminal-dark", appearance.terminalColours === "dark");
 }
 
@@ -1277,12 +1221,12 @@ export function applyTheme(
  * How one pane is drawn: the workspace's appearance, with a profile's overrides on top.
  *
  * A function over both records rather than fields copied onto the pane at launch, so a
- * pane with no overrides follows every workspace change — including the chrome moving
+ * pane with no overrides follows every workspace change — including the theme moving
  * under "follow the system" — while a pane that overrode the palette keeps its own.
  *
- * **The chrome is not overridable and that is deliberate.** A terminal profile can name
+ * **The theme is not overridable and that is deliberate.** A terminal profile can name
  * a palette, because the sixteen colours are the profile's whole subject; it cannot name
- * a chrome, because the chrome is the furniture around every pane at once and a single
+ * a theme, because the theme is the furniture around every pane at once and a single
  * pane cannot repaint the window it is in.
  *
  * The unknown-palette rule is the honest half. A profile can name a palette that is not
@@ -1297,14 +1241,14 @@ export function paneAppearance(
   appearance: Appearance,
   system: SystemAppearance | null,
   pane: Pick<Pane, "themeId" | "fontFamily" | "fontSize"> | undefined,
-): { paletteId: string; chromeId: string; fontFamily: string; fontSize: number } {
+): { paletteId: string; dark: boolean; fontFamily: string; fontSize: number } {
   return {
     // The pane field is still called `themeId`: it is a stored row, on a pane and on a
     // terminal profile's `theme_id` column, and the ids in it did not change. Renaming
     // the column would be a migration in Rust for a word.
     paletteId:
       pane?.themeId && paletteExists(pane.themeId) ? pane.themeId : appearance.themeId,
-    chromeId: activeChromeId(appearance, system),
+    dark: themeIsDark(appearance.theme, system),
     fontFamily: pane?.fontFamily || appearance.fontFamily,
     fontSize: pane?.fontSize ?? appearance.fontSize,
   };
@@ -1374,11 +1318,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   explorerShowIgnored: false,
   newButtonAction: "tab",
   keyHints: false,
-  quietChrome: true,
   restoreSession: true,
   inactivePaneDim: 0,
-  themeSync: false,
-  chromeId: DEFAULT_CHROME_ID,
   theme: "dark",
   terminalColours: "follow",
   readouts: READOUTS_OFF,
@@ -1394,26 +1335,21 @@ export const DEFAULT_APPEARANCE: Appearance = {
  * would re-persist two keys nothing reads and leave the next reader wondering which of
  * three fields decides the theme.
  *
- * The chrome is carried forward rather than defaulted. Before the split, the workspace's
- * light or dark came from whichever fused theme was in force, and `TerminalPalette`'s
- * `drawnFor` is that same flag under a name that is true of a palette — so a user who
- * was on Tervin Light opens in Paper and one who was on Nocturne opens in Graphite,
- * which is what they had. Defaulting instead would put every light-theme user into a
- * dark workspace on upgrade with nothing said.
+ * The theme is carried forward rather than defaulted. A stored `theme` wins; a record
+ * from before spec 048 has `themeSync` and `chromeId` instead, which `themeFromStored`
+ * reads, and the three keys that went with the chromes (those two and `quietChrome`,
+ * which `readoutsFromStored` reads) are dropped so they are never written back.
  *
- * **`RENAMED_PALETTES` is consulted here and nowhere else on this path, because without
- * it that sentence was false for one of the four light themes.** Spec 20.4 renamed
- * `paper` to `parchment`, so a stored `paper` does not resolve, so `findPalette` handed
- * back the default — `tervin-dark` — and its `drawnFor` sent every Paper user into
- * Graphite on upgrade: exactly the failure the paragraph above says this code exists to
- * prevent, and the palette notice says nothing about the chrome. Reconstructing the
- * brightness is not the same act as resolving the palette, and only the second is a
- * choice the user made: the palette still reports `matched: false` and still says so.
- *
- * An id that names nothing and is not a known rename is left to the default chrome,
- * because there is genuinely no evidence about it — a custom palette deleted on another
- * machine could have been either. That user is told their stored palette is gone, which
- * is the fact they can act on.
+ * A record from before spec 20.4 has no `chromeId` either. Then the workspace's light or
+ * dark came from whichever fused theme was in force, and `TerminalPalette`'s `drawnFor`
+ * is that same flag, so a user who was on Tervin Light opens light and one who was on
+ * Nocturne opens dark, which is what they had. **`RENAMED_PALETTES` is consulted here
+ * and nowhere else on this path**: spec 20.4 renamed `paper` to `parchment`, so a stored
+ * `paper` resolves to the default `tervin-dark`, whose `drawnFor` would send every Paper
+ * user dark. Reconstructing the brightness is not the same act as resolving the palette,
+ * and only the second is a choice the user made: the palette still reports
+ * `matched: false` and still says so. An id that names nothing and is not a known rename
+ * opens dark, because there is no evidence about it.
  */
 export function appearanceFromStored(stored: unknown): Appearance {
   if (typeof stored !== "object" || stored === null) return DEFAULT_APPEARANCE;
@@ -1428,19 +1364,25 @@ export function appearanceFromStored(stored: unknown): Appearance {
   delete rest.wellForm;
   if (rest.fontFamily === PREVIOUS_DEFAULT_TERMINAL_FONT) delete rest.fontFamily;
 
-  const appearance = {
+  const readouts = readoutsFromStored(rest);
+  let chromeId = rest.chromeId;
+  if (typeof chromeId !== "string") {
+    const themeId = typeof rest.themeId === "string" ? rest.themeId : DEFAULT_APPEARANCE.themeId;
+    const drawnFor = RENAMED_PALETTES[themeId] ?? themeId;
+    chromeId = findPalette(drawnFor).drawnFor === "light" ? "paper" : "graphite";
+  }
+  const theme = themeFromStored({ ...rest, chromeId }).theme;
+  delete rest.chromeId;
+  delete rest.themeSync;
+  delete rest.quietChrome;
+
+  return {
     ...DEFAULT_APPEARANCE,
     ...(rest as Partial<Appearance>),
-    terminalColours: rest.terminalColours === "dark" ? ("dark" as const) : ("follow" as const),
-    readouts: readoutsFromStored(rest),
+    terminalColours: rest.terminalColours === "dark" ? "dark" : "follow",
+    readouts,
+    theme,
   };
-  if (typeof rest.chromeId !== "string") {
-    const drawnFor = RENAMED_PALETTES[appearance.themeId] ?? appearance.themeId;
-    appearance.chromeId =
-      findPalette(drawnFor).drawnFor === "light" ? PAPER_CHROME_ID : GRAPHITE_CHROME_ID;
-  }
-  appearance.theme = themeFromStored({ ...rest, chromeId: appearance.chromeId }).theme;
-  return appearance;
 }
 
 /**
@@ -2295,7 +2237,7 @@ interface WorkspaceState {
    * What the operating system last said it was set to, or `null` if never asked.
    *
    * An observation and nothing more: it records what Tervin saw, not what Tervin did
-   * about it. Whether the theme follows is `appearance.themeSync`'s decision, which is
+   * about it. Whether the theme follows is `appearance.theme`'s decision, which is
    * what keeps a machine that cannot answer from being indistinguishable from one that
    * answered "dark".
    */
@@ -4426,20 +4368,14 @@ async function writeSystemClipboard(text: string): Promise<boolean> {
  * Tell the backend whether a program drawing in the well should assume a dark
  * background, so a pane can be answered and, if it asked, told when that changes.
  *
- * Measured off the *well* rather than read off the chrome's declared appearance, which
- * is the split doing real work: under Paper the chrome is light and the well is still
- * `#141514`, and a TUI told "light" would draw dark text into a black rectangle. This is
- * a question about the terminal, and the terminal is the well.
+ * A question about the terminal rather than the window: under "Always dark" the window
+ * is light and the terminal is not, and a TUI told "light" would draw dark text into a
+ * dark rectangle.
  *
  * Best-effort. A program that never asked is unaffected, and one that did will ask again.
  */
 function reportColorScheme(appearance: Appearance, system: SystemAppearance | null): void {
-  // "Always dark" keeps the terminal on the dark tokens under the light window, and the
-  // question is about the terminal.
-  const dark =
-    appearance.terminalColours === "dark" ||
-    wellIsDark(findChrome(activeChromeId(appearance, system)));
-  void api.colorSchemeSet(dark).catch(() => {});
+  void api.colorSchemeSet(terminalIsDark(appearance, system)).catch(() => {});
 }
 
 /**
@@ -6215,20 +6151,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Persisted best-effort: a settings write must never block the UI, and a
     // failure to save a font size is not worth an error dialog.
     void api.settingsSet(APPEARANCE_KEY, JSON.stringify(appearance)).catch(() => {});
-    // The chrome in force, which is not always `chromeId`: turning sync on changes what
-    // is on screen without touching the manual choice. Reporting `chromeId` here would
-    // answer a program's DEC 2031 query with the chrome the user would go back to
-    // rather than the one they can see.
+    // The theme in force, which under "system" is the observed one rather than a stored
+    // choice: a program's DEC 2031 query is answered with what the person can see.
     reportColorScheme(appearance, get().systemAppearance);
   },
 
   observeSystemAppearance: (system) => {
     const { appearance, systemAppearance } = get();
-    const before = activeChromeId(appearance, systemAppearance);
+    const before = themeIsDark(appearance.theme, systemAppearance);
     set({ systemAppearance: system });
 
-    const after = activeChromeId(appearance, system);
-    // Nothing is persisted and nothing is reported when the chrome did not move. The OS
+    const after = themeIsDark(appearance.theme, system);
+    // Nothing is persisted and nothing is reported when the theme did not move. The OS
     // is observed at startup and on every appearance notification, and most of those
     // say what the last one said; a report per observation would be a settings write
     // and a redraw in every subscribed program for no change at all.

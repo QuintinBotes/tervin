@@ -1,12 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * Every overlay, mounted, under every chrome.
+ * Every overlay, mounted, under both themes.
  *
- * `design/overlays.test.ts` reads the sources and the stylesheet as text: it says no
- * dialog *writes* a card of its own. That is the guard against the next one being
- * written, and it is not the claim spec 20.10.1 exits on. This file is the other half —
- * the dialogs are mounted, the shipped `base.css` is in the document, and the card is
+ * `design/overlays.test.ts` read the sources and the old stylesheet as text until phase 8
+ * retired both. This file was always the half spec 20.10.1 exits on —
+ * the dialogs are mounted, the page's own sheets are in the document, and the card is
  * found by walking the scrim rather than by matching a string, so a dialog that wears
  * `.overlay-surface` and then loses to something else in the cascade fails here.
  *
@@ -22,7 +21,7 @@
  * card and leaves the body to it.
  *
  * **What this cannot say.** jsdom lays nothing out and resolves no `var()`. So the
- * computed values below are the unexpanded declarations — `var(--tervin-overlay)`, not
+ * computed values below are the unexpanded declarations — `var(--popover)`, not
  * a colour — and "the card lifts off the page under Paper" is a screenshot's job that
  * spec 22 owns. What is proved is which declaration wins for each of the four
  * properties, on every dialog the product opens, which is precisely the thing thirteen
@@ -31,11 +30,8 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, type RenderResult } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
-import { CHROMES, applyChrome } from "../design/themes";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView, applyTheme, type Theme } from "../lib/store";
 import { formatChord } from "../lib/keymap";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
@@ -45,6 +41,10 @@ import { PasteHistory } from "./PasteHistory";
 import { SavedCommands } from "./SavedCommands";
 import { SearchOverlay } from "./SearchOverlay";
 import { UniversalSearch } from "./UniversalSearch";
+import { PAGE_CSS } from "../design/pagesheets.testkit";
+
+/** The two themes a window is drawn in. System resolves to one of them. */
+const THEMES: Theme[] = ["dark", "light"];
 
 /**
  * The shipped stylesheet, found from the working directory.
@@ -53,13 +53,6 @@ import { UniversalSearch } from "./UniversalSearch";
  * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
  * normally run from the repository root.
  */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
 
 function thread(): ThreadView {
   return {
@@ -139,7 +132,7 @@ beforeAll(() => {
   Element.prototype.scrollTo = () => {};
 
   const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
+  sheet.textContent = PAGE_CSS;
   document.head.append(sheet);
 });
 
@@ -232,10 +225,11 @@ function drawn(): string {
   return document.body.innerHTML.replace(/_r_[0-9a-z]+_/g, "_r_");
 }
 
-/** Mount one overlay with a chrome applied, exactly as `App` applies it. */
-function mount(element: React.ReactNode, chromeId: string) {
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
-  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId } });
+/** Mount one overlay with a theme applied, exactly as `App` applies it. */
+function mount(element: React.ReactNode, theme: Theme) {
+  const appearance = { ...DEFAULT_APPEARANCE, theme };
+  applyTheme(appearance, null);
+  useWorkspace.setState({ appearance });
   return render(<>{element}</>);
 }
 
@@ -258,7 +252,7 @@ function card(container: HTMLElement): HTMLElement {
  * Read back through `getComputedStyle` rather than off the class attribute, because
  * the failure being guarded is not "the class went missing" — it is a card that wears
  * the class and then beats it inline, which is what an ordinary-looking
- * `style={{ background: "var(--tervin-panel)" }}` does. jsdom expands no `var()`, so
+ * `style={{ background: "var(--card)" }}` does. jsdom expands no `var()`, so
  * these come back as the declarations themselves; the assertion is about which
  * declaration won, which is the part a stylesheet audit cannot see.
  *
@@ -269,13 +263,13 @@ function card(container: HTMLElement): HTMLElement {
  * corner — a green test that measured nothing.
  *
  * **The border is deliberately not in this set, and the reason is a limit rather than a
- * choice.** `border: 1px solid var(--tervin-line)` is a shorthand jsdom *does* try to
+ * choice.** `border: 1px solid var(--border)` is a shorthand jsdom *does* try to
  * expand, and the `var()` in the colour position makes every part of it invalid, so the
  * declaration is dropped entirely — the element comes back at `medium none
  * rgba(0,0,0,0)` whether the rule reached it or not. The edge is therefore asserted
- * against the stylesheet in `design/overlays.test.ts`, and a card writing its own border
- * inline is caught by that file's scan of the style objects, which sees the text rather
- * than a parse of it. Written here rather than left as an absence in a list of four.
+ * against nothing since `design/overlays.test.ts` retired with the old sheets; the rule is
+ * one line in `design/tervin/app.css`. Written here rather than left as an absence in a
+ * list of four.
  */
 function material(el: HTMLElement): Record<string, string> {
   const style = getComputedStyle(el);
@@ -287,10 +281,10 @@ function material(el: HTMLElement): Record<string, string> {
 }
 
 describe("the card every dialog opens on", () => {
-  for (const chrome of CHROMES) {
+  for (const theme of THEMES) {
     for (const [name, element, open] of OVERLAYS) {
-      it(`draws_the_${name.replace(/ /g, "_")}_on_the_shared_surface_under_${chrome.id}`, () => {
-        const view = mount(element, chrome.id);
+      it(`draws_the_${name.replace(/ /g, "_")}_on_the_shared_surface_under_${theme}`, () => {
+        const view = mount(element, theme);
         open?.(view);
         const box = card(view.container);
 
@@ -304,9 +298,9 @@ describe("the card every dialog opens on", () => {
         // The cascade, not the attribute. An inline copy of any of the four would show
         // up here as a literal where a token belongs.
         expect(material(box)).toEqual({
-          background: "var(--tervin-overlay)",
-          radius: "var(--radius-modal)",
-          shadow: "var(--shadow-overlay)",
+          background: "var(--popover)",
+          radius: "16px",
+          shadow: "0 24px 60px var(--scrim)",
         });
       });
     }
@@ -316,7 +310,7 @@ describe("the card every dialog opens on", () => {
     // The sheet is the inline approval card inside a dialog: the 2px attention frame is the
     // design's one mark for *this is waiting on you*. It is a class, so the fill, the
     // corner and the shadow are the tokens' rather than an inline literal.
-    const { container } = mount(<ApprovalSheet />, "graphite");
+    const { container } = mount(<ApprovalSheet />, "dark");
     const box = container.querySelector<HTMLElement>('[data-testid="approval-sheet-card"]')!;
     expect(box.className).toContain("border-attention");
     expect(box.className).toContain("border-2");
@@ -329,7 +323,7 @@ describe("the card every dialog opens on", () => {
     // 1440x900, reachable only by a scroll nothing advertised. So the card hides and the
     // body between the head and the decisions is the scroll box. Both halves are asserted,
     // because a card that hides with nothing scrolling inside it simply clips the decisions.
-    const { container } = mount(<ApprovalSheet />, "graphite");
+    const { container } = mount(<ApprovalSheet />, "dark");
     const box = container.querySelector<HTMLElement>('[data-testid="approval-sheet-card"]')!;
     expect(box.className).toContain("overflow-hidden");
 
@@ -347,7 +341,7 @@ describe("the card every dialog opens on", () => {
   });
 });
 
-describe("no overlay branches on which chrome is in force", () => {
+describe("no overlay branches on which theme is in force", () => {
   for (const [name, element, open] of [...OVERLAYS, ...REDRAWN_OVERLAYS]) {
     // Settings is the one surface whose *subject* is the chrome — the picker's pressed
     // state and the terminal-palette previews both move with it, on purpose — so its
@@ -357,26 +351,24 @@ describe("no overlay branches on which chrome is in force", () => {
     // or fail on it, and the card is already covered above.
     if (name === "settings") continue;
 
-    it(`renders_the_${name.replace(/ /g, "_")}_identically_under_every_chrome`, () => {
-      // Every chrome against the first rather than one pair: three ship, and a comparison
-      // of two would leave the third free to branch with nothing to say so.
-      const under = mount(element, CHROMES[0]!.id);
+    it(`renders_the_${name.replace(/ /g, "_")}_identically_under_both_themes`, () => {
+      const under = mount(element, THEMES[0]!);
       open?.(under);
       const reference = drawn();
       expect(reference.length, `the ${name} rendered nothing to compare`).toBeGreaterThan(50);
 
-      for (const chrome of CHROMES.slice(1)) {
+      for (const theme of THEMES.slice(1)) {
         cleanup();
         seed();
-        const other = mount(element, chrome.id);
+        const other = mount(element, theme);
         open?.(other);
 
         expect(
           drawn(),
-          `The ${name} rendered differently under ${chrome.name} than under ` +
-            `${CHROMES[0]!.name}. The one rule of this design system is that a component ` +
-            `never branches on the chrome, only tokens do, because a branch is what ` +
-            `makes a screenshot under one chrome stop describing the others.`,
+          `The ${name} rendered differently under ${theme} than under ` +
+            `${THEMES[0]!}. The one rule of this design system is that a component ` +
+            `never branches on the theme, only tokens do, because a branch is what ` +
+            `makes a screenshot under one theme stop describing the other.`,
         ).toBe(reference);
       }
     });
@@ -384,13 +376,13 @@ describe("no overlay branches on which chrome is in force", () => {
 });
 
 describe("a dialog's heading", () => {
-  for (const chrome of CHROMES) {
-    it(`sets_the_approval_sheets_heading_in_the_title_role_under_${chrome.id}`, () => {
+  for (const theme of THEMES) {
+    it(`sets_the_approval_sheets_heading_in_the_title_role_under_${theme}`, () => {
       // The role rather than a size: `.title` is 16px at 600 with -0.01em, and the
       // three confirmations that used to write `fontSize: var(--text-subsection)` on a
       // `<strong>` were drawing 14px at the user agent's 700 — a weight this product
       // bundles no file for. Every dialog heading is now this one role.
-      const { container } = mount(<ApprovalSheet />, chrome.id);
+      const { container } = mount(<ApprovalSheet />, theme);
       const heading = container.querySelector("#approval-heading") as HTMLElement;
       expect(heading.tagName).toBe("STRONG");
       // The new system's dialog title: 15px at 600, as utilities rather than an inline size.
@@ -419,7 +411,7 @@ describe("the header the redesign gives every picker", () => {
 
   for (const [name, element, mark] of HEADED) {
     it(`opens_the_${name.replace(/ /g, "_")}_with_its_mark_in_the_primary_colour_beside_the_box`, () => {
-      mount(element, "graphite");
+      mount(element, "dark");
       const box = document.querySelector("input");
       expect(box, "the picker drew no query box").toBeTruthy();
 
@@ -444,13 +436,13 @@ describe("the header the redesign gives every picker", () => {
     // looking at an instruction to press a key that opens nothing. The slot is empty
     // rather than defaulted when the action has been unbound, which is the case this
     // asserts from both ends.
-    mount(<DirectoryJump key="d" />, "graphite");
+    mount(<DirectoryJump key="d" />, "dark");
     const header = document.querySelector("input")!.parentElement!;
     expect(header.lastElementChild?.textContent).toBe(formatChord("mod+j"));
     cleanup();
 
     useWorkspace.setState({ keybindings: { "directory.jump": null } });
-    mount(<DirectoryJump key="d" />, "graphite");
+    mount(<DirectoryJump key="d" />, "dark");
     const bare = document.querySelector("input")!.parentElement!;
     expect(bare.lastElementChild?.textContent).not.toBe(formatChord("mod+j"));
     expect(bare.textContent).not.toContain("⌘J");

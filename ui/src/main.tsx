@@ -25,12 +25,8 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 // Three sheets, and their order is the claim. Faces come before the rules that
 // name them, because a `@font-face` declared after the first element that asks for it is
-// a face the first frame paints without. `glow.css` comes after the vocabulary it reads:
-// it names `--h-32`, `--radius-card` and `--motion-pill` and defines none of them, and it
-// relies on being later in the cascade in one place: a `.glow-card` and `base.css`'s
-// `:focus-visible` have the same specificity, and the card keeps its own corner because
-// that sheet wins the tie; `legacy.css` keeps that order. `tailwind.css` goes before it
-// because it declares where the `legacy` layer sits.
+// a face the first frame paints without. `tailwind.css` goes before `app.css` because it
+// declares where the `app` layer sits.
 import "./design/fonts.css";
 import "./design/tailwind.css";
 import "./design/app.css";
@@ -109,9 +105,8 @@ function showFatal(title: string, detail: string, hint?: string): void {
   // a height token. This overlay exists for the case where the stylesheet is the thing
   // that failed, and a custom property with no stylesheet behind it resolves to nothing
   // — the button would collapse to its content at the moment it is the only control on
-  // screen. `design/components.test.ts` compares these two numbers against the rung
-  // rather than exempting the file, which is the same mirror `bell-pulse` uses. The
-  // corner is written out for the same reason and not checked by anything: a fallback
+  // screen. These numbers are written out for the same reason, and the
+  // corner is not checked by anything: a fallback
   // that draws the wrong corner is a smaller failure than one that draws no button.
   const secondary =
     "height:32px;padding:0 11px;border:1px solid var(--border,GrayText);border-radius:8px;" +

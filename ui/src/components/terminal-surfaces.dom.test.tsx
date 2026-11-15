@@ -1,25 +1,20 @@
 /**
  * @vitest-environment jsdom
  *
- * The terminal's own surfaces, mounted, with the shipped stylesheet in the document.
+ * The terminal's own surfaces, mounted, with the page's own sheets in the document.
  *
- * `design/terminal-surfaces.test.ts` reads `base.css` and the sources as text and does
- * the arithmetic: it says the Block row's inset matches the panel header's, that the
- * detail indent is the sum it claims to be, and that no call site paints a bar itself.
- * That is the guard against the next drift being written, and it cannot see the one
- * thing that matters at run time — which declaration *wins*. An element that wears
+ * A text scan of the sheets cannot see the one thing that matters at run time — which
+ * declaration *wins*. An element that wears
  * `.pane-bar` and then beats it with an inline `background` passes every text scan and
  * draws the old colour.
  *
- * So this file mounts the real components, applies each chrome exactly as `App` does,
+ * So this file mounts the real components, applies each theme exactly as `App` does,
  * and reads the properties back through the cascade. Three claims, and they fail
  * differently:
  *
  *  - the pane publishes its own terminal face to the bars drawn on its grid, which is
  *    the capability spec 20.10.2 added rather than restyled;
- *  - the two bars framing a pane resolve to one colour, and the pair they replaced
- *    resolves to two under *both* chromes — the second half measured out of the chrome
- *    tables, so the defect is demonstrated rather than asserted;
+ *  - the two bars framing a pane ask for one fill under both themes;
  *  - a mark on the well's edge reaches `.well-mark` for its height, inset and face.
  *
  * **What this cannot say.** jsdom lays nothing out and expands no `var()`, so the
@@ -31,20 +26,18 @@
  * `overlays.dom.test.tsx` records for `border`. `padding: 0 var(--sp-3)` is a shorthand
  * jsdom tries to expand: it takes the `0`, cannot resolve the `var()`, and reports the
  * whole property as `0` — a value that looks like a measurement and is the parser giving
- * up. The insets are asserted against the stylesheet in `design/terminal-surfaces.test.ts`
- * instead, where the arithmetic is real.
+ * up. The insets are not asserted; `design/terminal-surfaces.test.ts` held them against the
+ * old sheet and retired with it.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
+import { DEFAULT_APPEARANCE, applyTheme, useWorkspace, type Pane, type Theme } from "../lib/store";
 import { leaf, splitPane } from "../lib/panes";
-import { CHROMES, applyChrome } from "../design/themes";
 import { PaneTree } from "./PaneTree";
 import { TerminalPane, paneObservability } from "./TerminalPane";
+import { PAGE_CSS } from "../design/pagesheets.testkit";
 
 const TAB = "tab_surfaces";
 const PLAIN = "pane_plain";
@@ -64,13 +57,6 @@ let listeners: Map<string, Array<(payload: unknown) => void>>;
  * rewrites `import.meta.url`, and vitest's root is `ui/` while the command is normally
  * run from the repository root.
  */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
 
 function pane(id: string, extra: Partial<Pane> = {}): Pane {
   return {
@@ -108,7 +94,7 @@ beforeAll(() => {
     });
   }
   const sheet = document.createElement("style");
-  sheet.textContent = baseCss();
+  sheet.textContent = PAGE_CSS;
   document.head.append(sheet);
 });
 
@@ -147,30 +133,16 @@ afterEach(() => {
   useWorkspace.setState({ panes: {}, tabs: [], broadcast: null });
   cleanup();
   window.localStorage.clear();
-  // The chrome is written on the document root, which outlives `cleanup()`.
+  // The theme is written on the document root, which outlives `cleanup()`.
   document.documentElement.removeAttribute("style");
   vi.restoreAllMocks();
 });
 
-/** Put a chrome on the document, exactly as `App` does. */
-function withChrome(chromeId: string): void {
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
-  useWorkspace.setState({
-    appearance: { ...DEFAULT_APPEARANCE, chromeId },
-    systemAppearance: null,
-  });
-}
-
-/** Every custom property one chrome writes, as name → value. */
-function chromeTokens(chromeId: string): Map<string, string> {
-  const root = document.createElement("div");
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!, root);
-  const out = new Map<string, string>();
-  for (let i = 0; i < root.style.length; i++) {
-    const name = root.style.item(i);
-    if (name.startsWith("--")) out.set(name, root.style.getPropertyValue(name));
-  }
-  return out;
+/** Put a theme on the document, exactly as `App` does. */
+function withTheme(theme: Theme): void {
+  const appearance = { ...DEFAULT_APPEARANCE, theme };
+  applyTheme(appearance, null);
+  useWorkspace.setState({ appearance, systemAppearance: null });
 }
 
 describe("the face a bar over the grid is drawn in", () => {
@@ -182,7 +154,7 @@ describe("the face a bar over the grid is drawn in", () => {
     // a pane with a profile font the sticky header drew a command in one face directly
     // above the same command drawn by xterm in another, and the variable's own comment
     // said this could not happen.
-    withChrome("graphite");
+    withTheme("dark");
     useWorkspace.setState({
       panes: {
         [PLAIN]: pane(PLAIN),
@@ -217,15 +189,11 @@ describe("the face a bar over the grid is drawn in", () => {
 });
 
 describe("the bars a pane draws outside its well", () => {
-  it("the_two_bars_framing_a_pane_are_one_colour_under_every_chrome", async () => {
+  it("the_two_bars_framing_a_pane_are_one_colour_under_both_themes", async () => {
     // A remote pane whose process has exited draws both at once: the `remote` label
     // along the top and the exit notice along the bottom, in one box.
-    //
-    // `CHROMES` rather than a literal pair: this listed the two that shipped when it was
-    // written and went on listing them after Glow arrived, so the chrome a new workspace
-    // starts on was the one chrome whose bars nothing measured.
-    for (const { id: chromeId } of CHROMES) {
-      withChrome(chromeId);
+    for (const theme of ["dark", "light"] as const) {
+      withTheme(theme);
       useWorkspace.setState({
         panes: { [REMOTE]: pane(REMOTE, { remote: true, exited: true, exitCode: 0 }) },
         tabs: [
@@ -264,40 +232,23 @@ describe("the bars a pane draws outside its well", () => {
       });
 
       const bars = [...view.container.querySelectorAll<HTMLElement>('[data-slot="pane-bar"]')];
-      expect(bars.length, `${chromeId}: a pane's two bars are not both pane bars`).toBe(2);
+      expect(bars.length, `${theme}: a pane's two bars are not both pane bars`).toBe(2);
 
       // The fill is a theme token written as a class, and jsdom paints no utility, so the
       // claim is that both bars ask for the same one and no inline background overrides it.
       const fills = bars.map((bar) => bar.classList.contains("bg-card"));
-      expect(fills, `${chromeId}: the two bars do not both wear the card fill. One box, one material.`).toEqual([true, true]);
+      expect(fills, `${theme}: the two bars do not both wear the card fill. One box, one material.`).toEqual([true, true]);
       expect(bars.map((bar) => bar.style.background)).toEqual(["", ""]);
 
       cleanup();
       useWorkspace.setState({ panes: {}, tabs: [] });
     }
   });
-
-  it("the_two_fills_those_bars_used_to_carry_are_different_colours_under_every_chrome", () => {
-    // The measurement behind the claim above, so it is a defect that was closed rather
-    // than a preference that was applied. The top bar painted `--tervin-raised` and the
-    // bottom one `--tervin-panel`; if those two happened to be one value, the sweep
-    // would have been cosmetic and this test would say so.
-    for (const { id: chromeId } of CHROMES) {
-      const tokens = chromeTokens(chromeId);
-      const raised = tokens.get("--tervin-raised")!;
-      const panel = tokens.get("--tervin-panel")!;
-      expect(
-        raised.toLowerCase(),
-        `${chromeId} paints --tervin-raised and --tervin-panel the same, so the two ` +
-          `bars were never visibly different and this sweep bought nothing.`,
-      ).not.toBe(panel.toLowerCase());
-    }
-  });
 });
 
 describe("the marks on the well's edge", () => {
   it("a_mark_on_the_wells_edge_takes_its_rung_and_its_face_from_the_class", async () => {
-    withChrome("paper");
+    withTheme("light");
     useWorkspace.setState({
       panes: { [PROFILED]: pane(PROFILED, { fontFamily: PROFILE_FONT }) },
       tabs: [
@@ -345,15 +296,15 @@ describe("the marks on the well's edge", () => {
       const style = getComputedStyle(mark);
       // The rung, reached through the cascade. An inline `height` would show up here as
       // the literal winning.
-      expect(style.height, `${mark.dataset.testid} is not on the rung`).toBe("var(--h-28)");
+      expect(style.height, `${mark.dataset.testid} is not on the rung`).toBe("28px");
       // What makes one line sit in the middle of a fixed rung without a line-height
       // literal doing it by arithmetic.
       expect(style.display).toBe("flex");
       expect(style.alignItems).toBe("center");
-      expect(style.fontSize).toBe("var(--text-meta)");
+      expect(style.fontSize).toBe("11.5px");
       // The grid's face and not the chrome's, and the pane above is the one publishing
       // it — this is the same property the first test proved arrives on the surface.
-      expect(style.fontFamily).toBe("var(--tervin-font-mono, monospace)");
+      expect(style.fontFamily).toBe("var(--pane-font, monospace)");
       // A bar over the grid is clipped by the well and goes when the pane goes.
       expect(style.position).toBe("absolute");
     }

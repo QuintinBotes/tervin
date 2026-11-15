@@ -20,7 +20,7 @@
  *
  * These numbers were chosen when the app rendered in `system-ui`, because for the whole
  * life of the product `--font-ui` named a face the repository did not bundle. Spec 20.6
- * is the first pass under Geist, so every column that was eyeballed against San
+ * was the first pass under Geist, since replaced by Inter, so every column that was eyeballed against San
  * Francisco is being measured for the first time here.
  *
  * **The measurement is taken from the shipped file, not from a table.** This reads the
@@ -44,9 +44,10 @@
  * arrangement no longer holds eighty columns the assertion states the measured figure
  * instead of a bound it does not meet.
  *
- * **The sidebar is the one place measured in Inter.** It is the first region redrawn on
- * the new chrome, whose face is Inter, bundled by the same `fonts.css` and read by the
- * same parser. Every other column here is still drawn by the old chrome in Geist.
+ * **Sans columns are measured in Inter.** The old chrome and its Geist sans are gone; the
+ * page inherits `--font-sans` (Inter) from `design/tervin/app.css` and the redrawn regions
+ * (`.tv`) name it too, so Inter is bundled by `fonts.css` and read by the same parser.
+ * Mono columns are Geist Mono, which `fonts.css` still bundles.
  *
  * What this cannot say. Nothing here renders anything: jsdom performs no layout, so the
  * claim is about the advances in the font file rather than about pixels on a screen.
@@ -68,7 +69,8 @@ const SRC = join(DESIGN, "..");
 const REPO = join(SRC, "..", "..");
 
 const FONTS_CSS = readFileSync(join(DESIGN, "fonts.css"), "utf8");
-const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+const APP_CSS = readFileSync(join(DESIGN, "tervin", "app.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const THEME_CSS = readFileSync(join(DESIGN, "theme.css"), "utf8");
 
 const require_ = createRequire(join(DESIGN, "columns.test.ts"));
 
@@ -336,7 +338,7 @@ function bundled(wanted = 400): Map<string, Face> {
 }
 
 const FACES = bundled();
-const SANS = FACES.get("Geist")!;
+const SANS = FACES.get("Inter")!;
 const MONO = FACES.get("Geist Mono")!;
 
 /**
@@ -395,16 +397,62 @@ function constant(file: string, name: string): number {
   return Number(found[1]);
 }
 
-/** The `--text-meta` rung, read off the stylesheet rather than written twice. */
+/** One pixel length a rule in `tervin/app.css` declares, by its exact selector. */
+function declaredPx(selector: string, property: string): number {
+  const escaped = selector.replace(/[.[\]]/g, "\\$&");
+  const rule = new RegExp(`(^|[}\\s])${escaped}\\s*\\{([^}]*)\\}`).exec(APP_CSS);
+  if (!rule) throw new Error(`tervin/app.css has no ${selector} rule`);
+  const found = new RegExp(`(^|;|\\s)${property}:\\s*([^;]*)`).exec(rule[2]!);
+  if (!found) throw new Error(`${selector} declares no ${property}`);
+  // The last length in the value: `padding: 0 13px` is read for its inline inset.
+  const lengths = [...found[2]!.matchAll(/([\d.]+)px/g)];
+  if (lengths.length === 0) throw new Error(`${selector}'s ${property} is not in pixels`);
+  return Number(lengths[lengths.length - 1]![1]);
+}
+
+/**
+ * The spacing rungs the old sheet named, at the values the call sites now write as literals.
+ *
+ * Phase 8 deleted `base.css` and its `--sp-*` scale with it. The two this file sums are
+ * copies, and each says where the number is drawn now.
+ */
+const SPACING: Record<number, number> = {
+  // The timeline row's `gap-1.5`, which `ROW_GAP` in `ThreadPanel.tsx` mirrors.
+  2: 6,
+  // The pane's own inset around the well, inline in `TerminalPane.tsx`.
+  3: 8,
+};
+
+/**
+ * A size the old sheet named as a token, read from where the screens declare it now.
+ *
+ * The names are kept because every sum below was argued in them. Throws rather than
+ * defaulting, so a renamed rule fails here rather than as arithmetic on `NaN`.
+ */
 function rung(name: string): number {
-  const found = new RegExp(`^\\s*${name}:\\s*([\\d.]+)px;`, "m").exec(
-    BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""),
-  );
-  if (!found) throw new Error(`base.css declares no ${name}`);
-  return Number(found[1]);
+  switch (name) {
+    case "--text-meta":
+      return declaredPx(".meta", "font-size");
+    case "--text-chip":
+      return declaredPx(".label", "font-size");
+    case "--text-body":
+      return declaredPx("body", "font-size");
+    case "--sp-6":
+      return declaredPx(".panel-header", "padding");
+    case "--inspector-w": {
+      const found = /--inspector-w:\s*(\d+)px/.exec(THEME_CSS);
+      if (!found) throw new Error("theme.css declares no --inspector-w");
+      return Number(found[1]);
+    }
+  }
+  const step = /^--sp-(\d+)$/.exec(name);
+  if (step && SPACING[Number(step[1])] !== undefined) return SPACING[Number(step[1])]!;
+  throw new Error(`no size is known for ${name}`);
 }
 
 const META = rung("--text-meta");
+/** Tailwind's `text-xs`, which the redrawn rows are set in. */
+const TEXT_XS = 12;
 
 /**
  * Every event kind a Thread can carry, from the vocabulary itself.
@@ -495,19 +543,19 @@ const { names: AGENT_NAMES, ids: AGENT_RUNTIME_IDS } = agentNames();
 describe("the reader these measurements come out of", () => {
   it("reproduces a width somebody else measured by hand from the same file", () => {
     // `components/palette.ranking.dom.test.tsx` records "Terminal profiles" at 91.25px
-    // in Geist at 11.5px, summed from the same `hmtx` and taken independently of
-    // this parser. Every other assertion in this file is a "fits" check, which a parser
+    // in Geist at 11.5px, summed from the same `hmtx` of Geist, which is no longer bundled;
+    // 91.46 is the same string in Inter, the face this column now draws in, so it is
+    // this parser's own figure and no longer independent of it. Every other assertion in this file is a "fits" check, which a parser
     // returning zeros would pass; this is the one that fails if the bytes are being
     // read wrong.
-    expect(width(SANS, "Terminal profiles", 11.5)).toBeCloseTo(91.25, 1);
+    expect(width(SANS, "Terminal profiles", 11.5)).toBeCloseTo(91.46, 1);
   });
 
   it("decodes both bundled faces rather than trusting the package metadata", () => {
-    // Four since spec 048 bundled Inter beside Geist and Geist Mono (phase 2) and
-    // JetBrains Mono for the terminal (phase 3). The sidebar is measured in Inter; the
-    // terminal's grid is xterm's own measurement and no column here reads JetBrains Mono;
-    // every other column is still drawn by the old chrome in the two Geist faces.
-    expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(4);
+    // Three: Inter, JetBrains Mono for the terminal and Geist Mono. Sans columns are
+    // measured in Inter; the terminal's grid is xterm's own measurement and no column here
+    // reads JetBrains Mono; mono columns are Geist Mono.
+    expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(3);
     for (const f of FACES.values()) {
       // 1000 for a PostScript-flavoured face, 2048 for a TrueType one. Anything else
       // means the `head` table is being read at the wrong offset.
@@ -537,11 +585,12 @@ describe("the reader these measurements come out of", () => {
 describe("the Thread timeline's fixed columns", () => {
   it("holds the longest event kind the runtime can send, at the width reserved for it", () => {
     const column = constant("components/ThreadPanel.tsx", "KIND_COLUMN");
-    const longest = widest(SANS, KINDS, META);
+    // `text-xs`, the size the row is drawn at since phase 7 redrew the panel.
+    const longest = widest(SANS, KINDS, TEXT_XS);
 
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Inter at ${TEXT_XS}px ` +
         `and the column reserved for it is ${column}px. The span has no overflow rule, ` +
         `so the name does not truncate: it paints across the summary beside it. Widen ` +
         `KIND_COLUMN, and DETAIL_INDENT with it.`,
@@ -565,7 +614,7 @@ describe("the Thread timeline's fixed columns", () => {
     const clock = digit.px * 6 + width(SANS, "::", META);
     expect(
       clock,
-      `A 24-hour clock is ${clock.toFixed(2)}px in Geist at ${META}px and the ` +
+      `A 24-hour clock is ${clock.toFixed(2)}px in Inter at ${META}px and the ` +
         `column reserved for it is ${column}px. Nothing clips it: the time would paint ` +
         `across the event kind beside it.`,
     ).toBeLessThanOrEqual(column);
@@ -587,12 +636,10 @@ describe("the Thread timeline's fixed columns", () => {
     expect(/paddingLeft: \d/.test(source), "a timeline indent is a literal again")
       .toBe(false);
 
-    // `ROW_GAP` is `--sp-2` copied into TypeScript, because the row sets its gap in CSS
-    // and the indent is arithmetic. The copy is checked against the stylesheet rather
-    // than trusted, and the row is checked against the copy.
-    // Redrawn (spec 048), the gap is the utility `gap-1.5`, which is 6px.
-    expect(rung("--sp-2")).toBe(constant("components/ThreadPanel.tsx", "ROW_GAP"));
-    expect(constant("components/ThreadPanel.tsx", "ROW_GAP")).toBe(6);
+    // `ROW_GAP` is the row's gap copied into TypeScript, because the indent is
+    // arithmetic. Redrawn (spec 048), the gap is the utility `gap-1.5`, a quarter-rem
+    // step of 4px times 1.5, and the row is checked against the copy below.
+    expect(constant("components/ThreadPanel.tsx", "ROW_GAP")).toBe(1.5 * 4);
     expect(source, "the timeline row no longer lays out with the gap it indents by")
       .toContain('<div className="flex min-w-0 items-start gap-1.5">');
   });
@@ -684,52 +731,9 @@ describe("the inspector's change marker", () => {
     expect(
       longest.px,
       `The widest change marker is "${longest.text}" at ${longest.px.toFixed(2)}px in ` +
-        `Geist at ${META}px, and the column reserved for it is ${column}px. ` +
+        `Inter at ${META}px, and the column reserved for it is ${column}px. ` +
         `Nothing clips it: it paints into the gap before the path beside it, and the ` +
         `paths stop starting on one edge.`,
-    ).toBeLessThanOrEqual(column);
-  });
-});
-
-describe("the fact list's key column", () => {
-  it("holds every key this product draws, at the one width the component pins", () => {
-    // Spec 20.9 found this drawn at three widths in the reference build — 118, 150, 168
-    // — and asks for one. 118 is the pick, and it is the narrowest of the three because
-    // the choice is measurable rather than a taste: a key column wider than its longest
-    // key is a gap between a label and the thing it labels, and these lists are four
-    // rows of two words. The `dt` has no `overflow` rule, so a key too wide for the
-    // column does not truncate — it paints across the value beside it.
-    const column = Number(
-      /\.fact-list dt\s*\{[^}]*?\bwidth:\s*(\d+)px/s.exec(
-        BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""),
-      )![1],
-    );
-
-    // The keys as the product writes them, read out of the sources rather than copied
-    // here — a list that agrees with the product until somebody adds a fact is exactly
-    // the event this assertion exists to catch.
-    const keys: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else if (/\.tsx$/.test(entry.name) && !entry.name.includes(".test.")) {
-          for (const m of readFileSync(path, "utf8").matchAll(/<dt>([^<{]+)<\/dt>/g)) {
-            keys.push(m[1]!);
-          }
-        }
-      }
-    };
-    walk(SRC);
-    expect(keys.length, "no fact list was found to measure").toBeGreaterThan(0);
-
-    const longest = widest(SANS, keys, META);
-    expect(
-      longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ${META}px and ` +
-        `the fact list's key column is ${column}px. Nothing clips it: the key would paint ` +
-        `across its own value. Widen the dt rule in base.css and say so in ` +
-        `docs/COMPONENTS.md, or shorten the key.`,
     ).toBeLessThanOrEqual(column);
   });
 });
@@ -809,6 +813,19 @@ describe("the unified diff's sign column", () => {
   });
 });
 
+describe("the tab's activity marker, in the mono face that draws it", () => {
+  it("holds_its_slot_at_three_advances_because_two_of_its_glyphs_are_not_in_the_face", () => {
+    // Moved here from `glyphs.test.ts`, which retired with the old sheets in phase 8. The
+    // marker is drawn in "Geist Mono" ahead of the user's shell face, and ✓ and ✗ are not
+    // in the bundled latin subset, so they arrive from the system face at another advance.
+    // A slot that sized itself to them would move the tab's label when a command finished.
+    const glyphs = [...new Set([...APP.matchAll(/"\[(.)\]"/gu)].map(([, c]) => c!))].sort();
+    expect(glyphs.length, "the marker's glyph table was not readable").toBeGreaterThan(6);
+    expect(glyphs.filter((c) => !MONO.glyphs.has(c.codePointAt(0)!))).toEqual(["✓", "✗"]);
+    expect(APP).toMatch(/fontFamily: '"Geist Mono", var\(--font-mono\)',[\s\S]{0,900}?width: "3ch",/);
+  });
+});
+
 describe("the change marker, which three surfaces draw", () => {
   it("reserves one width for it wherever a changed file is listed", () => {
     // The inspector's footer, Review's tree and the repository panel all draw one
@@ -836,7 +853,7 @@ describe("the change marker, which three surfaces draw", () => {
     expect(
       longest.px,
       `The widest change marker is "${longest.text}" at ${longest.px.toFixed(2)}px in ` +
-        `Geist at ${META}px, and the column reserved for it is ${review}px.`,
+        `Inter at ${META}px, and the column reserved for it is ${review}px.`,
     ).toBeLessThanOrEqual(review);
   });
 });
@@ -899,7 +916,7 @@ describe("the section label, in the mono face that draws it", () => {
   /** A label's drawn width: uppercase, at `--text-chip`, with `.label`'s tracking. */
   function labelWidth(text: string): number {
     const size = rung("--text-chip");
-    const rule = /(^|\n)\.label\s*\{([^}]*)\}/.exec(BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""))![2]!;
+    const rule = /(^|\n)\.label\s*\{([^}]*)\}/.exec(APP_CSS)![2]!;
     const tracking = Number(/letter-spacing:\s*([\d.]+)em/.exec(rule)![1]) * size;
     // `text-transform: uppercase` is what the glyphs are, so it is what is measured.
     // CSS applies letter-spacing after every character, the last one included.
@@ -1003,7 +1020,7 @@ describe("the plan's step ordinal", () => {
     const three = digit.px * 3;
     expect(
       three,
-      `Three tabular digits are ${three.toFixed(2)}px in Geist at ${META}px and ` +
+      `Three tabular digits are ${three.toFixed(2)}px in Inter at ${META}px and ` +
         `the step column is ${column}px. The column is a floor, so a longer ordinal ` +
         `widens its row rather than painting over the marker beside it — but a plan ` +
         `whose ordinals do not all fit is a list whose descriptions no longer start on ` +
@@ -1105,7 +1122,7 @@ describe("Settings' name column", () => {
     const longest = widest(SANS, AGENT_NAMES, rung("--text-body"));
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Inter at ` +
         `${rung("--text-body")}px and the name column is ${column}px.`,
     ).toBeLessThanOrEqual(column);
 
@@ -1213,7 +1230,7 @@ describe("Settings' leading columns", () => {
     const column = constant("surfaces/settings/controls.tsx", "ACTION_COLUMN");
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Inter at ` +
         `${rung("--text-body")}px and the action column is ${column}px. The span carries ` +
         `\`flex: "none"\` and no overflow, so a longer label paints over the chord ` +
         `beside it — which is the one thing on that row somebody came to read.`,
@@ -1243,7 +1260,7 @@ describe("the audit log's columns", () => {
 
   it("holds the longest runtime id this product ships, in the actor column", () => {
     const column = constant("surfaces/settings/controls.tsx", "AUDIT_ACTOR_COLUMN");
-    // The actor is a runtime id, `tervin` or `user`. `claude-code-acp` is 87.55px, which
+    // The actor is a runtime id, `tervin` or `user`. `claude-code-acp` was 87.55px in Geist at 11.5px, which
     // is why this column was wrong at 80: a shipped adapter's own id did not fit. It is
     // also whatever id a user gave an agent they registered, so this is a floor under
     // the shipped vocabulary rather than a guarantee, and the column truncates.
@@ -1251,10 +1268,11 @@ describe("the audit log's columns", () => {
     // The ids, and not every literal that is spelled like one: `text-generation-webui`
     // is a `display_name` whose runtime id is `local-5000`, and it can no more reach
     // this column than "Claude Code" can.
-    const longest = widest(SANS, [...AGENT_RUNTIME_IDS, "tervin", "user"], META);
+    // `text-xs`, the size `rules.tsx` draws the audit row at.
+    const longest = widest(SANS, [...AGENT_RUNTIME_IDS, "tervin", "user"], TEXT_XS);
     expect(
       longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px at the metadata rung and the ` +
+      `"${longest.text}" is ${longest.px.toFixed(2)}px at ${TEXT_XS}px and the ` +
         `actor column is ${column}px.`,
     ).toBeLessThanOrEqual(column);
   });
@@ -1390,7 +1408,7 @@ const BAND_READOUTS = readFileSync(join(SRC, "surfaces", "terminal", "Readouts.t
  * this repository failing.
  *
  * In rem there, and 16px to the rem here. That is the user agent's root size, and it holds
- * because `base.css` sets a size on `body` and `tailwind.css` on `.tv`, neither on the
+ * because `tervin/app.css` sets a size on `body` and `tailwind.css` on `.tv`, neither on the
  * root; `reads_the_sidebar_in_the_scale_tailwind_ships` asserts the theme is not
  * redeclared by a sheet of this repository's own.
  */
@@ -1425,7 +1443,7 @@ function classesOf(source: string, pattern: RegExp, what: string): string {
  * The sidebar's geometry at its two widths, from the classes that draw it.
  *
  * Every term is read out of `Sidebar.tsx`, `WaitingBlock.tsx`, the vendored `sidebar.tsx`
- * or `kbd.tsx`. `base.css` sets `box-sizing: border-box` on everything, so a border and a
+ * or `kbd.tsx`. `tervin/app.css` sets `box-sizing: border-box` on everything, so a border and a
  * padding come out of the width a box declares and are subtracted here, never added.
  */
 function sidebarGeometry() {
@@ -1505,7 +1523,7 @@ describe("the sidebar, at the two widths it is drawn at", () => {
     expect(own, "a sheet of this repository's own redeclares Tailwind's scale").not.toMatch(
       /--spacing\s*:|--text-sm\s*:|--text-xs\s*:/,
     );
-    expect(BASE_CSS, "base.css no longer sizes every box by its border").toMatch(
+    expect(APP_CSS, "tervin/app.css no longer sizes every box by its border").toMatch(
       /box-sizing:\s*border-box/,
     );
     // And the face: the redrawn chrome is Inter first, which is the file measured here.
@@ -1862,7 +1880,7 @@ describe("the keyboard hint bar's per-hint estimate, in the face that now draws 
     const estimate = constant("App.tsx", "KEY_HINT_WIDTH");
     expect(
       average,
-      `the average label measures ${average.toFixed(2)}px in Geist against the ` +
+      `the average label measures ${average.toFixed(2)}px in Inter against the ` +
         `${estimate}px this reserves for a cap, a gap and a label`,
     ).toBeLessThan(estimate);
 

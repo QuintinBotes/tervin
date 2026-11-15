@@ -1793,7 +1793,6 @@ export const STRINGS = {
   "settings.label.jumpToTheBottom": "Jump to the bottom when you type",
   "settings.label.keyboard": "Keyboard",
   "settings.label.keyboardHintBar": "Keyboard hint bar",
-  "settings.label.quietChrome": "Quiet chrome",
   "settings.label.layout": "Layout",
   "settings.label.ligaturesInTheInterface": "Ligatures in the interface",
   "settings.label.localFirst": "Local-first",
@@ -2021,8 +2020,6 @@ export const STRINGS = {
     "Tervin's own monospaced text; it does not reach the terminal grid, which stays unligated whatever this says.",
   "settings.keyHints.hint":
     "A row above the status rail naming the bindings in force, which lists what fits and says how many it left out.",
-  "settings.quietChrome.hint":
-    "Hides the token line, a healthy daemon dot, and the tool versions, model, cost, disclosure level and machine load under the terminal. Anything waiting on you, any fault and every control stays.",
   "settings.audibleBell.hint": "Plays a short tone at your system output volume.",
   "settings.visualBell.hint":
     "Marks the pane border for a moment, and the tab when it rang in a pane you are not in.",
@@ -2643,7 +2640,6 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "settings.localFirst.hint",
   "settings.disclosure.hint",
   "settings.keyHints.hint",
-  "settings.quietChrome.hint",
   "settings.policyRules.hint",
   "settings.auditLog.hint",
   // Triggers: matching runs nothing and sends nothing, and what the answer about a

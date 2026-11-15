@@ -45,11 +45,14 @@ import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../../lib/api";
-import { CHROMES, applyChrome } from "../../design/themes";
-import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
+import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView, applyTheme, type Theme } from "../../lib/store";
 import { ContextInspector } from "../../components/ContextInspector";
 import { ThreadPanel } from "../../components/ThreadPanel";
 import { AgentsSurface } from "./AgentsSurface";
+import { PAGE_CSS } from "../../design/pagesheets.testkit";
+
+/** The two themes a window is drawn in. System resolves to one of them. */
+const THEMES: Theme[] = ["dark", "light"];
 
 /** A source file, from either working directory vitest may be started in. */
 function source(relative: string): string {
@@ -60,7 +63,6 @@ function source(relative: string): string {
   throw new Error(`${relative} was not found from ${process.cwd()}`);
 }
 
-const BASE_CSS = source("design/base.css");
 
 /**
  * Every mono face the product can end up drawing the terminal in.
@@ -288,7 +290,7 @@ beforeAll(() => {
   Element.prototype.scrollTo = () => {};
 
   const sheet = document.createElement("style");
-  sheet.textContent = BASE_CSS;
+  sheet.textContent = PAGE_CSS;
   document.head.append(sheet);
 });
 
@@ -311,14 +313,14 @@ const SURFACES: Array<[name: string, element: React.ReactNode]> = [
 /**
  * Mount one surface with a chrome and a terminal face applied, exactly as `App` does.
  *
- * `applyChrome` writes the chrome tokens and `--font-mono` is set the way `App`'s
+ * `applyTheme` writes the root's classes and `--font-mono` is set the way `App`'s
  * effect sets it — from `appearance.fontFamily` — so a surface that reads either is
  * reading what it would read in the product.
  */
-function mount(element: React.ReactNode, chromeId: string, fontFamily: string) {
-  applyChrome(CHROMES.find((c) => c.id === chromeId)!);
+function mount(element: React.ReactNode, theme: Theme, fontFamily: string) {
+  applyTheme({ ...DEFAULT_APPEARANCE, theme }, null);
   document.documentElement.style.setProperty("--font-mono", fontFamily);
-  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, chromeId, fontFamily } });
+  useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, theme, fontFamily } });
   return render(<>{element}</>);
 }
 
@@ -366,7 +368,7 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
   it("draws_the_same_markup_under_every_mono_face_the_picker_offers", () => {
     for (const [name, element] of SURFACES) {
       const renderings = MONO_FACES.map((face) => {
-        const { container } = mount(element, "graphite", face);
+        const { container } = mount(element, "dark", face);
         const html = container.innerHTML;
         cleanup();
         return { face, html };
@@ -396,7 +398,7 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
     let monoElements = 0;
 
     for (const [name, element] of SURFACES) {
-      const { container } = mount(element, "graphite", DEFAULT_APPEARANCE.fontFamily);
+      const { container } = mount(element, "dark", DEFAULT_APPEARANCE.fontFamily);
       for (const el of descendants(container.firstElementChild as HTMLElement)) {
         if (inTheTerminalFace(el)) monoElements++;
       }
@@ -436,7 +438,7 @@ describe("the mono face the user chooses cannot reach a fixed column", () => {
     // The two columns spec 20.10.3 names, asserted directly rather than left to the
     // sweep above — these are the ones the instruction is about, and a sweep that
     // stopped finding them (a renamed testid, an empty timeline) would go green.
-    const { container } = mount(<ThreadPanel />, "graphite", '"Berkeley Mono", ui-monospace, monospace');
+    const { container } = mount(<ThreadPanel />, "dark", '"Berkeley Mono", ui-monospace, monospace');
     const rows = container.querySelectorAll<HTMLElement>('[data-testid="thread-event"]');
     expect(rows.length, "the timeline drew no rows to measure").toBeGreaterThan(0);
 
@@ -462,7 +464,7 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
   it("reaches_the_same_marker_padding_and_rhythm_in_the_thread_panel_and_the_inspector", () => {
     const rows: Array<[where: string, el: HTMLElement]> = [];
 
-    const panel = mount(<ThreadPanel />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+    const panel = mount(<ThreadPanel />, "dark", DEFAULT_APPEARANCE.fontFamily);
     rows.push(["thread panel", panel.container.querySelector<HTMLElement>('[data-testid="thread-event"]')!]);
     const inspector = render(<ContextInspector />);
     rows.push([
@@ -495,7 +497,7 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
   it("leaves_only_the_marker_colour_at_the_call_site_because_it_is_the_events_own", () => {
     // The half a rule cannot carry: the colour is the event's kind, which changes per
     // row. Two kinds, two colours, from the one `borderForKind` both surfaces call.
-    const { container } = mount(<ThreadPanel />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+    const { container } = mount(<ThreadPanel />, "dark", DEFAULT_APPEARANCE.fontFamily);
     const permission = container.querySelector<HTMLElement>('[data-event-kind="permission.requested"]')!;
     const failed = container.querySelector<HTMLElement>('[data-event-kind="thread.failed"]')!;
 
@@ -535,7 +537,7 @@ describe("the permission card is a component rather than an inline style object"
     // overlays. This shipped at 5 — a button's corner on a card inside the thread
     // card — and the reason one pixel is worth a test is that the next inner card
     // copies whatever this one did.
-    const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+    const { container } = mount(<ContextInspector />, "dark", DEFAULT_APPEARANCE.fontFamily);
     const card = container.querySelector<HTMLElement>('[data-testid="inspector-permission"]')!;
     expect(card, "the inspector drew no permission card").toBeTruthy();
     // Redrawn (spec 048): the inner card's corner is `rounded-md`, the rung under the
@@ -559,7 +561,7 @@ describe("the permission card is a component rather than an inline style object"
     ] as const) {
       const pending = request();
       useWorkspace.setState({ pendingApprovals: [{ ...pending, risk: { ...pending.risk, level } }] });
-      const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+      const { container } = mount(<ContextInspector />, "dark", DEFAULT_APPEARANCE.fontFamily);
       const card = container.querySelector<HTMLElement>('[data-testid="inspector-permission"]')!;
       expect(card.style.borderColor, `a ${level}-risk request`).toBe(expected);
       cleanup();
@@ -573,7 +575,7 @@ describe("the permission card is a component rather than an inline style object"
     // what will really run — puts a credential on screen and into every screenshot.
     process.env.DATABASE_URL = "postgres://user:hunter2@db.internal:5432/prod";
     try {
-      const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
+      const { container } = mount(<ContextInspector />, "dark", DEFAULT_APPEARANCE.fontFamily);
       const echo = container.querySelector<HTMLElement>('[data-testid="inspector-command"]')!;
       expect(echo.textContent).toBe("sqlx migrate run --database-url $DATABASE_URL");
       expect(container.innerHTML).not.toContain("hunter2");
@@ -583,34 +585,32 @@ describe("the permission card is a component rather than an inline style object"
   });
 });
 
-describe("no agent surface branches on the chrome", () => {
-  it("renders_the_same_markup_under_every_pair_of_chromes", () => {
+describe("no agent surface branches on the theme", () => {
+  it("renders_the_same_markup_under_both_themes", () => {
     // Paper Chrome's one component rule. Every difference between the chromes is a
     // token, so the tree these surfaces build must not know which chrome is on, and a
-    // ternary on `chromeId` is the shape that breaks it, which reads as reasonable at
+    // ternary on the theme is the shape that breaks it, which reads as reasonable at
     // the call site and is invisible in any single-chrome test.
     //
     // **Every chrome `themes.ts` ships, and every pair of them.** This compared Paper with
     // Graphite while those were the two, and went on comparing exactly those two after Glow
     // arrived, so the chrome a new workspace starts on was the one this claim never opened.
-    // `mount` already takes a chrome by id and looks it up in `CHROMES`, so Glow needed
-    // nothing of its own. Rendered once per chrome and compared pairwise, which is three
-    // renders and three comparisons rather than six renders.
+    // Since spec 048 there are two themes, so the pairs are one.
     for (const [name, element] of SURFACES) {
       const markup = new Map<string, string>();
-      for (const chrome of CHROMES) {
-        const view = mount(element, chrome.id, DEFAULT_APPEARANCE.fontFamily);
-        markup.set(chrome.id, view.container.innerHTML);
+      for (const theme of THEMES) {
+        const view = mount(element, theme, DEFAULT_APPEARANCE.fontFamily);
+        markup.set(theme, view.container.innerHTML);
         cleanup();
       }
 
-      for (const [index, chrome] of CHROMES.entries()) {
-        for (const other of CHROMES.slice(index + 1)) {
+      for (const [index, theme] of THEMES.entries()) {
+        for (const other of THEMES.slice(index + 1)) {
           expect(
-            markup.get(other.id),
-            `The ${name} renders different markup under ${chrome.id} than under ` +
-              `${other.id}. A component never branches on the chrome; only tokens do.`,
-          ).toBe(markup.get(chrome.id));
+            markup.get(other),
+            `The ${name} renders different markup under ${theme} than under ` +
+              `${other}. A component never branches on the chrome; only tokens do.`,
+          ).toBe(markup.get(theme));
         }
       }
     }

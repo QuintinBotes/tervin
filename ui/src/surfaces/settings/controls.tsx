@@ -82,13 +82,13 @@ export const RULE_COLUMN = 170;
  * 140 holds both forms Tervin can measure, and the column truncates for the locales it
  * cannot.
  *
- * The actor is a runtime id, and `claude-code-acp`, an id this product ships, is 87.55px
- * in an 80px column. It is also whatever id a user gave an ACP agent they registered, so
+ * The actor is a runtime id, and `claude-code-acp`, an id this product ships, is 98.31px
+ * in Inter at 12px, the size the row is drawn at. It is also whatever id a user gave an ACP agent they registered, so
  * the width is a floor under the shipped vocabulary and the ellipsis is what handles the
  * rest.
  */
 export const AUDIT_TIME_COLUMN = 140;
-export const AUDIT_ACTOR_COLUMN = 94;
+export const AUDIT_ACTOR_COLUMN = 99;
 export const AUDIT_PHASE_COLUMN = 68;
 export const AUDIT_DECISION_COLUMN = 62;
 

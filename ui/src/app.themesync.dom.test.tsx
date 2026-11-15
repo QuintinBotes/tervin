@@ -23,8 +23,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
-import { activeChromeId, useWorkspace } from "./lib/store";
-import { GLOW_CHROME_ID, PAPER_CHROME_ID, findChrome } from "./design/themes";
+import { themeIsDark, useWorkspace } from "./lib/store";
 
 /** Every handler the app registered, by event name. */
 let listeners: Map<string, (payload: unknown) => void>;
@@ -64,36 +63,31 @@ function systemChangesTo(theme: string) {
   act(() => handler(theme));
 }
 
-/** The chrome the workspace is painted with right now. */
-function inForce(): string {
+/** The theme the window is painted in right now. */
+function inForce(): "dark" | "light" {
   const s = useWorkspace.getState();
-  return activeChromeId(s.appearance, s.systemAppearance);
+  return themeIsDark(s.appearance.theme, s.systemAppearance) ? "dark" : "light";
 }
 
 describe("the system appearance reaching the app", () => {
-  it("a_theme_changed_event_moves_the_workspace_onto_the_matching_chrome", async () => {
+  it("a_theme_changed_event_moves_the_workspace_onto_the_matching_theme", async () => {
     await mountApp();
     act(() => {
       useWorkspace.getState().setAppearance({ theme: "system", themeId: "ember" });
       useWorkspace.getState().observeSystemAppearance("dark");
     });
-    // Dark is Glow: since spec 048 the theme decides and the old chrome is derived from it.
-    expect(inForce()).toBe(GLOW_CHROME_ID);
+    expect(inForce()).toBe("dark");
 
     systemChangesTo("light");
 
     expect(useWorkspace.getState().systemAppearance).toBe("light");
-    expect(inForce()).toBe(PAPER_CHROME_ID);
+    expect(inForce()).toBe("light");
 
-    // And the chrome is actually repainted, not merely the store updated. These are the
-    // custom properties the whole interface is drawn from, read off the real root
-    // element — `data-appearance` is what a light chrome flips, and the panel colour is
-    // Paper's own rather than Glow's.
+    // And the window is actually repainted, not merely the store updated: the `dark`
+    // class `theme.css` keys every dark token on is off the real root element.
     const root = document.documentElement;
     expect(root.dataset.appearance).toBe("light");
-    expect(root.style.getPropertyValue("--tervin-panel")).toBe(
-      findChrome(PAPER_CHROME_ID).tokens.panel,
-    );
+    expect(root.classList.contains("dark")).toBe(false);
     // The terminal palette did not move with it, which is the whole of spec 20.4: the
     // sixteen colours a prompt draws itself out of are not the operating system's to
     // change.

@@ -4,7 +4,7 @@
  *
  * **Presentational.** Every word and every action comes from `useStatus()` and `useDebug()`
  * in `surfaces/diagnostics`; this lives here because Tailwind reads this folder and not that
- * one. The event log and the dock are still the Glow pieces they were, drawn inside this frame.
+ * one. The event log and the dock are drawn inside this frame by `DebugSurface`.
  */
 
 import type { ReactNode } from "react";

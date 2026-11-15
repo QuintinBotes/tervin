@@ -1,15 +1,14 @@
 /**
  * Every stock component in this folder is reachable from something that runs.
  *
- * `design/glow/reachable.test.ts` makes the same claim about the old library and gives
- * the bug it exists for: a component that was complete, imported nowhere, and broke the
- * window the first time it mounted. These files are copied in by the shadcn CLI, which
+ * The bug this exists for: a component that was complete, imported nowhere, and broke the
+ * window the first time it mounted (`shell/reachable.test.ts` tells it). These files are copied in by the shadcn CLI, which
  * makes the same accident easier: `shadcn add` writes whatever a component depends on,
  * and a dependency whose reader was later deleted stays behind looking like part of the
  * product. Phase 1 deleted two that way (`sheet.tsx`, `skeleton.tsx`).
  *
  * Reachable means imported by a file outside this folder's own modules, or by a module
- * here that is. A test is a reader, as it is for Glow: these are vendored ahead of the
+ * here that is. A test is a reader: these are vendored ahead of the
  * surfaces that will draw them, and `ui.dom.test.tsx` is where they are mounted until then.
  */
 

@@ -10,7 +10,7 @@
  * the alternative is a dead end. "Nothing here." tells a reader the software is working
  * and gives them nowhere to go.
  *
- * `base.css` has carried the first half of that rule as a comment since the class was
+ * The old sheet carried the first half of that rule as a comment from the day the class was
  * written ("an empty state says what would appear and how to make it appear"), and the
  * call sites answered the first clause and skipped the second. So the enforcement is
  * here, over every site at once, because a rule that lives in a comment above a CSS rule
@@ -447,12 +447,12 @@ type Kind =
    */
   | "derived"
   /**
-   * Not a site at all: the Glow library's `Empty`, which draws the class and holds no
-   * prose of its own.
+   * Not a site at all: `design/tervin/Empty.tsx`, which draws the slot and holds no prose
+   * of its own.
    *
    * One entry, and it is a kind rather than an exemption because the difference is real.
    * Every other row here is a place in the product where somebody wrote a sentence, and
-   * this file's job is to read those sentences back. `design/glow/Empty.tsx` has none to
+   * this file's job is to read those sentences back. `design/tervin/Empty.tsx` has none to
    * read, because the absence, the sentence and the route all arrive as props, so the
    * checks that measure prose would be measuring an empty string. What it contributes instead is
    * the rule as a type: its `route` prop is a union of the same three shapes recorded
@@ -1078,23 +1078,11 @@ const SITES: Site[] = [
     says: null,
     kind: "component",
     because:
-      "The new system's `Empty` (spec 048 phase 7), with the Glow one's three props and its " +
-      "union of routes, so a call site moves to it by its import alone. Not a site, for the " +
-      "Glow one's reason: every word arrives as a prop.",
-  },
-  {
-    file: "design/glow/Empty.tsx",
-    says: null,
-    kind: "component",
-    because:
-      "The Glow library's `Empty`, and the one entry in this list that is not a site. It " +
-      "draws `.empty` with no prose of its own: the absence, the sentence and the route " +
-      "all arrive as props, which is why `says` is null and why the two kinds of check " +
-      "below skip it. What it enforces instead is stronger than what this file can read " +
-      "off a call site: its `route` prop is a union of the same three this table records, " +
-      "so an empty state built from it cannot be written without one, where a hand-written " +
-      "site can and six of them were. Every surface re-composed on to it lands here as a " +
-      "site of its own with the sentence it passes in.",
+      "The new system's `Empty` (spec 048 phase 7), and the one entry in this list that is " +
+      "not a site: the absence, the sentence and the route all arrive as props, which is " +
+      "why `says` is null and why the two kinds of check below skip it. Its `route` prop " +
+      "is a union of the same three this table records, so an empty state built from it " +
+      "cannot be written without one.",
   },
 
   // ---------------------------------------------------------------- the composed sites
@@ -1541,49 +1529,10 @@ describe("the composed surfaces' Empty sites, mounted", () => {
   });
 });
 
-describe("the two rungs the stylesheet gives an empty state", () => {
-  /** The shipped stylesheet, found from either working directory vitest may run in. */
-  function baseCss(): string {
-    for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-      const path = resolve(process.cwd(), candidate);
-      if (existsSync(path)) return readFileSync(path, "utf8");
-    }
-    throw new Error(`base.css was not found from ${process.cwd()}`);
-  }
-
-  /** The declarations of one rule, by property. */
-  function ruleOf(css: string, selector: string): Record<string, string> {
-    const at = css.indexOf(`\n${selector} {`);
-    expect(at, `base.css declares no ${selector} rule`).toBeGreaterThan(-1);
-    const body = css.slice(at + selector.length + 4, css.indexOf("}", at));
-    return Object.fromEntries(
-      body
-        .split(";")
-        .map((d) => d.split(":").map((x) => x.trim()))
-        .filter((pair) => pair.length === 2 && pair[0])
-        .map((pair) => [pair[0]!, pair[1]!]),
-    );
-  }
-
-  it("gives_a_surface_and_a_list_two_insets_and_one_ink", () => {
-    // Two rungs because an empty state has two homes: what a surface draws instead of
-    // its rows, and what one list draws while the groups around it still have some. The
-    // ink is shared deliberately — an empty state is the same *kind* of sentence in both
-    // places, and two greys for it would read as two different things being said.
-    const css = baseCss();
-    const surface = ruleOf(css, ".empty");
-    const row = ruleOf(css, ".empty-row");
-
-    expect(surface.padding).toBe("var(--sp-9)");
-    expect(row.padding).toBe("var(--sp-2) var(--sp-6)");
-    expect(row.color).toBe(surface.color);
-    expect(surface.color).toBe("var(--tervin-muted)");
-    // A measure on both, because these are paragraphs rather than labels and a sentence
-    // running the width of a 2560px workspace is unreadable at either rung.
-    expect(surface["max-width"]).toBe("62ch");
-    expect(row["max-width"]).toBe("62ch");
-  });
-
+describe("the two rungs an empty state is drawn at", () => {
+  // `.empty` and `.empty-row` were two rules in the old sheet, and the test that held their
+  // insets, their shared ink and their measure retired with it in phase 8. The sites carry
+  // the two rungs as `data-slot` and utilities now.
   it("uses_both_rungs_rather_than_declaring_one_nothing_wears", () => {
     // The failure spec 20 has hit twice: a rung defined, argued for, and read by nothing
     // — `--h-24` sat through four surfaces being built against it. A class is invisible
@@ -2265,12 +2214,9 @@ describe("a surface with no chord names a control that is on screen", () => {
       }
     }
 
-    // The Glow `Empty` draws its own control, so the label is a `label:` in a route prop
-    // rather than a `<button>` at the call site. Collected here and not scanned for above,
-    // because `offers_a_ghost_button_when_the_route_is_a_control_and_calls_back_when_it_is`
-    // `_pressed` in `design/glow/empty.dom.test.tsx` is what proves the string reaches a
-    // real button; what this loop is about is that the string is somewhere in the product
-    // at all, rather than a control a sentence invented.
+    // `design/tervin/Empty.tsx` draws its own control, so the label is a `label:` in a route
+    // prop rather than a `<button>` at the call site. What this loop is about is that the
+    // string is somewhere in the product at all, rather than a control a sentence invented.
     for (const file of shippedFiles(/\.tsx?$/)) {
       const source = read(file);
       for (const m of source.matchAll(/kind: "control",\s*label: "([^"]+)"/g)) {

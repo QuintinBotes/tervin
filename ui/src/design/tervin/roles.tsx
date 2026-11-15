@@ -1,9 +1,7 @@
 /**
  * The five agent roles' glyphs, on the new system.
  *
- * The path data is the Glow library's (`design/glow/icons.tsx`), moved so that phase 8 can
- * delete that file. What changed is the colour: Glow drew each role in a hue of its own,
- * and the theme has no role hues, so a role is told apart by its glyph and by the name a
+ * The theme has no role hues, so a role is told apart by its glyph and by the name a
  * caller draws beside it, never by colour.
  */
 

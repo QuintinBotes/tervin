@@ -572,9 +572,8 @@ function pixels(value: string | undefined): number | null {
  * itself from the stylesheet, where a missing property drops the declaration rather than
  * painting the wrong thing.
  *
- * The inline read first, because `applyChrome` writes these as inline properties on the
- * root and reading them back off `style` costs nothing. `getComputedStyle` is the
- * fallback for a root that took them from a sheet instead.
+ * The inline read first, because a property written inline on the root costs nothing to
+ * read back; `theme.css` is where these come from, through `getComputedStyle`.
  */
 function chromeColour(name: string): string | null {
   const root = document.documentElement;

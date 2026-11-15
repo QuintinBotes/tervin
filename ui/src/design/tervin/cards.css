@@ -3,9 +3,8 @@
  *
  * The cards are still xterm decorations, so they are drawn by the class names
  * `terminal/blockcards.ts` and `terminal/BlockHeader.tsx` write rather than by utilities:
- * Tailwind reads only the redrawn folders. In `components`, which outranks `legacy`, so
- * these rules win over `base.css`'s without touching them. The old accent bar and the
- * state pill are retired here: the state is a glyph and a word, and the border is neutral.
+ * Tailwind reads only the redrawn folders. In `components`, which outranks the `app` layer
+ * (`tervin/app.css`), so these rules win over it. There is no accent bar or state pill: the state is a glyph and a word, and the border is neutral.
  */
 @layer components {
   .block-card-header {

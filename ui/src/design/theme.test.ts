@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { composite, contrastRatio, relativeLuminance } from "./contrast";
+import { TERMINAL_SURFACES } from "./themes";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
 const REPO = join(DESIGN, "..", "..", "..");
@@ -144,11 +145,20 @@ describe("the theme the new interface is drawn in", () => {
   });
 
   it("the_terminal_is_light_under_the_light_theme_and_dark_under_the_dark", () => {
-    // The owner's call for spec 048, and what `wellIsDark` in `themes.ts` answers a
+    // The owner's call for spec 048, and what `terminalIsDark` in `store.ts` answers a
     // program's colour-scheme query with: it reads the theme, so the two tokens have to
     // sit on the sides of the midpoint the theme names.
     expect(relativeLuminance(block(THEME, ":root").get("--terminal")!)).toBeGreaterThan(0.5);
     expect(relativeLuminance(block(THEME, ".dark").get("--terminal")!)).toBeLessThan(0.5);
+  });
+
+  it("the_terminal_surfaces_a_palette_is_measured_on_are_the_two_terminal_tokens", () => {
+    // `TERMINAL_SURFACES` is what the palette picker and editor preview and measure on; a
+    // hex there that drifted from `--terminal` would be a number about no surface drawn.
+    const byName = new Map(TERMINAL_SURFACES.map((s) => [s.name, s.background.toLowerCase()]));
+    expect(byName.get("Dark")).toBe(block(THEME, ".dark").get("--terminal")!.toLowerCase());
+    expect(byName.get("Light")).toBe(block(THEME, ":root").get("--terminal")!.toLowerCase());
+    expect(TERMINAL_SURFACES).toHaveLength(2);
   });
 
   it("always_dark_holds_the_dark_themes_terminal_tokens_and_nothing_else", () => {

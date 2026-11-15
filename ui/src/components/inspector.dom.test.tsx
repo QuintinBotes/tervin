@@ -33,20 +33,11 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, pressKey, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { NO_INSPECTOR_ON_AGENTS, useWorkspace, type ThreadView } from "../lib/store";
+import { PAGE_CSS } from "../design/pagesheets.testkit";
 
-/** The shipped stylesheet, found from either working directory vitest may run in. */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
 
 /** A Thread as the store holds one, with every field a card reads spelled out. */
 function thread(over: Partial<ThreadView> = {}): ThreadView {
@@ -166,7 +157,7 @@ beforeAll(() => {
   setWindowWidth(1400);
   Element.prototype.scrollIntoView = () => {};
   const sheetEl = document.createElement("style");
-  sheetEl.textContent = baseCss();
+  sheetEl.textContent = PAGE_CSS;
   document.head.append(sheetEl);
 });
 

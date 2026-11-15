@@ -113,15 +113,13 @@ export function AgentsSection() {
                     weakest of the three indications `docs/INDICATION.md` §5 allows and on
                     a disabled control may be none at all: a browser does not dispatch
                     pointer events to one, so the reader who needs the sentence is the
-                    reader who cannot open it. A radio has no Glow counterpart, so the row
-                    writes what Glow's `Button` would have written for it: the component's
-                    own `.glow-reason`, joined to the control by `aria-describedby`.
+                    reader who cannot open it. The reason is joined to
+                    the control by `aria-describedby`.
 
                     "duplicate id" leads it and the sentence follows, which is one element
                     rather than two saying the same thing: the two words are what a reader
                     scanning the list stops on, and the rest is what they need once they
-                    have. Not a chip, because a config problem is not a state colour, and
-                    this is the same treatment the top bar's menu gives the same row. */}
+                    have. Not a chip, because a config problem is not a state colour. */}
                 {shadowed && (
                   <span className={`${NOTE} flex-none`} id={`shadowed-${key}`}>
                     duplicate id: {shadowedProfileNote(p.id, agents?.profiles_path)}
@@ -302,7 +300,7 @@ export function AgentsSection() {
 /**
  * Bridge: what crosses between Tervin and a runtime, and what does not.
  *
- * Paper Chrome §5.8 puts this in Settings rather than on the rail, and the v3 palette
+ * The design puts this in Settings rather than on the rail, and the v3 palette
  * categorises *"Bridge: adapters and MCP tools"* under Settings alongside Rules. Three
  * specs had been writing exit criteria against a "Bridge panel" that was never built
  * (`03-completion.md`, `11-agent-ux.md`, and the previous spec 15's rail); this tab is
@@ -861,9 +859,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
             </div>
           )}
           {/* `.command-echo`: machine text shown back verbatim, drawn in the well's
-              material so it reads the same under any chrome. It had painted
-              `--tervin-bg`, the page colour, inside a dialog card, which is a step
-              lighter than the page under Graphite and a step darker under Paper.
+              material (`bg-terminal`) so it reads the same under either theme.
 
               The component already wraps rather than clips (`pre-wrap` and
               `overflow-wrap: anywhere`), which is what this needs: one long line of
@@ -947,7 +943,7 @@ function AddLocalModel() {
         {/* Each field's name is a `<label for>` now rather than a placeholder. A
             placeholder disappears the moment somebody types, so a form whose only names
             are placeholders is a form with no names at all once it has been filled in,
-            which is the rule Glow's `Field` is written around. */}
+            which is the rule this form follows. */}
         <LabelledInput
           label={t("settings.field.name")}
           className="flex-none"

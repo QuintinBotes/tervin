@@ -59,15 +59,15 @@ function repoFile(path: string): string {
 }
 
 /**
- * A design token's pixel value, as `base.css` declares it.
+ * A design token's pixel value, as `theme.css` declares it.
  *
  * Throws rather than returning a default: a token that has been renamed has to fail
  * here, where the failure names it, rather than silently turn the comparison below into
  * arithmetic on `NaN` that no `expect` would catch.
  */
 function token(name: string): number {
-  const found = new RegExp(`--${name}:\\s*(\\d+)px`).exec(repoFile("ui/src/design/base.css"));
-  if (!found) throw new Error(`base.css declares no --${name} in pixels`);
+  const found = new RegExp(`--${name}:\\s*(\\d+)px`).exec(repoFile("ui/src/design/theme.css"));
+  if (!found) throw new Error(`theme.css declares no --${name} in pixels`);
   return Number(found[1]);
 }
 
@@ -492,10 +492,10 @@ describe("Mission Control", () => {
     expect(document.querySelectorAll('[data-testid="context-inspector"]')).toHaveLength(1);
     expect(waitingSentence()).toBe("1 agent is waiting on you");
 
-    // What the column costs the window: its own declared width plus the gap zone 2 draws
-    // between it and the canvas. The padding outside it is the surface's on both sides
-    // and is not spent on the inspector.
-    const cost = token("inspector-w") + token("surface-pad");
+    // What the column costs the window: its own declared width. Zone 2 drew a 14px gap
+    // beside it until spec 048 ran every surface to the window's edges
+    // (`INSPECTOR_FIXED_CHROME` in `App.tsx` says the same).
+    const cost = token("inspector-w");
     expect(inspector!.style.width).toBe("var(--inspector-w)");
     expect(cost / defaultWindowWidth()).toBeLessThanOrEqual(AGENT_UI_CAP);
   });

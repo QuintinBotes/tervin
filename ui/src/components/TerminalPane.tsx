@@ -149,7 +149,7 @@ import {
   markRendererAttempt,
   type RendererMode,
 } from "../lib/renderer";
-import { BRAND, findPalette, toXtermTheme } from "../design/themes";
+import { SEARCH_MATCH, findPalette, toXtermTheme } from "../design/themes";
 import { measureOnceLoaded } from "../lib/terminalfont";
 // The glass well. Everything about a Block card lives behind these modules, which is what
 // let the second prototype be deleted as a directory on 2026-09-13 rather than unpicked
@@ -763,8 +763,8 @@ const columnsByPane = new Map<string, HTMLDivElement>();
  * per ambiguous completion — which is what a bell mostly is in practice — does not
  * leave the border permanently lit.
  *
- * `base.css` fades the mark over the same span. That duration is written there as a
- * literal and checked against this one by `design/bell-pulse.test.ts`, because an
+ * `tervin/app.css` fades the mark over the same span. That duration is written there as a
+ * literal and checked against this one by `design/motion.test.ts`, because an
  * animation outlasting the attribute would snap the border back mid-fade.
  */
 const BELL_PULSE_MS = 180;
@@ -1256,19 +1256,13 @@ export function searchInPane(
     regex: options.regex ?? false,
     caseSensitive: options.caseSensitive ?? false,
     wholeWord: options.wholeWord ?? false,
-    // Brand constants rather than tokens, and this is the second place in the product
-    // where that is the correct answer rather than a shortcut. xterm.js takes colour
-    // *values* — it paints these into its own canvas and never parses CSS — so a
-    // `var(--foreground)` here would resolve to nothing. They do not move with the
-    // chrome either: a match is drawn inside the well, the well is dark under both
-    // Paper and Graphite, and a highlight tinted for light chrome would be a dark mark
-    // on a dark background. Amber for a match and the accent for the current one, which
-    // is what every other "found" and "focused" pair in the product uses.
+    // Hex constants rather than tokens: xterm.js paints these into its own canvas and
+    // never parses CSS, so a `var(--foreground)` here would resolve to nothing.
     decorations: {
-      matchBackground: BRAND.amber,
-      matchOverviewRuler: BRAND.amber,
-      activeMatchBackground: BRAND.accent,
-      activeMatchColorOverviewRuler: BRAND.accent,
+      matchBackground: SEARCH_MATCH.match,
+      matchOverviewRuler: SEARCH_MATCH.match,
+      activeMatchBackground: SEARCH_MATCH.active,
+      activeMatchColorOverviewRuler: SEARCH_MATCH.active,
     },
   };
   const run = (addon: SearchAddon): boolean => {
@@ -1688,7 +1682,7 @@ export function backendPaneId(paneId: string): string | null {
  * xterm the wrong object looks correct everywhere else. It is the seam
  * `terminal-profiles.dom.test.tsx` and `terminal-themesync.dom.test.tsx` assert through,
  * and it exists because since spec 20.4 the background is no longer the evidence — the
- * well is chrome-owned, so two panes on different palettes paint the same viewport and
+ * well is theme-owned, so two panes on different palettes paint the same viewport and
  * differ only in the sixteen colours and the foreground, none of which lands in the DOM
  * until something is printed.
  */
@@ -2816,9 +2810,9 @@ function showScrollback(handles: Handles, state: ScrollbackState): void {
  * option, which takes only a literal `#RRGGBB` and would have to be re-derived from the
  * theme on every change.
  *
- * The well's accent, not the chrome's: this is drawn over cells, on the well, and the
- * chrome's accent is a dark teal under Paper — which is the same argument `searchPane`
- * makes for handing xterm the brand constants rather than the chrome's colours.
+ * The well's accent, not the page's: this is drawn over cells, on the well, and the
+ * page's accent may not read against it — which is the same argument `searchPane`
+ * makes for handing xterm the brand constants rather than the theme's colours.
  */
 function paintScrollbackCursor(element: HTMLElement): void {
   element.dataset.tervin = "scrollback-cursor";
@@ -3150,11 +3144,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const paletteId = useWorkspace(
     (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).paletteId,
   );
-  // The chrome, which is workspace-wide rather than per-pane and is subscribed to here
-  // anyway: the well's background and the selection colour come out of it, and both are
-  // xterm options rather than CSS, so this pane has to be told when it moves.
-  const chromeId = useWorkspace(
-    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).chromeId,
+  // The theme, which is workspace-wide rather than per-pane and is subscribed to here
+  // anyway: the terminal's background and selection come out of it, and both are xterm
+  // options rather than CSS, so this pane has to be told when it moves.
+  const dark = useWorkspace(
+    (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).dark,
   );
   const fontFamily = useWorkspace(
     (s) => paneAppearance(s.appearance, s.systemAppearance, s.panes[paneId]).fontFamily,
@@ -3358,8 +3352,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   appearanceRef.current = appearance;
   // Same reason: the mount effect below builds the terminal once and would otherwise
   // close over whichever appearance was in force on first render.
-  const paneColoursRef = useRef({ paletteId, chromeId });
-  paneColoursRef.current = { paletteId, chromeId };
+  const paneColoursRef = useRef({ paletteId });
+  paneColoursRef.current = { paletteId };
   const fontRef = useRef({ fontFamily, fontSize });
   fontRef.current = { fontFamily, fontSize };
 
@@ -5486,9 +5480,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     );
     // `paletteRegistry` is not read here: it is what `applyAppearance` resolves
     // `paletteId` through, so an edit to a custom palette has to re-run this even though
-    // every other value is unchanged. Nor is `chromeId`, which re-runs this because switching
+    // every other value is unchanged. Nor is `dark`, which re-runs this because switching
     // it moves the `dark` class, and `toXtermTheme` reads the terminal tokens that selects.
-  }, [paneId, appearance, paletteId, chromeId, fontFamily, fontSize, paletteRegistry]);
+  }, [paneId, appearance, paletteId, dark, fontFamily, fontSize, paletteRegistry]);
 
   // Focus follows the active pane — but never while something is layered over the
   // workspace. A pane holding focus under a dialog sends the dialog's keystrokes to
@@ -5594,9 +5588,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // paint and can be renamed by a stylesheet tidy that has no idea a test depends
       // on it.
       data-testid="pane-well"
-      // Which of the chrome's two wells this pane is on, as an attribute rather than as a
+      // Which of the two wells this pane is on, as an attribute rather than as a
       // colour, so a stylesheet can key a second well off it and nothing in this file has
-      // to know a second colour's name. No sheet the page loads reads it since phase 8. `undefined` and not
+      // to know a second colour's name. No sheet the page loads reads it. `undefined` and not
       // `false`, because React writes `data-alt-screen="false"` for the boolean and CSS
       // would match on it.
       data-alt-screen={altScreen || undefined}
@@ -5636,10 +5630,10 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         display: "flex",
         flexDirection: "column",
         // The well: zone 3's subject, and a bounded region rather than a patch of the
-        // same colour as the chrome around it. `--terminal` is theme-owned, so no
-        // palette can light this rectangle; under Graphite it now sits one step *above*
-        // `panel` and under Paper it is still a dark slab on a light page. Which of the
-        // chrome's two wells the property holds is `data-alt-screen`'s answer above.
+        // same colour as the page around it. `--terminal` is theme-owned, so no
+        // palette can light this rectangle; it is a dark slab on a light page under the
+        // light theme. Which of the two wells the property holds is `data-alt-screen`'s
+        // answer above.
         //
         // One well per pane, which is what "one scroll container per pane" means when a
         // tab is split: each pane is bounded on its own and the divider between two of
@@ -5648,18 +5642,17 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // **No corner and no resting border, and that is the v3 design rather than a
         // deletion.** `Tervin.dc.html:199` draws the well as the `<section>` that *is* the
         // centre column: filled with the design's own `--well`, no radius, no border, the strip
-        // ruled off the top of it and nothing else around it. What stood here was a
-        // radius-10 slab with a `--tervin-well-line` rim, and photographed at 1440x900 it
-        // read as a rounded panel floating in a column it was supposed to be. The rule
+        // ruled off the top of it and nothing else around it. A rounded slab with a rim
+        // read as a panel floating in a column it was supposed to be. The rule
         // above it is `.terminal-band`'s; the rules to either side are the Threads column's
         // and the dock's; the rule below is the composer's. Each boundary is drawn once, by
-        // the thing on the chrome side of it, which is the arrangement the design uses.
+        // the thing on the page side of it, which is the arrangement the design uses.
         //
         // `overflow: hidden` stays and is unrelated: it bounds the bars this file
         // positions against the pane, and it was load-bearing for the corner as well.
         //
         // The secure-input mark went with the border and is now
-        // `.terminal-surface[data-secure-input]` in `base.css` — an inset ring rather than
+        // `.terminal-surface[data-secure-input]` in `tervin/app.css` — an inset ring rather than
         // a border, for the reason `[data-file-drop]` and `[data-bell]` already give: a
         // border changes the box xterm measures its grid from, so a mark that came and went
         // would reflow the terminal and tell the shell it had been resized.
@@ -5744,7 +5737,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // `well-strip` because this is inside the well: it draws over the grid, in the
             // well's own material, and the command it carries is the same string the
             // terminal drew two lines up — so it takes the well's text colour rather than
-            // the chrome's, which under Paper is near-black. `well-mark` is the rest of
+            // the page's, which is near-black in the light theme. `well-mark` is the rest of
             // it: one 28px line at the grid's own face and size, which this bar used
             // to assemble out of a 3px padding and a 16px line-height.
             className="well-strip well-mark"
@@ -6010,7 +6003,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
  * top edge have to agree, and a stack of two strips of different heights reads as a
  * mistake. It arrived at 22 as `3 + 16 + 3`: a padding and a line box, written out at
  * four call sites, which is a number by accumulation rather than by decision, and is why
- * moving it used to mean editing five places. It is 28 with the Glow scale, which is the
+ * moving it used to mean editing five places. It is 28, which is the
  * rung the design gives the tightest control it draws.
  *
  * A number here rather than a measurement, because the sticky header has to be offset
@@ -6503,14 +6496,14 @@ function ScrollbackStrip({
               border: "none",
               background: "transparent",
               // The one thing that has to be said about the box rather than the ink.
-              // `input` in `base.css` is padded `10px 12px` for a form field, which in
+              // `input` in `tervin/app.css` is padded `10px 12px` for a form field, which in
               // this bar is 35px of control in a 22px line — the strip had no height of
               // its own, so opening the field grew it to 41px and the comment above
               // about "a 22px bar" was describing a bar that only existed while nobody
               // was searching. `.well-mark` pins the height now, so the padding goes.
               padding: 0,
               // What is being typed, so the well's text colour rather than the strip's
-              // secondary one — and the well's rather than the chrome's, because this
+              // secondary one — and the well's rather than the page's, because this
               // field is drawn on the well.
               color: "var(--terminal-foreground)",
               // The face comes down from `.well-mark` through `font: inherit`; only the
@@ -6602,8 +6595,8 @@ function AltScreenStrip({ command }: { command: string | null }) {
           // stops doing something it does the rest of the time, and a hairline would put
           // it at the same weight as the bars that report where the scroll is.
           //
-          // Ink out of the well and not out of the chrome, for the reason every mark in
-          // here takes the well's material: under Paper the chrome's ink is near-black
+          // Ink out of the well and not out of the page, for the reason every mark in
+          // here takes the well's material: in the light theme the page's ink is near-black
           // and this bar is drawn on a near-black rectangle.
           background: "var(--primary)",
           color: "var(--terminal)",
@@ -6711,9 +6704,9 @@ function ConnectionStrip({
       // Along the bottom, over the output rather than pushing it: the terminal's row
       // count is what the shell was told, and taking a row away would reflow it.
       //
-      // A well strip and not a chrome panel, even though the session behind it has
+      // A well strip and not a page panel, even though the session behind it has
       // ended: it is drawn inside the well's border, over whatever the last screen left
-      // there, and under Paper a chrome fill would put a light slab in the middle of the
+      // there, and in the light theme a page fill would put a light slab in the middle of the
       // dark rectangle. What ended is not a reason for the well to stop being the well.
       style={{
         position: "absolute",

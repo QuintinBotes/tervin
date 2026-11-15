@@ -51,6 +51,7 @@ import { act, cleanup, waitFor } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
+import { PAGE_CSS } from "./design/pagesheets.testkit";
 import * as api from "./lib/api";
 import { serialisePane } from "./components/TerminalPane";
 import { useWorkspace, type Pane } from "./lib/store";
@@ -61,58 +62,6 @@ import { toggleTerminalColumn } from "./surfaces/terminal/useTerminalSurface";
 type TabBarPosition = "top" | "bottom" | "left" | "right";
 
 /**
- * The shipped stylesheet, found from the working directory.
- *
- * Installed rather than imported: the claims below are about what the cascade actually
- * puts on an element, so the rules have to be the ones the app ships. Both candidates
- * are tried because vitest's root is `ui/` while the command is normally run from the
- * repository root.
- */
-function baseCss(): string {
-  for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`base.css was not found from ${process.cwd()}`);
-}
-
-/**
- * The Glow stylesheet, installed beside the base one.
- *
- * What the Terminal surface is composed from is Glow primitives, so their edges and fills
- * are declared there rather than in `base.css`. Reading only one of the two sheets would
- * make such an element look like one with no chrome at all, which is the answer this file
- * is here to tell apart from an element that deliberately paints nothing.
- */
-function glowCss(): string {
-  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`glow.css was not found from ${process.cwd()}`);
-}
-
-/**
- * The Terminal surface's own sheet, installed beside the other two.
- *
- * Zone 3 is this file's subject and part of zone 3's geometry is declared where the surface
- * that draws it lives — the band across the top of the centre column, and the `gap: 0` that
- * makes the three columns abut. Reading only the two shared sheets would leave `.row`'s 8px
- * gap standing in the cascade this file measures against, which is exactly the gutter the
- * v3 well was found floating in.
- */
-function terminalCss(): string {
-  for (const candidate of [
-    "ui/src/surfaces/terminal/terminal.css",
-    "src/surfaces/terminal/terminal.css",
-  ]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`terminal.css was not found from ${process.cwd()}`);
-}
-
-/**
  * A declared value with its one indirection followed.
  *
  * jsdom hands back the literal `var(--surface-pad)` for a property written as one; the
@@ -121,10 +70,9 @@ function terminalCss(): string {
  */
 function declared(el: Element, property: string): string {
   let value = getComputedStyle(el).getPropertyValue(property).trim();
-  // A chain rather than one hop: `--radius-card` is `--tervin-radius-card`, which
-  // `applyChrome` writes on the root. The bound is what stops a cycle in a stylesheet
-  // hanging the run, and an unresolvable name is returned as written so the assertion fails
-  // on the `var()` rather than on an empty string.
+  // A chain rather than one hop: a token may alias another. The bound is what stops a
+  // cycle in a stylesheet hanging the run, and an unresolvable name is returned as written
+  // so the assertion fails on the `var()` rather than on an empty string.
   for (let depth = 0; depth < 8; depth++) {
     const token = /^var\((--[\w-]+)\)$/.exec(value);
     if (!token) break;
@@ -142,7 +90,7 @@ function declared(el: Element, property: string): string {
  *
  * The first four are how an element says it has no chrome. The rest are CSS's own
  * initial values, and they appear because jsdom expands a shorthand into every longhand
- * it covers — `button { background: none; border: none }` in base.css arrives as two
+ * it covers — `button { background: none; border: none }` in tervin/app.css arrives as two
  * dozen declarations holding the defaults. Dropping them is what leaves the list holding
  * only what would actually paint.
  */
@@ -195,7 +143,7 @@ function chrome(el: Element): string[] {
   return found;
 }
 
-/** The `--tervin-…` name a declaration reads, or null for a literal. */
+/** The custom property a declaration reads, or null for a literal. */
 function tokenOf(declaration: string | undefined): string | null {
   if (!declaration) return null;
   const match = /var\((--[\w-]+)\)/.exec(declaration);
@@ -280,7 +228,7 @@ beforeAll(() => {
   // Wide enough that nothing collapses; width is 15.8's question, not this one.
   setWindowWidth(1400);
   const sheet = document.createElement("style");
-  sheet.textContent = `${baseCss()}\n${glowCss()}\n${terminalCss()}`;
+  sheet.textContent = PAGE_CSS;
   document.head.append(sheet);
 });
 
@@ -322,14 +270,16 @@ describe("the sidebar and the floor, and the asymmetry between them", () => {
    * `panel2`. The list is the fills; the assertion is that no edge names one.
    */
   const FILL_TOKENS = [
-    "--tervin-bg",
-    "--tervin-panel",
-    "--tervin-raised",
-    "--tervin-overlay",
-    "--tervin-hover",
-    "--tervin-block-hover",
-    "--tervin-well",
-    "--tervin-well-raised",
+    "--background",
+    "--card",
+    "--popover",
+    "--muted",
+    "--secondary",
+    "--accent",
+    "--sidebar",
+    "--sidebar-accent",
+    "--terminal",
+    "--terminal-card",
   ];
 
   it("draws_no_band_over_the_surface_area_and_none_under_the_well", async () => {
@@ -372,8 +322,8 @@ describe("the sidebar and the floor, and the asymmetry between them", () => {
     const { side } = zones();
 
     // What this can see is narrower than it was over the top bar and is said rather than
-    // implied: an inline style, and a rule in the three old sheets that reaches something
-    // the sidebar draws out of the old vocabulary. A Tailwind utility is in neither.
+    // implied: an inline style, and a rule in the page's own sheets that reaches something
+    // the sidebar draws by class name. A Tailwind utility is in neither.
     const offenders: string[] = [];
     for (const el of [side, ...Array.from(side.querySelectorAll("*"))]) {
       for (const declaration of chrome(el)) {
@@ -387,7 +337,7 @@ describe("the sidebar and the floor, and the asymmetry between them", () => {
     expect(
       offenders,
       `A control in the sidebar outlines itself in a fill token. \`.btn\` already ` +
-        `borders \`--tervin-line\`, so an override to a fill is a control asking to have ` +
+        `borders \`--border\`, so an override to a fill is a control asking to have ` +
         `no outline without saying so.`,
     ).toEqual([]);
   });
@@ -855,9 +805,6 @@ describe("zone 3, the terminal canvas", () => {
     // rule each neighbour already carries — `.terminal-band`'s `border-bottom` above, the
     // Threads column's `border-right` and the dock's `border-left` beside it, the
     // composer's `border-top` below. Each edge drawn once, by the chrome side of it.
-    // `--tervin-well-line` did not go with it; it is still the well's boundary with the
-    // chrome wherever one is drawn, and four readers still draw one: the command echo, the
-    // ANSI swatch, and the palette editor in each of its two places.
     expect(declared(well, "border-radius")).toBe("");
     expect(well.style.border).toBe("");
     expect(well.style.borderRadius).toBe("");
@@ -1063,7 +1010,7 @@ describe("the terminal's own stack, which used to be a frame", () => {
     // reason the frame's departure did not quietly cost this claim.
     await mountApp();
     const stack = document.querySelector<HTMLElement>('[data-testid="terminal-stack"]')!;
-    const sheet = `${baseCss()}\n${glowCss()}`.replace(/\/\*[\s\S]*?\*\//g, "");
+    const sheet = PAGE_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
 
     const classes = new Set<string>();
     for (let el: HTMLElement | null = stack; el; el = el.parentElement) {
@@ -1074,9 +1021,11 @@ describe("the terminal's own stack, which used to be a frame", () => {
     for (const name of classes) {
       const rule = new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`).exec(sheet);
       if (!rule) continue;
-      for (const property of ["filter:", "transform:", "opacity:"]) {
-        expect(rule[1]!, `.${name} declares ${property} on the terminal's own chain`).not.toContain(
-          property,
+      // A property at the start of a declaration, so `--live-filter:` on `.dark` is a token
+      // and not the property.
+      for (const property of ["filter", "transform", "opacity"]) {
+        expect(rule[1]!, `.${name} declares ${property} on the terminal's own chain`).not.toMatch(
+          new RegExp(`(^|[;{])\\s*${property}\\s*:`),
         );
       }
     }

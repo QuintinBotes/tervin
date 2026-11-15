@@ -1,9 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * A running terminal follows the chrome sync chose, and keeps its own palette.
+ * A running terminal follows the theme the system chose, and keeps its own palette.
  *
- * The half of "follow the system" that is easiest to leave behind. The chrome is drawn
+ * The half of "follow the system" that is easiest to leave behind. The window is drawn
  * from CSS custom properties and follows the moment `App.tsx` re-runs; a pane is drawn
  * by xterm from an object pushed into it, so a pane that was never told would keep the
  * old well while everything around it went light — and it would look like a rendering
@@ -13,8 +13,8 @@
  * colours belong to the palette, which the OS has no business in: a user whose room gets
  * dark must not watch powerlevel10k change colour. So both claims are here: the well
  * follows, the palette does not. Since spec 048 the well is the theme's `--terminal`,
- * selected by the `dark` class `App` sets from the chrome sync resolves to, so the pane
- * is mounted under a stand-in for that one effect.
+ * selected by the `dark` class `App` sets through `applyTheme`, so the pane is mounted
+ * under that one effect.
  *
  * Asserted off a real `Terminal`, opened: the well through the background colour xterm's
  * DOM renderer writes onto the viewport, and the palette through the colour object the
@@ -33,9 +33,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { useLayoutEffect } from "react";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import * as api from "../lib/api";
-import { DEFAULT_APPEARANCE, activeChromeId, useWorkspace } from "../lib/store";
+import { DEFAULT_APPEARANCE, applyTheme, themeIsDark, useWorkspace } from "../lib/store";
 import { TerminalPane, paneObservability, paneRenderedColours } from "./TerminalPane";
-import { PAPER_CHROME_ID, applyChrome, findChrome, findPalette } from "../design/themes";
+import { findPalette } from "../design/themes";
 import { THEME_CSS, installThemeSheet, terminalPainted } from "../design/themesheet.testkit";
 
 const PANE = "pane_themesync";
@@ -93,7 +93,6 @@ beforeEach(() => {
       ...DEFAULT_APPEARANCE,
       theme: "system",
       themeId: "ember",
-      chromeId: PAPER_CHROME_ID,
     },
     systemAppearance: "dark",
     panes: {
@@ -115,14 +114,11 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-/** `App`'s chrome effect and nothing else of `App`, around one pane. */
-function UnderTheChrome() {
+/** `App`'s theme effect and nothing else of `App`, around one pane. */
+function UnderTheTheme() {
   const appearance = useWorkspace((s) => s.appearance);
   const system = useWorkspace((s) => s.systemAppearance);
-  useLayoutEffect(() => applyChrome(findChrome(activeChromeId(appearance, system))), [
-    appearance,
-    system,
-  ]);
+  useLayoutEffect(() => applyTheme(appearance, system), [appearance, system]);
   return <TerminalPane paneId={PANE} active onFocus={() => {}} />;
 }
 
@@ -134,15 +130,12 @@ const DARK = (() => {
 })();
 
 describe("a pane under a theme that follows the system", () => {
-  it("takes_its_well_from_the_chrome_the_system_is_on_rather_than_the_stored_one", async () => {
-    const view = render(<UnderTheChrome />);
+  it("takes_its_well_from_the_theme_the_system_is_on", async () => {
+    const view = render(<UnderTheTheme />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
 
     const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
-    // The dark theme's terminal, because the system is dark and Glow is the chrome sync
-    // resolves dark to. Not Paper's light one, which is what the record holds for when
-    // sync is off: a pane whose well came from `chromeId` would sit apart from the
-    // workspace around it, which reads as a rendering fault.
+    // The dark theme's terminal, because the theme is System and the system is dark.
     expect(viewport.style.backgroundColor).toBe(DARK);
     expect(viewport.style.backgroundColor).toBe(terminalPainted());
     // And the palette is the picker's, untouched by any of that.
@@ -150,7 +143,7 @@ describe("a pane under a theme that follows the system", () => {
   });
 
   it("repaints_in_place_when_the_system_changes_under_it", async () => {
-    const view = render(<UnderTheChrome />);
+    const view = render(<UnderTheTheme />);
     await waitFor(() => expect(paneObservability(PANE)).toEqual({ kind: "observed" }));
     const viewport = view.container.querySelector(".xterm-scrollable-element") as HTMLElement;
 
@@ -158,9 +151,9 @@ describe("a pane under a theme that follows the system", () => {
     // passes it on.
     act(() => useWorkspace.getState().observeSystemAppearance("light"));
 
-    expect(findChrome(activeChromeId(useWorkspace.getState().appearance, "light")).id).toBe(
-      PAPER_CHROME_ID,
-    );
+    // Only the observation moved: the record is unchanged, so what re-themes the pane is
+    // the theme it resolves to.
+    expect(themeIsDark(useWorkspace.getState().appearance.theme, "light")).toBe(false);
     await waitFor(() => expect(viewport.style.backgroundColor).not.toBe(DARK));
     expect(viewport.style.backgroundColor).toBe(terminalPainted());
     // The prompt did not move with it. This is the failure the split exists to prevent:

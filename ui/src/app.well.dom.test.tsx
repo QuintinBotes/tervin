@@ -9,7 +9,7 @@
  * could still paint the box *behind* the well out of `--tervin-well` itself, or out of a
  * literal, and the ordering would be true of the palette and false of the screen. So the
  * well is found in the rendered tree and every ancestor that paints anything is walked,
- * resolved through the properties `applyChrome` wrote on the root, and measured.
+ * resolved through the theme tokens on the root, and measured.
  *
  * **What is measured changed when the design gained a second well, and this is where the
  * mounted half of that was decided.** The claim used to be *nothing behind the well is as
@@ -21,7 +21,7 @@
  *
  * The second claim is the one 20.4 made structurally and this one makes observably: a
  * palette cannot light the well, because the colour xterm.js is handed for its background
- * is the theme's `--terminal` (spec 048) and every palette is drawn on it. Fifteen palettes, every chrome, read
+ * is the theme's `--terminal` (spec 048) and every palette is drawn on it. Fifteen palettes, both themes, read
  * off the viewport xterm painted.
  *
  * What jsdom cannot do, said plainly: it applies no stylesheet — `css` is off in
@@ -35,14 +35,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
-import { useWorkspace } from "./lib/store";
-import { CHROMES, GRAPHITE_CHROME_ID, PALETTES } from "./design/themes";
+import { useWorkspace, type Theme } from "./lib/store";
+import { PALETTES } from "./design/themes";
 
-/**
- * The chromes a theme still puts on screen. Since spec 048 the window is Light or Dark,
- * which apply Paper and Glow; Graphite is no longer reachable and has no well to measure.
- */
-const REACHED = CHROMES.filter((c) => c.id !== GRAPHITE_CHROME_ID);
+/** The two themes a window is drawn in. System resolves to one of them. */
+const THEMES: Theme[] = ["dark", "light"];
 import { isHexColor, relativeLuminance } from "./design/contrast";
 import { toggleScrollback } from "./components/TerminalPane";
 import { installThemeSheet, terminalPainted } from "./design/themesheet.testkit";
@@ -85,14 +82,14 @@ const BG_UTILITY =
 /** Every `var(--name)` anywhere inside a value, including inside a shorthand or a mix. */
 const TOKENS = /var\(\s*(--[A-Za-z0-9_-]+)/g;
 
-/** What `applyChrome` wrote for a property, read back off the root it wrote it on. */
+/** A token's value on the root: inline if written there, else `theme.css`'s. */
 function applied(name: string): string {
-  // The chrome's own properties are written inline on the root; the redesign's tokens
-  // (`--terminal`, spec 048) are `theme.css`'s, selected by the root's `dark` class.
+  // The redesign's tokens (`--terminal`, spec 048) are `theme.css`'s, selected by the
+  // root's `dark` class.
   const value =
     document.documentElement.style.getPropertyValue(name).trim() ||
     getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  if (!value) throw new Error(`${name} is neither a property applyChrome wrote nor a theme token`);
+  if (!value) throw new Error(`${name} is not a theme token on the root`);
   return value;
 }
 
@@ -158,10 +155,10 @@ function viewportBackground(): string {
 }
 
 describe("the well against the workspace behind it", () => {
-  for (const chrome of REACHED) {
-    it(`the_well_is_the_terminal_surface_and_the_darkest_thing_in_the_dark_${chrome.id}`, async () => {
+  for (const theme of THEMES) {
+    it(`the_well_is_the_terminal_surface_and_the_darkest_thing_when_dark_under_${theme}`, async () => {
       await mountApp();
-      act(() => useWorkspace.getState().setAppearance({ theme: chrome.appearance }));
+      act(() => useWorkspace.getState().setAppearance({ theme }));
 
       // The pane paints the theme's `--terminal` since spec 048, light under the light
       // theme and the darkest surface under the dark one; it was the chrome's own well.
@@ -186,7 +183,7 @@ describe("the well against the workspace behind it", () => {
       // The owner's rule, at the level of the rendered stack: in the dark theme the
       // terminal is the darkest surface, so everything painted behind it is lighter. The
       // old floor here was the alt-screen well, which the redesign retired.
-      if (chrome.appearance === "dark") {
+      if (theme === "dark") {
         for (const surface of behind) {
           expect(
             relativeLuminance(surface.colour),
@@ -210,13 +207,13 @@ describe("the well against the workspace behind it", () => {
   it("no_palette_moves_the_colour_xterm_paints_the_well", async () => {
     await mountApp();
 
-    for (const chrome of REACHED) {
-      act(() => useWorkspace.getState().setAppearance({ theme: chrome.appearance }));
+    for (const theme of THEMES) {
+      act(() => useWorkspace.getState().setAppearance({ theme }));
       for (const palette of PALETTES) {
         act(() => useWorkspace.getState().setAppearance({ themeId: palette.id }));
         expect(
           viewportBackground(),
-          `${palette.name} moved the well under ${chrome.name}. The background belongs to ` +
+          `${palette.name} moved the well under the ${theme} theme. The background belongs to ` +
             `the theme's \`--terminal\`: four of these palettes were drawn for a light page, ` +
             `and a palette able to carry its own background would put that page in the ` +
             `middle of the workspace.`,

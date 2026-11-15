@@ -32,11 +32,10 @@ export function Mark({ size = 20 }: { size?: number }) {
       width={size}
       height={size}
       viewBox="0 0 512 512"
-      // Decorative, at both places it is drawn. In the identity menu's footer the sentence
-      // beside it says the product's name, and in the top bar's lockup the word beside it
-      // *is* the name and the button's whole text, so a label here would announce the
-      // product twice. A call site that ever draws the mark on its own has to give it a
-      // name, because this does not.
+      // Decorative. In the sidebar's lockup the word beside it *is* the name, so a label
+      // here would announce the product twice, and in the collapsed rail the sidebar wraps
+      // it in an element that carries the name. A call site that ever draws the mark on its
+      // own has to give it a name, because this does not.
       aria-hidden="true"
       data-slot="mark"
       className="block flex-none"
