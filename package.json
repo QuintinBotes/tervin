@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "screens": "node scripts/screens.mjs",
     "typecheck": "pnpm typecheck:ui && pnpm typecheck:e2e",
     "typecheck:ui": "tsc --noEmit",
     "typecheck:e2e": "tsc -p tests/e2e/tsconfig.json --noEmit",
