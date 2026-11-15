@@ -357,8 +357,10 @@ export function neighbour(rects: PaneRect[], from: string, dir: PaneDirection): 
   const origin = rects.find((r) => r.paneId === from);
   if (!origin) return null;
   const sideways = dir === "left" || dir === "right";
-  const along = (r: PaneRect) => (sideways ? [r.x, r.x + r.w] : [r.y, r.y + r.h]) as const;
-  const across = (r: PaneRect) => (sideways ? [r.y, r.y + r.h] : [r.x, r.x + r.w]) as const;
+  const along = (r: PaneRect): [number, number] =>
+    sideways ? [r.x, r.x + r.w] : [r.y, r.y + r.h];
+  const across = (r: PaneRect): [number, number] =>
+    sideways ? [r.y, r.y + r.h] : [r.x, r.x + r.w];
   const [start, end] = along(origin);
   const [low, high] = across(origin);
   const centre = (low + high) / 2;
