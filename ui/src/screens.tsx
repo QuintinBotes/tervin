@@ -37,7 +37,11 @@ type Scenario = {
 };
 
 type Command = { cmd: string; out: string; exit: number | null; ms: number };
-type Transcript = { cwd: string; branch: string; commands: Command[] };
+/**
+ * `agent` is what the pane's Thread runs in its own subprocesses, which never touch the PTY:
+ * `AgentBlocks` reports each as a Block with the pane id `thread:<id>` (spec 049, US7).
+ */
+type Transcript = { cwd: string; branch: string; commands: Command[]; agent?: Command[] };
 
 const NOW = Date.now();
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -58,7 +62,10 @@ const API_PANE: Transcript = {
     { cmd: "git status --short", out: " M src/checkout/retry.ts\n M tests/checkout.test.ts", exit: 0, ms: 100 },
     {
       cmd: "npm test",
+      // 45 lines, as the design's "Show 41 more lines" implies: the suites that passed,
+      // then the four lines `Main.html` draws.
       out: [
+        ...Array.from({ length: 41 }, (_, i) => `${GREEN}PASS${OFF} tests/suite-${String(i + 1).padStart(2, "0")}.test.ts`),
         `${RED}FAIL tests/checkout.test.ts${OFF}`,
         "  \u00d7 retries a declined card once (5012 ms)",
         `    ${DIM}Timeout: exceeded 5000 ms waiting for payment mock${OFF}`,
@@ -82,6 +89,8 @@ const API_PANE: Transcript = {
       ms: 180_000,
     },
   ],
+  // `Main.html`'s nested card: claude-1 running the checkout tests, six seconds in.
+  agent: [{ cmd: "npm test -- checkout", out: "RUNS tests/checkout.test.ts", exit: null, ms: 6000 }],
 };
 
 const API_WAITING: Transcript = {
@@ -504,6 +513,10 @@ async function play(pane: (typeof spawned)[number]): Promise<void> {
   }
   for (const [i, c] of transcript.commands.entries()) {
     if (c.exit !== null) await emit("block://finished", summary(backendId, transcript, c, i, true));
+  }
+  for (const [i, c] of (transcript.agent ?? []).entries()) {
+    const agent = { ...summary(`thread:${THREADS.claude1}`, transcript, c, i, c.exit !== null), id: `agent_b${i}`, thread_id: THREADS.claude1 };
+    await emit(c.exit === null ? "block://started" : "block://finished", agent);
   }
 }
 

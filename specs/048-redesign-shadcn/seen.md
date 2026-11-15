@@ -304,11 +304,9 @@ saves a rule.
 
 ### Not matched until spec 049
 
-`Main.png` draws a command's output folded behind "Show 41 more lines" and an agent's steps
-as cards nested inside its command's card. Neither is drawn: the cards are still xterm
-decorations over the grid (Option A), and the owner moved real DOM cards to spec 049.
-`BlockSummary` carries no rule name, so "allowed by your rule npm test*" is not drawn on a
-card either.
+Superseded 2026-11-15 by "Spec 049: finished commands as cards" at the end of this file. The
+fold and the finished cards are drawn; the nesting is drawn once the agent's command finishes.
+`BlockSummary` still carries no rule name, so "allowed by your rule npm test*" is not drawn.
 
 ### Not seen (T058)
 
@@ -1117,3 +1115,43 @@ Tests rewritten, none deleted:
   reason; `geometry.test.ts` scans seven files in `surfaces/agents/` (was six).
 - **Not seen:** the panel beside an open inspector, and the well's column count with the panel
   open at 1280 px.
+
+## Spec 049: finished commands as cards (2026-11-15)
+
+Rendered with `pnpm screens Main TerminalSplit Approval ApprovalLight Narrow Wide` and read
+beside each design PNG.
+
+- **Main.** `git status --short` and `npm test` are DOM cards: border on four sides, 8px corner,
+  header band, padded body, 10px apart, `✓ exit 0 · 0.1 s` and `✕ exit 1 · 8.4 s`. `npm test`
+  prints 45 lines in the harness (41 passing suites, then the design's four lines) and shows its
+  last four and "Show 41 more lines", as the design does. The running `claude` card is form A in
+  the grid (Q6). The pane header reads "claude-code · Running · 1 command running": the
+  harness now reports the agent's `npm test -- checkout` as `AgentBlocks` would, with the pane
+  id `thread:thr_claude_1`.
+- **Approval, ApprovalLight, Narrow.** `git rebase main` and `npm test -- checkout` are cards
+  above the prompt and clear of the approval card. A first render drew them over the approval
+  card: `anchorToBottom` compared rows and skipped the pixel height that changed when the
+  grid was refit. It compares pixels now.
+- **TerminalSplit, Wide.** The same cards in each pane of the split.
+- **"Copy output"** is drawn on hover or keyboard focus only; the design's header has no action.
+
+Not seen: the real window (WKWebView paint, the `webgl` rung), a daemon reattach, `less`,
+`htop`, `vim` and Claude Code's own interface in a pane that releases, and a pointer selection.
+
+Tests rewritten, none deleted:
+
+- `components/terminal-blockcards.dom.test.tsx` runs its 32 pairing claims with the release held
+  (`holdReleases`, `terminal/history.ts`). They read finished cards off the grid, where the
+  release no longer leaves them; the pairing they hold is what the release binds a card to its
+  record by. The file gained three claims run on the shipped path:
+  `pairs_each_released_card_with_its_own_record_when_a_burst_precedes_the_events`,
+  `a_release_never_resizes_the_pty`, and
+  `the_grid_box_is_as_tall_as_its_rows_in_use_and_the_terminal_keeps_its_size`.
+- `app.blocknav.dom.test.tsx`: `moves_by_one_command_rather_than_by_a_fixed_number_of_lines`
+  now expects no sticky header after one ⌘↑, since the command above is a card and not grid
+  rows, and the `cargo build` card focused after a second ⌘↑.
+  `moves_forward_to_the_next_command_and_stops_at_the_last_one` now expects ⌘↓ from the
+  newest card to return the keyboard to the grid, and nothing said past the last command.
+- `terminal/spike049.dom.test.ts` drives the shipped `attachHistory` through an adapter of the
+  spike's shape; its six assertions are unchanged.
+

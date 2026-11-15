@@ -13,8 +13,27 @@
 import { existsSync, readFileSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { Terminal } from "@xterm/xterm";
-import { attachRelease, type ReleasedCard } from "./history";
+import { attachHistory, historyCards, listenForMarks, subscribeHistory } from "./history";
 import type { CardRow } from "./wellc";
+
+/** The spike's shape of a release, over the shipped history: the n-th `C` and its rows. */
+interface ReleasedCard {
+  block: number | null;
+  lines: CardRow[];
+}
+
+function attachRelease(term: Terminal, onRelease: (cards: ReleasedCard[]) => void, clear: () => void): void {
+  const id = `spike-${Math.random()}`;
+  const history = attachHistory(id, term, clear);
+  let seen = 0;
+  subscribeHistory(() => {
+    const all = historyCards(id);
+    if (all.length <= seen) return;
+    onRelease(all.slice(seen).map((c) => ({ block: c.ordinal, lines: [...c.prompt, ...c.lines] })));
+    seen = all.length;
+  });
+  listenForMarks(term, history);
+}
 
 // Both candidates because vitest's root is `ui/` and the command is usually run from the root.
 const SESSION = new Uint8Array(

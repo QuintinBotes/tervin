@@ -171,6 +171,10 @@ import { ROLE_ICONS, type Role } from "../design/tervin/roles";
 import { watchFrontTrims } from "../terminal/fronttrim";
 import { disposePathsOn, refreshPaths } from "../terminal/pathdecorations";
 import { BlockHeader } from "../terminal/BlockHeader";
+import { agentBlocks, attachHistory, subscribeHistory, type PaneHistory } from "../terminal/history";
+import { runningAgentCommands } from "../terminal/nesting";
+import { cardsAsAnsi } from "../terminal/historyansi";
+import { HistoryColumn, followBottom } from "../terminal/HistoryColumn";
 import { PaneHeader } from "../design/tervin/PaneHeader";
 import { PaneApproval } from "../design/tervin/ApprovalCard";
 import {
@@ -432,6 +436,11 @@ function releaseUnpairedEnds(ends: EndChannel): number {
 interface Handles {
   term: Terminal;
   fit: FitAddon;
+  /**
+   * This pane's finished commands, released out of the grid into cards at each prompt mark
+   * (spec 049). Fed from the OSC 133 handler and the pairing below; `HistoryColumn` draws it.
+   */
+  history: PaneHistory;
   /**
    * Null until the first search touches this pane. The addon is attached by
    * `searchAddonFor`, from a module that is only fetched once a search opens —
@@ -730,6 +739,13 @@ interface ScrollbackView {
 }
 
 const handlesByPane = new Map<string, Handles>();
+
+/**
+ * Each pane's card column, by pane id rather than on the handles: the column mounts with the
+ * component and `anchorToBottom` runs from the terminal's own callbacks, which outlive a move
+ * between tabs while the component on either side does not.
+ */
+const columnsByPane = new Map<string, HTMLDivElement>();
 
 /**
  * How long the pane border stays marked after a bell, in milliseconds.
@@ -1967,7 +1983,9 @@ export function serialisePane(paneId: string, lines = 2000): string | null {
   const handles = handlesByPane.get(paneId);
   if (!handles || handles.disposed) return null;
   try {
-    return handles.serialize.serialize({ scrollback: lines });
+    // The cards first, as the terminal output they were read from, so a relaunch restores the
+    // finished commands as well as the grid; they are no longer in the buffer to serialise.
+    return cardsAsAnsi(handles.history.cards(), lines) + handles.serialize.serialize({ scrollback: lines });
   } catch {
     // Serialising is a convenience, and a renderer in an odd state must not be able to
     // stop the session from being saved at all.
@@ -2003,6 +2021,8 @@ export function clearPane(paneId: string): void {
   // `draws_no_card_for_a_running_block_whose_rows_the_pane_was_cleared_of` holds it.
   disposeCardsOn(handles.term);
   handles.term.clear();
+  // ⌘K takes the finished commands' cards with it. The Blocks stay in History.
+  handles.history.removeCards();
 }
 
 /**
@@ -2177,10 +2197,34 @@ export function goToBlock(paneId: string, forward: boolean): BlockNavOutcome {
   // as an empty pane rather than as a missing hook: there is no evidence of either.
   if (!handles || handles.disposed) return { kind: "no-marks" };
 
+  // The finished commands are cards above the grid (spec 049), so the walk goes through
+  // them: from the grid's first command up into the newest card, card by card, and from
+  // the newest card down into the grid again.
+  const cards = [...(columnsByPane.get(paneId)?.querySelectorAll<HTMLElement>(":scope > article") ?? [])];
+  const focus = document.activeElement;
+  const on = cards.findIndex((card) => card === focus || card.contains(focus));
+  if (on >= 0) {
+    const next = cards[on + (forward ? 1 : -1)];
+    if (next) {
+      // Focusing scrolls the card into view.
+      next.focus();
+    } else if (forward) {
+      handles.term.focus();
+    } else {
+      return { kind: "at-end" };
+    }
+    return { kind: "moved" };
+  }
+
   const lines = handles.marks.map((m) => m.marker.line);
   const target = nextMarkLine(lines, handles.term.buffer.active.viewportY, forward);
   if (target !== null) {
     handles.term.scrollToLine(target);
+    return { kind: "moved" };
+  }
+  const newest = cards[cards.length - 1];
+  if (!forward && newest) {
+    newest.focus();
     return { kind: "moved" };
   }
 
@@ -3491,6 +3535,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       handles = {
         term,
         fit,
+        // `clearPane`'s order: form A's decorations go before the rows they are anchored to.
+        history: attachHistory(paneId, term, () => {
+          disposeCardsOn(term);
+          term.clear();
+        }),
         // Attached by the first search to touch this pane; see the lazy-addons section.
         search: null,
         serialize,
@@ -3743,6 +3792,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // local shell's history cannot reappear inside an SSH session.
         const saved = await api.scrollbackLoad(restoreKey, program ?? null);
         if (!saved || handles.disposed) return;
+        // One card at the first prompt, named for where it came from (spec 049, Q2's default).
+        handles.history.markSource("restore");
         term.write(saved);
         // Said plainly, because a restored screen is indistinguishable from a live one
         // and someone could otherwise believe a command is still running.
@@ -3786,6 +3837,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // Whether this is the mid-session offer rather than a restore at launch. Read
       // before the round trip, because taking the session back is what clears it.
       const wasLost = Boolean(pane?.supervisorLost);
+      // A replay's marks were read the first time round and have no events coming, so none
+      // of them releases a card; the replay becomes one card at the next real prompt.
+      handles.history.suspend();
       try {
         const response = await api.ptyAttach(
           sessionId,
@@ -3818,7 +3872,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
             // after the replay and before the banner below. Same mechanism, same reason,
             // as the `block://started` handler.
             term.write("", () => {
-              if (!handles.disposed) forgetBlockStarts();
+              if (handles.disposed) return;
+              forgetBlockStarts();
+              handles.history.resume("replay");
             });
             term.write(reattachedBanner(boundary));
           },
@@ -3831,6 +3887,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           reportNotTakenBack(
             "the supervisor still remembers this session and watched it finish",
           );
+          handles.history.resume(null);
           return false;
         }
         handles.backendPaneId = response.pane_id;
@@ -3861,6 +3918,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       } catch (e) {
         void api.uiLog("info", `pane ${paneId} could not be reattached: ${String(e)}`);
         reportNotTakenBack(String(e));
+        handles.history.resume(null);
         return false;
       } finally {
         // The other edge of the loss, and it is asked on every outcome rather than only
@@ -4224,12 +4282,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         }
         below = Math.max(0, term.rows - 1 - used);
       }
-      if (below === anchoredBelow) return;
+      // Pixels, read off the screen's own height: a percentage `top` resolves to nothing
+      // against `.xterm`, whose height is its content's. Compared as pixels and not as rows:
+      // on a resize the row count moves before the screen's height does, and a comparison
+      // of rows alone kept the stale height until the next change of count.
+      const px = (below * screen.clientHeight) / term.rows;
+      const column = columnsByPane.get(paneId);
+      if (below === anchoredBelow && (!column || column.dataset.px === String(px))) return;
       anchoredBelow = below;
       screen.style.position = "relative";
-      // Pixels, read off the screen's own height: a percentage `top` resolves to nothing
-      // against `.xterm`, whose height is its content's.
-      screen.style.top = below === 0 ? "" : `${(below * screen.clientHeight) / term.rows}px`;
+      screen.style.top = below === 0 ? "" : `${px}px`;
+      // The finished commands take the rows the grid is not using (spec 049,
+      // `HistoryColumn.tsx`). Written here and never through React: this runs per render.
+      if (column) {
+        column.dataset.rows = String(below);
+        column.dataset.px = String(px);
+        column.style.height = `${px}px`;
+        column.hidden = below === 0;
+        followBottom(column);
+      }
     };
     const anchorRenderSub = term.onRender(anchorToBottom);
     const anchorBufferSub = term.buffer.onBufferChange(anchorToBottom);
@@ -4297,6 +4368,8 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       ordinal: number,
     ): void {
       if (handles.disposed) return;
+      // The card for this command, if it has been released already, takes its record now.
+      handles.history.bind(ordinal, block);
       // Which command this Block is, recorded before anything is judged: a Block with no row
       // still has an ordinal, and a finish event routed through it then finds no card and
       // draws nothing, which is the answer. Without it that finish waits for the life of the
@@ -4497,6 +4570,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
      */
     function drawBlockFinish(block: api.BlockSummary, at: MarkedRow | null): void {
       if (handles.disposed) return;
+      handles.history.finish(block);
       const marker =
         at && at.onNormalBuffer && !at.marker.isDisposed && at.marker.line >= 0
           ? at.marker
@@ -4988,6 +5062,9 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         // this one, which is what `builder.rs`'s `start_command` does before it opens the
         // next Block. Counted first, so the two queues stay in the order the builder emits.
         if (handles.markedCommandOpen) recordBlockEndRow();
+        // The ordinal the start channel is about to give this command, which is what the
+        // card is matched to its record by when `block://started` pairs.
+        handles.history.commandStart(handles.startPairing.marked);
         recordBlockStartRow();
         handles.markedCommandOpen = true;
         return false;
@@ -5008,7 +5085,12 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       if (data.startsWith("A")) {
         if (handles.markedCommandOpen) recordBlockEndRow();
         handles.markedCommandOpen = false;
-        return false;
+        // The release (spec 049): every row above this prompt goes into cards, then the grid
+        // is cleared, here, before the bytes after the mark are parsed. After the end row
+        // above is recorded, so the end channel counts this command whatever the clear does
+        // to its marker. A promise while a large release reads in slices: xterm holds the
+        // parser on it, so nothing after the mark lands until the cards hold the rows.
+        return handles.history.promptStart();
       }
       // `B` and nothing else, by the same first-character rule the arms above use and for
       // the same reason: the readers of these marks must not disagree about what one is.
@@ -5305,6 +5387,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // cards too; this is the branch where the terminal itself is about to be disposed.
       disposeCardsOn(term);
       disposePathsOn(term);
+      handles.history.dispose();
       // Held image-gate bytes go with the pane: an addon fetch resolving after this
       // must find nothing to write into a disposed terminal.
       handles.images.dispose();
@@ -5653,6 +5736,25 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
           // bar bleed three pixels into the pane's padding.
           style={{ width: "100%", height: "100%", display: "flex", minHeight: 0 }}
         />
+
+        {/*
+          The finished commands, in the rows above the prompt that the grid is not using
+          (spec 049). Positioned over the grid's empty rows rather than beside the grid, so
+          the terminal keeps its size; `anchorToBottom` writes the height.
+        */}
+        {/* The pane's own face and size, which the grid draws in. */}
+        <div style={{ fontSize, fontFamily: "var(--tervin-font-mono)" }}>
+          <HistoryColumn
+            paneId={paneId}
+            onEscape={() => handlesByPane.get(paneId)?.term.focus()}
+            columnRef={(el) => {
+              if (el) columnsByPane.set(paneId, el);
+              else if (columnsByPane.get(paneId)?.isConnected === false) columnsByPane.delete(paneId);
+              // A column that mounts after the grid has drawn gets its height at once.
+              if (el) handlesByPane.get(paneId)?.term.refresh(0, 0);
+            }}
+          />
+        </div>
 
         {/*
           The Block cards' headers, drawn into elements xterm owns.
@@ -6012,6 +6114,9 @@ function PaneHead({
 
   const isolation = isolationOf(thread);
   const mode = modeOf(thread);
+  // The agent's own commands still running, counted rather than drawn (spec 049, Q6).
+  const agentRuns = useSyncExternalStore(subscribeHistory, agentBlocks);
+  const commands = threadId ? runningAgentCommands(agentRuns, new Set([threadId])) : 0;
   const agent = (() => {
     if (!thread) return null;
     const { note, enforceable } = agentNote(thread, pending);
@@ -6019,6 +6124,7 @@ function PaneHead({
       name: thread.runtimeId,
       state: agentGlyph(thread, pending),
       observed: !enforceable,
+      commands,
       isolation: isolation?.tier ?? null,
       title: [
         note,

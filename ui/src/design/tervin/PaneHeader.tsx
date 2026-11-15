@@ -39,6 +39,12 @@ export interface PaneHeaderAgent {
   isolation: string | null;
   title: string;
   onOpen: (() => void) | null;
+  /**
+   * Commands the agent is running now, which are counted here and not drawn: a card inside
+   * the live grid would take rows from the agent's own interface (spec 049, Q6's default).
+   * They nest in its card when the command that launched it finishes.
+   */
+  commands?: number;
 }
 
 export function PaneHeader({
@@ -212,6 +218,12 @@ function AgentState({ agent }: { agent: PaneHeaderAgent }) {
         agent.name
       )}
       {agent.observed && <span className="text-terminal-muted">{" · "}{t("glyph.observed")}</span>}
+      {(agent.commands ?? 0) > 0 && (
+        <span className="text-terminal-muted" data-testid="pane-head-agent-commands">
+          {" · "}
+          {t("paneHead.agentCommands", { n: agent.commands ?? 0 })}
+        </span>
+      )}
       {agent.isolation && (
         <span className="text-terminal-muted" data-testid="pane-head-isolation">
           {" · "}

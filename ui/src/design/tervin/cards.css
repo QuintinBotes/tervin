@@ -71,3 +71,47 @@
     box-shadow: var(--live-glow);
   }
 }
+
+/*
+ * The finished commands' column (spec 049, `terminal/HistoryColumn.tsx`): the rows above the
+ * prompt that the grid is not using. Positioned over the grid's own box, from the top of the
+ * well's padding, inset 12px each side as the design's well is (`Main.html`, `padding:12px`),
+ * which is a little wider than the grid's own text. Its height is written by `anchorToBottom`
+ * and starts at none, so a pane that has released nothing draws nothing here.
+ */
+@layer components {
+  .history-column {
+    position: absolute;
+    top: var(--dc-5);
+    left: 12px;
+    right: 12px;
+    height: 0;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 10px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    line-height: 1.55;
+    color: var(--terminal-foreground);
+  }
+
+  /* Bottom-aligned while the cards are fewer than the column is tall. */
+  .history-column > :first-child {
+    margin-top: auto;
+  }
+
+  .history-evicted {
+    flex: none;
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--terminal-muted);
+    font: 12px var(--font-sans);
+    text-decoration: underline;
+  }
+}

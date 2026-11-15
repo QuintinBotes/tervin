@@ -2264,6 +2264,32 @@ export const STRINGS = {
   "glyph.notFound": "Not found",
   "glyph.couldNotCheck": "Could not check",
 
+  // A finished command as a card above the grid (spec 049). Every sentence that is not the
+  // command says what the card's body is, or what it is not.
+  "card.feed": "Finished commands",
+  "card.copy": "Copy output",
+  "card.copied": "Copied the output of {command}",
+  "card.copyFailed": "The stored output of {command} could not be read, so nothing was copied: {detail}",
+  "card.fold.more": "{n, plural, one {Show # more line} other {Show # more lines}}",
+  "card.fold.fewer": "Show fewer lines",
+  "card.fold.showing": "Showing the last {shown} of {total} lines",
+  "card.ended": "Ended, no status reported yet",
+  "card.interrupted": "Interrupted",
+  "card.unknown": "No exit status reported",
+  "card.unrecorded": "No record of this command reached the window. Drawn from the screen.",
+  "card.trimmed":
+    "Its first lines had left the scrollback before this card was made. History has the stored output.",
+  "card.source.replay": "Output the pane supervisor replayed",
+  "card.source.restore": "Restored from the last session",
+  "card.source.before": "Printed before the first prompt",
+  "card.source.unpaired": "Output no command Tervin captured owns",
+  "card.agent.ran": "{agent} ran this",
+  "card.agent.someone": "The agent",
+  "card.agent.excerpt": "As the agent reported it. It may be incomplete.",
+  "card.group": "Commands {agent} ran in this pane, outside a command Tervin captured",
+  "card.evicted": "{n, plural, one {# older command is} other {# older commands are}} in History",
+  "paneHead.agentCommands": "{n, plural, one {# command running} other {# commands running}}",
+
   // History's Decisions and Diagnostics, redrawn (spec 048 phase 6, T080 and T081).
   // The gate a decision went through, one word each. `Observed` is Tervin watching
   // something it could not stop, and `Not asked` is no question at all: neither is a

@@ -44,20 +44,26 @@ chevrons), the 250px composer, the inset well, top-anchored cards, the per-row t
 header order, tabs named "Shell", the `·2` suffix, the resting `[ ]` glyph and the close mark on
 the selected tab, and the black output rows under the light theme. What remains:
 
-1. **Cards touch and have no padding; output starts at the card edge.** The design's cards have
-   about 12px between them, a 1px border on all four sides, a header band about 50px tall, and
-   a body padded about 20px from the card's edge. Form A draws a card out of xterm decorations,
-   which cannot insert vertical space or move a row's text (`terminal/blockcards.ts`, header).
-   Closing this needs form C, a finished Block drawn as DOM above the live grid
-   (`terminal/WellColumn.tsx`, `wellc.ts`, measured in `docs/PERFORMANCE.md`), which changes
-   how copy, search and scroll reach a finished command. That is an architecture decision for
-   the owner, not a styling fix, and it was not taken here.
-2. **No "Show N more lines" and no "Show 6 earlier steps by claude-1".** The same limit: a
-   decoration cannot fold rows away (`blockcards.ts`, R17).
-3. **The agent's own command is not a nested card.** The design nests `npm test -- checkout`
-   with "allowed by your rule npm test*" inside the claude card. Nested agent cards wait for
-   spec 049, and whether a subcommand can be tied to a rule is a data question. Not a styling
-   gap.
+1. **Closed by spec 049 for finished commands; the running command is still form A.** A
+   finished command is now a DOM card above the prompt (`design/tervin/CommandCard.tsx`,
+   `terminal/HistoryColumn.tsx`): 10px between cards, a 1px border on four sides, an 8px
+   corner, a header band padded 6px 12px with the command, the glyph, `exit N` and the
+   duration, and a body padded 8px 12px. Read beside `Main.png`, `Approval.png` and
+   `ApprovalLight.png` on 2026-11-15, the finished cards match in spacing, padding and the
+   header line. What remains: the *running* command (`claude "fix the flaky checkout test"` on
+   Main) is still form A's decorations in the grid, because it is the agent's own interface and
+   cannot be DOM while it runs (spec 049, Q6). The design draws it as a live DOM card.
+2. **"Show 41 more lines" is drawn; "Show 6 earlier steps by claude-1" is not.** A finished
+   card longer than four lines (the design's fold, recorded as the default taken for spec Q1)
+   shows its last four and the control. The earlier-steps link folds a Thread's steps, which are
+   Thread events and not terminal output; spec 049 does not draw them.
+3. **The agent's own command is counted, not nested, while the agent runs.** The pane header
+   says "claude-code · Running · 1 command running". When the `claude` command finishes, its
+   card nests the agent's commands (`terminal/nesting.ts`: the Thread bound to the pane and a
+   start inside the command's interval, never command text), each saying the agent ran it and
+   that its output is an excerpt. Main's design shows the nesting inside a running card, which
+   spec Q6 refuses. "allowed by your rule npm test*" is not drawn: `command.*` events carry no
+   `tool_use_id`, so no record ties a command to a rule (spec 049 T050, blocked on data).
 4. **Agent names.** The design says `claude-1`; the build says the runtime id (`claude-code`)
    in the pane header and the Thread's title elsewhere. `ThreadView` has no agent name. A data
    gap, not styling.

@@ -31,6 +31,7 @@ import {
   serialisePane,
 } from "./TerminalPane";
 import { disposeAll } from "../terminal/blockcards";
+import { historyCards, holdReleases } from "../terminal/history";
 
 const PANE = "pane_blockcards";
 const BACKEND_PANE = "backend_blockcards";
@@ -111,6 +112,9 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // These claims read finished cards off the grid, where spec 049's release no longer leaves
+  // them; the pairing they hold is what the release binds records by. See `holdReleases`.
+  holdReleases(true);
   feed = null;
   replayed = REPLAYED;
   listeners = new Map();
@@ -168,6 +172,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  holdReleases(false);
   cleanup();
   disposeAll();
   window.localStorage.clear();
@@ -1505,5 +1510,62 @@ describe("a Block becoming a card in a mounted pane", () => {
     // Nothing, which is what a Block with no rows left honestly gets.
     expect(cards()).toEqual([]);
     expect(document.querySelector(".block-card-header")).toBeNull();
+  });
+});
+
+describe("spec 049: the release in a mounted pane", () => {
+  it("a_release_never_resizes_the_pty", async () => {
+    holdReleases(false);
+    await mounted();
+    const resize = vi.mocked(api.ptyResize);
+    const before = resize.mock.calls.length;
+    output(fastCommand("seq 3", "1\r\n2\r\n3") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    expect(resize.mock.calls.length).toBe(before);
+  });
+
+  it("the_grid_box_is_as_tall_as_its_rows_in_use_and_the_terminal_keeps_its_size", async () => {
+    holdReleases(false);
+    await mounted();
+    output(fastCommand("seq 3", "1\r\n2\r\n3") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(historyCards(PANE)).toHaveLength(1));
+    const column = document.querySelector<HTMLElement>('[data-testid="history-column"]')!;
+    const screenEl = document.querySelector<HTMLElement>(".xterm-screen")!;
+    // The grid holds one row, the prompt; every row above it is the column's, and the
+    // terminal still has every row it had, which is what the shell was told.
+    const rowsTold = Number(screenEl.closest(".xterm")?.querySelectorAll(".xterm-rows > div").length);
+    await waitFor(() => expect(column.dataset.rows).toBe(String(rowsTold - 1)));
+    expect(column.style.height).toBe(screenEl.style.top || "0px");
+    expect(column.hidden).toBe(false);
+  });
+
+  it("pairs_each_released_card_with_its_own_record_when_a_burst_precedes_the_events", async () => {
+    // The shipped path: no hold. A burst of ten commands lands before a single event, as in
+    // `opens_every_block_on_its_own_prompt_row_when_a_10_command_burst_precedes_the_events`,
+    // and each prompt mark releases the command before it into a card.
+    holdReleases(false);
+    await mounted();
+    const commands = Array.from({ length: 10 }, (_, i) => `printf burst_${i + 1}_done`);
+    output(commands.map((c, i) => fastCommand(c, `out_${i + 1}`)).join("") + PROMPT_START + PROMPT + PROMPT_END);
+    await waitFor(() => expect(currentLine(PANE)).toBe(""));
+    expect(historyCards(PANE)).toHaveLength(10);
+    // What a relaunch saves holds each command once: from its card, and not again from the
+    // grid, which the release left holding the prompt alone.
+    expect(rows().filter((r) => r.includes("printf"))).toHaveLength(10);
+
+    commands.forEach((command, i) => emit("block://started", summary({ id: `block-${i + 1}`, command })));
+    commands.forEach((command, i) =>
+      emit("block://finished", summary({ id: `block-${i + 1}`, command, status: "succeeded", exit_code: 0, duration_ms: 5 })),
+    );
+    await waitFor(() => expect(historyCards(PANE).every((c) => c.block?.status === "succeeded")).toBe(true));
+    historyCards(PANE).forEach((card, i) => {
+      const text = (row: { text: string }[]) => row.map((r) => r.text).join("");
+      expect({ block: card.block?.id, command: card.block?.command, out: card.lines.map(text) }).toEqual({
+        block: `block-${i + 1}`,
+        command: commands[i],
+        out: [`out_${i + 1}`],
+      });
+    });
+    expect(cards()).toEqual([]);
   });
 });

@@ -13,9 +13,28 @@ import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { attachRelease, type ReleasedCard } from "./history";
+import { attachHistory, historyCards, listenForMarks, subscribeHistory } from "./history";
 import { parseOutput } from "./outputparse";
 import type { CardRow } from "./wellc";
+
+/** The spike's shape of a release, over the shipped history: the n-th `C` and its rows. */
+interface ReleasedCard {
+  block: number | null;
+  lines: CardRow[];
+}
+
+function attachRelease(term: Terminal, onRelease: (cards: ReleasedCard[]) => void, clear: () => void): void {
+  const id = `spike-${Math.random()}`;
+  const history = attachHistory(id, term, clear);
+  let seen = 0;
+  subscribeHistory(() => {
+    const all = historyCards(id);
+    if (all.length <= seen) return;
+    onRelease(all.slice(seen).map((c) => ({ block: c.ordinal, lines: [...c.prompt, ...c.lines] })));
+    seen = all.length;
+  });
+  listenForMarks(term, history);
+}
 
 const FOLD_ROWS = 10;
 

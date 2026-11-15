@@ -116,7 +116,7 @@ A finished card longer than the fold shows its last lines and a control naming h
 - `block://finished` never arrives (the backend is gone): the snapshot card stays and says its output was read from the screen, not the store.
 - A multi-line prompt: `133;A` sits before the prompt's first line, so the line kept by the clear is the prompt's first line.
 - A command whose output contains `133` marks of its own (nested shell, `ssh` with integration): pairing is unchanged from today; release follows the outer shell's marks only where pairing accepted them.
-- Binary output: xterm's parser substitutes U+FFFD for invalid UTF-8 and drops control bytes, in the card exactly as in the grid.
+- Binary output: xterm 6.0.0's parser drops invalid UTF-8 (it does not draw U+FFFD, as this sentence first said; `spike.md`, finding 5) and drops control bytes, in the card exactly as in the grid.
 - The pane is closed: its cards go with it. The Blocks are in History.
 - Paper chrome: cards read the well tokens, never a branch on the chrome.
 
@@ -156,7 +156,7 @@ A finished card longer than the fold shows its last lines and a control naming h
 
 Each has a default the tasks build if no answer comes (T043 to T049).
 
-- **Q1** The fold: how many lines, and head or tail. Default: the last 10, because a runner's summary and its first failure are at the end; `Main.png` shows 4.
+- **Q1** The fold: how many lines, and head or tail. Default: the last 10, because a runner's summary and its first failure are at the end; `Main.png` shows 4. **Built with the design's 4** on the owner's instruction for the build (2026-11-15), the last lines; `FOLD_ROWS` in `design/tervin/CommandCard.tsx`.
 - **Q2** After a relaunch: one "Restored from the last session" card (nothing lost, nothing doubled), or per-command cards rebuilt from the store for `restoreKey` (finer, but drops output no Block owns). Default: one card.
 - **Q3** Vi-mode scrollback walks the grid only, and history is reached by ⌘↑ and ⌘↓. This is a loss against today. Default: accept it and say so in the mode's strip.
 - **Q4** `clear` scrolls cards out of view; ⌘K removes them from the pane. Default as written.
