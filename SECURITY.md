@@ -507,16 +507,23 @@ deciding, writes a new file beside it and renames that into place, and does both
 directory it holds open and has asked the kernel the location of, in `replace_beside` in
 `crates/tervin-app/src/commands.rs`. A plan is read and saved only inside the place its recorded
 path names, which is the open project, that Thread's own worktree or the plans directory of the
-agent that wrote it, so one agent's record cannot reach into another's plans directory. A
-notebook's missing directories are made one name at a time below a held `.tervin/`, never by path.
+agent that wrote it, so one agent's record cannot reach into another's plans directory: the one
+directory the path names is the one it must resolve inside, and no broader one is tried instead.
+A plan is read the way it is written, through its directory held open and asked where it is, and
+a file that has become a link is not followed. A notebook's missing directories are made one name
+at a time below a held `.tervin/`, never by path, and if the last one is outside the project by
+the end, the ones that walk made are removed by name while empty and the save is refused.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
 swapped in for a directory between the check and the write. It does not hold against a process
 running as you that renames the held directory itself out of the project while a save is in
-flight. Tervin asks the kernel again after the write, and if the directory has left it removes what
-it wrote there and refuses, saying so and saying whether a file that already had the name was
-replaced, which by then it has been. That is detection after the fact, and such a process could
-already write to both places. The confined write is built for macOS and Linux; on any other
+flight. Tervin samples the directory's location once more after the rename, and a directory moved
+out and back between the two samples is not detected: that save reports success. If the second
+sample finds it outside, Tervin attempts to unlink the destination name there and refuses, saying
+so, reporting any error from the unlink, and saying whether a file already had the name, since by
+then the rename has replaced it. The unlink is by name, so a process that renamed the new file
+first keeps it. That is detection after the fact, and such a process could already write to both
+places. The confined write is built for macOS and Linux; on any other
 platform the save is refused rather than made by path, and Linux is as unexercised here as
 [Known gaps](#known-gaps) says it is everywhere.
 
