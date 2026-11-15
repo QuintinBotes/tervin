@@ -7,9 +7,9 @@
  * the selected Thread's timeline beside it — and the redesign makes it one:
  *
  * ```
- *   header             agents · the count · one sentence · New Thread
- *   needs your answer  one amber-edged card per held decision
- *   the agents         one table, or one Thread's timeline in its place
+ *   header             Agents · Start agent (spec 048), then the count in one sentence
+ *   waiting on you     one attention-edged card per held decision
+ *   the agents         Running and Finished, or one Thread's timeline in their place
  *   Tervin's own work  only where there is any
  *   composer           pinned under whichever of the two is above it
  * ```
@@ -79,6 +79,9 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/** The agents themselves since spec 048: the Running group, where a live Thread is drawn. */
+const AGENTS = 'section[aria-label="Running"]';
+
 /** Zone 2's surface: the child after the always-mounted terminal holder. */
 function surface(): HTMLElement {
   const area = document.querySelector('[data-testid="surface-area"]');
@@ -123,11 +126,7 @@ describe("the Agents surface, in one column", () => {
 
     // Agents is fetched when it is opened, so the first frame is the empty fallback.
     await waitFor(surface);
-    const [header, queue, table] = orderOf(
-      ".surface-title",
-      '[data-testid="approval-inbox"]',
-      '[data-testid="agents-table"]',
-    );
+    const [header, queue, table] = orderOf("h1", '[data-testid="approval-inbox"]', AGENTS);
     expect(header, "the surface drew no header").toBeGreaterThanOrEqual(0);
     expect(queue, "the surface drew no decisions queue").toBeGreaterThan(header!);
     expect(table, "the surface drew no agent table").toBeGreaterThan(queue!);
@@ -173,20 +172,20 @@ describe("the Agents surface, in one column", () => {
     // Pressing the row is what opens it, because selecting an agent and showing its
     // transcript are two acts here — the composer under the list sends to whichever agent
     // is selected, and closing the transcript must not take that away.
-    const row = [...surface().querySelectorAll<HTMLElement>(".glow-row")].find((r) =>
+    const row = [...surface().querySelectorAll<HTMLElement>('[data-testid="agents-row"]')].find((r) =>
       (r.textContent ?? "").includes("Preserve the scroll region"),
     );
-    expect(row, "the agent table drew no row to press").toBeDefined();
-    act(() => row!.click());
+    expect(row, "the agents drew no row to open").toBeDefined();
+    act(() => row!.querySelector<HTMLElement>('[data-testid="agents-open"]')!.click());
 
     expect(surface().querySelector('[data-testid="thread-timeline"]')).not.toBeNull();
-    expect(surface().querySelector('[data-testid="agents-table"]')).toBeNull();
+    expect(surface().querySelector(AGENTS)).toBeNull();
     expect(surface().querySelector('[data-testid="approval-inbox"]')).not.toBeNull();
 
     // Back to the table, and the agent stays selected: the composer under it is still the
     // one that replies to it, so closing a transcript must not deselect it.
     act(() => document.querySelector<HTMLElement>('[data-testid="agents-close-timeline"]')!.click());
-    expect(surface().querySelector('[data-testid="agents-table"]')).not.toBeNull();
+    expect(surface().querySelector(AGENTS)).not.toBeNull();
     expect(useWorkspace.getState().activeThreadId).toBe("thr_one");
   });
 
@@ -198,7 +197,7 @@ describe("the Agents surface, in one column", () => {
     // only written record of a failed index walk in the product.
     await open();
 
-    const table = surface().querySelector('[data-testid="agents-table"]')!;
+    const table = surface().querySelector(AGENTS)!;
     expect(table.querySelector('[data-testid="deck-task"]'), "a task is inside the agent table")
       .toBeNull();
 
@@ -206,10 +205,7 @@ describe("the Agents surface, in one column", () => {
     expect(own, "Tervin's own background work is not on the surface at all").not.toBeNull();
     expect(own!.querySelector('[data-testid="deck-task"]')).not.toBeNull();
     // And it is below the agents rather than above them: it is the thing read after them.
-    const [tableAt, ownAt] = orderOf(
-      '[data-testid="agents-table"]',
-      '[aria-label="What Tervin is doing itself"]',
-    );
+    const [tableAt, ownAt] = orderOf(AGENTS, '[aria-label="What Tervin is doing itself"]');
     expect(ownAt).toBeGreaterThan(tableAt!);
   });
 
@@ -223,7 +219,7 @@ describe("the Agents surface, in one column", () => {
       },
     });
 
-    expect(surface().querySelector(".surface-title")?.textContent).toBe(
+    expect(surface().querySelector('[data-testid="agents-summary"]')?.textContent).toBe(
       "1 of 2 agents needs you",
     );
   });

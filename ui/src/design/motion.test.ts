@@ -970,7 +970,11 @@ describe("what the stylesheet is allowed to animate", () => {
     // collapse — a decoration cannot take a row's height away, so the fold was a curtain over
     // rows that kept theirs — and the rotation went with the glyph. That is the count moving
     // *down*, which is the direction an equality is here to make visible either way.
-    expect(TRANSITIONS.length).toBe(24);
+    //
+    // **Twenty-three since spec 048's phase 4**, which deleted `board.css`: the Board target's
+    // 160ms transition is a utility on the column now, held by `tailwind-usage.test.ts`'s
+    // ceiling and pinned in board.dom.test.tsx.
+    expect(TRANSITIONS.length).toBe(23);
     expect(DECLARATIONS.length).toBeGreaterThan(200);
 
     // Eleven keyframes, and the walk reaches inside every one. `@keyframes` nests, so a

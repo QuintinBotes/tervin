@@ -11,6 +11,7 @@
  */
 
 import {
+  Ban,
   Check,
   CircleAlert,
   CircleDashed,
@@ -42,6 +43,8 @@ const STATES = {
   finished: { icon: Check, word: "glyph.finished", tone: "good" },
   failed: { icon: X, word: "glyph.failed", tone: "bad" },
   stopped: { icon: Square, word: "glyph.stopped", tone: "quiet" },
+  done: { icon: Check, word: "glyph.done", tone: "quiet" },
+  cancelled: { icon: Ban, word: "glyph.cancelled", tone: "quiet" },
   notReviewed: { icon: CircleDashed, word: "glyph.notReviewed", tone: "quiet" },
   accepted: { icon: Check, word: "glyph.accepted", tone: "good" },
   found: { icon: Check, word: "glyph.found", tone: "good" },
@@ -77,6 +80,42 @@ export function StateGlyph({ state, className }: { state: GlyphState; className?
         className={cn("size-3.5 shrink-0", TONES[tone])}
       />
       {exit === null ? t(word) : t("glyph.exit", { code: exit })}
+    </span>
+  );
+}
+
+/**
+ * A waiting state as the solid badge the Board and Agents draw (`design/screens/Board.html`).
+ *
+ * The attention colour behind the same glyph and word `StateGlyph` draws, so the word is
+ * still the statement. A button where a press goes somewhere; a span where it does not.
+ */
+export function AttentionBadge({
+  state,
+  onPress,
+  label,
+}: {
+  state: "waitingApproval" | "waitingAnswer";
+  onPress?: () => void;
+  /** The accessible name where the badge is a button and says more than its word. */
+  label?: string;
+}) {
+  const { icon: Icon, word } = STATES[state];
+  const className =
+    "inline-flex h-[22px] items-center gap-1.5 rounded-full bg-attention px-2 text-xs font-semibold whitespace-nowrap text-attention-foreground";
+  const inner = (
+    <>
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {t(word)}
+    </>
+  );
+  return onPress ? (
+    <button type="button" data-slot="attention-badge" aria-label={label} onClick={onPress} className={className}>
+      {inner}
+    </button>
+  ) : (
+    <span data-slot="attention-badge" className={className}>
+      {inner}
     </span>
   );
 }

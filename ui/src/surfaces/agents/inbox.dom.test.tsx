@@ -175,13 +175,13 @@ describe("The queue of decisions waiting on you", () => {
     ]);
     const row = container.querySelector('[data-testid="approval-inbox-row"]');
     expect(row?.textContent ?? "").toContain(api.REACH_LABEL.inside_project);
-    // And it is marked, not merely printed: a reader scanning a queue sees the tone.
+    // And it is marked, not merely printed: a glyph and a weight, never a colour alone.
     //
     // Asked of the reach span rather than of the row, and its twin below is the reason:
     // the risk chip is drawn in the level's own tone, which is amber for `high` — so an
     // unscoped query is answered by the chip and neither claim would be about the reach
     // any more.
-    expect(row?.querySelector('[data-testid="approval-inbox-reach"].tone-amber')).not.toBeNull();
+    expect(row?.querySelector('[data-testid="approval-inbox-reach"][data-leaves] svg')).not.toBeNull();
   });
 
   it("a_command_that_stayed_inside_the_worktree_is_not_marked", () => {
@@ -206,7 +206,7 @@ describe("The queue of decisions waiting on you", () => {
     // from the row would pass for the wrong reason the moment a row draws anything else
     // in amber — and since the risk chip does, it would now fail for one too.
     expect(row?.querySelector('[data-testid="approval-inbox-reach"]')).not.toBeNull();
-    expect(row?.querySelector('[data-testid="approval-inbox-reach"].tone-amber')).toBeNull();
+    expect(row?.querySelector('[data-testid="approval-inbox-reach"][data-leaves]')).toBeNull();
   });
 
   it("says_when_an_answer_will_no_longer_reach_the_agent_and_keeps_the_buttons", () => {

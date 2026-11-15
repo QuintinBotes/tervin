@@ -344,7 +344,6 @@ describe("the one shadow", () => {
       "design/base.css",
       "design/fonts.css",
       "design/legacy.css",
-      "surfaces/board/board.css",
       "surfaces/history/history.css",
       "surfaces/terminal/terminal.css",
     ]);

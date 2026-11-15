@@ -36,6 +36,8 @@ const MAY_READ_ATTENTION = new Set([
   // The pane header's "Waiting for approval" badge, and the tab's pause glyph (phase 3).
   "design/tervin/PaneHeader.tsx",
   "design/tervin/terminal.css",
+  // The Agents surface's waiting cards and the glyph on their group's heading (phase 4).
+  "design/tervin/Agents.tsx",
 ]);
 
 interface Source {

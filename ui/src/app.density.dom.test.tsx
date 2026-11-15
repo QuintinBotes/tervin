@@ -352,18 +352,17 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   // Specs, Runs and the Ledger are views of Board and History since spec 048, and each is
   // the component it was as a surface: `surfaces/merged.dom.test.tsx` mounts them. Overview
   // is removed, and Usage is hidden until it is built, so neither can be opened to measure.
-  // Board, built by phase 3's task 8. The string is its own surface line
-  // rather than anything on a card: `app.harness` leaves the backend absent, so the two
-  // reads this surface makes both reject and what is on screen at 900 is the header over
-  // the sentence saying the board could not be read. The line is drawn in every one of the
-  // surface's states, which is what makes it the claim this row can honestly make.
+  // Board, redrawn in spec 048's phase 4 with no line under its title. `app.harness`
+  // leaves the backend absent, so the read rejects and what is on screen at 900 is the
+  // header over the sentence saying the board could not be read, then the list of what the
+  // board does not draw, which is drawn once the read has answered either way. That list's
+  // first entry is what this row finds.
   {
     id: "board",
     label: "Board",
-    present: "Every Task in this project, in the column its status puts it in.",
-    // The three columns are one row that wraps rather than a supporting column that
-    // collapses: each has a 340px basis and a 300px floor, which is the design's Standard
-    // and Compact pair reached without a breakpoint for anything to branch on.
+    present: "Files changed and test results on a card",
+    // The four columns are one grid that fits as many as there is room for rather than a
+    // supporting column that collapses, so there is no breakpoint for anything to branch on.
     keeps: null,
   },
   // Settings is deliberately absent, and the reason is the one claim this table makes

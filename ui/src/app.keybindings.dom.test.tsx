@@ -770,7 +770,7 @@ describe("the chords the interface names", () => {
   it("a_hint_outside_the_palette_follows_its_binding_too", async () => {
     // Two more sentences that named a chord as a literal, in the two places a user is
     // most likely to read one: the notice on a pane whose process has ended, and the
-    // Deck's own New Thread button — which was written ⌘⇧I, an order `formatChord` does
+    // Deck's own New Thread button, Start agent since spec 048 — which was written ⌘⇧I, an order `formatChord` does
     // not emit, so it was already spelling a chord nobody would find in settings.
     withBindings({ "pane.close": "mod+shift+x", "thread.new": "mod+alt+i" });
     const { container } = await mountApp();
@@ -790,7 +790,7 @@ describe("the chords the interface names", () => {
       useWorkspace.getState().setSurface("agents");
     });
     const deck = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "New Thread",
+      (b) => b.textContent === "Start agent",
     );
     expect(deck?.title).toContain(formatChord("mod+alt+i"));
   });

@@ -1159,10 +1159,9 @@ const SITES: Site[] = [
     routes: [{ control: "Clear" }],
   },
 
-  // Five on Agents. Three at zero, for the reason the Threads column has three. One for a
-  // query or a filter that matches none of them, whose way out is the control beside the
-  // sentence rather than a chord, because nothing is missing and the table is full behind
-  // it.
+  // Four on Agents. Three at zero, for the reason the Threads column has three. The fourth,
+  // a query or filter that matched none, left with the filter bar in spec 048's phase 4:
+  // the design groups the agents and draws no search over them.
   {
     file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty",
     says: "Reading the Threads this project has run.", kind: "pending",
@@ -1177,11 +1176,7 @@ const SITES: Site[] = [
     file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-empty",
     says: "No agent Threads yet.", kind: "list", routes: [{ chord: "thread.new" }],
   },
-  {
-    file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-nomatch",
-    says: "No Thread matches that.", kind: "no-match", routes: [{ control: "Clear" }],
-  },
-  // And the fifth is the empty queue, which is the one empty state in the product that
+  // And the fourth is the empty queue, which is the one empty state in the product that
   // deliberately does not point at anything that would fill it: nothing a person presses
   // puts a request there. An agent asking to run something does, which is not an action a
   // sentence could offer. What it offers instead is where the answers already given are

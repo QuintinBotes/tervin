@@ -342,3 +342,114 @@ What a person should look at first, in this order:
   request Tervin cannot stop. That follows "plain Return must never answer or run anything
   while an approval is drawn"; whether an observed request should hold the keyboard is a
   product call.
+
+## Phase 4: Board and Agents
+
+### Gates (T068), 2026-11-15
+
+| Gate | Result |
+|---|---|
+| `pnpm exec vitest run --maxWorkers=4` | 5,427 passed, 1 failed (the known `tests/e2e/app-launcher.test.ts`), 387 files; the board and agents folders, the keybindings file and `ipc.registered.test.ts` were run again after the last edit, 1,068 passed |
+| `pnpm typecheck` | clean |
+| `pnpm exec eslint ui/src tests/e2e --max-warnings 4` | clean |
+| `pnpm exec vite build` | succeeds |
+| `ui/src/lib/ipc.registered.test.ts` | green, unedited; no Tauri command added, removed or reshaped, and no file under `crates/` changed |
+| `no_chord_answers_a_pending_permission_request` | green, unedited; the Agents cards draw buttons and no key caps |
+| `cargo test`, `pnpm e2e` | not run: no Rust, `tauri.conf.json` or icon changed, and `pnpm e2e` needs the built app |
+
+### How the stored statuses map to the four columns (T060)
+
+`DRAWN_COLUMNS` in `ui/src/lib/board.ts` is the table, derived from the Rust-mirrored
+`COLUMNS` (which `board.transitions.test.ts` binds to `crates/tervin-work/src/status.rs`)
+under the design's titles, with Done appended:
+
+| Column | Statuses | A card's own word | A drop here moves it to |
+|---|---|---|---|
+| To do | `backlog`, `ready`, `ready_for_agent` | "Backlog", "Held", none | `ready_for_agent` |
+| In progress | `in_progress`, `blocked` | none, "Blocked" | launch consent, as before |
+| In review | `in_review` | none | `in_review` (files the Pr gate) |
+| Done | `done`, `cancelled` | "Done", "Cancelled" (glyph and word) | nothing: Done takes no drop |
+
+All eight statuses have a column, so a done or cancelled card is drawn where it used to be
+counted in a sentence. A status from a host newer than this build is counted and named under
+the board. A Done card cannot be picked up: `done` is reached by a verdict, and a drag that
+wrote it would be a verdict nobody gave.
+
+### What a card and an Agents row show, and from where
+
+A **card** shows the Task's title, the last segment of `project_root` and its key, a Spec
+link where `spec_id` is set, the status word where the column does not say it, criteria as
+"N of M criteria met" (no bar), the port, and who is on it: "No agent" with Assign agent (the
+launch consent dialog) where `thread_id` is null; the agent's profile name with the pane
+header's glyph and word where this window holds the Thread (`agentGlyph`, with Observed where
+Tervin cannot stop it); the attention badge, which goes to the pane or to Agents, while it
+waits; and a sentence where the Thread is not in this window. In review cards offer "Open
+review". Nothing is drawn for files changed, test results or the accept date: no source.
+
+An **Agents row** (Running and Finished) shows the state as `StateGlyph`, the profile name
+(or the runtime id), "runtime · repo" (or "Not started by Tervin · repo"), the Thread's
+title, the runtime's own state word and the observed duration from its events, Open (the
+timeline, as before), Stop only where `capabilities.interrupt` is `supported` and Tervin
+started the agent (`api.threadInterrupt`), Review changes on a finished agent Tervin placed in
+a worktree, and the old kebab (Open in Terminal, Plan, Forget). A **waiting card** is one per
+request in `pendingDecisions`, answered with `resolveApproval` (Allow once, Don't run it),
+with the inbox's gate word, reach and deadline, "Flagged because" Tervin's own reason, Open in
+terminal where the Thread has a pane here, and Detail (the sheet). A Thread waiting with no
+request Tervin holds gets a card saying why no answers are drawn, with Answer in terminal.
+
+### Agents started outside Tervin (T065)
+
+Read, not run: `agents_overview` returns profiles, `agents_discovery` installed runtimes and
+`block_agents_all` the runtime ids that produced events. None lists a process Tervin did not
+start. The agents Tervin did not start that it does see are sessions somebody typed into a
+Tervin pane (`thread://observed`, `ThreadView.paneId`); those are the Observed rows. The
+design's `aider` row, an agent running in another terminal, is not built.
+
+### Tests whose expectations changed, and why
+
+- `board.dom.test.tsx`, `useboard.test.ts`: four columns, not three; done and cancelled are
+  cards in Done rather than a sentence; no stat chips, no column feet, no bar; the drag
+  styles are utilities on `design/tervin/Board.tsx`, so the two CSS-reading tests read that
+  file; the reserved refusal space became a refusal drawn out of flow; the refusal notice
+  names the drawn titles ("In review", "To do"); the card's focusable body is
+  `[data-card-body]`. The "Blocked" chip used as a probe in three project-switch tests is now
+  a count of blocked cards.
+- `inbox.dom.test.tsx`: a reach that leaves the worktree is marked by `data-leaves` and a
+  glyph rather than the amber class.
+- `agents.header.dom.test.tsx`, `app.agentssurface.dom.test.tsx`, `app.missioncontrol.dom.test.tsx`,
+  `accessibility.dom.test.tsx`, `app.keybindings.dom.test.tsx`: the title is "Agents" and the
+  count sentence is `agents-summary`; New Thread reads "Start agent"; rows are
+  `agents-row` opened by their Open button; the rotor finds "Agents" and one heading per group;
+  a waiting Thread with no held request is a card, so Mission Control's row list starts at the
+  running ones and their state word is "Running".
+- `agents.table.dom.test.tsx`: the one-control-per-row claim became Open plus one menu.
+  **Removed with no successor**: the four narrowing claims (query, filter chip, the empty
+  "No Thread matches that." and its Clear), because the design draws no search or filter on
+  Agents; the same site left `empty.dom.test.tsx`.
+- `prose.test.ts`: Board and Agents draw no line under the title, so they left its lists.
+- `motion.test.ts`: 23 transitions, not 24; `board.css` is deleted. `chrome.test.ts` and
+  `geometry.test.ts` lost it from their sheet lists.
+- `components.test.ts`: the three `tone-teal` uses on Agents are gone.
+- `app.density.dom.test.tsx`: Board is found at 900 by its list of absences.
+- `stateglyph.dom.test.tsx`: two states added, Done and Cancelled.
+
+### Not seen (T069)
+
+The window was not opened and `pnpm e2e` was not run. None of this was seen: Board and
+Agents against `Board.png`, `Agents.png` and `Wide.png`; a drag between the four columns in
+WebKit; the refusal sentence over a column; Assign agent through to a launch; an approval
+answered from Agents with a real Claude Code Thread; Stop on a real runtime.
+
+What a person should look at first, in this order:
+
+1. **Board in Glow and in Paper.** It is the first full surface on the new tokens beside
+   old ones, and the Glow kebab and modal sit inside it.
+2. **A drag** from In progress to To do and to In review, and a Done card refusing pickup.
+3. **Agents with a Claude Code Thread held on a permission**: Allow once and Don't run it,
+   and the History row.
+4. **A Claude Code session typed into a pane** (Observed, no Stop).
+
+### Not done in this phase
+
+- T061's redraw of the Specs view (the link is built). T066, the pinned Agents panel. T067,
+  `LaunchModal` on Dialog. Each says why in `tasks.md`.

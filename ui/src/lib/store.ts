@@ -1851,6 +1851,13 @@ interface WorkspaceState {
   graphDockOpen: boolean;
   /** What Board is showing. Not persisted: a launch opens on the tasks. */
   boardView: BoardView;
+  /**
+   * The Spec a Board card asked the Specs view to open, until that view has selected it.
+   *
+   * In the store because the card and the view are not mounted together: the press shows
+   * the Specs view, which then reads this once its list has answered and clears it.
+   */
+  wantedSpec: string | null;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
   /**
@@ -2930,6 +2937,10 @@ interface WorkspaceActions {
    * specs: a waiting plan in the sidebar, the Agents surface's plan link and the palette.
    */
   showBoard: (view: BoardView) => void;
+  /** Show the Specs view on one Spec: the link on a Board card. */
+  showSpec: (specId: string) => void;
+  /** Said by the Specs view once it has selected the Spec a card asked for. */
+  specShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
   /**
@@ -4764,6 +4775,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   threadsColumnOpen: false,
   graphDockOpen: false,
   boardView: "tasks",
+  wantedSpec: null,
   historyView: "commands",
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
@@ -4933,6 +4945,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     get().setSurface("board");
     set({ boardView });
   },
+
+  showSpec: (specId) => {
+    get().showBoard("specs");
+    set({ wantedSpec: specId });
+  },
+
+  specShown: () => set({ wantedSpec: null }),
 
   showHistory: (historyView) => {
     get().setSurface("history");

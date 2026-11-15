@@ -40,11 +40,11 @@
  * spec 22 owns it.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type * as api from "../../lib/api";
+import * as api from "../../lib/api";
 import { CHROMES, applyChrome } from "../../design/themes";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../../lib/store";
 import { ContextInspector } from "../../components/ContextInspector";
@@ -625,5 +625,197 @@ describe("no agent surface branches on the chrome", () => {
         }
       }
     }
+  });
+});
+
+/**
+ * The three groups the design draws (spec 048, T062).
+ *
+ * Each claim is about what a person can do from a row: answer, stop, review. A button that
+ * appears where the runtime cannot honour it is the claim this file is most about.
+ */
+describe("Agents grouped as Waiting on you, Running and Finished", () => {
+  function agent(id: string, over: Partial<ThreadView> = {}): ThreadView {
+    return {
+      id,
+      profileId: "p",
+      runtimeId: "claude-code",
+      title: `task of ${id}`,
+      state: "executing",
+      events: [],
+      capabilities: null,
+      permissions: null,
+      paneId: null,
+      info: null,
+      ...over,
+    };
+  }
+
+  function request(over: Partial<api.ApprovalRequest> = {}): api.ApprovalRequest {
+    return {
+      id: "req",
+      action: "git push --force-with-lease",
+      kind: "command",
+      cwd: "/Users/dev/shop-api",
+      host: "local",
+      thread_id: "ask",
+      actor: "claude-code",
+      risk: {
+        level: "high",
+        categories: [],
+        reasons: [],
+        side_effects: [],
+        matched_rule: null,
+        enforceable: true,
+      },
+      reason: "force push can overwrite commits on the remote branch.",
+      interceptable: true,
+      created_at: new Date().toISOString(),
+      available_scopes: [{ scope: "once" }],
+      ...over,
+    };
+  }
+
+  function show(threads: ThreadView[], pending: api.ApprovalRequest[] = []) {
+    useWorkspace.setState({
+      threads: Object.fromEntries(threads.map((t) => [t.id, t])),
+      pendingApprovals: pending,
+      threadsLoaded: "loaded",
+      activeThreadId: null,
+      deferredApprovalId: null,
+      tasks: [],
+      agents: null,
+    });
+    return render(<AgentsSurface />).container;
+  }
+
+  const groupOf = (container: HTMLElement, name: string) =>
+    container.querySelector(`section[aria-label="${name}"]`);
+
+  it("agents_are_grouped_as_waiting_running_and_finished", () => {
+    const view = show(
+      [
+        agent("ask", { state: "waiting_for_permission" }),
+        agent("run", { state: "editing" }),
+        agent("done", { state: "completed" }),
+        agent("broke", { state: "failed" }),
+      ],
+      [request()],
+    );
+    const waiting = view.querySelector('[data-testid="approval-inbox"]')!;
+    expect(waiting.textContent).toContain("git push --force-with-lease");
+    expect(groupOf(view, "Running")!.textContent).toContain("task of run");
+    expect(groupOf(view, "Finished")!.textContent).toContain("task of done");
+    expect(groupOf(view, "Finished")!.textContent).toContain("task of broke");
+    // The waiting agent is its request's card and is not a row as well.
+    expect(view.querySelectorAll('[data-testid="agents-row"]')).toHaveLength(3);
+  });
+
+  it("each_group_says_its_count", () => {
+    const view = show(
+      [agent("a", { state: "editing" }), agent("b", { state: "reading" }), agent("c", { state: "completed" })],
+    );
+    const counts = [...view.querySelectorAll('[data-testid="agents-group-count"]')].map((el) => el.textContent);
+    expect(counts).toEqual(["0", "2", "1"]);
+  });
+
+  it("a_waiting_approval_is_answered_in_place", () => {
+    const decisionPath = useWorkspace.getState().resolveApproval;
+    const resolveApproval = vi.fn().mockResolvedValue(true);
+    useWorkspace.setState({ resolveApproval });
+    const view = show([agent("ask", { state: "waiting_for_permission" })], [request()]);
+    const card = view.querySelector('[data-testid="approval-inbox-row"]')!;
+    expect(card.textContent).toContain("Flagged because force push can overwrite commits on the remote branch.");
+    expect(card.textContent).toContain("Waiting for approval");
+    fireEvent.click(within(card as HTMLElement).getByRole("button", { name: "Allow once" }));
+    expect(resolveApproval).toHaveBeenCalledWith("req", { outcome: "approve", scope: { scope: "once" } });
+    // Buttons, and no key cap: the chords wait for a review (`review-approval.md`).
+    expect(card.querySelector("kbd, [data-slot=kbd]")).toBeNull();
+    useWorkspace.setState({ resolveApproval: decisionPath });
+  });
+
+  it("a_question_is_drawn_as_an_absence_of_answers_with_the_way_to_the_terminal", () => {
+    const view = show([
+      agent("q", {
+        state: "awaiting_input",
+        events: [
+          { id: "e", ts: new Date().toISOString(), summary: "", payload: { type: "agent.message", text: "Which migration runs first?" } } as unknown as api.TervinEvent,
+        ],
+      }),
+    ]);
+    const card = view.querySelector('[data-testid="agents-question"]')!;
+    expect(card.textContent).toContain("Waiting for an answer");
+    expect(card.textContent).toContain("Which migration runs first?");
+    expect(card.textContent).toContain("Tervin receives no question event");
+    expect([...card.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Answer in terminal"]);
+  });
+
+  it("an_observed_agent_has_no_stop_button_and_says_why", () => {
+    const view = show([
+      agent("seen", {
+        state: "executing",
+        paneId: "backend-pane-1",
+        capabilities: { interrupt: { level: "supported" } } as api.Capabilities,
+      }),
+    ]);
+    const row = view.querySelector('[data-testid="agents-row"]')!;
+    expect(row.textContent).toContain("Observed");
+    expect(row.textContent).toContain("Not started by Tervin");
+    expect(row.textContent).toContain("Tervin can see this agent's commands but cannot pause or stop them.");
+    expect(row.querySelector('[data-testid="agents-stop"]')).toBeNull();
+    expect(row.textContent).not.toContain("approved");
+  });
+
+  it("stop_is_offered_only_where_the_runtime_can_be_interrupted", () => {
+    const interrupt = vi.spyOn(api, "threadInterrupt").mockResolvedValue(undefined);
+    const view = show([
+      agent("can", { state: "editing", capabilities: { interrupt: { level: "supported" } } as api.Capabilities }),
+      agent("partial", { state: "editing", capabilities: { interrupt: { level: "partial", note: "x" } } as api.Capabilities }),
+      agent("silent", { state: "editing" }),
+      agent("over", { state: "completed", capabilities: { interrupt: { level: "supported" } } as api.Capabilities }),
+    ]);
+    const stops = [...view.querySelectorAll('[data-testid="agents-row"]')].filter((row) =>
+      row.querySelector('[data-testid="agents-stop"]'),
+    );
+    expect(stops.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of can"]);
+    fireEvent.click(stops[0]!.querySelector('[data-testid="agents-stop"]')!);
+    expect(interrupt).toHaveBeenCalledWith("can");
+  });
+
+  it("a_finished_agent_with_changes_offers_review_changes", () => {
+    // "With changes" is as far as Tervin can say: it gave this agent a worktree of its own,
+    // which Review reads. No count of changed files is claimed.
+    const view = show([
+      agent("placed", {
+        state: "completed",
+        placement: { kind: "isolated", worktree: {} as never },
+      }),
+      agent("shared", { state: "completed", placement: { kind: "shared", path: "/repo", reason: "no commits" } }),
+    ]);
+    const rows = [...view.querySelectorAll('[data-testid="agents-row"]')];
+    const offered = rows.filter((row) => row.querySelector('[data-testid="agents-review"]'));
+    expect(offered.map((row) => row.querySelector('[data-testid="agents-title"]')!.textContent)).toEqual(["task of placed"]);
+    fireEvent.click(offered[0]!.querySelector('[data-testid="agents-review"]')!);
+    expect(useWorkspace.getState().surface).toBe("review");
+  });
+
+  it("background_tasks_are_a_count_with_no_total", () => {
+    useWorkspace.setState({
+      threads: {},
+      pendingApprovals: [],
+      tasks: [
+        {
+          id: "walk",
+          title: "Index the project",
+          state: "running",
+          started_at: new Date().toISOString(),
+          progress: { done: 1200, unit: "files" },
+        } as unknown as ReturnType<typeof useWorkspace.getState>["tasks"][number],
+      ],
+    });
+    const view = render(<AgentsSurface />).container;
+    expect(view.querySelector('[data-testid="deck-task-progress"]')!.textContent).toBe(`${(1200).toLocaleString()} files`);
+    expect(view.querySelector('[role="progressbar"], progress')).toBeNull();
+    expect(view.querySelector('[data-testid="deck-task"]')!.textContent).not.toMatch(/ of \d/);
   });
 });

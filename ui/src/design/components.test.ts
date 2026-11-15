@@ -1030,10 +1030,11 @@ describe("teal as text", () => {
     // retirement task deleted the two files; the claims are unmoved, and the list lost
     // three rows without any surface losing one. The component the paragraph above asks
     // for is what settles the rest, and it is phase 3's.
+    //
+    // **Two since spec 048's phase 4.** The Agents surface was redrawn on the design's
+    // tokens, where the gate word is a word in the muted ink and the waiting cards carry
+    // the attention colour, so its three uses left with it.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
-      "surfaces/agents/AgentsSurface.tsx",
-      "surfaces/agents/AgentsSurface.tsx",
-      "surfaces/agents/AgentsSurface.tsx",
       // In `shell/` until spec 048 phase 2 removed the top bar it sat in.
       "surfaces/terminal/DefaultAgentChip.tsx",
       "surfaces/terminal/ThreadsColumn.tsx",

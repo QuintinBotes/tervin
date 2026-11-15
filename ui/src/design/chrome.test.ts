@@ -506,7 +506,6 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
       "design/fonts.css",
       "design/glow/glow.css",
       "design/legacy.css",
-      "surfaces/board/board.css",
       "surfaces/history/history.css",
       "surfaces/terminal/terminal.css",
     ]);

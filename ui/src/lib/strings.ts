@@ -643,7 +643,6 @@ export const STRINGS = {
    */
 
   "inbox.label": "Decisions waiting on you",
-  "inbox.kicker": "needs your answer",
   "inbox.count":
     "{n, plural, one {# decision waiting on you} other {# decisions waiting on you}}",
   "inbox.order": "ordered by what they reach",
@@ -772,7 +771,6 @@ export const STRINGS = {
   "deck.heading.calm":
     "{n, plural, one {# agent, none waiting on you} other {# agents, none waiting on you}}",
 
-  "deck.newThread": "New Thread",
   "deck.newThread.why": "Start a Thread, leaving any running one to carry on",
   "deck.newThread.whyChord": "Start a Thread, leaving any running one to carry on ({chord})",
 
@@ -820,11 +818,6 @@ export const STRINGS = {
    * table's own columns and the three of them that are an absence rather than a value.
    */
 
-  "agents.line": "Each row says whether Tervin can stop that agent.",
-  "agents.table.label": "Agents",
-  "agents.controls.label": "Narrow the agents",
-  "agents.filter.idle.why":
-    "Idle or unknown. A state this build cannot read is not an idle agent, and both land here.",
   "agents.role.none": "no role",
   "agents.role.why": "The profile this Thread was started from.",
   "agents.role.none.why":
@@ -850,6 +843,27 @@ export const STRINGS = {
   "agents.timeline.close.why":
     "Show every agent again. “{title}” keeps running, stays selected, and the composer below still sends to it.",
   "agents.inbox.way": "Your answers are recorded in History.",
+  "agents.start": "Start agent",
+  "agents.group.waiting": "Waiting on you",
+  "agents.group.running": "Running",
+  "agents.group.finished": "Finished",
+  "agents.flagged": "Flagged because {reason}",
+  "agents.openTerminal": "Open in terminal",
+  "agents.answerTerminal": "Answer in terminal",
+  "agents.open": "Open",
+  "agents.stop": "Stop",
+  "agents.stop.why": "Stop the turn in flight. The session stays open.",
+  "agents.reviewChanges": "Review changes",
+  "agents.reviewChanges.why": "Tervin gave this agent a worktree of its own; Review reads it.",
+  "agents.outside": "Not started by Tervin",
+  "agents.outside.note": "Tervin can see this agent's commands but cannot pause or stop them.",
+  "agents.observedAt": "observed {time}",
+  // Spec 003 adds the question event. Until then a question is drawn as an absence.
+  "agents.question.absent":
+    "Tervin receives no question event from an agent, so it cannot draw the answers here. The question is in the agent's terminal.",
+  "agents.approval.elsewhere":
+    "Tervin is not holding this request, so it cannot be answered here. The agent is asking in its terminal.",
+  "agents.review.elsewhere": "The agent asked for a review. Its terminal says of what.",
   "agents.rebuild": "Rebuild index",
   "agents.rebuild.why":
     "Walk the project again. The row it adds below says what the walk found, or why it stopped.",
@@ -2205,6 +2219,8 @@ export const STRINGS = {
   "glyph.failed": "Failed",
   "glyph.stopped": "Stopped",
   "glyph.exit": "exit {code}",
+  "glyph.done": "Done",
+  "glyph.cancelled": "Cancelled",
   "glyph.notReviewed": "Not reviewed",
   "glyph.accepted": "Accepted",
   "glyph.found": "Found",
@@ -2234,6 +2250,9 @@ export type Vars = Record<string, string | number>;
  * list that is no longer in the catalogue fails, so the flag cannot outlive its sentence.
  */
 export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
+  "agents.outside.note",
+  "agents.question.absent",
+  "agents.approval.elsewhere",
   // The shell's refusals: an action that could not run, and the reason it could not.
   "app.notice.noPaneToClose",
   "app.notice.noTabToClose",

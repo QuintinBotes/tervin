@@ -12,7 +12,6 @@
 @import "@xterm/xterm/css/xterm.css" layer(legacy);
 @import "./base.css" layer(legacy);
 @import "../components/launch.css" layer(legacy);
-@import "../surfaces/board/board.css" layer(legacy);
 @import "../surfaces/terminal/terminal.css" layer(legacy);
 @import "./glow/glow.css" layer(legacy);
 @import "../surfaces/history/history.css" layer(legacy);

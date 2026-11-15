@@ -356,20 +356,10 @@ const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
     from: /line: "[^"]*",/,
     why: "The hook states the same read boundary in every state of the Runs surface.",
   },
-  "surfaces/board/BoardSurface.tsx": {
-    in: "surfaces/board/useBoard.ts",
-    from: /\n {4}line: "[^"]*",/,
-    why: "One line, from the hook. It is a literal rather than a catalogue key because nothing else says it, and it is about what the board holds rather than about how many cards are on it.",
-  },
   "surfaces/specs/SpecsSurface.tsx": {
     in: "surfaces/specs/useSpecs.ts",
     from: /const provenance = \[[\s\S]*?\]\.join/,
     why: "The agent's own name for itself, then where its edits land, or, with no Thread selected, what a Spec is and when Tervin writes one. Only this repository's half is measured: a runtime's name for itself is data.",
-  },
-  "surfaces/agents/AgentsSurface.tsx": {
-    in: "surfaces/agents/useAgents.ts",
-    from: /\n {4}line: (t\("agents\.line"\)),/,
-    why: "One line, from the hook, through the catalogue. The surface's title changes with what the history read answered and its line does not: the sentence is about what the table holds rather than about how many rows are in it.",
   },
   "surfaces/diagnostics/DebugSurface.tsx": {
     in: "surfaces/diagnostics/useDebug.ts",
@@ -514,10 +504,9 @@ describe("what a surface may say under its title", () => {
       // surface count. Four `components/` names used to be on this list, and they were
       // `AgentDeck.tsx`, `DebugSurface.tsx`, `LedgerSurface.tsx` and `SettingsPanel.tsx`;
       // 2c's retirement task deleted all four, and the surfaces that replaced them are here.
-      "surfaces/agents/AgentsSurface.tsx",
-      // Board, since phase 3's task 8. It draws its own header markup over a line
-      // `useBoard` returns, like the six 2c re-composed.
-      "surfaces/board/BoardSurface.tsx",
+      //
+      // Agents and Board left this list in spec 048's phase 4: the design draws each as a
+      // 56px header holding the surface's name and its actions, and no line under it.
       "surfaces/diagnostics/DebugSurface.tsx",
       "surfaces/history/HistorySurface.tsx",
       "surfaces/ledger/LedgerSurface.tsx",

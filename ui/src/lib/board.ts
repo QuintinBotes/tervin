@@ -158,6 +158,47 @@ export function columnFor(status: TaskStatus): Column | null {
   return COLUMNS.find((column) => column.statuses.includes(status)) ?? null;
 }
 
+/** Which of the four columns the board draws a card in (spec 048). */
+export type DrawnColumnId = ColumnId | "done";
+
+/** One drawn column: the design's title, the statuses it holds, and where a drop goes. */
+export interface DrawnColumn {
+  id: DrawnColumnId;
+  title: string;
+  statuses: readonly TaskStatus[];
+  /** The Rust column a card dropped here is moved by, or null where nothing is dropped. */
+  drop: Column | null;
+}
+
+const DRAWN_TITLE: Record<ColumnId, string> = {
+  backlog: "To do",
+  in_progress: "In progress",
+  review: "In review",
+};
+
+/**
+ * The four columns the redesign draws: the three above under the design's titles, then Done.
+ *
+ * Derived from `COLUMNS` rather than written beside it, so the statuses and the drops stay
+ * the ones `status.rs` names. **Done accepts no drop.** A Task reaches `done` through a
+ * verdict, and `cancelled` by hand; a drag that wrote either would be a verdict nobody gave.
+ * Between them the four hold every status, so no stored Task is drawn in no column.
+ */
+export const DRAWN_COLUMNS: readonly DrawnColumn[] = [
+  ...COLUMNS.map((column) => ({
+    id: column.id,
+    title: DRAWN_TITLE[column.id],
+    statuses: column.statuses,
+    drop: column,
+  })),
+  { id: "done", title: "Done", statuses: ["done", "cancelled"], drop: null },
+];
+
+/** The drawn column holding `status`, or null for a status this build does not know. */
+export function drawnColumnFor(status: TaskStatus): DrawnColumn | null {
+  return DRAWN_COLUMNS.find((column) => column.statuses.includes(status)) ?? null;
+}
+
 /** A drop the board offers a card and refuses, with the reason it is refused. */
 export interface RefusedDrop {
   status: TaskStatus;

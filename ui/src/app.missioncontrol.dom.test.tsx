@@ -301,14 +301,15 @@ describe("Mission Control", () => {
     // what "three concurrent Threads" looks like on the surface that reports them, and the
     // waiting one is first because that is the only one asking a question.
     // Agents is fetched when it is opened, so its rows follow the empty fallback.
+    //
+    // Since spec 048 the waiting one is a card under Waiting on you rather than a row, and a
+    // row's state is the design's glyph and word; the runtime's own word, `executing` or
+    // `editing`, is on the line under the task.
     await waitFor(() =>
-      expect(deck()).toEqual([
-        "waiting for permission",
-        "executing",
-        "editing",
-        "Background · 1",
-        "running",
-      ]),
+      expect(deck()).toEqual(["Running", "Running", "Background · 1", "running"]),
+    );
+    expect(document.querySelector('[data-testid="agents-question"]')?.textContent).toContain(
+      "apply the migration",
     );
 
     // And each row names the runtime it is running on, so the three are legible as three
@@ -319,9 +320,9 @@ describe("Mission Control", () => {
       ["codex-cli", "run the test suite"],
       ["local-endpoint", "rename the columns"],
     ]) {
-      const row = [...document.querySelectorAll<HTMLElement>(".glow-row")].find((r) =>
-        (r.textContent ?? "").includes(title!),
-      );
+      const row = [
+        ...document.querySelectorAll<HTMLElement>('[data-testid="agents-row"], [data-testid="agents-question"]'),
+      ].find((r) => (r.textContent ?? "").includes(title!));
       expect(row, `no row is drawn for ${title}`).toBeDefined();
       expect(row!.textContent, `the ${title} row does not say what it is running on`).toContain(
         runtime!,
@@ -339,8 +340,9 @@ describe("Mission Control", () => {
     // transcript are two acts here: the composer under the list sends to whichever agent
     // is selected, so closing the timeline must not deselect it.
     act(() =>
-      [...document.querySelectorAll<HTMLElement>(".glow-row")]
+      [...document.querySelectorAll<HTMLElement>('[data-testid="agents-row"]')]
         .find((r) => (r.textContent ?? "").includes("run the test suite"))!
+        .querySelector<HTMLElement>('[data-testid="agents-open"]')!
         .click(),
     );
 

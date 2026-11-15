@@ -31,6 +31,8 @@ const STATES: Array<[state: GlyphState, word: string]> = [
   ["stopped", "Stopped"],
   [{ exit: 0 }, "exit 0"],
   [{ exit: 130 }, "exit 130"],
+  ["done", "Done"],
+  ["cancelled", "Cancelled"],
   ["notReviewed", "Not reviewed"],
   ["accepted", "Accepted"],
   ["found", "Found"],

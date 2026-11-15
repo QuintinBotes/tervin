@@ -447,14 +447,13 @@ describe("what a screen reader can reach in the workspace", () => {
     //
     // The table first, which is what the surface opens on.
     act(() => useWorkspace.setState({ activeThreadId: null }));
-    // The surface's own title, which is the heading the rotor lands on for the agents.
-    // The five band headings this used to read moved to the Terminal surface's Threads
-    // column with the grouped list itself: the table here is one list under one default
-    // sort, so what names it is the count at the top rather than a band per state.
-    expect(headings()).toContain("1 of 2 agents needs you");
-    // The decisions above them, which counts questions rather than agents and says which.
-    // Both numbers are on screen at once, so each has to be findable on its own.
-    expect(headings()).toContain("1 decision waiting on you");
+    // The surface's own title, which is the heading the rotor lands on for the agents, and
+    // since spec 048 one heading per group the design draws, each with its count.
+    expect(headings()).toContain("Agents");
+    // Two: the waiting Thread and the request no Thread is behind, as the sidebar's slot
+    // counts them.
+    expect(headings()).toContain("Waiting on you2");
+    expect(headings()).toContain("Running1");
     // Tervin's own work, in a section of its own below the agents rather than as a sixth
     // group inside their list: it is not an agent, and the heading over the list says
     // agent. Still a heading, because it is still a run of rows worth jumping to.
