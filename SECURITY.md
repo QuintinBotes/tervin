@@ -510,11 +510,12 @@ path names, which is the open project, that Thread's own worktree or the plans d
 agent that wrote it, so one agent's record cannot reach into another's plans directory: the one
 directory the path names is the one it must resolve inside, and no broader one is tried instead.
 A plan is read the way it is written, through its directory held open and asked where it is, and
-a file that has become a link is not followed. A notebook's missing directories are made one name
-at a time below a held `.tervin/`, never by path. Each one is recorded with its device and inode
-as soon as it is made. If the walk fails, or the last directory is outside the project by the end,
-the save is refused and the directories that walk made are removed, deepest first, by name while
-empty and only where the name still has the recorded identity.
+a file that has become a link is not followed. A notebook's missing directories, `.tervin`
+itself included, are made one name at a time below the held project directory, never by path.
+Each one is recorded with its device and inode as soon as it is made. If the walk is refused at
+any point, the notebook's own name being a link included, or the last directory is outside the
+project by the end, the save is refused and the directories that walk made are removed, deepest
+first, by name while empty and only where the name still has the recorded identity.
 
 **A refused notebook save can still leave a directory behind, and says which.** One that cannot be
 removed, one whose identity could not be read, and one renamed away so that its name holds
