@@ -1887,6 +1887,13 @@ export const STRINGS = {
   "settings.group.show": "Show {name}",
   "settings.group.hide": "Hide {name}",
   "settings.group.showLabel": "Show",
+  "settings.advanced.more": "More advanced settings",
+  "settings.fold.terminal": "Terminal font and more",
+  "settings.fold.terminal.line":
+    "Palette, font and size, cursor, scrollback, ligatures, renderer, session, paste history, accessibility, layout and prompt editing.",
+  "settings.fold.approvals": "More approval settings",
+  "settings.fold.approvals.line":
+    "How much Tervin explains, clipboard writes from programs, policy rules and the audit log.",
   "settings.group.hideLabel": "Hide",
 
   // The Ledger section. The exemption in the first clause is the reason the row is worth

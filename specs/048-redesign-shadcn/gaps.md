@@ -225,28 +225,37 @@ Refresh reads verdicts again too. What remains:
 
 ## Settings
 
-1. **Two and a half times as long.** The page is 5354 px against the design's 2006, because
-   it keeps every pre-redesign control. Under Appearance alone there is an 18-palette grid,
-   a font family list, size and line-height sliders, dim inactive panes, window opacity,
-   eight toggles, scrollback, ligatures, renderer, reopen session, paste history,
-   accessibility, layout and prompt editing. The design has Theme, Terminal colours and one
-   "Terminal font" select. The sections are in `ui/src/surfaces/settings/` (`appearance.tsx`,
-   `rules.tsx`, `SettingsSurface.tsx` and others) and `ui/src/design/tervin/Settings.tsx`.
-2. **Gradient segmented controls.** Prompt editing, How much Tervin explains, and Clipboard
-   writes draw the selected segment as a cyan to violet gradient. The design uses the flat
-   shadcn ToggleGroup seen on Theme. See `ui/src/surfaces/settings/controls.tsx`.
-3. **The rules table shows raw JSON.** Rows read `{"command":"git push --force*"}`, with the
-   effect as plain text. The design shows `git push --force*` in mono and a Select (`Ask
-   every time ▾`), plus `+ Add rule`. See `ui/src/surfaces/settings/rules.tsx`.
-4. **Missing sections and rows.** There are no Approvals category toggles (deleting outside
-   the project, force push, installing packages, sudo, network). The Notifications toggles
-   are absent (the area shows an error line, partly from the harness: `macos_status` has no
-   fixture). There is no Account section. Agent tools shows "Tervin could not check which
-   agent tools are installed" because `agents_discovery` has no fixture, so this item is
-   unverified. Advanced is a long list of `Show >` rows (Roles, Keyboard, Shell integration,
-   Hosts, Ledger, macOS, About) where the design has two rows.
-5. **Extra subsections.** "How much Tervin explains", "Clipboard writes from programs",
-   "Policy rules", "Audit log" and "Triggers" are not in the design.
+Re-read after the fidelity pass. Was 5354 px tall (11164 px of capture at 2x before the pass);
+now 2378 px against the design's 2006, every setting still on the page. What changed: the old
+Appearance controls (palettes, font, size, cursor, scrollback, ligatures, renderer, session,
+paste history, accessibility, layout, prompt editing) are folded under one row, "Terminal font
+and more"; How much Tervin explains, Clipboard writes, Policy rules and the Audit log are folded
+under "More approval settings"; Advanced's seven groups are folded under "More advanced
+settings". The folds are native `details`, so their contents stay mounted and read from the host
+when they did. The rules table draws each rule as its pattern in mono and its effect in a word,
+read only, with the rule's name only where it says more than the pattern. The page now carries
+`.tv`, so its borders are the theme's `--border` rather than the old chrome's bright line. The
+segmented controls are flat at this commit; the gradient the first pass saw is not in this
+render. What remains:
+
+1. **Notifications are the host's four rows**, each with its Partly badge and "Nobody has
+   observed one from the built app.", where the design has three switches (macOS
+   notification, Count on the Dock icon, Sound). Not a styling gap: these are the rows
+   `macos.rs` reports, and the badge is the honesty rule. This is most of the remaining
+   height.
+2. **No Approvals category switches** (deleting outside the project, force push, installing
+   packages, sudo, network). Nothing in the rules engine is keyed on those categories as
+   switches. A data gap.
+3. **No `+ Add rule` and no effect Select.** Nothing in this build saves a rule (spec 006);
+   the row says so ("Tervin cannot add or change a rule from here yet").
+4. **No Account section.** Tervin has no account. Not a styling gap.
+5. **"Terminal font and more" is a fold, not the design's "JetBrains Mono, 13 px" select.**
+   The font picker inside it is the old one, with a Nerd Font list and a preview.
+6. **Gemini CLI has no Locate.** Nothing in this build points Tervin at a binary by hand.
+7. Extra rows the design does not have: Terminal profiles, Triggers, Agents, Bridge. Each is
+   one closed row.
+8. The harness now answers `macos_status`, `notification_settings` and `agents_discovery`
+   from fixtures (the host's own notification rows, verbatim; the design's three tools).
 
 ## Palette
 

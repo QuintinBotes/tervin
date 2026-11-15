@@ -360,9 +360,9 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
   git_branches: () => [],
   rules_pending: () => (scenario.waiting ? [APPROVAL] : []),
   rules_list: () => [
-    { id: "r1", name: "git push --force*", pattern: { command: "git push --force*" }, effect: "require_approval", reason: "Force push can overwrite commits on the remote branch.", enabled: true },
-    { id: "r2", name: "npm test*", pattern: { command: "npm test*" }, effect: "allow", reason: "Tests only read the tree.", enabled: true },
-    { id: "r3", name: "rm -rf *", pattern: { command: "rm -rf *" }, effect: "deny", reason: "Recursive delete.", enabled: true },
+    { id: "r1", name: "git push --force*", pattern: { match: "prefix", prefix: "git push --force" }, effect: "require_approval", reason: "Force push can overwrite commits on the remote branch.", enabled: true },
+    { id: "r2", name: "npm test*", pattern: { match: "prefix", prefix: "npm test" }, effect: "allow", reason: "Tests only read the tree.", enabled: true },
+    { id: "r3", name: "rm -rf /*", pattern: { match: "prefix", prefix: "rm -rf /" }, effect: "deny", reason: "Recursive delete.", enabled: true },
   ],
   audit_recent: () => [],
   task_list: () => TASKS,
@@ -381,11 +381,40 @@ const FIXTURES: Record<string, (args: Record<string, unknown>) => unknown> = {
           also: [],
         }))
       : [],
-  notification_settings: () => null,
+  // The host's own rows (`crates/tervin-app/src/macos.rs`), labels and summaries verbatim.
+  notification_settings: () => ({
+    prefs: { longCommand: true, approval: true, threadEnd: true, program: false },
+    authorisation: "granted",
+    systemNotice: null,
+  }),
+  macos_status: () => ({
+    on_macos: true,
+    platform: "macos",
+    not_applicable: null,
+    groups: [
+      {
+        title: "Notifications",
+        rows: [
+          { id: "notify_approval", label: "Agent needs approval", detail: "A banner carrying Approve and Deny, answerable without bringing Tervin forward.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+          { id: "notify_thread_end", label: "Thread finished or failed", detail: "One notification per Thread, with the outcome in the body.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+          { id: "notify_long_command", label: "Long command completed", detail: "For a command that ran over 30 seconds while Tervin was in the background.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+          { id: "notify_program", label: "A program asks to notify you", detail: "Off until you turn it on. A program in a pane that sends OSC 9, 99 or 777 always reaches the notice rail; this also raises a macOS banner.", level: { level: "partial", note: "Nobody has observed one from the built app." } },
+        ],
+      },
+    ],
+  }),
   hotkey_status: () => ({ accelerator: null, registered: false, problem: null }),
   quick_terminal_status: () => null,
   ctl_status: () => ({ enabled: false, listening: false, socket: null }),
-  agents_discovery: () => null,
+  // The design's three tools: two found, one not.
+  agents_discovery: () => ({
+    discovered: [
+      { runtime_id: "claude-code", display_name: "Claude Code", available: true, version: null, path: "/opt/homebrew/bin/claude", notes: [], capabilities: {} },
+      { runtime_id: "codex", display_name: "Codex", available: true, version: null, path: "/opt/homebrew/bin/codex", notes: [], capabilities: {} },
+      { runtime_id: "gemini", display_name: "Gemini CLI", available: false, version: null, path: null, notes: [], capabilities: {} },
+    ],
+    import_candidates: [],
+  }),
   agents_unclassified: () => [],
   saved_commands: () => [],
   triggers_list: () => [],

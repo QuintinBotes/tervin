@@ -22,6 +22,7 @@ import { Triggers } from "../../components/Triggers";
 import {
   GoRow,
   GroupRow,
+  Fold,
   ObservedNote,
   OnOff,
   RulesTable,
@@ -157,8 +158,9 @@ function YourRules() {
         <RulesTable
           rules={rules.map((r) => ({
             id: r.id,
-            name: r.name,
             pattern: rulePattern(r.pattern),
+            // The name only where it says more than the pattern does.
+            name: r.name === rulePattern(r.pattern) ? "" : r.name,
             effect: ruleEffect(r.effect),
             enabled: r.enabled,
           }))}
@@ -234,7 +236,13 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
       return (
         <>
           <ThemeRows />
-          <AppearanceSection />
+          <Fold
+            id="terminal-look"
+            name={t("settings.fold.terminal")}
+            line={t("settings.fold.terminal.line")}
+          >
+            <AppearanceSection />
+          </Fold>
         </>
       );
     case "approvals":
@@ -242,8 +250,14 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
         <>
           <YourRules />
           <ObservedNote />
-          <DisclosureField />
-          <RulesSection />
+          <Fold
+            id="approvals-more"
+            name={t("settings.fold.approvals")}
+            line={t("settings.fold.approvals.line")}
+          >
+            <DisclosureField />
+            <RulesSection />
+          </Fold>
         </>
       );
     case "notifications":
@@ -284,7 +298,7 @@ function Groups({
   open: string | null;
   setOpen: (id: string | null) => void;
 }): ReactNode {
-  return groupsOf(id).map((group) => (
+  const rows = groupsOf(id).map((group) => (
     <GroupRow
       key={group.id}
       id={group.id}
@@ -296,6 +310,17 @@ function Groups({
       <GroupBody id={group.id} />
     </GroupRow>
   ));
+  // Advanced's seven groups sit behind one row: the design draws two rows there.
+  if (id !== "advanced") return rows;
+  return (
+    <Fold
+      id="advanced-more"
+      name={t("settings.advanced.more")}
+      line={groupsOf(id).map((group) => group.name).join(", ")}
+    >
+      {rows}
+    </Fold>
+  );
 }
 
 export function SettingsSurface() {

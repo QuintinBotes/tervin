@@ -9,7 +9,7 @@
  * would emit utilities over the old sheets.
  */
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -24,7 +24,7 @@ export function SettingsPage({ children }: { children: ReactNode }) {
     <section
       aria-label={t("settings.field.settings")}
       data-testid="settings-surface"
-      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-sm text-foreground"
+      className="tv flex min-h-0 min-w-0 flex-1 flex-col bg-background font-sans text-sm text-foreground"
     >
       <PageHeader title={t("settings.field.settings")} />
       <div className="min-h-0 flex-1 overflow-auto px-5 pb-10">
@@ -81,7 +81,7 @@ export function SettingsRow({
       data-testid={testId}
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t py-3"
     >
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-[1_1_15rem] flex-col gap-0.5">
         <span className="font-medium">{label}</span>
         {description && (
           <span className={cn("text-xs text-muted-foreground", mono && "font-mono break-all")}>
@@ -195,7 +195,7 @@ export function RulesTable({ rules }: { rules: DrawnRule[] }) {
         >
           <span className="flex min-w-0 flex-col">
             <code className="font-mono text-[13px] break-all">{rule.pattern}</code>
-            <span className="text-xs text-muted-foreground">{rule.name}</span>
+            {rule.name && <span className="text-xs text-muted-foreground">{rule.name}</span>}
           </span>
           <span className="text-xs font-medium">
             {rule.effect}
@@ -261,6 +261,47 @@ export function GoRow({
         {action}
       </Button>
     </SettingsRow>
+  );
+}
+
+/**
+ * Settings the design draws no row for, folded under one row that names them.
+ *
+ * A native `details` rather than a `GroupRow`: what is inside stays mounted, as it was when
+ * it stood open on the page, so it reads from the host exactly when it did, and the browser
+ * gives the summary its keyboard (Enter and Space) and its expanded state. Any number can be
+ * open at once; a `GroupRow` inside one still opens one at a time.
+ */
+export function Fold({
+  id,
+  name,
+  line,
+  children,
+}: {
+  id: string;
+  name: string;
+  line: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      data-testid={`settings-fold-${id}`}
+      className="group/fold border-t"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-x-4 gap-y-2 py-3 outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="font-medium">{name}</span>
+          <span className="text-xs text-muted-foreground">{line}</span>
+        </span>
+        <span className="inline-flex h-8 flex-none items-center gap-1.5 px-3 text-[13px] font-medium">
+          {open ? t("settings.group.hideLabel") : t("settings.group.showLabel")}
+          <ChevronRight aria-hidden className="size-3.5 transition-transform group-open/fold:rotate-90" />
+        </span>
+      </summary>
+      <div className="flex flex-col pb-4 pl-4">{children}</div>
+    </details>
   );
 }
 

@@ -1064,3 +1064,22 @@ Tests rewritten, none deleted:
   opens the repository column before measuring it.
 - `app.density.dom.test.tsx`: Review's `keeps` is null; the verdict bar's label is still in the
   tree as screen-reader text, so `present` is unchanged.
+
+### Settings
+
+- **Three folds, no deletions.** `Fold` in `design/tervin/Settings.tsx` is a native
+  `details` with a summary row drawn like a group row. Under Appearance it holds the whole old
+  `AppearanceSection`; under Approvals, `DisclosureField` and `RulesSection`; under Advanced,
+  the seven `GroupRow`s, which still open one at a time. Contents stay mounted, so each reads
+  from the host when it did before, and every Settings test passes unchanged: jsdom does not
+  hide a closed `details`. **Not seen:** keyboard focus order through a closed fold in
+  WKWebView, which a real window should confirm.
+- **The page carries `.tv`**, so a bare `border` is `--border`.
+- **Rows keep their control on the same line:** the label column is `flex-[1_1_15rem]`.
+- **Rules:** the name is drawn only where it differs from the pattern. The harness's rules
+  now use the engine's wire shape (`{ match: "prefix", prefix }`), which it did not before:
+  the raw JSON the first pass saw was the fixture's, not the build's.
+- **Harness:** `macos_status` and `notification_settings` answer with the host's notification
+  rows; `agents_discovery` answers with the design's three tools.
+
+No test was rewritten for Settings.
