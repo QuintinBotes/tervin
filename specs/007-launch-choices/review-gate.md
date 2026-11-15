@@ -1,16 +1,23 @@
-# Review gate: four payloads gain fields
+# Review gate: four payloads gain fields, and every launch door checks model and effort
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), section "Review gate: four
-payloads gain fields" | **Written**: 2026-11-15 | **Blocks**: T009, T014, T018, T023
+payloads gain fields" | **Written**: 2026-11-15, amended after round 1 the same day | **Blocks**: T009, T014,
+T018, T023, T029, T030
 
 **Tree read**: branch `wave-1-review-gates` at `5fc74f1`. Every `file:line` below was read there
 on 2026-11-15. Line numbers move daily in this tree; each is given with its symbol so it can be
 found again.
 
-**Status of the review: not run.** The session that wrote this file is refused the Codex call.
-The owner runs it with `docs/superpowers/plans/2026-11-15-wave1-review-brief.txt`, which covers
-this gate and the gates of specs 008 and 009. Until a verdict and its findings are recorded under
-"Findings and resolutions" below, T009, T014, T018 and T023 stay unbuilt.
+**Status of the review: round 1 returned NO-GO; this file is amended for round 2.** Round 1 ran
+on 2026-11-15 against `7657e03` and is recorded unedited in
+`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`. It confirmed five of the gate's own
+"What could go wrong" items and added two P1 and four P2 findings, and it ruled that none needs an
+architectural change. Every finding is answered in "Round 1 findings and answers" at the end of
+this file; where an answer changes the design it is written into the items below (each change is
+marked **Round 1**), into plan.md and into tasks.md. The amendments cite the same commit,
+`5fc74f1`, whose code HEAD has not changed. Round 2 is requested with
+`docs/superpowers/plans/2026-11-15-wave1-review-brief-round2.txt`. Until it returns GO, T009,
+T014, T018, T023, T029 and T030 stay unbuilt.
 
 ## What changes and what does not
 
@@ -20,7 +27,7 @@ registered commands carry. Nothing else on the protected list moves:
 
 | Protected area | Touched? | Evidence |
 |---|---|---|
-| IPC command surface | Yes: four payloads gain fields. No command is added, removed or renamed in `generate_handler!` (`crates/tervin-app/src/lib.rs:1089`), so `ui/src/lib/ipc.registered.test.ts` is not engaged. | `agents_overview` `lib.rs:1136`, `agents_discovery` `:1137`, `work::launch_preview` `:1186`, `work::task_launch` `:1187` |
+| IPC command surface | Yes: four payloads gain fields, and (**Round 1**, C6) two commands keep their shape and refuse input they accept today: a model or effort the runtime does not offer. No command is added, removed or renamed in `generate_handler!` (`crates/tervin-app/src/lib.rs:1089`), so `ui/src/lib/ipc.registered.test.ts` is not engaged. | `agents_overview` `lib.rs:1136`, `agents_discovery` `:1137`, `work::launch_preview` `:1186`, `work::task_launch` `:1187`; **Round 1**: `commands::thread_start` `:1144` and `commands::thread_handoff_send` `:1151` |
 | Rules engine policy, approvals, audit | No | No file under `crates/rules-engine/` is in the file list of any task here. |
 | The ledger's seal | No | The sealed `Run` row is built at `crates/tervin-app/src/work.rs:3868-3894` and records no model and no effort. The three `intent` JSON sites (`work.rs:3866`, `:3990`, `:4019`) gain no key. `Run::canonical` (`crates/block-engine/src/run.rs:349-431`) is not edited. |
 | SQLite schema | No | Neither `block-engine`'s nor the board's (`crates/tervin-work/src/store.rs:53`, `SCHEMA_VERSION = 5`). Nothing here is persisted. |
@@ -74,34 +81,130 @@ and in `api.ts`, `effort?: string`.
 
 - `let effort = draft.effort.clone().filter(|s| !s.trim().is_empty());` beside `model`
   (`work.rs:3656-3660`). No fall-back to a profile value: `AgentProfile` has no effort field.
-- One arm in the `unmet` chain (`work.rs:3681-3727`) directly after the two model arms
-  (`:3708-3715`). The offered list is the chosen model row's `efforts` when non-empty, otherwise
-  `selected.efforts` (C2). An `effort` that is `Some` and absent from that list sets
-  `unmet = Some("Choose an effort offered by this model.")`.
+  Nothing is trimmed or case-folded: `" high "` and `"HIGH"` are non-empty and absent from every
+  list, so both are refused.
+- **Round 1: one rule, written once.** The membership check is a method on the adapter's own
+  data, `LaunchOptions::choice_refusal(&self, configured_model: Option<&str>, model:
+  Option<&str>, effort: Option<&str>) -> Option<&'static str>` in
+  `crates/agent-runtime/src/runtime.rs` beside `LaunchOptions` (`:696`), with no runtime named in
+  it. A `model` that is `Some` must be a row of `self.models` or equal `configured_model` (the
+  profile's own `model`, which the Board already draws as "Configured in this profile",
+  `work.rs:3631-3637`), else "Choose a model offered by this profile."; an `effort` that is `Some`
+  must be in the chosen model row's `efforts` when that list is non-empty, otherwise in
+  `self.efforts`, else "Choose an effort offered by this model.". A configured model that is not
+  a catalogue row has no efforts of its own, so it takes `self.efforts`: empty for Codex
+  (`codex/runtime.rs:366-370`), six rows for Claude (`claude/mod.rs:128-138`). `None` for either
+  is never refused here; the Board's own "Pick a model to launch." (`work.rs:3708-3709`) stays a
+  Board rule, because the composer may launch with the CLI's own default.
+- One arm in the `unmet` chain (`work.rs:3681-3727`) replaces the model membership arm
+  (`:3710-3715`) with a call to `choice_refusal` on the preview's options entry, so the preview
+  and every later check read the same rule.
+- **Round 1: revalidation at submit, against the catalogue as it is then.** `attempt_launch`
+  (`work.rs:3832`) gains a parameter `current: &agent_runtime::runtime::LaunchOptions`, and its
+  first two refusals become `lifecycle_refusal(current)` (moved in from `task_launch`,
+  `work.rs:4100`) and `current.choice_refusal(prepared.profile.model.as_deref(),
+  view.model.as_deref(), view.effort.as_deref())`. `task_launch` reads `runtime.launch_options()`
+  once and passes that one value for both, so the lifecycle check and the membership check see one
+  snapshot (C4 makes one `launch_options()` call one coherent state). The lifecycle refusal keeps
+  its code, `launch_unmet`, as today. A membership refusal returns `stale_preview` with "The
+  runtime's model list changed since the preview: <sentence> Preview again." Both come before any
+  claim, worktree, fetch or Ledger row. It never substitutes: the retained
+  view's model and effort are sent exactly or not at all. `Launches::take` has already removed
+  the prepared launch (`work.rs:3519`), so the window must preview again.
 - `attempt_launch` sets `config.effort = view.effort.clone();` beside `config.model`
   (`work.rs:3974`), read from the retained view and never from the draft.
 - `Launches::take` (`work.rs:3500-3520`) is not edited. It compares the whole submitted draft,
   less its `preview_id`, with the previewed one (`:3511-3513`), so `effort` joins that comparison
-  by being a field.
+  by being a field. It protects against changed input, not against a changed catalogue; the
+  submit-time check above is what covers the second.
 
 **What a caller sees**: a window that sends no `effort` gets exactly today's behaviour (`None`,
 no flag). A window that sends one the chosen model does not list gets a preview whose
 `launch_unmet` is "Choose an effort offered by this model.", and `task_launch` on that preview
 returns `launch_unmet` (`work.rs:3843-3845`) before any claim, worktree or Ledger row. A launch
-whose effort differs from its preview's returns `stale_preview`.
+whose effort differs from its preview's returns `stale_preview`. A launch whose model or effort
+the runtime stopped offering between preview and submit returns `stale_preview` with the
+runtime's sentence.
+
+### C6. The composer's and the handoff's launch doors (Round 1) — T029
+
+**Current**: `thread_start` (`commands.rs:4701-4709`) and `thread_handoff_send`
+(`commands.rs:5365`, body `send_handoff` at `:5395`, its `HandoffTarget::Launch` arm at
+`:5418-5438`) both reach `launch_thread`, which copies `request.model` (falling back to
+`profile.model`) and `request.effort` into the `LaunchConfig` with only an emptiness filter
+(`commands.rs:4814-4818`). Input `thread_start({..., effort: "HIGH"})` on a Claude profile
+reaches `--effort HIGH` (`claude/mod.rs:443-446`); `effort: "high"` on a Codex model that offers
+only `low` reaches `-c model_reasoning_effort=high` (`codex/runtime.rs:590-592`). These are the
+only two writers of `config.effort` in `tervin-app` besides the Board's (`git grep -n "\.effort"
+crates/tervin-app/src`).
+
+**Proposed**: `resolve_launch` (`commands.rs:4718`), which both doors already call before anything
+is created (`:4706`, and `:5426` before the packet is taken at `:5461`), gains the request's
+model and effort and refuses with `CommandError::new("launch_unmet", <sentence>)` when
+`runtime.launch_options().choice_refusal(profile.model, model, effort)` returns one. The model it
+checks is the one `launch_thread` would send: `request.model` when non-empty, otherwise
+`profile.model`. The signature becomes `resolve_launch(state, profile_id, model, effort)`; its two
+callers pass the request's fields.
+
+**What a caller sees**: a composer or handoff launch with a model and effort the runtime offers is
+unchanged. One with an effort the chosen model does not list, a case variant, or an effort on a
+runtime that offers none (ACP, a local endpoint) is refused before a worktree, a process or a
+taken packet; the handoff keeps its packet, as its other refusals do (`commands.rs:5408`, "the
+packet is not taken for them"). The window's own filtering (`ThreadPanel.tsx:1714-1717`) is
+unchanged; it is no longer the only check.
+
+**What could go wrong**:
+
+- *A refusal the window cannot see coming.* The composer draws efforts with the same rule
+  (`effortsFor`, `ThreadPanel.tsx:1714-1717`), so a window whose overview is current never sends a
+  refused value. A window whose catalogue is stale (a Look again moved it) is refused with the
+  sentence and re-reads; that is the honest outcome, and it is the Board's too.
+- *Resume.* `request.resume_id` goes through the same `resolve_launch` and the same check.
+
+**Tests**: unit tests on `choice_refusal` in `runtime.rs` (T029); and in
+`crates/tervin-app/tests/handoff_send_command.rs`, which drives `send_handoff` with a real
+`AppState` and a real ACP peer over a pipe,
+`an_effort_the_runtime_does_not_offer_is_refused_before_the_packet_is_taken` (an ACP profile
+offers no effort; the packet is still prepared afterwards, as in
+`a_busy_thread_is_refused_before_the_packet_is_taken`, `:197`). `thread_start` calls the same
+`resolve_launch` first; no test drives `thread_start` itself, because it needs a Tauri
+`AppHandle` and no test in `crates/tervin-app/tests/` builds one. That is written down here, not
+claimed.
 
 **What could go wrong**:
 
 - *Honesty / consent*: the runtime must receive only the effort the preview showed. The claim
   rests on `attempt_launch` reading `view.effort`, and on `take` refusing a changed draft.
-- *IPC exposure*: the value reaches a child's argv. Claude: `--effort <value>`
-  (`crates/agent-runtime/src/claude/mod.rs:443-446`). Codex exec: `-c
+- *IPC exposure*: the value reaches a child's argv as an argument value, not through a shell.
+  Claude: `--effort <value>` (`crates/agent-runtime/src/claude/mod.rs:443-446`). Codex exec: `-c
   model_reasoning_effort=<value>`, unquoted, which Codex parses as TOML
   (`codex/runtime.rs:583-593`). Codex app-server: a JSON-RPC field
-  (`codex/app_server.rs:638`). The membership check is the only thing between a webview string
-  and those arguments on the Board path.
-- *Older window*: a draft without the key deserialises to `None`. serde treats a missing
-  `Option` field as `None` without `#[serde(default)]`.
+  (`codex/app_server.rs:638`). Membership alone trusts the catalogue's spelling: a catalogue row
+  offering the literal value `"high"` with its quotes passes membership and reaches exec as
+  `model_reasoning_effort="high"`, which TOML reads as `high`. **Round 1**: the token syntax
+  below closes that at the adapter boundary, and C6 puts the composer and the handoff behind the
+  same membership check.
+- **Round 1: effort token syntax at the adapter boundary** (T030). An effort value is accepted
+  only if it matches `^[a-z][a-z0-9_-]{0,31}$` and is not one of `true`, `false`, `inf`, `nan`.
+  The first character is a letter, so no accepted value is a TOML number, date or flag-shaped
+  argument (`-x`); the four words are excluded because TOML reads them as a boolean or a float;
+  every other value matching the pattern is not a TOML value at all, which is what Codex's
+  documented fallback to a bare string relies on today (comment at `codex/runtime.rs:587-590`).
+  The empty string is the "no override" row and never reaches argv (`launch_thread` and C1
+  filter it). Three places hold it: `parse_catalogue` (`codex/runtime.rs:164-185`) refuses a
+  catalogue with a level outside the syntax, as it already refuses a model with no slug
+  (`:180-181`), with the sentence "The CLI returned a reasoning level Tervin cannot pass as a
+  launch flag." and without echoing the value; Codex exec's `turn_args` (`:559-596`), Claude's argument
+  builder (`claude/mod.rs:443-446`) and the app-server's `thread/start` builder
+  (`codex/app_server.rs:637-638`) return a `RuntimeError` for a value outside it rather than
+  sending it, which a host that validated first never reaches; Claude's own list
+  (`claude/mod.rs:128-138`) is constants inside the syntax and a test holds that. The comment at
+  `codex/runtime.rs:587-590` says quoting "would send the quotes as part of the value"; a TOML
+  parser would read `"high"` as `high`, so that sentence is probably wrong, and nothing here
+  depends on it because no accepted value needs quoting. It is not changed by this feature and
+  is written into `docs/superpowers/TODO.md` by T030 as unverified.
+- *Older window*: a draft without the key deserialises to `None`. serde reads a missing `Option`
+  field as `None`; that is serde's behaviour for `Option`, not something `Default` supplies.
 - *Schema, secrets*: none. Nothing is stored; the field holds a level name.
 
 **Tests that hold it** (T008, written with T009 because they do not compile before it):
@@ -109,9 +212,21 @@ whose effort differs from its preview's returns `stale_preview`.
 `an_effort_the_model_does_not_offer_is_refused_before_anything_starts`,
 `a_model_with_no_efforts_of_its_own_takes_the_runtimes_list`,
 `no_effort_and_the_empty_effort_both_reach_the_runtime_as_none`,
-`a_launch_whose_effort_differs_from_its_preview_is_a_stale_preview`, all in
-`crates/tervin-app/tests/task_launch.rs` against a real temporary Git repository and board,
-asserting on the `LaunchConfig` the `start` closure receives. Already in the tree and unchanged:
+`a_launch_whose_effort_differs_from_its_preview_is_a_stale_preview`, and, **Round 1**,
+`an_effort_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts` and
+`a_model_withdrawn_from_the_catalogue_after_the_preview_is_refused_and_nothing_starts` (preview
+with one `LaunchOptions`, submit with another that drops the effort, then the model: `stale_preview`,
+the `start` closure never called, no worktree directory, no `Run` row),
+`an_effort_in_another_case_or_with_spaces_is_refused` (`"HIGH"`, `" high "`), and
+`a_codex_model_configured_in_the_profile_offers_no_effort_and_a_claude_one_offers_the_runtimes`,
+all in `crates/tervin-app/tests/task_launch.rs` against a real temporary Git repository and
+board, asserting on the `LaunchConfig` the `start` closure receives. T030 adds, against the real
+argv builders, `an_effort_outside_the_token_syntax_is_refused_at_the_adapter_and_never_reaches_argv`
+(Codex exec, Claude) and `a_catalogue_offering_a_level_outside_the_token_syntax_is_refused` (a
+fake `codex` printing `"\"high\""` as a level). What the real Codex CLI does with a bare word
+after `-c` is read from its documentation and from the comment at `codex/runtime.rs:587-590`, not
+observed by a test; T028's manual `permission_mode = "exec"` launch is where it is seen. Already
+in the tree and unchanged:
 `an_effort_reaches_the_app_server_on_thread_start_as_codexs_own_config_key`
 (`crates/agent-runtime/tests/codex_app_server.rs:411`), `model_and_effort_are_passed_only_when_chosen`
 (`claude/mod.rs:1570`).
@@ -160,6 +275,10 @@ Codex such a model offers no effort and any effort is refused. Claude's runtime 
 **What could go wrong**: `LaunchProfile` is the sanitised view. The added list is an adapter's
 `LaunchChoice` values (`value`, `label`, `note`, nested `efforts`), which are written by the
 adapter and never hold an env value. Confirm no adapter writes a note from a profile's `env`.
+**Round 1**: confirmed for `profile.env`; the lists come from adapter launch options, Codex's
+labels and descriptions are catalogue output and Claude's are constants. That is the whole claim:
+adapter output is not a type that cannot hold a secret, and the local adapter's model notes did
+carry the configured URL until C4's display rule.
 
 **Tests**: `the_preview_carries_the_runtime_wide_efforts_for_the_modal_to_fall_back_on` (T008);
 `located_keeps_unproven_distinct_from_not_installed_on_the_preview_wire`
@@ -196,7 +315,10 @@ today (no declaration is no refusal).
   four static declarations (`claude/mod.rs:322`, `codex/runtime.rs:261`, `local/mod.rs:422`
   `Supported`; `acp/mod.rs:250` `unsupported` with its reason), so the overview's copy and a
   started Thread's capabilities cannot disagree today. A future adapter that refines it would
-  make them disagree, and the composer reads the Thread's first (T020).
+  make them disagree, and the composer reads the Thread's first (T020). **Round 1**: the field's
+  doc comment and the chip's title say "the adapter's declaration", never "observed". A
+  configured Claude profile before any discovery or Thread is the concrete case: `Supported` there
+  is the adapter saying it can take a model, not evidence from a launch.
 - *IPC exposure*: a `CapabilityLevel` carries an adapter-written reason; nothing from a profile.
 
 **Tests**: `the_overview_carries_each_runtimes_own_model_selection_and_nothing_it_did_not_declare`
@@ -241,21 +363,87 @@ endpoint by `shown = identify::without_credentials(&self.endpoint.base_url)` (`:
 ```
 
 and `pub models_absent: Option<String>` on `LaunchProfile` (`work.rs:3411-3423`), filled from the
-same `options` entry. Codex holds the sentence in a `Mutex<Option<String>>` beside `catalogue`
-(`codex/runtime.rs:59-60`), initialised to the before-discovery sentence, written by
-`refresh_catalogue` (`None` on success, the failure sentence on failure) and returned from
-`launch_options` (`:352-385`). The local adapter holds one the same way, written in `discover`
-from the arms at `:657-697`, cleared when models were listed, returned from `launch_options`
-(`:788-807`). Claude's literal (`claude/mod.rs:765`) gains `models_absent: None`; ACP's
+same `options` entry. Claude's literal (`claude/mod.rs:765`) gains `models_absent: None`; ACP's
 `..Default::default()` already gives `None`.
 
-| Adapter | When | Sentence |
-|---|---|---|
-| Codex | before discovery | "Codex's model catalogue is read during discovery, which has not run yet." |
-| Codex | the catalogue read failed | the sentence `refresh_catalogue` returns, "Could not enumerate Codex models: ... A profile's model still reaches the CLI." |
-| local | before the first probe | "This endpoint's models are read during discovery, which has not run yet." (no address) |
-| local | refused, answered with no model, undecided | the three sentences `discover()` writes into `notes`, each built from `shown` |
-| Claude, ACP | always | `None` |
+**Round 1: the list and its reason are one state, behind one lock.** The earlier draft held the
+sentence in a second `Mutex<Option<String>>` beside the list. Round 1 showed that two locks cannot
+give a reader a coherent pair: with a refresh stalled, `local/mod.rs:460` has cleared the list
+while the sentence is still the previous outcome's, and two discoveries finishing in reverse order
+leave the older answer standing. Codex has the same clear-before-refresh shape
+(`codex/runtime.rs:85-94`). The replacement, in each of the two adapters that read a list:
+
+```rust
+/// What the adapter knows about its model list, as one value.
+enum ModelList {
+    NotRead,                       // before the first refresh
+    Reading,                       // a refresh has started and not returned
+    Read(Vec<LaunchChoice>),       // the last refresh's list; may be empty (local: nothing loaded)
+    Failed(String),                // the last refresh's sentence (Codex), or Refused / Undecided (local)
+}
+struct Models { generation: u64, list: ModelList }   // in one Mutex
+```
+
+- **One lock, one read.** `catalogue: Mutex<Vec<LaunchChoice>>` (`codex/runtime.rs:60`) and
+  `observed_models` (`local/mod.rs`, cleared at `:460`, written at `:490`, field at `:302`) become
+  `Mutex<Models>`. `launch_options()` takes the lock once and derives both `models` and
+  `models_absent` from the same `ModelList`, so no reader can see a list from one state beside a
+  sentence from another.
+- **Refresh in progress.** A refresh begins by taking the lock, incrementing `generation`,
+  setting `Reading`, and remembering its own generation. While it runs, readers see an empty list
+  with the sentence "Codex's model catalogue is being read." or "This endpoint's models are being
+  read." The list is cleared at the start, as today, because the comment at `local/mod.rs:459`
+  ("A failed refresh must not keep offering the previous server's catalogue") still holds; what
+  changes is that the clearing and the sentence are one write.
+- **Concurrent refreshes: the last one started wins.** A refresh writes its result only if the
+  stored `generation` is still its own. A refresh that started earlier and finishes later is
+  discarded, so a slow answer about an older moment never replaces a newer one. With the lock held
+  only for the two writes, never across the `await`.
+- **Submit-time check.** C1's `current.choice_refusal(...)` runs against one `launch_options()`
+  value, so during `Reading` a submitted model is refused with the "being read" sentence and the
+  window previews again; it is never checked against a list that is half replaced.
+
+| Adapter | `ModelList` | `models` | `models_absent` |
+|---|---|---|---|
+| Codex | `NotRead` | empty | "Codex's model catalogue is read during discovery, which has not run yet." |
+| Codex | `Reading` | empty | "Codex's model catalogue is being read." |
+| Codex | `Read(list)` | "Profile default" row, then the list | `None` |
+| Codex | `Failed(s)` | empty | `s`, the sentence `refresh_catalogue` returns today ("Could not enumerate Codex models: ... A profile's model still reaches the CLI.") |
+| local | `NotRead` | empty | "This endpoint's models are read during discovery, which has not run yet." (no address) |
+| local | `Reading` | empty | "This endpoint's models are being read." (no address) |
+| local | `Read(list)`, non-empty | "Profile default" row, then the list | `None` |
+| local | `Read([])` | empty | "The endpoint answered but has no model loaded. Load one and refresh." |
+| local | `Failed(s)` (refused or undecided) | empty | `s`, the sentence `discover()` writes into `notes` today, named by the display address below |
+| Claude, ACP | none | as today | `None` |
+
+**Round 1: what an endpoint's address may show.** The earlier draft relied on
+`identify::without_credentials` (`local/identify.rs:240-266`), which removes userinfo and nothing
+else. A saved base URL `https://host/v1?api_key=SENTINEL`, or a proxy that takes its token in the
+path (`https://host/key/SENTINEL/v1`), keeps the credential through it, and the refused sentence
+(`local/mod.rs:680-681`), the HTTP-status reason (`:480-484`), reqwest's transport error (`:474`)
+and each model row's note (`launch_options`, `:788-807`, `with_note(&shown)` at `:794` and
+`:800`) all carry it. The rule now: **every string Tervin shows that names an endpoint names it by its origin**,
+`scheme://host[:port]`, with userinfo, path, query and fragment removed. Concretely:
+
+- `shown` (`local/mod.rs:637` and `:789`) becomes `identify::origin_of(&base_url)`, which the
+  file already has (`identify.rs:206-214`: `scheme://authority`, userinfo, path, query and
+  fragment dropped), with the fixed words "the configured address" where it returns `None`, so an
+  unparseable string is never printed. Every sentence, `Discovery.path`,
+  `Presence::Unproven`'s reason and every `LaunchChoice` note is built from it. This reverses a
+  choice written down at `identify.rs:217-221`, which kept the path in notes because "nothing is
+  answering at `https://models.corp`" loses the route the user configured. The route is what can
+  hold the credential, so it goes; the display name the user typed still names the endpoint.
+- The status branch (`:480-484`) names `shown` and the status, not `self.url("models")`.
+- reqwest's error is rendered with `reqwest::Error::without_url()` (present in the locked
+  reqwest 0.12.28, `src/error.rs:88`) before it becomes a reason, so no URL Tervin did not compose
+  enters a sentence. `without_credentials` still runs last, as defence.
+- No restriction on what may be configured: a base URL with a query never addressed `/v1/models`
+  correctly anyway (`url()` at `local/mod.rs:440-442` appends `/models` after the query, and
+  `normalise_base_url` at `:595-609` appends `/v1` after it too), and a path token is legitimate
+  for some proxies, so the configured string is kept and only its display changes.
+
+Cost, said here so it is not discovered: every displayed endpoint loses its `/v1` path. Sentences
+in existing tests that quote `http://127.0.0.1:<port>/v1` change with T018.
 
 **What a caller sees**: an empty model list arrives with the adapter's reason for it. Because
 `refreshAgents` re-reads the overview after discovery and merges `launch_options`
@@ -264,14 +452,12 @@ from the arms at `:657-697`, cleared when models were listed, returned from `lau
 **What could go wrong**:
 
 - *Secrets*: a saved endpoint's base URL may carry `user:password@` in its userinfo
-  (`local/mod.rs:633-636` says so). `models_absent` must be built from `shown` and never from
-  `endpoint.base_url`. The `Undecided` reason is scrubbed once at construction
-  (`local/mod.rs:497-500`), including the arm that quotes reqwest's error, which carries the URL.
-- *Honesty*: a race. `probe()` clears `observed_models` first (`local/mod.rs:460`); the sentence
-  is written later in `discover`. A `launch_options()` read in between sees an empty list beside
-  the previous outcome's sentence, which is `None` if the previous probe listed models. That is an
-  empty list with no reason, which FR-003 forbids, for the length of one probe (up to
-  `PROBE_TIMEOUT`, 1500 ms, `local/mod.rs:51`).
+  (`local/mod.rs:633-636` says so), and (**Round 1**) a key in its query or path. The display
+  origin rule above is what keeps every arm free of both; the before-discovery and "being read"
+  sentences carry no address at all.
+- *Honesty*: the race the earlier draft named (an empty list beside the previous outcome's
+  sentence, for up to `PROBE_TIMEOUT`) is closed by the single `ModelList` state; round 2 is asked
+  whether the ordering rule leaves any reader a list and a sentence from two different refreshes.
 - *Older reader*: `#[serde(default)]` makes an older JSON shape read as `None`. Nothing persists
   `LaunchOptions`, so this is defence only.
 
@@ -283,9 +469,19 @@ in `crates/agent-runtime/tests/local_model.rs` against real sockets,
 `an_endpoint_with_no_model_loaded_says_that_and_not_that_it_is_absent`,
 `an_endpoint_tervin_could_not_read_says_what_it_could_not_establish`,
 `an_endpoint_that_listed_models_carries_no_absence_sentence`,
-`the_absence_sentence_never_carries_a_credential_from_the_configured_url`,
-`before_its_first_probe_an_endpoint_says_its_models_have_not_been_read`; and in
-`capability_surface.rs`, `no_runtime_that_can_take_a_model_offers_an_empty_list_without_saying_why`.
+`the_absence_sentence_never_carries_a_credential_from_the_configured_url` (**Round 1**: base URLs
+with `user:<password>@`, with `?api_key=SENTINEL` and with `/key/SENTINEL/v1`, each driven through
+refused, an HTTP 500, a listener that accepts and stalls, and an answer; no `models_absent`, note,
+`Discovery.path`, `Presence` reason or `LaunchChoice` note contains `SENTINEL` or the password),
+`before_its_first_probe_an_endpoint_says_its_models_have_not_been_read`, and, **Round 1**,
+`while_a_refresh_is_in_flight_the_list_is_empty_and_says_it_is_being_read` (a listener that
+accepts and holds the reply: `launch_options()` read during the stall has no models and the
+"being read" sentence, never an empty list with `None`) and
+`a_refresh_that_started_first_and_finished_last_does_not_replace_the_newer_answer` (two probes
+against two hand-written listeners whose replies are released in reverse order by the test: the
+state after both is the second-started probe's); the Codex half of both with a fake `codex` that
+sleeps on a file the test removes; and in `capability_surface.rs`,
+`no_runtime_that_can_take_a_model_offers_an_empty_list_without_saying_why`.
 
 ### C5. `Discovery.presence` and `Discovery.checked_at` (out of `agents_discovery`) — T023
 
@@ -339,24 +535,58 @@ endpoint, `Presence::from(&outcome)` taken before the `match` at `local/mod.rs:6
 notes already apply (`claude/mod.rs:742`, `codex/runtime.rs:326`). In `api.ts`, both fields
 required and `export type Presence = ...`.
 
-**What a caller sees**: Settings can count three answers and say when each was taken. A row that
-could not be checked is never labelled "no binary".
+**Round 1: what `Observed` establishes, in words.** `Observed` is "found": a binary located on a
+PATH Tervin searched, a binary whose `--version` spawn returned with any status, or an endpoint
+that answered `/v1/models`. It is not "answered": `discover_generic` never runs the binary
+(`registry.rs:352-373`), so an executable named `aider` whose interpreter does not exist is
+`Observed`, and so is a Claude binary whose spawn failed while `locate` had resolved it. The doc
+comment on `Presence::Observed` says this; every string in the window says "found", never
+"answered" or "replied"; and "Checked HH:MM" is the time the discovery pass returned for that row,
+which dates the statement and does not strengthen it.
+
+**Round 1: which field answers which question.** `presence` answers "is it there"; `available`
+answers "did discovery find it ready to start", which each adapter decides differently (a
+resolved path for generic and ACP rows, a successful `--version` for Claude, a spawned
+`--version` for Codex, an answer listing at least one model for an endpoint). Every constructor
+keeps one invariant, held by a test: `available` implies `presence == Observed`. So a row is one
+of four pairs, and the dot's colour, accessible label and title are read from the pair, never
+from one field alone:
+
+| `presence` | `available` | Dot | Label |
+|---|---|---|---|
+| `Observed` | true | green | "Found" |
+| `Observed` | false | muted | "Found, not ready", the first note says why (no model loaded, `--version` failed) |
+| `Absent` | false | muted | "Not found" |
+| `Unproven` | false | muted | "Could not be checked", with the reason in the title |
+
+The existing labels `settings.field.binaryResolves` and `settings.field.noBinary`
+(`ui/src/surfaces/settings/agents.tsx:245-258`) go: "no binary" is what the dot says today for an
+endpoint that answered with nothing loaded and for a row Tervin could not check, and both are
+false.
+
+**What a caller sees**: Settings counts "found", "not found" and "could not be checked", and says
+when each was checked. A row that could not be checked is never labelled "no binary".
 
 **What could go wrong**:
 
-- *Honesty*: two fields now describe one probe. They differ by design in four cases (research.md
-  R3): Codex whose `--version` exits non-zero (`available` true, `Observed`); Claude in the same
-  case (`available` false, `Observed`); a binary that answered although the search did not
-  resolve it (`Observed`); a local endpoint that answered with no model loaded (`available`
-  false, `Observed`). Either a reader is told which field to read for which question, or the
-  window draws a contradiction.
+- *Honesty*: two fields now describe one probe, and differ by design in the four cases of
+  research.md R3: Codex whose `--version` exits non-zero (`available` true, `Observed`); Claude in
+  the same case (`available` false, `Observed`); a binary that answered although the search did
+  not resolve it (`Observed`); a local endpoint that answered with no model loaded (`available`
+  false, `Observed`). **Round 1**: the table above is the reader contract, and round 2 is asked
+  for a fifth pair that it draws wrongly.
 - *Honesty*: `checked_at` is the only field here that is not a function of adapter state.
-  `Discovery` derives no `PartialEq`, so no test compares two of them today.
-- *Secrets*: `Unproven { reason }` for an endpoint is the scrubbed `Undecided` reason
-  (`local/mod.rs:497-500`). For a binary it is `Located`'s reason, which names a shell and a
+  `Discovery` derives no `PartialEq`, so no test compares two of them today. It dates an
+  observation and cannot strengthen what the observation was.
+- *Secrets*: `Unproven { reason }` for an endpoint is the `Undecided` reason, built under C4's
+  display-origin rule (**Round 1**: the userinfo scrub at `local/mod.rs:497-500` alone left a
+  query or path key in it). For a binary it is `Located`'s reason, which names a shell and a
   timeout, not an environment value.
-- *Older reader*: the two fields have no `#[serde(default)]`, so an older JSON `Discovery` would
-  fail to deserialise. Nothing deserialises one; say so or add the default.
+- *Older reader*: the two fields have no `#[serde(default)]`, so an older JSON `Discovery` fails
+  to deserialise. **Round 1, decided**: no default is added. Nothing in production deserialises a
+  `Discovery` (it is built by the five constructors and serialised once by `agents_discovery`), and
+  a default for `presence` would be an observation invented for a row that carried none. The doc
+  comment says so.
 
 **Tests**: in the tree, `a_binary_found_on_either_path_is_observed_and_could_not_check_keeps_its_reason`
 (`runtime.rs:1002`), `could_not_check_and_absent_are_different_values_on_the_wire`
@@ -366,10 +596,15 @@ could not be checked is never labelled "no binary".
 `every_discovery_says_when_it_was_checked_and_which_of_three_answers_it_is` (`registry.rs` tests),
 `a_refused_endpoint_is_absent_and_one_tervin_could_not_read_is_unproven_with_its_reason`,
 `an_endpoint_that_answered_with_no_model_is_observed_though_it_is_not_available`,
-`a_binary_that_ran_is_observed_even_when_its_version_probe_fails` (Claude). Not written, and
-recorded in T028: a test forcing `Located::Unproven` through a login shell that does not answer.
+`a_binary_that_ran_is_observed_even_when_its_version_probe_fails` (Claude), and, **Round 1**,
+`an_available_row_is_always_found` (every constructor: `available` implies `Observed`) and
+`a_generic_agent_whose_interpreter_is_missing_is_found_and_never_said_to_have_answered`
+(`discover_generic` over an executable script whose `#!` names a path that does not exist:
+`Observed`, and no note or string says it ran). In `settings.lookagain.dom.test.tsx` (T022), the
+count reads "found" and the dot's label follows the table above. Not written, and recorded in
+T028: a test forcing `Located::Unproven` through a login shell that does not answer.
 
-## What to attack
+## What round 1 was asked (kept for the record; round 2's questions are in its brief)
 
 1. **The ticket.** With `effort` in `LaunchDraft` (which derives `PartialEq` and `Default`), a
    launch whose effort differs from its preview is `stale_preview` (`work.rs:3511-3513`). Find a
@@ -391,19 +626,19 @@ recorded in T028: a test forcing `Located::Unproven` through a login shell that 
 7. **Nothing on rules, approvals, audit, seal, schema or hooks.** Confirm from the diff's file
    list when the tasks land.
 
-## Two things the plan does not say
+## Two things the plan did not say, and what round 1 ruled
 
 - **The composer path already sends an effort unchecked.** `thread_start` copies
-  `request.effort` into `config.effort` with only an emptiness filter (`commands.rs:4818`), so a
-  webview string reaches Claude's `--effort` and Codex exec's `-c model_reasoning_effort=`
-  without a membership check. That is outside this diff and pre-dates it; after T009 the Board
-  path is stricter than the composer's. The reviewer rules whether 007 closes it or records it.
+  `request.effort` into `config.effort` with only an emptiness filter (`commands.rs:4818`).
+  **Ruled in round 1: 007 closes it before GO.** C6 does, for the composer and for the handoff,
+  which reaches the same line and which the earlier draft did not name.
 - **Spec 008 and spec 009 edit the same types.** 008 adds isolation to `LaunchPreview`,
   `attempt_launch` and `LaunchConfig`; T009 is rebased onto whatever 008 has landed and claim 1 is
-  re-read against the draft as it then stands. 009 adds `Discovery.endpoint`, whose `outcome`
-  (`answered`, `refused`, `undecided`) is for an endpoint the same three-way answer as
-  `presence`. The one-list rule says one of them should go; the reviewer rules which, in either
-  gate.
+  re-read against the draft as it then stands. Round 1: either landing order preserves draft
+  equality if rebased correctly, and neither protects against recomposed launch state, which is
+  what C1's submit-time check (here) and 008's retained Plan (there) answer. **Ruled in round 1:
+  `Discovery.presence` stays and 009's `endpoint.outcome` goes**; 009's gate says so, and 009's
+  T006 now lands after T023.
 
 ## Line numbers in plan.md and tasks.md that had drifted
 
@@ -430,12 +665,37 @@ Read on 2026-11-15 at `5fc74f1`. The plan's numbers were taken on 2026-11-14.
 Unchanged: `lib.rs:1089`, `runtime.rs:144`, `acp/mod.rs:682`, `registry.rs:365`,
 `local/mod.rs:521`, `api.ts:614`, `:659`, `:673`.
 
-## Findings and resolutions
+## Round 1 findings and answers
 
-None recorded. The review has not run.
+Round 1: NO-GO, 2026-11-15, against `7657e03` (`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`,
+section "007"). One row per finding. "Accepted" means the design changed as the answer says;
+"Agreed, no change" means the reviewer refuted a risk the gate raised and the gate keeps what it
+proposed; "Disputed" would mean this file disagrees with the reviewer, with the line that shows
+why. No finding is disputed. Each cited line was re-read at `5fc74f1`, not taken from the record.
 
-| # | Finding | Severity | Resolution | Task affected |
-|---|---|---|---|---|
-| | | | | |
+| # | Round 1 finding | Answer | Where it now lives |
+|---|---|---|---|
+| 007-1 | C1 preview/submit disagreement: REFUTED for the retained-view assignment | Agreed, no change. `attempt_launch` reads `view.effort`; `take` refuses a changed draft (`work.rs:3511-3513`). | C1; T008 `a_launch_whose_effort_differs_from_its_preview_is_a_stale_preview` |
+| 007-2 | C1 whitespace, case and empty rows: REFUTED for a fixed catalogue | Agreed, no change to the rule; the two inputs become a test so the refusal is held, not argued. | C1; T008 `an_effort_in_another_case_or_with_spaces_is_refused` |
+| 007-3 | C1 model without its own efforts: REFUTED under the fallback rule; keep both cases in the tests | Accepted as a test obligation: a Claude row with no efforts takes the runtime's six, a Codex model configured in the profile takes Codex's empty list. | C1; T008 `a_codex_model_configured_in_the_profile_offers_no_effort_and_a_claude_one_offers_the_runtimes` |
+| 007-4 | C1 argv exposure: CONFIRMED, as argument values and not shell injection; the Board check closes it only for the Board | Accepted. One rule (`LaunchOptions::choice_refusal`) on every launch door (C1, C6), and the effort token syntax at the adapter boundary. The gate's wording now says "argument value", not injection. | C1, C6; plan.md "Round 1 amendments" 1, 2, 4; T009, T029, T030 |
+| 007-5 | C1 older window: REFUTED; `Default` is not what supplies serde's `None` | Agreed; the sentence is corrected (serde reads a missing `Option` as `None`). | C1 "Older window" |
+| 007-6 | C1 schema and secrets: REFUTED | Agreed, no change. | C1 |
+| 007-7 | C2 sanitised efforts: REFUTED for `profile.env`; adapter output is not a secret-proof type | Agreed. The gate no longer calls the lists safe by construction: they are adapter-written and carry no profile value, which is all it claims. | C2 |
+| 007-8 | C3 declaration against observation: REFUTED as an upgrade; keep "adapter declaration" explicit; a configured Claude profile before any Thread is the concrete case | Accepted as wording: the field's doc comment and the chip's title say "declaration"; the case is named in the gate. | C3; T014, T015 |
+| 007-9 | C4 credentials in `models_absent` beyond userinfo: CONFIRMED (`?api_key=` survives `without_credentials`, `identify.rs:240-266`; the refused and HTTP-status arms carry it, `local/mod.rs:680-681`, `:480-484`) | Accepted. Every displayed endpoint is named by `origin_of` (`identify.rs:206-214`); reqwest's error is rendered with `without_url()`; the status arm names the origin. Found while answering: each local model row's note also carried `shown` (`local/mod.rs:794`, `:800`) and crosses IPC in `launch_options`; the same rule covers it. | C4 "What an endpoint's address may show"; plan.md amendment 6; T017, T018 |
+| 007-10 | C4 list/reason race: CONFIRMED (stalled refresh after `local/mod.rs:460`; Codex `codex/runtime.rs:85-94`) | Accepted. One `ModelList` state per adapter behind one lock; `launch_options()` derives list and sentence from one read. | C4 "one state, behind one lock"; T017, T018 |
+| 007-11 | C4 older reader: REFUTED as a production problem | Agreed, no change. | C4 |
+| 007-12 | C5 `presence` against `available`: CONFIRMED as a reader-contract problem | Accepted. The four pairs and the dot's label read from the pair; `available` implies `Observed`, held by a test; the "no binary" label goes. | C5 "which field answers which question"; T021, T024 |
+| 007-13 | C5 timestamp: REFUTED as an equality break; a time dates an observation and cannot strengthen it | Agreed; the sentence is in C5. | C5 |
+| 007-14 | C5 secret reason: userinfo REFUTED, query and path CONFIRMED | Accepted, by 007-9's rule: an endpoint's `Unproven` reason is built from the origin. | C4, C5; T017 |
+| 007-15 | C5 old `Discovery` JSON: CONFIRMED in isolation, not a production blocker; say so rather than invent an observation as a default | Accepted: no default, and the reason is written in C5 and the doc comment. | C5 "Older reader"; T023 |
+| 007-16 | P1 revalidation does not cover the effort invariant (`work.rs:4100`): a catalogue refreshed between preview and submit | Accepted. `attempt_launch` takes the current `LaunchOptions` and refuses a withdrawn model or effort with `stale_preview`; never substitutes. Tests for both removals. | C1 "revalidation at submit"; plan.md amendment 1; T008, T009 |
+| 007-17 | P1 the composer is an unchecked launch door (`commands.rs:4818`) | Accepted, and widened: the handoff (`thread_handoff_send`, `HandoffTarget::Launch`, `commands.rs:5418-5438`) reaches the same line and is covered too. Both go through `resolve_launch`, which now applies the same rule before anything is created. | C6; plan.md amendment 2; T029 |
+| 007-18 | P2 "Observed" does not always mean "answered" (`registry.rs:352-373`; T025's count) | Accepted. `Observed` is "found" in every word the window draws; the count reads "found, not found, could not be checked". | C5 "what `Observed` establishes"; plan.md amendment 5; T021, T022, T025 |
+| 007-19 | P2 separate locks cannot give a list/reason snapshot; specify refresh in progress and concurrent ordering; test the real socket path with controlled order | Accepted. `Reading` state with its own sentence; last-started refresh wins by generation; tests with listeners released in reverse order. | C4; plan.md amendment 3; T017, T018 |
+| 007-20 | P2 URL scrubbing is narrower than the secret claim (`identify.rs:240`) | Accepted, as 007-9. The rule redacts rather than restricts: a query never addressed `/v1/models` correctly (`local/mod.rs:440-442`, `:595-609`), and a path token is legitimate, so what is configured is unchanged. | C4; plan.md amendment 6; T018 |
+| 007-21 | P2 membership alone assumes trustworthy effort spellings (`codex/runtime.rs:125-162`, `:590-592`) | Accepted. Token syntax `^[a-z][a-z0-9_-]{0,31}$` minus `true`, `false`, `inf`, `nan`, refused in `parse_catalogue` and in each argument builder; a real argv test. The comment at `codex/runtime.rs:587-590` about quoting is recorded as probably wrong and unverified, not changed here. | C1 "effort token syntax"; plan.md amendment 4; T030 |
+| 007-22 | Verdict: none of this needs an architectural change | Agreed. Every answer above is a change inside `agent-runtime`'s adapters, `work.rs` and `commands.rs` along lines that exist. | — |
 
-A finding that needs an architectural change stops the feature.
+A finding that needs an architectural change stops the feature. Round 1 named none for 007.

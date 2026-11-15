@@ -21,6 +21,9 @@ additive fields on values that cross IPC, and the interface that reads them.
    the composer and the modal draw it where the picker would be.
 4. `Discovery` gains `presence` (three arms) and `checked_at`, and Settings draws the time and
    counts the three arms.
+5. (Round 1, 2026-11-15) The host checks a model and an effort against the runtime's current
+   list at every launch door: the Board's preview and its submit, the composer's `thread_start`
+   and the handoff's launch. See "Round 1 amendments" under the review gate.
 
 No new crate, module, dependency, Tauri command, SQLite column or capability row. Every wire
 change is an added field on an existing command's payload, which is why one written review gate
@@ -135,13 +138,15 @@ research.md R1. What is wrong beyond a moved line:
   row's `efforts` when that is non-empty, otherwise the profile's runtime-wide `efforts`. An
   empty string is no effort. A non-empty effort absent from the offered list is refused. A model
   row added as "Configured in this profile" carries no efforts, so on Codex it offers none and
-  the row is hidden.
+  the row is hidden. Round 1: the host's copy of the rule is written once, as
+  `LaunchOptions::choice_refusal`, and every launch door calls it (amendments 1 and 2 below).
 - **`checked_at`** is `chrono::Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)`, taken
   after the adapter's last probe returned and before the `Discovery` is built.
 - **`model_selection` and the two `Discovery` fields are required in the TypeScript types**, so
   `pnpm typecheck` enumerates every fixture, as the spec asks for `Discovery`.
-- **The Settings dot keeps `available`** (the binary resolves or it does not) and its label reads
-  `presence`, so a row that could not be checked is not labelled as having no binary.
+- **The Settings dot** (superseded in round 1, amendment 5): it is read from the pair
+  (`presence`, `available`), never from one field alone, so a row that could not be checked is
+  not labelled as having no binary and a found row that is not ready is not labelled absent.
 
 ## Review gate: four payloads gain fields
 
@@ -157,8 +162,44 @@ engaged. Four registered commands change what they carry:
 | `agents_overview` (`commands.rs:3364`) | out | `AgentsOverview.model_selection: BTreeMap<String, CapabilityLevel>` | T014 |
 | `agents_overview`, `launch_preview` | out | `LaunchOptions.models_absent: Option<String>`, `LaunchProfile.models_absent: Option<String>` | T018 |
 | `agents_discovery` (`commands.rs:3402`) | out | `Discovery.presence: Presence`, `Discovery.checked_at: String` | T023 |
+| `thread_start`, `thread_handoff_send` (`lib.rs:1144`, `:1151`) | in | Round 1: no field; a model or effort the runtime does not offer is refused before anything starts | T029 |
 
-What the reviewer is asked to attack:
+### Round 1 amendments (2026-11-15)
+
+Round 1 returned NO-GO on this gate (`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`)
+and ruled that nothing here needs an architectural change. The design changes below are what
+`review-gate.md` now proposes; its "Round 1 findings and answers" maps each finding to one of
+them.
+
+1. **Submit-time revalidation.** `attempt_launch` takes the runtime's current `LaunchOptions`
+   (one `launch_options()` call, read in `task_launch`) and refuses, with `stale_preview` and
+   before any claim, worktree, fetch or Ledger row, a model or effort that snapshot no longer
+   offers. It never substitutes. `lifecycle_refusal` moves into the same check, on the same
+   snapshot.
+2. **Every launch door.** The membership rule is one method on the adapter's data,
+   `LaunchOptions::choice_refusal(configured_model, model, effort)`, in `agent-runtime`. The
+   Board's preview and submit call it; `resolve_launch` calls it for `thread_start` and for
+   `thread_handoff_send`'s launch target, before a worktree, a process or a taken packet. The
+   composer may still launch with no model (the CLI's default); only a named model or effort is
+   checked.
+3. **One model-list state.** Codex's catalogue and the local adapter's observed list become one
+   `ModelList` (`NotRead`, `Reading`, `Read`, `Failed`) with a generation counter, behind one
+   lock. `launch_options()` derives `models` and `models_absent` from one read. A refresh in
+   flight shows an empty list with a "being read" sentence; of two overlapping refreshes, the one
+   started last wins.
+4. **Effort token syntax at the adapter boundary.** `^[a-z][a-z0-9_-]{0,31}$`, excluding `true`,
+   `false`, `inf` and `nan`. `parse_catalogue` refuses a catalogue offering a level outside it;
+   each argument builder refuses to send one.
+5. **"Found", not "answered".** `Presence::Observed` is described, in the doc comment and in
+   every string the window draws, as found (located, spawned, or an endpoint that answered). The
+   Settings dot reads the pair (`presence`, `available`), with `available` implying `Observed`
+   held by a test. Look again counts found, not found and could not be checked.
+6. **An endpoint is displayed by its origin.** Every sentence, `Discovery.path`, `Presence`
+   reason and model-row note names a configured endpoint by `identify::origin_of`
+   (`scheme://host[:port]`); reqwest's errors are rendered `without_url()`; the HTTP-status
+   reason names the origin. What may be configured does not change.
+
+What the reviewer was asked to attack in round 1:
 
 1. **The ticket.** `Launches::take` compares the submitted draft with the previewed one
    (`work.rs:3487-3493`). With `effort` in `LaunchDraft` (which derives `PartialEq` and
@@ -212,20 +253,22 @@ specs/007-launch-choices/
 
 ```text
 crates/agent-runtime/
-├── src/runtime.rs           # edit: Presence, Discovery.presence/checked_at, LaunchOptions.models_absent
+├── src/runtime.rs           # edit: Presence, Discovery.presence/checked_at, LaunchOptions.models_absent, LaunchOptions::choice_refusal
 ├── src/lib.rs               # edit: re-export Presence beside Discovery (:73)
 ├── src/registry.rs          # edit: discover_generic writes the two fields; one test
-├── src/claude/mod.rs        # edit: discover writes the two fields
-├── src/codex/runtime.rs     # edit: discover; the catalogue's absence sentence in launch_options
+├── src/claude/mod.rs        # edit: discover writes the two fields; the effort token check in the argv builder
+├── src/codex/runtime.rs     # edit: discover; ModelList state; the token check in parse_catalogue and turn_args
+├── src/codex/app_server.rs  # edit: the token check where thread/start carries the effort
 ├── src/acp/mod.rs           # edit: discover writes the two fields
-├── src/local/mod.rs         # edit: discover; the probe's sentence in launch_options
+├── src/local/mod.rs         # edit: discover; ModelList state; every displayed address by origin_of
 ├── tests/codex_app_server.rs  # edit: one test for existing behaviour
 └── tests/local_model.rs       # edit: presence and models_absent against real sockets
 
 crates/tervin-app/
 ├── src/work.rs              # edit: LaunchDraft, LaunchProfile, LaunchPreview, preview_launch, attempt_launch
-├── src/commands.rs          # edit: AgentsOverview.model_selection
-├── tests/task_launch.rs     # edit: effort tests
+├── src/commands.rs          # edit: AgentsOverview.model_selection; resolve_launch checks model and effort
+├── tests/task_launch.rs     # edit: effort tests, submit-time revalidation
+├── tests/handoff_send_command.rs  # edit: the handoff door refuses before the packet is taken
 └── tests/capability_surface.rs  # edit: two registry-wide claims
 
 ui/src/
