@@ -215,3 +215,18 @@ it("a_task_checkout_missing_from_the_thread_list_is_never_labelled_the_project_d
   await waitFor(() => expect(api.gitDiff).toHaveBeenCalledWith("working_tree",undefined,"/repo/task-copy"));
   await waitFor(() => expect(view.getByTestId("review-line").textContent).toBe("All inside the agent's own copy of the repo."));
 });
+
+it("draws_no_verdict_bar_while_nothing_waits_and_finds_one_through_the_header_refresh", async () => {
+  // The design draws no verdict bar, so with nothing waiting it is screen-reader text with no
+  // button of its own; the header's Refresh is then the route that finds a Task arriving.
+  vi.mocked(api.gateList).mockResolvedValue([]);
+  const view = render(<ReviewSurface />);
+  await waitFor(() => expect(view.getByRole("region", { name: "Task verdict" }).textContent).toContain("No Task is awaiting a verdict"));
+  expect(view.getByRole("region", { name: "Task verdict" }).className).toContain("sr-only");
+  expect(view.queryByRole("button", { name: "Refresh verdicts" })).toBeNull();
+
+  vi.mocked(api.gateList).mockResolvedValue([reviewTask()]);
+  fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+  expect(await view.findByRole("button", { name: "Refresh verdicts" })).toBeTruthy();
+  expect(view.getByRole("region", { name: "Task verdict" }).className).not.toContain("sr-only");
+});

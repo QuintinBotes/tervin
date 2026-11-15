@@ -200,31 +200,28 @@ remains:
 
 ## Review
 
-1. **A "Repository" column the design does not have.** The left 520 px is the old
-   `GitPanel` (`REPOSITORY`, branch, upstream, `↑1`, "Tervin never commits on your
-   behalf…"). It squeezes Review into the right 60 % of the window. In the design the change
-   set list sits directly beside the sidebar. This is `ReviewWithRepository` in
-   `ui/src/App.tsx`, mounting `ui/src/components/GitPanel.tsx`.
-2. **A "Task verdict" bar** (`TASK VERDICT`, `Refresh verdicts`, "No Task is awaiting a
-   verdict…") above the content, and a `Refresh` button in the header. Neither is in the
-   design. See `ui/src/surfaces/review/VerdictBar.tsx` and `ReviewSurface.tsx`.
-3. **Change sets are named by branch.** The design has the title "Rename PaymentIntent to
-   PaymentSession" and `claude-3 · 9 files · +84 −61`. The build has
-   `refactor/payment-session` and `9 files · +84 −61`. The detail header lacks the agent and
-   repo (`claude-3 · shop-api · …`) and the tests line "✗ Tests: 23 passed, 1 failed  Show
-   failed test". Part of that is fixture data (no Block with `tests` was given). The title
-   is a data question, a change set to Task link. See `ui/src/design/tervin/Review.tsx` and
-   `ui/src/surfaces/review/useChanges.ts`.
-4. **The file header wraps into three rows.** "changed by Claude Code", `Reject file` and
-   `Accept file` stack under the filename because the column is narrow, plus an extra
-   attribution paragraph ("Uncommitted. Authored by Claude Code in thread de_3…"). The
-   design has one row with the two buttons at the right. Fixing item 1 relieves most of
-   this. See `Review.tsx` and `ui/src/design/tervin/DiffView.tsx`.
-5. **The diff is clipped horizontally** at about 60 % of its lines, and file names wrap
-   mid-word (`src/payments/webho / ok.ts`). Both follow from the narrow column. "Accept all"
-   sits under the title, not at the top right.
-6. The "Not reviewed" state carries a dashed-circle glyph that the design does not draw.
-   The design shows the text alone, with a check for "Accepted".
+Re-read after the fidelity pass. The Repository column is no longer in Review's default
+layout: the palette's "Show the repository beside Review" opens it (store flag
+`repositoryColumnOpen`), the way it opens the Terminal surface's undrawn columns. The change-set
+list now sits beside the sidebar, the file header is one row with Reject file and Accept file at
+the right, Accept all is at the top right, the diff grows to its longest line and scrolls inside
+its box, file names no longer wrap, and Not reviewed is the word alone. The verdict bar is drawn
+only while a Task waits for a verdict; otherwise it is screen-reader text and the header's
+Refresh reads verdicts again too. What remains:
+
+1. **The header keeps `Refresh`.** Not a styling gap: nothing watches a worktree, so a change
+   an agent makes after the read is not on screen until something reads again.
+2. **Change sets are named by branch in the harness** (`refactor/payment-session`, no
+   `claude-3`). `useChanges` names a set by the Task awaiting a verdict on that worktree, else
+   the Thread Tervin placed there, else the branch; the fixture has neither link. Harness and
+   data, not styling.
+3. **No tests line** ("✗ Tests: 23 passed, 1 failed  Show failed test"). It is drawn from the
+   newest Block with test results in the set's Thread; the fixture gives no Thread, so no Block.
+4. **"All inside the agent's own copy of the repo."** under the meta line, and "changed by
+   Claude Code" in the file header, are not in the design. Each says where the files are and
+   who changed them, and is one short line; they stay. The attribution's long form is the
+   title on "changed by" and screen-reader text.
+5. "1 change set" against the design's 2: the fixture has one worktree.
 
 ## Settings
 

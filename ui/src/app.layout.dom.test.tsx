@@ -156,8 +156,10 @@ beforeEach(() => {
   // decisions held, the agents, the composer — with a Thread's timeline drawn in the
   // agents' place rather than beside them. Plan and Tasks went the same way. Review's
   // supporting column draws a sentence with nothing behind it, which is what this harness
-  // has, so a column that stopped being drawn is still observable here.
-  useWorkspace.setState({ surface: "review" });
+  // has, so a column that stopped being drawn is still observable here. Opened, because
+  // since the fidelity pass Review draws the repository only when the palette asks: the
+  // design puts the change sets beside the sidebar. The default is the first test below.
+  useWorkspace.setState({ surface: "review", repositoryColumnOpen: true });
 });
 
 afterEach(cleanup);
@@ -166,6 +168,23 @@ afterEach(cleanup);
 function dividers(container: HTMLElement): number {
   return container.querySelectorAll('[role="separator"][aria-label="Resize columns"]').length;
 }
+
+describe("the repository beside Review", () => {
+  it("is not drawn until the palette asks for it, and then is", async () => {
+    setWindowWidth(WIDE);
+    useWorkspace.setState({ repositoryColumnOpen: false });
+    const { container } = await mountApp();
+    await waitFor(() => expect(container.querySelector('[data-testid="review-sets"], [data-testid="review-empty"]')).not.toBeNull());
+    expect(container.textContent).not.toContain(IN_THE_LIST_COLUMN);
+    expect(dividers(container)).toBe(0);
+
+    await act(async () => {
+      useWorkspace.getState().setRepositoryColumn(true);
+    });
+    await waitFor(() => expect(container.textContent).toContain(IN_THE_LIST_COLUMN));
+    expect(dividers(container)).toBe(1);
+  });
+});
 
 describe("the two-column collapse, which is gone with the width that reached it", () => {
   it("keeps both columns at every width the window config permits", async () => {

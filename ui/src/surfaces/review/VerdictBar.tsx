@@ -25,14 +25,22 @@ function Action({ onClick, disabled, children }: {
 export function VerdictBar({ verdict }: { verdict: ReturnType<typeof useVerdict> }) {
   const noteId = useId();
   const noteHint = useId();
+  // The design draws no verdict bar. With nothing awaiting a verdict it is screen-reader
+  // text only, and the header's Refresh reads verdicts again; it is drawn when a Task waits.
+  const quiet = (verdict.empty || verdict.loading) && !verdict.problem && !verdict.picker && !verdict.chosen;
   return (
-    <section className="tv flex flex-none flex-col gap-2 border-b px-3 py-2 select-text" aria-label="Task verdict">
+    <section
+      className={quiet ? "sr-only" : "tv flex flex-none flex-col gap-2 border-b px-3 py-2 select-text"}
+      aria-label="Task verdict"
+    >
       <div className="flex min-w-0 items-center gap-2">
         <span className="text-xs font-medium text-muted-foreground">Task verdict</span>
-        <Action onClick={verdict.refresh}
-          disabled={verdict.loading || verdict.busy ? { disabled: true, disabledReason: verdict.busy ? "Recording the verdict" : "Reading pending verdicts" } : { disabled: false }}>
-          Refresh verdicts
-        </Action>
+        {!quiet && (
+          <Action onClick={verdict.refresh}
+            disabled={verdict.loading || verdict.busy ? { disabled: true, disabledReason: verdict.busy ? "Recording the verdict" : "Reading pending verdicts" } : { disabled: false }}>
+            Refresh verdicts
+          </Action>
+        )}
       </div>
       {verdict.loading && <p className="text-xs text-muted-foreground">Reading pending verdicts.</p>}
       {verdict.problem && <p className="text-xs text-destructive" role="alert">{verdict.problem}</p>}

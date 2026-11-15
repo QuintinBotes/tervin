@@ -152,10 +152,17 @@ export function ChangeSetDetail({
       {file && (
         <article data-testid="review-file" className="overflow-hidden rounded-xl border bg-card">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b py-2 pr-2 pl-3.5">
-            <span className="font-mono font-medium">{file.path}</span>
+            <span className="min-w-0 font-mono font-medium [overflow-wrap:anywhere]">{file.path}</span>
             <span className="text-xs text-muted-foreground">{file.counts}</span>
             <span className="flex-1 text-xs text-muted-foreground">{file.position}</span>
-            {file.changedBy && <span className="text-xs text-muted-foreground">{file.changedBy}</span>}
+            {file.changedBy && (
+              <span
+                className="text-xs text-muted-foreground"
+                title={file.attribution ? [file.attribution.author, file.attribution.overlap, file.attribution.limit].filter(Boolean).join("\n") : undefined}
+              >
+                {file.changedBy}
+              </span>
+            )}
             {file.accepted && <StateGlyph state="accepted" />}
             {file.onReject && (
               <Button variant="outline" disabled={busy} onClick={file.onReject}>
@@ -168,7 +175,16 @@ export function ChangeSetDetail({
               </Button>
             )}
           </div>
-          {(file.confirm || file.cannot || file.accepted || file.attribution) && (
+          {/* The attribution's long form is the title on "changed by" and screen-reader text:
+              the design's file header is one row. */}
+          {file.attribution && !(file.confirm || file.cannot || file.accepted) && (
+            <span data-testid="review-attribution" className="sr-only">
+              <span>{file.attribution.author}</span>
+              {file.attribution.overlap && <span> {file.attribution.overlap}</span>}
+              {file.attribution.limit && <span> {file.attribution.limit}</span>}
+            </span>
+          )}
+          {(file.confirm || file.cannot || file.accepted) && (
             <div className="flex flex-col gap-1 border-b px-3.5 py-2 text-xs text-muted-foreground">
               {file.confirm && <ConfirmRow confirm={file.confirm} />}
               {file.accepted && <span>{t("review.accepted")}</span>}
@@ -197,14 +213,16 @@ export function ChangeSetDetail({
               key={other.path}
               type="button"
               onClick={other.onOpen}
-              className="flex items-center gap-3 border-b px-3.5 py-2 text-left hover:bg-muted"
+              className="flex items-center gap-3 border-0 border-b border-solid border-border px-3.5 py-2 text-left hover:bg-muted"
             >
               <span className="min-w-0 flex-1 font-mono [overflow-wrap:anywhere]">{other.path}</span>
               <span className="text-xs text-muted-foreground">{other.counts}</span>
-              <StateGlyph
-                state={other.accepted ? "accepted" : "notReviewed"}
-                className={cn("w-30", other.accepted ? "text-foreground" : "text-muted-foreground")}
-              />
+              {/* The word alone for Not reviewed, as the design draws it; Accepted keeps its check. */}
+              {other.accepted ? (
+                <StateGlyph state="accepted" className="w-30 text-foreground" />
+              ) : (
+                <span className="w-30 text-xs text-muted-foreground">{t("glyph.notReviewed")}</span>
+              )}
             </button>
           ))}
           {detail.more && (

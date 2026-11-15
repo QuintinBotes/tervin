@@ -161,6 +161,10 @@ export function useVerdict(chooseRoot: (path: string) => void) {
       verdict, label: verdict === "approve" ? "Approve and merge" : verdict === "send_back" ? "Send back" : "Reject",
       disabled: disabled(verdict), onClick: () => { void answer(verdict); },
     })),
+    /** Read the pending verdicts again, keeping the change set and the Task chosen. */
+    reread: () => {
+      if (sameProject() && !writing.current) void read();
+    },
     refresh: () => {
       if (!sameProject() || writing.current) return;
       clearSelection();

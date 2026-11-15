@@ -36,7 +36,7 @@ export function hunkHeader(hunk: Hunk): string {
 export function DiffView({ hunks }: { hunks: Hunk[] }) {
   return (
     <div data-testid="diff" className="overflow-x-auto bg-terminal text-terminal-foreground">
-      <div className="min-w-[560px] py-1 font-mono text-[13px] leading-[1.6]">
+      <div className="w-max min-w-[max(100%,560px)] py-1 font-mono text-[13px] leading-[1.6]">
         {hunks.map((hunk, h) => (
           <Fragment key={h}>
             <div data-diff-row="hunk" className={ROW}>

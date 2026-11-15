@@ -1436,8 +1436,8 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
 }
 
 /**
- * The Review surface with the repository beside it: what the repository looks like, then
- * what changed.
+ * The Review surface, with the repository beside it when asked for: what the repository
+ * looks like, then what changed.
  *
  * `GitPanel` reports branch, upstream divergence, and any operation in progress. A rebase
  * or merge changes what a commit means, so it belongs beside the diff rather than behind
@@ -1451,6 +1451,9 @@ export function ExplorerColumn({ where }: { where: ExplorerSurface }) {
  */
 function ReviewWithRepository() {
   const s = useWorkspace();
+  // The design draws the change sets beside the sidebar; the repository is the palette's
+  // "Show the repository beside Review", as the Terminal surface's columns are.
+  if (!s.repositoryColumnOpen) return <ReviewSurface />;
   return (
     <TwoColumn
       leftWidth={s.listColumnWidth}

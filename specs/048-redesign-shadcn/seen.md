@@ -1040,3 +1040,27 @@ Tests rewritten, none deleted:
   now asserts no Detail button on the other row and the reason in its screen-reader text.
 - `usethreads.test.ts`: the open deadline carries `open: true`. Added
   `says_nothing_about_stopping_a_thread_that_has_finished`.
+
+### Review
+
+- **The Repository column left Review's default layout.** `ReviewWithRepository` in `App.tsx`
+  draws `ReviewSurface` alone unless `repositoryColumnOpen` is set; the palette's "Show the
+  repository beside Review" (category Show) sets it and opens Review. Not persisted.
+- **The verdict bar is quiet when nothing awaits a verdict**: screen-reader text, no Refresh
+  verdicts button. The header's Refresh also calls `verdict.refresh()`.
+- **One-row file header**: the attribution paragraph became the title on "changed by" and an
+  `sr-only` copy (`review-attribution` keeps its test id); the confirm, cannot-apply and
+  accepted lines still draw the band under the header.
+- **The diff is `w-max` with a floor of the box or 560px**, so long lines scroll inside the
+  box instead of being cut off. The other files' rows draw the theme's border, not
+  `currentColor`, and Not reviewed is the word alone.
+
+Tests rewritten, none deleted:
+
+- `app.layout.dom.test.tsx`: the file's `beforeEach` opens the repository column (its claims
+  are about the two-column case); added `is not drawn until the palette asks for it, and then
+  is`.
+- `app.missioncontrol.dom.test.tsx`: `brings_no_width_of_its_own_to_the_surfaces_that_still_have_one`
+  opens the repository column before measuring it.
+- `app.density.dom.test.tsx`: Review's `keeps` is null; the verdict bar's label is still in the
+  tree as screen-reader text, so `present` is unchanged.

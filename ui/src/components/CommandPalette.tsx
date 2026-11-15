@@ -877,6 +877,18 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       },
     });
     out.push({
+      id: "review.repository",
+      label: s.repositoryColumnOpen
+        ? "Hide the repository beside Review"
+        : "Show the repository beside Review",
+      category: "Show",
+      hint: "branch, upstream and any rebase or merge",
+      run: () => {
+        s.setSurface("review");
+        s.setRepositoryColumn(!s.repositoryColumnOpen);
+      },
+    });
+    out.push({
       id: "terminal.dock",
       label: s.graphDockOpen ? "Hide the agent graph dock" : "Show the agent graph dock",
       category: "Show",

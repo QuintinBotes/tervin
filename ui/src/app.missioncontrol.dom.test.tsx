@@ -409,7 +409,9 @@ describe("Mission Control", () => {
     // up as a width that moved when the mode did, or as a width the next surface did not
     // inherit. Agents has no column to measure since the redesign, so the reading is
     // taken on Review — which shares `listColumnWidth` with History — either side of a
-    // visit to Mission Control.
+    // visit to Mission Control. With the repository beside it, which is the column that
+    // width sizes and which Review draws only when asked for since the fidelity pass.
+    useWorkspace.setState({ repositoryColumnOpen: true });
     const view = await mountApp();
     runFirstMatch(view, "Review Desk");
     expect(markedSurface()).toBe("Review");

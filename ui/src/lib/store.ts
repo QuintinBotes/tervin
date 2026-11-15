@@ -1977,6 +1977,14 @@ interface WorkspaceState {
    */
   threadsColumnOpen: boolean;
   graphDockOpen: boolean;
+  /**
+   * Whether Review draws the repository (`GitPanel`) beside its change sets.
+   *
+   * Closed by default since the fidelity pass: the design puts the change-set list
+   * directly beside the sidebar. The palette's "Show the repository beside Review" opens
+   * it, the way it opens the Terminal surface's undrawn columns. Not persisted.
+   */
+  repositoryColumnOpen: boolean;
   /** What Board is showing. Not persisted: a launch opens on the tasks. */
   boardView: BoardView;
   /**
@@ -3052,6 +3060,7 @@ interface WorkspaceActions {
   setRailExpanded: (expanded: boolean) => void;
   /** Open or close the Terminal surface's Threads column, or its graph dock. */
   setTerminalColumn: (column: "threads" | "dock", open: boolean) => void;
+  setRepositoryColumn: (open: boolean) => void;
   /**
    * Go to something that is waiting on you, without answering it: the pane its Thread
    * sits in, the plan review for a plan, and otherwise Agents, where it is answered.
@@ -4895,6 +4904,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // one is remembered.
   threadsColumnOpen: false,
   graphDockOpen: false,
+  repositoryColumnOpen: false,
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
@@ -5033,6 +5043,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // and a failed write costs only the memory of it after a restart.
     void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
   },
+
+  setRepositoryColumn: (repositoryColumnOpen) => set({ repositoryColumnOpen }),
 
   setTerminalColumn: (column, open) =>
     set(column === "threads" ? { threadsColumnOpen: open } : { graphDockOpen: open }),

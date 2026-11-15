@@ -91,7 +91,10 @@ describe("the diff view", () => {
     const box = getByTestId("diff");
 
     expect(box.className).toContain("overflow-x-auto");
-    expect((box.firstElementChild as HTMLElement).className).toContain("min-w-[560px]");
+    // As wide as its longest line, and never narrower than the box or 560px, so a long line
+    // is scrolled to rather than cut off at the box's edge.
+    expect((box.firstElementChild as HTMLElement).className).toContain("w-max");
+    expect((box.firstElementChild as HTMLElement).className).toContain("min-w-[max(100%,560px)]");
     for (const row of box.querySelectorAll("[data-diff-row]")) expect(row.className).toContain("whitespace-pre");
   });
 

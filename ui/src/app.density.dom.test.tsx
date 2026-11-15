@@ -340,9 +340,10 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
     // bring one back.
     keeps: null,
   },
-  // "Task verdict" is the bar only Review draws, and it is drawn whether or not a diff
-  // could be read, which in this lane it cannot.
-  { id: "review", label: "Review", present: "Task verdict", keeps: "Repository" },
+  // "Task verdict" is the bar only Review draws, and it is in the tree whether or not a diff
+  // could be read, which in this lane it cannot. No supporting column since the fidelity
+  // pass: the repository beside Review is the palette's to open, so there is nothing to keep.
+  { id: "review", label: "Review", present: "Task verdict", keeps: null },
   // Diagnostics, which was Debug, has no column to collapse — the log is stacked over the dock at every width —
   // and it is found by the sentence its own empty log draws rather than by the word "Log"
   // on the tab: the tab row is `TabStrip`, which the Terminal surface draws too. Plan
