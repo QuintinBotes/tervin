@@ -1,0 +1,62 @@
+You are an adversarial, read-only reviewer of the repository in the current directory (Tervin, a
+terminal workspace with a rules engine that classifies the risk of shell commands). Change no
+file. Read CLAUDE.md first. This is round 5. Rounds 1 to 4 are recorded, unedited, in
+docs/superpowers/plans/2026-11-14-r1-review-round1.md to -round4.md. Round 4 returned: policy plan
+GO; classifier NO-GO (close C1's covering-Allow regression and C2's command-substitution flag
+bypass); write paths NO-GO (close W3's lost bookkeeping after mkdirat, resolve or explicitly revise
+the directory-replacement cleanup guarantee, and make SECURITY.md describe what is left behind).
+Two commits answer it: 446ac4b (classifier) and 69fda44 (write paths). Say whether each round 4
+finding is closed; then say GO or NO-GO for each diff, and if NO-GO, exactly what must close.
+Answer in plain text.
+
+The base for "lower than before" is still commit c1a352a. Read the change with
+`git show 446ac4b`, `git show 69fda44`, and the whole current state with
+`git diff c1a352a -- crates/rules-engine/ crates/tervin-app/src/commands.rs SECURITY.md`.
+
+1. Classifier (crates/rules-engine/src/classify.rs, crates/rules-engine/src/policy.rs,
+   crates/rules-engine/legacy/classify_c1a352a.rs).
+   - C1. The author reports that round 4's example, `git commit -c core.editor=vim` under a
+     `Program("git")` Allow, already asked at f21a0c2, and that the real widening was
+     segmentation: the c1a352a reading took `</dev/null` and `(git` as the program, so a
+     `Program("git")` Allow did not match `</dev/null git push --force origin main` at c1a352a and
+     did at f21a0c2 (1130 of 16277 line and rule pairs). The fix makes `covers_everything_that_runs`
+     also require coverage under the c1a352a reading (`commands_at_c1a352a`,
+     `programs_at_c1a352a`). Verify the claim about round 4's example. Then try to find an
+     Allow rule of any kind (Program, Regex, the Git rules, a grant) that covers a line now that it
+     did not cover at c1a352a. Is the corpus property (21,753 lines; for each, an Allow for every
+     program it runs, plus the regex `.`) a fair test of that, and what rule shapes does it miss?
+     Does anything else the gate consults (grants, the Guided sentence, `inspect`) bypass the
+     floor?
+   - C2. A lifted `$(...)` or backtick substitution now leaves `${...}` in its host word; in push,
+     reset, clean, rebase, checkout and branch a word carrying that mark makes the segment unread,
+     so the line asks. Find a git force push, hard reset, forced clean, forced checkout or branch
+     deletion still rated Low through substitution, quoting, `eval`, an alias, `-c` config, an
+     environment variable set on the same line, or a substitution the lifter does not see
+     (`$'...'`, `<(...)`, arithmetic `$((...))`, nested or unbalanced forms). Check that the mark
+     cannot be forged or removed by the line itself.
+   - P3 from round 4 (awk with a slash in a string still asks) was ruled nonblocking. Confirm it
+     is unchanged and still nonblocking.
+
+2. Write paths (crates/tervin-app/src/commands.rs `notebook_directory_inside_after`, about lines
+   9840 to 10090; SECURITY.md "The files Tervin writes for you").
+   - W3 bookkeeping. Each directory is recorded the moment `mkdirat` succeeds, with the device and
+     inode `fstatat(AT_SYMLINK_NOFOLLOW)` reads at that name; the end-of-walk check and cleanup run
+     on every exit path, including a walk that failed while still inside `.tervin/`. Find a
+     sequence that still leaves a directory Tervin made outside `.tervin/` without it being named in
+     the refusal.
+   - W3 cleanup. A directory is removed only if the name still has the recorded identity, with
+     `unlinkat(AT_REMOVEDIR)`. The author states two windows left open and documented: a swap
+     between the identity check and `unlinkat`, and a swap between `mkdirat` and its `fstatat`;
+     `AT_REMOVEDIR` limits either to removing one empty directory. Round 4 said: close the race, or
+     explicitly revise and review the guarantee, including the possibility of removing another
+     directory. This is that revision. Is it acceptable as a stated guarantee, and is there a cheap
+     way to close either window that the author missed? Can an attacker in these windows remove
+     anything other than an empty directory, or make Tervin write the notebook outside `.tervin/`?
+   - The contract. Does SECURITY.md and the doc comment on `notebook_directory_inside` claim
+     exactly what the code guarantees, no more?
+   - Review the new unsafe blocks (`mkdirat`, `fstatat` with `MaybeUninit`, `unlinkat`) for
+     soundness and leaks, and the test seam `WalkMoment` for anything that reaches production.
+
+Report: each round 4 finding CLOSED or OPEN with a concrete input; new findings P1 to P3 with
+file:line and a concrete input; then GO or NO-GO for the classifier diff and the write-path diff,
+and for each NO-GO exactly what must close.
