@@ -837,6 +837,37 @@ Passing those pairs to `Command::envs` sets them to empty strings, and `CLAUDE_C
 empty *path*, not absence, which silently selected the wrong account. `apply_env` calls `env_remove`
 for empty values and exists so no adapter can reintroduce the bug.
 
+### A container is one more process in front of the agent, and three claims about it
+
+`agent-runtime/src/isolation.rs` is where docker is known about, and nothing above it knows a
+flag. Docker is its CLI and that CLI's JSON here, never a client crate: the CLI is what the user
+has, `-e NAME` with no value is what keeps a credential out of argv, and a crate would be a second
+thing that has to agree with the installed daemon.
+
+The module keeps three claims apart because each is weaker than the next. `probe` reads what
+docker says it has, a server version, a runtime list and whether an image is in the local store.
+That is configuration, so the level it returns for a tier is never `Supported`. `wrap` rewrites a
+`LaunchConfig` so the docker client is the program and the agent is its last argument before the
+profile's own; it is argv and runs nothing. `observe` starts one container under the same flags
+and returns `Supported` only when a write inside the mount reached the host, a write outside was
+refused, the process held no capabilities and the exit status was the script's own.
+`a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` in
+`agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
+without one.
+
+The wrapper works with no adapter change because every adapter spawns `binary extra_args... <its
+own>` with `env` applied to the child. The adapter's arguments land after the agent's name, the
+environment is applied to the client which forwards each name, and the worktree is mounted at its
+own path so a path the protocol carries means the same thing on both sides. A gate that travels
+on stdio therefore crosses unchanged, which
+`a_denial_answered_to_an_agent_inside_a_container_stopped_the_command` observed for ACP. Claude's
+hook is the exception: it is a settings file, a socket and Tervin's own executable, all host
+paths. `LaunchConfig.isolation` says which tier a launch is, and the Claude adapter reads it to
+leave the hook out and say so on the session until a `can_use_tool` arrives.
+
+A container limits what a process can reach. It is not a gate, and nothing draws it as one. The
+launch path in `tervin-app` does not call any of this yet and still refuses both tiers.
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
@@ -1228,6 +1259,14 @@ info string carries the token `tervin`, because a repository's markdown is full 
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
 one appears.
+
+`.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
+the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
+and size checks as every other member and returns its bytes' SHA-256 and nothing else: no
+instruction is parsed, and the same guard is why nothing here can build it. It stays out of the
+listing so the listing's digest, which a workflow consent is recorded against, does not move
+when an image is proposed. Consent to an image is its own answer against the file's own digest.
+`a_dockerfile_in_the_workspace_directory_is_read_with_its_digest_and_never_run` holds both.
 
 Bounds exist because the input is somebody else's: 512 members, 256 KiB per member checked from the
 directory entry so an enormous file is *named* without being read, and four levels of nesting.

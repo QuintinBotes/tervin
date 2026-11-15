@@ -54,7 +54,8 @@ use std::time::SystemTime;
 /// looks at the same directory.
 const DROP_DIR: &str = "tervin-hostile-fixture-drop";
 
-/// Every kind of thing `.tervin/` can hold, for the walk below.
+/// Every kind of thing `discover` lists, for the walk below. `Member::Dockerfile` is
+/// not one: `workspace_dir::dockerfile` reads it for a digest and lists nothing.
 const EVERY_MEMBER: [Member; 5] = [
     Member::Workflow,
     Member::Notebook,
@@ -323,7 +324,10 @@ fn a_hostile_tervin_directory_is_listed_and_none_of_it_happens() {
             | Member::Notebook
             | Member::SavedCommands
             | Member::Layout
-            | Member::Triggers => {}
+            | Member::Triggers
+            // Read for its digest by `workspace_dir::dockerfile` and never listed:
+            // it proposes an image and holds no command Tervin runs.
+            | Member::Dockerfile => {}
         }
         for forbidden in ["hook", "mcp", "policy"] {
             assert!(
