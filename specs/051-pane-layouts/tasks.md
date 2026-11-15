@@ -1,0 +1,191 @@
+# Tasks: Pane layouts at parity, and layouts that follow the work
+
+**Input**: [plan.md](plan.md), [spec.md](spec.md), [research.md](research.md)
+
+**Tests**: required (Principle II). Each test task comes before the implementation it proves, is
+named as a claim, and must be watched failing first. A test about a pane runs a real xterm; the
+mounted-app tests stub the PTY boundary exactly as `ui/src/app.panemove.dom.test.tsx` does and
+say so in their header, and the claim each makes is about the terminal object, its serialised
+history and its backend pane id. A test about a directory, a process or a shell runs in the real
+window over WebDriver with a real zsh (`tests/e2e/layouts.e2e.ts`).
+
+**Gate**: T037 runs the adversarial review in [review-gate.md](review-gate.md) (read-only Codex,
+`codex exec --sandbox read-only`) before every `[REVIEW]` task: the committed-layout host route
+and, if Q7 says yes, `tervin ctl split`. T036 (broadcast membership) goes to the same review
+although it is not on `CLAUDE.md`'s protected list, because it decides what reaches a pane.
+
+**IPC rule**: a new command lands in the same commit as its first `invoke()` caller, as
+`ipc.registered.test.ts` and `exports.reachable.test.ts` require.
+
+**Chord rule**: a default chord moves in the same commit as `README.md`'s and
+`docs/DESIGN.md`'s tables, as `docs.chords.test.ts` requires.
+
+**UI marks**: `[UI: <file>]` names the redesign component the task draws in
+(`ui/src/design/tervin/` or `ui/src/components/ui/`). Nothing from the deleted Glow system.
+
+## Format: `[ID] [P?] [Story] Description`
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 [P] Real-window scaffold, no behaviour: `tests/e2e/layouts.e2e.ts` with a `describe` that opens the Terminal surface through `tests/e2e/pane.ts`, makes nested temporary directories (`a/b/c`) and a scratch git repository, and helpers that read a pane's `pwd` and `echo $$` back from its Blocks (`waitForBlock`, `blockOutput`). Compiles with zero tests.
+- [ ] T002 On this machine, for every chord in plan.md's Q1 table (⌥⌘arrows, ⌃⌘arrows, ⇧⌥⌘arrows, ⇧⌃⌘arrows, ⌃⌘=, ⇧⌘[, ⇧⌘], ⌘T), record in plan.md whether macOS, an input source or the window takes it before the webview sees it, by pressing it in a running `pnpm app` with a key logger pane (`cat -v`). No code.
+
+---
+
+## Phase 2: Foundational (blocks US2, US5 and US6)
+
+- [ ] T003 [P] Failing tests in `ui/src/lib/panes.test.ts`: `every_pane_has_a_rectangle_and_they_tile_the_unit_square_without_overlap`, `a_pane_hidden_by_a_zoom_still_has_its_rectangle`, `the_neighbour_to_the_left_is_the_adjacent_pane_that_overlaps_it`, `with_two_neighbours_the_one_crossing_the_centre_line_wins`, `there_is_no_neighbour_past_the_edge_of_the_tab`, `equal_overlaps_resolve_to_the_top_left_pane_every_time`.
+- [ ] T004 Implement `paneRects` and `neighbour` in `ui/src/lib/panes.ts`, `EPSILON` carrying its reason (fractions are sums of floats). Delete `parentOf` if nothing then calls it. T003 passes.
+
+**Checkpoint**: one geometry function answers every directional question.
+
+---
+
+## Phase 3: User Story 1 - A new pane opens where you are working (Priority: P1) MVP
+
+- [ ] T005 [US1] Failing tests in `ui/src/app.panecwd.dom.test.tsx` (mounted app, real xterm): `a_split_spawns_its_shell_in_the_focused_panes_directory`, run over every route FR-001 names (⌘D, ⇧⌘D, the header's split, the palette's Split rows, New pane, New tab, the `+`) and asserting the `cwd` `pty_spawn` was asked for; `a_remote_panes_split_opens_in_the_project_root`; `a_default_profiles_directory_still_wins`; `a_pane_that_never_reported_a_directory_splits_into_the_project_root`.
+- [ ] T006 [US1] Implement the rule once, `newPaneCwd(state)` beside `defaultPaneFields` in `ui/src/lib/store.ts`, read by `makePane` (`App.tsx:3188`) and the palette's `freshPane` (`CommandPalette.tsx:615`), which stops restating it. `makePane`'s comment becomes true. T005 passes.
+- [ ] T007 [US1] Real PTY, observation first: `crates/tervin-app/tests/` `a_spawn_into_a_directory_that_has_gone_fails_with_an_error_naming_it`, written to what `pty_spawn` does today. If it does not fail that way, the test is renamed to what it does and the result is recorded in plan.md before T008.
+- [ ] T008 [US1] Failing test then implementation in `ui/src/app.panecwd.dom.test.tsx`: `a_split_into_a_directory_that_has_gone_opens_in_the_project_root_and_says_which`, on the spawn-error path T007 found. No Rust change.
+- [ ] T009 [US1] Real window, `tests/e2e/layouts.e2e.ts`: `cd a/b/c` in a real zsh, then every FR-001 route, then `pwd` in each new pane (SC-001). A remote pane is exercised only if `session-manager`'s sshd fixture runs here; otherwise the file says it was not.
+
+**Checkpoint**: splitting is where you are. This alone is the MVP.
+
+---
+
+## Phase 4: User Story 2 - Move, resize and even out by direction (Priority: P1)
+
+- [ ] T010 [US2] Failing tests in `ui/src/lib/panes.test.ts`: `resize_right_moves_the_divider_on_the_panes_far_side_to_the_right`, `resize_right_on_the_rightmost_pane_moves_its_near_divider_to_the_right`, `resize_with_no_split_on_that_axis_changes_nothing`, `resize_by_direction_is_clamped_as_a_drag_is`, `even_out_gives_every_split_equal_shares`.
+- [ ] T011 [US2] Implement `resizeToward(root, paneId, dir)` in `panes.ts`; `RESIZE_STEP = 0.02` moves there from `PaneTree.tsx:371` with its reason, and the divider reads it. T010 passes.
+- [ ] T012 [US2] Failing tests in `ui/src/app.panekeys.dom.test.tsx` (mounted app): `focus_left_from_b_in_a_beside_b_over_c_lands_on_a`, `focus_down_from_b_lands_on_c`, `focus_toward_the_edge_is_consumed_and_moves_nothing`, `a_resize_chord_moves_the_divider_and_refits_both_terminals`, `the_even_out_chord_equalises_the_tab`. Two existing tests hold the rest and need no new case: "ships defaults with no accidental conflicts" in `ui/src/lib/keymap.test.ts:280`, and `app.keybindings.dom.test.tsx`, which walks `DEFAULT_BINDINGS` against `ACTION_STATUS` (`:317-318`) and fails until each new row has a status and a `runAction` case.
+- [ ] T013 [US2] Implement `pane.focus.*`, `pane.resize.*` and `pane.equalize` in `keymap.ts` (`DEFAULT_BINDINGS`, `ACTION_STATUS`), the store's `focusPaneToward` (through `setActivePane`), `resizeFocusedToward` and `equalizeTab`, and the `runAction` cases in `App.tsx`. Settings' Keyboard section and the reference sheet list them without change. T012 passes.
+- [ ] T014 [US2] Real window: a three-pane tab with a real shell in each; focus by direction, resize, even out; `tput cols` in each pane before and after a resize shows the PTY was told.
+
+---
+
+## Phase 5: User Story 3 - Tabs answer the conventional chords (Priority: P1)
+
+- [ ] T015 [US3] Failing tests in `ui/src/app.panekeys.dom.test.tsx`: `next_tab_wraps_from_the_last_to_the_first`, `previous_tab_wraps_from_the_first_to_the_last`, `command_t_opens_a_tab`; in `ui/src/lib/keybindings.store.test.ts`, `a_stored_override_of_a_moved_action_is_kept`.
+- [ ] T016 [US3] Implement `tab.next` and `tab.prev`, and Q1's default table in `DEFAULT_BINDINGS`. In the same commit: `README.md` and `docs/DESIGN.md` chord tables, the stale sentence at `keymap.ts:684-686`, and `specs/048-redesign-shadcn/gaps.md` Palette item 2. T015 and `docs.chords.test.ts` pass.
+
+---
+
+## Phase 6: User Story 4 - A zoom says so (Priority: P1)
+
+- [ ] T017 [US4] Failing tests in `ui/src/app.zoom.dom.test.tsx` (mounted app): `focusing_a_pane_hidden_by_a_zoom_ends_the_zoom`, over ⌘], directional focus, ⌥⌘U, a tab marker click and `pane://focus-request`; `the_zoomed_panes_header_says_how_many_are_hidden`; `a_hidden_pane_that_wants_you_is_counted_on_the_badge`; `the_tab_says_it_is_zoomed`; `a_screen_reader_hears_that_other_panes_are_hidden`. The first is seen failing against today's tree, which is the defect plan.md reads out of `store.ts:5574-5591`.
+- [ ] T018 [US4] [UI: design/tervin/PaneHeader.tsx] Implement the rule in `setActivePane`, with `focusAdjacentPane` calling it; the badge as a `zoom` prop on `PaneHeader` in the broadcast badge's pill, its words in `ui/src/lib/strings.ts`; "· zoomed" in `TabStrip`. Tokens: `--terminal-border`, `--attention-text` for the waiting count, never colour alone (the count is a word). T017 passes.
+- [ ] T019 [US4] Failing tests then implementation: `a_zoom_is_saved_and_comes_back_on_the_same_pane` in `ui/src/lib/session.test.ts` (`SavedTab.zoomedPaneId`, written only when set, remapped by `planRestore`), and `a_restored_tab_is_zoomed_where_it_was_left` in `ui/src/app.zoom.dom.test.tsx`. Q8's default.
+
+---
+
+## Phase 7: User Story 5 - Rearrange without losing anything (Priority: P2)
+
+- [ ] T020 [US5] Failing tests in `ui/src/lib/panes.test.ts`: `side_by_side_is_one_row_of_equal_shares`, `grid_of_four_is_two_rows_of_two_in_focus_order`, `grid_of_five_puts_the_remainder_in_the_last_row`, `main_and_stack_gives_the_focused_pane_the_left_half`, `every_preset_keeps_exactly_the_panes_it_was_given`, `every_preset_leaves_one_pane_alone`, `moving_left_swaps_with_the_left_neighbour`, `a_drop_on_an_edge_splits_the_target_on_that_side`, `a_drop_on_the_centre_swaps`, `a_pane_moved_onto_itself_changes_nothing`.
+- [ ] T021 [US5] Implement `arrange`, `ARRANGE_PRESETS` (the one table the palette and the context menu read) and `movePane` in `panes.ts`, each through `normalise`. T020 passes.
+- [ ] T022 [US5] Failing tests in `ui/src/app.arrange.dom.test.tsx` (mounted app): `no_arrangement_ends_or_restarts_a_shell` (SC-002: every preset and every move; no `pty_close`, no `pty_spawn`, the same `.xterm` element, `serialisePane` byte-equal), `moving_by_direction_keeps_both_shells`, `arranging_keeps_the_broadcast_as_it_was`, `arranging_one_pane_says_there_is_nothing_to_arrange`, `an_arrangement_during_a_sliced_release_still_cards_every_row` (spec 049, `review-gate.md` finding 2).
+- [ ] T023 [US5] Implement the store's `arrangeTab(preset)` and `movePaneToward(dir)`, each calling `markReshape` first; `pane.move.*` in `keymap.ts` and `runAction`; palette rows "Arrange panes: side by side" and the rest, under a "Panes" category, distinct from the existing "Layout" modes. T022 passes.
+- [ ] T024 [US5] [UI: components/TerminalPane.tsx ContextMenu, components/panechrome.ts] Failing tests then implementation in `ui/src/components/pane-contextmenu.dom.test.tsx`: `the_pane_menu_offers_split_zoom_move_and_close_each_with_its_chord`, `each_pane_menu_row_runs_what_its_chord_runs`, `the_quick_terminals_pane_menu_offers_none_of_them`. `PaneChrome` gains `act(paneId, action)`, so `TerminalPane` still does not import `App.tsx`.
+- [ ] T025 [US5] Real window: four panes each running `echo $$; seq 1 50`, every preset and a move by direction, then `echo $$` in each: the same four pids, and each pane's history still holds `50`.
+
+---
+
+## Phase 8: User Story 6 - Move a pane with the pointer (Priority: P2)
+
+- [ ] T026 [US6] Failing tests in `ui/src/app.panedrag.dom.test.tsx` (pointer events, as `lib/reorder.test.ts` drives them): `a_press_on_the_headers_buttons_or_name_starts_no_drag`, `a_drag_shorter_than_the_threshold_is_a_click`, `the_zone_follows_the_pointer_across_a_panes_edges_and_centre`, `dropping_on_an_edge_splits_the_target_on_that_side`, `dropping_on_the_centre_swaps`, `dropping_on_a_tab_joins_that_tab_and_selects_it`, `escape_cancels_and_changes_nothing`, `no_drop_ends_or_restarts_a_shell`.
+- [ ] T027 [US6] [UI: design/tervin/PaneHeader.tsx, components/PaneTree.tsx] Implement `PaneChrome.beginDrag`, `PaneHeader`'s `onDragStart` (ignoring buttons, inputs and the name), the zone element in `PaneTree` written from the pointer handler (FR-014: the position is never React state), `DROP_EDGE = 0.25` with its reason, and the store's `movePaneToTab`. The zone is a 2px `--primary` outline, no glow, no ghost. T026 passes.
+- [ ] T028 [US6] Real window with WebDriver pointer actions: a drag to each edge and onto a tab, `echo $$` unchanged in each pane. If the harness's pointer does not reach WKWebView (spec 049 T028 found a pointer that selected nothing), write that and keep the DOM test as the evidence.
+
+---
+
+## Phase 9: User Story 7 - Layouts belong to a project (Priority: P2)
+
+- [ ] T029 [US7] Failing tests in `ui/src/lib/layouts.test.ts`: `a_layout_remembers_the_project_it_was_saved_under`, `a_layout_from_before_projects_reads_as_having_none`, `a_pane_inside_the_old_root_reopens_at_the_same_relative_path`, `a_pane_outside_the_old_root_reopens_unchanged`, `saving_one_tab_keeps_only_that_tabs_panes`.
+- [ ] T030 [US7] Implement `projectRoot` in `fromWorkspace` and `parseLayout`, the rebase in `toTabs`, and `saveLayout`'s optional tab in `store.ts`. No `SESSION_VERSION` change and no schema change: the JSON column of `workspaces` takes the field. T029 passes.
+- [ ] T031 [US7] Failing tests then implementation in `ui/src/components/connections.layouts.dom.test.tsx` and `palette.layouts.dom.test.tsx`: `this_projects_layouts_are_listed_first_under_its_name`, `save_this_tab_as_a_layout_is_a_palette_row`, `a_stored_command_is_typed_and_not_submitted` (the existing claim, kept), `replace_this_tab_asks_first_and_names_what_would_end` (Q4).
+
+---
+
+## Phase 10: User Story 8 - A Task has a tab (Priority: P2)
+
+- [ ] T032 [US8] Failing tests in `ui/src/surfaces/board/board.dom.test.tsx` and `ui/src/surfaces/agents/agents.dom.test.tsx`: `a_tasks_terminal_opens_in_its_worktree_under_its_title`, `the_tasks_shell_is_not_bound_to_its_thread`, `pressing_it_again_brings_the_open_tab_forward`, `a_task_without_a_worktree_offers_no_terminal_and_says_why`.
+- [ ] T033 [US8] [UI: design/tervin/Board.tsx, design/tervin/Agents.tsx, components/ui/button.tsx] Implement `openTaskTab(task)` in `store.ts` (`Tab.taskId`, not saved) and the control on the card and the row. T032 passes.
+- [ ] T034 [US8] Real window: a Task launched against the scratch repository with the ACP fixture agent (`tests/e2e/fixtures/acp-agent.py`); open its terminal; `pwd` is the worktree and `git branch --show-current` the Task's branch; running `true` there makes a Block whose `thread_id` is null. If a Task cannot be launched in the harness, say so and keep the DOM tests.
+
+---
+
+## Phase 11: User Story 9 - Broadcast leaves agents out (Priority: P2)
+
+- [ ] T035 [US9] Failing tests in `ui/src/components/terminal-broadcast.dom.test.tsx`: `a_pane_running_an_agent_is_left_out_and_named`, `a_pane_on_the_alternate_screen_is_left_out_and_named`, `a_left_out_pane_joins_only_from_its_row`, `a_member_that_starts_an_agent_later_stays_a_member` (membership is fixed when switched on, as `Broadcast`'s comment requires; Q5 may change this). Every existing claim in the file stays.
+- [ ] T036 [US9] After T037. Implement `toggleBroadcast(exclude)`, `isOnAltScreen` exported beside `useAltScreen`, `addToBroadcast(paneId)`, the palette row and the notice's sentence in `strings.ts`. T035 passes.
+
+---
+
+## Phase 12: Review gate, then User Story 10 - A committed layout opens with consent (Priority: P3)
+
+- [ ] T037 Run the adversarial review in `review-gate.md` before T036, T038 to T042 and T043. Record findings and resolutions in the same file. If the review cannot run, say so at the top of that file, as spec 049's does, and do not build a `[REVIEW]` task on the assumption it would have passed.
+- [ ] T038 [P] [REVIEW] [US10] Failing tests in `crates/tervin-app/tests/committed_layout.rs` against a real temporary repository: `a_committed_layout_is_refused_until_the_directory_is_enabled`, `a_path_not_in_the_listing_is_no_such_layout_and_nothing_is_read`, `a_layout_past_the_member_bound_is_named_and_not_read`, `a_layout_rewritten_after_consent_reads_stale_and_is_refused`, `a_symlinked_layout_file_is_not_followed`.
+- [ ] T039 [REVIEW] [US10] Implement `workspace_layout_read` in `crates/tervin-app/src/commands.rs`, registered in `lib.rs`, with `workspaceLayoutRead` in `ui/src/lib/api.ts`. The path is matched against discovery's listing, the read is `workspace_dir`'s bounded reader, and `workspace_dir.rs` gains no write or process route (`no_route_here_writes_or_runs_anything`). Commits with T041, the first caller. T038 passes.
+- [ ] T040 [US10] Failing tests in `ui/src/lib/layouts.test.ts`: `a_committed_layout_cannot_choose_what_runs` (SC-005: `program`, `args`, `env`, `profileId`, `remote` and `backendId` are dropped and each drop is named), `every_saved_pane_field_is_classified_for_a_committed_file` (enumerates `SavedPane`'s keys), `an_absolute_or_escaping_directory_opens_at_the_repository_root_and_says_so`, `a_committed_command_with_a_line_break_is_refused_rather_than_typed`.
+- [ ] T041 [US10] [UI: components/WorkspaceDirectory.tsx, components/ui/dialog.tsx] Implement `fromCommitted` in `layouts.ts` and the review screen: every pane's directory and typed command as text, every dropped field named, and Open as the only control that opens. Tests in `ui/src/components/workspace-layouts.dom.test.tsx`: `the_review_screen_lists_every_panes_directory_and_command_before_anything_opens`, `nothing_opens_until_open_is_pressed`. `workspace.reach.layout` in `strings.ts` says what is now true. T040 passes.
+- [ ] T042 [US10] Real window: a scratch repository whose `.tervin/layouts/x.json` names `program: "/usr/bin/touch"`, `args: ["<tmp>/ran"]` and `env: [["ZDOTDIR", "<tmp>/evil"]]`; enable, open, then assert `<tmp>/ran` does not exist and `echo $ZDOTDIR` in the pane does not print `<tmp>/evil`.
+
+---
+
+## Phase 13: User Story 11 - `tervin ctl split` (Priority: P3)
+
+- [ ] T043 [BLOCKED: owner] [REVIEW] [US11] Only if Q7 says yes, after T037: failing tests beside `ctl.rs`' existing ones (`a_split_from_the_socket_is_refused_while_the_bridge_is_off`, `a_split_directory_outside_the_project_is_refused_as_open_tab_refuses_it`, `a_split_types_nothing`, `a_split_is_written_to_the_audit`), then the verb, the event and its window listener, as `open-tab` is built (`ctl.rs:1017`, `App.tsx:762-768`).
+
+---
+
+## Phase 14: Documents and what the change retires
+
+- [ ] T044 `docs/ARCHITECTURE.md`: a subsection "Pane layouts are tree functions" (`paneRects`, `neighbour`, `arrange`, `movePane`, the zoom rule in `setActivePane`, why geometry is not measured from the DOM); the `.tervin/` section's sentence on layouts updated with T041. `docs/COMPONENTS.md`: `PaneHeader`'s zoom badge and drag start. `docs/ACCESSIBILITY.md`: the zoomed pane's name and the keyboard twin of every drop, and that nobody has listened to either.
+- [ ] T045 `exports.reachable.test.ts`, `ipc.registered.test.ts` (T039), `empty.dom.test.tsx` and `docs.cratemap.test.ts` (no crate module is added) pass.
+
+---
+
+## Phase 15: Blocked on the owner
+
+- [ ] T046 [BLOCKED: owner] Q1: the chord table. Default: plan.md's, built by T013, T016 and T023.
+- [ ] T047 [BLOCKED: owner] Q2: a new tab's directory. Default: the focused pane's, built by T006.
+- [ ] T048 [BLOCKED: owner] Q3: the zoom badge's words and the tab's "· zoomed". Default as in US4.
+- [ ] T049 [BLOCKED: owner] Q4: opening a layout beside the tabs or into the current one. Default: beside, with "Replace this tab" asking first (T031).
+- [ ] T050 [BLOCKED: owner] Q5: broadcast leaving agent and full-screen panes out. Default: left out, named, addable (T036).
+- [ ] T051 [BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec.
+- [ ] T052 [BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
+- [ ] T053 [BLOCKED: owner] Q8: a zoom restored after a relaunch. Default: restored (T019).
+
+---
+
+## Phase 16: Gates
+
+- [ ] T054 `cargo fmt`, `cargo clippy --workspace --all-targets`, and the NUL-byte sweep from `CLAUDE.md`, run with `bash`, over the changed files.
+- [ ] T055 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck`; record the totals and the consistency tests each commit was bound by.
+- [ ] T056 Real window, the whole of it once: split where you are, move and resize by direction, every preset, a drag, a zoom with a waiting agent hidden, a project layout saved and reopened from a second clone, a Task's tab, a broadcast with an agent pane in the tab, and a committed layout that tries to run something. Write what was and was not seen, and update the Tervin column of spec.md's matrix with the test behind each cell (SC-006).
+
+---
+
+## Dependencies and execution order
+
+- T001, T002 first. T003, T004 before US2, US5 and US6.
+- US1 (T005 to T009) depends on nothing else and is the MVP.
+- US2 after T004. US3 after T013 (one chord table). US4 after T013 (directional focus passes through `setActivePane`).
+- US5 after T004 and T011. US6 after T021. US7, US8 independent of the tree work.
+- T037 before T036, T038 to T042 and T043. T039 commits with T041.
+- Documents after the stories they describe; gates last.
+
+## Parallel opportunities
+
+- T003 beside T005. T010 beside T020. T029 (layouts, pure) beside any UI story. T038 (Rust) beside every UI task.
+
+## Implementation strategy
+
+1. Setup and geometry (T001 to T004).
+2. MVP: US1, a split where you are (T005 to T009).
+3. The keyboard: US2, US3, US4 (T010 to T019).
+4. Rearranging: US5, then US6 (T020 to T028).
+5. Layouts and the work: US7, US8, US9 (T029 to T036).
+6. Review, then the committed layout (T037 to T042).
+7. Documents and gates.
