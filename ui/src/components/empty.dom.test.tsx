@@ -1250,11 +1250,8 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
   },
-  "surfaces/terminal/GitChip.tsx": {
-    sites: false, because: "One chip naming a branch, or nothing where there is no status.",
-  },
-  "surfaces/terminal/StatusBar.tsx": {
-    sites: false, because: "A line of facts, each absent when it has nothing to report.",
+  "surfaces/terminal/Readouts.tsx": {
+    sites: false, because: "A line of readouts and three controls, each absent when it has nothing to report.",
   },
   "components/CommandPalette.tsx": { sites: true },
   "components/CompletionMenu.tsx": { sites: true },

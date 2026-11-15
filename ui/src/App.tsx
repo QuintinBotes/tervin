@@ -17,11 +17,13 @@
  * terminal and a terminal-shaped widget.
  */
 
+import { Pause, Plus } from "lucide-react";
 import {
   Suspense,
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -480,7 +482,11 @@ export default function App() {
   // was drawn in without changing any id; a palette cannot do that. Everything this
   // effect writes comes from one of two module constants, so the only things that can
   // move it are the record and the observed system.
-  useEffect(() => {
+  //
+  // A layout effect, so it runs before every pane's effects in the same commit: a pane
+  // reads the terminal colours off the `dark` class this sets (`toXtermTheme`), and a
+  // child's ordinary effect runs before its parent's.
+  useLayoutEffect(() => {
     applyChrome(findChrome(activeChromeId(s.appearance, s.systemAppearance)));
     const root = document.documentElement;
     root.style.setProperty("--font-mono", s.appearance.fontFamily);
@@ -1775,36 +1781,6 @@ export function badgeFor(
   return null;
 }
 
-/**
- * Whether the focused pane is somewhere the project's git status describes.
- *
- * `gitStatus` is the *project's*: `git_status` confines the directory it is asked about
- * to the project root, which is a boundary spec 13 put there and not one to widen for a
- * label. So the status is about a repository that is still open while the pane may have
- * walked out of it — `cd ~`, and zone 1 went on naming a branch and a changed count over
- * a shell in a directory git has never heard of. Saying nothing is the answer rather than
- * asking git about the pane's own directory: Tervin would have to reach outside the
- * project to find out, and "no branch shown" is a true statement about what the bar knows.
- *
- * **One derivation, because two zones now read it.** It was written inside `TopBar`, and
- * the status rail's branch slot had no equivalent — which is how the same branch name
- * came to be drawn in both bands at once while the rail's own comment claimed it said
- * "what the identity does not". A second copy of this predicate in the rail would be two
- * answers to one question in one window, which is the defect being removed rather than a
- * way of removing it.
- *
- * Typed off the store rather than against a hand-written shape: `WorkspaceState` is not
- * exported, and a structural parameter listing the four fields would be a third place
- * that has to be told when one of them changes.
- */
-export function focusedPaneIsInProject(s: ReturnType<typeof useWorkspace.getState>): boolean {
-  const paneId = s.tabs.find((x) => x.id === s.activeTabId)?.activePaneId ?? null;
-  const paneCwd = paneId ? (s.panes[paneId]?.cwd ?? null) : null;
-  const projectRoot = s.environment?.project_root ?? null;
-  return (
-    !paneCwd || !projectRoot || paneCwd === projectRoot || paneCwd.startsWith(projectRoot + "/")
-  );
-}
 
 /**
  * The drag payload's type.
@@ -2005,48 +1981,6 @@ export function TabStrip({
   const position = s.appearance.tabBarPosition;
   const vertical = position === "left" || position === "right";
 
-  /**
-   * The edge of a tab that faces the well, which is where the selection mark goes.
-   *
-   * `Tervin.dc.html:206` draws the selected tab's mark as a 2px bar of `--grad` along its
-   * bottom, with the well immediately below it. The four strip positions are that one
-   * arrangement rotated, so the mark follows the well rather than being pinned to
-   * `bottom`: a mark on the far edge would point away from the thing it is claiming.
-   *
-   * The corner this used to compute is gone. The design draws none anywhere in the strip
-   * (`:201`, `:203`), and what was here was `--radius-panel` — 12px, a *panel's* corner on
-   * a 29px control, which is the same defect the parent change list names on the palette
-   * pill. The comment that stood at the call site said `8px 8px 0 0` while the code wrote
-   * 12, which is how long a corner nobody could account for had been there.
-   */
-  const wellEdge =
-    position === "bottom"
-      ? "top"
-      : position === "left"
-        ? "right"
-        : position === "right"
-          ? "left"
-          : "bottom";
-
-  /**
-   * The rule between two tabs, on the strip's own axis.
-   *
-   * A 1px right border per tab, in the design's one border colour, is its separation
-   * (`Tervin.dc.html:203`), and
-   * it is on every tab rather than on the selected one: the line is what says *these are
-   * two tabs*, and a line that appeared with a selection would be a mark as well as an
-   * edge. It replaces a 5px gap plus a rule on three sides of the selected tab — with a
-   * gap, a ruled tab reads as a box floating in a bar; abutting and ruled, the row reads
-   * as the design's, which is one band divided.
-   *
-   * Written as a longhand rather than a `border` shorthand with three overrides, which is
-   * the arrangement this replaces and which serialises to nothing at all through CSSOM as
-   * soon as one longhand disagrees with the shorthand holding a `var()`.
-   */
-  const tabRule = vertical
-    ? { borderBottom: "1px solid var(--tervin-line)" }
-    : { borderRight: "1px solid var(--tervin-line)" };
-
   /** What `+` does, which is a preference rather than a decision. */
   function addNew() {
     const store = useWorkspace.getState();
@@ -2071,7 +2005,7 @@ export function TabStrip({
   return (
     <div
       ref={stripRef}
-      className={vertical ? "col" : "row"}
+      className={vertical ? "col" : "row tv-tabs"}
       role="tablist"
       // Named, because `role="tablist"` no longer identifies this strip inside the
       // surface area: the Terminal surface's composer draws the route pair as a Glow
@@ -2086,6 +2020,8 @@ export function TabStrip({
       // and a strip with a fill of its own reads as a toolbar the tabs are sitting in.
       // The well's own hairline is what separates the row from the canvas now, which is
       // why the framing and this stripping had to land together.
+      // The horizontal strip's box is `.tv-tabs` (`design/tervin/terminal.css`): a 40px band
+      // whose tabs are 28px pills, the selected one on `--accent` (`design/screens/Main.html`).
       style={
         vertical
           ? {
@@ -2096,31 +2032,9 @@ export function TabStrip({
               minHeight: 0,
               overflow: "auto",
               padding: "var(--sp-2) 0",
-              // No gap, because the tabs are ruled now. It was `--sp-0`, 2px, and before
-              // that a bare 1 — a hairline's width used as a gap, which is the one value
-              // on this axis that reads as a rule somebody forgot to colour. A real rule
-              // is what the design uses and what this carries, so the space it stood in
-              // for is not wanted beside it.
-              gap: 0,
+              gap: "var(--sp-0)",
             }
-          : {
-              height: "var(--tabstrip-h)",
-              flex: "none",
-              padding: "0 var(--sp-3)",
-              // Nothing between two tabs but the rule each one carries, which is the
-              // design's strip (`Tervin.dc.html:201` sets no gap and `:203` rules every
-              // tab). It was `--dc-1`, five, and the five was there because the tabs had
-              // no rules: the selected tab's three ruled sides had its neighbour's
-              // transparent border pressed against them, so the shape its fill described
-              // had nothing around it to be a shape *against*. A rule is that something.
-              gap: 0,
-              // The tabs fill the band. That is what makes the selected tab and the well
-              // one surface: its fill runs the whole height of the strip and meets the
-              // well's top edge, with the 2px mark sitting exactly on the join. They used
-              // to be a rung shorter and stood on that edge with a pixel of shoulder above
-              // them, which is a second line a pixel away from the one that matters.
-              alignItems: "stretch",
-            }
+          : { flex: "none" }
       }
     >
       {s.tabs.map((tab) => {
@@ -2407,67 +2321,14 @@ export function TabStrip({
             onMouseLeave={() => setHovered((id) => (id === tab.id ? null : id))}
             onFocus={() => setHovered(tab.id)}
             onBlur={() => setHovered((id) => (id === tab.id ? null : id))}
-            className="row"
+            className="tv-tab"
             style={{
-              // The strip's own height, in both arrangements: the tab *is* the band, which
-              // is what lets its fill meet the well with nothing in between.
-              height: "var(--tabstrip-h)",
-              // 12px, which is the design's inset for a tab (`Tervin.dc.html:203`). It was
-              // 13, and 11 before that — `.btn`'s own, chosen so a tab lined up with the
-              // buttons in the bar above it, which has since moved to the footer.
-              padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
-              gap: "var(--sp-2)",
-              flex: "none",
-              // The selection mark is absolutely positioned against this box.
-              position: "relative",
-              // Selection is weight, colour, the well's own fill and a 2px gradient on the
-              // edge that faces the well — the design's four (`Tervin.dc.html:593-595`).
-              //
-              // It was weight and colour alone, and the argument for that was a good one:
-              // nothing reserves space for a mark that is not there. What the fill adds is
-              // not decoration on top of it — `--tervin-well` is the colour of the
-              // rectangle directly below the strip, so the tab says *this is the well you
-              // are looking at*, which weight cannot say. With three tabs open and the
-              // panes behind another surface, weight alone left the strip and the canvas
-              // as two unrelated rows.
-              background: selected ? "var(--tervin-well)" : "transparent",
-              // The rule between two tabs, which every tab carries: see `tabRule`. It
-              // replaces a reserved 1px on all four sides plus three coloured ones on the
-              // selected tab, an arrangement that existed to keep the tabs from shuffling
-              // when a selection moved. Nothing shuffles now because nothing is
-              // conditional.
-              ...tabRule,
-              // Ink out of the well when the tab is wearing the well's fill, and out of
-              // the chrome when it is not. Under Paper those are different colours and
-              // the chrome's is near-black, which on the well is unreadable.
-              color: selected ? "var(--tervin-well-ink)" : "var(--tervin-muted)",
-              // No face of its own, so the label inherits the interface sans. It was
-              // `--font-mono`, which is the face the user picked for their *shell*: a tab
-              // is chrome and the design sets a size and no family here. The marker below
-              // keeps a mono face, and says why.
-              //
-              // **The weight went with the face, and it had to.** Selection was 600 and
-              // the argument for it was that a monospaced label draws 600 on the same
-              // advance as 400, so the mark cost no layout. In a proportional face it
-              // does: the tab gaining the weight and the tab losing it both change width,
-              // and every tab after them slides — under a pointer that has not moved,
-              // when the switch came from a chord. The design sets no weight either
-              // (`Tervin.dc.html:203`, `:593`). What says which tab is selected is the
-              // well's fill, the well's ink and the 2px mark below, and the mark is a
-              // position rather than a colour.
-              //
-              // The control rung rather than the metadata one. A tab is the largest text
-              // in zone 3 and the thing the eye lands on first; at 11.5 it was set in the
-              // size the recording note at the other end of the row is set in, and the
-              // caption and the name of the thing were the same weight of voice.
-              fontSize: "var(--text-control)",
-              justifyContent: "flex-start",
               // Where the drop would land. An inset shadow rather than a border, because
               // a border changes the box the tab is laid out in and every tab after it
-              // would shift while the pointer moved — the same reason the bell draws its
-              // pulse this way.
+              // would shift while the pointer moved.
               boxShadow:
                 dropAt?.tabId === tab.id ? insertionLine(dropAt.before, vertical) : undefined,
+              ...(vertical ? { justifyContent: "flex-start", margin: "0 var(--sp-2)" } : {}),
             }}
           >
             {/* One slot, five things it can say, in the order they need answering.
@@ -2510,7 +2371,13 @@ export function TabStrip({
               aria-hidden={activity ? undefined : true}
               title={activity}
             >
-              {mark.glyph}
+              {anyThreadWaiting && !anyBell ? (
+                <span className="tv-tab-waiting">
+                  <Pause aria-hidden size={14} />
+                </span>
+              ) : (
+                mark.glyph
+              )}
             </span>
             <span
               className="truncate"
@@ -2522,6 +2389,9 @@ export function TabStrip({
               title={tab.titlePinned ? `${shown} · renamed` : full}
             >
               {shown}
+              {/* Said in words beside the glyph, because the glyph's colour is not allowed to
+                  carry the state alone (`design/screens/Approval.html`'s tab). */}
+              {anyThreadWaiting && " · waiting"}
             </span>
             {/* A name somebody typed, said on the tab rather than only in its tooltip.
                 The difference it marks is real and invisible otherwise: every other tab
@@ -2603,32 +2473,6 @@ export function TabStrip({
             >
               ✕
             </span>
-            {/* The design's active mark: 2px of `--grad` along the edge that faces the
-                well (`Tervin.dc.html:206`). A gradient on a *selected* element is what
-                `DESIGN.md` permits — gradient and glow encode state and focus, and this
-                is both — and it is drawn as a child rather than as a border because a
-                border changes the box every tab after this one is laid out in, which is
-                the same reason the insertion line is a shadow.
-
-                `aria-hidden` because the mark restates `aria-selected`, which the tab
-                already carries. */}
-            {selected && (
-              <span
-                data-tab-mark
-                aria-hidden="true"
-                style={{
-                  position: "absolute",
-                  // The two axes the bar does not run along, so one declaration covers
-                  // all four positions: a horizontal strip's mark spans the tab's width
-                  // and a vertical strip's spans its height.
-                  ...(wellEdge === "top" || wellEdge === "bottom"
-                    ? { left: 0, right: 0, height: 2 }
-                    : { top: 0, bottom: 0, width: 2 }),
-                  [wellEdge]: 0,
-                  background: "var(--tervin-gradient)",
-                }}
-              />
-            )}
           </button>
         );
       })}
@@ -2646,47 +2490,16 @@ export function TabStrip({
           data-testid="tabstrip-trailing"
           onClick={trailing.onSelect}
           title={trailing.title}
-          className="row"
+          className="tv-tab"
           style={{
-            // The tab's box, whatever the tab's box currently is: this entry's whole
-            // claim is that it is in the same row as the tabs, and a rung of its own
-            // would say the opposite on the one axis the eye reads a row by. The rule
-            // and the mark come with the box for the same reason.
-            height: "var(--tabstrip-h)",
-            padding: vertical ? "0 var(--sp-3)" : "0 var(--sp-5)",
-            gap: "var(--sp-2)",
-            flex: "none",
-            position: "relative",
-            background: "transparent",
-            ...tabRule,
-            color: trailing.selected ? "var(--tervin-ink)" : "var(--tervin-muted)",
-            fontSize: "var(--text-control)",
-            justifyContent: "flex-start",
           }}
         >
           {trailing.label}
-          {/* The same mark the tabs wear, because this entry's claim is that it is one of
-              them. No well fill under it: it is not a pane, so there is no well to be the
-              near end of, and the mark and the ink are the whole of its selection. */}
-          {trailing.selected && (
-            <span
-              data-tab-mark
-              aria-hidden="true"
-              style={{
-                position: "absolute",
-                ...(wellEdge === "top" || wellEdge === "bottom"
-                  ? { left: 0, right: 0, height: 2 }
-                  : { top: 0, bottom: 0, width: 2 }),
-                [wellEdge]: 0,
-                background: "var(--tervin-gradient)",
-              }}
-            />
-          )}
         </button>
       )}
 
       <button
-        className="btn btn-ghost btn-xs"
+        className="tv-tab"
         onClick={addNew}
         title={
           s.appearance.newButtonAction === "pane"
@@ -2694,30 +2507,9 @@ export function TabStrip({
             : withChord(keymap, "New tab", "tab.new")
         }
         aria-label={s.appearance.newButtonAction === "pane" ? "New pane" : "New tab"}
-        // A square rather than a short wide button, and the glyph set large enough to be
-        // one. `.btn-xs` gave it a label's inset on either side of a single character, so
-        // it read as an empty tab at the end of the row; the redesign draws it as what it
-        // is, a target for a plus sign. The width is the height, so nothing here is a
-        // spacing decision — the inset is zero and the glyph is centred in the box.
-        //
-        // 36 square, which is `Tervin.dc.html:209` and is the strip's own rung: the design
-        // draws this control at exactly the band it sits in. It was `--h-32` in a 29px
-        // strip, where a square at the band's height would have overflowed it; at 36 the
-        // strip is the rung and the button is the rung, and the two agree by reading it.
-        style={{
-          flex: "none",
-          width: "var(--h-36)",
-          height: "var(--h-36)",
-          padding: 0,
-          justifyContent: "center",
-          fontSize: "var(--text-title)",
-          // Everything in this row that is not a tab floats in the strip rather than
-          // standing on its lower edge. Only a tab has a reason to touch that line — it
-          // is where the well begins — and a control sharing it reads as one more tab.
-          alignSelf: "center",
-        }}
+        style={{ padding: "0 6px" }}
       >
-        +
+        <Plus aria-hidden size={16} />
       </button>
 
       <div className="grow" />
@@ -3269,41 +3061,7 @@ export function formatTokens(n: number): string {
  * the one word that says a rebase is half-finished. Sentences rather than the glyphs the
  * slot draws: `↑` and `↓` are a convention this tooltip is the only explanation of.
  */
-/**
- * Whether the rail's branch slot has anything zone 1 is not already saying.
- *
- * Three answers, and each is a fact the identity button in zone 1 has no room for or no
- * business drawing:
- *
- * - **Ahead or behind.** The identity says which branch; it never says how it stands
- *   against its upstream.
- * - **An operation in progress.** A half-finished rebase or merge is the one git state
- *   worth interrupting a reader for, and it is the reason this slot's tooltip exists.
- * - **A focused pane outside the project.** Zone 1 deliberately says nothing about a
- *   branch it cannot honestly attach to the directory in front of you, so the rail is
- *   the only place the project's branch is named at all — and it is still true, because
- *   the status is about the project rather than about the pane.
- *
- * A separate predicate rather than a condition written into the markup, because it is
- * the whole of the division between two zones that read one value. Written where a
- * reader looking at either zone can find it.
- */
-export function railGitHasNews(git: api.RepoStatus, paneInProject: boolean): boolean {
-  return (
-    git.ahead > 0 || git.behind > 0 || git.operation_in_progress != null || !paneInProject
-  );
-}
 
-export function gitRailTitle(git: api.RepoStatus): string {
-  return [
-    git.detached ? "Detached HEAD." : `On branch ${git.branch ?? "no branch"}.`,
-    git.ahead > 0 ? `${git.ahead} ahead of the upstream.` : null,
-    git.behind > 0 ? `${git.behind} behind it.` : null,
-    git.operation_in_progress ? `A ${git.operation_in_progress} is in progress.` : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-}
 
 /**
  * Money, to the cent.
@@ -4179,62 +3937,4 @@ export function projectName(root: string | null | undefined): string {
   return parts[parts.length - 1] ?? root;
 }
 
-export function shortenPath(path: string): string {
-  if (!path) return "";
-  const parts = path.split("/").filter(Boolean);
-  return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
-}
 
-/**
- * The focused pane's directory as one line of rail, and what it is to the open project.
- *
- * The root follows the focused pane and resolves to the *enclosing repository*, so the
- * two are equal only at the top of a tree: below it the rail names a directory nothing
- * else in the window names, which is the one place spec 36 requires that to be legible
- * as a different fact rather than as a contradiction.
- *
- * `shortenPath` alone cannot carry it. `…/crates/parser` names no project, and the same
- * two segments under a second checkout produce the same line — which is exactly the
- * confusion the spec exists for. A directory inside the root is drawn from the root's
- * own name down instead, `tervin/crates/parser`, which says which tree the tail hangs
- * from and still spends no width on the leading directories the user already knows. The
- * elision is `shortenPath`'s rule kept — the last two segments — because `.truncate`
- * takes the *end* of a line, and the end is the segment that says which directory this
- * is.
- *
- * The `title` is the absolute path and then the relationship in a sentence, since the
- * whole path is what this slot is for. A remote pane gets neither the relative form nor
- * the sentence: its directory is a path on the other machine, and resolving it against
- * this machine's project root would answer about a tree nobody is in — the reason
- * `followFocusedPane` refuses to ask the question at all for a remote pane.
- */
-export function railDirectory(
-  cwd: string | null,
-  root: string | null,
-  remote: boolean,
-): { text: string; title: string } {
-  // A pane with no directory of its own falls back to the project root, which is the
-  // only directory the window can honestly say the next command runs in.
-  const where = cwd ?? root;
-  if (!where) return { text: "", title: "No directory" };
-  if (remote || !root) return { text: shortenPath(where), title: where };
-  if (where === root) return { text: shortenPath(where), title: `${where}\nThe project root.` };
-  // The trailing separator is what makes this containment rather than a prefix match:
-  // `/src/tervin-testbed` starts with `/src/tervin` and is a different repository.
-  if (!where.startsWith(`${root}/`)) {
-    // Ordinary rather than an error, and said without colour for that reason: the host
-    // refuses to re-root the window at `/`, at the home directory, or inside a worktree
-    // it cut for a Thread, and a pane in one of those keeps the project it came from.
-    return { text: shortenPath(where), title: `${where}\nOutside the project root ${root}.` };
-  }
-  const inside = where
-    .slice(root.length + 1)
-    .split("/")
-    .filter(Boolean);
-  const name = root.split("/").filter(Boolean).pop() ?? root;
-  const tail = inside.length > 2 ? ["…", ...inside.slice(-2)] : inside;
-  return {
-    text: [name, ...tail].join("/"),
-    title: `${where}\nInside the project root ${root}.`,
-  };
-}

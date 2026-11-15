@@ -183,8 +183,9 @@ describe("what the design does not draw", () => {
     // and bars spec 048 removed; what the design does not draw is one search away.
     const features: [string, string][] = [
       ["quick terminal", "Quick terminal: its chord, in Settings"],
-      ["graph", "Hide the agent graph dock"],
-      ["threads column", "Hide the Threads column"],
+      // "Show": both columns are closed when the Terminal opens (spec 048, T054).
+      ["graph", "Show the agent graph dock"],
+      ["threads column", "Show the Threads column"],
       ["prompt", "Prompt history"],
       ["seal", "Check the Ledger's seal"],
       ["file explorer", "Toggle file explorer"],

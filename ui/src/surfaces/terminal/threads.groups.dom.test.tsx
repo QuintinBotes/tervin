@@ -91,7 +91,12 @@ beforeAll(() => {
   setWindowWidth(1400);
 });
 
-beforeEach(resetWorkspace);
+beforeEach(() => {
+  resetWorkspace();
+  // The column is closed when the Terminal opens (spec 048, T054); every claim here is
+  // about the column, so it is opened the way a person would leave it.
+  useWorkspace.setState({ threadsColumnOpen: true });
+});
 
 // `App` listens on `window` with capture, so an instance left mounted would keep
 // answering after its test finished.

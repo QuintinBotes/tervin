@@ -40,13 +40,13 @@
  */
 
 import { useRef } from "react";
-import { ExplorerColumn, TabStrip } from "../../App";
+import { ExplorerColumn, runAction, TabStrip } from "../../App";
 import { PaneTree } from "../../components/PaneTree";
+import { PaneChromeContext, type PaneChrome } from "../../components/panechrome";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
-import { StatusBar } from "./StatusBar";
+import { BackgroundTasks, InspectorToggle, Readouts, ReturnLink } from "./Readouts";
 import { DefaultAgentChip } from "./DefaultAgentChip";
-import { GitChip } from "./GitChip";
 import { useKeymap, useWorkspace } from "../../lib/store";
 import { Button } from "../../design/glow/Button";
 import { IconChevron } from "../../design/glow/icons";
@@ -54,6 +54,16 @@ import { Composer } from "./Composer";
 import { Dock } from "./Dock";
 import { ThreadsColumn } from "./ThreadsColumn";
 import { useTerminalSurface } from "./useTerminalSurface";
+
+/** What a pane's header asks of the workspace: the actions the keymap's chords run. */
+const PANE_CHROME: PaneChrome = {
+  split: (paneId) => {
+    useWorkspace.getState().setActivePane(paneId);
+    runAction("pane.split.right", paneId);
+  },
+  close: (paneId) => runAction("pane.close", paneId),
+  readouts: (paneId) => <Readouts paneId={paneId} />,
+};
 
 export function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
@@ -210,10 +220,14 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
       <div className="terminal-band-strip" data-tauri-drag-region>
         {tabsVertical ? null : <TabStrip />}
       </div>
-      {/* Interim, from the top bar spec 048 removed: what a launch would use, and the
-          branch. Phase 3's pane header draws both per pane and these two leave. */}
+      {/* The status bar's three things that are not about one pane, at the band's right end
+          since phase 3 removed the bar: background work, the way back from a reveal, and the
+          inspector. What a launch would use stays here until Agents' "Start agent" opens the
+          same menu (phase 4); the branch moved into each pane's header. */}
+      <BackgroundTasks />
+      <ReturnLink />
+      <InspectorToggle keymap={keymap} />
       <DefaultAgentChip keymap={keymap} />
-      <GitChip />
       {dockToggle}
     </div>
   );
@@ -238,22 +252,16 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
-  // The tabs, the well, the composer and the line of facts under them: the centre column,
-  // which is what the status bar belongs to rather than the window.
-  //
-  // Inside this wrapper and not beside the explorer, because the explorer is a column
-  // standing between the window edge and the well and the bar describes the pane, not the
-  // tree beside it. `minHeight: 0` again at this level: the bar and the composer are
-  // `flex: none` and the well above them must still be allowed to shrink, which a
-  // `min-height: auto` default would refuse the moment a run of output made the panes
-  // taller than the window.
+  // The tabs, the well and the composer: the centre column. `minHeight: 0` again at this
+  // level: the composer is `flex: none` and the well above it must still be allowed to
+  // shrink, which a `min-height: auto` default would refuse the moment a run of output made
+  // the panes taller than the window.
   const centre = (
     <div className="col grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
       {tabBarPosition !== "bottom" && band}
       {withTabs}
       {tabBarPosition === "bottom" && band}
       <Composer />
-      <StatusBar />
     </div>
   );
 
@@ -280,38 +288,40 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   // — the Threads column's `border-right` and the dock's `border-left` — which is the
   // design's `grid-template-columns: 280px 1fr` with a ruled edge rather than a space.
   return (
-    <div
-      className="row grow terminal-columns"
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-    >
-      {layout.threadsOpen && (
-        <div
-          data-testid="terminal-threads"
-          style={{
-            width: layout.threadsWidth,
-            flex: "none",
-            minHeight: 0,
-            display: "flex",
-            borderRight: "1px solid var(--tervin-line)",
-          }}
-        >
-          <ThreadsColumn />
-        </div>
-      )}
-      {/* The collapse controls are in the band at the top of the centre column, not in a
-          column of their own beside the well — see the note on `band` above. They are
-          still outside the columns they close, which is the half that matters: a control
-          that vanishes with what it hides is a control nothing can bring back. */}
-      {middle}
-      {layout.dockOpen && (
-        <div
-          data-testid="terminal-dock"
-          className="terminal-dock"
-          style={{ width: layout.dockWidth }}
-        >
-          <Dock />
-        </div>
-      )}
-    </div>
+    <PaneChromeContext.Provider value={PANE_CHROME}>
+      <div
+        className="row grow terminal-columns"
+        style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
+      >
+        {layout.threadsOpen && (
+          <div
+            data-testid="terminal-threads"
+            style={{
+              width: layout.threadsWidth,
+              flex: "none",
+              minHeight: 0,
+              display: "flex",
+              borderRight: "1px solid var(--tervin-line)",
+            }}
+          >
+            <ThreadsColumn />
+          </div>
+        )}
+        {/* The collapse controls are in the band at the top of the centre column, not in a
+            column of their own beside the well — see the note on `band` above. They are
+            still outside the columns they close, which is the half that matters: a control
+            that vanishes with what it hides is a control nothing can bring back. */}
+        {middle}
+        {layout.dockOpen && (
+          <div
+            data-testid="terminal-dock"
+            className="terminal-dock"
+            style={{ width: layout.dockWidth }}
+          >
+            <Dock />
+          </div>
+        )}
+      </div>
+    </PaneChromeContext.Provider>
   );
 }

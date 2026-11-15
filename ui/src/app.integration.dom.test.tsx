@@ -29,7 +29,7 @@ import {
   setWindowWidth,
 } from "./app.harness";
 import { paneObservability } from "./components/TerminalPane";
-import { useWorkspace, type Pane } from "./lib/store";
+import { problems, useWorkspace, type Pane } from "./lib/store";
 import { leaf } from "./lib/panes";
 
 /** The id `pty_spawn` hands the first pane back, which is not the id the UI made for it. */
@@ -122,10 +122,17 @@ async function integration(
   await settle();
 }
 
-/** What the status rail says about Blocks, and the sentence behind it. */
+/**
+ * What the problem row says about Blocks: the pane's own sentence, or null.
+ *
+ * It was the status bar's amber "no Blocks" and its tooltip until spec 048's phase 3 removed
+ * the bar; the fault is a problem now, drawn in the sidebar's problem row while it holds.
+ */
 function railReason(container: HTMLElement): string | null {
-  const el = container.querySelector("[data-testid='bar-no-blocks']");
-  return el ? el.getAttribute("title") : null;
+  if (!container.querySelector("[data-testid='problem-row']")) return null;
+  return (
+    problems(useWorkspace.getState()).find((p) => p.id.startsWith("blocks:"))?.sentence ?? null
+  );
 }
 
 /** Where a keystroke in a pane actually lands: xterm's own hidden textarea. */
@@ -224,8 +231,8 @@ describe("a pane whose prompt has gone somewhere the shell hook does not reach",
     // The command, and the observation. Not "this image has no shell integration",
     // which would be a conclusion about a filesystem Tervin has never read.
     expect(railReason(container)).toBe(CONTAINER_REASON);
-    expect(container.querySelector("[data-testid='bar-no-blocks']")?.textContent).toBe(
-      "no Blocks",
+    expect(container.querySelector("[data-testid='problem-row']")?.textContent).toContain(
+      "problem",
     );
     // And in full where it cannot be missed, rather than only under a pointer.
     expect(useWorkspace.getState().notices).toContain(CONTAINER_REASON);

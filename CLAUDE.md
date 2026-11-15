@@ -481,17 +481,17 @@ DESIGN.md argues it where the table is.
 
 **Quiet chrome is on by default and may hide only a readout.** `appearance.quietChrome`
 takes the token line and the daemon dot out of the sidebar's foot, and the tool
-versions, the model, the cost, the disclosure level and the machine load out of the status
-bar. It never takes anything waiting on you, anything amber or red, a live region or a
+versions, the model, the cost, the disclosure level and the machine load out of the focused
+pane's header. It never takes anything waiting on you, anything amber or red, a live region or a
 control. A lost daemon is the problem row's and not the dot's, so the setting cannot reach
 it: `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell quiet and reads the
 sentence. The two live regions are mounted by the shell rather than by a readout:
 `a_waiting_agent_is_announced_and_not_only_drawn` and
 `a_command_finished_elsewhere_is_still_announced`, all three in
 `shell/shell.dom.test.tsx`, and
-`keeps_the_fault_the_agents_phrase_the_thread_state_and_the_controls_while_quiet` in
-`surfaces/terminal/statusbar.dom.test.tsx`. A new field in either place is shown unless it
-is argued onto that list.
+`keeps_the_agent_and_the_pending_key_prefix_while_quiet` in
+`app.panefacts.dom.test.tsx`. A new field in either place is shown unless it is argued onto
+that list.
 **Gradient and glow encode state and focus only.** An idle, unselected, not-running element
 carries neither, and glass is honest about where it shows: blur over a flat background is
 invisible, so the material reads on overlays, modals, the palette, the toasts and anything

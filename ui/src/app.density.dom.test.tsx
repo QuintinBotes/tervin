@@ -554,39 +554,43 @@ describe("the shell, at the narrowest window", () => {
     expect(document.querySelectorAll('header [role="tab"]')).toHaveLength(0);
   });
 
-  it("truncates every field in the status bar rather than wrapping one over the terminal", async () => {
-    // The band is `height: var(--h-28)` and a bare `<span>` in a flex row shrinks to its
-    // longest word and then wraps. An ordinary running workspace measures past the width
-    // the band has beside an open file explorer (`design/columns.test.ts` has the number),
-    // so without this the overflow would be drawn above and below the band, over the well.
+  it("truncates every field in the pane header rather than wrapping one over the terminal", async () => {
+    // The header is one fixed line (`h-[34px]`), and a bare `<span>` in a flex row shrinks
+    // to its longest word and then wraps, which would paint the overflow over the grid's
+    // first row. It holds the fields the status bar held until spec 048's phase 3, so the
+    // claim moved with them.
     await open("terminal", 900, GRAPHITE_CHROME_ID);
-    // Quiet chrome off: the widest band is the one with every readout on it, and a claim
+    // Quiet chrome off: the widest header is the one with every readout on it, and a claim
     // about truncation is a claim about that one.
     await act(async () => {
       useWorkspace.getState().setAppearance({ quietChrome: false });
     });
 
-    const band = document.querySelector<HTMLElement>('[data-testid="statusbar"]');
-    expect(band).not.toBeNull();
-    const slots = [...band!.querySelectorAll<HTMLElement>("[data-testid^='bar-']")].filter(
-      // The band's two controls, which are rigid on purpose: the text gives way and the
-      // things that can be pressed do not. The thread state is deliberately not on this
-      // list, it is a field that becomes a link, so it truncates either way.
-      (el) => !["bar-inspector", "bar-return"].includes(el.getAttribute("data-testid")!),
-    );
-    // A field is only in the tree where its fact exists: no cost until a runtime prices
-    // something, no host until a pane is remote, so this is a claim about the fields this
-    // fixture makes the band draw. The exhaustive one is in `design/columns.test.ts`, which
-    // reads every field out of the component's source whether the state that draws it is
-    // reachable from a test or not.
-    expect(slots.length, "the band drew no fields, so this proves nothing").toBeGreaterThan(5);
+    const head = document.querySelector<HTMLElement>('[data-testid="pane-head"]');
+    expect(head).not.toBeNull();
+    const line = head!.className.split(" ");
+    expect(line).toEqual(expect.arrayContaining(["h-[34px]", "whitespace-nowrap", "overflow-hidden"]));
 
+    // The directory is the field that can be any length; it elides and is readable whole.
+    const where = head!.querySelector<HTMLElement>('[data-testid="pane-head-where"]')!;
+    expect(where.className.split(" ")).toEqual(expect.arrayContaining(["min-w-0", "text-ellipsis"]));
+    expect(where.title).toBeTruthy();
+
+    // The readouts, which are the old sheet's `.truncate` fields inside a box that contains
+    // its own overflow. A field is only in the tree where its fact exists, so this is a
+    // claim about the fields this fixture draws, and the disclosure level is always one.
+    const readouts = head!.querySelector<HTMLElement>('[data-testid="readouts"]');
+    expect(readouts, "quiet chrome is off and the focused pane drew no readouts").not.toBeNull();
+    const slots = [...readouts!.querySelectorAll<HTMLElement>("[data-testid^='bar-']")];
+    expect(slots.length, "the readouts drew no fields, so this proves nothing").toBeGreaterThan(0);
     for (const slot of slots) {
       expect(slot.className, `${name(slot)} does not truncate`).toContain("truncate");
       expect(slot.getAttribute("title"), `${name(slot)} has no title to read in full`)
         .toBeTruthy();
     }
-    expect(band!.style.overflow, "the band no longer contains its own overflow").toBe("hidden");
+    expect(readouts!.style.overflow, "the readouts no longer contain their own overflow").toBe(
+      "hidden",
+    );
   });
 });
 

@@ -4259,10 +4259,11 @@ kbd {
  *
  * xterm.js 6.0.0 replaced the viewport's native overflow with a scrollable element that
  * paints its own slider, so `.xterm-viewport` scrolls nothing and a rule aimed at it
- * styles a bar that is never drawn. The two colours moved to `toXtermTheme`, which is
- * where xterm reads a slider colour from, and they are still the well's own for the same
- * reason they were: a scrollbar over terminal output is on the well whatever the chrome
- * is doing. The width went with the rules, because the new slider sizes itself.
+ * styles a bar that is never drawn. The two colours moved to `toXtermTheme`, and since
+ * spec 048 it writes none: xterm derives the slider from the terminal's foreground, which
+ * is the theme's `--terminal-foreground`, so it is still on the terminal's own colours
+ * whatever the chrome is doing. The width went with the rules, because the new slider
+ * sizes itself.
  */
 
 /* -------------------------------------------------------------- xterm */

@@ -32,6 +32,8 @@
 @source not "../**/*.test.{ts,tsx}";
 @import "tw-animate-css";
 @import "./theme.css";
+@import "./tervin/terminal.css";
+@import "./tervin/cards.css";
 
 /*
  * The variants shadcn's components are written in, copied from `shadcn/tailwind.css` at

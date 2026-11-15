@@ -557,7 +557,9 @@ for those two roles and no other. Key caps are not in it: a macOS cap is a modif
 letter, and the modifiers ⌘ ⌥ ⌃ ⇧ ↵ ⇥ ⌫ ⌦ ← → are absent from both bundled latin subsets, so a cap
 that named a bundled face would draw its letter in one typeface and its modifiers in another. Caps
 take the system mono face whole instead. All other machine text, the terminal included, renders in
-the mono stack from Settings, which Tervin does not bundle.
+the mono stack from Settings. That stack's default starts with **JetBrains Mono**, bundled since
+spec 048, with Nerd Fonts behind it for the prompt glyphs it lacks. A stack somebody typed or picked
+is theirs, and Tervin bundles nothing else in it.
 
 The interface being redrawn under spec 048 is set in **Inter** (fallback system-ui), at a 14px base
 and never under 12px. It is bundled beside the two above and read by nothing the old chrome draws:
@@ -682,9 +684,9 @@ because this is the *terminal* chain: the same brief requires a Nerd Font chain 
 starship render their glyphs, and `fonts.css` says Plex Mono "is not the terminal's face and must
 not become it" because it carries no Nerd Font glyphs. Cutting to the four would drop both Nerd
 Fonts and head the list with the one face guaranteed to draw replacement boxes in a themed prompt.
-None of the eight is bundled and none is a claim: they fill in a font-family the user is free to
-type over, and the picker is the only place in the product where a face Tervin does not ship may be
-named.
+One of the eight, JetBrains Mono, is bundled since spec 048; the other seven are not, and none is a
+claim: they fill in a font-family the user is free to type over, and the picker is the only place in
+the product where a face Tervin does not ship may be named.
 
 *Weights.* The brief asks for 400, 500 and 600 of both faces. What ships is Sans at 400, 500, 600 and 700
 and Mono at 400, one face per weight something in `ui/src` renders. 500 is the Glow library's
@@ -1372,17 +1374,23 @@ labels, as `woff2` taken from `@fontsource/geist-sans` and `@fontsource/geist-mo
 subset only, upright only, Sans at 400, 500, 600 and 700 and Mono at 400, one face for each weight
 something in `ui/src` renders and none for a weight nothing asks for. Beside them is **Inter**, from
 `@fontsource/inter` in the same subset, at 400, 500, 600 and 700: the four weights the screens of
-spec 048 were drawn with, for the surfaces that spec redraws.
-That is nine `@font-face` rules, declared in
+spec 048 were drawn with, for the surfaces that spec redraws. And **JetBrains Mono**, from
+`@fontsource/jetbrains-mono` in the same subset, at 400 and 500, the two weights those screens load,
+for the terminal.
+That is eleven `@font-face` rules, declared in
 [`ui/src/design/fonts.css`](../ui/src/design/fonts.css) with the reason for each choice written above it.
-The built stylesheet fetches those nine files from `/assets` and nothing else: the Tauri CSP allows
+The built stylesheet fetches those eleven files from `/assets` and nothing else: the Tauri CSP allows
 `font-src 'self' data:` only, and a desktop tool must not depend on a network round-trip to render
 its first frame.
 
-The terminal face is not bundled, because it is not Tervin's to choose. `--font-mono` is overwritten
-at runtime from the appearance setting, whose default is a Nerd Font chain so that powerlevel10k and
-starship prompt glyphs render. Every family that chain names is one the user is expected to have
-installed already, and an absent family is skipped silently for the next entry.
+The terminal face is the appearance setting's, and only its default is bundled. `--font-mono` and
+each pane's xterm.js font are set from that setting, whose default names JetBrains Mono first and a
+Nerd Font chain after it, so that powerlevel10k and starship glyphs, which JetBrains Mono lacks, are
+drawn by a Nerd Font when one is installed. Every family after the first is one the user is expected
+to have installed already, and an absent family is skipped silently for the next entry. xterm.js
+measures its cell when a pane opens, which can be before the bundled face has loaded, so
+[`ui/src/lib/terminalfont.ts`](../ui/src/lib/terminalfont.ts) waits for the face and has the pane
+measured again.
 
 Neither bundled subset covers everything the interface draws, and the gap is measured rather than
 assumed. `ui/src/design/glyphs.test.ts` decodes the `cmap` out of the shipped `woff2` files and

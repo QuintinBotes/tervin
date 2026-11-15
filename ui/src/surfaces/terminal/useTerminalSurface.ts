@@ -62,8 +62,8 @@ export function toggleTerminalColumn(column: "threads" | "dock"): void {
 }
 
 export function useTerminalSurface() {
-  // Both open by default, because the design opens on three columns and a workspace that
-  // started with two would teach that the third does not exist.
+  // Both closed by default (spec 048, T054): the design's terminal is the well alone, and
+  // the chevrons in the band and two palette rows are the routes back to either column.
   //
   // Held in the store since spec 048, so the palette's two rows move the same columns
   // these chevrons do. This hook still owns reading the stored choice and writing it.
@@ -76,8 +76,8 @@ export function useTerminalSurface() {
     void Promise.all([api.settingsGet(THREADS_KEY), api.settingsGet(DOCK_KEY)]).then(
       ([threads, dock]) => {
         if (!live) return;
-        setColumn("threads", parse(threads, true));
-        setColumn("dock", parse(dock, true));
+        setColumn("threads", parse(threads, false));
+        setColumn("dock", parse(dock, false));
       },
       // A settings read that fails leaves the defaults standing and says nothing: the
       // reader is looking at a terminal, and a notice about a layout row they did not ask

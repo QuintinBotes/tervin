@@ -303,7 +303,7 @@ describe("opening a Block's card", () => {
     term.dispose();
   });
 
-  it("registers_nothing_for_a_marker_the_terminal_has_already_disposed", async () => {
+  it("no_card_is_drawn_on_the_alternate_screen", async () => {
     const { term } = terminal();
     await write(term, "before\r\n");
     const marker = markHere(term);
@@ -701,10 +701,22 @@ describe("closing", () => {
     openCard(term, "block-1", markHere(term), meta("false"));
     expect(cardsOn(term)[0]!.status).toBe("running");
 
-    closeCard("block-1", "failed", 1_250, null);
+    closeCard("block-1", "failed", 1_250, null, 130);
     const card = cardsOn(term)[0]!;
     expect(card.status).toBe("failed");
     expect(card.durationMs).toBe(1_250);
+    expect(card.exitCode).toBe(130);
+    term.dispose();
+  });
+
+  it("invents_no_exit_status_for_a_card_that_was_closed_without_one", async () => {
+    const { term } = terminal();
+    await write(term, `${PROMPT_START}$ ${PROMPT_END}sleep 9\r\n`);
+    openCard(term, "block-1", markHere(term), meta("sleep 9"));
+    expect(cardsOn(term)[0]!.exitCode).toBeNull();
+
+    closeCard("block-1", "interrupted", 4_000, null);
+    expect(cardsOn(term)[0]!.exitCode).toBeNull();
     term.dispose();
   });
 });

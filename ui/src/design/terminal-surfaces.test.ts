@@ -319,61 +319,37 @@ describe("the bars on the well's edge", () => {
     expect(height).toBe(px(ROOT.get("--h-28")!));
   });
 
-  it("the_pane_header_is_the_wells_own_rung_plus_the_hairline_it_rules_itself_off_with", () => {
-    // **This claim was `…_and_the_tab_above_it_are_the_two_ends_of_one_shape`, and R3
-    // overturned it.** That test asserted `--pane-head-h === --tabstrip-h`, on the
-    // argument that the active tab is painted in the well's own fill and the header is
-    // the first line inside the well, so a pixel between them puts a step in the side of
-    // one shape. Two things ended it: the header is drawn only in a split now, so under a
-    // single pane there is nothing for the tab to meet, and the strip took the design's
-    // 36 (`Tervin.dc.html:201`) the moment it was free to. The equality was a decision
-    // about how two shapes meet, and the two shapes no longer meet.
-    //
-    // What is left is the header's own arithmetic, and it is checkable rather than
-    // asserted: `border-box` is universal in this sheet, so a 29px band with a 1px
-    // `border-bottom` is a 28px line over a rule — `--h-28`, which is the rung the four
-    // `.well-mark` bars on this same edge take and which `BROADCAST_STRIP_H` is in
-    // TypeScript one test above.
-    const header = px(rule(".pane-head").get("height")!);
-    expect(header).toBe(px(ROOT.get("--pane-head-h")!));
-
-    const hairline = rule(".pane-head").get("border-bottom")!;
-    expect(hairline, "the pane header no longer rules itself off").toContain("1px");
-    expect(
-      header - 1,
-      `The pane header is ${header}px and is meant to be --h-28 plus the hairline it ` +
-        `draws under itself. Either the rung moved, or the band stopped being a line ` +
-        `with a rule under it and is now a number nobody chose.`,
-    ).toBe(px(ROOT.get("--h-28")!));
-
-    // And the TypeScript half. `TerminalPane` sizes the band by this constant, the same
-    // arithmetic `BROADCAST_STRIP_H` is in one test above — so a rung that moved here
-    // without moving there would leave the header a pixel off the bars that stack under
-    // it.
-    const source = SOURCES.find((s) => s.name === "components/TerminalPane.tsx")!.text;
-    const declared = source.match(/const PANE_HEAD_H = (\d+)/);
-    expect(declared, "PANE_HEAD_H is gone or renamed").not.toBeNull();
-    expect(Number(declared![1])).toBe(header);
+  it("the_pane_header_is_the_designs_34px_line_ruled_off_the_grid", () => {
+    // **This was `the_pane_header_is_the_wells_own_rung_plus_the_hairline_…`**, a 29px
+    // band (`--h-28` plus its rule) sized by `PANE_HEAD_H` in `TerminalPane`. Spec 048's
+    // phase 3 redrew the header from `design/screens/TerminalSplit.html`: 34px with a
+    // `--terminal-border` rule under it, drawn by `design/tervin/PaneHeader.tsx`, whose
+    // height is one class rather than a constant in two languages. `.pane-head` in
+    // `base.css` has no reader left and goes with the old sheets in phase 8.
+    const source = readFileSync(join(HERE, "tervin", "PaneHeader.tsx"), "utf8");
+    const header = /data-testid="pane-head"[\s\S]*?className=\{cn\(\s*"([^"]+)"/.exec(source)?.[1] ?? "";
+    expect(header.split(" ")).toContain("h-[34px]");
+    expect(header.split(" ")).toContain("flex-none");
+    expect(header.split(" ")).toContain("border-b");
+    expect(header.split(" ")).toContain("border-terminal-border");
+    // One line at every width: a header that wrapped would paint over the grid's first row.
+    expect(header.split(" ")).toContain("whitespace-nowrap");
+    expect(header.split(" ")).toContain("overflow-hidden");
   });
 
-  it("the_pane_header_is_drawn_out_of_the_pane_tree_rather_than_on_every_pane", () => {
-    // R3 in the source, beside the number the test above reads. The band answers "which
-    // of these is pane 2", so it is drawn when there is more than one of these and not
-    // otherwise — and `listPanes` over the *tab's own tree* is what makes a zoomed pane
-    // keep it, because a zoom hides the siblings without removing them.
-    //
-    // Asserted as text rather than through the DOM because this file is the text half of
-    // the pair; `app.panehead.dom.test.tsx` mounts the surface and reads the band back
-    // under one pane, under two and under a zoom. What a text scan adds is that the
-    // condition is the tree's length and not some second derivation of "am I alone" that
-    // a zoom or a pane mid-move would answer differently.
+  it("the_close_button_and_the_focus_line_are_decided_by_the_pane_tree", () => {
+    // The header is on every pane since spec 048. What the tab's tree still decides is
+    // the two things that only mean something beside a second pane: Close, and the line
+    // that marks which of the two has the keyboard. `listPanes` over the *tab's own tree*
+    // is what makes a zoomed pane keep both, because a zoom hides the siblings without
+    // removing them.
     const source = SOURCES.find((s) => s.name === "components/TerminalPane.tsx")!.text;
     expect(
       /listPanes\(tab\.root\)\.length > 1/.test(source),
-      `The pane header's condition is no longer the length of the tab's pane tree. If ` +
-        `it moved, move this with it; if it went, a single pane is drawing 29px of band ` +
-        `the design does not draw.`,
+      `Whether a pane is one of a split is no longer the length of the tab's pane tree. ` +
+        `If it moved, move this with it.`,
     ).toBe(true);
+    expect(source).toMatch(/onClose=\{chrome && split \? /);
   });
 
   it("no_bar_on_the_well_assembles_its_height_out_of_a_padding_and_a_line_height", () => {

@@ -28,7 +28,7 @@ import { act, cleanup, waitFor } from "@testing-library/react";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
-import { DEFAULT_CHROME_ID, findChrome } from "../design/themes";
+import { installThemeSheet, terminalPainted } from "../design/themesheet.testkit";
 import { paneObservability, paneUsesAltScreen, serialisePane } from "./TerminalPane";
 
 /** Whatever the pane last handed `ptySpawn` to deliver PTY output through. */
@@ -39,6 +39,7 @@ const CLAIMS_THE_GRID = "\x1b[?1049h";
 const GIVES_IT_BACK = "\x1b[?1049l";
 
 beforeAll(() => {
+  installThemeSheet();
   installBrowserGaps();
   // Wide enough that nothing collapses: the tab strip's note is the subject here and a
   // refusal breakpoint would take it off screen for a reason this file is not about.
@@ -174,11 +175,11 @@ describe("a program taking the grid, and what the workspace says about it", () =
     await waitFor(() => expect(note()).toBe("recording every line"));
   });
 
-  it("drops_the_pane_to_the_darker_well_and_brings_the_first_one_back", async () => {
+  it("marks_the_pane_on_the_alternate_screen_and_keeps_the_grid_on_the_terminal_surface", async () => {
+    // This used to drop the grid to a darker second well. Spec 048 retired that well: the
+    // alternate screen is on the same `--terminal` as the shell, so what the grid is held
+    // to here is not moving, while the pane's attribute still follows the buffer.
     const paneId = await openWorkspace();
-    // The chrome a fresh workspace is in rather than a named one, so this measures the
-    // wells the pane is actually drawn with when the default moves.
-    const chrome = findChrome(DEFAULT_CHROME_ID);
     const surface = () => document.querySelector<HTMLElement>('[data-testid="pane-well"]')!;
     // What xterm actually painted, which is the half a stylesheet cannot reach: the grid
     // is a canvas drawn from `theme.background`, so the pane's own rectangle changing
@@ -187,11 +188,9 @@ describe("a program taking the grid, and what the workspace says about it", () =
     // not is the failure this second read exists to catch.
     const grid16 = () =>
       document.querySelector<HTMLElement>(".xterm-scrollable-element")!.style.backgroundColor;
-    const rgb = (hex: string) =>
-      `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 
     expect(surface().getAttribute("data-alt-screen")).toBeNull();
-    expect(grid16()).toBe(rgb(chrome.tokens.well));
+    expect(grid16()).toBe(terminalPainted());
 
     await grid(paneId, CLAIMS_THE_GRID, true);
 
@@ -201,15 +200,14 @@ describe("a program taking the grid, and what the workspace says about it", () =
     // resolves to, and jsdom applies no stylesheet at all. What is checked here is the
     // fact reaching the element — from xterm's buffer type and nothing else.
     expect(surface().getAttribute("data-alt-screen")).toBe("true");
-    await waitFor(() => expect(grid16()).toBe(rgb(chrome.tokens.wellAlt)));
+    expect(grid16()).toBe(terminalPainted());
 
     await grid(paneId, GIVES_IT_BACK, false);
 
-    // And back, on the same event. A well that darkened and stayed dark would be a pane
-    // that looks like it is still running `vim` at a prompt — the same shape of defect as
-    // a strip outliving the fact it reports, one layer down.
+    // And back, on the same event. An attribute that stayed would be a pane that says it
+    // is still running `vim` at a prompt.
     expect(surface().getAttribute("data-alt-screen")).toBeNull();
-    await waitFor(() => expect(grid16()).toBe(rgb(chrome.tokens.well)));
+    expect(grid16()).toBe(terminalPainted());
   });
 
   it("does_not_claim_to_be_recording_a_pane_that_marks_no_commands", async () => {

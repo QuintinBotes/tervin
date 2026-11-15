@@ -227,17 +227,18 @@ describe("two-chord sequences at the window handler", () => {
     // Consumed on the possibility of a sequence, and nothing has fired yet.
     expect(first.reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(false);
-    // The wait is on screen, not a silent half-second: the rail holds the prefix.
+    // The wait is on screen, not a silent half-second: the focused pane's header holds
+    // the prefix.
     expect(useWorkspace.getState().pendingKeyPrefix).toBe("mod+y");
-    const rail = container.querySelector('[data-testid="bar-key-prefix"]');
-    expect(rail?.textContent).toContain("pending");
+    const held = container.querySelector('[data-testid="pane-head-key-prefix"]');
+    expect(held?.textContent).toContain("pending");
 
     const second = pressKey(document.body, "p", { meta: true });
     expect(second.reachedTarget).toBe(false);
     expect(useWorkspace.getState().paletteOpen).toBe(true);
-    // Settled, so the rail slot is gone with it.
+    // Settled, so the header's mark is gone with it.
     expect(useWorkspace.getState().pendingKeyPrefix).toBeNull();
-    expect(container.querySelector('[data-testid="bar-key-prefix"]')).toBeNull();
+    expect(container.querySelector('[data-testid="pane-head-key-prefix"]')).toBeNull();
   });
 
   it("the_second_key_of_a_broken_sequence_reaches_the_terminal", async () => {

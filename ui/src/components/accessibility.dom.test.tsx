@@ -369,14 +369,6 @@ describe("what a screen reader can reach in the workspace", () => {
       // Region by region rather than over the document, so a failure names the part of
       // the shell that grew the nameless control rather than only the control.
       //
-      // **The status bar is on this list only for the Terminal**, and that is the shell's
-      // own change rather than a gap in the sweep. It replaced a status rail that ran along
-      // the bottom of the *window* and was therefore on screen from everywhere, saying
-      // `zsh · proj` about a pane nobody was looking at; it is drawn under the terminal
-      // well now, so on the other surfaces there is no workspace-status region and a
-      // check for one would be asking for a landmark the product deliberately does not
-      // draw.
-      //
       // **There is no command bar on this list since spec 048 phase 2 removed it.** The
       // sidebar is the one navigation, and every control the bar held is in it, in the
       // More menu or in the Terminal surface, each swept as part of the region it is in.
@@ -384,12 +376,9 @@ describe("what a screen reader can reach in the workspace", () => {
         ["the sidebar", namedRegion("navigation", "Places")],
         ["the toast host", namedRegion("log", "Notices")],
         [`the ${surface} surface`, namedRegion("main", "Surface")],
-        ...(surface === "terminal"
-          ? ([["the status bar", namedRegion("contentinfo", "Workspace status")]] as [
-              string,
-              HTMLElement,
-            ][])
-          : []),
+        // The status bar was a fourth zone on the terminal until spec 048's phase 3 moved
+        // its fields into each pane's header and its controls into the tab band, both of
+        // which are inside the surface swept above.
       ];
       for (const [zone, scope] of zones) {
         expect({ surface, zone, nameless: unnamedControls(scope) }).toEqual({

@@ -105,6 +105,14 @@ describe("the theme the new interface is drawn in", () => {
     ).toEqual([]);
   });
 
+  it("the_terminal_is_light_under_the_light_theme_and_dark_under_the_dark", () => {
+    // The owner's call for spec 048, and what `wellIsDark` in `themes.ts` answers a
+    // program's colour-scheme query with: it reads the theme, so the two tokens have to
+    // sit on the sides of the midpoint the theme names.
+    expect(relativeLuminance(block(THEME, ":root").get("--terminal")!)).toBeGreaterThan(0.5);
+    expect(relativeLuminance(block(THEME, ".dark").get("--terminal")!)).toBeLessThan(0.5);
+  });
+
   it("foreground_on_each_surface_meets_contrast_in_both_themes", () => {
     // Text on the surface it is actually drawn on. The terminal has its own ink, so its
     // two surfaces are paired with that and not with the chrome's foreground.

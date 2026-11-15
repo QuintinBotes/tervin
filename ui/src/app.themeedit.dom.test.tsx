@@ -119,7 +119,9 @@ describe("saving a palette while the workspace follows the system", () => {
       useWorkspace.getState().setAppearance({ themeSync: true, themeId: "mine" });
     });
     const paneId = onlyPaneId();
-    await waitFor(() => expect(paneRenderedColours(paneId)!.foreground).toBe("#c8d4d2"));
+    // An ANSI slot rather than the foreground: since spec 048 the terminal's ink is the
+    // theme's `--terminal-foreground`, and a palette supplies the sixteen colours only.
+    await waitFor(() => expect(paneRenderedColours(paneId)!.magenta).toBe("#a06fc0"));
     const accentBefore = chromeAccent();
 
     await act(async () => {
@@ -135,9 +137,6 @@ describe("saving a palette while the workspace follows the system", () => {
     const viewport = await waitFor(() => required(".xterm-scrollable-element"));
 
     act(() => {
-      fireEvent.change(required('[data-testid="theme-colour-foreground"]'), {
-        target: { value: "#e8d8b0" },
-      });
       fireEvent.change(required('[data-testid="theme-colour-magenta"]'), {
         target: { value: "#c2703a" },
       });
@@ -149,8 +148,7 @@ describe("saving a palette while the workspace follows the system", () => {
     // effect that did not name the registry as an input would leave the terminal on the
     // old colours with Save looking like it had done nothing.
     expect(findPalette("mine").ansi.magenta).toBe("#c2703a");
-    await waitFor(() => expect(paneRenderedColours(paneId)!.foreground).toBe("#e8d8b0"));
-    expect(paneRenderedColours(paneId)!.magenta).toBe("#c2703a");
+    await waitFor(() => expect(paneRenderedColours(paneId)!.magenta).toBe("#c2703a"));
     // The same element throughout: repainted in place, not rebuilt, because rebuilding
     // it would kill the shell.
     expect(document.querySelector(".xterm-scrollable-element")).toBe(viewport);
@@ -186,7 +184,7 @@ describe("saving a palette while the workspace follows the system", () => {
     expect(document.querySelector('[data-testid="theme-apply-target"]')).toBeNull();
 
     act(() => {
-      fireEvent.change(required('[data-testid="theme-colour-foreground"]'), {
+      fireEvent.change(required('[data-testid="theme-colour-magenta"]'), {
         target: { value: "#7fd4c8" },
       });
     });
@@ -199,7 +197,7 @@ describe("saving a palette while the workspace follows the system", () => {
     // there is no second answer to what "the palette in force" means under sync.
     expect(s.customPalettes.map((p) => p.id)).toEqual(["ember-copy"]);
     expect(s.appearance.themeId).toBe("ember-copy");
-    await waitFor(() => expect(paneRenderedColours(paneId)!.foreground).toBe("#7fd4c8"));
+    await waitFor(() => expect(paneRenderedColours(paneId)!.magenta).toBe("#7fd4c8"));
 
     // Sync is still on and is still about the chrome alone. Applying a palette says
     // nothing about what to show after the OS flips.

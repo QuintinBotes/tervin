@@ -57,7 +57,7 @@
  * `resolvePalette`'s `matched: false` is what reports rather than swallows.
  */
 
-import { isHexColor, relativeLuminance } from "./contrast";
+import { isHexColor } from "./contrast";
 
 /** The 16 standard ANSI colours a terminal renders text with. */
 export interface AnsiPalette {
@@ -2076,24 +2076,17 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
 }
 
 /**
- * Whether a program drawing in the well should assume a dark background.
+ * Whether a program drawing in the terminal should assume a dark background. This is what
+ * answers a DEC mode 2031 query.
  *
- * Measured off the well rather than read off the chrome's `appearance`, and the
- * difference is the whole point of the split: under Paper the *chrome* is light and the
- * well is still near-black, so a TUI told "light" would draw dark text into a black
- * rectangle. This is what answers a DEC mode 2031 query.
- *
- * **Both wells, and it takes no argument saying which.** The program asking is usually the
- * one about to claim the grid, so the well it is answered about and the well it will draw
- * on are not the same rectangle — and the answer has to be right for both. It is, because
- * every well any chrome writes is dark; `chrome.test.ts` holds that rather than leaving
- * it as an assumption this function quietly rests on. If a light well ever ships, this
- * needs the argument, and the test is what will say so.
+ * Since spec 048 the terminal is drawn on the theme's `--terminal` token (`toXtermTheme`),
+ * which is light under the light theme and dark under the dark one, and the theme is the
+ * `dark` class `applyChrome` sets from `appearance`. So the chrome's appearance is the
+ * answer, on both screens. `theme.test.ts` measures the two tokens, which is what makes
+ * this a measurement and not a guess. The name is the old one, kept for its one caller.
  */
 export function wellIsDark(c: ChromeTheme): boolean {
-  // 0.5 is the midpoint of the relative-luminance range, which is where "is this
-  // background dark" stops having a better answer than the obvious one.
-  return relativeLuminance(c.tokens.well) < 0.5 && relativeLuminance(c.tokens.wellAlt) < 0.5;
+  return c.appearance === "dark";
 }
 
 /**
@@ -2111,71 +2104,36 @@ export function wellFor(c: ChromeTheme, buffer: BufferKind): string {
 }
 
 /**
- * The xterm.js theme for one palette drawn inside one chrome's well.
+ * The xterm.js theme for one palette, drawn on the terminal's own surface.
  *
- * The first two arguments are needed and neither is optional, which is the split made
- * unavoidable at the call site: the sixteen colours and the foreground are the
- * palette's, and the background, the cursor's own contrast colour and the selection are
- * the chrome's. A caller that had only the palette would have to invent a background,
- * which is exactly what this change exists to stop.
+ * The background, the ink, the cursor and the selection are the theme's `--terminal`
+ * tokens (`theme.css`), read from the root's computed style when this is called, so the
+ * terminal is light under the light theme and `#05070c` under the dark one. The palette
+ * supplies the sixteen ANSI colours and nothing else. The alternate screen is on the same
+ * background: the second well went with the chromes.
  *
- * The third defaults to `"normal"` rather than being required, and that is the one place
- * a default is safe here: a caller that does not know about the alternate screen is a
- * caller building a terminal that is not on it yet, since a pane starts on the normal
- * buffer. `TerminalPane` re-applies the theme on `onBufferChange`, which is the only
- * event that can make this answer stale.
+ * Read when called rather than passed in, so the caller has to call it after the `dark`
+ * class has moved. `App` applies the chrome in a layout effect for that reason. A token
+ * that is not there (jsdom without `theme.css`) is left out, and xterm uses its own.
+ *
+ * The scrollbar and the inactive selection are left to xterm, which derives them from the
+ * foreground and the selection, so they follow the theme with nothing written here.
  */
-export function toXtermTheme(
-  p: TerminalPalette,
-  c: ChromeTheme,
-  buffer: BufferKind = "normal",
-): Record<string, string> {
-  const well = wellFor(c, buffer);
-  return {
-    background: well,
-    foreground: p.foreground,
-    cursor: p.cursor,
-    // What the cursor punches through to, so it is the well and not the palette's.
-    cursorAccent: well,
-    selectionBackground: c.tokens.selection,
-    // Without this xterm falls back to a flat grey of its own, which is the one colour
-    // in the well that belongs to neither the chrome nor the palette.
-    selectionInactiveBackground: c.tokens.selectionInactive,
-    // The well's own scrollbar, which is xterm's to draw since 6.0.0 and was the
-    // stylesheet's before it.
-    //
-    // 5.5 gave the viewport a native overflow and `base.css` coloured it with
-    // `::-webkit-scrollbar-thumb` and `scrollbar-color`. 6.0.0 replaced the viewport
-    // with a scrollable element that paints its own slider from these three theme
-    // colours, so a stylesheet rule naming `.xterm-viewport` now styles a bar nothing
-    // draws. The two values below are the two that rule carried, moved rather than
-    // reinvented, which is why the well's scrollbar did not change appearance with the
-    // upgrade. The third is xterm's own extra state: pressed goes one step past hover,
-    // to the well's brighter ink, because a slider held under the pointer that looked
-    // exactly like a hovered one would say nothing about being held.
-    //
-    // Well tokens and not chrome ones, for the reason the deleted rule gave: a scrollbar
-    // over terminal output is on the well whatever the chrome is doing.
-    scrollbarSliderBackground: c.tokens.wellRaised,
-    scrollbarSliderHoverBackground: c.tokens.wellInk2,
-    scrollbarSliderActiveBackground: c.tokens.wellInk,
-    // xterm computes selection foreground itself when omitted, which keeps text
-    // readable across palettes better than a fixed value would.
-    black: p.ansi.black,
-    red: p.ansi.red,
-    green: p.ansi.green,
-    yellow: p.ansi.yellow,
-    blue: p.ansi.blue,
-    magenta: p.ansi.magenta,
-    cyan: p.ansi.cyan,
-    white: p.ansi.white,
-    brightBlack: p.ansi.brightBlack,
-    brightRed: p.ansi.brightRed,
-    brightGreen: p.ansi.brightGreen,
-    brightYellow: p.ansi.brightYellow,
-    brightBlue: p.ansi.brightBlue,
-    brightMagenta: p.ansi.brightMagenta,
-    brightCyan: p.ansi.brightCyan,
-    brightWhite: p.ansi.brightWhite,
+export function toXtermTheme(p: TerminalPalette): Record<string, string> {
+  const style = getComputedStyle(document.documentElement);
+  const token = (name: string) => style.getPropertyValue(name).trim();
+  const surface = token("--terminal");
+  const ink = token("--terminal-foreground");
+  const theme: Record<string, string> = {
+    background: surface,
+    foreground: ink,
+    cursor: ink,
+    // What the cursor punches through to.
+    cursorAccent: surface,
+    // Opaque, and xterm draws an opaque selection at 0.3 over the cell, so the text under
+    // it keeps its own colour. xterm computes the selection's foreground when omitted.
+    selectionBackground: token("--terminal-muted"),
+    ...p.ansi,
   };
+  return Object.fromEntries(Object.entries(theme).filter(([, value]) => value !== ""));
 }

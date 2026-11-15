@@ -1,0 +1,73 @@
+/*
+ * The command cards, restyled to the design (spec 048 phase 3, Option A).
+ *
+ * The cards are still xterm decorations, so they are drawn by the class names
+ * `terminal/blockcards.ts` and `terminal/BlockHeader.tsx` write rather than by utilities:
+ * Tailwind reads only the redrawn folders. In `components`, which outranks `legacy`, so
+ * these rules win over `base.css`'s without touching them. The old accent bar and the
+ * state pill are retired here: the state is a glyph and a word, and the border is neutral.
+ */
+@layer components {
+  .block-card-header {
+    --block-card-edge: var(--terminal-border);
+    background: var(--terminal-card);
+    border: 1px solid var(--terminal-border);
+    border-radius: 8px 8px 0 0;
+    font-size: 12px;
+    color: var(--terminal-foreground);
+  }
+
+  .block-card-header[data-closed] {
+    border-radius: 8px;
+  }
+
+  .block-card-header[data-live] {
+    border-color: var(--live-border);
+  }
+
+  .block-card-prompt {
+    flex: none;
+    color: var(--terminal-muted);
+  }
+
+  .block-card-command {
+    font-size: 12px;
+    color: var(--terminal-foreground);
+  }
+
+  .block-card-note,
+  .block-card-duration {
+    font-size: 12px;
+    color: var(--terminal-muted);
+  }
+
+  .block-card-state {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--terminal-muted);
+  }
+
+  .xterm .block-card-header .block-card-state {
+    font-weight: 400;
+  }
+
+  .block-card-box {
+    border-color: var(--terminal-border);
+    border-radius: 8px;
+  }
+
+  .block-card-accent {
+    display: none;
+  }
+
+  .block-card-accent-slot[data-live] .block-card-box {
+    border-color: var(--live-border);
+    box-shadow: var(--live-glow);
+  }
+}

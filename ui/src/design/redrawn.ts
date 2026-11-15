@@ -16,4 +16,9 @@ export const REDRAWN_FOLDERS = ["components/ui", "design/tervin", "shell"] as co
  * `tailwind-usage.test.ts` hold them. `legacy.css` is not listed, because it is the old
  * sheets under a new import and the old tests should keep reading it.
  */
-export const REDESIGN_SHEETS: readonly string[] = ["design/tailwind.css", "design/theme.css"];
+export const REDESIGN_SHEETS: readonly string[] = [
+  "design/tailwind.css",
+  "design/theme.css",
+  "design/tervin/terminal.css",
+  "design/tervin/cards.css",
+];

@@ -137,6 +137,9 @@ export function resetWorkspace(): void {
     boardView: "tasks",
     historyView: "commands",
     railExpanded: true,
+    // The Terminal's two side columns, closed as the product opens them (spec 048, T054).
+    threadsColumnOpen: false,
+    graphDockOpen: false,
     handoffWindow: null,
     tabs: [],
     panes: {},

@@ -456,16 +456,15 @@ describe("loading the stored list at startup", () => {
     expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
   });
 
-  it("a_program_is_told_the_background_is_dark_under_the_light_chrome_too", async () => {
-    // The one place the chrome's own light/dark is the wrong answer. Paper is a light
-    // chrome around a `#141514` well; a TUI told "light" would draw dark text into a
-    // black rectangle.
+  it("a_program_is_told_the_background_is_light_under_the_light_chrome", async () => {
+    // Since spec 048 the terminal is drawn on the theme's `--terminal`, light under the
+    // light theme. A TUI told "dark" there would draw light text on a light background.
     stored.appearance = JSON.stringify({ chromeId: PAPER_CHROME_ID });
 
     await useWorkspace.getState().loadAppearance();
 
     expect(useWorkspace.getState().appearance.chromeId).toBe(PAPER_CHROME_ID);
-    expect(reportedDark).toBe(true);
+    expect(reportedDark).toBe(false);
   });
 
   it("a_stored_entry_that_is_not_a_palette_is_reported_rather_than_dropped", async () => {

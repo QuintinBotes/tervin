@@ -1084,48 +1084,32 @@ describe("the chrome swatch, the nav badge and the tab label", () => {
     expect(wearing).toEqual([]);
   });
 
-  it("gives_the_tab_chrome_only_while_it_is_the_near_end_of_the_well", () => {
-    // Pinned as a component precisely because Paper Chrome's list has no tab entry, and
-    // without a claim saying so the next person builds a button. Styled inline rather
-    // than as a class, which is still honest: the treatment is one conditional and
-    // naming it would put a class in `base.css` that only ever matches one element.
+  it("draws_the_selected_tab_as_the_designs_pill_from_the_theme_tokens", () => {
+    // Spec 048 phase 3 redrew the strip from `design/screens/Main.html`: 28px tabs with a
+    // 6px corner, the selected one on `--accent` in `--foreground`, the rest in
+    // `--muted-foreground`, and no rule between them and no gradient mark under the selected
+    // one. It was the third statement of a v3 rule (every tab ruled on one edge, the selected
+    // one in the well's fill with a 2px gradient), which the redesign replaced.
     //
-    // The claim used to be that a tab carries *no* chrome at all; then that an unselected
-    // tab paints nothing while the selected one takes the well's fill, a rule on three
-    // sides and a 12px corner. **The v3 design pass overturned the second half of that
-    // and this is the third statement of it.** `Tervin.dc.html:203` rules *every* tab on
-    // one edge, draws no corner anywhere in the strip, and marks the selected one with
-    // the well's fill and a 2px gradient on the edge that faces the well. So the rule is
-    // unconditional and no longer a selection mark, the corner is gone — 12px was
-    // `--radius-panel` on a 29px control — and the mark is a child element rather than a
-    // border, because a border changes the box the tabs after it are laid out in.
+    // The treatment is a class, `.tv-tab` in `design/tervin/terminal.css`, and selection is
+    // `aria-selected`, which the tab already carries: one attribute is both the state a
+    // screen reader hears and the state the pill is drawn from.
     const app = SOURCES.find((s) => s.name === "App.tsx")!;
     const tag = openingTag(app.text, app.text.indexOf('role="tab"'));
-    expect(tag).toMatch(/background: selected \? "var\(--tervin-well\)" : "transparent"/);
+    expect(tag).toMatch(/className="tv-tab"/);
+    expect(tag).toMatch(/aria-selected=\{selected\}/);
+    // Nothing inline that would outrank the sheet: no fill, no ink, no box of its own.
+    expect(tag).not.toMatch(/background:|color:|borderRadius|height:/);
+    expect(app.text).not.toMatch(/tervin-gradient/);
 
-    // The rule is a name, and the name is where the four strip positions are resolved: a
-    // literal here would be a rule that cannot follow the strip down the side of the
-    // window. Written as a longhand, because a `border` shorthand holding a `var()` is
-    // what a browser and CSSOM disagree about the moment one side differs — see the zones
-    // test, which reads this back off a mounted tab.
-    expect(tag).toMatch(/\.\.\.tabRule,/);
-    expect(tag).not.toMatch(/\bborder: /);
-    expect(app.text).toMatch(
-      /const tabRule = vertical\s*\n\s*\? \{ borderBottom: "1px solid var\(--tervin-line\)" \}\s*\n\s*: \{ borderRight: "1px solid var\(--tervin-line\)" \};/,
-    );
-
-    // No corner, in any of the four positions.
-    expect(tag).not.toMatch(/borderRadius/);
-
-    // And no weight, which went with the label's face. Selection was 600 and cost no
-    // layout because the label was monospaced; the design sets a size and no family, so
-    // the label is the interface's proportional face now and 600 would change the tab's
-    // width — moving every tab after it when the selection moved, under a pointer that
-    // had not. What is left saying which tab it is: the well's fill above, the well's
-    // ink, and the 2px mark, which is a position rather than a colour.
-    expect(tag).not.toMatch(/fontWeight/);
-    expect(tag).not.toMatch(/fontFamily/);
-    expect(tag).toMatch(/color: selected \? "var\(--tervin-well-ink\)" : "var\(--tervin-muted\)"/);
+    const sheet = readFileSync(join(SRC, "design", "tervin", "terminal.css"), "utf8");
+    const selected = /\.tv-tab\[aria-selected="true"\]\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+    expect(selected).toMatch(/background: var\(--accent\);/);
+    expect(selected).toMatch(/color: var\(--foreground\);/);
+    const tab = /\.tv-tab\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+    expect(tab).toMatch(/height: 28px;/);
+    expect(tab).toMatch(/border-radius: 6px;/);
+    expect(tab).toMatch(/color: var\(--muted-foreground\);/);
   });
 });
 

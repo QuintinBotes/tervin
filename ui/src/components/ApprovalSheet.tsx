@@ -22,7 +22,7 @@ import {
   riskTone,
   wideningSentence,
 } from "../lib/api";
-import { answerStillReaches, deferralTarget, useWorkspace } from "../lib/store";
+import { answerStillReaches, deferralTarget, sheetRequest, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 
 /**
@@ -56,7 +56,7 @@ import { t } from "../lib/strings";
  * sensor, and the decision the person is in the middle of is about the action. What they
  * need here is what happened to their decision. `commands.rs` logs the rest.
  */
-const NOT_CONFIRMED: Record<string, string> = {
+export const NOT_CONFIRMED: Record<string, string> = {
   re_evaluate: t("approval.notConfirmed.reEvaluate"),
   unknown: t("approval.notConfirmed.unknown"),
   unconfirmed: t("approval.notConfirmed.unconfirmed"),
@@ -79,7 +79,8 @@ const WHERE: Record<"inspector" | "queue", string> = {
 
 export function ApprovalSheet() {
   const s = useWorkspace();
-  const request = s.pendingApprovals[0];
+  // The first request no pane is drawing: one whose Thread runs in a pane is answered there.
+  const request = sheetRequest(s) ?? undefined;
   // An edit belongs to the request it was typed on. Held by id, so a request answered
   // somewhere else (the banner, the menu) cannot leave its edit on the one behind it,
   // where it would offer "Run edited command" for a command nobody edited.
@@ -849,7 +850,7 @@ export function ApprovalSheet() {
  * somebody stop reading. `leavesTheWorktree` is the same predicate the amber line below
  * uses, so the summary and the detail cannot disagree.
  */
-function reachSentence(blast: BlastRadius | undefined): string {
+export function reachSentence(blast: BlastRadius | undefined): string {
   if (blast === undefined) {
     return "Tervin did not work this out: this request is not a command line.";
   }

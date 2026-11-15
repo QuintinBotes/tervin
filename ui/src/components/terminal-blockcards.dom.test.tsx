@@ -1345,13 +1345,12 @@ describe("a Block becoming a card in a mounted pane", () => {
 
     await waitFor(() => expect(cards()[0]!.status).toBe("failed"));
     expect(cards()[0]!.durationMs).toBe(2_500);
-    // The word, which is the statement. The colour beside it is the dot, and the
-    // stylesheet keys it off `data-status`, which is the attribute asserted here because
-    // jsdom applies no stylesheet.
+    // The glyph and its word are the statement. This pane's call site does not yet hand
+    // the header the exit status, so it reads "Failed" until it does and "exit 1" after.
     await waitFor(() => {
       const header = document.querySelector<HTMLElement>(".block-card-header");
       expect(header?.dataset.status).toBe("failed");
-      expect(header?.textContent).toContain("failed");
+      expect(header?.textContent).toMatch(/failed|exit 1/i);
     });
     // The rows the command produced are inside the card, so its body is the output rather
     // than only the line the prompt was on.

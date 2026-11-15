@@ -127,9 +127,9 @@ describe("the typefaces the chrome names", () => {
     // stacks are checked; `--font-mono` deliberately is not, and that exclusion is
     // written here rather than left implicit. It is the terminal's face, overwritten
     // at runtime from the appearance setting, and its default chain names Nerd Fonts
-    // the user may have installed. Those are a preference resolved against the
-    // system, not a claim that Tervin ships JetBrains Mono — a different kind of
-    // sentence from the one that broke.
+    // the user may have installed after the bundled JetBrains Mono. Those are a
+    // preference resolved against the system, a different kind of sentence from the one
+    // that broke. The default's first entry is held below, in its own test.
     const bundled = new Set(FACES.map((face) => face.family));
     // `--font-sans` is the redrawn interface's stack (spec 048), declared in `theme.css`
     // for Tailwind. It is held to the same rule from the day it was written.
@@ -268,23 +268,27 @@ describe("the font files this repository bundles", () => {
     ).toEqual([...rendered].sort());
   });
 
-  it("bundles_the_inter_weights_the_design_pack_draws_with_and_no_other", () => {
-    // Inter is the redrawn interface's face (spec 048). Its weights cannot be derived the
-    // way Geist's are above, because a Tailwind class (`font-medium`) is not a
-    // `font-weight` declaration this scan can read. The authority is the design pack: the
-    // weights its screens load are the weights the screens were drawn with.
-    const screen = readFileSync(
-      join(REPO, "specs", "048-redesign-shadcn", "design", "screens", "Main.html"),
-      "utf8",
-    );
-    const asked = /family=Inter:wght@([\d;]+)/.exec(screen);
-    expect(asked, "the design pack's Main.html no longer says which Inter weights it loads")
-      .not.toBeNull();
+  // Inter is the redrawn interface's face and JetBrains Mono the terminal's (spec 048).
+  // Their weights cannot be derived the way Geist's are above, because a Tailwind class
+  // (`font-medium`) is not a `font-weight` declaration this scan can read. The authority
+  // is the design pack: the weights its screens load are the weights the screens were
+  // drawn with.
+  const PACK_SCREEN = join(REPO, "specs", "048-redesign-shadcn", "design", "screens", "Main.html");
+  function packWeights(family: string): number[] {
+    const query = family.replace(/ /g, "\\+");
+    const asked = new RegExp(`family=${query}:wght@([\\d;]+)`).exec(readFileSync(PACK_SCREEN, "utf8"));
+    if (!asked) throw new Error(`the design pack's Main.html no longer says which ${family} weights it loads`);
+    return asked[1]!.split(";").map(Number).sort();
+  }
+  const bundledWeights = (family: string) =>
+    FACES.filter((face) => face.family === family).map((face) => face.weight).sort();
 
-    const inter = FACES.filter((face) => face.family === "Inter")
-      .map((face) => face.weight)
-      .sort();
-    expect(inter).toEqual(asked![1]!.split(";").map(Number).sort());
+  it("bundles_the_inter_weights_the_design_pack_draws_with_and_no_other", () => {
+    expect(bundledWeights("Inter")).toEqual(packWeights("Inter"));
+  });
+
+  it("bundles_the_jetbrains_mono_weights_the_design_pack_draws_with_and_no_other", () => {
+    expect(bundledWeights("JetBrains Mono")).toEqual(packWeights("JetBrains Mono"));
   });
 
   it("bundles one weight of the meta face, because both its readers ask for one", () => {

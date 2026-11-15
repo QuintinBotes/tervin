@@ -87,7 +87,7 @@ const TERMINAL_TEXT = new Set([
   // The subscription that resolves it, and the parameter it arrives on. Neither is a
   // size: one is a selector and one is a type annotation.
   "components/TerminalPane.tsx: const fontSize = useWorkspace(",
-  "components/TerminalPane.tsx: pane: { paletteId: string; chromeId: string; fontFamily: string; fontSize: number },",
+  "components/TerminalPane.tsx: pane: { paletteId: string; fontFamily: string; fontSize: number },",
   // The field on the Appearance record and its default. `fontSize: number;` is a
   // type annotation rather than a size, and is listed for the same reason as the
   // rest: this scan reads the shape, not the meaning, so the exemption has to say

@@ -25,15 +25,17 @@ const SRC = join(new URL("./", import.meta.url).pathname, "..");
 const THEME_FILE = "design/theme.css";
 
 /**
- * Who may read the attention colour: the waiting slot, the approval card and the glyph
- * that draws a waiting state. The tab marker and the pane badge join this list in the
- * phases that build them, by file name.
+ * Who may read the attention colour: the waiting slot, the approval card, the glyph that
+ * draws a waiting state, the pane header's badge and the tab's waiting glyph.
  */
 const MAY_READ_ATTENTION = new Set([
   THEME_FILE,
   "design/tervin/WaitingBlock.tsx",
   "design/tervin/ApprovalCard.tsx",
   "design/tervin/StateGlyph.tsx",
+  // The pane header's "Waiting for approval" badge, and the tab's pause glyph (phase 3).
+  "design/tervin/PaneHeader.tsx",
+  "design/tervin/terminal.css",
 ]);
 
 interface Source {

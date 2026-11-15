@@ -185,3 +185,160 @@ What a person should look at first, in this order:
 4. **⌘K with a pane focused** opens the palette, and **⇧⌘K** clears the terminal.
 5. **The waiting slot with a real Claude Code Thread held on a permission**: the block,
    its row going to the pane, and the rail's square at 900.
+
+## Phase 3: the terminal and the approval
+
+### Gates (T057), 2026-11-15
+
+| Gate | Result |
+|---|---|
+| `pnpm exec vitest run --maxWorkers=4` | 5,414 passed, 1 failed (the known `tests/e2e/app-launcher.test.ts`), 387 files |
+| `pnpm typecheck` | clean |
+| `pnpm exec eslint ui/src tests/e2e --max-warnings 4` | clean |
+| `pnpm exec vite build` | succeeds; the two JetBrains Mono woff2 files are bundled and every `url()` is local |
+| `ui/src/lib/ipc.registered.test.ts` | green, unedited; no Tauri command added, removed or reshaped, and no file under `crates/` changed |
+| `no_chord_answers_a_pending_permission_request` | green, unedited |
+| `cargo test` | not run: no Rust, `tauri.conf.json` or icon changed |
+| `pnpm e2e` | not run (T056): it needs the built app |
+
+### Where each status-bar field went (T053)
+
+The status bar under the well is gone. `ui/src/surfaces/terminal/StatusBar.tsx` became
+`Readouts.tsx` (git keeps the history) and every field has a stated home:
+
+| Field | New home |
+|---|---|
+| Shell, transport, what Tervin sees of the pane (`shell integration on`, `no prompt marks`, `alternate screen`), running count, directory and its relationship to the project root | The pane header: the folded directory, with all of these in its tooltip |
+| Branch, ahead and behind, an operation in progress | The pane header, beside the directory, from `git_status` for that pane's own directory |
+| The Thread's state, observed, mode, isolation tier | The pane header's agent field (state as glyph and word, "Observed", the tier as text; mode and the isolation claim in its tooltip); a click opens the Thread as before |
+| Broadcast, a pending key prefix | Worded badges in the pane header |
+| "no Blocks", "Blocks not drawn" | The sidebar's problem row (`problems()` in `lib/store.ts`) |
+| Remote host, session ended | The pane's own strip, unchanged, and the problem row |
+| Agents running and waiting, decisions | The waiting slot (waiting) and the Agents surface (running). No count of running agents is drawn on the Terminal surface any more |
+| Background tasks | The right end of the terminal's tab band (`BackgroundTasks`) |
+| Way back from a reveal, inspector toggle and its refusal | The right end of the terminal's tab band (`ReturnLink`, `InspectorToggle`) |
+| Tool versions, model, cost and tokens, disclosure level, machine load | `Readouts`, in the focused pane's header, only while quiet chrome is off (as before, off by default) |
+
+`readouts.dom.test.tsx` (42 tests) and `app.panefacts.dom.test.tsx` (15) hold the 59 status
+bar claims that still describe something. Removed with no successor: the band's 28px rung and
+its `contentinfo` landmark (the band is gone), "draws nothing off the Terminal surface" (the
+readouts live in a pane header), "says nothing about a host for a local pane" (there is no
+host field), and the count of running agents (no surface on the Terminal counts them now).
+`columns.test.ts`'s measured figure for the band at 900px (55.64px over beside the explorer)
+has no successor: nothing measures the pane header's width yet.
+
+### What a pane header shows, and from where (T040, T041, T042)
+
+Every pane has a header now, single or split, 34px, on `--terminal` with a `--terminal-border`
+rule: the directory folded to `~` (500), the branch with its glyph in `--terminal-muted`,
+then at the right the agent's name and state from `Pane.threadId` (or the attention badge
+"Waiting for approval" while a request Tervin holds is pending), a Split button and, in a
+split, Close. The focused pane of a split carries a 2px `--primary` line on its top edge and
+says "focused" to a screen reader. The pane's ordinal ("pane 1") is for a screen reader
+only; a name somebody typed is drawn. Double-click on the directory or the name renames.
+
+The branch is `git_status(pane.cwd)`, one call per directory, re-asked whenever the project's
+own status refreshes (`usePaneRepo` in `surfaces/terminal/panefacts.ts`). T042 measured by
+reading `crates/tervin-app/src/commands.rs`: `git_status` with a path outside the open project
+and outside every Thread worktree is refused (`outside_project`, from `confined_to_project`).
+So a pane outside the project draws no branch, and the directory's tooltip says the path is
+outside the project root. `TerminalSplit.png`'s two repositories side by side cannot be drawn
+without widening what `git_status` may read, which is a host change: T042 stays blocked on a
+review.
+
+The quick terminal draws the same header with no Split, no Close and no readouts: those are
+the workspace's actions, handed to a pane by the Terminal surface (`components/panechrome.ts`),
+because the quick window must not load `App`. Importing them straight into `TerminalPane`
+pulled `App` into the quick window's chunk and moved Board out of the entry chunk, which
+`app.codesplit.test.ts` and `quick.dom.test.tsx` caught.
+
+### The Threads column and the dock (T054)
+
+Both are closed when the Terminal opens and no choice is stored, so the terminal opens as the
+well alone, as `Main.png` draws it. With both open at the default window the well held 60
+columns (`columns.test.ts`). A chevron in the tab band and a palette row open each, and the
+choice is remembered as before.
+
+### Which approvals are drawn in a pane (T048)
+
+A request whose `thread_id` is the Thread a pane is running is drawn at that pane's foot as
+the design's card, and the modal sheet does not open for it. Everything else (no Thread, or a
+Thread in no open pane) is the sheet's, the waiting slot's and Agents', as before.
+`review-approval.md` has the detail, and T046's answer: `reason` is always Tervin's sentence,
+so the "Agent's stated reason" column is not drawn. "Edit rule" is not drawn either: nothing
+saves a rule.
+
+### Tests whose expectations changed, and why
+
+- `app.panehead.dom.test.tsx`: the header is drawn on every pane, so the R3 claim "no header
+  on a single pane" became `a_single_pane_has_a_header_too`; the facts moved from the row to
+  the directory's tooltip, so `reads` and `factCount` read the tooltip. New: folder, branch
+  and agent; a branch Tervin could not read; the focus line; Close only in a split; Split
+  splits; broadcast and key prefix in words; a badge does not change the header's box.
+- `app.zones.dom.test.tsx`: the floor (the status bar) is gone, so the zone claims are about
+  the sidebar and the surface; "never makes the floor the brightest surface" is removed with
+  the floor. The tab claims are rewritten for the design's tabs: 28px pills, the selected one
+  on `--accent` by `aria-selected`, no rule between tabs and no gradient mark.
+- `app.well.dom.test.tsx`: the pane paints `--terminal`; in the dark theme everything behind
+  it is lighter (the owner's rule), replacing the alt-screen-well floor.
+- `app.attention.dom.test.tsx`: a waiting tab's mark is the pause glyph and " · waiting", not
+  `[?]`; the sentence is unchanged.
+- `app.integration.dom.test.tsx`: "no Blocks" is read from the problem row.
+- `app.projectroot.dom.test.tsx`, `threadpane.route.dom.test.tsx`, `app.density.dom.test.tsx`,
+  `app.inspectorrefusal.dom.test.tsx`, `background.dom.test.tsx`, `terminal.dom.test.tsx`,
+  `accessibility.dom.test.tsx`, `keybindings.store.test.ts`: retargeted from status bar ids to
+  the pane header, the tab band and the readouts.
+- `components.test.ts`, `terminal-surfaces.test.ts`, `columns.test.ts`, `geometry.test.ts`:
+  the tab and the pane header are the design's (read from `terminal.css` and `PaneHeader.tsx`);
+  the band's floor counts the inspector toggle where the git chip was.
+- `disclosure.safety.dom.test.tsx`: `ApprovalCard.tsx` is named as a confirmation.
+- The font and colour changes (T010, T051) changed `fonts.test.ts`, `glyphs.test.ts`,
+  `chrome.test.ts`, `store.themesync.test.ts`, `themes.custom.test.ts`, `theme.test.ts`,
+  `app.chromeswitch.dom.test.tsx`, `terminal-altscreen.dom.test.tsx`,
+  `terminal-themesync.dom.test.tsx`, `terminal-profiles.dom.test.tsx` and
+  `app.themeedit.dom.test.tsx`: the terminal is light under the light theme, a program is told
+  the background is light there, and palette evidence is read from an ANSI slot because the
+  foreground is the theme's.
+- The card changes (T044, T045) changed `blockheader.dom.test.tsx`, `blockcards.test.ts` and
+  `terminal-blockcards.dom.test.tsx`: a finished card says "exit N" beside a glyph.
+
+### Not matched until spec 049
+
+`Main.png` draws a command's output folded behind "Show 41 more lines" and an agent's steps
+as cards nested inside its command's card. Neither is drawn: the cards are still xterm
+decorations over the grid (Option A), and the owner moved real DOM cards to spec 049.
+`BlockSummary` carries no rule name, so "allowed by your rule npm test*" is not drawn on a
+card either.
+
+### Not seen (T058)
+
+The window was not opened in this phase and `pnpm e2e` was not run (T056). So none of this
+was seen: the header, the tabs, the cards and the approval card against `Main.png`,
+`TerminalSplit.png`, `Approval.png` and `ApprovalLight.png`; `vim`, `less` and `htop` under the
+new header; the light terminal; JetBrains Mono measured after it loads in WKWebView; a real
+Claude Code Thread held on a permission, Return doing nothing in its pane, and the Ledger row.
+
+What a person should look at first, in this order:
+
+1. **A real Claude Code Thread held on a permission, in a pane.** The card at the pane's foot
+   against `Approval.png`, Return and `y` doing nothing in that pane, Allow once and Deny
+   answering, and the Ledger row in History. The pane loses rows while the card is drawn, so
+   Claude Code's own screen redraws; watch that it recovers when the card goes.
+2. **The terminal under Paper.** It is light now (`#f8fafd`), and a palette drawn for a dark
+   background may have ANSI colours that are hard to read on it; nothing measures that pair.
+3. **The first pane opened before JetBrains Mono loads.** Its cells should re-measure once the
+   face arrives (`lib/terminalfont.ts`); a grid with clipped or overlapping glyphs is the
+   failure.
+4. **The pane header in a split** against `TerminalSplit.png`, and a pane `cd`-ed outside the
+   project (no branch, and the tooltip saying why).
+5. **The tab strip** against `Main.png`, including a tab holding a waiting pane.
+
+### Open, for the owner
+
+- **The palette editor's foreground and cursor fields now change nothing visible**: the
+  terminal's foreground and cursor are the theme's tokens. That is a silent control until
+  Settings is redrawn (phase 6) or the owner decides a custom palette may set them.
+- **Typing is refused in a pane while its approval is drawn**, including for an observed
+  request Tervin cannot stop. That follows "plain Return must never answer or run anything
+  while an approval is drawn"; whether an observed request should hold the keyboard is a
+  product call.

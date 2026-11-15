@@ -15,7 +15,7 @@
  * the window without a drop handler).
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./design/fonts.css";
 import "./design/tailwind.css";
@@ -38,7 +38,8 @@ export function QuickTerminal() {
   const [paneId, setPaneId] = useState<string | null>(null);
 
   // The same tokens `App` writes, so the pane is drawn in the chrome the workspace is in.
-  useEffect(() => {
+  // A layout effect for `App`'s reason: the pane reads the `dark` class in its own effects.
+  useLayoutEffect(() => {
     applyChrome(findChrome(activeChromeId(appearance, systemAppearance)));
     const root = document.documentElement;
     root.style.setProperty("--font-mono", appearance.fontFamily);

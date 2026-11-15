@@ -28,8 +28,10 @@ import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { useWorkspace } from "./lib/store";
 import { CHROMES, GRAPHITE_CHROME_ID, PAPER_CHROME_ID } from "./design/themes";
+import { installThemeSheet, terminalPainted } from "./design/themesheet.testkit";
 
 beforeAll(() => {
+  installThemeSheet();
   installBrowserGaps();
   setWindowWidth(1440);
 });
@@ -62,10 +64,10 @@ function drawnWith(): string[] {
   return [...document.body.querySelectorAll("*")]
     // xterm's own scrollable element is the one that has to move, and it is not a
     // component of Tervin: xterm paints it from the `background` in `toXtermTheme`,
-    // which is the chrome's well. It gets its own assertion below rather than an
-    // exemption, because the well *is* the difference between the chromes inside the
-    // terminal, and a test that let it pass unexamined would be excusing the only
-    // colour there. `.xterm-viewport` carried this until xterm.js 6.0.0, which left it
+    // which is the theme's `--terminal`. It gets its own assertion below rather than an
+    // exemption, because the terminal's surface is the difference between a light and a
+    // dark chrome inside the terminal, and a test that let it pass unexamined would be
+    // excusing the only colour there. `.xterm-viewport` carried this until xterm.js 6.0.0, which left it
     // an empty div and moved the paint one element down.
     .filter((el) => !el.classList.contains("xterm-scrollable-element"))
     .map((el) => `${el.tagName}.${el.className} {${(el as HTMLElement).style.cssText}}`);
@@ -78,12 +80,6 @@ function viewportBackground(): string {
   return (painted as HTMLElement).style.backgroundColor;
 }
 
-/** `#rrggbb` as jsdom reports it back. */
-function rgb(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
 describe("switching the chrome", () => {
   it("changes_custom_properties_on_the_root_and_no_components_class_or_inline_style", async () => {
     await mountApp();
@@ -94,7 +90,7 @@ describe("switching the chrome", () => {
     // Enough of a workspace for the comparison to mean something: an empty body would
     // make two empty lists equal and the test would pass while checking nothing.
     expect(reference.length).toBeGreaterThan(50);
-    expect(viewportBackground()).toBe(rgb(first.tokens.well));
+    expect(viewportBackground()).toBe(terminalPainted());
 
     // Every chrome against the first, rather than one pair. Three chromes ship and the
     // rule is about all of them; a walk that compared two would leave the third free to
@@ -111,14 +107,20 @@ describe("switching the chrome", () => {
       ).toEqual(reference);
 
       // The one thing that did move, and it moved to the right place: xterm repaints its
-      // viewport in the new chrome's well. A pane still showing the old well would be the
-      // failure that hides behind the assertion above passing.
-      expect(viewportBackground()).toBe(rgb(chrome.tokens.well));
+      // viewport in the `--terminal` the new chrome's theme selects. A pane still showing
+      // the old one would be the failure that hides behind the assertion above passing.
+      expect(viewportBackground(), chrome.name).toBe(terminalPainted());
     }
 
-    // And the wells really are three distinct colours, so the repaint above could have
-    // been observed rather than being three comparisons against one value.
-    expect(new Set(CHROMES.map((c) => c.tokens.well)).size).toBe(CHROMES.length);
+    // And the light theme's terminal and the dark theme's really are two colours, so the
+    // repaint above could have been observed rather than being comparisons against one
+    // value. Paper is the light chrome.
+    const painted = new Set<string>();
+    for (const chrome of CHROMES) {
+      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
+      painted.add(viewportBackground());
+    }
+    expect(painted.size).toBe(2);
 
     // **One class does change, and it is on the root, which `drawnWith` does not read.**
     // Since spec 048 `applyChrome` puts `dark` on the document element under a dark

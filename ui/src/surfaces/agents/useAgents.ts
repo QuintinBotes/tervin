@@ -26,6 +26,7 @@ import {
   answerStillReaches,
   describeError,
   pendingDecisions,
+  sheetRequest,
   useKeymap,
   useWorkspace,
   waitingOnYou,
@@ -585,9 +586,9 @@ export function useAgents() {
       const held = Number.isFinite(createdAt) ? formatElapsed(now - createdAt) : null;
       const stoppable = request.interceptable;
       // The one request the sheet can be re-opened on. `approvalSheetOpen` derives its
-      // visibility from `pendingApprovals[0]` and from nothing else, so Detail is a route for
+      // visibility from `sheetRequest` and from nothing else, so Detail is a route for
       // that request and a dead end for every other one.
-      const inTheSheet = s.pendingApprovals[0]?.id ?? null;
+      const inTheSheet = sheetRequest(s)?.id ?? null;
       return {
         id: request.id,
         who: whoAsked(request.actor, profiles),

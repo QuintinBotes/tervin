@@ -267,6 +267,8 @@ export interface CardView {
   role: BlockRole | null;
   status: BlockStatus;
   durationMs: number | null;
+  /** The shell's exit status, or null while running or when none was reported. */
+  exitCode: number | null;
   /** Rows this Block occupies, its own prompt row included. At least one. */
   rows: number;
   /**
@@ -449,6 +451,7 @@ interface Card {
   beganBeforeScrollback: boolean;
   status: BlockStatus;
   durationMs: number | null;
+  exitCode: number | null;
   rows: number;
   header: Held | null;
   element: HTMLElement | null;
@@ -1164,6 +1167,7 @@ export function openCard(
     beganBeforeScrollback: false,
     status: "running",
     durationMs: null,
+    exitCode: null,
     rows: 1,
     header: null,
     element: null,
@@ -1336,6 +1340,7 @@ export function closeCard(
   status: BlockStatus,
   durationMs: number | null,
   marker: IMarker | null,
+  exitCode: number | null = null,
 ): void {
   const card = cards.get(blockId);
   if (!card) {
@@ -1355,6 +1360,7 @@ export function closeCard(
   }
   card.status = status;
   card.durationMs = durationMs;
+  card.exitCode = exitCode;
   // Off the grower's list the moment it stops running, so a finished Block costs no frame.
   closeGrower(card);
   paintStatus(card);
@@ -1383,6 +1389,7 @@ export function cardsOn(term: Terminal): CardView[] {
       role: card.meta.role ?? null,
       status: card.status,
       durationMs: card.durationMs,
+      exitCode: card.exitCode,
       rows: card.rows,
       beganBeforeScrollback: card.beganBeforeScrollback,
       // The two ways the ceiling decides a card's fill, read rather than remembered: the

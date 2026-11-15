@@ -2161,6 +2161,40 @@ export const STRINGS = {
   "tasks.reindex.why": "Replaces the index @path completion and file search read.",
   "tasks.reindex.failed": "The file index could not be rebuilt: {error}",
 
+  // The approval drawn inside the pane where the command would run (spec 048, phase 3).
+  "approvalCard.heading": "Agent is waiting for approval",
+  // Not "waiting": Tervin could not have stopped this one, so nothing is held.
+  "approvalCard.headingObserved": "Agent action observed",
+  "approvalCard.waited": "{agent} · waiting {age}",
+  "approvalCard.age.now": "under 1 min",
+  "approvalCard.age.minutes": "{n} min",
+  "approvalCard.age.hours": "{n} h",
+  "approvalCard.command": "Command {agent} wants to run",
+  "approvalCard.commandObserved": "Command {agent} ran",
+  "approvalCard.why": "Why this was flagged",
+  "approvalCard.rule": "Matches your rule {rule}.",
+  "approvalCard.where": "Where",
+  "approvalCard.host": "On {host}",
+  "approvalCard.more": "More answers",
+  "approvalCard.position": "Request {n} of {total} in this pane",
+  "approvalCard.recorded": "Your answer is recorded in History.",
+  "approvalCard.paused": "{agent} is paused until you answer.",
+  // The pane refuses typing while its approval is drawn, and says so where the typing went.
+  "approvalCard.keysHeld": "Typing in this pane is held until you answer.",
+
+  // The header each terminal pane opens with (spec 048, phase 3).
+  "paneHead.split": "Split pane",
+  "paneHead.close": "Close pane",
+  "paneHead.broadcast": "Broadcast",
+  "paneHead.broadcast.why":
+    "Keystrokes typed in any pane of this tab go to all of its panes. Panes in other tabs are unaffected.",
+  "paneHead.keyPrefix": "{chord} pending",
+  "paneHead.keyPrefix.why":
+    "{chord} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.",
+  "paneHead.focused": "focused",
+  "paneHead.rename": "Double-click to rename this pane.",
+  "paneHead.branchOutside": "No branch is drawn: this directory is outside the open project, and Tervin reads git only inside it.",
+
   // The words `StateGlyph` pairs with its glyphs (spec 048). A state is never a colour
   // alone, so each of these is half of how the state is said.
   "glyph.running": "Running",

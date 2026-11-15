@@ -134,11 +134,11 @@ describe("pressing the inspector toggle where it cannot act", () => {
 });
 
 describe("the Agents surface, where there is no control to press at all", () => {
-  it("draws no status bar and therefore no toggle", async () => {
-    // The band is under the terminal well, and the Agents surface has no well. So the
-    // refusal that used to be answered at a control on this surface has no control here,
-    // which is a narrower claim than the one it replaces and a true one: a toggle drawn
-    // over a surface with no inspector *and* no terminal was a button in a place it did not
+  it("draws no inspector toggle off the terminal surface", async () => {
+    // The toggle is in the terminal's tab band (it was the status bar's until spec 048's
+    // phase 3), and the Agents surface has no terminal. So the refusal that used to be
+    // answered at a control on this surface has no control here: a toggle drawn over a
+    // surface with no inspector *and* no terminal was a button in a place it did not
     // belong.
     const { container } = await mountApp();
     await act(async () => {

@@ -1207,12 +1207,19 @@ export function clampPaneDim(value: number): number {
   return Math.min(Math.max(value, 0), MAX_INACTIVE_PANE_DIM);
 }
 
+const DEFAULT_TERMINAL_FONT =
+  '"JetBrains Mono", "JetBrainsMono Nerd Font", "MesloLGS NF", "Berkeley Mono", "Iosevka", ui-monospace, Menlo, monospace';
+
+/** The default before spec 048 bundled JetBrains Mono. A record holding it chose nothing. */
+const PREVIOUS_DEFAULT_TERMINAL_FONT =
+  '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace';
+
 export const DEFAULT_APPEARANCE: Appearance = {
   themeId: DEFAULT_PALETTE_ID,
-  // A Nerd Font first: powerlevel10k and starship prompts draw glyphs that only
-  // exist in patched fonts, and falling back silently makes a prompt look broken.
-  fontFamily:
-    '"MesloLGS NF", "JetBrainsMono Nerd Font", "Berkeley Mono", "JetBrains Mono", "Iosevka", ui-monospace, Menlo, monospace',
+  // JetBrains Mono is bundled (`design/fonts.css`), so it is the face on every machine. The
+  // Nerd Fonts behind it still draw what it lacks: powerlevel10k and starship glyphs are
+  // private-use codepoints, and the WebView falls back per character.
+  fontFamily: DEFAULT_TERMINAL_FONT,
   fontSize: 13,
   lineHeight: 1.4,
   ligatures: false,
@@ -1285,6 +1292,7 @@ export function appearanceFromStored(stored: unknown): Appearance {
   // nothing reads, which is what the two deletes above exist to prevent.
   // `drops_the_well_form_a_record_written_before_the_prototype_was_deleted_holds` holds it.
   delete rest.wellForm;
+  if (rest.fontFamily === PREVIOUS_DEFAULT_TERMINAL_FONT) delete rest.fontFamily;
 
   const appearance = {
     ...DEFAULT_APPEARANCE,
@@ -1594,6 +1602,52 @@ export function deferralTarget(
 }
 
 /**
+ * The pending requests a Thread is holding, in the order they were asked.
+ *
+ * A request belongs to a pane only through its Thread: `ApprovalRequest` carries no pane
+ * id, and a command Tervin classified in a pane has `thread_id: null`, so such a request
+ * is never drawn in a guessed pane.
+ */
+export function approvalsForThread(
+  pending: readonly api.ApprovalRequest[],
+  threadId: string | null,
+): api.ApprovalRequest[] {
+  return threadId ? pending.filter((r) => r.thread_id === threadId) : [];
+}
+
+/** The pane whose Thread asked, or null when no open pane is running that Thread. */
+function paneForRequest(state: WorkspaceState, request: api.ApprovalRequest): string | null {
+  if (!request.thread_id) return null;
+  for (const [id, pane] of Object.entries(state.panes)) {
+    if (pane.threadId === request.thread_id) return id;
+  }
+  return null;
+}
+
+/**
+ * Whether this pane is drawing an approval, which is when it refuses typing.
+ *
+ * The card takes no focus, so the keyboard stays wherever it was; what stops plain Return
+ * from answering the agent's own prompt, or running a line in the shell, is the pane
+ * declining the keystroke. One predicate, so the card and the refusal cannot disagree
+ * about which panes those are.
+ */
+export function paneHoldsApproval(state: WorkspaceState, paneId: string): boolean {
+  return approvalsForThread(state.pendingApprovals, state.panes[paneId]?.threadId ?? null).length > 0;
+}
+
+/**
+ * The request the modal sheet is about: the first one no pane is drawing.
+ *
+ * A request whose Thread runs in a pane is answered in that pane (`ApprovalCard`), and the
+ * waiting slot goes to it. Everything else (a command a rule held in a pane with no Thread,
+ * a Thread with no pane) is still the sheet's.
+ */
+export function sheetRequest(state: WorkspaceState): api.ApprovalRequest | null {
+  return state.pendingApprovals.find((r) => paneForRequest(state, r) === null) ?? null;
+}
+
+/**
  * Whether the modal approval sheet is on screen.
  *
  * A pending request puts it there, unless the user moved that exact request somewhere
@@ -1610,7 +1664,7 @@ export function deferralTarget(
  * gets the sheet again.
  */
 export function approvalSheetOpen(state: WorkspaceState): boolean {
-  const request = state.pendingApprovals[0];
+  const request = sheetRequest(state);
   if (!request) return false;
   if (state.deferredApprovalId !== request.id) return true;
   // The queue lists every pending request, so it is holding this one by construction.
@@ -4703,9 +4757,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // empty state beside the only thing on screen that does anything.
   inspectorOpen: false,
   railExpanded: true,
-  // Both open by default, as they were while the hook held them.
-  threadsColumnOpen: true,
-  graphDockOpen: true,
+  // Both closed by default since spec 048's phase 3 (T054): the terminal is the main
+  // thing, and with both open at the default window the well holds 60 columns
+  // (`columns.test.ts`). Each is one palette row or one chevron away, and a choice to open
+  // one is remembered.
+  threadsColumnOpen: false,
+  graphDockOpen: false,
   boardView: "tasks",
   historyView: "commands",
   // False until `App` has measured the window, which it does in the same effect that
@@ -8147,18 +8204,6 @@ export function errorCode(error: unknown): string | null {
 }
 
 /**
- * Threads that are actively working, which is what the top bar and the rail count.
- *
- * The membership test is `deckGroup`, not a list written here. This function used to
- * carry its own copy of the eight working states, so the rail could say "2 running"
- * beside a Deck whose Working group held three rows — two renderings of one fact,
- * disagreeing, with nothing on either screen to say which was right.
- */
-export function activeThreadCount(state: WorkspaceState): number {
-  return Object.values(state.threads).filter((t) => deckGroup(t.state) === "working").length;
-}
-
-/**
  * Threads that have proposed a plan and are waiting on a decision.
  *
  * A plan is the one moment where changing what an agent is about to do is still
@@ -8448,6 +8493,19 @@ export function problems(state: WorkspaceState): Problem[] {
       out.push({
         id: `remote:${pane.id}`,
         sentence: t("problem.remoteEnded", { host: pane.title }),
+        goTo: { paneId: pane.id },
+      });
+    }
+    // The two Block faults the status bar drew (spec 048 phase 3 removed the bar). Each is
+    // the pane's own sentence, so this row and the pane cannot word one observation twice;
+    // the second only where the first is not, because a pane recording nothing has nothing
+    // to say about where it cannot draw them.
+    if (pane.noBlocksReason) {
+      out.push({ id: `blocks:${pane.id}`, sentence: pane.noBlocksReason, goTo: { paneId: pane.id } });
+    } else if (pane.unplacedBlocksReason) {
+      out.push({
+        id: `unplaced:${pane.id}`,
+        sentence: pane.unplacedBlocksReason,
         goTo: { paneId: pane.id },
       });
     }

@@ -49,6 +49,7 @@ import { memo } from "react";
 import type { BlockStatus } from "../lib/api";
 import { formatDuration } from "../lib/time";
 import { RoleIcon } from "../design/glow/icons";
+import { StateGlyph } from "../design/tervin/StateGlyph";
 import type { BlockRole } from "./blockcards";
 
 /**
@@ -106,6 +107,8 @@ export interface BlockHeaderProps {
   status: BlockStatus;
   /** How long it took, or null while it is still running or if nothing reported one. */
   durationMs: number | null;
+  /** The shell's exit status, or null where none was reported. Never inferred from `status`. */
+  exitCode?: number | null;
   /**
    * A Thread ran this command.
    *
@@ -148,6 +151,7 @@ export const BlockHeader = memo(function BlockHeader({
   command,
   status,
   durationMs,
+  exitCode = null,
   role = null,
   beganBeforeScrollback,
   rows,
@@ -162,7 +166,15 @@ export const BlockHeader = memo(function BlockHeader({
   // `.block-card-header[data-closed]`.
   const closed = rows <= 1;
   return (
-    <div className="block-card-header" data-status={status} data-closed={closed || undefined}>
+    <div
+      className="block-card-header"
+      data-status={status}
+      data-closed={closed || undefined}
+      data-live={status === "running" || undefined}
+    >
+      <span className="block-card-prompt" aria-hidden="true">
+        $
+      </span>
       {/* The role pair, in the role's own colour. The colour arrives as `.glow-role-*`,
           which is a class that sets `color`, so the avatar fills in `currentColor` and
           the label reads it: a colour literal here would be a role colour written twice,
@@ -204,10 +216,19 @@ export const BlockHeader = memo(function BlockHeader({
       )}
 
       <span className="block-card-state">
-        {/* The colour on the word rather than the statement itself, which is what
-            `design/dots.test.ts` requires every dot in the product to declare. */}
-        <span className="dot block-card-dot" aria-hidden="true" />
-        {word}
+        {/* A glyph and a word together, never a colour alone. Only a status that carries
+            a number draws one: a failed Block with no reported exit says "Failed", and an
+            interrupted or unknown end says so in plain words, because inventing 130 or 1
+            would be the honesty rule broken in a chip. */}
+        {status === "running" ? (
+          <StateGlyph state="running" />
+        ) : status === "succeeded" ? (
+          <StateGlyph state={{ exit: 0 }} />
+        ) : status === "failed" ? (
+          <StateGlyph state={exitCode === null ? "failed" : { exit: exitCode }} />
+        ) : (
+          word
+        )}
       </span>
     </div>
   );

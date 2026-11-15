@@ -197,7 +197,7 @@ the union and still may not put an `aria-controls` on a button that discloses no
 guard with a render. Four rungs by role: band **28** at `--sp-3` and the metadata
 type rung, inline **32** at 11px padding, form **36** at 16, modal **44** at 22, all radius
 **8**. **Band exists because two chrome bands in this product are 28 tall**: the status bar
-under the terminal well and the keyboard hint bar, and 32 is clipped by the `overflow:
+that was under the terminal well, whose controls are now at the right end of the tab band, and the keyboard hint bar, and 32 is clipped by the `overflow:
 hidden` that keeps such a band off the terminal; the alternative was the filter chip, which is
 a chip, takes no pressed state, and would read as a filter. `aria-pressed` takes the same lift
 `base.css` gives `.btn`, and never the accent: every toggle here carries the state in its own
@@ -952,7 +952,7 @@ kinds the Timeline has a word for, its bounds come from the events rather than a
 scrubbing takes Auto-follow off because a playhead in the past over a live graph is two
 moments side by side.
 
-`surfaces/terminal/terminal.dom.test.tsx`: **7 tests**; `threads.card.dom.test.tsx`: **11**;
+`surfaces/terminal/terminal.dom.test.tsx`: **8 tests**; `threads.card.dom.test.tsx`: **11**;
 `threads.groups.dom.test.tsx`: **9**; `threads.head.dom.test.tsx`: **9**;
 `threads.rename.dom.test.tsx`: **5**; `threads.interrupted.dom.test.tsx`: **5**;
 `threads.chrome.dom.test.tsx`: **2**; `composer.route.dom.test.tsx`: **6**;
@@ -961,10 +961,12 @@ moments side by side.
 `composer.mention.dom.test.tsx`: **9**;
 `dock.dom.test.tsx`: **13**; `tokenline.test.ts`: **7**; `usethreads.test.ts`: **21**;
 `usecomposer.test.ts`: **23**; `usefleet.test.ts`: **12**;
-`statusbar.dom.test.tsx`: **59**; `gitchip.dom.test.tsx`: **5**;
-`agentchip.dom.test.tsx`: **6**, the last three having arrived with the band and the two chips
-that spec 048 phase 2 moved here from `shell/`.
-**235 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
+`readouts.dom.test.tsx`: **42**; `agentchip.dom.test.tsx`: **6**, the last two having arrived
+with the band and the chip that spec 048 phase 2 moved here from `shell/`; the first is
+`statusbar.dom.test.tsx` rewritten when phase 3 removed the bar. The status bar's claims about a
+pane's own facts are held in `app.panefacts.dom.test.tsx` and `app.panehead.dom.test.tsx`, which
+mount the real app and are not in this folder.
+**214 in the folder**, plus `lib/profiles.test.ts`: **5**. `components/empty.dom.test.tsx` records the four composed `Empty`
 sites: three at zero, because a project that has run nothing, a read that has not come back
 and a read that failed are different claims, and one for a query that matches none of them.
 `useThreads.ts` reads `lib/deadline.ts` since 2c's retirement task, where it carried its own
@@ -975,49 +977,38 @@ imports. `profileRows` and
 `shadowedProfileNote` moved to `lib/profiles.ts`, which the composer, the panel, Settings
 and the default-agent chip all read.
 
-### StatusBar: the band under the terminal well
+### Readouts: what the status bar under the terminal well became
 
-`ui/src/surfaces/terminal/StatusBar.tsx`. It was under `ui/src/shell/` until spec 048 phase 2,
-which moved it into the one surface that draws it; phase 3 of that spec decides what becomes
-of the band.
+`ui/src/surfaces/terminal/Readouts.tsx`. It was `StatusBar.tsx`, a band along the foot of the
+Terminal surface's centre column, until spec 048 phase 3 removed the band. Its doc comment lists
+where every field went. Nothing is drawn under the well now.
 
-`StatusBar()`, no props: every field is derived from the store on render. **28** (`--h-28`),
-`--text-meta` at **11.5** in the chrome's mono, tabular throughout, `--tervin-muted` on
-`--tervin-raised` with a 1px `--tervin-line` rule along the top, 12px of side padding and a
-**16** gap. Drawn under the Terminal surface's centre column and returning null everywhere
-else, because every field on it is a fact about the pane in front of you or the session
-driving it, and a band hidden by its parent is still in the accessibility tree.
+`Readouts({ paneId })` is the five figures nobody is asked to act on: the `node` and `pnpm`
+versions, the model, the cost and the disclosure level, and the machine's CPU and RAM. It is
+drawn in the focused pane's header, at the right of the spacer, and only while
+`appearance.quietChrome` is off. **Quiet chrome is on by default**, and then `Readouts` is not
+mounted at all, so the host is not asked for the versions and the load is not polled. The model
+and cost are the pane's own Thread's, and the focused Thread's where the pane runs none. **A
+field with nothing behind it draws no element**, which is `docs/DESIGN.md`'s Layout rule and
+the claim most of the test is about: no `$0.00` for a runtime that priced nothing, no version
+before the host has answered, no share where nothing Tervin started is running.
 
-Left of the spacer: the shell and the focused pane's directory, the remote host, the
-no-Blocks reason, broadcast, a held key prefix, the branch where it has news the
-repository chip cannot carry, and the isolation tier. Right of it: the agent counts,
-background work, the session's mode and model, the Thread's state, what it has cost, the
-disclosure level, and the one control. **A field with nothing behind it draws no element**,
-which is `docs/DESIGN.md`'s Layout rule and the claim most of the test is about: no `$0.00`
-for a runtime that priced nothing, no `0 running` in a workspace with no agents, no
-`Worktree` over a Thread whose runtime reports working somewhere else. The isolation tier is
-a Glow key chip and reads `Worktree` or nothing until phase 4 builds the other two; CPU and
-RAM are phase 5's `system_load` and are not drawn, and neither are the design's runtime and
-package-manager versions, which nothing in this tree reads.
+Three controls moved to the right end of the terminal's tab band and are exported on their own:
+`BackgroundTasks()` is a text field (`bar-tasks`) naming the one running task or counting
+several; `ReturnLink()` is the Glow ghost button at the `band` rung, drawn only while
+`returnPlace` says there is somewhere to go; `InspectorToggle({ keymap })` is the other, labelled
+with what pressing it does and describing its refusal beside itself on a press it cannot act on.
+The test ids keep their `bar-` prefix because `design/columns.test.ts` and several surfaces read
+them.
 
-**Quiet chrome, `appearance.quietChrome`, is on by default and hides five readouts here**:
-the tool versions, the model, the cost, the disclosure level and the machine load, the last
-of which is then not mounted and so not polled. Every amber field, the agent counts,
-background work, the mode, the Thread's state, the isolation tier and the controls stay,
-because each is a fault, a wait or something to press.
+The fields that described one pane are in that pane's header instead, from `PaneHead` in
+`components/TerminalPane.tsx` through `surfaces/terminal/panefacts.ts`: the agent's state and
+route, its mode and its isolation tier are in the agent field, and the pane's directory, shell
+and transport are the directory's tooltip. "No Blocks" and "Blocks not drawn" are no longer a
+field: the header's tooltip says them, and the sidebar's problem row does not yet.
 
-The controls are two, and both are the Glow ghost button at the `band` rung: the library's
-28px control, which arrived for this band. The context inspector's toggle is one; the way back
-from a reveal is the other, drawn only while `returnPlace` says there is somewhere to go.
-
-**The thread-state field is a third control and is not drawn as one.** Where the focused pane
-is running a Thread, the word saying what that Thread is doing *is* the route into Tervin's
-record of it: a `.bar-link`, which is the words and no box, underlined on hover and focus.
-That replaced a button beside the state saying "Open the Thread", which was one fact and one
-control with nothing joining them. Where the pane runs nothing the field is a `<span>`, and
-the difference between the two forms is exactly whether there is anywhere to go.
-
-`statusbar.dom.test.tsx`: 59 tests.
+`readouts.dom.test.tsx`: 42 tests, which also hold `isolationOf` and `modeOf` as functions of a
+Thread.
 
 ### DefaultAgentChip: what a launch will use
 
@@ -1032,21 +1023,26 @@ bar overflows. "No agent profile" where none is selected, which is not "no agent
 several on the machine, and what is absent is a profile saying which one to use.
 
 **No model is drawn for a profile that names none.** The choice is then the runtime's own default,
-and Tervin does not know what that is until a session reports one: the status bar draws *that*,
+and Tervin does not know what that is until a session reports one: the readouts draw *that*,
 from `thread_info`. The menu under it is the agent profile picker moved rather than rebuilt: the
 same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 6 tests.
 
-### GitChip: the branch, and whether the tree is dirty
+### The pane header's branch
 
-`ui/src/surfaces/terminal/GitChip.tsx`, an interim control in the Terminal surface's tab band
-beside the default-agent chip, for the same reason.
+`GitChip.tsx` was a control in the Terminal surface's tab band that drew the focused pane's branch
+and a `[!?]` mark when the tree was dirty, and opened Review. Spec 048 phase 3 deleted it, and the
+branch is a field of every pane's own header instead (`pane-head-branch`, drawn by
+`design/tervin/PaneHeader.tsx`). It reads `git_status` for the pane's own directory through
+`usePaneRepo` in `surfaces/terminal/panefacts.ts`, so a pane that has `cd`'d into another
+repository names that repository's branch and not the project's.
 
-`GitChip()`, no props. The band button again, with the 12px branch glyph, the branch in mono and
-`[!?]` in amber when the working tree is dirty, the porcelain's own two marks, as text, because
-colour is never the only statement of a state. Two facts and no more: ahead, behind and a
-half-finished rebase are the status bar's branch slot, and the count of changed files is on Review's
-row in the sidebar. Drawn only while the focused pane is inside the repository the project's status
-describes, and it opens Review. `gitchip.dom.test.tsx`: 5 tests.
+The field is the branch glyph, the name, `↑N` and `↓N` against the upstream where they are
+non-zero, and a rebase or merge caught mid-flight. A detached HEAD reads `detached` and a
+repository with no commits reads `no branch`. **No dirty mark and no count of changed files**:
+those are on Review's row in the sidebar, and a second rendering of one number is what the split
+was removing. A pane outside the open project, where the host refuses `git_status`, and a remote
+pane, whose directory is on another machine, draw no branch at all. The held tests are in
+`app.panehead.dom.test.tsx` and `app.panefacts.dom.test.tsx`, which mount the real app.
 
 ### BlockHeader: `.block-card-header`, in `ui/src/terminal/`
 
@@ -1226,8 +1222,8 @@ of the frame nothing mounts is one nobody will ever see.
 
 Spec 048 phase 2 removed the top bar and the rail, and with them `TopBar.tsx`,
 `SurfaceRail.tsx` and `Bell.tsx` from this folder. The status bar, the git chip and the
-default-agent chip moved to `ui/src/surfaces/terminal/` and are documented with that
-surface; the token sparkline and the health dot moved to `ui/src/components/` and are below,
+default-agent chip moved to `ui/src/surfaces/terminal/`, and phase 3 then removed the first two
+(`Readouts` and the pane header's branch are what they became, documented with that surface); the token sparkline and the health dot moved to `ui/src/components/` and are below,
 because the sidebar is still what draws them.
 
 ### Shell: one row, a sidebar and the surface beside it

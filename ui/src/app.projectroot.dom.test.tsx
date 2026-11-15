@@ -331,19 +331,16 @@ describe("a cd that leaves the project", () => {
     // handed a path that completed to one file and means another.
     expect(start.mock.calls[0]![0].cwd).toBe(TESTBED_CWD);
 
-    // 4. The status bar, which is the surface that says something *different* from the
-    // other three and has to stay legible as a different fact. The pane is below the root,
-    // so the line is drawn from the root's own name down and the tooltip carries the
-    // absolute path and the relationship in words.
-    //
-    // Read on the Terminal, because the band is drawn under the terminal well and nowhere
-    // else: the step above walked to Agents to start a Thread, and the fourth surface in
-    // this list is one the reader has to be looking at the pane to see.
+    // 4. The pane's header, which says something *different* from the other three and
+    // has to stay legible as a different fact: the pane's own directory, with the absolute
+    // path and its relationship to the root in words in the tooltip. It was the status
+    // bar's shell slot until spec 048's phase 3 moved the pane's facts into its header.
     await act(async () => {
       useWorkspace.getState().setSurface("terminal");
     });
-    expect(el("bar-shell").textContent).toBe("zsh · tervin-testbed/crates/parser");
-    expect(el("bar-shell").title).toBe(`${TESTBED_CWD}\nInside the project root ${TESTBED}.`);
+    expect(el("pane-head-where").title.startsWith(
+      `${TESTBED_CWD}\nInside the project root ${TESTBED}.`,
+    )).toBe(true);
   });
 
   it("leaves_the_tag_where_it_is_when_the_cd_stays_inside_the_project", async () => {
@@ -375,10 +372,11 @@ describe("a cd that leaves the project", () => {
     expect(listedBefore).toBeGreaterThan(0);
     expect(listed[listed.length - 1]).toBe(`${PROJECT}/ui/src`);
 
-    // And the rail says where the pane actually is, named under the project it is inside
-    // — which is the sentence that stops this line reading as a second project.
-    expect(el("bar-shell").textContent).toBe("zsh · tervin/ui/src");
-    expect(el("bar-shell").title).toBe(`${PROJECT}/ui/src\nInside the project root ${PROJECT}.`);
+    // And the pane's header says where the pane actually is, under the project it is
+    // inside, which is the sentence that stops this line reading as a second project.
+    expect(el("pane-head-where").title.startsWith(
+      `${PROJECT}/ui/src\nInside the project root ${PROJECT}.`,
+    )).toBe(true);
   });
 });
 

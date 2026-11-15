@@ -21,7 +21,7 @@
  *
  * The second claim is the one 20.4 made structurally and this one makes observably: a
  * palette cannot light the well, because the colour xterm.js is handed for its background
- * is the chrome's and every palette is drawn on it. Fifteen palettes, every chrome, read
+ * is the theme's `--terminal` (spec 048) and every palette is drawn on it. Fifteen palettes, every chrome, read
  * off the viewport xterm painted.
  *
  * What jsdom cannot do, said plainly: it applies no stylesheet — `css` is off in
@@ -39,8 +39,10 @@ import { useWorkspace } from "./lib/store";
 import { CHROMES, PALETTES } from "./design/themes";
 import { isHexColor, relativeLuminance } from "./design/contrast";
 import { toggleScrollback } from "./components/TerminalPane";
+import { installThemeSheet, terminalPainted } from "./design/themesheet.testkit";
 
 beforeAll(() => {
+  installThemeSheet();
   installBrowserGaps();
   setWindowWidth(1440);
   // jsdom does not implement it and xterm calls it when a pane takes focus.
@@ -72,8 +74,12 @@ const TOKENS = /var\(\s*(--[A-Za-z0-9_-]+)/g;
 
 /** What `applyChrome` wrote for a property, read back off the root it wrote it on. */
 function applied(name: string): string {
-  const value = document.documentElement.style.getPropertyValue(name).trim();
-  if (!value) throw new Error(`${name} is not a property applyChrome wrote`);
+  // The chrome's own properties are written inline on the root; the redesign's tokens
+  // (`--terminal`, spec 048) are `theme.css`'s, selected by the root's `dark` class.
+  const value =
+    document.documentElement.style.getPropertyValue(name).trim() ||
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (!value) throw new Error(`${name} is neither a property applyChrome wrote nor a theme token`);
   return value;
 }
 
@@ -120,12 +126,6 @@ function behindTheWell(): Array<{ what: string; colour: string }> {
   return out;
 }
 
-/** `#rrggbb` as jsdom reports a painted colour back. */
-function rgb(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return `rgb(${r}, ${g}, ${b})`;
-}
-
 /**
  * The colour xterm actually painted the well.
  *
@@ -141,12 +141,14 @@ function viewportBackground(): string {
 
 describe("the well against the workspace behind it", () => {
   for (const chrome of CHROMES) {
-    it(`nothing_the_workspace_paints_behind_the_well_reaches_the_floor_${chrome.id}`, async () => {
+    it(`the_well_is_the_terminal_surface_and_the_darkest_thing_in_the_dark_${chrome.id}`, async () => {
       await mountApp();
       act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
 
+      // The pane paints the theme's `--terminal` since spec 048, light under the light
+      // theme and the darkest surface under the dark one; it was the chrome's own well.
       const well = painted(wellElement());
-      expect(well, "the pane paints no well at all").toBe(chrome.tokens.well);
+      expect(well, "the pane paints no well at all").toBe(applied("--terminal"));
 
       const behind = behindTheWell();
       // Two: the fill between panes and the page under the whole workspace. Asserted so
@@ -161,27 +163,20 @@ describe("the well against the workspace behind it", () => {
         chrome.tokens.bg,
       );
 
-      // The floor, at the level of the rendered stack. `chrome.test.ts` holds the same
-      // claim over the token table; this is the half a token table cannot make, because
-      // the surfaces behind the well are chosen by components and one of them painting a
-      // literal near-black would satisfy every ordering in `themes.ts`.
-      const floor = relativeLuminance(chrome.tokens.wellAlt);
-      for (const surface of behind) {
-        expect(
-          relativeLuminance(surface.colour),
-          `${surface.what} paints ${surface.colour}, which is not above the alt-screen ` +
-            `well at ${chrome.tokens.wellAlt}. A program taking the grid drops the pane ` +
-            `to that value, and it can only read as a drop while nothing behind the ` +
-            `pane is already down there.`,
-        ).toBeGreaterThan(floor);
+      // The owner's rule, at the level of the rendered stack: in the dark theme the
+      // terminal is the darkest surface, so everything painted behind it is lighter. The
+      // old floor here was the alt-screen well, which the redesign retired.
+      if (chrome.appearance === "dark") {
+        for (const surface of behind) {
+          expect(
+            relativeLuminance(surface.colour),
+            `${surface.what} paints ${surface.colour}, which is not above the terminal at ${well}.`,
+          ).toBeGreaterThan(relativeLuminance(well!));
+        }
       }
 
-      // And the well is still a *bounded surface* rather than a patch of the page, which
-      // is what the ordering used to be a proxy for and is now said directly. Under
-      // Graphite it is lighter than both surfaces behind it and under Paper darker than
-      // both; what it may not be is equal to either, because a well the colour of what
-      // surrounds it has no edge at all except the hairline, and that hairline is one
-      // pixel of a token somebody could point elsewhere.
+      // And the well is a bounded surface rather than a patch of the page: it may not be
+      // the colour of anything behind it.
       for (const surface of behind) {
         expect(
           surface.colour.toLowerCase(),
@@ -202,10 +197,10 @@ describe("the well against the workspace behind it", () => {
         expect(
           viewportBackground(),
           `${palette.name} moved the well under ${chrome.name}. The background belongs to ` +
-            `the chrome: four of these palettes were drawn for a light page, and a palette ` +
-            `able to carry its own background would put that page in the middle of the ` +
-            `workspace.`,
-        ).toBe(rgb(chrome.tokens.well));
+            `the theme's \`--terminal\`: four of these palettes were drawn for a light page, ` +
+            `and a palette able to carry its own background would put that page in the ` +
+            `middle of the workspace.`,
+        ).toBe(terminalPainted());
       }
     }
   });

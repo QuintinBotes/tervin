@@ -166,25 +166,26 @@ describe("an observed change in the system setting", () => {
     expect(stored.appearance).toBeUndefined();
   });
 
-  it("tells_a_program_the_background_is_dark_even_when_the_chrome_goes_light", () => {
-    // The one place the chrome's own light/dark is the wrong answer, and the reason
-    // `reportColorScheme` measures the well rather than reading `chrome.appearance`.
-    // Paper is a light chrome around a `#141514` well; a TUI told "light" would draw
-    // dark text into a black rectangle.
+  it("tells_a_program_the_background_is_light_when_the_theme_goes_light", () => {
+    // Since spec 048 the terminal is drawn on the theme's `--terminal`, which is light
+    // under the light theme. Telling a TUI "dark" there would have it draw light text on
+    // a light background, which is the failure this report used to prevent in the other
+    // direction when Paper's well was near-black.
     given({ themeSync: true }, "dark");
 
     useWorkspace.getState().observeSystemAppearance("light");
 
     expect(inForce()).toBe(PAPER_CHROME_ID);
-    expect(reported).toEqual([true]);
+    expect(reported).toEqual([false]);
   });
 
-  it("every_chrome_measures_dark_so_the_report_is_a_measurement_and_not_a_constant", () => {
-    // Said out loud because the answer is the same under every chrome today, and a
-    // reader is entitled to ask whether the call is doing anything. It measures the
-    // well: a chrome shipping a light one would change this answer, and `chrome.test.ts`
-    // is what forbids that. Two facts, and the code holds only the first.
-    for (const chrome of CHROMES) expect(wellIsDark(chrome)).toBe(true);
+  it("the_report_follows_each_chrome_so_it_is_not_a_constant", () => {
+    // Both answers occur, so the call is doing something. `theme.test.ts` measures the
+    // two terminal tokens the answer stands for.
+    for (const chrome of CHROMES) {
+      expect(wellIsDark(chrome), chrome.id).toBe(chrome.appearance === "dark");
+    }
+    expect(new Set(CHROMES.map(wellIsDark)).size).toBe(2);
   });
 });
 
@@ -241,8 +242,10 @@ describe("startup", () => {
     expect(inForce()).toBe(PAPER_CHROME_ID);
     // The ordering claim, and the reason the system is read first. Asking afterwards
     // would resolve the chrome against an unobserved system — the one the user goes back
-    // to when sync is off, not the one on screen — for one whole startup.
-    expect(reported).toEqual([true]);
+    // to when sync is off, not the one on screen — for one whole startup. Since spec 048
+    // the two chromes give different answers (Graphite's terminal is dark, Paper's light),
+    // so a report taken before the system was read would be `true` here.
+    expect(reported).toEqual([false]);
   });
 
   it("a_host_that_cannot_answer_leaves_the_chosen_chrome_in_force", async () => {

@@ -257,16 +257,13 @@ describe("the two wells against the chrome around them", () => {
   });
 
   it("both_wells_are_dark_under_every_chrome_including_the_light_one", () => {
-    // What a program asking about its background is told, and the one place the chrome's
-    // own light/dark is the *wrong* answer: Paper is a light chrome with a near-black
-    // well, so a TUI told "light" would draw dark text into a black rectangle.
-    //
-    // Both wells, because `wellIsDark` takes no argument saying which: the program asking
-    // is usually the one about to claim the grid, so the well it is answered about and
-    // the well it will draw on are not the same rectangle. That is only sound while every
-    // well is dark, which is asserted here rather than assumed there.
+    // The old chrome's two well tokens, which the pane rectangle in `base.css` still
+    // paints until phase 8 retires the chromes. They are no longer what a program is told
+    // about its background: since spec 048 xterm draws on the theme's `--terminal`, light
+    // under the light theme, so `wellIsDark` follows the chrome's appearance and
+    // `theme.test.ts` measures the two tokens it stands for.
     for (const chrome of CHROMES) {
-      expect(wellIsDark(chrome)).toBe(true);
+      expect(wellIsDark(chrome)).toBe(chrome.appearance === "dark");
       const properties = written(chrome.id);
       for (const name of ["--tervin-well", "--tervin-well-alt"]) {
         expect(relativeLuminance(properties.get(name)!), `${name} under ${chrome.name}`)

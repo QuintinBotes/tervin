@@ -502,10 +502,11 @@ describe("the reader these measurements come out of", () => {
   });
 
   it("decodes both bundled faces rather than trusting the package metadata", () => {
-    // Three since spec 048 bundled Inter beside Geist and Geist Mono. The sidebar is
-    // measured in Inter since phase 2 redrew it; every other column in this file is still
-    // drawn by the old chrome in the two Geist faces, and moves with its surface.
-    expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(3);
+    // Four since spec 048 bundled Inter beside Geist and Geist Mono (phase 2) and
+    // JetBrains Mono for the terminal (phase 3). The sidebar is measured in Inter; the
+    // terminal's grid is xterm's own measurement and no column here reads JetBrains Mono;
+    // every other column is still drawn by the old chrome in the two Geist faces.
+    expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(4);
     for (const f of FACES.values()) {
       // 1000 for a PostScript-flavoured face, 2048 for a TrueType one. Anything else
       // means the `head` table is being read at the wrong offset.
@@ -1439,7 +1440,7 @@ const TERMINAL_CSS = readFileSync(join(SRC, "surfaces", "terminal", "terminal.cs
   "",
 );
 const BAND_AGENT_CHIP = readFileSync(join(SRC, "surfaces", "terminal", "DefaultAgentChip.tsx"), "utf8");
-const BAND_GIT_CHIP = readFileSync(join(SRC, "surfaces", "terminal", "GitChip.tsx"), "utf8");
+const BAND_READOUTS = readFileSync(join(SRC, "surfaces", "terminal", "Readouts.tsx"), "utf8");
 
 /**
  * What `glow.css` declares for one selector unconditionally, as text.
@@ -1783,12 +1784,13 @@ describe("the sidebar, at the two widths it is drawn at", () => {
  *
  * **This is the top bar's `topBarAtLabelFloors`, cut down to what survived the bar.** The
  * lockup, the pill, the sparkline, the health dot, the bell and the identity were deleted
- * or moved to the sidebar; the default-agent chip and the git chip moved into the Terminal
- * surface's tab band, between the tab strip and the dock chevron, until phase 3's pane
- * header draws both per pane. The arithmetic for those two is the bar's, re-pointed.
+ * or moved to the sidebar; the default-agent chip moved into the Terminal surface's tab
+ * band. Spec 048's phase 3 moved the branch into each pane's header and the inspector
+ * toggle out of the status bar into this band, so the git chip's term is the toggle's now.
  *
- * Both chips draw nothing when they have nothing to say, so this is the *widest* the floor
- * gets and not what it usually is. A floor has to be measured against the worst case.
+ * The agent chip draws nothing when it has nothing to say, and the toggle is always drawn,
+ * so this is the *widest* the floor gets. Background work and the way back are absent at
+ * rest and are prose that gives way, so they are not part of a floor.
  */
 function tabBandAtLabelFloors(): number {
   const control = rung("--text-control");
@@ -1800,12 +1802,6 @@ function tabBandAtLabelFloors(): number {
   // The hairline between two facts inside one control, from the rule that draws it rather
   // than as the 1 it happens to be.
   const hairline = Number(/\n\.ctl-split\s*\{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
-
-  const glyphIn = (source: string, icon: string): number => {
-    const found = new RegExp(`<${icon} size=\\{(\\d+)\\}`).exec(source);
-    if (!found) throw new Error(`${icon} is not drawn at a size this file can read`);
-    return Number(found[1]);
-  };
 
   // The two chevrons, one at each end: a band control holding the library's chevron at
   // the box the icon module draws it in when no size is passed.
@@ -1823,16 +1819,16 @@ function tabBandAtLabelFloors(): number {
   const nameCap = Number(/max-width:\s*(\d+)px/.exec(glowRule(".glow-topbar-agent-name"))![1]);
   const agentChip = bandBox + marker + hairline * 2 + bandGap * 5 + nameCap;
 
-  // The git chip: the branch glyph and the dirty mark, neither of which can elide.
-  const gitChip =
-    bandBox + glyphIn(BAND_GIT_CHIP, "IconBranch") + width(MONO, "[!?]", control) + bandGap * 2;
+  // The inspector toggle, at the longer of its two labels: a band control does not shrink.
+  expect(BAND_READOUTS).toContain('{visible ? "hide inspector" : "show inspector"}');
+  const toggle = bandBox + width(SANS, "hide inspector", control);
 
   // `.terminal-band` declares no gap, so the five children abut.
   expect(/\bgap:/.test(/\n\.terminal-band\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!)).toBe(false);
-  return chevrons + agentChip + gitChip;
+  return chevrons + agentChip + toggle;
 }
 
-describe("the tab band's two chips, which the top bar handed down", () => {
+describe("the tab band's chip and toggle, which the top bar and the status bar handed down", () => {
   /** The last declaration of each property a `glow.css` selector carries. */
   const declarations = (selector: string): Record<string, string> => Object.fromEntries(
     glowRule(selector).split(";").filter((part) => part.includes(":")).map((part) => {
@@ -1854,14 +1850,14 @@ describe("the tab band's two chips, which the top bar handed down", () => {
     expect(declarations(".glow-topbar-runtime")).toMatchObject({ "max-width": "96px", "min-width": "0" });
     expect(declarations(".glow-topbar-agent-name")["max-width"]).toBe("130px");
     expect(declarations(".glow-topbar-model")["max-width"]).toBe("130px");
-    expect(declarations(".glow-topbar-branch")).toMatchObject({ "max-width": "130px", "min-width": "0" });
+    // `.glow-topbar-branch` has no reader since spec 048's phase 3 moved the branch into
+    // each pane's header, where `PaneHeader` elides it; the rule goes with the old sheets.
 
     // A cap on a span that does not truncate is a width the text paints across.
     for (const [source, label] of [
       [BAND_AGENT_CHIP, "glow-topbar-runtime"],
       [BAND_AGENT_CHIP, "glow-topbar-agent-name"],
       [BAND_AGENT_CHIP, "glow-topbar-model"],
-      [BAND_GIT_CHIP, "glow-topbar-branch"],
     ] as const) {
       expect(source, `${label} is no longer worn by a span that truncates`).toMatch(
         new RegExp(`className="(?:[a-z-]+ )*truncate ${label}"`),
@@ -1893,7 +1889,7 @@ describe("the tab band's two chips, which the top bar handed down", () => {
     // lets the branch give way now is the button's own exception and the label's zero
     // floor. Stated so that the sheet's dead rule is not read as the live one.
     for (const wrapper of ["glow-topbar-launch", "glow-topbar-facts"]) {
-      expect(TERMINAL_SURFACE + BAND_AGENT_CHIP + BAND_GIT_CHIP).not.toContain(wrapper);
+      expect(TERMINAL_SURFACE + BAND_AGENT_CHIP).not.toContain(wrapper);
     }
     expect(declarations(".glow-button.is-shrinkable")).toMatchObject({ flex: "0 1 auto", "min-width": "0" });
   });
@@ -1912,7 +1908,6 @@ describe("the tab band's two chips, which the top bar handed down", () => {
     );
     const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
     expect(shrinks(BAND_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
-    expect(shrinks(BAND_GIT_CHIP), "the git chip no longer gives way").toBe(true);
 
     // The strip takes what is left and can go to nothing, and the band can be narrower
     // than its content, which is what lets the column it is in be narrower than the tabs.
@@ -1921,12 +1916,13 @@ describe("the tab band's two chips, which the top bar handed down", () => {
     expect(strip).toMatch(/min-width:\s*0;/);
     expect(/\n\.terminal-band\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!).toMatch(/min-width:\s*0;/);
 
-    // The order the band draws them in: a chevron, the strip, the two chips, a chevron.
+    // The order the band draws them in: a chevron, the strip, background work, the way
+    // back, the inspector toggle, the agent chip, a chevron.
     expect(
-      /\{threadsToggle\}[\s\S]*?className="terminal-band-strip"[\s\S]*?<DefaultAgentChip keymap=\{keymap\} \/>\s*<GitChip \/>\s*\{dockToggle\}/.test(
+      /\{threadsToggle\}[\s\S]*?className="terminal-band-strip"[\s\S]*?<BackgroundTasks \/>\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*<DefaultAgentChip keymap=\{keymap\} \/>\s*\{dockToggle\}/.test(
         TERMINAL_SURFACE,
       ),
-      "the tab band no longer draws a chevron, the strip, the two chips and a chevron",
+      "the tab band no longer draws a chevron, the strip, its three controls, the chip and a chevron",
     ).toBe(true);
   });
 
@@ -1941,10 +1937,11 @@ describe("the tab band's two chips, which the top bar handed down", () => {
         `${MIN_WINDOW}px window leaves the centre column ${centre}px`,
     ).toBeLessThanOrEqual(centre);
 
-    // **A measured figure and not a bound that is met.** The Terminal surface opens with a
-    // Threads column and a dock beside the well, both fixed widths, and `store.ts` opens
-    // both. Beside them the centre column at the minimum window is narrower than the
-    // band's rigid content, with both chips drawn and a model named: the chips cannot go
+    // **A measured figure and not a bound that is met.** The Terminal surface can draw a
+    // Threads column and a dock beside the well, both fixed widths; both are closed by
+    // default since spec 048 (T054), and this is what a person gets by opening them.
+    // Beside them the centre column at the minimum window is narrower than the
+    // band's rigid content, with the chip and the toggle drawn and a model named: they cannot go
     // below this floor, so the band is wider than its column and the strip has nothing.
     // Asserted in the direction it measures so the number is in the tree. Fitting it is a
     // decision about product code, which this file does not make.
@@ -1982,169 +1979,48 @@ function openingTag(source: string, testid: string): string {
   throw new Error(`the tag holding ${testid} is never closed`);
 }
 
-describe("the status bar under the well, at the narrowest window the config permits", () => {
+describe("the pane header, which holds what the status bar under the well held", () => {
   /**
-   * What the band says about an ordinary workspace with one agent running: where the shell
-   * is, what the branch is, how the agents stand, which disclosure level is in force, the
-   * session's mode and model, what the Thread is doing, and what it has cost. Every one of
-   * these is drawn from a real field; none is a worst case.
+   * **The successor of "the status bar under the well, at the narrowest window".** That
+   * band measured an ordinary busy workspace (`55.64`px over beside the explorer at 900) and
+   * held that every rigid field fitted. Spec 048's phase 3 removed the band: each pane's
+   * facts are in its own header and the readouts are drawn there only while quiet chrome is
+   * off. What is held now is the shape that makes a too-narrow header safe, which is that
+   * every field that can be any length elides and says itself whole in a title, and the two
+   * controls do not shrink. No width is measured: the header is per pane, and a figure for
+   * one pane in a split is not one anybody has asked for yet.
    */
-  const BUSY = [
-    "zsh · ~/Projects/tervin",
-    "main ↑2 ↓1",
-    "3 running · 2 waiting",
-    "Guided",
-    "default",
-    "claude-sonnet-4-5",
-    "waiting for approval",
-    "12.4k tok · $0.42",
-    // **The three the band gained on 2026-09-19, and the reason this list is a liability.**
-    // It is a hand-written picture of what the strip draws, and the strip is a component —
-    // so a field added there and not here leaves this attesting that the band fits at the
-    // minimum window while measuring a band the product stopped drawing. It did exactly
-    // that for the hour between `system_load` landing and this line.
-    //
-    // `node` and `pnpm` are the toolchain readout and the isolation tier is the composer's
-    // consequence moved here, which is where `Tervin.dc.html:638` puts it. The versions are
-    // the widest settled form rather than the narrowest, because a band that fits only a
-    // short answer does not fit.
-    "node v22.11.0",
-    "pnpm 10.32.1",
-    "Project directory",
-  ];
+  const HEADER = readFileSync(join(SRC, "design", "tervin", "PaneHeader.tsx"), "utf8");
 
-  /**
-   * The fields that cannot shrink, which is the set that decides whether anything overlaps.
-   *
-   * A measurement ellipsed is not a shortened measurement — `CPU 5…` is five per cent and
-   * fifty per cent written the same way — so the figures and the versions hold their width
-   * and the prose beside them gives way. That rule is `statusbar.dom.test.tsx`'s
-   * `a_resting_figure_holds_its_width_so_a_measurement_is_never_ellipsed` and the same
-   * argument at the toolchain fields.
-   *
-   * **It is also the set that produced a real overlap.** While the load figures were rigid
-   * inside a wrapper that was not, `RAM 65%` was drawn 13.8px under the inspector button.
-   * Rigid children in a shrinking parent is the shape of that defect, and this list is what
-   * a future one would be caught by.
-   */
-  const RIGID = ["node v22.11.0", "pnpm 10.32.1", "CPU 34%", "RAM 41%"];
-
-  const STATUS_BAR = readFileSync(join(SRC, "surfaces", "terminal", "StatusBar.tsx"), "utf8");
-
-  it("truncates its prose from the minimum window up and never squeezes a field that cannot shrink", () => {
-    // **The claim the rail changed, and the re-reading it asked for.** The rail's
-    // predecessor was a footer running the whole width of the window, and the assertion
-    // there was that an ordinary workspace *cannot* fit at the minimum: 927.95px of slots
-    // into 720. The minimum is 1280 now, so the same eight fields fit with room to spare,
-    // and the note on that assertion said to re-read the argument rather than delete it if
-    // it ever stopped being true.
-    //
-    // Re-read, it is this. The band is under the *centre column* rather than across the
-    // window, so what it has is the window less the rail, less the surface's own inset, and
-    // less whatever else stands between the window edge and the well: the file explorer
-    // and a vertical tab strip, both switches in Settings. With neither it fits. With the
-    // explorer open at the width it opens at it does not, and that is one checkbox away
-    // from the default.
-    //
-    // So the truncation is still load-bearing and the reason has moved: it is not that the
-    // window is small, it is that the band shares its width with the two columns beside the
-    // well. The box is `height: var(--h-28)`, so a `<span>` that wrapped to its longest
-    // word would paint over the terminal above it.
-    //
-    // **Re-read a second time on 2026-09-19, because it stopped being true again.** The band
-    // gained `node`, `pnpm` and the isolation tier, and an ordinary busy workspace is now
-    // 1196.88px into the 1188.00px a bare minimum window leaves. It no longer fits *even
-    // with nothing beside the well*.
-    //
-    // That is not a regression to undo, and the note above is why: the argument was always
-    // that truncation carries this band, and what changed is only how early it starts. What
-    // has to hold instead — and is the claim that actually prevents a defect — is that the
-    // fields which *cannot* shrink still fit, because a rigid field in a band too small for
-    // it does not truncate, it overlaps its neighbour. That already happened once.
-    //
-    // **Re-read a third time for spec 048, and this time one half does not hold.** The
-    // minimum is 900 and the sidebar there is the 64px rail, so a bare window leaves the
-    // band 808px: the prose truncates sooner, which is the argument above again, and the
-    // rigid fields are 537.64px and still fit. They do not fit beside the explorer at the
-    // 320px it opens at, which leaves 482px. So the claim is split the way the well's
-    // eighty-column claims are: the rigid fields fit beside the explorer at its 180px floor,
-    // and beside the explorer as it opens they are over by an exact, stated figure. That is
-    // a finding, not a layout this phase defends: it needs quiet chrome switched off, the
-    // explorer switched on and the narrowest window together, and phase 3 (T053) moves
-    // every one of these fields out of the band into the pane header. `seen.md` names it.
-    const gap = sp(7);
-    const padding = sp(5) * 2;
-    // The sidebar, which at the minimum window is the rail whatever was chosen. It was the
-    // old rail's width out of `glow.css` until spec 048 replaced the rail.
-    const rail = SIDEBAR_W.rail;
-    const toggle = glowBoxOf(".glow-button.is-band") + width(SANS, "show inspector", META);
-    const slots = BUSY.reduce((total, slot) => total + width(SANS, slot, META), 0);
-    const band = padding + slots + gap * BUSY.length + toggle;
-    const bare = MIN_WINDOW - rail - rung("--surface-pad") * 2;
-    // The explorer at the width it opens at, `listColumnWidth`'s own default, read out of
-    // the store rather than written here: plus its 1px rule and the 5px handle. The floor
-    // it can be dragged to is 180 and the band fits beside that; what decides this is the
-    // width somebody actually gets when they switch the column on.
-    const listColumn = Number(
-      /listColumnWidth: (\d+),/.exec(readFileSync(join(SRC, "lib", "store.ts"), "utf8"))![1],
-    );
-    const withExplorer = bare - (listColumn + 6);
-    const withExplorerAtItsFloor = bare - (180 + 6);
-
-    const rigid =
-      padding + toggle + RIGID.reduce((t, slot) => t + width(SANS, slot, META), 0) + gap * BUSY.length;
-
-    expect(
-      band,
-      `an ordinary running workspace measures ${band.toFixed(2)}px of band into the ` +
-        `${bare.toFixed(2)}px a ${MIN_WINDOW}px window leaves beside the rail, so the ` +
-        `prose in it truncates from the minimum window up rather than only once a column ` +
-        `opens`,
-    ).toBeGreaterThan(bare);
-
-    // The claim that stops a rigid field being drawn over its neighbour: everything that
-    // cannot shrink fits with the explorer open as well, which is the narrowest the band
-    // is asked to be by the columns this sum counts. The Terminal surface's own Threads
-    // column and dock stand beside it too and are measured in the well's section.
-    expect(
-      rigid,
-      `the fields that cannot shrink measure ${rigid.toFixed(2)}px, and the band is only ` +
-        `${withExplorerAtItsFloor.toFixed(2)}px wide with the file explorer at its floor — a ` +
-        `rigid field in a band too small for it overlaps rather than truncating`,
-    ).toBeLessThanOrEqual(withExplorerAtItsFloor);
-    expect(
-      Number((rigid - withExplorer).toFixed(2)),
-      "how far the rigid fields are over the band beside the explorer as it opens, at 900",
-    ).toBe(55.64);
-    expect(
-      band,
-      `and ${withExplorer.toFixed(2)}px once the file explorer is open at the ` +
-        `${listColumn}px it opens at, which is why every field below truncates`,
-    ).toBeGreaterThan(withExplorer);
+  it("elides_the_directory_and_the_branch_and_keeps_its_two_controls_whole", () => {
+    for (const id of ["pane-head-where", "pane-head-branch"]) {
+      const tag = openingTag(HEADER, id);
+      expect(tag, `${id} gives way`).toMatch(/min-w-0/);
+      expect(tag, `${id} has nothing to read the whole value from`).toMatch(/title=/);
+    }
+    expect(HEADER).toMatch(/<span className="overflow-hidden text-ellipsis">\{branch\.name\}/);
+    for (const id of ["pane-head-split", "pane-head-close"]) {
+      expect(HEADER.slice(HEADER.indexOf(`data-testid="${id}"`))).toMatch(/className="[^"]*shrink-0/);
+    }
+    // One line at every width, so nothing wraps over the grid's first row.
+    expect(HEADER).toMatch(/h-\[34px\][^"]*overflow-hidden[^"]*whitespace-nowrap/);
   });
 
-  it("truncates every field it draws, and every truncated field says the whole thing somewhere", () => {
-    // Found by test id, because that is what each field is identified by and one added
-    // without one is invisible to the band's own tests too. The `title` half is the honesty
-    // half: an ellipsis is only a fair signal where the value is reachable.
-    const slots = [...STATUS_BAR.matchAll(/data-testid="(bar-[a-z-]+)"/g)].map(([, id]) => id!);
-    expect(slots.length, "the band's fields are unreadable").toBeGreaterThan(8);
+  it("truncates every readout it draws, and every truncated readout says the whole thing somewhere", () => {
+    const slots = [...BAND_READOUTS.matchAll(/data-testid="(bar-[a-z-]+)"/g)].map(([, id]) => id!);
+    expect(slots.length, "the readouts are unreadable").toBeGreaterThan(5);
 
     for (const id of slots) {
       // The two controls rather than fields: the toggle and the way back are `flex: 0 0
-      // auto` on purpose, so the text around them gives way and the things that can be
-      // pressed do not. The refusal is a sentence that appears after a press and wraps.
+      // auto` on purpose. The refusal is a sentence that appears after a press and wraps.
       if (id === "bar-inspector" || id === "bar-inspector-refusal" || id === "bar-return") {
         continue;
       }
-      const tag = openingTag(STATUS_BAR, id);
+      const tag = openingTag(BAND_READOUTS, id);
       expect(tag, `${id} does not truncate`).toMatch(/truncate/);
       expect(tag, `${id} truncates with no title to read the whole value from`).toMatch(
         /title=/,
       );
-      // And a title that is *sometimes* absent is the same defect in the state that
-      // matters: `title={x ?? undefined}` draws no tooltip exactly when the value is the
-      // unusual one.
       expect(
         tag,
         `${id}'s title falls through to undefined, so the field is truncated with no ` +
@@ -2214,7 +2090,7 @@ function cellWidthPerFontPx(): number {
  * The two columns the Terminal surface draws beside the well, and whether it opens on them.
  *
  * The Threads column and the dock are fixed widths in `useTerminalSurface.ts` and both are
- * open in `store.ts`'s initial state. Neither is in `App.tsx`'s `inspectorMinWidth` and
+ * closed in `store.ts`'s initial state since spec 048's phase 3. Neither is in `App.tsx`'s `inspectorMinWidth` and
  * neither was in this file's arithmetic before spec 048, so every well count here is of a
  * well with both closed unless it says otherwise.
  */
@@ -2224,11 +2100,11 @@ function terminalColumns(): { threads: number; dock: number } {
   const dock = /export const DOCK_WIDTH = (\d+);/.exec(hook);
   if (!threads || !dock) throw new Error("useTerminalSurface.ts declares no column widths");
   const store = readFileSync(join(SRC, "lib", "store.ts"), "utf8");
-  expect(store, "the Terminal surface no longer opens on its Threads column").toMatch(
-    /\n {2}threadsColumnOpen: true,/,
+  expect(store, "the Terminal surface opens on its Threads column again").toMatch(
+    /\n {2}threadsColumnOpen: false,/,
   );
-  expect(store, "the Terminal surface no longer opens on its dock").toMatch(
-    /\n {2}graphDockOpen: true,/,
+  expect(store, "the Terminal surface opens on its dock again").toMatch(
+    /\n {2}graphDockOpen: false,/,
   );
   return { threads: Number(threads[1]), dock: Number(dock[1]) };
 }
@@ -2321,16 +2197,12 @@ describe("the terminal well at the narrowest window the config permits", () => {
     });
   });
 
-  it("opens_on_a_threads_column_and_a_dock_that_take_the_well_under_eighty_at_the_minimum_and_at_the_default_window", () => {
-    // **A finding stated as a measurement, not a claim that the layout is right.** The
-    // Terminal surface opens with a Threads column and a dock beside the well, and this
-    // file's arithmetic has never counted either: at the 1280 minimum the same sum already
-    // came out under eighty with both open and nothing here said so. The eighty-column
-    // claim above is therefore about a well with both closed, and this is what the
-    // product draws before anybody has closed anything.
-    //
-    // Exact figures for the reason the test above gives. If the columns learn to close
-    // below a width, this is the assertion to turn round.
+  it("closes_the_threads_column_and_the_dock_by_default_because_open_they_take_the_well_under_eighty", () => {
+    // **This was `opens_on_a_threads_column_and_a_dock_that_take_the_well_under_eighty_…`,
+    // a finding stated as a measurement**, and spec 048's phase 3 (T054) acted on it: both
+    // columns are closed when the Terminal opens (`terminalColumns` above reads the store),
+    // so the eighty-column claim above is about the well the product opens on. These are
+    // the figures somebody gets by opening them, which is still their choice.
     const opensAt = Number(/"width"\s*:\s*(\d+)/.exec(
       readFileSync(join(REPO, "crates", "tervin-app", "tauri.conf.json"), "utf8"),
     )![1]);

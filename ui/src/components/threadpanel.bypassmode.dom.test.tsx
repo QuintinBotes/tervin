@@ -17,8 +17,9 @@
  * kind of quiet wrongness the honesty rule exists to stop.
  *
  * Spec 20's exit names two surfaces — the cycle and the status rail — and this file
- * covers both. It meets the criterion on one of them and knowingly departs from it on
- * the other: the rail reports a bypass mode the agent says it is *already* in, because
+ * covers both. The rail's successor is the pane header, which reads the mode through
+ * `modeOf`. It meets the criterion on one of them and knowingly departs from it on
+ * the other: the header reports a bypass mode the agent says it is *already* in, because
  * hiding that would be the honesty rule pointed backwards. The last describe block is
  * the argument and the tests for it.
  *
@@ -30,7 +31,7 @@ import { cleanup, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { ThreadPanel } from "./ThreadPanel";
-import { StatusBar } from "../surfaces/terminal/StatusBar";
+import { modeOf } from "../surfaces/terminal/panefacts";
 
 const THREAD = "thr_bypass";
 
@@ -99,10 +100,6 @@ beforeEach(() => {
     activeEffort: "",
     activeMode: "",
     activeCwd: null,
-    // The status bar draws under the Terminal well and nowhere else, so the surface is
-    // part of the fixture: on any other surface it renders nothing and the two claims
-    // below would be about an absent band rather than about the word it draws.
-    surface: "terminal",
   });
 });
 
@@ -196,7 +193,7 @@ describe("the mode picker, given a runtime that offers a bypass mode", () => {
  * do what that sentence says.
  *
  * Spec 20's exit reads "asserts the mode never appears in the cycle or the status rail".
- * The cycle is above and holds. **The rail deliberately does not**, and the deviation is
+ * The cycle is above and holds. **The report deliberately does not**, and the deviation is
  * recorded here rather than quietly satisfied, because satisfying it would be the wrong
  * change:
  *
@@ -205,50 +202,37 @@ describe("the mode picker, given a runtime that offers a bypass mode", () => {
  *    the stated ground that "refusing to offer a mode and refusing to report the agent's
  *    own state are different things, and the second one would hide the very fact that
  *    matters most".
- *  - `StatusBar` resolves `permission_mode` through the listed modes and falls back to
- *    the runtime's own id, so an agent sitting in `bypassPermissions` renders that word.
+ *  - `modeOf` resolves `permission_mode` through the listed modes and falls back to
+ *    the runtime's own id, so an agent sitting in `bypassPermissions` is reported under
+ *    that word, and the pane header's agent tooltip says `Mode: bypassPermissions`
+ *    (`app.panefacts.dom.test.tsx` holds the tooltip).
  *
  * An agent that is running without permission checks is the single most important thing
- * the workspace can tell someone. A band that blanked it would leave the session looking
+ * the workspace can tell someone. A header that blanked it would leave the session looking
  * like any other while every check was off, Tervin claiming a gate it does not have, which
  * is the honesty rule inverted. So the exit criterion is met for the control that
  * *sets* a mode and knowingly not met for the slot that *reports* one, and the tests
  * below are what stop that distinction from being re-litigated or lost.
  */
-describe("the status bar, given a session already in a bypass mode", () => {
+describe("the mode reading, given a session already in a bypass mode", () => {
   it("names the bypass mode the agent reported rather than hiding it", () => {
     const threadInfo = info(
       [{ id: "default", name: "Default" } as api.SessionMode],
       "bypassPermissions",
     );
-    useWorkspace.setState({
-      threads: { [THREAD]: thread(threadInfo) },
-      activeThreadId: THREAD,
-    });
-
-    const { container } = render(<StatusBar />);
-    const mode = container.querySelector('[data-testid="bar-mode"]');
-
-    // Verbatim, and specifically *not* renamed to something softer: the band has no
+    // Verbatim, and specifically *not* renamed to something softer: the header has no
     // room for a qualification, so the runtime's own word is the only honest one.
-    expect(mode?.textContent).toBe("bypassPermissions");
+    expect(modeOf(thread(threadInfo))?.name).toBe("bypassPermissions");
   });
 
   it("still says nothing about a mode no session is in", () => {
     // The complement, so the test above is about the reported mode rather than about
     // the word appearing anywhere. A workspace whose agent is in `default` must not
     // carry the word at all.
-    useWorkspace.setState({
-      threads: {
-        [THREAD]: thread(
-          info([{ id: "default", name: "Default" } as api.SessionMode], "default"),
-        ),
-      },
-      activeThreadId: THREAD,
-    });
+    const mode = modeOf(
+      thread(info([{ id: "default", name: "Default" } as api.SessionMode], "default")),
+    );
 
-    const { container } = render(<StatusBar />);
-
-    expect(container.textContent).not.toContain("bypass");
+    expect(`${mode?.name} ${mode?.description}`.toLowerCase()).not.toContain("bypass");
   });
 });
