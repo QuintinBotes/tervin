@@ -119,6 +119,18 @@ describe("switching the chrome", () => {
     // And the wells really are three distinct colours, so the repaint above could have
     // been observed rather than being three comparisons against one value.
     expect(new Set(CHROMES.map((c) => c.tokens.well)).size).toBe(CHROMES.length);
+
+    // **One class does change, and it is on the root, which `drawnWith` does not read.**
+    // Since spec 048 `applyChrome` puts `dark` on the document element under a dark
+    // chrome, because that class is how the redrawn components' theme is selected. It is
+    // the one class a switch may move, it is not a component's, and it is asserted here
+    // so that "no class" above is read as "no component's class" rather than as untrue.
+    for (const chrome of CHROMES) {
+      act(() => useWorkspace.getState().setAppearance({ chromeId: chrome.id }));
+      expect([...document.documentElement.classList], chrome.name).toEqual(
+        chrome.appearance === "dark" ? ["dark"] : [],
+      );
+    }
   });
 
   it("repaints_the_root_rather_than_only_moving_the_stored_id", async () => {

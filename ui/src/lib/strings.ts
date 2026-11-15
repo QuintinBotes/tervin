@@ -2132,6 +2132,22 @@ export const STRINGS = {
   "tasks.background.running": "{n} running",
   "tasks.reindex.why": "Replaces the index @path completion and file search read.",
   "tasks.reindex.failed": "The file index could not be rebuilt: {error}",
+
+  // The words `StateGlyph` pairs with its glyphs (spec 048). A state is never a colour
+  // alone, so each of these is half of how the state is said.
+  "glyph.running": "Running",
+  "glyph.waitingApproval": "Waiting for approval",
+  "glyph.waitingAnswer": "Waiting for an answer",
+  "glyph.observed": "Observed",
+  "glyph.finished": "Finished",
+  "glyph.failed": "Failed",
+  "glyph.stopped": "Stopped",
+  "glyph.exit": "exit {code}",
+  "glyph.notReviewed": "Not reviewed",
+  "glyph.accepted": "Accepted",
+  "glyph.found": "Found",
+  "glyph.notFound": "Not found",
+  "glyph.couldNotCheck": "Could not check",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

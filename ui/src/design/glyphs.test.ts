@@ -453,8 +453,12 @@ describe("the cmap this test reads out of the bundled files", () => {
       expect(covered.has(0xffff), `${family} reports U+FFFF as covered`).toBe(false);
     }
 
+    // Three since spec 048 bundled Inter. The inventory below still says which of the two
+    // Geist faces draws each character, because the old chrome is what draws them today;
+    // what Inter's latin subset lacks (the key-cap modifiers, as with Geist) is a question
+    // for the first phase that sets a key cap in it.
     expect(FACES.size, "fonts.css bundles a family this test does not know about")
-      .toBe(2);
+      .toBe(3);
   });
 });
 

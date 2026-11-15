@@ -22,7 +22,6 @@ import { Pill } from "../../design/glow/Pill";
 import { Sparkline } from "../../design/glow/Sparkline";
 import { IconPlus, RoleTile } from "../../design/glow/icons";
 import { SPARK_H, SPARK_W, useThreads } from "./useThreads";
-import "./terminal.css";
 
 export function ThreadsColumn() {
   const threads = useThreads();

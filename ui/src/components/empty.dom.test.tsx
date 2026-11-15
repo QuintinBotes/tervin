@@ -1388,6 +1388,23 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "components/UniversalSearch.tsx": { sites: true },
   "components/Workflows.tsx": { sites: true },
   "components/WorkspaceDirectory.tsx": { sites: true },
+  // The stock shadcn components spec 048 vendors, by name, so one added later fails here
+  // until somebody says the same of it.
+  ...Object.fromEntries(
+    [
+      "badge", "button", "card", "dialog", "dropdown-menu", "input", "kbd", "resizable",
+      "scroll-area", "select", "separator", "sidebar", "switch", "tabs", "toggle-group",
+      "toggle", "tooltip",
+    ].map((name) => [
+      `components/ui/${name}.tsx`,
+      {
+        sites: false,
+        because:
+          "A stock primitive: it draws the children it is handed and has no list of its " +
+          "own that could be empty. The surface composing it owns that sentence.",
+      },
+    ]),
+  ),
 };
 
 describe("every empty state in the product is enumerated", () => {

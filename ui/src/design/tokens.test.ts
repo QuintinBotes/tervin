@@ -38,6 +38,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REDESIGN_SHEETS } from "./redrawn";
 
 const SRC = join(new URL("./", import.meta.url).pathname, "..");
 
@@ -79,6 +80,8 @@ interface Audit {
   /** Property name to the files that read it. */
   used: Map<string, Set<string>>;
   defined: Set<string>;
+  /** Names the redesign's own sheets define (`redrawn.ts`), which Tailwind reads. */
+  themed: Set<string>;
   /** `file: name` for every name a template literal can assemble at runtime. */
   interpolated: string[];
   fileCount: number;
@@ -247,6 +250,7 @@ function walk(dir: string, out: string[] = []): string[] {
 function audit(): Audit {
   const used = new Map<string, Set<string>>();
   const defined = new Set<string>();
+  const themed = new Set<string>();
   const interpolated: string[] = [];
   const files = walk(SRC);
 
@@ -289,7 +293,11 @@ function audit(): Audit {
     }
 
     if (file.endsWith(".css")) {
-      for (const [, name] of text.matchAll(CSS_DEFINITION)) defined.add(name!);
+      // The redesign's own sheets define names Tailwind reads at build time, through no
+      // `var()` this scan can see. They resolve a read like any other definition, and
+      // they are kept out of the unread report below, which is about `base.css`.
+      const into = REDESIGN_SHEETS.includes(short) ? themed : defined;
+      for (const [, name] of text.matchAll(CSS_DEFINITION)) into.add(name!);
     } else {
       // Two capture groups, one per arm of the alternation, and exactly one of them is
       // set on any given match.
@@ -297,15 +305,15 @@ function audit(): Audit {
     }
   }
 
-  return { used, defined, interpolated, fileCount: files.length };
+  return { used, defined, themed, interpolated, fileCount: files.length };
 }
 
 describe("the design tokens the interface reads", () => {
-  const { used, defined, interpolated, fileCount } = audit();
+  const { used, defined, themed, interpolated, fileCount } = audit();
 
   it("resolves every property name a surface reads", () => {
     const undefinedNames = [...used.entries()]
-      .filter(([name]) => !defined.has(name))
+      .filter(([name]) => !defined.has(name) && !themed.has(name))
       .map(([name, readers]) => `${name} — read by ${[...readers].sort().join(", ")}`)
       .sort();
 

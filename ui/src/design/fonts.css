@@ -145,3 +145,55 @@
   src: url("@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2")
     format("woff2");
 }
+
+/*
+ * Inter, the face the redrawn interface is set in (spec 048).
+ *
+ * Bundled by the same mechanism and for the same reason as Geist above: latin subset,
+ * upright, woff2, by package path, nothing fetched. Nothing the old chrome draws reads it;
+ * its one reader is Tailwind's `--font-sans` in `theme.css`, so until a redrawn surface
+ * is mounted these four files are declared and not yet fetched by any element.
+ *
+ * Four weights, which are the four the design pack's screens load. They are not derived
+ * from the sources the way Geist's are, because a weight written as a Tailwind class is
+ * not a declaration `fonts.test.ts` can read; the test reads the pack's own list instead.
+ *
+ * SIL Open Font License 1.1, which permits bundling with software. The licence text as it
+ * came in `@fontsource/inter` 5.3.0 is kept in `licenses/Inter-OFL-1.1.txt`.
+ *
+ * JetBrains Mono, the design's terminal face, is deliberately not here yet. Under its own
+ * family name the stored terminal font stack would resolve to it on any machine without
+ * the fonts ahead of it in that stack, and xterm.js measures and caches glyphs before a
+ * web font has loaded. It arrives with the terminal's own phase, which can wait for it.
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-400-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-500-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-600-normal.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("@fontsource/inter/files/inter-latin-700-normal.woff2") format("woff2");
+}

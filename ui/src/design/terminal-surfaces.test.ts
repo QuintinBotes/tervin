@@ -129,6 +129,8 @@ const CHROME_ROOT = ((): Map<string, string> => {
     const recorder = {
       style: { setProperty: (k: string, v: string) => void seen.set(k, v) },
       dataset: {} as Record<string, string>,
+      // `applyChrome` also sets the `dark` class (spec 048); a recorder has no classes to set.
+      classList: { toggle: () => false },
     };
     applyChrome(chrome, recorder as unknown as HTMLElement);
     return seen;

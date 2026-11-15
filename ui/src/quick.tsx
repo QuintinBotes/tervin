@@ -18,7 +18,8 @@
 import React, { useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import "./design/fonts.css";
-import "./design/base.css";
+import "./design/tailwind.css";
+import "./design/legacy.css";
 import { TerminalPane } from "./components/TerminalPane";
 import { activeChromeId, useWorkspace, type Pane } from "./lib/store";
 import { applyChrome, findChrome } from "./design/themes";

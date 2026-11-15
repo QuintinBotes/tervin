@@ -999,6 +999,8 @@ describe("the chrome's text at the size it is drawn", () => {
     const recorder = {
       style: { setProperty: (k: string, v: string) => void written.set(k, v) },
       dataset: {} as Record<string, string>,
+      // `applyChrome` also sets the `dark` class (spec 048); a recorder has no classes to set.
+      classList: { toggle: () => false },
     };
     applyChrome(chrome, recorder as unknown as HTMLElement);
     return written;

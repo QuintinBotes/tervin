@@ -552,6 +552,10 @@ that named a bundled face would draw its letter in one typeface and its modifier
 take the system mono face whole instead. All other machine text, the terminal included, renders in
 the mono stack from Settings, which Tervin does not bundle.
 
+The interface being redrawn under spec 048 is set in **Inter** (fallback system-ui), at a 14px base
+and never under 12px. It is bundled beside the two above and read by nothing the old chrome draws:
+its one reader is Tailwind's `--font-sans`, so a surface is in it from the phase that redraws it.
+
 | Size | Weight | Use |
 |---|---|---|
 | 22px | 600 | Surface title: one per surface, and the largest text on the page |
@@ -1352,10 +1356,12 @@ undoes it.
 The shipped app bundles **Geist** for the interface and **Geist Mono** for event tags and section
 labels, as `woff2` taken from `@fontsource/geist-sans` and `@fontsource/geist-mono`: the latin
 subset only, upright only, Sans at 400, 500, 600 and 700 and Mono at 400, one face for each weight
-something in `ui/src` renders and none for a weight nothing asks for.
-That is five `@font-face` rules, declared in
+something in `ui/src` renders and none for a weight nothing asks for. Beside them is **Inter**, from
+`@fontsource/inter` in the same subset, at 400, 500, 600 and 700: the four weights the screens of
+spec 048 were drawn with, for the surfaces that spec redraws.
+That is nine `@font-face` rules, declared in
 [`ui/src/design/fonts.css`](../ui/src/design/fonts.css) with the reason for each choice written above it.
-The built stylesheet fetches those five files from `/assets` and nothing else: the Tauri CSP allows
+The built stylesheet fetches those nine files from `/assets` and nothing else: the Tauri CSP allows
 `font-src 'self' data:` only, and a desktop tool must not depend on a network round-trip to render
 its first frame.
 

@@ -2070,6 +2070,9 @@ export function applyChrome(c: ChromeTheme, root: HTMLElement = document.documen
 
   root.dataset.appearance = c.appearance;
   root.style.colorScheme = c.appearance;
+  // The redrawn components (spec 048) read `theme.css`, whose dark tokens sit under
+  // `.dark`. They follow this picker until the Theme setting replaces it in phase 6.
+  root.classList.toggle("dark", c.appearance === "dark");
 }
 
 /**

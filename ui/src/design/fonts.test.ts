@@ -52,6 +52,7 @@ const REPO = join(SRC, "..", "..");
 
 const FONTS_CSS = readFileSync(join(DESIGN, "fonts.css"), "utf8");
 const BASE_CSS = readFileSync(join(DESIGN, "base.css"), "utf8");
+const THEME_CSS = readFileSync(join(DESIGN, "theme.css"), "utf8");
 
 const require_ = createRequire(join(DESIGN, "fonts.test.ts"));
 
@@ -130,7 +131,14 @@ describe("the typefaces the chrome names", () => {
     // system, not a claim that Tervin ships JetBrains Mono — a different kind of
     // sentence from the one that broke.
     const bundled = new Set(FACES.map((face) => face.family));
+    // `--font-sans` is the redrawn interface's stack (spec 048), declared in `theme.css`
+    // for Tailwind. It is held to the same rule from the day it was written.
+    const sans = /--font-sans\s*:\s*([^;]+);/.exec(THEME_CSS.replace(/\/\*[\s\S]*?\*\//g, ""));
+    expect(sans, "theme.css declares no --font-sans").not.toBeNull();
+    expect(namedFamilies(sans![1]!)[0]).toBe("Inter");
+
     const claimed = [
+      ...namedFamilies(sans![1]!),
       ...namedFamilies(declared("--font-ui")),
       ...namedFamilies(declared("--font-meta")),
       // `--font-keycap` names only generics today, on purpose — see base.css. It is
@@ -260,6 +268,25 @@ describe("the font files this repository bundles", () => {
     ).toEqual([...rendered].sort());
   });
 
+  it("bundles_the_inter_weights_the_design_pack_draws_with_and_no_other", () => {
+    // Inter is the redrawn interface's face (spec 048). Its weights cannot be derived the
+    // way Geist's are above, because a Tailwind class (`font-medium`) is not a
+    // `font-weight` declaration this scan can read. The authority is the design pack: the
+    // weights its screens load are the weights the screens were drawn with.
+    const screen = readFileSync(
+      join(REPO, "specs", "048-redesign-shadcn", "design", "screens", "Main.html"),
+      "utf8",
+    );
+    const asked = /family=Inter:wght@([\d;]+)/.exec(screen);
+    expect(asked, "the design pack's Main.html no longer says which Inter weights it loads")
+      .not.toBeNull();
+
+    const inter = FACES.filter((face) => face.family === "Inter")
+      .map((face) => face.weight)
+      .sort();
+    expect(inter).toEqual(asked![1]!.split(";").map(Number).sort());
+  });
+
   it("bundles one weight of the meta face, because both its readers ask for one", () => {
     const mono = FACES.filter((face) => face.family === "Geist Mono");
     expect(mono.map((face) => face.weight)).toEqual([400]);
@@ -362,7 +389,10 @@ describe("the claim docs/DESIGN.md makes about them", () => {
     // satisfy both sets above and make the count wrong. The sentence is read in the
     // shape it is written in; if it is reworded, this throws rather than passing
     // over a claim it can no longer find.
-    const spelled = ["no", "one", "two", "three", "four", "five", "six", "seven"];
+    const spelled = [
+      "no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+      "eleven",
+    ];
     const counted = /\b(\w+) `@font-face` rules\b/.exec(FONTS);
     expect(counted, "the fonts section no longer states an @font-face rule count")
       .not.toBeNull();
@@ -385,31 +415,28 @@ describe("the claim docs/DESIGN.md makes about them", () => {
     ).toEqual([...new Set(FACES.map((face) => face.weight))].sort());
   });
 
-  it("names Inter and JetBrains Mono nowhere at all", () => {
-    // Three families this document once claimed for the app while the app had none of
-    // them. **Geist has come off this list, which is what the rule was for.** It was
-    // forbidden here because it was named in a specification and shipped by nobody; it is
-    // bundled in `design/fonts.css` now, so the claim follows the thing working and the
-    // document is free to say it. The other two are still absent and still forbidden.
+  it("names_inter_and_jetbrains_mono_only_because_they_are_bundled", () => {
+    // This used to read "names Inter and JetBrains Mono nowhere at all", and the rule has
+    // not changed, only what it permits. The two were forbidden because the document once
+    // claimed them for the app while the app had neither; Geist came off the same list the
+    // day it was bundled. Spec 048 sets the redrawn interface in Inter and the terminal in
+    // JetBrains Mono, so each name is allowed from the commit that bundles its face and
+    // not one commit earlier.
     //
     // The rule this encodes is the one worth keeping either way: a face named in a
     // specification and shipped by nobody renders as the fallback and reads as correct
     // until somebody compares the two by eye.
-    //
-    // Paragraphs rather than lines, because a sentence wraps and a reflow is not a claim
-    // about the app.
-    const stray = DESIGN_MD.split(/\n\s*\n/).filter((paragraph) =>
-      /\bJetBrains Mono\b|\bInter\b/.test(paragraph),
+    const bundled = new Set(FACES.map((face) => face.family));
+    const unbacked = ["Inter", "JetBrains Mono"].filter(
+      (family) => new RegExp(`\\b${family}\\b`).test(DESIGN_MD) && !bundled.has(family),
     );
 
     expect(
-      stray,
-      `docs/DESIGN.md names Inter or JetBrains Mono. Neither is bundled. If one is being ` +
-        `adopted, bundle it in design/fonts.css first — the standard is that the claim ` +
-        `follows the thing working, not the other way round.`,
+      unbacked,
+      `docs/DESIGN.md names a typeface design/fonts.css does not bundle. Bundle it first: ` +
+        `the standard is that the claim follows the thing working, not the other way round.`,
     ).toEqual([]);
   });
-
 
   it("links only files that exist", () => {
     // The other half of the same defect: the fonts paragraph linked

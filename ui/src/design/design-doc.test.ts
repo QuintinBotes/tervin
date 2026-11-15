@@ -111,6 +111,8 @@ const CHROME_TOKENS = ((): Map<string, string> => {
     const recorder = {
       style: { setProperty: (k: string, v: string) => void seen.set(k, v) },
       dataset: {} as Record<string, string>,
+      // `applyChrome` also sets the `dark` class (spec 048); a recorder has no classes to set.
+      classList: { toggle: () => false },
     };
     applyChrome(chrome, recorder as unknown as HTMLElement);
     return seen;
@@ -453,6 +455,8 @@ describe("the materials docs/DESIGN.md publishes", () => {
       const recorder = {
         style: { setProperty: (k: string, v: string) => void written.set(k, v) },
         dataset: {} as Record<string, string>,
+        // `applyChrome` also sets the `dark` class (spec 048); a recorder has no classes to set.
+        classList: { toggle: () => false },
       };
       applyChrome(chrome, recorder as unknown as HTMLElement);
       expect(written.get(elevation[2]!), `${chrome.id} writes no ${elevation[2]}`).toBeTruthy();
@@ -623,6 +627,8 @@ describe("the colour table docs/DESIGN.md publishes", () => {
     const recorder = {
       style: { setProperty: (k: string, v: string) => void written.set(k, v) },
       dataset: {} as Record<string, string>,
+      // `applyChrome` also sets the `dark` class (spec 048); a recorder has no classes to set.
+      classList: { toggle: () => false },
     };
     applyChrome(chrome, recorder as unknown as HTMLElement);
     return written;

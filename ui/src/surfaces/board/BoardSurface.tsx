@@ -41,7 +41,6 @@ import { IconAgents, IconSpecs, IconWarning } from "../../design/glow/icons";
 import { beginBoardDrag, type BoardDragTarget } from "../../lib/boarddrag";
 import { COLUMNS } from "../../lib/board";
 import { useBoard, type BoardCardView, type BoardColumnView, type BoardStat, type BoardView } from "./useBoard";
-import "./board.css";
 
 /**
  * The design's column width, as a basis and a floor rather than a breakpoint.

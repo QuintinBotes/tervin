@@ -10,7 +10,6 @@ import { Segmented } from "../../design/glow/Segmented";
 import { Select } from "../../design/glow/Select";
 import { PromptsAbout } from "./PromptsAbout";
 import { useHistory } from "./useHistory";
-import "./history.css";
 
 export function HistorySurface() {
   const history = useHistory();

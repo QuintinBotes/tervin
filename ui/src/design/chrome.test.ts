@@ -56,6 +56,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { REDESIGN_SHEETS } from "./redrawn";
 import {
   CHROMES,
   CHROME_REQUIRED,
@@ -401,7 +402,10 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
    * `design/motion.test.ts` already walked `ui/src` for exactly this reason and its own
    * comment says so; the two scans read the same corpus now.
    */
-  const SHEETS = sheetsUnder(join(DESIGN, ".."));
+  // Less the two sheets spec 048 added for Tailwind, which `redrawn.ts` names and says
+  // who holds: this scan reads selectors written for `base.css`'s live states, and
+  // `tailwind-usage.test.ts` holds the same rule over the new code by class.
+  const SHEETS = sheetsUnder(join(DESIGN, "..")).filter((s) => !REDESIGN_SHEETS.includes(s.name));
 
   /**
    * The selectors a gradient, a glow or a blur may appear under.
@@ -504,6 +508,7 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
       "design/base.css",
       "design/fonts.css",
       "design/glow/glow.css",
+      "design/legacy.css",
       "surfaces/board/board.css",
       "surfaces/history/history.css",
       "surfaces/terminal/terminal.css",

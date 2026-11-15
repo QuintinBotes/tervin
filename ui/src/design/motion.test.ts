@@ -55,6 +55,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REDESIGN_SHEETS, REDRAWN_FOLDERS } from "./redrawn";
 import { LIVE_STATE_SELECTORS, stopsAnimationOn, withoutNegations } from "./live";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
@@ -83,10 +84,15 @@ function stylesheets(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const SHEETS = stylesheets(SRC).map((path) => ({
-  name: path.slice(SRC.length + 1),
-  text: blankComments(readFileSync(path, "utf8"), false),
-}));
+// Less the two sheets spec 048 added for Tailwind (`redrawn.ts`): what follows parses
+// `base.css`'s own rules and live states. The redrawn code animates through classes, and
+// the last describe in this file reads those.
+const SHEETS = stylesheets(SRC)
+  .map((path) => ({
+    name: path.slice(SRC.length + 1),
+    text: blankComments(readFileSync(path, "utf8"), false),
+  }))
+  .filter((sheet) => !REDESIGN_SHEETS.includes(sheet.name));
 
 const BASE = SHEETS.find((s) => s.name === "design/base.css")!;
 
@@ -1152,5 +1158,77 @@ describe("what the components are allowed to animate", () => {
     expect(blanked.split("\n").length).toBe(4);
     expect(blanked).not.toMatch(/left|width/);
     expect(blanked).toContain("transition: color;");
+  });
+});
+
+/**
+ * The same three rules over the redrawn folders, where motion is a class.
+ *
+ * Spec 048's components animate through Tailwind classes, which no stylesheet scan above
+ * can see: `animate-spin` is text in a `.tsx` until the build. So the rules are read off
+ * the class strings of the folders `redrawn.ts` names.
+ */
+const LOOPING_CLASS = /animate-(?:spin|ping|pulse|bounce)\b/;
+
+function classTokens(folderFiles: { name: string; text: string }[]) {
+  return folderFiles.flatMap((file) =>
+    file.text.split(/[\s"'`]+/).map((token) => ({ file: file.name, token })),
+  );
+}
+
+const loopsOffSomethingLive = (tokens: { file: string; token: string }[]) =>
+  tokens
+    .filter(({ token }) => LOOPING_CLASS.test(token))
+    .filter(({ token }) => !/(?:^|:)data-\[live\]:/.test(token))
+    .map(({ file, token }) => `${file}: ${token}`);
+
+const slowerThanTheCeiling = (tokens: { file: string; token: string }[]) =>
+  tokens
+    .map(({ file, token }) => ({ file, token, ms: /(?:^|:)duration-(\d+)$/.exec(token)?.[1] }))
+    .filter(({ ms }) => ms !== undefined && Number(ms) > CEILING_MS)
+    .map(({ file, token }) => `${file}: ${token}`);
+
+describe("what a redrawn component is allowed to animate", () => {
+  const REDRAWN = classTokens(
+    SOURCES.filter((file) => REDRAWN_FOLDERS.some((folder) => file.name.startsWith(`${folder}/`))),
+  );
+
+  it("a_class_starts_a_loop_only_on_something_live", () => {
+    expect(
+      loopsOffSomethingLive(REDRAWN),
+      `A redrawn component loops an animation on something that is not running. The one ` +
+        `loop the product may draw is under a live state: write it as ` +
+        `\`data-[live]:animate-spin\` and set \`data-live\` only while the thing runs.`,
+    ).toEqual([]);
+  });
+
+  it("no_class_times_a_one_shot_longer_than_the_ceiling", () => {
+    expect(slowerThanTheCeiling(REDRAWN)).toEqual([]);
+  });
+
+  it("one_unlayered_rule_stops_every_animating_class_under_reduced_motion", () => {
+    // Unlayered matters: a rule inside `@layer` would lose to nothing here, but the
+    // utilities are in the last layer and only an unlayered rule beats them outright.
+    const theme = readFileSync(join(DESIGN, "theme.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const block = /\n@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/.exec(theme);
+    expect(block, "theme.css has no top-level reduced-motion block").not.toBeNull();
+    expect(block![1]).toMatch(/\[class\*="animate-"\]\s*\{\s*animation:\s*none;\s*\}/);
+    expect(theme).not.toMatch(/@layer[^{;]*\{[^}]*prefers-reduced-motion/);
+  });
+
+  it("the_class_scans_fail_on_classes_written_to_break_them", () => {
+    const broken = classTokens([
+      { name: "x.tsx", text: `<i className="animate-spin hover:animate-pulse duration-700" />` },
+    ]);
+    expect(loopsOffSomethingLive(broken)).toHaveLength(2);
+    expect(slowerThanTheCeiling(broken)).toHaveLength(1);
+    const allowed = classTokens([
+      { name: "x.tsx", text: `<i className="data-[live]:animate-spin data-open:animate-in duration-200" />` },
+    ]);
+    expect([...loopsOffSomethingLive(allowed), ...slowerThanTheCeiling(allowed)]).toEqual([]);
+  });
+
+  it("reads_the_redrawn_folders_so_an_empty_walk_cannot_pass", () => {
+    expect(REDRAWN.some(({ token }) => token.includes("animate-"))).toBe(true);
   });
 });

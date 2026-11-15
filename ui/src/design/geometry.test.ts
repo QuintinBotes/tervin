@@ -39,6 +39,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { REDESIGN_SHEETS } from "./redrawn";
 import { CHROMES } from "./themes";
 import { relativeLuminance } from "./contrast";
 import { LIVE_STATE_SELECTORS, withoutNegations } from "./live";
@@ -73,7 +74,10 @@ function sheetsFor(dir: string, prefix = ""): Array<{ name: string; text: string
   return out;
 }
 
-const SHAPE_SHEETS = sheetsFor(SRC).filter((s) => s.name !== "design/glow/glow.css");
+const SHAPE_SHEETS = sheetsFor(SRC)
+  .filter((s) => s.name !== "design/glow/glow.css")
+  // The two sheets spec 048 added for Tailwind are not `base.css`'s to hold; see `redrawn.ts`.
+  .filter((s) => !REDESIGN_SHEETS.includes(s.name));
 
 /** Every shipped source file under `ui/src`, tests excluded. */
 function walk(dir: string, out: string[] = []): string[] {
@@ -331,6 +335,7 @@ describe("the one shadow", () => {
       "components/launch.css",
       "design/base.css",
       "design/fonts.css",
+      "design/legacy.css",
       "surfaces/board/board.css",
       "surfaces/history/history.css",
       "surfaces/terminal/terminal.css",

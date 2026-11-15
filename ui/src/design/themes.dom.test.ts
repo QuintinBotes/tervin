@@ -65,3 +65,29 @@ describe("a selected row in an overlay list", () => {
     }
   });
 });
+
+describe("the theme the redrawn components follow", () => {
+  it("a_dark_chrome_puts_dark_on_the_root_and_paper_takes_it_off", () => {
+    // Spec 048's components read `theme.css`, whose dark tokens are under `.dark`. Until
+    // the Theme setting exists the old chrome picker is the only choice a person has
+    // made, so the class follows the chrome's appearance: one root, one answer.
+    const root = document.createElement("div");
+    const seen = new Set<boolean>();
+    // Twice round, so the class is shown to come off as well as go on.
+    for (const c of [...CHROMES, ...CHROMES]) {
+      applyChrome(c, root);
+      expect(root.classList.contains("dark"), c.name).toBe(c.appearance === "dark");
+      seen.add(root.classList.contains("dark"));
+    }
+    expect(seen.size, "the chromes are all one appearance, so nothing was switched").toBe(2);
+  });
+
+  it("leaves_every_other_class_on_the_root_alone", () => {
+    const root = document.createElement("div");
+    root.className = "platform-macos";
+    for (const c of CHROMES) {
+      applyChrome(c, root);
+      expect(root.classList.contains("platform-macos")).toBe(true);
+    }
+  });
+});

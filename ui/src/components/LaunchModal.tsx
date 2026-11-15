@@ -10,7 +10,6 @@ import { Field } from "../design/glow/Field";
 import { Modal } from "../design/glow/Modal";
 import { Select, type SelectRow } from "../design/glow/Select";
 import { Segmented } from "../design/glow/Segmented";
-import "./launch.css";
 
 // Task 12's 150ms coalesces typing before a preview performs a network fetch.
 const PREVIEW_DELAY_MS = 150;

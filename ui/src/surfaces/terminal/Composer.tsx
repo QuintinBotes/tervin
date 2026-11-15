@@ -47,7 +47,6 @@ import { RoleTile } from "../../design/glow/icons";
 import { PathComplete } from "../../components/PathComplete";
 import { t } from "../../lib/strings";
 import { useComposer } from "./useComposer";
-import "./terminal.css";
 
 export function Composer() {
   const composer = useComposer();

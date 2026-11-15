@@ -484,7 +484,10 @@ describe("the reader these measurements come out of", () => {
   });
 
   it("decodes both bundled faces rather than trusting the package metadata", () => {
-    expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(2);
+    // Three since spec 048 bundled Inter beside Geist and Geist Mono. Every column in this
+    // file is still measured in the two Geist faces, because every column in it is drawn by
+    // the old chrome; the font-metric rows move to Inter with the surfaces, in phase 8.
+    expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(3);
     for (const f of FACES.values()) {
       // 1000 for a PostScript-flavoured face, 2048 for a TrueType one. Anything else
       // means the `head` table is being read at the wrong offset.
