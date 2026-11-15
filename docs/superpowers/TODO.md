@@ -32,6 +32,11 @@ its own `tasks.md`:
   a session, and no request it sends before the version is agreed is acted on; the session records
   the agreed version and Tervin's first answer. Reviewed adversarially by Codex; its five findings
   are fixed and recorded in `specs/033-protocol-currency/research.md`.
+- [x] 033 US4, the dual-era half: `tervin mcp` answers MCP 2026-07-28 requests (`_meta` version,
+  `server/discover`, `resultType`, a one-minute `ttlMs` and `cacheScope: private` on the tool list,
+  `-32022` with both lists, no modern `ping`) and keeps 2025-06-18 for `initialize`, in one process;
+  the last client's version is kept under `protocol.seen.tervin-mcp`. `tests/mcp_wire.rs` drives the
+  real binary. No modern MCP client was run against it. MRTR waits for spec 014.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until

@@ -1658,6 +1658,14 @@ row will not be chosen with a model's context in mind. The one thing it states r
 be inferred is whether a gate was real, because "was anything actually stopping this" is the one
 thing an agent must not get wrong about Tervin.
 
+**It speaks two revisions of MCP from one process, decided per request.** A request that names
+`io.modelcontextprotocol/protocolVersion` in its `_meta` is answered as 2026-07-28, statelessly,
+with `server/discover`, `resultType` and a cache lifetime on the tool list; anything else, the
+`initialize` handshake included, gets the 2025-06-18 answers it got before, because Claude Code and
+Codex still handshake. A modern request at another version is refused with both lists. The version
+the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
+surface makes about itself, as the Ledger row is, and never about the machine.
+
 ## The ledger is a table nothing may change
 
 `block-engine/src/run.rs` holds what a Run is and how it is sealed; `tervin-app/src/ledger.rs` holds

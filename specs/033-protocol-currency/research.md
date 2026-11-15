@@ -123,6 +123,34 @@ spec quotes them and are **unverified by this plan**).
 - **Unverified**: which version Gemini 0.56.0 negotiates; whether `--acp` is accepted by the installed build (the spec read
   `gemini --help`; this plan did not run it).
 
+## R13. MCP 2026-07-28, as read for US4 (2026-11-15)
+
+Re-read from the primary source before code, because R11 above rests on the spec's quotation.
+Each page fetched as Markdown on 2026-11-15:
+
+- `https://modelcontextprotocol.io/specification/2026-07-28/changelog.md`: no `initialize`; every
+  request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`
+  in `_meta`; servers MUST implement `server/discover`; `ping` removed; every result carries
+  `resultType`; `tools/list` requires `ttlMs` and `cacheScope`; `UnsupportedProtocolVersion` renumbered
+  to `-32022`. Its previous revision is `2025-11-25`, not the `2025-06-18` this server speaks; the
+  legacy half keeps `2025-06-18`, which is what it was observed answering.
+- `.../basic/versioning.md`: the `-32022` example (`data: {supported, requested}`, requested
+  `1900-01-01`); "A dual-era server MAY serve both eras concurrently on the same endpoint or process";
+  a request carrying modern `_meta` is served statelessly and `initialize` selects legacy semantics.
+- `.../server/discover.md`: the `DiscoverResult` example (`resultType`, `supportedVersions`,
+  `capabilities`, `_meta["io.modelcontextprotocol/serverInfo"]`, `ttlMs`, `cacheScope`).
+- `.../basic/transports/stdio.md` "Backward Compatibility": a dual-era client probes with
+  `server/discover` and falls back to `initialize` on any non-modern error, which is why a legacy
+  `server/discover` (no `_meta`) stays `-32601`.
+- `https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/schema/2026-07-28/schema.ts`:
+  `RequestMetaObject` (protocolVersion and clientCapabilities required), `Result.resultType`,
+  `CacheableResult` (`ttlMs >= 0`, `cacheScope: "public" | "private"`), `DiscoverResult`,
+  `UnsupportedProtocolVersionError`, `UNSUPPORTED_PROTOCOL_VERSION = -32022`.
+
+Deviation from `contracts/mcp-dual-era.md`: a request whose `_meta` names `2025-06-18` is served under
+legacy rules rather than refused, since that version is in `supportedVersions`. Not observed: no modern
+MCP client was run against `tervin mcp`; the tests speak the schema's own shapes over the real binary.
+
 ## Review (2026-11-05, adversarial, Codex, read-only, of the landed US1 diff)
 
 - **High, fixed.** The reader dispatched agent requests before the handshake check ran, so a
