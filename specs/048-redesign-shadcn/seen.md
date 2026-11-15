@@ -981,3 +981,35 @@ None was deleted. Each was rewritten to the new behaviour:
   the well's measured column counts rose by three or four, and the inset term is zero.
   `components.test.ts`'s pressed-control census lost `App.tsx`'s files toggle.
   `contrast.composited.test.ts` names the stamp's opacity 0 and its hover.
+
+## The fidelity pass on Board, Agents, Review, Settings, Palette and Wide (2026-11-15)
+
+Same method as the terminal pass: `pnpm screens <Name>` rendered each scenario and the render
+was read beside `design/screens/<Name>.png` and its `.html`. What remains on each screen, with
+its reason, is in `gaps.md`.
+
+### Board
+
+- **No "Not built yet" panel.** The four absences (New task, files and tests on a card, when a
+  card was accepted, agents started outside Tervin) moved, word for word, into `gaps.md`'s
+  Board section. `BoardAbsence`, `ABSENCES` and `BoardView.absences` are deleted.
+- **The card draws the repo alone.** The key is a screen-reader-only ` · T-4` after it; the
+  delete dialog still names it.
+- **The `⋮` menu is out of sight at rest**, laid over the card's corner and drawn under the
+  pointer, under the keyboard (`focus-within`), or while its sheet is open. Its title no
+  longer wraps early to make room for it.
+- `Assign agent` and `Open review` are the small (32px) button, as in the design.
+- Gates: vitest 5,369 of 5,370 (the known `app-launcher` case); typecheck, eslint, vite build
+  pass. Under a `-t` filter, `app.density`'s "Diagnostics ... at 900 ... glow as under
+  graphite" fails consistently in combination with other surfaces and passes alone and in the
+  full run; it was not traced and is not touched by this change.
+
+Tests rewritten, none deleted:
+
+- `board.dom.test.tsx`: `names_every_part_of_the_design_it_does_not_draw_instead_of_leaving_it_out`
+  became `names_every_part_of_the_design_it_does_not_draw_in_gaps_md_rather_than_on_the_board`:
+  no panel on the board, and the four names in `gaps.md`'s Board section.
+- `useboard.test.ts`: `names_what_the_design_draws_and_this_tree_cannot_rather_than_drawing_it`
+  became `hands_the_surface_no_list_of_absences_to_draw`.
+- `app.density.dom.test.tsx`: Board's `present` string is "The board could not be read",
+  the sentence the harness's rejected read draws, instead of the panel's first entry.

@@ -222,21 +222,11 @@ describe("what the board will not claim", () => {
     expect(view.result.current.empty).toBe(true);
   });
 
-  it("names_what_the_design_draws_and_this_tree_cannot_rather_than_drawing_it", async () => {
-    // The stat chips are gone with the redesign, and so are the two that were absences.
-    // What the design's cards draw and nothing here supplies is named instead.
+  it("hands_the_surface_no_list_of_absences_to_draw", async () => {
+    // The design draws none, so what the board cannot supply is named in gaps.md, which
+    // `board.dom.test.tsx` reads; a list here would be a second copy nothing draws.
     const view = await board([card("a", "backlog")], [spec("s", true)]);
-
-    const absent = view.result.current.absences.map((entry) => entry.what);
-    expect(absent).toEqual([
-      "New task",
-      "Files changed and test results on a card",
-      "When a card was accepted",
-      "Agents started outside Tervin",
-    ]);
-    for (const entry of view.result.current.absences) {
-      expect(entry.because.trim().length, `${entry.what} has no reason`).toBeGreaterThan(0);
-    }
+    expect("absences" in view.result.current).toBe(false);
   });
 
   it("reads_no_spec_list_because_no_chip_counts_specs_any_more", async () => {

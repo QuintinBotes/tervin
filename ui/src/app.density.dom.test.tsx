@@ -356,13 +356,13 @@ const SURFACES: { id: Surface; label: string; present: string; keeps: string | n
   // is removed, and Usage is hidden until it is built, so neither can be opened to measure.
   // Board, redrawn in spec 048's phase 4 with no line under its title. `app.harness`
   // leaves the backend absent, so the read rejects and what is on screen at 900 is the
-  // header over the sentence saying the board could not be read, then the list of what the
-  // board does not draw, which is drawn once the read has answered either way. That list's
-  // first entry is what this row finds.
+  // header over the sentence saying the board could not be read, which is what this row
+  // finds. It found the first entry of a "Not built yet" list until the fidelity pass moved
+  // that list into the spec's gaps.md.
   {
     id: "board",
     label: "Board",
-    present: "Files changed and test results on a card",
+    present: "The board could not be read",
     // The four columns are one grid that fits as many as there is room for rather than a
     // supporting column that collapses, so there is no breakpoint for anything to branch on.
     keeps: null,

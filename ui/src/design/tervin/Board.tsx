@@ -23,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import { RowMenu } from "./RowMenu";
 import { beginBoardDrag, type BoardDragTarget } from "@/lib/boarddrag";
 import type {
-  BoardAbsence,
   BoardCardView,
   BoardColumnView,
   BoardView,
@@ -40,7 +39,7 @@ function AgentLine({ card }: { card: BoardCardView }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 text-xs text-muted-foreground">No agent</span>
         {card.assign && (
-          <Button variant="outline" onClick={card.assign} data-testid="board-assign">
+          <Button variant="outline" size="sm" onClick={card.assign} data-testid="board-assign">
             Assign agent
           </Button>
         )}
@@ -109,20 +108,24 @@ function BoardCard({
           event.stopPropagation();
           onLaunch();
         }}
-        className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group/card relative flex flex-col gap-2 rounded-xl border bg-card p-3 text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <div className="flex items-start gap-2">
-          <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{card.title}</span>
+        <span className="font-medium [overflow-wrap:anywhere]">{card.title}</span>
+        {/* The design draws no menu on a card. It is laid over the corner and shown under the
+            pointer, the keyboard, or while open, so it takes no width from the title at rest. */}
+        <span className="absolute top-2 right-2 rounded-md bg-card opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 has-[[aria-expanded=true]]:opacity-100">
           <RowMenu
             dismissRequest={menuDismissal}
             items={card.kebab}
             disabledReason={card.kebabReason}
             triggerLabel="Task actions"
           />
-        </div>
+        </span>
         <div className="flex items-center gap-3">
           <span className="min-w-0 flex-1 font-mono text-xs text-muted-foreground">
-            {card.repo} · {card.key}
+            {card.repo}
+            {/* The key is the delete dialog's name for the Task; the design draws the repo alone. */}
+            <span className="sr-only"> · {card.key}</span>
           </span>
           {card.openSpec && (
             <button
@@ -148,7 +151,7 @@ function BoardCard({
         )}
         <AgentLine card={card} />
         {card.openReview && (
-          <Button variant="outline" className="self-start" onClick={card.openReview}>
+          <Button variant="outline" size="sm" className="self-start" onClick={card.openReview}>
             Open review
           </Button>
         )}
@@ -290,24 +293,6 @@ export function BoardColumns({ board }: { board: BoardView }) {
         />
       ))}
     </div>
-  );
-}
-
-/** What the design draws here that this tree does not, said at the foot of the board. */
-export function BoardAbsences({ absences }: { absences: BoardAbsence[] }) {
-  return (
-    <section
-      aria-label="What this board does not draw yet"
-      data-testid="board-absences"
-      className="flex flex-col gap-1 border-t pt-3 text-xs text-muted-foreground"
-    >
-      <span className="font-medium">Not built yet</span>
-      {absences.map((absence) => (
-        <p key={absence.what}>
-          <span className="text-foreground">{absence.what}.</span> {absence.because}
-        </p>
-      ))}
-    </section>
   );
 }
 

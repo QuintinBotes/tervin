@@ -12,8 +12,9 @@
  * which is `COLUMNS` under the design's titles with Done after it, and never a table of
  * its own.
  *
- * **What the design draws and this tree cannot is named rather than dropped**, in
- * `ABSENCES` below, which is ruling R10.
+ * **What the design draws and this tree cannot is named rather than dropped**, which is
+ * ruling R10. Since the fidelity pass it is named in `specs/048-redesign-shadcn/gaps.md`
+ * rather than in a panel at the foot of the board, which the design does not draw.
  *
  * **A failed read is not an empty board.** "Nothing on the board yet" is a claim about
  * the project; "the board could not be read" is a claim about Tervin. The surface draws
@@ -39,14 +40,6 @@ import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
-
-/** Something the design draws on this board that this tree does not, and why not. */
-export interface BoardAbsence {
-  /** The design's own name for it, so a reader can find it in the specification. */
-  what: string;
-  /** What is missing and why. Never "not supported". */
-  because: string;
-}
 
 /**
  * Who is working on a card, as far as this window can say.
@@ -171,7 +164,6 @@ export interface BoardView {
   offBoard: string | null;
   /** True once the read has answered and this project has no cards at all. */
   empty: boolean;
-  absences: BoardAbsence[];
   /** Read the board again. The one way out of a failed read. */
   reload: () => void;
   /** The delete waiting on a confirmation, or null where none is. */
@@ -223,39 +215,6 @@ function refuseColumn(column: Column, source?: TaskStatus): string | null {
     ? "A verdict is pending. Answer it in the Review verdict bar before moving this card."
     : null;
 }
-
-/**
- * Everything the design puts on this board that the tree does not draw.
- *
- * Stated rather than omitted: a feature that is simply missing looks like one nobody
- * thought of, and a dim control that will never work is worse than either.
- */
-const ABSENCES: BoardAbsence[] = [
-  {
-    what: "New task",
-    because:
-      "Tasks arrive on this board when a plan is approved under Specs. There is no form " +
-      "here that files one by hand yet.",
-  },
-  {
-    what: "Files changed and test results on a card",
-    because:
-      "Nothing this board reads counts the files a Task changed or the tests it ran. " +
-      "Review shows both for the change set.",
-  },
-  {
-    what: "When a card was accepted",
-    because:
-      "A Task records when it last changed and not when its verdict was given, so a Done " +
-      "card says Done and gives no date.",
-  },
-  {
-    what: "Agents started outside Tervin",
-    because:
-      "No command lists an agent Tervin did not start, so a card only names an agent " +
-      "running in a Thread this window holds.",
-  },
-];
 
 /** A Rust column under the title the board draws it with. */
 function titleOf(column: Column): string {
@@ -631,7 +590,7 @@ export function useBoard(): BoardView {
    * `task_*` commands perform. The other two open a place rather than act: Edit spec
    * would land on Specs with nothing selected, because the selection is that surface's own
    * state, and View trail would land on Runs, which is not built, so both are named in
-   * the surface's absences instead of drawn as rows that appear to do something.
+   * `gaps.md` instead of drawn as rows that appear to do something.
    *
    * A plain function rather than a `useCallback`, and that is finding 2's lesson rather
    * than a tidy-up: every closure below holds *this* render's project and cards, so there
@@ -864,7 +823,6 @@ export function useBoard(): BoardView {
         ? null
         : `${strays.length === 1 ? "One card has" : `${strays.length} cards have`} a status this board does not know (${[...new Set(strays.map((entry) => entry.task.status))].join(", ")}) and ${strays.length === 1 ? "is" : "are"} drawn in no column.`,
     empty: loaded && problem === null && cards.length === 0,
-    absences: ABSENCES,
     reload: () => {
       void read();
     },

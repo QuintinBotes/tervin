@@ -242,18 +242,22 @@ describe("what the board says it cannot do", () => {
     }
   });
 
-  it("names_every_part_of_the_design_it_does_not_draw_instead_of_leaving_it_out", async () => {
+  it("names_every_part_of_the_design_it_does_not_draw_in_gaps_md_rather_than_on_the_board", async () => {
+    // Ruling R10 still holds, but the list moved: the design draws no panel at the foot of
+    // the board, so since the fidelity pass the absences are named in the spec's gaps.md.
     const view = await open([card("a", "backlog")]);
-    const said = view.container.querySelector('[data-testid="board-absences"]')!.textContent ?? "";
+    expect(view.container.querySelector('[data-testid="board-absences"]')).toBeNull();
+    expect(view.container.textContent).not.toContain("Not built yet");
+    const gaps = readFileSync(resolve(uiSrc(), "../../specs/048-redesign-shadcn/gaps.md"), "utf8");
+    const board = gaps.slice(gaps.indexOf("## Board"), gaps.indexOf("## Agents"));
     for (const absent of [
       "New task",
       "Files changed and test results on a card",
       "When a card was accepted",
       "Agents started outside Tervin",
     ]) {
-      expect(said, `${absent} is missing from the board's own list of absences`).toContain(absent);
+      expect(board, `${absent} is missing from gaps.md's Board section`).toContain(absent);
     }
-    expect(said).not.toContain("Moving a card");
   });
 
   it("writes_no_html5_drag_attribute_in_the_board_or_its_gesture_module", async () => {

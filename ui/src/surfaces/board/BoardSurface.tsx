@@ -23,7 +23,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Empty } from "../../design/tervin/Empty";
-import { BoardAbsences, BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
+import { BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { useBoard } from "./useBoard";
 
@@ -214,10 +214,6 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}
       <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
         onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
-
-      {/* Last, and stated rather than omitted: a feature simply missing looks like one
-          nobody thought of. */}
-      {board.loaded && <BoardAbsences absences={board.absences} />}
 
       {/* The delete confirmation. A delete cascades to the
           criteria, the transitions, the verdicts and the gate requests, there is no undo,

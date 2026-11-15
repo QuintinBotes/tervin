@@ -133,24 +133,43 @@ unless the inspector was asked for.
 
 ## Board
 
-1. ~~Raw status words on every card.~~ Fixed: `useBoard.ts` read `STATUS_WORD[task.status] ??
-   task.status`, which treated the intended `null` ("no word") as missing.
-2. **A "Not built yet" panel at the bottom** with four paragraphs: New task, files changed
-   and tests, when accepted, and agents started outside Tervin. The design has none of it.
-   It also has a "+ New task" primary button where the build has a `Tasks | Specs` toggle.
-   See `ui/src/design/tervin/Board.tsx`.
-3. **Task keys and kebab menus.** Each card shows `shop-api · T-4` and a `⋮` menu. The design
-   shows only the repo. See `Board.tsx`.
-4. **Agent line.** The design has `claude-1` under the badge and `claude-2 · Running` with a
-   spinner. The build shows the runtime id (`claude-code`, `codex`). In review, the design
-   has `claude-3 · 9 files changed`, `✗ 23 passed, 1 failed` and `aider · Observed` with
-   an eye glyph. The build has `claude-code · ✓ Finished` and `observed · Running`. The
-   files and tests rows are absent by design (the "Not built yet" panel says so). See
-   `Board.tsx` and `useBoard.ts`.
-5. **Done cards.** The design has `✓ Accepted yesterday`. The build has a `done` badge plus
-   `✓ Done` (the panel explains that there is no accepted-at date).
-6. The board is inset in a framed panel, like the terminal (item 3). The design's header
-   rule runs edge to edge.
+Re-read after the fidelity pass. The "Not built yet" panel, the task keys and the resting
+`⋮` menus are gone from the cards. What remains, and why:
+
+1. **The header keeps the `Tasks | Specs` toggle where the design has "+ New task".** Not a
+   styling gap. No form files a Task by hand: Tasks arrive when a plan is approved under
+   Specs. A "New task" button that only switched to Specs would not do what it says, so the
+   toggle, which is the real route, stays.
+2. **Agent names.** The design has `claude-1`, `codex-1`, `claude-2`; the build names the
+   profile, else the runtime id (`claude-code`, `codex`). `ThreadView` has no per-agent
+   name. A data gap, shared with the terminal screens (item 4 there).
+3. **The in-review cards** draw `claude-code · ✓ Finished` where the design has `claude-3 ·
+   9 files changed` and `✗ 23 passed, 1 failed`; the aider card draws `observed · Running`
+   where the design has an eye and `aider · Observed` (harness: the fixture has no observed
+   agent).
+4. **Done cards say `✓ Done`, never "Accepted yesterday".** A Task can reach Done from In
+   progress without a verdict (`status.rs`), so "Accepted" would be false for some cards,
+   and it records when it last changed rather than when a verdict was given, so there is no
+   date to print.
+5. **The task key and the menu are not gone, only out of sight.** The key is read by a
+   screen reader after the repo and named by the delete dialog; the `⋮` menu is laid over
+   the card's top right corner and drawn under the pointer, under the keyboard, or while
+   open (`ui/src/design/tervin/Board.tsx`).
+
+### What the board does not draw (ruling R10)
+
+These were a panel at the foot of the board until the fidelity pass. The design draws no
+such panel, so they are named here; `board.dom.test.tsx` reads this list. None is a styling
+gap.
+
+- **New task.** Tasks arrive on this board when a plan is approved under Specs. There is no
+  form here that files one by hand yet.
+- **Files changed and test results on a card.** Nothing this board reads counts the files a
+  Task changed or the tests it ran. Review shows both for the change set.
+- **When a card was accepted.** A Task records when it last changed and not when its verdict
+  was given, so a Done card says Done and gives no date.
+- **Agents started outside Tervin.** No command lists an agent Tervin did not start, so a
+  card only names an agent running in a Thread this window holds.
 
 ## Agents
 
