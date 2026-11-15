@@ -5449,7 +5449,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       titlePinned: tab.titlePinned,
       root: tab.root,
       activePaneId: tab.activePaneId,
-      zoomedPaneId: null,
+      // A zoom is part of the arrangement, so it comes back (spec 051, Q8's default).
+      zoomedPaneId: tab.zoomedPaneId,
     }));
 
     const active = tabs[plan.activeTabIndex] ?? tabs[0];

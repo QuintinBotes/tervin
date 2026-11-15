@@ -76,7 +76,7 @@ although it is not on `CLAUDE.md`'s protected list, because it decides what reac
 
 - [x] T017 [US4] Failing tests in `ui/src/app.zoom.dom.test.tsx` (mounted app): `focusing_a_pane_hidden_by_a_zoom_ends_the_zoom`, over ⌘], directional focus, ⌥⌘U, a tab marker click and `pane://focus-request`; `the_zoomed_panes_header_says_how_many_are_hidden`; `a_hidden_pane_that_wants_you_is_counted_on_the_badge`; `the_tab_says_it_is_zoomed`; `a_screen_reader_hears_that_other_panes_are_hidden`. The first is seen failing against today's tree, which is the defect plan.md reads out of `store.ts:5574-5591`.
 - [x] T018 [US4] [UI: design/tervin/PaneHeader.tsx] Implement the rule in `setActivePane`, with `focusAdjacentPane` calling it; the badge as a `zoom` prop on `PaneHeader` in the broadcast badge's pill, its words in `ui/src/lib/strings.ts`; "· zoomed" in `TabStrip`. Tokens: `--terminal-border`, `--attention-text` for the waiting count, never colour alone (the count is a word). T017 passes.
-- [ ] T019 [US4] Failing tests then implementation: `a_zoom_is_saved_and_comes_back_on_the_same_pane` in `ui/src/lib/session.test.ts` (`SavedTab.zoomedPaneId`, written only when set, remapped by `planRestore`), and `a_restored_tab_is_zoomed_where_it_was_left` in `ui/src/app.zoom.dom.test.tsx`. Q8's default.
+- [x] T019 [US4] Failing tests then implementation: `a_zoom_is_saved_and_comes_back_on_the_same_pane` in `ui/src/lib/session.test.ts` (`SavedTab.zoomedPaneId`, written only when set, remapped by `planRestore`), and `a_restored_tab_is_zoomed_where_it_was_left` in `ui/src/app.zoom.dom.test.tsx`. Q8's default.
 
 ---
 

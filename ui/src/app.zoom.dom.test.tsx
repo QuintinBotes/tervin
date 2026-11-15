@@ -25,6 +25,8 @@ import {
   resetWorkspace,
   setWindowWidth,
 } from "./app.harness";
+import { leaf, serialise, splitPane } from "./lib/panes";
+import { SESSION_VERSION, type SessionSnapshot } from "./lib/session";
 import { useWorkspace, type Pane } from "./lib/store";
 
 let spawnCount = 0;
@@ -231,6 +233,39 @@ describe("a zoom says so", () => {
 
     await act(async () => useWorkspace.getState().toggleZoom());
     expect(tab().textContent).not.toContain("zoomed");
+  });
+
+  it("a_restored_tab_is_zoomed_where_it_was_left", async () => {
+    // Q8's default: a zoom is part of the arrangement a relaunch brings back, and it comes
+    // back saying so.
+    const snapshot: SessionSnapshot = {
+      version: SESSION_VERSION,
+      savedAt: "2026-11-15T00:00:00.000Z",
+      tabs: [
+        {
+          title: "work",
+          tree: serialise(splitPane(leaf("saved-a"), "saved-a", "row", "saved-b")),
+          activePaneId: "saved-b",
+          zoomedPaneId: "saved-b",
+        },
+      ],
+      panes: [
+        { id: "saved-a", title: "Shell", cwd: `/restored-a-${run}` },
+        { id: "saved-b", title: "Shell", cwd: `/restored-b-${run}` },
+      ],
+      activeTabIndex: 0,
+    };
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(JSON.stringify(snapshot));
+
+    const { container } = await mountApp();
+    await panesReady(2);
+
+    const panes = Object.values(useWorkspace.getState().panes);
+    const b = panes.find((p) => p.cwd === `/restored-b-${run}`)!.id;
+    const a = panes.find((p) => p.cwd === `/restored-a-${run}`)!.id;
+    expect(activeTab().zoomedPaneId).toBe(b);
+    expect(onScreen(container, a)).toBe(false);
+    expect(badge(container, b)?.textContent).toBe("Zoomed · 1 hidden");
   });
 
   it("a_screen_reader_hears_that_other_panes_are_hidden", async () => {
