@@ -41,11 +41,13 @@ for the dom tests and the consistency tests.
 
 **Project Type**: desktop app (Tauri host, Rust crates, React UI).
 
-**Performance Goals**: `providers_status` sends nothing and spawns nothing a launch does not
-already spawn: it reads the discovery the window already has, `locate` (cached), and
-`std::env::var`. A test is one request inside `PROBE_TIMEOUT` (1500 ms), or one CLI verb inside
-the same budget. The login shell is asked only on a press, never at mount, because it can take
-up to `LOGIN_PATH_TIMEOUT` (10 s).
+**Performance Goals**: `providers_status` sends nothing and spawns nothing: it reads the host's
+discovery cache (filled by `agents_discovery`), `binaries::locate_cached` (which never starts a
+login shell), and `std::env::var_os`. (Round 1: the earlier sentence, "reads the discovery the
+window already has, `locate` (cached)", was not true of the tree; see amendment 1.) A test is one
+request inside `PROBE_TIMEOUT` (1500 ms) for the whole exchange, body included, or one CLI verb
+inside the same budget. The login shell is asked only on a press, never at mount, because it can
+take up to `LOGIN_PATH_TIMEOUT` (10 s).
 
 **Constraints**: the honesty rule (pills and sentences below); the consent rule (the button
 names the host and the variable before anything is sent); SECURITY.md (every outbound site
@@ -57,12 +59,18 @@ Rust and TypeScript files and 5 documents.
 
 ## Where a key lives, and what proves it
 
-A key is the value of an environment variable. It exists in three places and no fourth:
+A key is the value of an environment variable. It starts in one of three places:
 
 1. Tervin's own process environment, where the user's launch put it.
 2. The user's login shell, read through a pipe for one request when (1) has nothing.
 3. One `LocalModelRuntime`'s memory, for a key typed into Add a model endpoint, until the window
    closes (built already: `registry.rs:174`).
+
+Round 1 corrected this section, which said "three places and no fourth" and "held nowhere". A key
+read for a test passes through the shell's memory, a pipe, a `String`, a header map, and
+reqwest's and rustls's buffers, none of them zeroised. What is promised is **no persistence, no
+IPC, no log**, no cache between presses, and no destination but the row's one host. Nothing says
+the memory is scrubbed.
 
 | Rule | How it is held | Test (file) |
 |---|---|---|
@@ -83,7 +91,7 @@ A key is the value of an environment variable. It exists in three places and no 
 | V Out-of-process | Pass | The CLIs stay child processes; their credentials are not read. |
 | VI Host neutrality | Pass | Provider knowledge is one table in `agent-runtime`; `tervin-app` reads it. |
 | VII One list | Pass | One provider table; the UI draws what the host returns and declares no list of its own. |
-| VIII Smallest change | Pass | Reuses `ProbeOutcome`, `parse_model_list`, `identify::without_credentials`, `locate`, `run_briefly_for_status`, `LookAgain`, `AddLocalModel`, Glow's `Pill`, `Panel` and `Button`. No new crate, dependency, schema or stored state. |
+| VIII Smallest change | Pass | Reuses `ProbeOutcome`, `identify::without_credentials`, `locate`, `run_briefly_for_status`, `LookAgain`, `AddLocalModel`, Glow's `Pill`, `Panel` and `Button`. No new crate, dependency, schema or stored state. |
 
 ## Spec claims checked against the tree
 
@@ -103,7 +111,7 @@ Found false or drifted, each with what the plan does (detail in research.md R2):
 2. `Discovery` carries no `ProbeOutcome`. T006 adds `Discovery.endpoint`.
 3. No login shell query for a variable exists. T009 adds `login_env_var`.
 4. OpenAI through `local/mod.rs` would falsify SECURITY.md's row. All provider requests go
-   through `models.rs`, a seventh `OUTBOUND` site.
+   through `models.rs`, a new `OUTBOUND` site (the tenth: round 1 counted nine today).
 5. Redirects are unaddressed. The client follows none.
 6. `ipc.registered.test.ts` sees only `commands::` and `work::`. The commands are thin wrappers
    in `commands.rs`.
@@ -128,44 +136,54 @@ in `discover` and no line of `probe`.
 ### `crates/agent-runtime/src/models.rs`
 
 ```text
-ProviderId      Anthropic | OpenAi | Google | Meta | Local          (serde snake_case)
+ProviderId      Anthropic | OpenAi | Google | Meta | Local          (serde lowercase: openai)
 Provider        { id, name, variable: Option<&'static str>, cli: Option<&'static str>,
                   status_verb: Option<&'static [&'static str]>, route: Option<ModelsRoute> }
-ModelsRoute     { host: &'static str, path: &'static str, auth: KeyHeader }
-KeyHeader       XApiKey { version: &'static str } | Bearer
+ModelsRoute     { host: &'static str, path: &'static str, auth: KeyHeader, shape: ListShape }
+KeyHeader       XApiKey { version: &'static str } | Bearer | GoogApiKey
+ListShape       Anthropic | OpenAi | Google      (Round 1: one decoder per route)
 PROVIDERS       [Provider; 5], in the panel's order
 OWN_CONFIGURATION  ["aider", "opencode", "cursor-agent", "copilot-acp"]
 provider_of(runtime_id) -> Option<ProviderId>
-request_models(url: &str, auth: KeyHeader, key: &str) -> ProbeOutcome
+request_models(url: &str, route: &ModelsRoute, key: &str) -> ModelsReply
+ModelsReply     Listed { models: usize, more: bool } | Refused | Undecided(String)
 ```
+
+Round 1: `ProviderId` serialises `lowercase` (`openai`), as built in `4e91de2` on
+`wave-1-providers`; `KeyHeader::GoogApiKey` is the arm the owner's T016 answer added.
 
 `provider_of`: `claude-code` and `claude-code-acp` are Anthropic; `codex` is OpenAI;
 `gemini-acp` and `gemini` are Google; `muse` is Meta; anything `is_model_endpoint_id` accepts is
 Local; everything else is `None`. `None` is legitimate only for `OWN_CONFIGURATION` and for an
 id ending `-acp` that `known_acp_agents()` does not list, which is a user-added agent.
 
-`request_models` is the only network call this feature adds. `GET`, no body, `PROBE_TIMEOUT`,
-a client built with `redirect::Policy::none()`, the reply read through `parse_model_list` and
-mapped to the existing `ProbeOutcome`. It takes the full URL so a test can point it at a
-loopback server; production callers build the URL from the table and nothing else.
+`request_models` is the only network call this feature adds. `GET`, no body, `PROBE_TIMEOUT`
+for the whole exchange, a client built with `redirect::Policy::none()` and `.no_proxy()`, the
+body capped at 1 MiB, and (Round 1) the reply read by the route's own decoder rather than
+`parse_model_list`, which cannot tell an empty list from a body that is not a list. A
+non-success status is reported from the status alone; the body is not read. It takes the full
+URL so a test can point it at a loopback server; production callers build the URL from the table
+and nothing else.
 
 Rows: Anthropic (`ANTHROPIC_API_KEY`, `claude`, `auth status --json`, `api.anthropic.com`
 `/v1/models`, `x-api-key` with `anthropic-version`); OpenAI (`OPENAI_API_KEY`, `codex`,
-`login status`, `api.openai.com` `/v1/models`, bearer); Google (no variable and no route until
-T016 is answered, `gemini`, no status verb); Meta (`META_API_KEY`, `muse`, `usage --json`, no
+`login status`, `api.openai.com` `/v1/models`, bearer); Google (`GEMINI_API_KEY` by the owner's
+T016 answer, `gemini`, no status verb, `generativelanguage.googleapis.com` `/v1beta/models`,
+`x-goog-api-key`, all from Google's public reference and unobserved from this machine); Meta (`META_API_KEY`, `muse`, `usage --json`, no
 route); Local (none of the four).
 
 ### `Discovery.endpoint`
 
 ```text
-EndpointObservation { outcome: "answered" | "refused" | "undecided", models: usize,
-                      reason: Option<String>, product: Option<String>,
+EndpointObservation { models: usize, product: Option<String>,
                       unset_key_variable: Option<String> }
 Discovery.endpoint: Option<EndpointObservation>   // serde default, skipped when None
 ```
 
-Set only by `LocalModelRuntime::discover`, from the `ProbeOutcome` it already holds. `reason` is
-already scrubbed. Every other adapter leaves it `None`.
+Set only by `LocalModelRuntime::discover`, from the `ProbeOutcome` it already holds. Every other
+adapter leaves it `None`. Round 1: `outcome` and `reason` are gone. Spec 007's
+`Discovery.presence` is the three-way answer and carries the reason, so T006 lands after 007's
+T023.
 
 ### `crates/tervin-app/src/providers.rs` and the wire
 
@@ -173,24 +191,30 @@ already scrubbed. Every other adapter leaves it `None`.
 providers_status() -> ProvidersStatus {
   rows: Vec<ProviderRow { provider: ProviderId, name, runtimes: Vec<String>,
         variable: Option<{ name, set: bool, named_by: Vec<String> }>,
-        cli: Option<{ binary, located: Located }>,
-        test: Option<"request" { host, path, variable } | "cli" { command }>,
-        endpoints: Vec<{ runtime_id, name, address: Option<String>, observation }> }>,
-  own_configuration: Vec<String>   // display names of registered agents with no provider
+        cli: Option<{ binary, located: Option<Located> }>,   // None: login PATH not read yet
+        tests: Vec<"request" { host, path, variable } | "cli" { command }>,
+        endpoints: Vec<{ runtime_id, name, address: Option<String>, presence, observation }> }>,
+  own_configuration: Vec<String>,  // display names of registered agents with no provider
+  discovered_at: Option<String>    // when the cached discovery was taken
 }
-provider_test(provider_id: ProviderId) -> TestResult {
+provider_test(provider_id: ProviderId, action: "request" | "cli_status") -> TestResult {
   kind: "request" | "cli", outcome: "answered" | "refused" | "undecided" | "signed_in" |
-  "not_signed_in" | "variable_unset" | "could_not_check", models: usize,
+  "not_signed_in" | "variable_unset" | "variable_unusable" | "could_not_check",
+  models: usize, more: bool,
   reason: Option<String>, from: Option<"tervin" | "login_shell">, checked_at: String }
 ```
 
-`variable.set` at status time is Tervin's own environment only. `provider_test` resolves in
-order: Tervin's environment, then `login_env_var`; a login shell that did not answer is
-`could_not_check` with the reason, never `variable_unset`. `test` on a row is what the button
-will do, decided by the host so the label and the act cannot differ: `request` when the provider
-has a route and a variable, `cli` when it has no route and its CLI is located, absent otherwise.
-Presence in the login shell is unknown until a press, so the request label says where the value
-may be read from; see Q5.
+`variable.set` at status time is Tervin's own environment only. `provider_test` with `request`
+resolves in order: Tervin's environment, then `login_env_var`; a login shell that did not answer
+is `could_not_check` with the reason, never `variable_unset`; a value that cannot be a key
+(empty, more than one line, a control character, over 4096 bytes) is `variable_unusable` and
+nothing is sent. `tests` on a row is what its buttons will do, decided by the host so the label
+and the act cannot differ: a `request` plan when the provider has a route and a variable, a `cli`
+plan when it has a CLI with a status verb and the CLI was located. Round 1: the window selects
+between them with the closed `action` argument, which the host validates against the row; the
+earlier "the window offers the CLI form after `variable_unset`" could not reach the CLI, because
+the host chose the request again for the same provider id. Presence in the login shell is unknown
+until a press, so the request label says where the value may be read from; see Q5.
 
 ### The panel
 
@@ -219,6 +243,33 @@ environment; a redirect; a provider answering 200 with a non-list body; a variab
 a user reaching the shell probe), and requests the adversarial Codex review. Findings are
 recorded in that file with the disposition of each.
 
+### Round 1 amendments (2026-11-15)
+
+Round 1 returned NO-GO (`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`) and ruled
+that nothing needs an architectural change. `review-gate.md`'s "Round 1 findings and answers"
+maps each finding to one of these:
+
+1. **Status spawns and sends nothing, by construction.** `AppState` keeps the last discovery,
+   written by `agents_discovery` (last-started wins); `providers_status` reads it and never
+   calls `discover_snapshot`. CLI presence comes from a new `binaries::locate_cached`, which never
+   starts a login shell. A test in its own binary proves it against a real shell with a side
+   effect (new T023).
+2. **One description of an endpoint probe.** `Discovery.presence` (spec 007) stays;
+   `EndpointObservation.outcome` and `.reason` go. T006 lands after 007's T023.
+3. **The login-shell read is framed whole.** A fresh marker per call, presence said with
+   `${NAME+set}`, nushell's `$env.NAME?`, the record taken between exactly two markers, and a
+   value that is empty, multi-line, holds a control character or is over 4096 bytes reported as
+   unusable without being quoted. It guards against accidental output; a hostile rc file controls
+   its own shell and nothing claims otherwise.
+4. **Each provider's reply is decoded by its own shape**, with an empty list a success, a
+   continuation counted as "in this reply", and no proxy used.
+5. **The CLI fallback is a closed action**, `request` or `cli_status`, validated against the row.
+6. **Bounds**: one deadline and a 64 KiB cap for the shell and the CLI
+   (`binaries::run_briefly_bounded`), `PROBE_TIMEOUT` and 1 MiB for the HTTP reply.
+7. **The count is ten**, with the test's numeral array, SECURITY.md's two counts and the three
+   hosts moving in one commit.
+8. **The memory wording** is "no persistence, no IPC, no log", not "held nowhere".
+
 ## Consistency tests this feature moves
 
 | Test | What must move in the same commit |
@@ -227,15 +278,15 @@ recorded in that file with the disposition of each.
 | `ipc.registered.test.ts` | each new command in `generate_handler!` has an `invoke()` caller in `ui/src/lib/api.ts` (T008, T014) |
 | `exports.reachable.test.ts` | each new `api.ts` export is used by `useProviders.ts` (T002, T008, T014) |
 | `every_outbound_network_call_site_is_named_and_justified` | `OUTBOUND` gains the `models.rs` site (T010) |
-| `the_security_document_enumerates_exactly_the_call_sites_this_test_declares`, `docs.security.test.ts` | SECURITY.md says "Seven, as of this writing" and gains the row (T010) |
+| `the_security_document_enumerates_exactly_the_call_sites_this_test_declares`, `docs.security.test.ts` | SECURITY.md says "Ten, as of this writing" and "Eight reach something" and gains the row; the test's `NUMERAL` array gains "Ten" (T010; round 1 corrected "Seven") |
 | `settings.nav.dom.test.tsx`, `usesettings.test.ts`, `empty.dom.test.tsx` | the absent list is four; the providers entry leaves the `Empty` table if it has one (T008) |
 | `docs.claudemd.test.ts`, `docs.readme.test.ts` | unchanged: the surface count and the crate count do not move |
 
 ## Open questions
 
-Each has the default this plan builds. Only Q1 blocks a task.
+Each has the default this plan builds. Q1 was answered by the owner on 2026-11-14 (`GEMINI_API_KEY`, T016); none blocks a task now.
 
-- **Q1** Google's key variable (spec, Decisions for the owner). Default: none; the Google row
+- **Q1** (answered: `GEMINI_API_KEY`) Google's key variable (spec, Decisions for the owner). The default before the answer was: none; the Google row
   offers no request test. T016 is `[BLOCKED: owner]`.
 - **Q2** The Meta row is a design gap. Default: the composed row, as the spec rules. Until spec
   003 registers `muse`, the row's runtime list is empty and its sub says "No Muse runtime is
@@ -248,8 +299,9 @@ Each has the default this plan builds. Only Q1 blocks a task.
   asking costs a shell spawn. Default: the row offers "Test: GET <host><path> with <VAR>, read
   from your login shell if Tervin's environment does not have it" whenever the provider has a
   route, and the CLI form for a provider with no route (Meta). After a press returns
-  `variable_unset`, the window offers the CLI form on that row where the CLI is located. This
-  keeps the label true before the press.
+  `variable_unset`, the window offers the CLI form on that row where the CLI is located, and
+  (round 1) selects it with `action: "cli_status"`, which the host validates against the row.
+  This keeps the label true before the press.
 - **Q6** `PROBE_TIMEOUT` for a remote TLS host is unmeasured (research.md R4). Default: reuse
   it; the first live run records whether it is enough.
 
@@ -276,10 +328,11 @@ crates/agent-runtime/
 ├── src/local/mod.rs         # edit: discover sets endpoint; is_refusal becomes pub(crate)
 └── tests/providers.rs       # NEW: hand-written servers, header and redirect claims, live test
 
-crates/tervin-core/src/binaries.rs   # edit: login_env_var
+crates/tervin-core/src/binaries.rs   # edit: login_env_var, run_briefly_bounded, locate_cached
 
 crates/tervin-app/
 ├── src/providers.rs         # NEW: status and test bodies, CLI status
+├── src/state.rs             # edit: AppState.discovery, the cache agents_discovery writes
 ├── src/commands.rs          # edit: two thin commands
 ├── src/lib.rs               # edit: mod providers; two handler entries
 ├── tests/providers.rs       # NEW: wire, secret and file claims

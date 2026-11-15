@@ -1,18 +1,24 @@
 # Review gate: model providers and keys
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), sections "Where a key lives, and
-what proves it", "Design" and "Review gate" | **Written**: 2026-11-15 | **Blocks**: T006 to T014
+what proves it", "Design" and "Review gate" | **Written**: 2026-11-15, amended after round 1 the same day | **Blocks**: T006 to T014, T023
 
 **Tree read**: branch `wave-1-review-gates` at `5fc74f1`. Every `file:line` below was read there
 on 2026-11-15. Line numbers move daily in this tree; each is given with its symbol. Nothing this
 gate proposes exists yet: there is no `models.rs`, no `providers.rs`, no `login_env_var` and no
 provider command.
 
-**Status of the review: not run.** The Codex call is refused to the session that wrote this
-file. The owner runs it with `docs/superpowers/plans/2026-11-15-wave1-review-brief.txt`, which
-covers this gate and those of specs 007 and 008. No `[REVIEW]` task (T006 to T014) starts before
-a verdict and its findings are recorded at the end of this file. A finding that changes a wire
-type is applied to plan.md, T002 to T004 and the tasks after T005 before work resumes.
+**Status of the review: round 1 returned NO-GO; this file is amended for round 2.** Round 1 ran
+on 2026-11-15 against `7657e03` and is recorded unedited in
+`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`. It confirmed most of this gate's
+"What could go wrong" items, added four P2 findings, and ruled that none needs an architectural
+change. Every finding is answered in "Round 1 findings and answers" at the end of this file; where
+an answer changes the design it is written into the items below (each change is marked **Round
+1**), into plan.md and into tasks.md, including T002 to T004, whose wire types moved. The
+amendments cite `5fc74f1`, whose code HEAD has not changed, and one commit on another branch,
+`4e91de2` on `wave-1-providers` (T001, the provider table). Round 2 is requested with
+`docs/superpowers/plans/2026-11-15-wave1-review-brief-round2.txt`. No `[REVIEW]` task (T006 to
+T014, and the new T023) starts before it returns GO.
 
 ## What changes and what does not
 
@@ -24,7 +30,7 @@ type is applied to plan.md, T002 to T004 and the tasks after T005 before work re
 | Rules engine policy, approvals, audit | No | No file under `crates/rules-engine/`. |
 | The ledger's seal | No | Nothing here writes a `Run`. |
 | SQLite schema | No | Nothing is stored: no table, no file under `config_dir()`, no Keychain. |
-| Shell-integration hooks | No | `login_env_var` runs the user's login shell once with a fixed probe, as `search_path_from` already does (`crates/tervin-core/src/binaries.rs:429-471`). It installs and changes no hook. |
+| Shell-integration hooks | No | `login_env_var` runs the user's login shell once per press with a probe built from a validated name and a fresh marker, as `search_path_from` already runs it for `PATH` (`crates/tervin-core/src/binaries.rs:429-471`). It installs and changes no hook. |
 
 ## Owner decisions
 
@@ -46,11 +52,20 @@ machine; T015's live run is where they are first checked.
 
 ## The provider table (not under review itself, read by every item)
 
-New `crates/agent-runtime/src/models.rs` (T001, no review: no command, no request):
+New `crates/agent-runtime/src/models.rs` (T001, no review: no command, no request). **Built**
+on branch `wave-1-providers` in `4e91de2`, not yet on this branch; the shape below is that
+commit's.
+
+**Round 1: the wire spelling is decided and built.** `ProviderId` serialises
+`#[serde(rename_all = "lowercase")]`, one lowercase word per provider: `anthropic`, `openai`,
+`google`, `meta`, `local`. The earlier `snake_case` spelled `OpenAi` as `open_ai`, which round 1
+confirmed would not match `providerId: "openai"`. `4e91de2` holds the five spellings in the test
+`a_provider_id_is_one_lowercase_word_on_the_wire` (named in its comment at `models.rs:12-13`), and
+`api.ts`'s `ProviderId` (T002) is the union of the same five strings.
 
 ```rust
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "lowercase")]
 pub enum ProviderId { Anthropic, OpenAi, Google, Meta, Local }
 
 pub struct Provider {
@@ -97,7 +112,11 @@ beside `commands::agents_discovery` (`lib.rs:1137`):
 pub async fn providers_status(state: State<'_, Arc<AppState>>) -> Result<ProvidersStatus>
 
 #[derive(Debug, Serialize)]
-pub struct ProvidersStatus { pub rows: Vec<ProviderRow>, pub own_configuration: Vec<String> }
+pub struct ProvidersStatus {
+    pub rows: Vec<ProviderRow>,
+    pub own_configuration: Vec<String>,
+    pub discovered_at: Option<String>,          // Round 1: when the cached discovery was taken
+}
 
 #[derive(Debug, Serialize)]
 pub struct ProviderRow {
@@ -106,29 +125,67 @@ pub struct ProviderRow {
     pub runtimes: Vec<String>,
     pub variable: Option<VariableStatus>,
     pub cli: Option<CliPresence>,
-    pub test: Option<TestPlan>,
+    pub tests: Vec<TestPlan>,                   // Round 1: was `test: Option<TestPlan>`
     pub endpoints: Vec<EndpointRow>,
 }
 #[derive(Debug, Serialize)]
 pub struct VariableStatus { pub name: String, pub set: bool, pub named_by: Vec<String> }
 #[derive(Debug, Serialize)]
-pub struct CliPresence { pub binary: String, pub located: tervin_core::binaries::Located }
+pub struct CliPresence { pub binary: String, pub located: Option<tervin_core::binaries::Located> }
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum TestPlan { Request { host: String, path: String, variable: String }, Cli { command: String } }
+pub enum TestPlan {                             // each names the TestAction that selects it
+    Request { host: String, path: String, variable: String },   // action: request
+    Cli { command: String },                                    // action: cli_status
+}
 #[derive(Debug, Serialize)]
 pub struct EndpointRow {
     pub runtime_id: String,
     pub name: String,
-    pub address: Option<String>,                 // scrubbed, never a configured base URL
+    pub address: Option<String>,                 // origin only, never a configured base URL
+    pub presence: Presence,                      // Round 1: spec 007's, from the cached Discovery
     pub observation: Option<EndpointObservation>, // item 3
 }
 ```
 
+**Round 1**: `ProviderRow.test: Option<TestPlan>` becomes `tests: Vec<TestPlan>`, each plan
+carrying the `TestAction` (item 2) that selects it; `CliPresence.located` becomes an `Option`,
+`None` meaning "Tervin has not read your login shell's PATH yet, so it did not look"; and
+`ProvidersStatus` gains `discovered_at: Option<String>`, the time of the cached discovery the
+endpoint rows were drawn from (`None` before the first one).
+
 No field is filled from an environment value. `variable.set` is
-`std::env::var_os(name).is_some_and(|v| !v.is_empty())` on Tervin's own environment. `test` is
-decided by the host so the label and the act cannot differ: `Request` when the row has a route
-and a variable, `Cli` when it has no route and its CLI is located, absent otherwise.
+`std::env::var_os(name).is_some_and(|v| !v.is_empty())` on Tervin's own environment. `tests` is
+decided by the host so the label and the act cannot differ: a `Request` plan when the row has a
+route and a variable, a `Cli` plan when it has a CLI with a status verb and the CLI was located,
+both when both hold, none otherwise.
+
+**Round 1: where the rows come from, so that composing them sends nothing and spawns nothing.**
+
+- *Discovery.* `AppState` gains `discovery: RwLock<Option<DiscoveryCache { generation, taken_at,
+  rows: Vec<Discovery> }>>`. It is filled by the discovery that already exists:
+  `discover_agents` has exactly one production caller, `agents_discovery`
+  (`commands.rs:3422-3432`), which the window calls at startup and on Look again; after
+  `discover_snapshot` returns, `agents_discovery` stores its rows. Two overlapping calls are
+  ordered as spec 007's model lists are: each takes a generation when it starts, and only the
+  last one started may write. `providers_status` reads this cache and nothing else for endpoints;
+  it never calls `discover_snapshot`. Before the first discovery has returned, the Local row says
+  "Discovery has not run in this window yet." and lists no endpoint. The coordinating session
+  preferred this design; the code does not make it wrong: there is no second discovery to keep
+  in step with, and the window already treats a discovery as a snapshot with a time.
+- *CLIs.* `locate` is not called. `tervin_core::binaries` gains `locate_cached(binary) ->
+  Option<Located>`, which takes the `LOGIN_PATH` lock (`binaries.rs:363`), returns `None` when no
+  login-shell answer is cached, and otherwise runs `locate_with` (`:246`) over the cached answer, holding
+  the lock so that a concurrent `retry_login_search_path` (`:390-405`) cannot empty the cache
+  between the check and the lookup. A cached failure is a cached answer and is used, so
+  `Unproven` still reads "could not check". `login_path_is_resolved` (`:371-376`) is not enough on
+  its own for that reason: it is a separate lock acquisition, and a Thread launch calls
+  `retry_login_search_path` (round 1: "a prior Thread launch can create that empty-cache
+  condition").
+- *Variables.* `std::env::var_os` only, as before. The login shell is asked only by
+  `provider_test`.
+- *Endpoint addresses.* `EndpointRow.address` is the cached `Discovery.path`, which spec 007's C4
+  makes the endpoint's origin (`scheme://host[:port]`); never `SavedEndpoint.base_url`.
 
 **What a caller sees**: five rows in the table's order, each naming its runtimes, its variable by
 name and presence, its CLI by `Located`, what its Test button will do, and for Local the
@@ -136,31 +193,42 @@ endpoints. Every pill reads `Not tested` or a Local pill until a test returns.
 
 **What could go wrong**:
 
-- *Where `discovered` comes from.* The plan says the command calls `providers::status` "with the
-  registry snapshot's discovery" (T008) and also that it "reads the discovery the window already
-  has" and "spawns nothing a launch does not already spawn" (plan, Performance Goals). The host
-  holds no discovery: `agents_discovery` runs `discover_snapshot` afresh on every call
-  (`commands.rs:3422-3427`), and `AppState` keeps no copy. A command that calls it probes the
-  nine loopback addresses and spawns every adapter's `--version` each time the panel opens, which
-  T007's `composing_the_rows_sends_nothing_and_spawns_no_shell` forbids. Either the window passes
-  its own discovery's endpoint rows in (and the host trusts window data for display only), or
-  `AppState` keeps the last discovery, or the hook joins the two. The plan must say which.
-- *A login shell at status time.* `locate` is cached, but a failed login-PATH probe is forgotten
-  and retried (`forget_a_failure`, `binaries.rs:400-406`), so composing the rows can spawn the
-  login shell (up to `LOGIN_PATH_TIMEOUT`, 10 s, `:57`) when the last probe failed.
-- *Secrets*: `EndpointRow.address` must be the scrubbed address (`Discovery.path`, built from
-  `identify::without_credentials`, `crates/agent-runtime/src/local/identify.rs:240`), never
-  `SavedEndpoint.base_url`, which may hold `user:password@`.
-- *Wire spelling*: `#[serde(rename_all = "snake_case")]` spells `OpenAi` as `open_ai`. The
-  `api.ts` `ProviderId` written in T002 must match, or the variant gets an explicit rename.
+- *Where `discovered` comes from.* The earlier draft left this open: the host held no discovery
+  (`agents_discovery` runs `discover_snapshot` afresh on every call, `commands.rs:3422-3427`), so
+  a status command that called it would probe the nine loopback addresses and spawn every
+  adapter's `--version` each time the panel opened. Round 1 confirmed it. **Answered** by the
+  host's discovery cache above.
+- *A login shell at status time.* Round 1 corrected the earlier draft's mechanism: `locate`
+  always calls `login_search_path` (`binaries.rs:232-238`), which starts the shell only when
+  nothing is cached; a cached failure is returned unchanged (`:338-340`); only an explicit
+  `retry_login_search_path` (`:390-405`) forgets it, and a Thread launch is a caller of that, so a
+  launch can leave the cache empty for the next lookup. **Answered** by `locate_cached`, which
+  never starts a shell.
+- *Secrets*: `EndpointRow.address` is the cached `Discovery.path`, which spec 007's C4 makes the
+  endpoint's origin; round 1 showed that `identify::without_credentials`
+  (`local/identify.rs:240`), the earlier draft's guard, removes userinfo and leaves a key in the
+  query or path. Never `SavedEndpoint.base_url`.
+- *Wire spelling*: decided, `lowercase` (above).
 
 **Tests** (T007, T008): `every_registered_runtime_appears_in_exactly_one_row_or_in_the_own_configuration_line`,
 `a_variable_is_reported_by_name_and_presence_and_by_the_profiles_that_name_it`,
 `the_status_wire_type_has_no_field_a_key_could_sit_in` (sentinel in `ANTHROPIC_API_KEY`,
 serialised JSON searched for it), `a_cli_tervin_could_not_look_for_is_unproven_on_the_row_and_not_absent`,
-`composing_the_rows_sends_nothing_and_spawns_no_shell`,
-`a_saved_endpoint_at_a_remote_address_is_its_own_entry_under_local`, in
-`crates/tervin-app/tests/providers.rs`; `model_providers_draws_rows_and_no_longer_an_absence` and
+`a_saved_endpoint_at_a_remote_address_is_its_own_entry_under_local`,
+`before_any_discovery_the_local_row_says_so_and_lists_no_endpoint`,
+`a_discovery_that_started_first_and_finished_last_does_not_replace_the_cached_one`, in
+`crates/tervin-app/tests/providers.rs`; and, **Round 1**, in a test binary of its own,
+`crates/tervin-app/tests/providers_status_spawns_nothing.rs`, so that its process starts with an
+empty login-PATH cache that no other test has filled:
+`the_status_path_spawns_no_shell_and_sends_nothing` drives the production body the command calls
+(`providers::status_from_state(&AppState)`, not a version with `locate` passed in) with `SHELL`
+set to `/bin/sh`, `HOME` at a temporary directory whose `.profile` touches a sentinel file, and a
+saved endpoint pointed at a loopback recorder; it asserts the sentinel file does not exist and the
+recorder received nothing; then, as the control that shows the test can see a spawn, it calls
+`tervin_core::binaries::locate("sh")` and asserts the sentinel file now exists. In the earlier
+draft `composing_the_rows_sends_nothing_and_spawns_no_shell` asserted only the recorder, which
+round 1 showed passes while a shell spawns; it is replaced by this test.
+`model_providers_draws_rows_and_no_longer_an_absence` and
 `a_provider_row_says_not_tested_until_a_reply_arrived` in
 `ui/src/surfaces/settings/settings.providers.dom.test.tsx`; the binding tests
 `ipc.registered.test.ts` and `exports.reachable.test.ts`.
@@ -176,23 +244,35 @@ serialised JSON searched for it), `a_cli_tervin_could_not_look_for_is_unproven_o
 pub async fn provider_test(
     state: State<'_, Arc<AppState>>,
     provider_id: ProviderId,
+    action: TestAction,               // Round 1: request | cli_status, a closed enum
 ) -> Result<TestResult>
 
 #[derive(Debug, Serialize)]
 pub struct TestResult {
     pub kind: TestKind,               // request | cli
     pub outcome: TestOutcome,         // answered | refused | undecided | signed_in |
-                                      // not_signed_in | variable_unset | could_not_check
-    pub models: usize,
+                                      // not_signed_in | variable_unset | variable_unusable |
+                                      // could_not_check
+    pub models: usize,                // listed in this reply
+    pub more: bool,                   // Round 1: the reply said there are more than it listed
     pub reason: Option<String>,       // built from a status or a timeout, never from the request
     pub from: Option<KeySource>,      // tervin | login_shell
     pub checked_at: String,           // RFC 3339, when the reply arrived
 }
 ```
 
-`invoke<TestResult>("provider_test", { providerId })` in `api.ts`. The only argument is an enum:
-an id the table does not hold fails deserialisation before the body runs. Host, path, header and
-variable come from the one `Provider` row; the URL is built from `ModelsRoute` and nothing else.
+`invoke<TestResult>("provider_test", { providerId, action })` in `api.ts`. **Round 1: the CLI
+fallback is selected by a closed enum, not by the host guessing again.** Round 1 showed the plan's
+fallback could not be reached: after `variable_unset`, the window offers "Test: claude auth
+status", and pressing it sent the same `providerId`, so the stateless host chose the request again.
+Both arguments are enums: an id the table does not hold, or an action outside `request` and
+`cli_status`, fails deserialisation before the body runs. The host then validates the action
+against the row: `request` requires a `route` and a `variable`, `cli_status` requires a `cli` and
+a `status_verb` (`models.rs:64-130` in `4e91de2`); an action the row does not offer is refused
+with `CommandError::new("not_offered", ...)` and nothing runs. Host, path, header, variable, CLI
+name and verb all come from the one `Provider` row; no command text, URL or variable name is an
+argument. The spec's behaviour is kept: where the variable is unset in both places and the CLI is
+present, the row offers the CLI plan (spec.md, US2, "Given it is unset in both").
 
 **What a caller sees**: one press sends one request to the host the button named, or runs one CLI
 verb, and returns a state and a time. `Connected` and `Signed in` exist only in the window that
@@ -201,11 +281,23 @@ received the reply (the hook keeps the last result; nothing in Rust does).
 **What could go wrong**:
 
 - *IPC exposure*: any script in the window can call it, as often as it likes. It cannot choose
-  the host, the path, the header or the variable. Each call may spawn a login shell (10 s bound)
-  and send one bodiless `GET` carrying the user's key to that provider's own host.
+  the host, the path, the header, the variable, the CLI or its arguments. Each call may run the
+  user's login files (10 s bound; round 1's input: an rc file containing `touch ~/probe-ran` runs
+  on every press) and send one bodiless `GET` carrying the user's key to that provider's own host.
+  Extra fields in the IPC object are never read: Tauri deserialises the two named arguments, and
+  the body, `providers::test(state, provider_id, action)`, has no parameter through which a URL,
+  header or variable could arrive. No test sends a raw invocation with an extra field, because
+  nothing in this tree drives Tauri's IPC layer from a test; the signature is what holds it, and
+  that is said rather than claimed as tested.
 - *Honesty*: a 401 is "Could not establish" with the status, never "No key". A login shell that
-  did not answer is `could_not_check`, never `variable_unset`.
-- *Consent*: no request at mount; one per press.
+  did not answer is `could_not_check`, never `variable_unset`. These are required semantics with
+  tests, not behaviour the tree already has.
+- *Consent* (**Round 1**, reworded): the host makes no request when the panel mounts, because
+  `providers_status` sends nothing (item 1). A test is sent when `provider_test` is invoked. The
+  window invokes it from the button, but any script running in the window can invoke it without a
+  press; that is the window's trust boundary, as it is for every command, and this feature adds no
+  approval step. What the host bounds is what one invocation can do: one fixed request or one fixed
+  CLI verb.
 
 **Tests** (T011, T014): `an_unset_variable_is_reported_by_name_and_the_request_is_not_sent`,
 `a_variable_in_tervins_environment_is_used_and_the_login_shell_is_not_asked`,
@@ -213,7 +305,9 @@ received the reply (the hook keeps the last result; nothing in Rust does).
 `a_login_shell_that_did_not_answer_is_could_not_check_and_never_variable_unset`,
 `a_provider_id_the_table_does_not_hold_is_refused_and_nothing_is_sent`,
 `the_test_result_wire_type_has_no_field_a_key_could_sit_in`,
-`the_time_on_a_result_is_when_the_reply_arrived` (`crates/tervin-app/tests/providers.rs`);
+`the_time_on_a_result_is_when_the_reply_arrived`, and, **Round 1**,
+`an_action_the_row_does_not_offer_is_refused_and_nothing_runs` (`request` on Meta, `cli_status`
+on Local) and `with_the_variable_unset_the_cli_status_action_runs_the_verb_and_sends_no_request` (`crates/tervin-app/tests/providers.rs`);
 `the_test_button_names_the_host_and_the_variable_before_anything_is_sent`,
 `a_press_sends_one_test_for_that_provider_and_none_at_mount`,
 `connected_is_drawn_only_with_the_time_a_reply_arrived_in_this_window`,
@@ -241,13 +335,20 @@ production.
 
 +#[derive(Debug, Clone, Serialize, Deserialize)]
 +pub struct EndpointObservation {
-+    pub outcome: EndpointOutcome,             // answered | refused | undecided
-+    pub models: usize,
-+    pub reason: Option<String>,               // the scrubbed Undecided reason
++    pub models: usize,                        // how many the answer listed; 0 unless it answered
 +    pub product: Option<String>,              // what identify proved, if anything
 +    pub unset_key_variable: Option<String>,   // a variable's name, never its value
 +}
 ```
+
+**Round 1: `Discovery.presence` stays and `endpoint.outcome` goes**, and with it `reason`. For
+an endpoint, spec 007's `Presence` already is the three-way answer (`Presence::from(&ProbeOutcome)`,
+`local/mod.rs:534-546`): `Observed` is answered, `Absent` is refused, `Unproven { reason }` is
+undecided with the reason. Round 1's input showed the duplicate: `{"data":[]}` would have been
+both `presence: observed` and `outcome: answered`, two fields that must be kept in step by hand.
+A reader of the Local row takes "answered, refused or could not establish" and the reason from
+`presence`, and the model count, product and unset key name from `endpoint`. **This makes T006
+depend on spec 007's T023**, which adds `presence`; T006 lands after it.
 
 Set only by `LocalModelRuntime::discover`, from the `ProbeOutcome`, `identified` and
 `key_variable_is_unset()` it already holds (`local/mod.rs:645-655`, `:757`). Every other
@@ -259,18 +360,20 @@ from its prose. Agents' rows are unchanged on the wire (the key is omitted when 
 
 **What could go wrong**:
 
-- *Secrets*: `reason` must be the string `undecided()` already scrubbed (`local/mod.rs:497-500`).
-  A refused endpoint carries no address (`:680-686`).
-- *One list*: spec 007 T023 adds `Discovery.presence`, whose arms are, for an endpoint, exactly
-  `outcome`'s (`Presence::from(&ProbeOutcome)`, `local/mod.rs:534-546`). If both land, one probe
-  is described twice. The reviewer rules whether `outcome` goes and `endpoint` keeps `models`,
-  `reason`, `product` and `unset_key_variable`.
+- *Secrets*: nothing in `EndpointObservation` holds an address or a reason. The address the row
+  shows is `Discovery.path`, which spec 007's C4 makes the origin (`scheme://host[:port]`), so a
+  key in the configured URL's query or path (round 1's input, `https://host/v1?api_key=SENTINEL`)
+  never reaches it; the reason is `Presence::Unproven`'s, built under the same rule. A refused
+  endpoint carries no address (`:680-686`).
+- *One list*: settled in round 1, above.
 
-**Tests** (T006): `a_discovery_row_carries_what_the_probe_established_and_how_many_models`,
-`a_refused_port_is_refused_on_the_row_and_carries_no_address`,
-`an_endpoint_that_answered_with_nothing_loaded_is_answered_with_zero_and_not_undecided`,
-`the_reason_on_an_undecided_row_has_no_credentials_from_the_url_in_it` (`crates/agent-runtime/tests/local_model.rs`);
+**Tests** (T006): `a_discovery_row_carries_how_many_models_the_answer_listed`,
+`a_refused_port_carries_no_address_and_no_observation_of_models`,
+`an_endpoint_that_answered_with_nothing_loaded_is_found_with_zero_models`,
+`no_endpoint_field_carries_an_address_or_a_reason` (`crates/agent-runtime/tests/local_model.rs`);
 `only_a_model_endpoint_carries_an_endpoint_observation` (`crates/tervin-app/tests/capability_surface.rs`).
+The credential tests for the address and the reason are spec 007's
+(`the_absence_sentence_never_carries_a_credential_from_the_configured_url`, widened in round 1).
 
 ### 4. `login_env_var`: one variable read through the login shell (T009)
 
@@ -282,40 +385,94 @@ the answer validated as a search path), shell chosen from `$SHELL` (`:334-349`).
 **Proposed**, beside `search_path_from`:
 
 ```rust
-/// `Ok(Some(value))`: the login shell has it. `Ok(None)`: the shell answered and does not.
-/// `Err(reason)`: the shell did not answer, so nothing was established.
-pub fn login_env_var(name: &str) -> Result<Option<String>, String>
+/// What the login shell said about one variable.
+pub enum LoginVar {
+    Unset,            // the shell answered, and the variable is not in its environment
+    Set(String),      // the shell answered with this value, complete and on one line
+    Unusable(String), // the shell answered, and the value cannot be a key: why, never the value
+}
+/// `Err(reason)`: the shell did not answer, or its answer could not be read; nothing was established.
+pub fn login_env_var(name: &str) -> Result<LoginVar, String>
 ```
 
-The name is checked as an identifier (`[A-Za-z_][A-Za-z0-9_]*`) before any shell runs, and is the
-only thing interpolated into the probe; the value comes back on stdout behind a marker of its own.
-A nushell spelling sits beside `NUSHELL_PATH_PROBE`. Nothing is cached. In this plan the name
-always comes from the provider table; a saved endpoint's `api_key_env` is not resolved this way
-(plan, "Not in this plan").
+The name is checked as an identifier (`^[A-Za-z_][A-Za-z0-9_]*$`) before any shell runs, and is
+the only caller-supplied text interpolated into the probe. Nothing is cached. In this plan the
+name always comes from the provider table (`models.rs:64-130` in `4e91de2`); a saved endpoint's
+`api_key_env` is not resolved this way (plan, "Not in this plan").
+
+**Round 1: the framing, in full.**
+
+1. **A marker per call.** `M` is 32 lowercase hex characters, a fresh `uuid::Uuid::new_v4()`
+   (already a `tervin-core` dependency, `crates/tervin-core/Cargo.toml:12`) in simple form, drawn for
+   each call, so no file written before the call can contain it. It is the only other text
+   interpolated into the probe.
+2. **Presence is said explicitly.** The POSIX probe (sh, bash, zsh) is
+   `if [ "${NAME+set}" = set ]; then printf '\n%s:set:%s:%s\n' "M" "$NAME" "M"; else printf
+   '\n%s:unset::%s\n' "M" "M"; fi`. `${NAME+set}` is POSIX parameter expansion: it is `set` for a
+   variable that is set, including to the empty string, and empty for one that is not. So unset
+   and empty are two different answers.
+3. **nushell takes an optional lookup.** `$env.NAME?` is the optional cell path and is `null` for
+   an absent variable instead of an error; the probe is `if $env.NAME? == null { print
+   $"(char nl)M:unset::M" } else { print $"(char nl)M:set:($env.NAME | into string):M" }`. The
+   spelling follows `NUSHELL_PATH_PROBE` (`binaries.rs:76-79`, verified against nu 0.114.1); this
+   one is verified only when T009's nushell test runs, which returns early where `nu` is absent.
+4. **The record is read whole, or not at all.** The reader takes stdout as bytes, capped (item 6),
+   and requires `M` to occur exactly twice. Fewer: the shell did not answer (`Err`). More: the
+   output repeated the marker, which a probe that echoes its own command line would do (`Err`,
+   "the login shell's output repeated the probe's marker"). Between the first `\nM:` and the next
+   `:M\n` is `set:<value>` or `unset:`; anything else is `Err`. The value is every byte between
+   `set:` and `:M`, so it is never cut at a newline into a shorter, different key.
+5. **What a key can be.** `Set` requires a value that is valid UTF-8, non-empty, at most 4096
+   bytes, and free of control characters (U+0000 to U+001F and U+007F), which is what an HTTP
+   header value can carry without folding. Otherwise the answer is `Unusable` with one of "is set
+   to an empty value", "holds more than one line", "holds a control character", "is longer than
+   4096 bytes", "is not valid UTF-8", and the value is never quoted. An empty value is decided
+   here as not usable: a key cannot be empty, and sending one would turn "not set" into a 401.
+   `Unusable` becomes the `variable_unusable` outcome and no request is sent.
+
+**What this framing guards against, said plainly.** The rc files run in the very shell that prints
+the answer. A hostile rc file controls that shell's output entirely: it can read the command it was
+given (and so `M`), replace `printf`, or print any record it likes. Nothing here can tell a forged
+record from a real one, and nothing claims to. The random marker and the exactly-twice rule guard
+against accidental output: a `.zlogout` that prints a line after the probe (zsh runs logout files
+when a login shell exits), an rc file that echoes a greeting containing a fixed string, a
+`set -x` trace. The login files are the user's own code, which Tervin already runs for `PATH`
+(`search_path_from`, `binaries.rs:429-471`).
 
 **What could go wrong**:
 
-- *A hostile or chatty rc file.* The probe takes the last marked line. A login shell reads its
-  logout files after the `-c` command (`.zlogout` for zsh, `.bash_logout` for bash), so a line
-  printed there comes after the probe's own. A marker fixed in source can be printed by anything
-  that has read the source. A per-call random marker would close both.
-- *Unset against empty.* `printf '%s' "$NAME"` prints nothing for an unset variable and for one
-  set to the empty string. The probe must say which, or the plan must say that empty is unset
-  (as `LaunchConfig.env` treats an empty value as a removal).
-- *nushell*: `$env.NAME` is an error when the variable is unset, which prints no marker and would
-  read as "did not answer" (`could_not_check`) instead of "unset".
-- *Secrets*: the value crosses one pipe into Tervin's memory and is dropped after one request.
-  It is not zeroised. "Held nowhere" in the documents must mean no file, log, IPC payload or
-  cache, and must not suggest the memory is scrubbed.
-- *Side effects*: `-lic` runs the user's interactive login files on each press, as the PATH probe
-  does once at startup.
+- *A chatty rc file.* Round 1's input, a `.zlogout` printing the old fixed marker and
+  `forged-key` after the probe, won a last-line parser. With a per-call marker it cannot print
+  `M`, and the reader no longer takes "the last marked line". Covered by a test with real zsh.
+- *Unset against empty.* Answered by points 2 and 5.
+- *nushell*: answered by point 3.
+- *Secrets* (**Round 1**, reworded): the value passes through the shell's memory, the pipe, a
+  `String` in Tervin, the header map, and reqwest's and rustls's buffers, and none of them is
+  zeroised. What is promised is narrower and true: the value is not written to a file, not
+  logged, not sent across IPC, not cached between presses, and not sent anywhere but the one host
+  the row names.
+- *Side effects*: `-lic` runs the user's interactive login files on every press. Round 1's input,
+  an rc file containing `touch ~/probe-ran`, creates that file on each press. That is the cost of
+  reading a variable only the login shell has, it is said on the button (plan Q5), and a test with
+  real shells shows it rather than hiding it.
 
-**Tests** (T009, in `binaries.rs` with real `/bin/sh` and `HOME` at a temporary directory):
-`a_variable_exported_in_the_login_profile_is_read_through_the_login_shell`,
-`a_variable_the_login_shell_does_not_have_is_unset_and_that_is_an_observation`,
+**Tests** (T009, in `binaries.rs`, each with `HOME` at a temporary directory and the shell named
+by path; `/bin/sh`, `/bin/zsh` and `/bin/bash` ship with macOS, and a test returns early naming the
+shell where one is absent, as the nushell one does where `nu` is):
+`a_variable_exported_in_the_login_profile_is_read_through_the_login_shell` (sh, zsh, bash, nu),
+`a_variable_the_login_shell_does_not_have_is_unset_and_that_is_an_observation` (sh, zsh, bash, nu),
+`a_variable_set_to_the_empty_string_is_set_and_unusable_and_not_unset`,
+`a_value_holding_a_newline_or_a_carriage_return_is_unusable_and_never_shortened` (`abc`, newline,
+`DEF`; and `abc\rDEF`: `Unusable`, and neither `abc` nor `DEF` appears in the result),
 `a_login_shell_that_does_not_answer_could_not_be_checked_and_is_not_unset`,
 `rc_file_chatter_around_the_marker_is_not_mistaken_for_the_value`,
-`a_name_that_is_not_an_identifier_is_refused_before_any_shell_runs`,
+`a_logout_file_printing_a_forged_record_after_the_probe_does_not_win` (real zsh, `.zlogout`),
+`output_that_repeats_the_marker_could_not_be_read` (an rc file that echoes
+`$ZSH_EXECUTION_STRING`),
+`the_login_files_run_on_every_read_and_that_is_observable` (an rc file touching a file in the
+temporary `HOME`: present after one call),
+`a_name_that_is_not_an_identifier_is_refused_before_any_shell_runs` (`A;B`, `$(x)`, a newline,
+the empty string),
 `the_login_shell_is_handed_the_name_and_never_a_value`.
 
 ### 5. `request_models`: the one provider request, and its place in the allowlist (T010, T016)
@@ -331,100 +488,186 @@ behaviour. `parse_model_list` (`local/mod.rs:574-592`) reads `data` or a bare ar
 **Proposed**, in `models.rs`:
 
 ```rust
-/// GET, no body, PROBE_TIMEOUT, redirect::Policy::none(). The only network call this
-/// feature adds. Takes the full URL so a test can point it at a loopback server;
-/// production callers build it from a ModelsRoute and nothing else.
-pub async fn request_models(url: &str, auth: KeyHeader, key: &str) -> ProbeOutcome
+/// GET, no body, PROBE_TIMEOUT for the whole exchange, redirect::Policy::none(), no proxy.
+/// The only network call this feature adds. Takes the full URL so a test can point it at a
+/// loopback server; production callers build it from a ModelsRoute and nothing else.
+pub async fn request_models(url: &str, route: &ModelsRoute, key: &str) -> ModelsReply
+
+/// What one reply established. `Listed` only for a reply whose shape the route's own
+/// decoder accepted; everything else is the existing three-way answer.
+pub enum ModelsReply {
+    Listed { models: usize, more: bool },
+    Refused,
+    Undecided(String),   // a reason built by Tervin from a status, a kind of error or a bound
+}
 ```
 
-`is_refusal` becomes `pub(crate)`. A `Site` for `crates/agent-runtime/src/models.rs` joins
-`OUTBOUND`, its `reaches` naming the three hosts and the press that sends, its `carries` naming
-one header and no body. SECURITY.md's count becomes **"Ten, as of this writing"** with a row for
-the file. The plan and T010 say "Seven"; that was true of the tree the plan read.
+`is_refusal` becomes `pub(crate)`. **Round 1: the reply is read by the route's own decoder**, and
+`parse_model_list` (`local/mod.rs:574-592`) is not used, because it returns an empty list both for
+`{"data":[]}` and for a body that is not a list at all. `ModelsRoute` gains a `shape: ListShape`,
+one arm per provider, and each decoder accepts only:
+
+| Route | A list | Each entry | "There are more" |
+|---|---|---|---|
+| Anthropic `GET /v1/models` | top-level object with `data`, an array | an object with a non-empty string `id` | `has_more` is `true` |
+| OpenAI `GET /v1/models` | top-level object with `data`, an array | an object with a non-empty string `id` | never; the reference documents no pagination for this route |
+| Google `GET /v1beta/models` | top-level object with `models`, an array; or `{}`, because Google's JSON is proto3's mapping, which omits an empty repeated field (inferred from the mapping, not observed) | an object with a string `name` beginning `models/` | `nextPageToken` is a non-empty string |
+
+An empty array is a valid list (`Listed { models: 0 }`). `{}` (except Google's empty form above),
+`{"error":"bad"}`, `{"data":[{}]}`, HTML, or a `data` that is not an array is
+`Undecided("the reply was not a model list")`, never "Connected, zero models". `models` is the
+number of entries in this reply; when `more` is true the sentence is "N models listed in this
+reply; the provider says there are more", and no second request is sent, because a press sends
+one request. All three shapes are from each vendor's public reference; round 1 checked Google's
+host, path and header against Google's documentation and found them right, and found the shared
+parser wrong. None of the three has been observed from this machine; T015's live run is the
+first, and the live test asserts the decoder accepts the real reply.
+
+**Round 1: proxies are not used.** The client is built with `.no_proxy()`
+(`reqwest` 0.12.28, `async_impl/client.rs:1427`), so `HTTPS_PROXY`, `HTTP_PROXY` and `ALL_PROXY`
+in Tervin's environment are ignored for this request and the TCP connection goes to the host the
+button named. The reason: the `OUTBOUND` row and the button name one destination, and a proxy is a
+second party on the connection that neither names. What a proxy would have seen is narrower than
+the earlier draft implied: for an `https` URL through a plain HTTP proxy, a `CONNECT` to the
+provider's host and port and the TLS stream, not the key. A network that requires a proxy for
+egress gets `Undecided` with the transport error's kind, which is the honest answer. What an
+`ALL_PROXY=socks5://...` would have done without the `socks` feature was not checked and no longer
+matters to this client. SECURITY.md's sentence that "reqwest consults `ALL_PROXY`/`HTTP_PROXY`/
+`HTTPS_PROXY`" (`SECURITY.md:160`) stays true of the local adapter's client and gains "except the
+provider test, which uses no proxy".
+
+**Round 1: bounds.** The request has one deadline, `PROBE_TIMEOUT`, set with
+`RequestBuilder::timeout`, which reqwest applies from connecting until the body has been read. The
+body is read in chunks and abandoned past 1 MiB (`MODELS_REPLY_LIMIT`, with its reason: a
+list of a few hundred models at well under a kilobyte each is a fraction of it, and a reply past it
+is not a list a person needs counted; argued, not measured against a real reply), giving `Undecided("the reply was larger than 1
+MiB")`. A non-success status is reported from the status alone: the body is not read, so a 401
+whose body quotes the key (`{"error":"bad key SENTINEL"}`) never reaches a reason.
+
+**The count.** A `Site` for `crates/agent-runtime/src/models.rs` joins `OUTBOUND`
+(`nothing_leaves_this_machine.rs:189`), its `reaches` naming all three hosts
+(`api.anthropic.com`, `api.openai.com`, `generativelanguage.googleapis.com`) and the press that
+sends, its `carries` naming one header and no body. In the same commit, together: `NUMERAL`
+(`:689-692`) gains `"Ten"`, without which a tenth site panics on the index instead of failing with
+the test's message; SECURITY.md's section says **"Ten, as of this writing"** and **"Eight reach
+something"** (today "Nine" and "Seven", `SECURITY.md:140-142`) with one row for the file naming
+the three hosts; and the `Site`'s doc comment's count. The plan and T010 said "Seven"; that was
+true of the tree the plan read.
 
 **What could go wrong**:
 
-- *The count test cannot say ten.* `the_security_document_enumerates_exactly_the_call_sites_this_test_declares`
-  indexes `NUMERAL[OUTBOUND.len()]` (`nothing_leaves_this_machine.rs:689-692`), and the array
-  stops at "Nine". A tenth site panics with an index out of bounds rather than failing with its
-  message. T010 adds "Ten".
+- *The count test cannot say ten*: answered above (round 1 confirmed the panic).
 - *A redirect.* reqwest follows up to ten redirects by default and drops `Authorization` on a
   cross-host hop but not `x-api-key` or `x-goog-api-key` (research.md R2.5). With
-  `Policy::none()` a 3xx is `Undecided` with the status.
-- *A proxy in the environment.* SECURITY.md says reqwest consults `ALL_PROXY`, `HTTP_PROXY` and
-  `HTTPS_PROXY` (`SECURITY.md:160`). For an `https` URL the proxy sees a `CONNECT` to the
-  provider's host and the key travels inside TLS. The `socks` feature is not enabled
-  (`crates/agent-runtime/Cargo.toml:37`), so an `ALL_PROXY=socks5://...` either fails the
-  request or is ignored; which, was not checked. The plan does not say whether this client
-  honours the proxy or calls `no_proxy()`.
-- *A 200 that is not a model list.* `parse_model_list` returns an empty `Vec` both for
-  `{"data":[]}` and for a body with no list at all, so it cannot tell "answered with none" from
-  "did not answer the question". T010's
-  `a_200_that_is_not_a_model_list_is_undecided_and_counts_no_models` needs `request_models` to
-  check the shape itself.
-- *Google's reply is shaped differently.* The Gemini API lists models under `models`, each with a
-  `name`, not under `data` (public reference, unverified here). Read through `parse_model_list`,
-  a working Google key would show zero models, or `Undecided` under the shape check above. The
-  local adapter's parser should not change for this; the Google route needs its own reading.
-- *Counting.* Anthropic's list is paginated (a default page of twenty, with `has_more`). "N models
-  listed" must mean listed in that reply.
-- *Secrets in a reason.* reqwest's error text carries the URL, which here holds no credential:
-  the key is a header. A key holding a newline makes the header value invalid; the error must not
-  quote the value. Every reason still goes through `identify::without_credentials`.
+  `Policy::none()` a 3xx is `Undecided` with the status and the target is never contacted. Round
+  1 checked this against reqwest 0.12.24's redirect code and agreed.
+- *A proxy in the environment*: answered above.
+- *A 200 that is not a model list*, *Google's shape*, *counting*: answered above.
+- *Secrets in a reason.* Every reason is built by Tervin: the status line, or the error's kind
+  (`timeout`, `connect`, `tls`, `decode`, `body too large`) from `reqwest::Error` with
+  `without_url()` applied; the response body is never quoted. A key holding a newline or another
+  control character never reaches header construction: `login_env_var` and the Tervin-environment
+  path apply the same check (item 4, point 5) and answer `variable_unusable`. If header
+  construction still fails, the reason is "the key cannot be sent as a header" and nothing is
+  sent. `identify::without_credentials` is not a key scrubber and is not described as one.
 
 **Tests** (T010, against hand-written HTTP servers on loopback that record the whole request):
 `a_test_connection_sends_the_key_as_a_header_and_nothing_else`,
 `a_redirect_is_not_followed_so_the_key_reaches_only_the_host_the_button_named`,
 `the_key_of_one_provider_is_not_sent_to_another_provider_s_host`,
-`a_401_is_undecided_with_the_status_in_the_reason`,
+`a_401_is_undecided_with_the_status_in_the_reason` (round 1: its body quotes the key, and the
+reason does not),
 `a_refused_connection_is_the_only_outcome_reported_as_an_absence`,
-`a_200_that_is_not_a_model_list_is_undecided_and_counts_no_models`,
+`a_200_that_is_not_a_model_list_is_undecided_and_counts_no_models` (round 1: `{}`,
+`{"error":"bad"}`, `{"data":[{}]}`, `{"data":{}}`, HTML),
+`an_empty_list_is_listed_with_zero_and_is_not_undecided`,
+`a_google_reply_is_read_from_models_and_names` (`{"models":[{"name":"models/gemini-example"}]}`
+is one model; a `data` array on the Google route is not a list),
+`a_reply_that_says_there_are_more_is_counted_as_this_reply_only` (`has_more: true`;
+`nextPageToken`),
+`a_reply_larger_than_the_limit_is_undecided_and_reading_stops`,
 `a_host_that_accepts_and_never_answers_is_undecided_inside_the_probe_timeout`,
+`a_host_that_sends_headers_and_then_stalls_the_body_is_undecided_inside_the_probe_timeout`,
+`a_proxy_in_the_environment_is_not_used` (`HTTP_PROXY` and `ALL_PROXY` pointed at a recorder, the
+target a plain-http loopback server: the target receives the request and the recorder nothing;
+run under the file's environment lock),
 `the_reason_a_test_failed_never_contains_the_key`; for Google (T016),
 `the_google_request_carries_its_key_in_the_header_the_table_names`; in the tree and extended,
 `every_outbound_network_call_site_is_named_and_justified` (`nothing_leaves_this_machine.rs:518`)
 and `the_security_document_enumerates_exactly_the_call_sites_this_test_declares` (`:673`); live,
 behind `TERVIN_LIVE_PROVIDERS=1`,
-`the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`.
+`the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`,
+which also asserts the decoder accepts each real reply.
 
 ### 6. Resolution and the CLI status form, in the host (T011, T012, T013)
 
 **Proposed**, in `crates/tervin-app/src/providers.rs`:
 
 ```rust
-fn test_with(provider: &Provider, url: &str, env: impl Fn(&str) -> Option<String>,
-             login: impl Fn(&str) -> Result<Option<String>, String>) -> TestResult
-fn cli_status(provider: &Provider) -> TestResult   // spawn_name + run_briefly_for_status, 1500 ms
+fn test_with(provider: &Provider, action: TestAction, url: &str,
+             env: impl Fn(&str) -> Option<OsString>,
+             login: impl Fn(&str) -> Result<LoginVar, String>) -> TestResult
+fn cli_status(provider: &Provider) -> TestResult   // spawn_name + run_briefly_bounded, 1500 ms
 ```
 
-Resolution order: Tervin's environment, then `login_env_var`. A login shell that did not answer
-is `could_not_check` with the reason. The CLI is run with stdin closed; its own output never
-crosses IPC, only the verb that ran and one of signed in, not signed in, could not check.
+Resolution order for `request`: Tervin's environment, then `login_env_var`. A value in Tervin's
+environment passes the same check as one from the login shell (item 4, point 5): an empty value
+there is treated as a removal, as `LaunchConfig.env` treats one, and resolution goes on to the
+login shell; a non-empty value that fails the check is `variable_unusable` and the login shell is
+not asked. A login shell that did not answer is `could_not_check` with the reason, never
+`variable_unset`. `cli_status` runs only for the `cli_status` action (item 2). The CLI is run with
+stdin closed; its own output never crosses IPC, only the verb that ran and one of signed in, not
+signed in, could not check.
+
+**Round 1: output is bounded, and so is the whole operation.** `run_briefly_for_status`
+(`binaries.rs:529-571`) reads the child's stdout with `read_to_end`, unbounded, and waits a second
+full `limit` for the pipe after the child exits (`:567-570`), so a timeout does not bound either
+the bytes or the time. `tervin_core::binaries` gains `run_briefly_bounded(command, deadline,
+max_bytes)`: one deadline for the child's exit and the pipe's drain together; the reader takes at
+most `max_bytes + 1` bytes (`Read::take`) and the child is killed when that is exceeded; past the
+deadline the reader is abandoned and holds at most that many bytes. `login_env_var` and
+`cli_status` use it with 64 KiB (`SHELL_OUTPUT_LIMIT`, `CLI_OUTPUT_LIMIT`, with their reasons: the
+probe's own record is at most 4 KiB plus two markers, and a status verb prints a line or a small
+JSON object; argued, not measured), and exceeding it is `could_not_check` with "printed more than
+64 KiB". `search_path_from` keeps `run_briefly`; changing the PATH probe is not this feature.
 
 **What could go wrong**:
 
 - *The CLI's verdict is unverified.* What `claude auth status --json`, `codex login status` and
   `muse usage --json` print and exit with was not read from the binaries (research.md R4); T012
-  records it first. Whether each verb reaches the network is unknown. If it does, that is the
-  agent program's connection, not Tervin's process, and it is outside `OUTBOUND` for the reason
-  SECURITY.md gives for agents.
+  records it first, before any verdict is coded. **Round 1**: the recognised verdicts are exactly
+  those T012 records, matched on exit status and, where the CLI prints JSON, on the field T012
+  names; any other output, including JSON of an unfamiliar shape with exit 0, is
+  `could_not_check`, never `signed_in`. Whether each verb reaches the network is unknown. If it
+  does, that is the agent program's connection, not Tervin's process, and it is outside
+  `OUTBOUND` for the reason SECURITY.md gives for agents.
 - *Honesty*: `Signed in` means the CLI said so in this window. It is not a reply from the
   provider and is never drawn as `Connected`.
-- *Stray output*: `run_briefly_for_status` discards stderr (`binaries.rs:535`) and returns stdout
-  to the caller, which must parse it and drop it.
+- *Stray output*: `run_briefly_bounded` discards stderr, as `run_briefly_for_status` does
+  (`binaries.rs:535`), and returns stdout to `cli_status`, which parses it for the verdict and
+  drops it. A CLI that prints an account address or a key has it read into memory, bounded, and
+  forwarded nowhere.
 
 **Tests** (T012, T013): `a_cli_status_answer_is_attributed_to_the_command_and_is_signed_in_never_answered`,
 `a_cli_that_does_not_answer_in_time_could_not_be_checked`,
-`a_cli_that_exits_in_a_way_tervin_does_not_recognise_could_not_be_checked`,
-`the_cli_is_run_with_stdin_closed`, `the_cli_s_own_output_is_not_forwarded_to_the_window`,
+`a_cli_that_exits_in_a_way_tervin_does_not_recognise_could_not_be_checked` (round 1: exit 0 with
+`{"unexpected":true}`),
+`the_cli_is_run_with_stdin_closed`, `the_cli_s_own_output_is_not_forwarded_to_the_window` (a
+stand-in printing an address and a sentinel key: neither is in the serialised result),
+`a_cli_that_prints_without_end_could_not_be_checked_and_is_stopped`,
+`a_grandchild_holding_the_pipe_does_not_extend_the_deadline` (in `binaries.rs`, for
+`run_briefly_bounded`),
 `a_key_typed_into_the_app_is_in_no_file_under_the_config_dir`,
 `nothing_in_the_provider_path_can_print_a_key`,
 `no_provider_type_that_holds_a_value_derives_debug_or_serialize`.
 
 ## Where a key lives, and what proves it
 
-From plan.md, with the places in the tree. A key is the value of an environment variable. It
-exists in three places and no fourth:
+From plan.md, with the places in the tree. A key is the value of an environment variable.
+**Round 1 corrected this section**: the earlier draft said a key "exists in three places and no
+fourth" and is "held nowhere", which is false of memory. A key read for a test passes through the
+login shell's memory, a pipe, a `String` in Tervin, a header map, and reqwest's and rustls's
+buffers, and none of them is zeroised. Where a key starts is one of:
 
 1. Tervin's own process environment, where the user's launch put it.
 2. The user's login shell, read through a pipe for one request when (1) has nothing (item 4).
@@ -433,15 +676,19 @@ exists in three places and no fourth:
    (`crates/agent-runtime/src/registry.rs:174`), held in the private `api_key` field
    (`local/mod.rs:288`) of a type that derives no `Debug`.
 
+What is promised, and held by the rows below, is: **no persistence, no IPC, no log**, no cache
+between presses, and no destination but the one host the row names. Nothing promises the memory
+is scrubbed.
+
 | Rule | How it is held | Test |
 |---|---|---|
 | Never written to a plain file | No path in `models.rs` or `providers.rs` opens a file for writing; the value read from the login shell is passed to one request and dropped. | `a_key_read_from_the_login_shell_is_used_for_one_request_and_written_nowhere`, `a_key_typed_into_the_app_is_in_no_file_under_the_config_dir` (which widens `a_key_typed_into_settings_never_reaches_agents_toml`, `commands.rs:11651`) |
-| Never logged | `models.rs` and `providers.rs` contain no log or print macro; a failure reason is built from the status and passed through `identify::without_credentials`. | `nothing_in_the_provider_path_can_print_a_key` (source scan), `the_reason_a_test_failed_never_contains_the_key` |
+| Never logged | `models.rs` and `providers.rs` contain no log or print macro; a failure reason is built by Tervin from a status, an error kind or a bound, never from the response body or the request. | `nothing_in_the_provider_path_can_print_a_key` (source scan), `the_reason_a_test_failed_never_contains_the_key` |
 | Never sent to the window | The wire types hold a variable's name, a `set` flag and where it was found; no field is filled from a value; the CLI's output does not cross. | `the_status_wire_type_has_no_field_a_key_could_sit_in`, `the_test_result_wire_type_has_no_field_a_key_could_sit_in`, `the_cli_s_own_output_is_not_forwarded_to_the_window` |
-| Never sent anywhere but its provider | `provider_test` takes a provider id and nothing else; host, path, header and variable come from one row; the client follows no redirect. | `a_test_connection_sends_the_key_as_a_header_and_nothing_else`, `a_redirect_is_not_followed_so_the_key_reaches_only_the_host_the_button_named`, `the_key_of_one_provider_is_not_sent_to_another_provider_s_host`, `a_provider_id_the_table_does_not_hold_is_refused_and_nothing_is_sent` |
+| Never sent anywhere but its provider | `provider_test` takes a provider id and a closed action and nothing else; host, path, header and variable come from one row; the client follows no redirect and uses no proxy. | `a_test_connection_sends_the_key_as_a_header_and_nothing_else`, `a_redirect_is_not_followed_so_the_key_reaches_only_the_host_the_button_named`, `the_key_of_one_provider_is_not_sent_to_another_provider_s_host`, `a_provider_id_the_table_does_not_hold_is_refused_and_nothing_is_sent` |
 | Never in a process's argv | The login shell is handed the variable's name; the value comes back on stdout. The name is checked as an identifier first. | `the_login_shell_is_handed_the_name_and_never_a_value`, `a_name_that_is_not_an_identifier_is_refused_before_any_shell_runs` |
 
-## Threats to attack, with inputs to try
+## What round 1 was asked to try (kept for the record; each is answered in the table at the end)
 
 1. **A hostile `$SHELL` rc file printing a marker line**: before the probe, after it from a
    logout file, or with a forged value; an rc file that `exec`s another shell or reads stdin.
@@ -474,10 +721,46 @@ Unchanged: `lib.rs:1137`, `runtime.rs:144`, `local/mod.rs:51`, `:277`, `:521`,
 `registry.rs:174`, `binaries.rs:429`, `:509`, `:529`, `SECURITY.md:140` (the line; its numeral
 is "Nine").
 
-## Findings and resolutions
+## Round 1 findings and answers
 
-None recorded. The review has not run.
+Round 1: NO-GO, 2026-11-15, against `7657e03` (`docs/superpowers/plans/2026-11-15-wave1-review-round1.md`,
+section "009"). One row per finding. "Accepted" means the design changed as the answer says;
+"Agreed, no change" means the reviewer refuted a risk the gate raised and the gate keeps what it
+proposed; "Disputed" would mean this file disagrees, with the line that shows why. No finding is
+disputed. Each cited line was re-read at `5fc74f1`.
 
-| # | Finding | Severity | Disposition | Task affected |
-|---|---|---|---|---|
-| | | | | |
+| # | Round 1 finding | Answer | Where it now lives |
+|---|---|---|---|
+| 009-1 | Discovery source: CONFIRMED. Calling `discover_snapshot` for the status sends requests and spawns probes (`commands.rs:3422-3427`); choose a hook, display-only inputs, or a host cache | Accepted: a host cache, `AppState.discovery`, written by `agents_discovery`, the one production caller of `discover_agents` (`commands.rs:3432`); last-started discovery wins. The code does not make this wrong. | Item 1 "where the rows come from"; plan.md "Round 1 amendments" 1; T023 |
+| 009-2 | Login shell during status: CONFIRMED before the first PATH resolution; the gate's automatic-retry explanation REFUTED (`binaries.rs:232-238`, `:338-340`, `:390-405`) | Accepted, and the explanation corrected in item 1. `providers_status` calls `locate_cached`, which never starts a shell and holds the lock across check and lookup. | Item 1; plan.md amendment 1; T023 |
+| 009-3 | Status endpoint secrets: userinfo REFUTED via `Discovery.path`; query/path key CONFIRMED | Accepted: `Discovery.path` is the origin under spec 007's C4, so the row's address carries neither. | Item 1; spec 007 C4, T018 |
+| 009-4 | Wire spelling: CONFIRMED (`snake_case` gives `open_ai`) | Accepted and built: `lowercase`, `openai`, in `4e91de2` on `wave-1-providers`, held by `a_provider_id_is_one_lowercase_word_on_the_wire`. | Provider table; T001 (built), T002 |
+| 009-5 | `provider_test` exposure: CONFIRMED within the fixed table; repeated calls run login files and send the key to the provider; extra fields must never be consulted | Agreed as described; no rate limit is added (none was asked for). The body has no parameter through which a URL could arrive; no test sends a raw IPC object, and the gate says so. | Item 2 "IPC exposure" |
+| 009-6 | Honesty: 401 and shell timeout semantics REFUTE "401 means no key", as required semantics, not existing evidence | Agreed; the gate now says these are required semantics held by tests. | Item 2; T010, T011 |
+| 009-7 | Consent: "no request at mount" not established until 009-1 is resolved; a page script can invoke without a press | Accepted: 009-1 establishes it; the boundary is described as the window's, with no new approval mechanism. | Item 2 "Consent" |
+| 009-8 | `Discovery.endpoint` secrets: userinfo REFUTED; query key CONFIRMED | Accepted: `EndpointObservation` holds no address and no reason; the address is `Discovery.path` (origin). | Item 3 |
+| 009-9 | Duplicate outcome: CONFIRMED (`{"data":[]}` is both `observed` and `answered`); remove `endpoint.outcome` | Accepted, and `reason` goes with it (it is `Presence::Unproven`'s). T006 now lands after spec 007's T023. | Item 3; plan.md amendment 2; T006 |
+| 009-10 | Fixed shell marker: CONFIRMED (a `.zlogout` printing the marker and a forged key after the probe wins a last-line parser) | Accepted: a fresh marker per call and an exactly-twice rule; the last-line rule is gone. Test with real zsh. | Item 4, points 1 and 4; plan.md amendment 3; T009 |
+| 009-11 | A random marker as a complete defence against a hostile rc file: REFUTED | Agreed, and said plainly in item 4: the rc file controls its own shell's output; the marker guards against accidental output only. | Item 4 "What this framing guards against" |
+| 009-12 | Unset against empty: CONFIRMED | Accepted: `${NAME+set}` says presence explicitly; an empty value is `Unusable` ("is set to an empty value"), decided separately from unset, and no request is sent. | Item 4, points 2 and 5; T009 |
+| 009-13 | nushell unset: CONFIRMED for `$env.NAME` | Accepted: `$env.NAME?`, the optional cell path, with its own unset branch; verified only where `nu` is present. | Item 4, point 3; T009 |
+| 009-14 | Identifier validation: REFUTED if implemented as proposed; production names come only from the table | Agreed, no change; the four inputs are named in the test. | Item 4 tests; T009 |
+| 009-15 | Secret memory: CONFIRMED documentation error ("held nowhere", "three places and no fourth") | Accepted: the promise is no persistence, no IPC, no log, no cache between presses, one destination; memory is not scrubbed and nothing says it is. | "Where a key lives"; plan.md "Where a key lives"; T020 |
+| 009-16 | Shell side effects: CONFIRMED (`touch ~/probe-ran` runs on a press); `/bin/sh` alone cannot establish zsh logout or nushell behaviour | Accepted: tests with real `/bin/sh`, `/bin/zsh`, `/bin/bash` and `nu` where present, including one that shows the login files run on every read. | Item 4 tests; T009 |
+| 009-17 | OUTBOUND count: CONFIRMED (nine to ten; `NUMERAL` stops at "Nine", `nothing_leaves_this_machine.rs:689-692`) | Accepted: `NUMERAL` gains "Ten"; SECURITY.md says "Ten" and "Eight reach something"; the `Site` and the SECURITY.md row name all three hosts; one commit. | Item 5 "The count"; T010 |
+| 009-18 | Redirect: REFUTED for `Policy::none()` | Agreed, no change; the test stays. | Item 5; T010 |
+| 009-19 | Proxy: CONFIRMED as unspecified | Accepted: the client uses `.no_proxy()`; the reason and SECURITY.md's corrected sentence are in item 5; a test points the proxy variables at a recorder. | Item 5 "proxies are not used"; plan.md amendment 4; T010, T020 |
+| 009-20 | 200 non-list: CONFIRMED (`{}`, `{"error":"bad"}`, `{"data":[{}]}`) | Accepted: a decoder per route validates the list and each entry; an empty list stays a success. | Item 5 table; plan.md amendment 4; T010 |
+| 009-21 | Google shape: CONFIRMED parser mismatch | Accepted: Google's decoder reads `models[].name`; `parse_model_list` is not used for any provider route. | Item 5 table; T010, T016 |
+| 009-22 | Counting: a page plus a continuation is a count in that reply | Accepted: `more` on the result, "N models listed in this reply", no automatic second request. | Item 2 (`TestResult.more`), item 5; T010, T002 |
+| 009-23 | Newline key and error bodies: CONFIRMED test obligation | Accepted: a control character in a key is `variable_unusable` before any header is built; a non-success body is not read, so a 401 quoting the key never reaches a reason; both tested. | Item 4 point 5, item 5; T009, T010 |
+| 009-24 | CLI verdict: CONFIRMED unverified; an unfamiliar shape with exit 0 must be `could_not_check` | Accepted: verdicts are exactly those T012 records from the real binaries; anything else is `could_not_check`. | Item 6; T012 |
+| 009-25 | CLI honesty and stray output: automatic forwarding REFUTED by the restricted result; stdout still reaches the caller | Agreed: stdout is parsed for the verdict and dropped, and now bounded. | Item 6; T012 |
+| 009-26 | The Google host, path and header match Google's documentation; the shared parser is what was wrong; Google paginates; nothing authenticated was verified | Agreed. The route stands, marked unverified until T015's live run, which also asserts the decoder accepts the real reply. | Provider table; item 5; T015 |
+| 009-27 | P2 the promised CLI fallback cannot be selected (`plan.md:247-252`) | Accepted: a closed `TestAction` (`request`, `cli_status`) validated against the row; no command text, URL or variable is an argument. The spec's fallback is kept, not removed. | Item 2; plan.md amendment 5; T002, T004, T012, T014 |
+| 009-28 | P2 a line protocol can truncate a key into a different valid key | Accepted: the record is read whole between two markers; a value with a newline or carriage return is `Unusable` and never shortened; tests for both. | Item 4 points 4 and 5; T009 |
+| 009-29 | P2 output limits are missing (`binaries.rs:544-547`) | Accepted: `run_briefly_bounded` with one deadline and a byte cap for the shell and the CLI (64 KiB); the HTTP body is capped at 1 MiB inside `PROBE_TIMEOUT`. | Item 5 "bounds", item 6; plan.md amendment 6; T009, T010, T012 |
+| 009-30 | P2 status's "spawns nothing" test does not prove its claim (T007) | Accepted: a test in its own binary drives the production status body with an empty login-PATH cache and an rc file that writes a sentinel, with a control that shows the spawn is visible. | Item 1 tests; T023 |
+| 009-31 | Verdict: none of this inherently requires an architectural change | Agreed. The cache is a field on `AppState` filled by the existing discovery; the rest is inside the planned modules and `binaries.rs`. | — |
+
+A finding that needs an architectural change stops the feature. Round 1 named none for 009.
