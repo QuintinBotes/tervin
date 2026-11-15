@@ -104,7 +104,10 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
     if (reading) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const start = () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      // `hidden` and not `visibilityState`: Tailwind scans this folder, and the word that
+      // state is compared with is also a class the old sheets define, which the utility
+      // Tailwind would emit for it restyles.
+      if (typeof document !== "undefined" && document.hidden) return;
       timer = setTimeout(() => useWorkspace.getState().clearNotice(notice), dwellFor(notice));
     };
     const again = () => {

@@ -184,7 +184,7 @@ afterEach(() => {
 async function openTheDock(): Promise<void> {
   await mountApp();
   await waitFor(() => expect(useWorkspace.getState().blocks.length).toBeGreaterThan(0));
-  act(() => useWorkspace.getState().setSurface("debug"));
+  act(() => useWorkspace.getState().setSurface("diagnostics"));
   await waitFor(() =>
     expect(document.querySelector('[data-testid="diagnostics-dock"]')).not.toBeNull(),
   );
@@ -222,7 +222,7 @@ describe("the diagnostics dock", () => {
   it("keeps_a_query_failure_as_an_unavailable_empty_with_a_route_off_the_surface", async () => {
     vi.mocked(api.blocksQuery).mockRejectedValue(new Error("database is locked"));
     await mountApp();
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     await waitFor(() => expect(dock()).toContain("cannot say what any of them reported"));
     const empty = document.querySelector('[data-testid="diagnostics-dock"] .empty')!;
     expect(empty.textContent).toContain("database is locked");
@@ -339,7 +339,7 @@ describe("the diagnostics dock", () => {
     await act(async () => {
       fireEvent.click(plain);
     });
-    expect(useWorkspace.getState().surface).toBe("debug");
+    expect(useWorkspace.getState().surface).toBe("diagnostics");
     expect(useWorkspace.getState().reviewFile).toBeNull();
   });
 
@@ -464,7 +464,7 @@ describe("the diagnostics dock", () => {
     });
     expect(useWorkspace.getState().blocks, "the shared listing is History's").toEqual([]);
 
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     await waitFor(() => expect(group("2 errors")).not.toBeNull());
     expect(dock()).toContain("TS2345");
     // And the scope it read is its own, not the one History left behind.

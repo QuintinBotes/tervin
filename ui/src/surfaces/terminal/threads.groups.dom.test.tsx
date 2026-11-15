@@ -8,7 +8,7 @@
  * the well, so nothing here switches surface to reach it any more.
  *
  * Spec 16.4's exit criterion is two claims in one sentence: *the Deck groups by state and
- * updates live; "1 agent waiting on you" in the top bar matches what the Deck shows*. The
+ * updates live; "1 agent is waiting on you" in the top bar matches what the Deck shows*. The
  * second half is the one worth a test, because it is the one that can go wrong quietly —
  * the chip and the Deck used to file states into groups from two hand-written lists, and
  * a list that has fallen behind renders a chip saying one and a group holding two with
@@ -148,7 +148,7 @@ describe("the Threads column", () => {
     expect(document.querySelector('[data-testid="threads-group-waiting"]')?.textContent).toBe(
       "Waiting on you · 1",
     );
-    expect(waitingSentence()).toBe("1 agent waiting on you");
+    expect(waitingSentence()).toBe("1 agent is waiting on you");
 
     // One update, of the kind a runtime actually sends: the working Thread stops and
     // asks for permission.
@@ -159,7 +159,7 @@ describe("the Threads column", () => {
     expect(document.querySelector('[data-testid="threads-group-waiting"]')?.textContent).toBe(
       "Waiting on you · 2",
     );
-    expect(waitingSentence()).toBe("2 agents waiting on you");
+    expect(waitingSentence()).toBe("2 agents are waiting on you");
     // And the group it left is gone rather than left behind saying nothing.
     expect(document.querySelector('[data-testid="threads-group-working"]')).toBeNull();
   });

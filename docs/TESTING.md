@@ -37,7 +37,8 @@ snapshot writing the dashboard, which was then opened and read.
 Reading it is what the run was for, and two of the things it showed are worth carrying. The
 agent's one finding was a false positive, the Board's honest absence read as a page that
 does not load content, and the journey had run in a window about 720 CSS pixels wide,
-under the 1280 minimum this product supports, because that WebDriver server reports its
+under the 1280 minimum this product supported then, and under the 900 it has had since
+spec 048 phase 2, because that WebDriver server reports its
 window rect in physical pixels; Warden's engine probes the unit now. And the first
 dashboard was wrong in a way only looking at it could have shown: `ingest` made one
 execution per CTRF file, so "the latest run" was a single e2e spec and the page read 100
@@ -63,7 +64,7 @@ Seven steps, each of them skippable with `--suite`, in this order.
 Three inputs are Tervin's own rather than a tool's output. `.warden/requirements.yaml`
 says which test holds which claim: one requirement per surface, and one per load-bearing
 invariant in `CLAUDE.md` that names a test. `.warden/cuj/surfaces.yaml` is one journey,
-the rail's surfaces whose names do not change with what is waiting, opened in order, with a deterministic action per step rather
+two of the sidebar's places, Settings through the More menu and the palette through Search, opened in order, with a deterministic action per step rather
 than a sentence for a model to interpret. And `warden.config.ts` gains the browser engine,
 the two viewports and the store path beside the change surface it already describes.
 

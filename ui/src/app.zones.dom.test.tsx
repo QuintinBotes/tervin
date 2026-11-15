@@ -36,9 +36,14 @@
  *
  * What jsdom cannot do is lay anything out. Nothing here reports a height in pixels, so
  * "the rail is still on screen" is asserted as the mechanism that puts it there — one
- * growing child that may shrink to zero, two fixed ones, and a page that does not
- * scroll — rather than as a measurement. The painted pixel is a screenshot's job and
- * spec 22 owns it. That division is the same one `topbar.dom.test.tsx` makes.
+ * growing child that may shrink to zero, a fixed band under the well, a fixed sidebar
+ * beside the surface, and a page that does not scroll — rather than as a measurement.
+ * The painted pixel is a screenshot's job and spec 22 owns it.
+ *
+ * The sidebar is drawn in Tailwind utilities and no sheet installed here carries them, so
+ * what is read of the new frame is the class that declares a thing rather than a computed
+ * value. The Terminal surface is still the old interface, and its rules are still read
+ * from the sheets below.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,10 +80,10 @@ function baseCss(): string {
 /**
  * The Glow stylesheet, installed beside the base one.
  *
- * The shell's top bar is a Glow primitive, so the rule that gives it a bottom edge and no
- * fill is declared there rather than in `base.css`. Reading only one of the two sheets
- * would make the bar look like an element with no chrome at all, which is the answer this
- * file is here to tell apart from an element that deliberately paints nothing.
+ * What the Terminal surface is composed from is Glow primitives, so their edges and fills
+ * are declared there rather than in `base.css`. Reading only one of the two sheets would
+ * make such an element look like one with no chrome at all, which is the answer this file
+ * is here to tell apart from an element that deliberately paints nothing.
  */
 function glowCss(): string {
   for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
@@ -261,26 +266,27 @@ function pane(id: string): Pane {
 }
 
 /**
- * The three bands the asymmetry below is about.
+ * The three regions the asymmetry below is about.
  *
- * `floor` was a `<footer>` running the whole width of the window and is the 28px band under
- * the terminal well: it moved, and what it says about the chrome did not. The pair is still
- * a bar with no fill at the top and a painted band with a rule on the edge facing the
- * surface, which is the whole of the argument these tests hold.
+ * `side` is the sidebar, which is the fixed zone beside the surface since spec 048 took the
+ * top bar away. `floor` was a `<footer>` running the whole width of the window and is the
+ * 28px band under the terminal well: it moved, and what it says about the chrome did not.
+ * The pair is a column ruled on the edge facing the surface and a painted band ruled on
+ * the edge facing the surface, with nothing drawn over the surface at all.
  */
-function zones(): { bar: HTMLElement; surface: HTMLElement; floor: HTMLElement } {
-  const bar = document.querySelector("header");
+function zones(): { side: HTMLElement; surface: HTMLElement; floor: HTMLElement } {
+  const side = document.querySelector<HTMLElement>('[data-testid="sidebar"]');
   const surface = document.querySelector<HTMLElement>('[data-testid="surface-area"]');
   const floor = document.querySelector<HTMLElement>('[data-testid="statusbar"]');
-  if (!bar || !surface || !floor) throw new Error("the shell is not on screen");
-  return { bar: bar as HTMLElement, surface, floor };
+  if (!side || !surface || !floor) throw new Error("the shell is not on screen");
+  return { side, surface, floor };
 }
 
 /**
  * The pane tab row, whichever of the four sides it is on.
  *
- * Found by its own testid rather than by its role, because a `tablist` no longer names it:
- * the command bar's surface switcher is one, and so are the Terminal surface's composer
+ * Found by its own testid rather than by its role, because a `tablist` does not name it:
+ * Board's and History's views are one each, and so are the Terminal surface's composer
  * route pair and the dock's Threads or Roles choice, both drawn as a Glow `Segmented`.
  */
 function tabRow(): HTMLElement {
@@ -338,14 +344,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("the bar and the floor, and the asymmetry between them", () => {
+describe("the sidebar and the floor, and the asymmetry between them", () => {
   /**
    * Every token a fill is allowed to name, and therefore every token a *rule* is not.
    *
    * Under Graphite a fill token in a border position looks like a slightly dark line
    * and passes review. Under Paper it is one or two levels off the page and the border
-   * is simply not there, which is how the top bar's bottom rule, the status band's
-   * top rule and the outline on three of the bar's own buttons all came to be drawn in
+   * is simply not there, which is how the old top bar's bottom rule, the status band's
+   * top rule and the outline on three of that bar's buttons all came to be drawn in
    * `panel2`. The list is the fills; the assertion is that no edge names one.
    */
   const FILL_TOKENS = [
@@ -359,56 +365,68 @@ describe("the bar and the floor, and the asymmetry between them", () => {
     "--tervin-well-raised",
   ];
 
-  it("paints_a_fill_on_the_status_bar_and_none_on_the_top_bar", async () => {
+  it("paints_a_fill_on_the_status_bar_and_draws_no_band_over_the_surface_area", async () => {
     await mountApp();
-    const { bar, floor } = zones();
+    const { side, surface, floor } = zones();
 
-    // The bar sits on the page. `body` paints `--tervin-bg` and nothing in between
-    // paints anything, which is what makes the bar and the surface area below it one
-    // continuous field with a line across it rather than two stacked slabs.
+    // There was a bar here with no fill, and the claim was that a filled band at the top
+    // and a filled band at the bottom turn the window into a slab with a hole in it. Spec
+    // 048 settled it the other way round: there is no band at the top at all. So nothing
+    // precedes the surface in its own column, nothing in the frame is a `banner`, and the
+    // only thing beside that column is the sidebar.
+    const column = surface.parentElement!;
+    expect(column.firstElementChild, "something is drawn over the surface area").toBe(surface);
+    const shell = document.querySelector('[data-testid="shell"]')!;
+    expect(column.parentElement).toBe(shell);
+    expect(shell.firstElementChild!.contains(side)).toBe(true);
+    expect(shell.querySelector('[role="banner"]')).toBeNull();
     expect(
-      chrome(bar).filter((d) => d.startsWith("background")),
-      `The top bar has a fill. It is not a ceiling: a filled band at the top and a ` +
-        `filled band at the bottom turn the window into a slab with a hole in it, and ` +
-        `the hole is the terminal, which is the one surface Paper Chrome is built around.`,
+      [...shell.querySelectorAll("header")].filter((h) => !surface.contains(h)),
+      "a header stands in the frame outside the surface it would belong to",
     ).toEqual([]);
 
-    // The floor has one, and it is the only band that does.
+    // The floor has a fill, and it is the only band that does.
     expect(chrome(floor).filter((d) => d.startsWith("background"))).toEqual([
       "background: var(--tervin-bg)",
     ]);
   });
 
-  it("rules_both_zones_on_the_edge_that_faces_the_surface_area_and_in_the_divider_token", async () => {
+  it("rules_both_zones_on_the_edge_that_faces_the_surface_area_and_the_floor_in_the_divider_token", async () => {
     await mountApp();
-    const { bar, floor } = zones();
+    const { side, floor } = zones();
 
-    // One edge each, and they face each other. A bar ruled on both edges is a box.
-    expect(chrome(bar).filter((d) => d.startsWith("border"))).toEqual([
-      "border-bottom: 1px solid var(--tervin-line)",
-    ]);
+    // One edge each, and each faces the surface. A zone ruled on two edges is a box.
+    //
+    // The sidebar's rule is the utility class, because that is where it is declared and no
+    // sheet in this file carries Tailwind's output. Its colour is the theme's border
+    // colour, which `tailwind.css` decides, so the token is asserted for the floor only
+    // and the sidebar's is not claimed here.
+    expect([...side.classList].filter((c) => /^border(-[trblxy])?$/.test(c))).toEqual(["border-r"]);
     expect(chrome(floor).filter((d) => d.startsWith("border"))).toEqual([
       "border-top: 1px solid var(--tervin-line)",
     ]);
   });
 
-  it("never_draws_an_edge_anywhere_in_the_top_bar_in_a_token_meant_for_a_fill", async () => {
+  it("never_draws_an_edge_anywhere_in_the_sidebar_in_a_token_meant_for_a_fill", async () => {
     await mountApp();
-    const { bar } = zones();
+    const { side } = zones();
 
+    // What this can see is narrower than it was over the top bar and is said rather than
+    // implied: an inline style, and a rule in the three old sheets that reaches something
+    // the sidebar draws out of the old vocabulary. A Tailwind utility is in neither.
     const offenders: string[] = [];
-    for (const el of [bar, ...Array.from(bar.querySelectorAll("*"))]) {
+    for (const el of [side, ...Array.from(side.querySelectorAll("*"))]) {
       for (const declaration of chrome(el)) {
         if (!declaration.startsWith("border")) continue;
         const token = tokenOf(declaration);
         if (token && FILL_TOKENS.includes(token)) {
-          offenders.push(`${el.tagName.toLowerCase()}.${el.className} ${declaration}`);
+          offenders.push(`${el.tagName.toLowerCase()}.${el.getAttribute("class")} ${declaration}`);
         }
       }
     }
     expect(
       offenders,
-      `A control in the top bar outlines itself in a fill token. \`.btn\` already ` +
+      `A control in the sidebar outlines itself in a fill token. \`.btn\` already ` +
         `borders \`--tervin-line\`, so an override to a fill is a control asking to have ` +
         `no outline without saying so.`,
     ).toEqual([]);
@@ -474,17 +492,29 @@ describe("zone 2, the surface area", () => {
     // and a pane that never received any would pass all of them.
     expect(serialisePane(paneId)).toContain("line 1\r\n");
 
-    const { bar, surface, floor } = zones();
-    // The two fixed bands cannot be pushed, and the growing one cannot refuse to shrink.
-    // `min-height: 0` is the whole claim: with the flex default of `auto` in its place,
-    // 400 lines is taller than the window and the band under the well goes past the edge.
-    // The bar is a grid row now rather than a flex item, so it does not grow by having no
-    // `flex-grow` at all; the surface and the floor are still flex children of the column
-    // the rail put beside them.
-    expect(getComputedStyle(bar).flexGrow).toBe("0");
+    const { side, surface, floor } = zones();
+    // The band under the well cannot be pushed, and the growing region cannot refuse to
+    // shrink. `min-height: 0` is the whole claim: with the flex default of `auto` in its
+    // place, 400 lines is taller than the window and the band goes past the edge.
+    //
+    // The frame is Tailwind utilities since spec 048, and no sheet here carries them, so
+    // the frame's half is read as the class that declares it: `flex-1` is the one region
+    // that grows, `min-h-0` is the permission to shrink, and it has to be on every box
+    // from the surface out to the shell, because one that refused anywhere in the chain
+    // would push the band past the bottom edge just as surely. The sidebar's wrapper is
+    // `flex-none`: the fixed zone is beside the surface now and takes no height from it.
     expect(getComputedStyle(floor).flexGrow).toBe("0");
-    expect(getComputedStyle(surface).flexGrow).toBe("1");
-    expect(declared(surface, "min-height")).toBe("0px");
+    expect([...surface.classList]).toEqual(expect.arrayContaining(["flex-1", "min-h-0"]));
+    const shell = document.querySelector('[data-testid="shell"]')!;
+    for (let el: Element | null = surface; el; el = el === shell ? null : el.parentElement) {
+      expect(
+        el.classList.contains("min-h-0"),
+        `${el.getAttribute("class")} between the surface area and the window does not ` +
+          `allow itself to shrink`,
+      ).toBe(true);
+    }
+    expect(surface.parentElement!.classList.contains("flex-1")).toBe(true);
+    expect(side.parentElement!.classList.contains("flex-none")).toBe(true);
     // And the page has no scroll of its own to reach anything pushed off it, which is
     // what makes the paragraph above a defect rather than an inconvenience.
     for (const el of [document.documentElement, document.body, document.getElementById("root")]) {
@@ -524,7 +554,7 @@ describe("zone 2, the surface area", () => {
     // value is a `var()` — `padding` goes, `gap` and `height` survive — so the element
     // reports a padding of 0 whatever the source says. Asserting the token instead
     // would be asserting nothing about the element. The painted inset is spec 22's
-    // screenshot, which is also where `--topbar-h`'s 56 real pixels are settled.
+    // screenshot.
     expect(
       getComputedStyle(document.documentElement).getPropertyValue("--surface-pad").trim(),
     ).toBe("14px");
@@ -540,14 +570,16 @@ describe("zone 2, the surface area", () => {
       return found;
     });
 
-    const { bar, surface, floor } = zones();
+    const { side, surface, floor } = zones();
     // Outside all three, not inside any: a notice is an interruption rather than a band.
-    // What matters first is that it takes no space from any of them: the bar keeps its
-    // height, the band keeps its place, and the surface does not shorten.
+    // What matters first is that it takes no space from any of them: the sidebar keeps its
+    // width, the band keeps its place, and the surface does not shorten. The fixed zones
+    // are the sidebar beside the surface and the band under the well; the bar that was the
+    // third went with spec 048, and its 56px with it.
     expect(surface.contains(notice)).toBe(false);
-    expect(bar.contains(notice)).toBe(false);
+    expect(side.contains(notice)).toBe(false);
     expect(floor.contains(notice)).toBe(false);
-    expect(declared(bar, "height")).toBe("56px");
+    expect(side.parentElement!.style.getPropertyValue("--sidebar-width")).toBe("256px");
     expect(floor.parentElement!.lastElementChild).toBe(floor);
 
     // And where it now is: out of flow entirely, at the foot of the window.
@@ -617,8 +649,8 @@ describe("zone 3, the terminal canvas", () => {
       store.addTab();
       store.addPane(pane("pane_unselected"));
     });
-    // Scoped to the surface area: the command bar's surface switcher is a `tablist` too,
-    // so a document-wide count is the five tabs plus the panes'.
+    // Scoped to the pane tab strip: a `tablist` is not only the panes', so a
+    // document-wide count is whatever else draws tabs plus the panes'.
     await waitFor(() =>
       expect(
         document.querySelectorAll('[data-testid="pane-tab-strip"] [role="tab"]').length,
@@ -875,8 +907,8 @@ describe("zone 3, the terminal canvas", () => {
       store.addPane(pane("pane_weighted"));
     });
 
-    // Scoped to the surface area: the command bar's surface switcher is a `tablist` too,
-    // so a document-wide count is the five tabs plus the panes'.
+    // Scoped to the pane tab strip: a `tablist` is not only the panes', so a
+    // document-wide count is whatever else draws tabs plus the panes'.
     await waitFor(() =>
       expect(
         document.querySelectorAll('[data-testid="pane-tab-strip"] [role="tab"]').length,
@@ -932,7 +964,7 @@ describe("zone 3, the terminal canvas", () => {
     //
     // **The fact it carries is activity, not worktree dirtiness.** The design's glyph is
     // the porcelain's (`Tervin.dc.html:476-478`), and that fact is already on screen once,
-    // in the top bar's git chip, at the same `[!?]`. A tab is a pane tree rather than a
+    // in the tab band's git chip, at the same `[!?]`. A tab is a pane tree rather than a
     // repository — several tabs can sit in one worktree and a pane that has `cd`-ed out
     // of the project sits in none — so a dirty mark per tab would be one fact drawn N
     // times while the bell, the running command and the finish, which are per-tab and are

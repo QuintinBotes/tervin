@@ -177,7 +177,7 @@ describe("the log the Debug surface draws", () => {
   it("composes_counted_filters_and_the_log_from_glow_controls_and_a_real_table", async () => {
     await mountApp();
     await emit("thread://event", event({ payload: { type: "thread.failed" } }));
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     // Debug is fetched when it is opened, so the frame straight after the switch is the
     // `Suspense` boundary's empty fallback. Every other test in this file already waits
     // here, on an event or a filter; this one asserts on the first draw and has to say so.
@@ -201,7 +201,7 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event({ payload: { type: "thread.failed" }, summary: "exit 101" }));
     await emit("pane://exited", { paneId: "backend-1", exitCode: 1 });
 
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     // Two facts that live in two different places in the product, an event on a
     // Thread's timeline, and a grey line inside one xterm buffer, are read here in one
@@ -226,7 +226,7 @@ describe("the log the Debug surface draws", () => {
     // the runtime can send, and the row this surface exists for.
     await mountApp();
     await emit("thread://event", event({ payload: { type: "runtime.unclassified" } }));
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     expect(names()).toEqual(["runtime.unclassified"]);
     // Uppercase is the treatment and not the string. A row whose name had been
@@ -254,7 +254,7 @@ describe("the log the Debug surface draws", () => {
         raw: { kind: "stream-json", pointer: "evt_1#raw", byte_len: 412, redacted: false },
       }),
     );
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     expect(well()).toContain("raw kept");
     const mark = [...document.querySelectorAll('[data-testid="debug-lines"] span')].find(
@@ -285,7 +285,7 @@ describe("the log the Debug surface draws", () => {
       const store = useWorkspace.getState();
       const paneId = Object.keys(store.panes)[0]!;
       store.setPaneProgress(paneId, { state: "percent", percent: 68 });
-      store.setSurface("debug");
+      store.setSurface("diagnostics");
     });
 
     const strip = document.querySelector('[data-testid="debug-progress"]')!;
@@ -324,7 +324,7 @@ describe("the log the Debug surface draws", () => {
   it("offers_only_the_sources_that_have_produced_a_line", async () => {
     await mountApp();
     await emit("thread://event", event());
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     // One source has spoken, so there is nothing to choose between and the chip is
     // absent rather than offering a filter that selects everything.
@@ -360,7 +360,7 @@ describe("the log the Debug surface draws", () => {
     await aPaneWithASession();
     await emit("pane://exited", { paneId: "backend-1", exitCode: 0 });
     await emit("thread://event", event());
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     const chip = word("pty");
     expect(chip, "the source chip no longer reads as the source").not.toBeNull();
@@ -378,7 +378,7 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event({ id: "e2", payload: { type: "command.started" } }));
     await emit("thread://event", event({ id: "e3", payload: { type: "command.finished" } }));
 
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     expect(counts()).toBe("3 lines");
 
     await press("error");
@@ -412,7 +412,7 @@ describe("the log the Debug surface draws", () => {
     await mountApp();
     await emit("thread://event", event({ id: "e1", payload: { type: "thread.failed" } }));
     await emit("thread://event", event({ id: "e2", payload: { type: "command.started" } }));
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     await press("warning");
     await act(async () => {
@@ -434,7 +434,7 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event({ id: "e1", payload: { type: "thread.failed" } }));
     await emit("thread://event", event({ id: "e2", payload: { type: "runtime.unclassified" } }));
 
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     await press("warning");
 
     // The word on the chip is literally true. A control reading `warning` that also
@@ -449,7 +449,7 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event({ id: "e1", payload: { type: "thread.failed" } }));
     await emit("thread://event", event({ id: "e2", payload: { type: "runtime.unclassified" } }));
     await emit("thread://event", event({ id: "e3", payload: { type: "command.started" } }));
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     const rows = [...document.querySelectorAll('[data-testid="debug-lines"] tbody .glow-row')];
     const said = rows.map(
@@ -468,7 +468,7 @@ describe("the log the Debug surface draws", () => {
   it("says_what_it_matches_on_when_a_filter_matches_nothing_at_all", async () => {
     await mountApp();
     await emit("thread://event", event());
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     await act(async () => {
       fireEvent.change(field(), { target: { value: "nothing here matches this" } });
@@ -483,7 +483,7 @@ describe("the log the Debug surface draws", () => {
   it("waits_for_a_pause_in_the_typing_before_it_refilters_the_list", async () => {
     await mountApp();
     await emit("thread://event", event());
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     // The clock is run by hand rather than waited on: the claim is that the list has
     // *not* moved yet, and a negative assertion against a real 140ms would be a claim
@@ -510,7 +510,7 @@ describe("the log the Debug surface draws", () => {
 
   it("draws_no_filter_chips_over_a_feed_with_nothing_in_it_yet", async () => {
     await mountApp();
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     // Every setting of every chip here shows the same nothing, which is the rule the
     // source chips follow one level down applied to the row as a whole. The match strip
@@ -531,7 +531,7 @@ describe("the log the Debug surface draws", () => {
     await emit("pane://exited", { paneId: "backend-1", exitCode: 0 });
     await emit("thread://event", event());
 
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     await press("pty");
     expect(counts()).toBe("1 line · 1 hidden by filter");
 
@@ -554,7 +554,7 @@ describe("the log the Debug surface draws", () => {
     for (const type of ["thread.failed", "command.started", "command.finished"]) {
       await emit("thread://event", event({ id: type, payload: { type } }));
     }
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     const box = document.querySelector<HTMLDivElement>('[data-testid="debug-lines"]')!;
     // jsdom lays nothing out, so the geometry the pinned reading is taken from is
@@ -590,7 +590,7 @@ describe("the log the Debug surface draws", () => {
     // line, and a reader holding their place stopped being told anything had arrived :
     // no strip, no way back, on the long sessions this surface exists for.
     await mountApp();
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     await act(async () => {
       const deliver = handlers.get("thread://event")![0]!;
       for (let i = 0; i < MAX_LOG_LINES; i++) deliver(event({ id: `fill-${i}` }));
@@ -642,7 +642,7 @@ describe("the header the Debug surface opens with", () => {
     // list and still on disk, and a sentence naming a different bound from the ring's
     // would be the surface guessing at its own model.
     await mountApp();
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     const head = document.querySelector('[data-testid="debug-header"]')!;
     expect(head.querySelector(".label")?.textContent).toBe("debug");
@@ -686,7 +686,7 @@ describe("the tab strip the Debug surface used to share with the panes", () => {
       tabs: useWorkspace.getState().tabs.length,
       panes: Object.keys(useWorkspace.getState().panes).length,
     };
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     expect(document.querySelector('[data-testid="tabstrip-trailing"]')).toBeNull();
     expect(
@@ -719,26 +719,29 @@ describe("the tab strip the Debug surface used to share with the panes", () => {
   });
 });
 
-describe("the count in the bar beside Debug", () => {
+describe("the problem row's count of errors nobody has looked at", () => {
   it("counts_errors_that_arrived_while_debug_was_not_on_screen_and_clears_on_arrival", async () => {
-    const { findByRole, queryByRole } = await mountApp();
+    const { findByTestId, queryByTestId } = await mountApp();
+    // The sidebar's problem row since spec 048. The rail's badge beside Debug said this
+    // until the surface went under More, where a badge would be out of sight.
+    const says = "1 problem1 error logged since you last opened Diagnostics";
 
     await emit("thread://event", event({ payload: { type: "thread.failed" }, summary: "exit 101" }));
-    // Named with what it counts rather than drawn as a bare number, so the count is
-    // heard as what it counts and not as a digit beside a word.
-    await findByRole("button", { name: /Debug, 1 error logged since you last opened Debug/ });
+    // Said in words rather than drawn as a bare number, so the count is read as what it
+    // counts and not as a digit beside a glyph.
+    expect((await findByTestId("problem-row")).textContent).toBe(says);
 
     // A warning is not an error. `runtime.unclassified` is a gap in Tervin's reading of
     // a runtime rather than a failure of the user's work, and a badge lit by those would
     // be lit for the life of the window.
     await emit("thread://event", event({ id: "e2", payload: { type: "runtime.unclassified" } }));
-    await findByRole("button", { name: /Debug, 1 error logged since you last opened Debug/ });
+    expect((await findByTestId("problem-row")).textContent).toBe(says);
 
-    act(() => useWorkspace.getState().setSurface("debug"));
+    act(() => useWorkspace.getState().setSurface("diagnostics"));
     expect(useWorkspace.getState().unseenLogErrors).toBe(0);
     expect(
-      queryByRole("button", { name: /Debug, /}),
-      "the badge survived arriving at the surface it points to",
+      queryByTestId("problem-row"),
+      "the row survived arriving at the surface it points to",
     ).toBeNull();
 
     // And an error that arrives while Debug is in front is not counted at all: it is

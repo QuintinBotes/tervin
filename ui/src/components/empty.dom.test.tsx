@@ -125,7 +125,7 @@ import { ThreadPanel } from "./ThreadPanel";
 import { ReviewSurface } from "../surfaces/review/ReviewSurface";
 import { UNBUILT, UnbuiltSurface } from "./UnbuiltSurface";
 import { BoardSurface } from "../surfaces/board/BoardSurface";
-import { useDebug } from "../surfaces/debug/useDebug";
+import { useDebug } from "../surfaces/diagnostics/useDebug";
 // Aliased, because this file already has a `SURFACES` of its own: the accounting table
 // below, which is a component census rather than the shell's list of places.
 import { SURFACES as SHELL_SURFACES } from "../App";
@@ -232,6 +232,18 @@ function emptyBlocks(source: string): FoundSite[] {
       line: source.slice(0, m.index).split("\n").length,
       block: source.slice(m.index, j),
       testId: testIdAbove(source, m.index),
+    });
+  }
+  // The stock command list's empty state, which the palette draws since spec 048 phase 2
+  // moved it off `.empty`. The whole element, like a `.empty` block: its words are its
+  // children, written where it is drawn.
+  for (const match of source.matchAll(/<CommandEmpty(?=[\s>])/g)) {
+    const end = source.indexOf("</CommandEmpty>", match.index);
+    if (end === -1) continue;
+    out.push({
+      line: source.slice(0, match.index).split("\n").length,
+      block: source.slice(match.index, end + "</CommandEmpty>".length),
+      testId: testIdAbove(source, match.index),
     });
   }
   for (const match of source.matchAll(/<Empty(?=[\s/>])/g)) {
@@ -501,21 +513,19 @@ interface Site {
  * teaching in another.
  */
 const SITES: Site[] = [
-  // The bell's popover. It is `shell/` rather than a surface, and it is the same empty
-  // queue the Agents inbox draws, in the place a reader looks when the badge is at zero:
-  // the same sentence and the same route, because two wordings of one absence is how a
-  // reader learns the two are different things.
-  {
-    file: "shell/Bell.tsx", says: "Nothing is waiting on you.",
-    kind: "list", routes: [{ chord: "surface.ledger" }],
-  },
+  // The bell's popover was the first site here until spec 048 phase 2 deleted the bell.
+  // The same empty queue is the sidebar's waiting slot now, which is not an empty state
+  // with a route: it is a statement, "Nothing is waiting on you", held by
+  // `design/tervin/waitingblock.dom.test.tsx`.
   // Board, and the two nothings it can be. The first is a claim about
   // the project and the second is a claim about Tervin, and drawing the first for the
   // second is exactly the failure this pair exists to keep apart.
   {
     file: "surfaces/board/BoardSurface.tsx", says: "Nothing on the board yet",
     testId: "board-empty",
-    kind: "list", routes: [{ chord: "surface.specs" }],
+    // A control since spec 048 phase 2: Specs is a view of Board and has no action of its
+    // own for a chord to name, so the route is the button that shows it.
+    kind: "list", routes: [{ control: "Open Specs" }],
   },
   {
     file: "surfaces/board/BoardSurface.tsx", says: "The board could not be read",
@@ -543,30 +553,8 @@ const SITES: Site[] = [
     routes: [{ control: "Read trace again" }],
     because: "A failed trace read leaves the selection named and offers a new read.",
   },
-  // Overview's two, and the words of both arrive from `useOverview`: one `Empty` for a read
-  // that failed and one for a section with nothing in it, each drawn by the one `Section`
-  // the surface is composed from. `surfaces/overview/overview.dom.test.tsx` is the mounted
-  // half and reads every sentence and every route off the rendered section.
-  {
-    file: "surfaces/overview/OverviewSurface.tsx", binding: "section.unread", says: null,
-    kind: "unavailable", routes: [{ control: "Read again" }],
-    because:
-      "useOverview names the read that failed, gives the host's reason and offers Read " +
-      "again; a failed read is not an empty project, and the other sections stay drawn.",
-  },
-  {
-    file: "surfaces/overview/OverviewSurface.tsx", binding: "section.empty", says: null,
-    kind: "list",
-    routes: [
-      { chord: "surface.ledger" }, { chord: "surface.specs" },
-      { chord: "surface.board" }, { chord: "pane.new" },
-    ],
-    because:
-      "useOverview supplies one sentence and one route per section: the Agents inbox's own " +
-      "for an empty queue, Specs for nothing running and no Task, the Board for no open " +
-      "gate, and a shell for no runs.",
-  },
-  // The one surface the v3 build has not written. `UNBUILT` in the component is the
+  // Overview's two sites stood here until spec 048 phase 2 removed the surface.
+  // The one surface not written, Usage. `UNBUILT` in the component is the
   // table and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
   // `_specification` below is the mounted half; here it is one site, because the component
   // draws one `Empty` whatever `surface` it is handed.
@@ -611,27 +599,27 @@ const SITES: Site[] = [
     because: "useChanges supplies the changed-files empty state and its route; the review census below reads it off the hook.",
   },
   {
-    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.feed", says: null,
+    file: "surfaces/diagnostics/DebugSurface.tsx", binding: "debug.empty.feed", says: null,
     kind: "list", routes: [{ chord: "thread.new" }],
     because: "useDebug supplies the empty feed's Thread route; the mounted census checks it.",
   },
   {
-    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.noMatch", says: null,
+    file: "surfaces/diagnostics/DebugSurface.tsx", binding: "debug.empty.noMatch", says: null,
     kind: "no-match",
     because: "useDebug names the exact severity and source match and offers All to clear it.",
   },
   {
-    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.query", says: null,
+    file: "surfaces/diagnostics/DebugSurface.tsx", binding: "debug.empty.query", says: null,
     kind: "unavailable",
     because: "useDebug keeps the query refusal and offers Terminal as the way off the surface.",
   },
   {
-    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.unread", says: null,
+    file: "surfaces/diagnostics/DebugSurface.tsx", binding: "debug.empty.unread", says: null,
     kind: "unavailable",
     because: "useDebug counts unanswered bodies and keeps the leave-and-return retry route.",
   },
   {
-    file: "surfaces/debug/DebugSurface.tsx", binding: "debug.empty.dock", says: null,
+    file: "surfaces/diagnostics/DebugSurface.tsx", binding: "debug.empty.dock", says: null,
     kind: "list", routes: [{ chord: "surface.terminal" }],
     because: "useDebug supplies the empty dock's Terminal chord; the mounted census checks it.",
   },
@@ -680,7 +668,7 @@ const SITES: Site[] = [
 
   {
     file: "components/CommandPalette.tsx",
-    says: "The palette covers actions and the chords they are bound to",
+    says: "The palette covers what is waiting on you, actions and the chords they are",
     kind: "no-match",
   },
 
@@ -1201,7 +1189,8 @@ const SITES: Site[] = [
   {
     file: "surfaces/agents/AgentsSurface.tsx", testId: "agents-inbox-empty",
     says: "Nothing is waiting on you.", kind: "list",
-    routes: [{ chord: "surface.ledger" }],
+    // History, where the answers are kept since the Ledger became its Decisions view.
+    routes: [{ chord: "surface.history" }],
   },
 ];
 
@@ -1218,7 +1207,7 @@ const SITES: Site[] = [
  * name says what the flag means: whether the file owns an entry above.
  */
 const SURFACES: Record<string, { sites: boolean; because?: string }> = {
-  "surfaces/debug/DebugSurface.tsx": { sites: true },
+  "surfaces/diagnostics/DebugSurface.tsx": { sites: true },
   "App.tsx": {
     sites: false,
     because:
@@ -1243,6 +1232,30 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "components/BlocksPanel.tsx": { sites: true },
   "components/CommandHistory.tsx": { sites: true },
+  // Moved out of `shell/` when spec 048 phase 2 removed the top bar. Each draws one fact
+  // or nothing, never a list that could be empty.
+  "components/HealthDot.tsx": {
+    sites: false, because: "One dot with a name, or nothing: a daemon's state is not a list.",
+  },
+  "components/TokenSparkline.tsx": {
+    sites: false, because: "A line drawn from readings, and nothing at all without two of them.",
+  },
+  "components/ui/command.tsx": {
+    sites: false,
+    because:
+      "The stock command parts the palette is drawn with. `CommandEmpty` is the element " +
+      "an empty state is written in; the sentences are `CommandPalette.tsx`'s and are recorded there.",
+  },
+  "surfaces/terminal/DefaultAgentChip.tsx": {
+    sites: false,
+    because: "One chip and its profile menu. With no profile it says so on the chip, which is a label and not a list.",
+  },
+  "surfaces/terminal/GitChip.tsx": {
+    sites: false, because: "One chip naming a branch, or nothing where there is no status.",
+  },
+  "surfaces/terminal/StatusBar.tsx": {
+    sites: false, because: "A line of facts, each absent when it has nothing to report.",
+  },
   "components/CommandPalette.tsx": { sites: true },
   "components/CompletionMenu.tsx": { sites: true },
   "components/CodeEditor.tsx": {
@@ -1273,7 +1286,6 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   },
   "surfaces/ledger/LedgerSurface.tsx": { sites: true },
   "surfaces/runs/RunsSurface.tsx": { sites: true },
-  "surfaces/overview/OverviewSurface.tsx": { sites: true },
   "surfaces/runs/RunTrace.tsx": {
     sites: false, because: "A selected trace draws recorded data and named absences; the owning surface handles unreadable or unselected traces.",
   },
@@ -1364,7 +1376,7 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
     sites: false,
     because: "One key cap. It is what the empty states in this table are drawn with.",
   },
-  // The one surface the v3 build has not written yet, Insights, drawing one Glow `Empty`:
+  // The one surface not written yet, Usage, drawing one Glow `Empty`:
   // `UNBUILT` is the table of absences and the component draws whichever the shell
   // hands it. It was excused here until 2c's retirement task, on the argument that the
   // sentence is a prop rather than prose the scan could read, and that stopped being a
@@ -1469,13 +1481,14 @@ describe("every empty state in the product is enumerated", () => {
 });
 
 describe("the composed surfaces' Empty sites, mounted", () => {
-  it("the_boards_empty_state_names_the_chord_for_the_surface_that_files_its_cards", async () => {
+  it("the_boards_empty_state_offers_the_view_that_files_its_cards", async () => {
     // The Board's empty state, and the route is the one way in this tree has: cards
-    // reach this board when somebody approves a plan on Specs. The cap is read back out of
-    // the rendered element rather than asserted as a literal, so a rebound ⌘4 is what a
-    // reader is shown and what this compares against.
+    // reach this board when somebody approves a plan under Specs. That was a surface with
+    // a chord until spec 048 phase 2 made it a view of Board, so the route is a control
+    // and what is held is that pressing it shows the view.
     vi.spyOn(api, "taskList").mockResolvedValue([]);
     vi.spyOn(api, "specList").mockResolvedValue([]);
+    useWorkspace.setState({ boardView: "tasks" });
     const { container } = render(<BoardSurface />);
     await waitFor(() =>
       expect(container.querySelector('[data-testid="board-empty"] .empty')).not.toBeNull(),
@@ -1483,12 +1496,13 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     const site = SITES.find((entry) => entry.testId === "board-empty")!;
     const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
     expect(empty.textContent).toContain("Nothing on the board yet");
-    expect(empty.querySelectorAll("kbd")).toHaveLength(1);
     const route = site.routes![0]!;
-    expect("chord" in route, "the board's empty state stopped offering a chord").toBe(true);
-    expect(empty.querySelector("kbd")?.textContent).toBe(
-      chordFor((route as { chord: string }).chord),
-    );
+    expect("control" in route, "the board's empty state stopped offering a control").toBe(true);
+    const buttons = [...empty.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual([(route as { control: string }).control]);
+    fireEvent.click(buttons[0]!);
+    expect(useWorkspace.getState().boardView).toBe("specs");
+    useWorkspace.setState({ boardView: "tasks" });
   });
 
   it("the_boards_unreadable_state_offers_a_control_that_reads_the_board_again", async () => {
@@ -1888,7 +1902,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     vi.spyOn(api, "on").mockResolvedValue(() => {});
     const { result } = renderHook(() => useDebug());
     await act(async () => {});
-    const registered = SITES.filter((site) => site.file === "surfaces/debug/DebugSurface.tsx");
+    const registered = SITES.filter((site) => site.file === "surfaces/diagnostics/DebugSurface.tsx");
     expect(registered.map((site) => site.binding).sort()).toEqual(
       Object.keys(result.current.empty).map((key) => `debug.empty.${key}`).sort(),
     );
@@ -2388,9 +2402,9 @@ describe("a surface the v3 build has not written yet", () => {
         "over whatever was built. Delete the UNBUILT entry in the commit that builds it.",
     ).toEqual([]);
 
-    // Insights alone since Overview was built, so the set moving is a decision made
-    // here rather than a line that drifted.
-    expect(absent).toEqual(["insights"]);
+    // Usage alone, which was Insights until spec 048 renamed it, so the set moving is a
+    // decision made here rather than a line that drifted.
+    expect(absent).toEqual(["usage"]);
   });
 
   /**
@@ -2417,11 +2431,9 @@ describe("a surface the v3 build has not written yet", () => {
       expect(empty, `${entry.surface} drew no empty state`).toBeTruthy();
       const text = empty.textContent ?? "";
       expect(text).toContain(`The ${label} surface is not built in this tree yet`);
-      // The route: the specification, its section, and which phase writes the surface.
-      expect(text).toContain(
-        "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md section 6",
-      );
-      expect(text).toContain(`${entry.phase} of the v3 build adds it`);
+      // The route: the specification, the decision in it, and why there is no phase yet.
+      expect(text).toContain("specs/048-redesign-shadcn/spec.md, the second of its decisions for the owner");
+      expect(text).toContain(entry.because);
       // No key cap, because there is no key: nothing a reader presses builds a surface.
       expect([...empty.querySelectorAll("kbd")]).toHaveLength(0);
       // And nothing anywhere on the surface that could be read as a capability.
@@ -2517,9 +2529,9 @@ describe("what UnbuiltSurface.tsx says about its own table", () => {
     const source = read("components/UnbuiltSurface.tsx");
     // Both grammatical numbers, because the table reached one and "one of them are" is
     // not a sentence anybody would write to satisfy a pattern.
-    const found = /draws twelve surfaces and (\w+) of them (?:is|are) built by (?:a later phase|later phases)/.exec(source);
+    const found = /(\w+) of the eight surfaces (?:is|are) not built/.exec(source);
     expect(found, "UnbuiltSurface.tsx stopped counting its own table in prose").not.toBeNull();
-    const said = WORDS[found![1]!];
+    const said = WORDS[found![1]!.toLowerCase()];
     expect(said, `"${found![1]}" is not a number this test knows`).toBeDefined();
     expect(
       said,

@@ -141,6 +141,30 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
       "shipped, not an instruction to press anything now that the picker is gone, and " +
       "the chord has to stay in the sentence for the record to say which feature the " +
       "release added.",
+    "⌘7":
+      "the 1.0.0 entry listing the seven surfaces that release shipped on ⌘1 to ⌘7. Spec " +
+      "048 phase 2 left four places on ⌘1 to ⌘4 and unbound the rest; the entry is the " +
+      "record of what was bound then.",
+  },
+  "ROADMAP.md": {
+    "⌘5":
+      "a quotation of the redesign prototype's own dock, `plan ⌘5`, made to correct a " +
+      "misreading of it. It is a record of what a mock-up drew, and spec 048 phase 2 " +
+      "unbound ⌘5 to ⌘0.",
+    "⌘6": "`tasks ⌘6` in the same quotation.",
+    "⌘7": "`debug ⌘7` in the same quotation.",
+    "⌘8":
+      "the dated record that the Ledger surface was built on ⌘8 and that History stayed " +
+      "there. Neither is a surface chord since spec 048 phase 2, where the Ledger became " +
+      "a view of History and History went under More with no default chord.",
+  },
+  "docs/specs/UI-UX-2026-08.md": {
+    "⌘6":
+      "an implementation spec dated 2026-08-29 recording that ⌘6 was a hole in the run " +
+      "and offering two ways to close it. Phase 2b bound it to Overview and spec 048 " +
+      "phase 2 unbound it again with the surface; the passage is the record of the " +
+      "question, not an instruction to press the key.",
+    "⌘7": "the renumbering that passage offered as its second option, `⌘6` and `⌘7`.",
   },
   "docs/DESIGN.md": {
     "⇧⌘A":
@@ -148,12 +172,20 @@ const NOTHING_DISPATCHES_IT: Record<string, Record<string, string>> = {
       "is `where: \"none\"`. The paragraph is the record of the removal; the chord has to " +
       "appear in it for the record to say which row went.",
     "⇧⇥": "the other removed row, `agent.mode`, in the same sentence.",
+    "⌘5":
+      "named as the first of the eight surface chords spec 048 phase 2 unbound, in the " +
+      "paragraph that records which chords left the table and what each opened. The " +
+      "range has to be printed for the record to say which keys now reach the pane.",
+    "⌘0":
+      "the end of that range, and the chord Reset font size was on before the Ledger " +
+      "took it, in the same paragraph.",
+    "⇧⌘8": "History's chord until that phase, in the same sentence.",
+    "⇧⌘9": "Debug's chord until that phase, in the same sentence.",
   },
-  // Two ⌘6 entries stood here and both are gone, taken by the thing each said would take
-  // them. `docs/specs/UI-UX-2026-08.md` recorded that ⌘6 was a visible hole between ⌘5
-  // and ⌘7 and offered two ways to close it; `ROADMAP.md` quoted the prototype's own dock
-  // to correct a misreading of where Tasks sat. Phase 2b bound ⌘6 to Overview, so the
-  // rule stops firing on those passages on its own and both are left as the dated records
+  // The `ROADMAP.md` and `docs/specs/UI-UX-2026-08.md` entries above are back for the
+  // reason they once left. Both stood here for ⌘6 while it was unbound, and went when
+  // phase 2b bound it to Overview; spec 048 phase 2 removed Overview and unbound ⌘5 to
+  // ⌘0, so the same dated passages print dead chords again and are excused as the records
   // they are.
 };
 

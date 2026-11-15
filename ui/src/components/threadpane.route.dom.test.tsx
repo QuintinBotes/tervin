@@ -291,7 +291,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
     await mountApp();
     // Somewhere that is not the Agents surface, so the crossing has something to undo.
     await act(async () => {
-      useWorkspace.getState().setSurface("ledger");
+      useWorkspace.getState().setSurface("history");
     });
 
     // The store is the only source: this Thread was never observed in this window, which
@@ -309,7 +309,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
     // The place recorded is where the press happened and not where it landed — the load
     // sets `activeThreadId` on its way through, so a place captured afterwards would send
     // the reader back to where they already are.
-    expect(s.returnPlace?.surface).toBe("ledger");
+    expect(s.returnPlace?.surface).toBe("history");
     expect(s.returnPlace?.threadId).toBeNull();
     expect(s.returnPlace?.label).toBe("Back to the Ledger");
   });
@@ -317,7 +317,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
   it("a_thread_the_store_will_not_answer_for_leaves_the_surface_where_it_is", async () => {
     await mountApp();
     await act(async () => {
-      useWorkspace.getState().setSurface("ledger");
+      useWorkspace.getState().setSurface("history");
     });
     vi.spyOn(api, "threadEvents").mockRejectedValue(new Error("pruned"));
 
@@ -328,7 +328,7 @@ describe("crossing to a Thread from a surface that only holds its id", () => {
 
     expect(reached).toBe(false);
     const s = useWorkspace.getState();
-    expect(s.surface).toBe("ledger");
+    expect(s.surface).toBe("history");
     expect(s.returnPlace).toBeNull();
   });
 });

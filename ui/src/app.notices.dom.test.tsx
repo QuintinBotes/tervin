@@ -27,12 +27,15 @@ import { resolve } from "node:path";
 import { ToastHost } from "./shell/ToastHost";
 import { useWorkspace } from "./lib/store";
 
-/** What `document.visibilityState` answers, which jsdom fixes at "visible". */
+/**
+ * What `document.visibilityState` and `document.hidden` answer, which jsdom fixes at
+ * "visible". Both, because `ToastHost` reads `hidden`: the word "visible" in a file under
+ * `shell/` is a class name to Tailwind's scan, and the utility it emits restyles the old
+ * sheets' `.visible`.
+ */
 function visibility(state: "visible" | "hidden"): void {
-  Object.defineProperty(document, "visibilityState", {
-    value: state,
-    configurable: true,
-  });
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  Object.defineProperty(document, "hidden", { value: state === "hidden", configurable: true });
 }
 
 beforeEach(() => {

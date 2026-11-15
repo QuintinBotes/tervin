@@ -28,17 +28,14 @@ import { LAYOUT_MODES, useWorkspace, type Surface } from "../lib/store";
  * rather than the one whose name happens to resemble the mode's.
  */
 const NAV_LABEL: Record<Surface, string> = {
-  overview: "Overview",
   terminal: "Terminal",
   board: "Board",
   agents: "Agents",
-  specs: "Specs",
-  runs: "Runs",
-  insights: "Insights",
   review: "Review",
-  ledger: "Ledger",
   history: "History",
-  debug: "Debug",
+  // Hidden until it is built, so no mode can name it; here because the record is total.
+  usage: "Usage",
+  diagnostics: "Diagnostics",
   settings: "Settings",
 };
 
@@ -74,22 +71,23 @@ function search(view: RenderResult, query: string): void {
 /**
  * The surface the shell says is on screen, by its name alone.
  *
- * The rail, which is the one navigation: it draws the surface you are on whether or not
- * that surface is folded under More. `aria-current` and not `aria-selected`: the rail is a
- * navigation landmark and "current page" is what a screen reader announces for one.
+ * The sidebar, which is the one navigation since spec 048: the landmark named "Places".
+ * Exactly one thing inside it carries `aria-current`. For the four primary places that is
+ * the place's own button. For a place under More, whose row is in a menu that is closed
+ * here, it is the More button, named "More, on History" so the mark is never on nothing.
  *
- * The accessible name rather than the text, because the rail draws its labels only when it
- * is expanded and the name is there either way, and because an item with a badge carries a
- * count in its text that is not part of the surface's name.
+ * The accessible name rather than the text, because the sidebar draws its labels only
+ * when it is not a rail and the name is there either way, and because a row with a count
+ * is named "Review, 2 changed files" and the place's own name is what is being asked for.
  */
 function markedSurface(): string {
   const marked = document.querySelectorAll<HTMLElement>(
-    '.glow-rail-item[aria-current="page"]',
+    '[role="navigation"][aria-label="Places"] [aria-current]',
   );
-  if (marked.length !== 1) throw new Error(`${marked.length} rail entries are marked, not one`);
-  // The label is "Agents, 2 decisions waiting on you" where there is a badge, and the
-  // surface's own name is what is being asked for.
-  return marked[0]!.getAttribute("aria-label")?.split(",")[0] ?? "";
+  if (marked.length !== 1) throw new Error(`${marked.length} places are marked current, not one`);
+  const name = marked[0]!.getAttribute("aria-label") ?? marked[0]!.textContent ?? "";
+  const underMore = /^More, on (.+)$/.exec(name);
+  return underMore ? underMore[1]! : name.split(",")[0]!.trim();
 }
 
 /** Whether zone 4 is on screen at all — not whether the store would like it to be. */
@@ -157,7 +155,8 @@ describe("layout modes in the palette", () => {
     // Debug Bench is Terminal with a log tab and a diagnostics dock (spec 21.2-21.3).
     // Until both existed a row for it could only put the plain Terminal surface on screen
     // under a name promising a bench — fake parity, which is the failure this spec was
-    // removing rather than one it got to add. Both exist, on the Debug surface, so the
+    // removing rather than one it got to add. Both exist, on the Diagnostics surface
+    // (Debug until spec 048 renamed it), so the
     // row is here and the count moved with it.
     const view = await mountApp();
 

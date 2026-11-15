@@ -42,7 +42,7 @@ import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store"
 import { CHROMES, applyChrome } from "../design/themes";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { ContextInspector } from "./ContextInspector";
-import { CommandPalette } from "./CommandPalette";
+import { PasteHistory } from "./PasteHistory";
 import { SettingsSurface } from "../surfaces/settings/SettingsSurface";
 
 /**
@@ -179,11 +179,10 @@ function renderAll(chromeId: string) {
     <>
       <ApprovalSheet />
       <ContextInspector />
-      {/* The palette's one prop is what its "New pane" row runs, which nothing here
-          presses: these claims are about the row's geometry and about what the list
-          draws, not about opening a pane. A callback rather than a stub of the thing
-          under test — the palette itself is the shipped module. */}
-      <CommandPalette onNewPane={() => {}} />
+      {/* The picker whose list empties when a query matches nothing, which is how the
+          empty state below is reached. The command palette stood here until spec 048
+          phase 2 moved it to the stock dialog and out of this vocabulary. */}
+      <PasteHistory />
       <SettingsSurface />
     </>,
   );
@@ -282,7 +281,9 @@ const VOCABULARY: Array<[name: string, selector: string]> = [
   ["command echo", "code.command-echo"],
   ["changed-file link", "button.file-link"],
   ["chrome swatch", ".theme-swatch"],
-  ["palette result row", "button.palette-row"],
+  // The palette's result row was pinned here until spec 048 phase 2 drew the palette on
+  // the stock command item. `palette.dom.test.tsx` and `design/components.test.ts` hold
+  // its row now, and it is not part of the vocabulary a chrome is swept for.
   // Tightened by spec 20.10.1, and the `, .overlay-scrim` it dropped is the record of
   // why. Three of the four surfaces mounted here opened over the scrim and drew their
   // own card, so the only entry that could be green for all of them was one that
@@ -373,17 +374,16 @@ describe("every pinned component, under each chrome", () => {
     it(`draws_the_empty_state_under_${chrome.id}_when_a_query_matches_nothing`, () => {
       // `.empty` is the one component in the table that cannot be on screen beside the
       // rest: it is what a surface draws *instead of* its rows. So it is rendered by
-      // driving the palette to no results rather than by seeding a fixture into it,
+      // driving a picker to no results rather than by seeding a fixture into it,
       // which is also the only way to reach the sentence it is pinned for — an empty
       // state says what would appear here and how to make it appear.
       const { container } = renderAll(chrome.id);
-      const input = container.querySelector('[data-testid="palette-input"]') as HTMLInputElement;
+      const input = container.querySelector('[data-testid="paste-history-input"]') as HTMLInputElement;
       fireEvent.change(input, { target: { value: "qqzzxx-nothing-matches-this" } });
 
-      const empty = container.querySelector(".empty");
+      const empty = container.querySelector('[data-testid="paste-history-empty"].empty');
       expect(empty, `nothing drew an empty state under ${chrome.name}`).toBeTruthy();
-      expect(empty!.textContent).toContain("Nothing matches");
-      expect(container.querySelector("button.palette-row")).toBeNull();
+      expect(empty!.textContent).toMatch(/Nothing you copied or pasted here matches|switched off in Settings/);
     });
   }
 

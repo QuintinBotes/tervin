@@ -102,32 +102,37 @@ import {
 import { createToastSlice, type ToastSlice } from "./toasts";
 
 /**
- * The surfaces the shell switches between, in the order the rail shows them.
+ * The surfaces the shell switches between, in the order the sidebar shows them.
  *
- * Twelve, in the v3 build's rail order, and `App.tsx`'s `SURFACES` is the one list that
- * carries their labels, their order and which six the rail draws outside More. Four of them are
- * not written yet and say so on their own faces rather than being absent from the
- * switcher: a surface missing from it is the defect CLAUDE.md records History causing.
+ * Eight, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
+ * and which four the sidebar draws above More. Spec 048 took the list from twelve to eight:
+ * Specs is a view of Board ({@link BoardView}), Runs and the Ledger are views of History
+ * ({@link HistoryView}), Overview is removed, Insights is `usage` and Debug is
+ * `diagnostics`. Usage is not built and is hidden until it is, which `SURFACES` says with a
+ * flag on its row.
  *
- * `"plan"` and `"tasks"` left this union in phase 2b. Plan's component renders under
- * `specs` until phase 3 folds it into the Specs surface; Tasks is retired, its background
- * work already being drawn by the Deck. Nothing keys on a surface's position: the actions
- * are `surface.<id>` and `keymap.ts` binds ids, which is what lets a user who has already
- * rebound one keep their chord while the default moves.
+ * Nothing keys on a surface's position: the actions are `surface.<id>` and `keymap.ts`
+ * binds ids, which is what lets a user who has already rebound one keep their chord while
+ * the default moves.
  */
 export type Surface =
-  | "overview"
   | "terminal"
   | "board"
   | "agents"
-  | "specs"
-  | "runs"
-  | "insights"
   | "review"
-  | "ledger"
   | "history"
-  | "debug"
+  | "usage"
+  | "diagnostics"
   | "settings";
+
+/** What Board is showing: its columns of tasks, or the specs the Specs surface drew. */
+export type BoardView = "tasks" | "specs";
+
+/**
+ * What History is showing: what ran, what was launched, and what was decided. Prompt
+ * search is the fourth, with no tab: the design draws three, and the palette opens it.
+ */
+export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -200,12 +205,12 @@ export const LAYOUT_MODES: LayoutMode[] = [
   {
     id: "debug-bench",
     label: "Debug Bench",
-    surface: "debug",
+    surface: "diagnostics",
     inspector: true,
     // The inspector is not decoration here: selecting a diagnostic moves zone 4's
     // subject to the Thread whose Block produced it, which is how spec 21.3 meets the
     // "selected Thread context" requirement without a sixth zone.
-    hint: "Debug, inspector open",
+    hint: "Diagnostics, inspector open",
   },
 ];
 
@@ -1394,7 +1399,7 @@ function surfaceMove(
     // seen, and now they can. Cleared on arrival rather than on scroll — a count of
     // errors you have not read to the bottom of would need a record of where you
     // read to, and there is no such record and no honest way to guess one.
-    unseenLogErrors: surface === "debug" ? 0 : state.unseenLogErrors,
+    unseenLogErrors: surface === "diagnostics" ? 0 : state.unseenLogErrors,
   };
 }
 
@@ -1766,25 +1771,34 @@ interface WorkspaceState {
    */
   inspectorOpen: boolean;
   /**
-   * Whether the surface rail draws its labels. Persisted.
+   * Whether the sidebar draws its labels in a window wide enough to hold them. Persisted.
    *
-   * Two widths and no third: 64 with the icons alone, 220 with the labels and the badges.
-   * The preference is its own settings row rather than a field on `Appearance`, which is
-   * the pattern `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the
-   * blob a terminal profile can overwrite, and how wide the workspace's navigation is drawn
-   * is not something a profile has any business changing.
+   * Two widths and no third: 256 with the labels, 64 with the icons alone. Below 1000px of
+   * window the sidebar is the rail whatever this says, and this is not written then, so a
+   * window dragged narrow and back wide returns to what was chosen. The preference is its
+   * own settings row rather than a field on `Appearance`, which is the pattern
+   * `listColumnWidth` and `inspectorOpen` already follow: `Appearance` is the blob a
+   * terminal profile can overwrite, and how wide the navigation is drawn is not something
+   * a profile has any business changing.
    *
-   * Collapsed on a fresh workspace, because the icon rail is what the design opens on and
-   * because the labels are the part somebody asks for rather than the part they start with.
+   * Expanded on a fresh workspace, which is what spec 048's design opens on. The old rail
+   * started collapsed; a stored `false` is still honoured, because it was only ever
+   * written by somebody pressing the control.
    */
   railExpanded: boolean;
   /**
-   * Whether the rail's More disclosure is open, showing the six surfaces it folds.
+   * Whether the Terminal surface draws its Threads column and its agent graph dock.
    *
-   * Its own settings row for the reason `railExpanded` is. Closed on a fresh workspace:
-   * the six behind it are the ones gone to deliberately, and two of them are not built.
+   * In the store since spec 048 so the palette can open either: the design draws neither,
+   * and a column only its own chevron could reopen would be lost the day the chevron is.
+   * `useTerminalSurface` reads the stored choice into these and writes it back.
    */
-  railMoreOpen: boolean;
+  threadsColumnOpen: boolean;
+  graphDockOpen: boolean;
+  /** What Board is showing. Not persisted: a launch opens on the tasks. */
+  boardView: BoardView;
+  /** What History is showing. Not persisted: a launch opens on the commands. */
+  historyView: HistoryView;
   /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
@@ -2845,10 +2859,25 @@ interface WorkspaceActions {
   setDiffSideBySide: (side: boolean) => void;
   /** Show or hide zone 4, the context inspector. Persisted. */
   setInspectorOpen: (open: boolean) => void;
-  /** Draw the surface rail at 220 with its labels, or at 64 with its icons. Persisted. */
+  /** Draw the sidebar at 256 with its labels, or at 64 with its icons. Persisted. */
   setRailExpanded: (expanded: boolean) => void;
-  /** Open or close the rail's More disclosure. Persisted. */
-  setRailMoreOpen: (open: boolean) => void;
+  /** Open or close the Terminal surface's Threads column, or its graph dock. */
+  setTerminalColumn: (column: "threads" | "dock", open: boolean) => void;
+  /**
+   * Go to something that is waiting on you, without answering it: the pane its Thread
+   * sits in, the plan review for a plan, and otherwise Agents, where it is answered.
+   * One route, so the sidebar's slot and the palette's rows cannot go to different places.
+   */
+  showWaiting: (item: WaitingItem) => void;
+  /**
+   * Show Board on its tasks or on its specs.
+   *
+   * In the store rather than in `useBoard`, because three routes outside Board open the
+   * specs: a waiting plan in the sidebar, the Agents surface's plan link and the palette.
+   */
+  showBoard: (view: BoardView) => void;
+  /** Show History on one of its three views, for the routes that used to name a surface. */
+  showHistory: (view: HistoryView) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -4066,9 +4095,6 @@ const INSPECTOR_OPEN_KEY = "inspectorOpen";
  */
 const RAIL_EXPANDED_KEY = "railExpanded";
 
-/** Settings key holding whether the rail's More disclosure is open, as `"true"`/`"false"`. */
-const RAIL_MORE_OPEN_KEY = "railMoreOpen";
-
 /**
  * Settings key holding how each `.tervin/` sequence last went when Tervin ran it.
  *
@@ -4641,21 +4667,11 @@ function reportHeld(
 /**
  * The line a proposed plan writes into the notice rail.
  *
- * Built here rather than written out where it is pushed, because it names a chord and
- * a chord in a string literal is a claim nothing checks. This one was wrong: it said
- * `⌘2`, which opens Agents, for the whole of the surface's life. `keysFor` reads the
- * binding in force, so a rebound `surface.specs` moves the notice with it and an unbound
- * one drops the parenthesis rather than naming a key that does nothing.
- *
- * The surface it names is Specs, which is where the plan is drawn from phase 2b on. The
- * sentence names the surface a reader will find on the rail rather than the component
- * still rendering there.
+ * It names no chord: Specs is a view of Board since spec 048 and has none. The plan is
+ * also a row in the sidebar's waiting slot, which is where a click reaches it.
  */
-export function planReadyNotice(state: WorkspaceState): string {
-  const chord = keymapFor(state.keybindings, state.customKeybindings).keysFor("surface.specs");
-  return chord === null
-    ? "A plan is ready for your decision. Open the Specs surface."
-    : `A plan is ready for your decision. Open the Specs surface (${chord}).`;
+export function planReadyNotice(): string {
+  return t("app.notice.planReady");
 }
 
 export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlice>((set, get) => ({
@@ -4686,10 +4702,12 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   // for. A column that arrives before there is a Thread to put in it would be 330px of
   // empty state beside the only thing on screen that does anything.
   inspectorOpen: false,
-  // Collapsed on a fresh workspace: the icon rail is what the design opens on, and the
-  // labels are what somebody asks for rather than what they start with.
-  railExpanded: false,
-  railMoreOpen: false,
+  railExpanded: true,
+  // Both open by default, as they were while the hook held them.
+  threadsColumnOpen: true,
+  graphDockOpen: true,
+  boardView: "tasks",
+  historyView: "commands",
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -4838,10 +4856,30 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     void api.settingsSet(RAIL_EXPANDED_KEY, railExpanded ? "true" : "false").catch(() => {});
   },
 
-  setRailMoreOpen: (railMoreOpen) => {
-    set({ railMoreOpen });
-    // Swallowed for the reason the rail's width is.
-    void api.settingsSet(RAIL_MORE_OPEN_KEY, railMoreOpen ? "true" : "false").catch(() => {});
+  setTerminalColumn: (column, open) =>
+    set(column === "threads" ? { threadsColumnOpen: open } : { graphDockOpen: open }),
+
+  showWaiting: (item) => {
+    const state = get();
+    if (item.paneId !== null && state.panes[item.paneId]) {
+      // The route ⌥⌘U takes: the pane, then the surface it is drawn on.
+      state.setActivePane(item.paneId);
+      state.setSurface("terminal");
+    } else if (item.kind === "plan") {
+      state.showBoard("specs");
+    } else {
+      state.setSurface("agents");
+    }
+  },
+
+  showBoard: (boardView) => {
+    get().setSurface("board");
+    set({ boardView });
+  },
+
+  showHistory: (historyView) => {
+    get().setSurface("history");
+    set({ historyView });
   },
 
   toggleInspector: () => {
@@ -6248,11 +6286,6 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         set({ railExpanded: rail === "true" });
       }
 
-      const more = await api.settingsGet(RAIL_MORE_OPEN_KEY);
-      if (more === "true" || more === "false") {
-        set({ railMoreOpen: more === "true" });
-      }
-
       const hosts = await api.settingsGet(CLIPBOARD_HOSTS_KEY);
       if (hosts) {
         const parsedHosts: unknown = JSON.parse(hosts);
@@ -7290,7 +7323,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // Once, as `pushNotice` does: the rail keys its rows by their text and clears
       // them by it, so the same sentence twice is two rows React cannot tell apart and
       // one dismissal that takes both.
-      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice(s) : null;
+      const planNotice = event.payload.type === "plan.proposed" ? planReadyNotice() : null;
       const notices =
         planNotice !== null && !s.notices.includes(planNotice)
           ? [...s.notices, planNotice]
@@ -7867,10 +7900,10 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       logLines: appendLogLine(s.logLines, line),
       logAppended: s.logAppended + 1,
       // Counted only while the reader is somewhere else. An error that arrives with
-      // Debug already on screen has been shown, and putting a badge on the surface you
-      // are looking at is the interface telling you about something you can see.
+      // Diagnostics already on screen has been shown, and a problem row about something
+      // you are looking at is the interface telling you about something you can see.
       unseenLogErrors:
-        line.severity === "error" && s.surface !== "debug"
+        line.severity === "error" && s.surface !== "diagnostics"
           ? s.unseenLogErrors + 1
           : s.unseenLogErrors,
     })),
@@ -8133,7 +8166,7 @@ export function activeThreadCount(state: WorkspaceState): number {
  * badge, so an agent could finish planning, stop, and wait indefinitely while the
  * only sign was a tab that looked exactly like it had all session.
  */
-export function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
+function threadsAwaitingPlan(state: WorkspaceState): ThreadView[] {
   return Object.values(state.threads).filter((t) => {
     if (t.state !== "waiting_for_permission") return false;
     return t.events.some((e) => e.payload.type === "plan.proposed");
@@ -8293,47 +8326,6 @@ export function answerStillReaches(request: api.ApprovalRequest, now: number): b
 }
 
 /**
- * One line in the bell's list: what happened, and where to go about it.
- *
- * `tone` is the state's colour and never the only statement of it, since every row says the
- * same thing in words, and `surface` is where the row goes, which is always somewhere the
- * evidence actually is rather than a surface that merely mentions it.
- */
-export interface BellItem {
-  id: string;
-  /** What happened, in one line. */
-  text: string;
-  /** The second line: which deadline this is under, or where it happened. */
-  detail: string;
-  tone: "amber" | "red" | "green";
-  surface: Surface;
-}
-
-/**
- * Which deadline a waiting decision is under, in the words of the thing that is waiting.
- *
- * The two are a fact about the runtime and not a preference: an ACP agent and the
- * `can_use_tool` bridge block on the answer for as long as it takes, and Claude Code's
- * `PreToolUse` hook does not: Tervin holds the call for as long as the hook's timeout
- * allows, about a minute on a runtime that blocks a failed hook and a few seconds on an
- * older one, and then the call is **denied**, with the request left waiting. `holds_until`
- * is present on exactly the second kind, which is why it is what this reads: the request
- * carries no runtime name, and the deadline is the distinction.
- *
- * **Never a countdown and never an average.** The length is the hold the request was given;
- * a number counting down would be Tervin narrating a race it has already lost in most
- * cases, and an average across the two kinds would describe neither.
- */
-function deadlineSentence(request: api.ApprovalRequest, now: number): string {
-  if (!request.holds_until) {
-    return "The agent waits for as long as you take.";
-  }
-  return answerStillReaches(request, now)
-    ? t("threads.deadline.hook.why", { n: holdSeconds(request) })
-    : t("inbox.tooLate");
-}
-
-/**
  * How long a held request was held for, as a person reads it: whole seconds, or a half
  * where the hold is short enough for the half to matter. Read off the request rather than
  * a constant, because the hold depends on the runtime that asked.
@@ -8350,82 +8342,117 @@ export function holdSeconds(request: api.ApprovalRequest): string {
 }
 
 /**
- * What the bell has to show, newest concern first.
+ * One row of the sidebar's waiting slot: who is waiting, for what, and where to go.
  *
- * **Derived on every read and stored nowhere.** A notification list kept in the store is a
- * second copy of facts the store already holds, and the copy is what goes stale: a decision
- * answered in the approval sheet would leave a row in a list nothing told about it.
- *
- * The four sources are the ones the shell already announces out loud, gathered into a place
- * a sighted reader can find them: the top bar has one live region for agents waiting on
- * you and one for commands that finished out of sight, and neither has ever had a visible
- * form.
- *
- * - **Every decision waiting**, with the deadline it is under. These are questions rather
- *   than agents, which is the distinction {@link pendingDecisions} draws.
- * - **Every agent waiting on you that has asked no question.** A Thread holding a request
- *   is already a row above, so counting it again would report one wait twice; a Thread
- *   `awaiting_input` or `review_required` has no request at all and would otherwise be
- *   reported nowhere.
- * - **Errors logged since Debug was last looked at.** One row and not one per error: the
- *   count is the fact, and `unseenLogErrors` is cleared by opening the surface, which is
- *   what makes "since you last looked" true of it. A Thread that failed is what puts most
- *   of them there.
- * - **Commands that finished in panes you are not looking at**, which is the second live
- *   region, one row each.
- *
- * `now` is passed rather than read for {@link answerStillReaches}'s reason: the claim is
- * testable without waiting.
+ * Derived on every read and stored nowhere, for the reason the bell's list was: a stored
+ * list is a second copy of facts the store already holds, and a decision answered
+ * somewhere else would leave a row nothing told about it.
  */
-export function bellItems(state: WorkspaceState, now: number): BellItem[] {
-  const items: BellItem[] = [];
+export interface WaitingItem {
+  id: string;
+  /** The Thread's title, or null for a command no agent is behind. */
+  agent: string | null;
+  kind: "approval" | "question" | "plan" | "review" | "waiting";
+  /** What it needs, in one line: the command, or the state in words. */
+  needs: string;
+  /** The pane the Thread sits in. Null sends a click to the place the answer is. */
+  paneId: string | null;
+}
 
+/**
+ * Everything waiting on you, agents first.
+ *
+ * **One row per agent, from {@link threadsNeedingUser}**, so the slot, the Dock badge, the
+ * Agents surface's heading and the live region count the same Threads. A Thread holding
+ * three requests is one row naming the oldest, because the slot answers "who" and the
+ * Agents surface answers "how many questions".
+ *
+ * **Then one row per request no waiting Thread is behind**: a command you typed that a
+ * rule held, or a trigger's. It is not an agent and is not counted as one, and it is
+ * listed because "Nothing is waiting on you" beside a held command would be false.
+ */
+export function waitingItems(state: WorkspaceState): WaitingItem[] {
+  const waiting = threadsNeedingUser(state);
+  const planned = new Set(threadsAwaitingPlan(state).map((thread) => thread.id));
+  const items: WaitingItem[] = waiting.map((thread) => {
+    const request = state.pendingApprovals.find((r) => r.thread_id === thread.id);
+    const base = { id: `thread:${thread.id}`, agent: thread.title, paneId: thread.windowPaneId ?? null };
+    // A request first: a Thread that proposed a plan an hour ago and now holds a command
+    // is waiting on the command, and its row has to name it.
+    if (request) return { ...base, kind: "approval", needs: request.action };
+    const needs = threadStatus(thread, state.pendingApprovals).label;
+    if (planned.has(thread.id)) return { ...base, kind: "plan", needs };
+    return {
+      ...base,
+      kind:
+        thread.state === "awaiting_input"
+          ? "question"
+          : thread.state === "review_required"
+            ? "review"
+            : "waiting",
+      needs,
+    };
+  });
+
+  const behind = new Set(waiting.map((thread) => thread.id));
   for (const request of state.pendingApprovals) {
+    if (request.thread_id !== null && behind.has(request.thread_id)) continue;
     items.push({
       id: `approval:${request.id}`,
-      text: request.action,
-      detail: deadlineSentence(request, now),
-      tone: "amber",
-      surface: "agents",
+      agent: null,
+      kind: "approval",
+      needs: request.action,
+      paneId: null,
     });
   }
-
-  const asked = new Set(state.pendingApprovals.map((request) => request.thread_id));
-  for (const thread of threadsNeedingUser(state)) {
-    if (asked.has(thread.id)) continue;
-    items.push({
-      id: `thread:${thread.id}`,
-      text: thread.title,
-      detail: threadStatus(thread, state.pendingApprovals).label,
-      tone: "amber",
-      surface: "agents",
-    });
-  }
-
-  if (state.unseenLogErrors > 0) {
-    const n = state.unseenLogErrors;
-    items.push({
-      id: "log",
-      text: `${n} error${n === 1 ? "" : "s"} logged since you last opened Debug`,
-      detail: "A Thread that failed, or a pane whose supervisor went away.",
-      tone: "red",
-      surface: "debug",
-    });
-  }
-
-  for (const [paneId, finished] of Object.entries(state.finishedBlocks)) {
-    items.push({
-      id: `block:${paneId}`,
-      text: `${finished.command} finished (${finished.status})`,
-      detail: "In a pane you are not looking at.",
-      // Green is the tone of something that is over. `status` is the command's own word
-      // for how it ended and is in the text, so the colour is not carrying the outcome.
-      tone: "green",
-      surface: "terminal",
-    });
-  }
-
   return items;
+}
+
+/** One thing that is wrong, in a sentence, and where a click on it goes. */
+export interface Problem {
+  id: string;
+  sentence: string;
+  goTo: { surface: Surface } | { paneId: string };
+}
+
+/**
+ * What the sidebar's problem row has to say, and nothing when nothing is wrong.
+ *
+ * Three sources in phase 2 of spec 048: a daemon this window can no longer reach, errors
+ * logged since Diagnostics was last looked at, and a remote session that has ended. The
+ * two Block faults the status bar draws join when the status bar goes.
+ *
+ * **A lost daemon is never worded as an exit.** The window knows it cannot reach those
+ * panes and does not know whether their processes are running, so the sentence is about
+ * the connection and names no process.
+ */
+export function problems(state: WorkspaceState): Problem[] {
+  const out: Problem[] = [];
+  const lost = state.environment?.supervisor?.lost;
+  if (lost) {
+    out.push({
+      id: "daemon",
+      sentence: t("problem.daemonLost", { reason: lost }),
+      goTo: { surface: "diagnostics" },
+    });
+  }
+  if (state.unseenLogErrors > 0) {
+    out.push({
+      id: "log",
+      sentence: t("problem.logErrors", { n: state.unseenLogErrors }),
+      goTo: { surface: "diagnostics" },
+    });
+  }
+  for (const pane of Object.values(state.panes)) {
+    if (pane.remote && pane.exited && !pane.connecting) {
+      out.push({
+        id: `remote:${pane.id}`,
+        sentence: t("problem.remoteEnded", { host: pane.title }),
+        goTo: { paneId: pane.id },
+      });
+    }
+  }
+  return out;
 }
 
 /**

@@ -35,7 +35,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 import * as api from "./lib/api";
 import { useWorkspace, type ThreadView } from "./lib/store";
-import { StatusBar } from "./shell/StatusBar";
+import { StatusBar } from "./surfaces/terminal/StatusBar";
 import { ThreadsColumn } from "./surfaces/terminal/ThreadsColumn";
 import { ContextInspector } from "./components/ContextInspector";
 import { SpecsSurface } from "./surfaces/specs/SpecsSurface";

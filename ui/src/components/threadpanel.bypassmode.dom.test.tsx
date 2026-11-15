@@ -30,7 +30,7 @@ import { cleanup, render } from "@testing-library/react";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { ThreadPanel } from "./ThreadPanel";
-import { StatusBar } from "../shell/StatusBar";
+import { StatusBar } from "../surfaces/terminal/StatusBar";
 
 const THREAD = "thr_bypass";
 

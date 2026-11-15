@@ -26,7 +26,10 @@
  */
 
 import { LaunchModal } from "../../components/LaunchModal";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { Bar } from "../../design/glow/Bar";
 import { Button } from "../../design/glow/Button";
 import { Card } from "../../design/glow/Card";
@@ -291,7 +294,40 @@ function BoardColumns({ board }: { board: BoardView }) {
   );
 }
 
+/**
+ * Specs, which was a surface of its own until spec 048 and is a view of this one.
+ *
+ * Lazy, as it was: a launch that never opens a spec never fetches it. The component is
+ * the Specs surface unchanged, so it reads `spec_list` and the plan gate as it always did.
+ */
+const SpecsSurface = lazy(() =>
+  import("../specs/SpecsSurface").then((m) => ({ default: m.SpecsSurface })),
+);
+
+/**
+ * Board: the tasks in their columns, or the specs behind them.
+ *
+ * The switch is two tabs above whichever is showing. Which one is in the store and not in
+ * this component, because three routes outside Board open the specs: a plan waiting in
+ * the sidebar, the Agents surface's plan link, and the palette.
+ */
 export function BoardSurface() {
+  const view = useWorkspace((s) => s.boardView);
+  const show = useWorkspace((s) => s.showBoard);
+  return (
+    <div className="col grow" style={{ minWidth: 0, minHeight: 0, gap: "var(--sp-4)" }}>
+      <Tabs value={view} onValueChange={(next) => show(next as BoardShows)} style={{ flex: "none" }}>
+        <TabsList className="tv" aria-label={t("board.view.label")}>
+          <TabsTrigger value="tasks">{t("board.view.tasks")}</TabsTrigger>
+          <TabsTrigger value="specs">{t("board.view.specs")}</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {view === "specs" ? <SpecsSurface /> : <BoardTasks />}
+    </div>
+  );
+}
+
+function BoardTasks() {
   const board = useBoard();
   const root = useRef<HTMLDivElement>(null);
   /**
@@ -467,18 +503,21 @@ export function BoardSurface() {
       {board.empty && (
         <div data-testid="board-empty" style={{ flex: "none" }}>
           <Empty
-            absent="Nothing on the board yet"
+            absent="Nothing on the board yet."
+            // A control and not a chord: Specs is a view of this surface since spec 048,
+            // and approving a plan there is what files its Tasks here. The label is a
+            // literal because `empty.dom.test.tsx` reads every empty state's route here.
             route={{
-              kind: "chord",
-              action: "surface.specs",
-              otherwise: "The Specs surface",
-              does: "is where approving a plan files its Tasks here",
+              kind: "control",
+              label: "Open Specs",
+              onPress: () => useWorkspace.getState().showBoard("specs"),
             }}
           >
             <p className="meta">
               A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
               branch it runs on. Specs are the files under .tervin/specs/ in this project,
-              and Tervin reads them rather than writing them.
+              and Tervin reads them rather than writing them. Approving a plan under Specs
+              is what files its Tasks here.
             </p>
           </Empty>
         </div>

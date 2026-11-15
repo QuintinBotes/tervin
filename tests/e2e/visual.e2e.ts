@@ -142,7 +142,8 @@ const OVERLAY = {
  * quietly. Its own comment says why the name comes from the keymap rather than from
  * `SURFACES`, and which product test holds the two together.
  */
-const OVERLAY_SURFACE = surfaceRoute("surface.specs");
+// Board since spec 048, which made Specs a view of it.
+const OVERLAY_SURFACE = surfaceRoute("surface.board");
 
 /** The terminal surface, which every other picture in this file is taken over. */
 const TERMINAL_SURFACE = surfaceRoute("surface.terminal");

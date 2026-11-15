@@ -59,19 +59,19 @@ When Tervin can see an action but not stop it, the interface says "observed", no
 
 Anything that speaks ACP or the OpenAI dialect can be added from Settings. The two gates differ: under ACP a refusal blocks the action; under Claude Code's hook the gate fails open if Tervin becomes unreachable, and the hook prints `This tool call was NOT checked against Tervin Rules` when that happens. Tervin never answers `allow` through a hook, only `deny` or `defer`. [AGENTS.md](docs/AGENTS.md) has the rest.
 
-## Twelve surfaces
+## Eight surfaces
 
-Terminal ⌘1, Board ⌘2, Agents ⌘3, Specs ⌘4 and Settings ⌘5 are the first five digits. Overview ⌘6, Runs ⌘7, Insights ⌘8, Review ⌘9 and Ledger ⌘0 are the rest of the digits; History ⇧⌘8 and Debug ⇧⌘9 are the two you go to deliberately. The rail down the left side is the one navigation, at 64px or 220px on its own chevron: it draws Terminal, Board, Agents, Specs, Review and Settings, and folds the other six under a More control that opens in place. Nothing is removed by the fold, since the palette and every chord reach all twelve, and a launch opens on the Terminal.
+Terminal ⌘1, Board ⌘2, Agents ⌘3 and Review ⌘4 are the four places a working session moves between, and each is a row in the sidebar. History, Diagnostics and Settings are under More at the sidebar's foot: Settings is also ⌘, and the other two have an action with no default chord, which Settings can bind. The sidebar down the left side is the one navigation and there is no top bar. It is 256px wide, and a 64px icon rail below 1000px of window width or where you chose it. Above the four places it says what is waiting on you: "Nothing is waiting on you", or a count and one row per agent, and a row goes to that agent's pane and answers nothing. A problem row is drawn at its foot only while there is a problem: a daemon Tervin can no longer reach, errors logged since you last opened Diagnostics, a remote session that ended. A launch opens on the Terminal.
 
-- **Agents** is where something is waiting on you. Its badge counts decisions, not running agents.
-- **Ledger** is every command and every refusal in order, each row sealed against the one before it. Tamper-evident, not signed.
-- **Runs** lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events. It loads when opened, and one trace can be copied as Markdown.
+- **Agents** is where something is waiting on you, and the block at the top of the sidebar is the same list from anywhere else.
+- **Board** is the work in flight. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in. Specs was a surface of its own and is a view of Board now.
+- **Review** is the working tree's changes, read hunk by hunk. Its row in the sidebar counts the files changed.
+- **History** is what ran, what was launched and what was answered, in three views. Commands is the Blocks. Runs lists the ledger and opens a trace: the Run, its named Block if present, and a bounded read of its Thread's events, which can be copied as Markdown. Decisions is the Ledger, every command and every refusal in order, each row sealed against the one before it: tamper-evident, not signed. Runs and the Ledger were surfaces of their own, and each loads when its view is opened.
+- **Diagnostics** is the log and the parsed diagnostics, and was called Debug.
 - **Settings** is a surface rather than a dialog over one: a place with a five-page sub-nav, not an interruption.
-- **Board** is the work in flight. Three columns over the Task transition table, a stats strip, and a list at its foot of what the design draws there that this tree does not, including the drag, so a card stays in the column its status puts it in.
-- **Overview** is the fleet at a glance, drawn from what the window already reads: this window's Threads waiting on you and running, the open gates, Tasks per board column, the newest runs, the repository and the path index. It loads when opened, and it names on its own face what it does not draw yet, Recent verdicts.
-- **Insights is the one surface not built in this tree yet; eleven are built.** It is on the rail, reachable by its chord, and says on its own face that it is not written and which phase of the v3 build writes it. Nothing on it claims a capability.
+- **Usage is the one surface not built in this tree yet, and it is hidden until it is; seven are built.** It was called Insights. It keeps its place in the list, and no sidebar row, palette row or chord offers it, so nothing on screen names a place that is not there.
 
-The rail, the command palette and the layout modes read one list, so a surface cannot be in the navigation and missing from a search.
+Overview was the twelfth surface and is removed. The sidebar, the More menu, the command palette and the keymap's dispatch read one list, so a surface cannot be in the navigation and missing from a search.
 
 ## Keys
 
@@ -94,7 +94,7 @@ Several Threads can run at once, each in its own git worktree on a `tervin/` bra
 
 ## Triggers watch a pane's output
 
-A trigger is a regular expression over every line a pane produces, plus an action. Matching happens after Tervin's own markers are stripped and never inside the alternate screen. **notify** puts a line in the rail. **capture** annotates the Block. **run** dispatches a command through Tervin Rules with the trigger as the actor. **start a Thread** attaches the finished Block's output and starts an agent in its own worktree. `highlight` is accepted, stored, and performed nowhere, and is marked *(not performed)* wherever it is shown.
+A trigger is a regular expression over every line a pane produces, plus an action. Matching happens after Tervin's own markers are stripped and never inside the alternate screen. **notify** puts a line in the toast stack at the foot of the window. **capture** annotates the Block. **run** dispatches a command through Tervin Rules with the trigger as the actor. **start a Thread** attaches the finished Block's output and starts an agent in its own worktree. `highlight` is accepted, stored, and performed nowhere, and is marked *(not performed)* wherever it is shown.
 
 ## A project's own `.tervin/`
 

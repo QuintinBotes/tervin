@@ -35,6 +35,8 @@ function block(id: string, pane: string): BlockSummary {
   };
 }
 beforeEach(() => {
+  // The view is store state since spec 048, so a test that moved it would open the next one there.
+  useWorkspace.setState({ historyView: "commands" });
   rows = [block("first", "one"), block("second", "two"), block("third", "one")];
   Element.prototype.scrollIntoView = () => {};
   Element.prototype.scrollTo = () => {};
@@ -66,7 +68,10 @@ async function mount() {
 describe("History composed from Glow", () => {
   it("draws Glow controls and puts each session's unchanged block rows inside its Panel", async () => {
     const { container } = await mount();
-    expect(screen.getByRole("tablist").classList.contains("glow-segmented")).toBe(true);
+    // The three views History holds since spec 048, as stock tabs. The Glow segmented
+    // control that switched Commands and Prompts is gone: prompt search opens from the palette.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Commands", "Runs", "Decisions"]);
+    expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("What History shows");
     expect(screen.getByLabelText("Search history").classList.contains("glow-field")).toBe(true);
     expect(screen.getByLabelText("Host").classList.contains("glow-select-field")).toBe(true);
     expect(screen.getByTestId("history-about").classList.contains("glow-button")).toBe(true);
@@ -108,7 +113,8 @@ describe("History composed from Glow", () => {
 
   it("keeps both prompt components inside a Panel when the view switch changes", async () => {
     const { container } = await mount();
-    fireEvent.click(screen.getByRole("tab", { name: "Prompts" }));
+    // No tab of its own: the palette's "Prompt history" row is the route, and this is it.
+    act(() => useWorkspace.getState().showHistory("prompts"));
     const panel = container.querySelector(".history-prompts.glow-panel");
     expect(panel).toBeTruthy();
     expect(panel?.querySelector('[data-testid="prompts-about"]')).toBeTruthy();

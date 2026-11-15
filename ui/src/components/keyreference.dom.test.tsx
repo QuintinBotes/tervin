@@ -70,6 +70,7 @@ describe("the keyboard reference sheet", () => {
     // rather than out of the document — a chord found anywhere on screen could be a
     // neighbour's, and the pairing is the whole claim a shortcut list makes.
     const missing: string[] = [];
+    const noChord: string[] = [];
     for (const binding of DEFAULT_BINDINGS) {
       const row = view.queryByTestId(`key-reference-row-${binding.id}`);
       if (!row) {
@@ -79,13 +80,18 @@ describe("the keyboard reference sheet", () => {
       if (!row.textContent?.includes(binding.label)) {
         missing.push(`${binding.id}: row does not name “${binding.label}”`);
       }
+      // An action with no default chord, `keys: ""`, is still a row: the sheet lists
+      // every binding, and leaving these out would hide that the action exists and can
+      // be bound. What it may not draw is an empty cell, which reads as a rendering fault.
+      if (binding.keys === "") noChord.push(binding.id);
+      const expected = binding.keys === "" ? "Not bound" : formatChord(binding.keys);
       const chord = view.queryByTestId(`key-reference-chord-${binding.id}`);
-      if (chord?.textContent !== formatChord(binding.keys)) {
-        missing.push(
-          `${binding.id}: chord reads “${chord?.textContent}”, not “${formatChord(binding.keys)}”`,
-        );
+      if (chord?.textContent !== expected) {
+        missing.push(`${binding.id}: chord reads “${chord?.textContent}”, not “${expected}”`);
       }
     }
+    // The three places under More in the sidebar, which spec 048 left without a digit.
+    expect(noChord.sort()).toEqual(["surface.diagnostics", "surface.history", "surface.settings"]);
 
     expect(
       missing,
@@ -93,10 +99,11 @@ describe("the keyboard reference sheet", () => {
         `answer and is wrong, which is worse than having no list.`,
     ).toEqual([]);
 
-    // The scopes are groups rather than one flat list, because the same chord means two
-    // things in two of them — ⌘K is Clear terminal in a pane and Command palette
-    // everywhere else — and a row that did not say where it applied would be describing
-    // half a binding.
+    // The scopes are groups rather than one flat list, because a chord can mean two
+    // things in two of them and a row that did not say where it applied would be
+    // describing half a binding. No default does that since spec 048 took Clear terminal
+    // off ⌘K, but an override can put it back, and Clear terminal on ⇧⌘K is still a
+    // chord that answers in a pane and nowhere else.
     expect(view.getByTestId("key-reference-group-global")).toBeTruthy();
     expect(view.getByTestId("key-reference-group-terminal")).toBeTruthy();
     expect(view.getByTestId("key-reference-group-overlay")).toBeTruthy();
@@ -233,16 +240,23 @@ describe("the keyboard reference sheet", () => {
   it("a_rebound_action_is_found_by_the_chord_it_has_now_and_not_by_the_one_it_lost", async () => {
     // The filter searched `DEFAULT_BINDINGS`' chord while the row drew the override, so
     // the sheet printed ⇧⌘K beside Command palette and then answered "mod+shift+k" with
-    // nothing — while "mod+k", which now clears the terminal, still produced the
+    // nothing — while "mod+k", which then cleared the terminal, still produced the
     // palette's row. A search box is a printed instruction in the same way the chord
     // beside a label is, and it was pointing at the key the action used to have.
-    useWorkspace.setState({ keybindings: { "palette.open": "mod+shift+k" } });
+    //
+    // The arrangement that showed it was the default one: the palette moved off ⌘K and
+    // the pane's own ⌘K was left holding it. Spec 048 moved Clear terminal to ⇧⌘K, so
+    // the same arrangement is made here with two overrides, the palette onto a chord
+    // nothing has and Clear terminal back onto the one the palette gave up.
+    useWorkspace.setState({
+      keybindings: { "palette.open": "mod+shift+y", "terminal.clear": "mod+k" },
+    });
     const view = await sheet();
     const field = view.getByTestId("key-reference-search");
 
     // Both forms of the chord in force, because a user arrives holding either one: the
     // written form from Settings, and the drawn form off the screen.
-    for (const query of ["mod+shift+k", formatChord("mod+shift+k")]) {
+    for (const query of ["mod+shift+y", formatChord("mod+shift+y")]) {
       fireEvent.change(field, { target: { value: query } });
       expect(
         view.queryByTestId("key-reference-row-palette.open"),
@@ -251,7 +265,8 @@ describe("the keyboard reference sheet", () => {
     }
 
     // And the chord it lost now answers with the action that has it. Clear terminal is
-    // ⌘K in a pane, which is exactly why a stale hit here would be the wrong key.
+    // ⌘K in a pane under these overrides, which is exactly why a stale hit here would
+    // be the wrong key.
     fireEvent.change(field, { target: { value: "mod+k" } });
     expect(view.queryByTestId("key-reference-row-terminal.clear")).toBeTruthy();
     expect(view.queryByTestId("key-reference-row-palette.open")).toBeNull();

@@ -245,7 +245,7 @@ describe("the path label", () => {
     const worn = SOURCES.filter(({ text }) => /<PathLabel\b/.test(text)).map((s) => s.name);
     expect(worn.sort()).toEqual([
       "components/GitPanel.tsx",
-      "surfaces/debug/DebugSurface.tsx",
+      "surfaces/diagnostics/DebugSurface.tsx",
       "surfaces/review/ReviewSurface.tsx",
     ]);
   });

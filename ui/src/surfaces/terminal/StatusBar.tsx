@@ -48,13 +48,13 @@ import {
   railDirectory,
   railGitHasNews,
   withChord,
-} from "../App";
-import * as api from "../lib/api";
-import { Button } from "../design/glow";
-import { disclosureRailLabel, disclosureRailTitle } from "../lib/disclosure";
-import { formatChord } from "../lib/keymap";
-import { placementNote } from "../lib/placement";
-import { t } from "../lib/strings";
+} from "../../App";
+import * as api from "../../lib/api";
+import { Button } from "../../design/glow";
+import { disclosureRailLabel, disclosureRailTitle } from "../../lib/disclosure";
+import { formatChord } from "../../lib/keymap";
+import { placementNote } from "../../lib/placement";
+import { t } from "../../lib/strings";
 import {
   activeThreadCount,
   inspectorVisible,
@@ -65,8 +65,8 @@ import {
   TOO_NARROW_FOR_INSPECTOR,
   useKeymap,
   useWorkspace,
-} from "../lib/store";
-import { threadStatus } from "../lib/threadstate";
+} from "../../lib/store";
+import { threadStatus } from "../../lib/threadstate";
 
 export function StatusBar() {
   const s = useWorkspace();

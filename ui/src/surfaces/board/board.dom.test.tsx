@@ -80,7 +80,7 @@ beforeEach(() => {
   // Zustand copies action functions into its next snapshot, which can retain a spy
   // after its original snapshot was restored. Count only this test's notifications.
   vi.clearAllMocks();
-  useWorkspace.setState({ threads: {} });
+  useWorkspace.setState({ threads: {}, boardView: "tasks" });
 });
 
 afterEach(() => {
@@ -470,9 +470,14 @@ describe("the two nothings a board can be", () => {
     const view = await open([]);
     const empty = view.container.querySelector('[data-testid="board-empty"] .empty')!;
     expect(empty.textContent).toContain("Nothing on the board yet");
-    // One route, and it is a real one: approving a plan on the Specs surface is how cards
-    // arrive on this board, which is the only way in that this tree actually has.
-    expect(empty.querySelectorAll("kbd")).toHaveLength(1);
+    // One route, and it is a real one: approving a plan under Specs is how cards arrive
+    // on this board, which is the only way in that this tree actually has. A control and
+    // not a chord since spec 048 made Specs a view of this surface, with no action of its
+    // own for a chord to be bound to.
+    const routes = empty.querySelectorAll("button");
+    expect(routes).toHaveLength(1);
+    fireEvent.click(routes[0]!);
+    expect(useWorkspace.getState().boardView).toBe("specs");
     expect(view.container.querySelector('[data-testid="board-column-backlog"]')).toBeNull();
   });
 

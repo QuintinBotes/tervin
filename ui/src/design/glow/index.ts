@@ -41,8 +41,6 @@ export { Modal, type ModalProps } from "./Modal";
 export { Toast, type ToastProps } from "./Toast";
 export { Table, Row, Cell, type TableProps, type RowProps, type CellProps } from "./Table";
 export { Tabs, type TabsProps, type TabItem } from "./Tabs";
-export { Rail, type RailProps, type RailItem } from "./Rail";
-export { TopBar, type TopBarProps } from "./TopBar";
 export { StatChip, type StatChipProps, type StatTone, type LiveTone } from "./StatChip";
 export { Graph, SVG_NODE_CEILING, type GraphProps } from "./Graph";
 export {

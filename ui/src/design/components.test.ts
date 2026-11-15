@@ -774,9 +774,15 @@ describe("the row geometries, of which there are five on purpose", () => {
     // One declaration for hover and selection, because in this control they are one
     // state: `onMouseEnter` moves the index, so a hovered row *is* the row Return runs.
     expect(CSS).not.toMatch(/\.palette-row:hover/);
+    // The palette's rows left `.palette-row` in spec 048 phase 2 for the stock command
+    // item, and the rule moved with them: one fill on the selected row, and no hover
+    // style of its own, because hover moves the selection.
     const palette = SOURCES.find((s) => s.name === "components/CommandPalette.tsx")!;
-    expect(palette.text).toMatch(/className="palette-row"/);
-    expect(palette.text).not.toMatch(/className="list-row/);
+    expect(palette.text).toMatch(/<CommandItem/);
+    expect(palette.text).not.toMatch(/className="(?:palette|list)-row/);
+    const item = SOURCES.find((s) => s.name === "components/ui/command.tsx")!;
+    expect(item.text).toMatch(/aria-selected:bg-accent/);
+    expect(item.text).not.toMatch(/hover:bg-|border-l/);
   });
 
   it("draws_no_rule_between_tree_rows_because_the_indent_is_the_hierarchy", () => {
@@ -1025,10 +1031,11 @@ describe("teal as text", () => {
     // three rows without any surface losing one. The component the paragraph above asks
     // for is what settles the rest, and it is phase 3's.
     expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
-      "shell/DefaultAgentChip.tsx",
       "surfaces/agents/AgentsSurface.tsx",
       "surfaces/agents/AgentsSurface.tsx",
       "surfaces/agents/AgentsSurface.tsx",
+      // In `shell/` until spec 048 phase 2 removed the top bar it sat in.
+      "surfaces/terminal/DefaultAgentChip.tsx",
       "surfaces/terminal/ThreadsColumn.tsx",
     ]);
   });

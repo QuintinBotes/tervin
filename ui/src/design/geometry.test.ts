@@ -136,9 +136,15 @@ describe("the one scrim", () => {
     // loop is what says so: an exemption for a file that stopped drawing one would be an
     // exemption for a file drawing its own backdrop.
     const CARD_CARRIES_THE_ROLE = "design/glow/Modal.tsx";
+    // The redrawn dialogs are spec 048's: Base UI's `DialogContent` is the card and the
+    // backdrop is `components/ui/dialog.tsx`'s overlay, which is the theme's one `--scrim`.
+    // The old class is the old chrome's scrim, so a redrawn dialog wearing it would be the
+    // drift; the assertion after the loop holds that the overlay reads the token.
+    const REDRAWN = "components/ui/";
     const offenders: string[] = [];
     for (const { name, text } of SOURCES) {
       if (name === CARD_CARRIES_THE_ROLE) continue;
+      if (name.startsWith(REDRAWN) && text.includes("<DialogContent")) continue;
       // JSX only, which is `.tsx`. A `.ts` file cannot draw a dialog, so a match in one
       // is the attribute being *talked about* rather than written: `lib/focustrap.ts`
       // holds the selector that finds every modal dialog on screen, and `openingTag`
@@ -169,6 +175,8 @@ describe("the one scrim", () => {
     expect(modal!.text, `${CARD_CARRIES_THE_ROLE} no longer draws the shared scrim`).toContain(
       'className="overlay-scrim"',
     );
+    const overlay = SOURCES.find((source) => source.name === "components/ui/dialog.tsx");
+    expect(overlay!.text, "the redrawn dialog's backdrop is not the theme's scrim").toMatch(/\bbg-scrim\b/);
   });
 
   it("no_surface_mixes_a_scrim_out_of_a_chrome_colour", () => {

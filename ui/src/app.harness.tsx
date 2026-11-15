@@ -132,6 +132,11 @@ export function resetWorkspace(): void {
     // default would move a hundred tests the day the default moved, as it did when a
     // launch opened on Board.
     surface: "terminal",
+    // The views inside Board and History, and the sidebar's width: each is store state a
+    // test can move, and the next test would otherwise open where the last one left it.
+    boardView: "tasks",
+    historyView: "commands",
+    railExpanded: true,
     handoffWindow: null,
     tabs: [],
     panes: {},

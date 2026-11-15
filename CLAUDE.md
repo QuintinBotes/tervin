@@ -190,10 +190,12 @@ crates/tervin-work        specs, tasks, the transition table, the board's column
 crates/agent-runtime      the AgentRuntime interface and every adapter
 crates/tervin-app         Tauri host, IPC, application state, macOS, the CLI, ctl, tmux -CC
 ui/                       React 19 + xterm.js workspace
-ui/src/shell              the frame: the top bar, the surface rail, the status bar, the toast host
+ui/src/shell              the frame: the sidebar, the More menu, the problem row, the live regions, the toast host
 ui/src/surfaces           one folder per surface: its components, its hook and its tests
 ui/src/terminal           the well's own modules: the Block card registry and what it draws
-ui/src/design/glow        the component library every surface is composed from
+ui/src/design/glow        the component library every surface not yet redrawn is composed from
+ui/src/components/ui      shadcn/ui on Base UI, vendored: what a redrawn folder is composed from
+ui/src/design/tervin      the redesign's own components: the waiting slot and the state glyph
 ```
 
 `tervin-core` depends on none of the others by design. Everything shared — the event
@@ -201,15 +203,21 @@ names, `Tier`, `CapabilityLevel`, `RiskAssessment` — lives there, so a change 
 vocabulary is a compile error everywhere it matters rather than a runtime mismatch.
 
 `ui/src/shell` is the furniture the window draws around a surface and `ui/src/surfaces` is
-the surfaces themselves, which is why the frame has a row of its own: a change to the bar
-and a change to a surface land in different directories. Seven surfaces have a folder there
-since phase 2c, each holding its components, the hook every string on it is decided in, and
-its tests; the rest are still single files in `ui/src/components`, which is also where the
-overlays, the panels and the pane tree live, so a component that is not a surface belongs
-there whatever phase it was written in. `ui/src/terminal` is the fourth row and is neither
+the surfaces themselves, which is why the frame has a row of its own: a change to the
+sidebar and a change to a surface land in different directories. The frame is one sidebar
+and nothing else since spec 048 phase 2: there is no top bar, and the status bar, the git
+chip and the default-agent chip moved to `ui/src/surfaces/terminal/`, which is the one
+surface that draws them. Every built surface has a folder under `ui/src/surfaces`, holding
+its components, the hook every string on it is decided in, and its tests, and so do the
+three that stopped being surfaces: `specs` is drawn as a view of Board, and `runs` and
+`ledger` as views of History. `ui/src/components` is where the overlays, the panels and the
+pane tree live, so a component that is not a surface belongs there whatever phase it was
+written in. `ui/src/terminal` is the fourth row and is neither
 of those: it is what is drawn *inside* the well, on elements xterm.js owns, so nothing in it
 is a surface and nothing in it is chrome. `ui/src/design/glow` is the
-vocabulary all four are built out of. `docs.cratemap.test.ts` holds the crate rows against
+vocabulary the surfaces are built out of until spec 048 redraws them, and the last two rows
+are what replaces it: `ui/src/design/redrawn.ts` lists the folders already redrawn, which
+are `components/ui`, `design/tervin` and `shell`. `docs.cratemap.test.ts` holds the crate rows against
 `docs/ARCHITECTURE.md` and reads none of the `ui` ones, which its own header says is
 deliberate: they are not crates, and the two documents describe the UI at different
 resolutions.
@@ -298,50 +306,55 @@ Breaking one of these looks harmless and is not.
   and has stayed in the first chunk since `store.ts` moved the launch to the Terminal,
   because nobody has measured the launch with it split out. Both are *inside* the
   boundary and conditional, which is the half the Terminal's exception is not about: what
-  the Terminal buys by sitting outside is a pane that is never unmounted. Agents was a
-  third exception until phase 2c gave it a `ui/src/surfaces/` folder, and it is lazy now.
-  Runs is lazy too: it is fetched when opened and does not change Board's marker in the
-  entry chunk.
-- **There are twelve surfaces and exactly one list of them.** `SURFACES` is exported from
-  `App.tsx`, and the surface rail, the command palette, the keymap's dispatch
+  the Terminal buys by sitting outside is a pane that is never unmounted. Review, History,
+  Diagnostics, Settings and Agents are the five lazy ones. The three surfaces spec 048
+  folded into another are lazy one level down: `BoardSurface` fetches `SpecsSurface` when
+  its Specs view is opened, and `HistorySurface` fetches `RunsSurface` and `LedgerSurface`
+  when theirs are, so a view nobody opens costs the launch nothing and Board's own place
+  in the entry chunk is unchanged.
+- **There are eight surfaces and exactly one list of them.** `SURFACES` is exported from
+  `App.tsx`, and the sidebar, the More menu, the command palette, the keymap's dispatch
   and every test that enumerates surfaces read it rather than declaring their own. This is
   a defect that already happened: the palette built its Surface rows from a literal of its
   own, the copy fell a member behind, and History was the one surface a search could not
   find, while being bound to a chord, drawn in the nav and named in the keymap's action
   table. Two lists cannot disagree if there is one.
 
-  **Six carry `primary: true`, which is where on the rail a surface is drawn rather than a
-  second list.** Terminal, Board, Agents, Specs, Review and Settings are drawn; the other
-  six sit under one More disclosure in the same column, and the palette and the chords
-  reach all twelve either way. The top bar's tab row read a `tab` flag here until
-  2026-11-14 and was removed with it: one navigation, and it is the rail. Folding must not
-  hide two things, and `shell/shell.dom.test.tsx` holds both.
-  `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed` walks every
-  surface with More open and closed, because a folded surface you are standing on is still
-  drawn; `says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed` holds
-  that a folded surface's badge is carried by More, count and sentence, rather than lost.
+  **Four carry `primary: true`, which is where in the sidebar a surface is drawn rather
+  than a second list.** Terminal, Board, Agents and Review are rows of their own, on ⌘1 to
+  ⌘4; History, Diagnostics and Settings are in the More menu at the sidebar's foot, with
+  an action each and no default chord. The sidebar is the only navigation in the frame:
+  the top bar went in spec 048 phase 2, and its tab row before it on 2026-11-14.
+  `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed` in
+  `shell/shell.dom.test.tsx` walks every reachable surface with More open and closed,
+  because a place you are standing on is marked once wherever it is drawn.
+  **Twelve became eight in spec 048, and what the four did is still drawn.** Specs is a
+  view of Board (`boardView` in `store.ts`), Runs and the Ledger are views of History
+  (`historyView`), each mounting the component it was as a surface, and Overview is
+  removed. Debug was renamed Diagnostics, and `RENAMED_ACTIONS` in `lib/keymap.ts` carries
+  a stored override for `surface.debug` across; an override for a surface that left stays
+  an orphan, where Settings lists it.
   **A launch opens on the Terminal**, which is `store.ts`'s default and is every launch
   rather than a first one, since no surface is persisted.
   **Three files write surface ids a second time, and each of the three is bound back to
-  the one list.** `lib/keymap.ts`'s action table writes all twelve and cannot avoid it,
-  because `App.tsx` imports that module and the reverse would be a cycle;
-  `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
+  the one list.** `lib/keymap.ts`'s action table writes the seven that can be reached and
+  cannot avoid it, because `App.tsx` imports that module and the reverse would be a cycle;
+  `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does` in
   `app.keybindings.dom.test.tsx` sees both files and fails when they disagree.
-  `design/glow/icons.tsx`'s `RAIL_ICONS` writes all twelve as the keys of the glyph table,
-  and what binds it is a type rather than a test: `RailIconName` is `keyof typeof
-  RAIL_ICONS`, `SurfaceRail.tsx`'s `RailGlyph` takes that parameter, and a surface with no
-  glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the one that
-  has nothing behind it, and `empty.dom.test.tsx` fails both ways on it: on an id
+  `shell/nav-icons.ts` writes all eight as the keys of the glyph table, and what binds it
+  is a type rather than a test: the table is a `Record<Surface, LucideIcon>`, so a surface
+  with no glyph fails to compile. `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the
+  one that has nothing behind it, and `empty.dom.test.tsx` fails both ways on it: on an id
   `SURFACES` does not hold, which nothing would ever reach, and on one `App.tsx` renders a
-  surface for anyway, which would draw the absence over something built. **One is
-  not built yet**, Insights, and it says so on its own face
-  and names the specification, because a surface missing from the rail is this defect and
-  one that switches to a blank rectangle is a silent disabled control. Eleven are built:
-  Board and Runs left `UNBUILT` when phase 3 built each surface, because leaving its
-  entry behind paints an absence over something built. Overview left on 2026-11-14: it is
-  lazy, it is drawn from reads that already existed (`gate_list`, `task_list`,
-  `ledger_recent`, `path_index_status`) and this window's Threads, and it names on its own
-  face the one section it does not draw, Recent verdicts, which waits on a command.
+  surface for anyway, which would draw the absence over something built. **One is not
+  built yet and is hidden until it is**, Usage, which was Insights. It carries
+  `hidden: true`, the owner's decision: no sidebar row, no palette row and no keymap
+  action reaches it, so nothing offers a place that is not there. That is a different
+  answer from the one this paragraph used to give, which was to draw the unbuilt surface
+  in the navigation and have it say so on its own face, and it is still not a silent
+  disabled control, because nothing is drawn to be disabled. Its sentence stays in
+  `UNBUILT`, naming the specification, so building it is a component and the removal of
+  one flag. Seven are built and reachable.
 - **Renderer fallback survives a GPU crash.** A marker is written before WebGL is
   created and cleared only after a frame paints; a surviving marker steps down
   `webgl → dom` on next launch. Two rungs since xterm.js 6.0.0, which published no
@@ -467,16 +480,18 @@ now sits *above* `panel`, and under Glow it sits above the page. That is the tra
 DESIGN.md argues it where the table is.
 
 **Quiet chrome is on by default and may hide only a readout.** `appearance.quietChrome`
-takes the token line and a daemon dot that is not red out of the top bar, and the tool
+takes the token line and the daemon dot out of the sidebar's foot, and the tool
 versions, the model, the cost, the disclosure level and the machine load out of the status
 bar. It never takes anything waiting on you, anything amber or red, a live region or a
-control: `never_hides_a_lost_daemon` and
-`keeps_both_live_regions_the_bell_and_the_palette_pill_while_quiet` in
+control. A lost daemon is the problem row's and not the dot's, so the setting cannot reach
+it: `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts the shell quiet and reads the
+sentence. The two live regions are mounted by the shell rather than by a readout:
+`a_waiting_agent_is_announced_and_not_only_drawn` and
+`a_command_finished_elsewhere_is_still_announced`, all three in
 `shell/shell.dom.test.tsx`, and
 `keeps_the_fault_the_agents_phrase_the_thread_state_and_the_controls_while_quiet` in
-`shell/statusbar.dom.test.tsx`. A new field in either band is shown unless it is argued
-onto that list.
-
+`surfaces/terminal/statusbar.dom.test.tsx`. A new field in either place is shown unless it
+is argued onto that list.
 **Gradient and glow encode state and focus only.** An idle, unselected, not-running element
 carries neither, and glass is honest about where it shows: blur over a flat background is
 invisible, so the material reads on overlays, modals, the palette, the toasts and anything
@@ -498,9 +513,16 @@ writes, following each `var()` chain to the literal at its end. Only the corners
 heights are `components.test.ts`'s alone, because `--h-20` through `--h-56` are `base.css`'s
 own and no chrome writes one of them.
 
-**The component vocabulary is `ui/src/design/glow/`**, twelve primitives and twelve
-composites, each with a dom test asserting every state the design draws for it. That is what
-a new surface is built out of. The surface vocabulary in `ui/src/surfaces/specs/Surface.tsx` is
+**The component vocabulary of every surface not yet redrawn is `ui/src/design/glow/`**,
+twelve primitives and ten composites, each with a dom test asserting every state the design
+draws for it. The top bar and the rail were the eleventh and twelfth composites and were
+deleted with the frame they drew, in spec 048 phase 2. **A redrawn folder is built out of
+`ui/src/components/ui/` instead**, shadcn/ui on Base UI with Tailwind v4, and the two
+systems sit side by side until phase 8 of that spec removes Glow.
+`tailwind_reads_the_redrawn_folders_and_no_other` in `design/tailwind-usage.test.ts` keeps
+the new one inside the folders `redrawn.ts` lists, and the same file holds that the
+attention colour, `--attention`, is read only by the components that say something is
+waiting on you. The surface vocabulary in `ui/src/surfaces/specs/Surface.tsx` is
 what it replaces, and it is retired one reader at a time as phase 2c re-composes them, which
 is why both sets are in the tree and why `docs/COMPONENTS.md` documents both. Phase 3 moved
 the two that are left out of `components/` and into the one surface that draws them.

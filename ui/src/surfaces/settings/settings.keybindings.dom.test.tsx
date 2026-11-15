@@ -599,21 +599,20 @@ describe("bindings the user authors whole", () => {
   });
 
   it("a_sequence_whose_prefix_a_lone_chord_shadows_is_refused_with_the_reason", async () => {
-    // ⌘K is Clear terminal in a pane, so a sequence starting with it could never begin
+    // ⇧⌘K is Clear terminal in a pane, so a sequence starting with it could never begin
     // there: the lone chord answers first. Storing it anyway would be a binding that
     // silently never fires, decided by resolution order.
     //
-    // The named rival is Clear terminal rather than Command palette, and that is the more
-    // interesting case rather than a weaker one: the shadowing chord is scoped to a pane
-    // and the sequence is global, so this asserts the check reaches across scopes rather
-    // than only within one. ⌘K is bound in both, and the pane's is the one that answers
-    // first.
+    // The named rival is Clear terminal, and that is the interesting case: the shadowing
+    // chord is scoped to a pane and the sequence is global, so this asserts the check
+    // reaches across scopes rather than only within one. It was ⌘K until spec 048 gave ⌘K
+    // to the palette everywhere and moved Clear to ⇧⌘K; the claim moved with the chord.
     const view = await keyboardSection();
 
     chooseAction(view, "explorer.toggle");
     askForASequence(view);
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
-    pressKey(document.body, "k", { meta: true });
+    pressKey(document.body, "k", { meta: true, shift: true });
     pressKey(document.body, "b");
     fireEvent.click(view.getByTestId("keybinding-custom-add"));
 

@@ -988,8 +988,8 @@ rather than as a second opinion.
 
 `git-service/src/identity.rs` runs `git config --get user.name` and `--get user.email` in the
 repository, and the command `git_identity` hands the pair to the window. It exists because agents
-commit: a Thread's work lands under whatever `git commit` would sign it with, and the top bar draws
-that name. Reading `~/.gitconfig` directly would have been Tervin's own opinion of what git would do
+commit: a Thread's work lands under whatever `git commit` would sign it with, and the More menu
+at the sidebar's foot draws that name. Reading `~/.gitconfig` directly would have been Tervin's own opinion of what git would do
 (an `includeIf` on a directory, a `--local` override for a work repository and a global default all
 resolve in the checkout and nowhere else), and the whole reason this crate shells out is that it has
 no opinion.
@@ -1018,7 +1018,7 @@ two arrays read by index, because a `cost.updated` arrives once per *turn* — s
 and a ten-second one each contribute one point, and a picture that spaces them evenly is claiming a
 sampling interval nobody measured. A stamp that would not parse is kept as `NaN` beside the delta it
 belongs to; the reader puts the whole series back on even spacing and says which axis it got. A Claude Code hook reports no usage, and a runtime can
-price the work in dollars without counting tokens. The top bar's sparkline rests entirely on that
+price the work in dollars without counting tokens. The sparkline, which the sidebar's foot draws when quiet chrome is off, rests entirely on that
 distinction: it draws the sum of the running Threads' series and draws nothing at all when there is
 none, because a flat line at zero is a measurement and "nobody reported one" is not.
 
@@ -1923,7 +1923,7 @@ plus compressor-occupied over physical RAM, with the share the attributed proces
 over the same RAM. Resident size counts a page in every process that maps it, which the interface
 says in those words rather than implying a sum of private footprints. `ps`'s own `%cpu` is a
 decaying average over up to a minute of real time, which is the argument for `MACHINE_POLL_MS` in
-`ui/src/shell/StatusBar.tsx`: a reading costs 27ms of subprocess on a ten-core machine, and one a
+`ui/src/surfaces/terminal/StatusBar.tsx`: a reading costs 27ms of subprocess on a ten-core machine, and one a
 second would be a status bar spending 2.7% of a core to move the number it reports.
 
 ## A version has three answers, and two of them are not a number
@@ -2186,24 +2186,49 @@ open.
 **Panes are a tree, not a list.** The moment someone splits one half of an existing split, the second
 thing anyone does in a terminal, a list cannot express it.
 
-**There are twelve surfaces and exactly one list of them.** Overview, Terminal, Board, Agents,
-Specs, Runs, Insights, Review, Ledger, History, Debug and Settings; `SURFACES` in `App.tsx` is
-exported and the rail, the palette and the surface dispatch read it rather than a
+**There are eight surfaces and exactly one list of them.** Terminal, Board, Agents, Review,
+History, Usage, Diagnostics and Settings; `SURFACES` in `App.tsx` is
+exported and the sidebar, the More menu, the palette and the surface dispatch read it rather than a
 literal of their own, which is how History came to be the one surface a search could not find.
-Six carry a `primary` flag, which is where on the rail a surface is drawn rather than a second
-list: the rail draws those six and folds the other six under one More disclosure in the same
-column, and it is the only navigation in the frame since the top bar's tab row was removed on
-2026-11-14. One of the twelve, Insights, is not written in
-this tree and says so on its own face; eleven are built, with Board and Runs added in
-phase 3 and Overview on 2026-11-14, drawn from four reads that already existed and naming
-the one section it cannot fill. Plan's component draws Specs until phase 3 folds the
-plan review into it; Tasks was retired in phase 2b, its background work now drawn by the Agents
-surface, which is where `AgentDeck.tsx` drew it before 2c's retirement task deleted that file.
+Four carry a `primary` flag, which is where in the sidebar a surface is drawn rather than a second
+list: Terminal, Board, Agents and Review are rows of their own, History, Diagnostics and Settings
+are in the More menu at the sidebar's foot, and the sidebar is the only navigation in the frame.
+The top bar was removed by spec 048 phase 2, and its tab row before it on 2026-11-14. That phase
+also took the list from twelve to eight. Specs is a view of Board, chosen by `boardView` in
+`store.ts`; Runs and the Ledger are views of History, chosen by `historyView`; each mounts the
+component it was as a surface and reads the commands it read. Overview is removed, Debug is
+renamed Diagnostics, and Insights is renamed Usage. Usage is the one of the eight not written in
+this tree, and it carries `hidden: true`: the owner's decision is that an unbuilt surface is not
+offered, so no sidebar row, no palette row and no keymap action reaches it. Its sentence stays in
+`UnbuiltSurface`, which is what the switch would draw for it. Seven are built and reachable.
+
+**The frame is one sidebar, and what it says first is what is waiting.** `shell/Shell.tsx`
+draws `shell/Sidebar.tsx`, on the vendored shadcn Sidebar, and the surface beside it. It is 256px
+wide, and a 64px icon rail below 1000px of window width or where the person chose it
+(`SIDEBAR_W`, `RAIL_BELOW` and `sidebarIsRail` in `App.tsx`, `railExpanded` in the store). Top to
+bottom: the head, which is the window's drag region, the mark and the word "Tervin"; the waiting
+slot, `design/tervin/WaitingBlock.tsx`; the four places; the problem row; Search, which opens the
+palette and shows the chord bound to it; and More. The waiting slot is derived by `waitingItems`
+in `store.ts`, built on `threadsNeedingUser`: a quiet outlined row reading "Nothing is waiting on
+you", or a solid block in the attention colour with a count and one row per agent. It holds the
+`role="status"` region that announces the count, and a row goes to that agent's pane and answers
+nothing, because an answer is given where the request can be read. The problem row,
+`shell/ProblemRow.tsx`, is drawn only while `problems(state)` in `store.ts` is non-empty: a
+daemon the window can no longer reach, log errors nobody has seen, a remote session that ended.
+A lost daemon is said there as a lost connection and never as an exit. `shell/MoreMenu.tsx`
+holds the three surfaces that are not places, then Keyboard shortcuts, Documentation, Release
+notes, Report an issue, the version and the git identity, read through `useAbout` in
+`shell/Identity.tsx`. The second live region, the sentence for a command that finished in a pane
+nobody is looking at, is `shell/Announcements.tsx`. The glyphs are `shell/nav-icons.ts`, a
+`Record<Surface, LucideIcon>`, so a surface with no glyph fails to compile. The status bar, the
+git chip and the default-agent chip moved to `surfaces/terminal/`, which is the surface that
+draws them: the status bar is still under the well, and the two chips are interim controls in
+the Terminal's tab band.
 
 **A surface is fetched when it is opened, and two are not.** The switch is
 `React.lazy` per surface module under one `Suspense` boundary whose `fallback` is `null`: a
 spinner claims a duration nobody has measured, and a blank surface for a frame is an absence
-stated as one. Two of the twelve are deliberately still in the first chunk, the Terminal and
+stated as one. Two of the eight are deliberately still in the first chunk, the Terminal and
 the Board, and `app.codesplit.test.ts` holds both there with the reason written beside each,
 along with `UnbuiltSurface`, which is not a surface but is what the one unwritten one is
 drawn with and so would be a fetch to say a place does not exist yet. Board was the surface
@@ -2211,8 +2236,10 @@ drawn with and so would be a fetch to say a place does not exist yet. Board was 
 Terminal since 2026-11-14 and Board has stayed in the first chunk because the launch has not
 been measured with it split out. It is still *inside* the boundary and still conditional, because what
 the Terminal's second exception buys is a pane that is never unmounted and Board is unmounted
-the moment somebody leaves it. Runs is lazy under that same boundary and leaves Board's
-marker in the entry chunk unchanged. Agents was a third exception
+the moment somebody leaves it. Specs, Runs and the Ledger are lazy one level down: `BoardSurface`
+fetches `SpecsSurface` when its Specs view is opened and `HistorySurface` fetches `RunsSurface`
+and `LedgerSurface` when theirs are, which leaves Board's marker in the entry chunk
+unchanged. Agents was a third exception
 until phase 2c gave it a `ui/src/surfaces/` folder; it is behind an `import()` now. The Terminal
 is never unmounted, so a dynamic import would move its fetch to every launch rather than
 avoid it, and an unconditional child of the boundary suspends the whole switch, which would

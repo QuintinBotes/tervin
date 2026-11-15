@@ -356,11 +356,6 @@ const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
     from: /line: "[^"]*",/,
     why: "The hook states the same read boundary in every state of the Runs surface.",
   },
-  "surfaces/overview/OverviewSurface.tsx": {
-    in: "surfaces/overview/useOverview.ts",
-    from: /\n {4}line: "[^"]*",/,
-    why: "One line, from the hook, drawn in every state of the surface: what Overview is and the rule every figure on it keeps.",
-  },
   "surfaces/board/BoardSurface.tsx": {
     in: "surfaces/board/useBoard.ts",
     from: /\n {4}line: "[^"]*",/,
@@ -376,8 +371,8 @@ const COMPUTED: Record<string, { in?: string; from: RegExp; why: string }> = {
     from: /\n {4}line: (t\("agents\.line"\)),/,
     why: "One line, from the hook, through the catalogue. The surface's title changes with what the history read answered and its line does not: the sentence is about what the table holds rather than about how many rows are in it.",
   },
-  "surfaces/debug/DebugSurface.tsx": {
-    in: "surfaces/debug/useDebug.ts",
+  "surfaces/diagnostics/DebugSurface.tsx": {
+    in: "surfaces/diagnostics/useDebug.ts",
     from: /\n {4}subtitle: `[^`]*`,/,
     why: "A template literal, because the cap is a constant this repository sets and writing it twice is how the sentence and the buffer come apart. The interpolation is a number, so what is measured is the words around it.",
   },
@@ -523,11 +518,10 @@ describe("what a surface may say under its title", () => {
       // Board, since phase 3's task 8. It draws its own header markup over a line
       // `useBoard` returns, like the six 2c re-composed.
       "surfaces/board/BoardSurface.tsx",
-      "surfaces/debug/DebugSurface.tsx",
+      "surfaces/diagnostics/DebugSurface.tsx",
       "surfaces/history/HistorySurface.tsx",
       "surfaces/ledger/LedgerSurface.tsx",
-      // Overview, built on 2026-11-14: its own header markup over a line `useOverview` returns.
-      "surfaces/overview/OverviewSurface.tsx",
+      // Overview stood here from 2026-11-14 until spec 048 phase 2 removed the surface.
       "surfaces/review/ReviewSurface.tsx",
       "surfaces/runs/RunsSurface.tsx",
       "surfaces/settings/SettingsSurface.tsx",

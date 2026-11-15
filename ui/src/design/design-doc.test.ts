@@ -235,7 +235,9 @@ describe("the scales docs/DESIGN.md publishes", () => {
 describe("the fixed dimensions docs/DESIGN.md publishes", () => {
   /** Each chrome zone, as the document names it and as `base.css` declares it. */
   const CHROME_HEIGHTS: [label: string, token: string][] = [
-    ["top bar", "--topbar-h"],
+    // The top bar led this list at 56 until spec 048 phase 2 removed it. The test below
+    // holds its absence rather than its height: a band the frame does not draw must not
+    // be given a number by the document somebody builds from.
     ["tab strip", "--tabstrip-h"],
     ["panel header", "--panelheader-h"],
     // The band under the terminal well, which reads the control rung directly rather than
@@ -262,36 +264,48 @@ describe("the fixed dimensions docs/DESIGN.md publishes", () => {
         `the document is wrong on every screen somebody builds from it. The status ` +
         `rail's 42 left this list with the rail: what replaced it is the 28px status ` +
         `bar under the well, which reads \`--h-28\` directly and is pinned by ` +
-        `\`shell/statusbar.dom.test.tsx\` rather than by a chrome token of its own.`,
+        `\`surfaces/terminal/statusbar.dom.test.tsx\` rather than by a chrome token of its own.`,
     ).toEqual(CHROME_HEIGHTS.map(([label, token]) => `${label} ${resolve(token).replace("px", "")}/${resolve(token)}`));
   });
 
-  it("names_the_surface_rails_two_widths_at_the_values_glow_css_declares", () => {
-    // The rail is a width rather than a height, so it is not in the list above, and the two
-    // numbers live in `glow.css` rather than in `base.css`: the rail is a Glow primitive and
-    // its own rule is the single declaration of each. Read from there for the reason every
-    // other claim in this file is read from the code: a number in this document that the
-    // product does not hold is worse than no number at all.
-    const glow = readFileSync(join(DESIGN_DIR, "glow", "glow.css"), "utf8").replace(
-      /\/\*[\s\S]*?\*\//g,
-      "",
-    );
-    const width = (selector: string): number => {
-      const found = new RegExp(
-        `\\n${selector.replace(/[.]/g, "\\.")}\\s*\\{[^}]*?width:\\s*(\\d+)px`,
-      ).exec(glow);
-      if (!found) throw new Error(`glow.css declares no width for ${selector}`);
-      return Number(found[1]);
-    };
+  it("names_no_height_for_a_top_bar_the_frame_does_not_draw", () => {
+    expect(
+      existsSync(join(REPO, "ui", "src", "shell", "TopBar.tsx")),
+      "ui/src/shell/TopBar.tsx is back, so the document has a band to give a height for again",
+    ).toBe(false);
+    expect(
+      /top bar \*\*\d+\*\*/.test(FLOW),
+      "docs/DESIGN.md publishes a height for the top bar, which spec 048 phase 2 removed",
+    ).toBe(false);
+  });
+
+  it("names_the_sidebars_two_widths_and_its_breakpoint_at_the_values_app_tsx_declares", () => {
+    // The sidebar is a width rather than a height, so it is not in the list above. Until
+    // spec 048 phase 2 this read the Glow rail's 64 and 220 out of `glow.css`; the rail was
+    // deleted, and the one declaration of each width is `SIDEBAR_W` in `App.tsx`, which
+    // `shell/Sidebar.tsx` draws from. Read from there for the reason every other claim in
+    // this file is read from the code: a number in this document that the product does
+    // not hold is worse than no number at all.
+    const app = readFileSync(join(REPO, "ui", "src", "App.tsx"), "utf8");
+    const widths = /export const SIDEBAR_W = \{ rail: (\d+), full: (\d+) \} as const;/.exec(app);
+    const below = /export const RAIL_BELOW = (\d+);/.exec(app);
+    expect(widths, "App.tsx no longer declares SIDEBAR_W in the shape this reads").not.toBeNull();
+    expect(below, "App.tsx no longer declares RAIL_BELOW").not.toBeNull();
 
     const stated = claim(
-      /rail is a width rather than a height\*\*, at \*\*(\d+)\*\* collapsed and \*\*(\d+)\*\* expanded/,
-      "the surface rail's two widths",
+      /sidebar is a width rather than a height\*\*, at \*\*(\d+)\*\* as a rail and \*\*(\d+)\*\* at full width/,
+      "the sidebar's two widths",
     );
     expect([Number(stated[1]), Number(stated[2])]).toEqual([
-      width(".glow-rail"),
-      width(".glow-rail.is-expanded"),
+      Number(widths![1]),
+      Number(widths![2]),
     ]);
+
+    const breakpoint = claim(
+      /It is the rail below \*\*(\d+)\*\* of window width/,
+      "the width below which the sidebar is the rail",
+    );
+    expect(Number(breakpoint[1])).toBe(Number(below![1]));
   });
 
   it("names_the_pane_header_at_the_rung_and_the_hairline_it_is_made_of", () => {
@@ -359,7 +373,7 @@ describe("the layout thresholds docs/DESIGN.md publishes", () => {
   it("names_the_window_minimum_the_config_actually_holds_and_no_collapse_under_it", () => {
     // The one layout number that is not a token. It was `NARROW`, which decided when a
     // supporting column went, and the document and `App.tsx` were held to one figure. Both
-    // are gone: the window config refuses anything under 1280 by 760, so a threshold at 860
+    // are gone: the window config refuses anything under 900 by 760, so a threshold at 860
     // is unreachable, and the number this document has to agree with is the config's.
     const stated = claim(
       /the minimum window is \*\*(\d+) by (\d+)\*\*/,

@@ -509,7 +509,7 @@ export function useAgents() {
                   // a stored row has none until it is opened.
                   if (view.storedOnly) void s.openStoredThread(view.id);
                   else s.setActiveThread(view.id);
-                  s.setSurface("specs");
+                  s.showBoard("specs");
                 },
               } satisfies KebabItem,
             ]
@@ -682,11 +682,14 @@ export function useAgents() {
     label: t("deck.filter.clear"),
     onPress: clear,
   };
+  // A sentence and not a control: nothing anybody presses puts a request here, so the
+  // way out names where the answers already given are kept. That is History since spec
+  // 048, which has no default chord, so the cap is drawn only where somebody bound one.
   const inboxRoute: EmptyRoute = {
     kind: "chord",
-    action: "surface.ledger",
-    otherwise: "the Ledger in the dock",
-    does: "opens it.",
+    action: "surface.history",
+    otherwise: "History, under More in the sidebar,",
+    does: "holds them under Decisions.",
   };
 
   const newThread: ButtonProps = {

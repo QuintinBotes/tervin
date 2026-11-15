@@ -36,167 +36,120 @@
 #
 # ## The two types
 #
-# Warden's vocabulary is a web team's: story, bug, feature, epic. The twelve surfaces are
+# Warden's vocabulary is a web team's: story, bug, feature, epic. The eight surfaces are
 # `feature`, which is what they are. The load-bearing invariants are `story`, because they
 # are promises the product makes rather than parts of it, and neither `bug` nor `epic`
 # says anything true about a standing constraint.
 
 # ---------------------------------------------------------------------------------------
-# The twelve surfaces, which are `SURFACES` in `ui/src/App.tsx` and are one list.
+# The eight surfaces, which are `SURFACES` in `ui/src/App.tsx` and are one list.
 #
 # There is no per-surface test and there should not be: the claim CLAUDE.md makes is about
-# the list, and a test per surface would be twelve copies of one rule, free to disagree.
-# So each requirement links to the tests that walk every member, and the twelve entries
+# the list, and a test per surface would be eight copies of one rule, free to disagree.
+# So each requirement links to the tests that walk every member, and the eight entries
 # exist so that Warden's coverage answer is per surface rather than one row for all of
-# them. The four with nothing behind them link to the census that proves the absence is
-# drawn; the eight that are built link to the one that proves it is not drawn over them.
+# them. The four that are places link to the test that finds each as a row; the three
+# under More link to the one that opens the menu; and Usage, which is not built and is
+# hidden until it is, links to the tests that prove nothing offers it and that its
+# absence is written down.
+#
+# Twelve entries stood here until spec 048 phase 2. Overview was removed, Specs became a
+# view of Board, and Runs and the Ledger became views of History, so those four have no
+# entry: a requirement for a surface that is not in the list would link to nothing. Debug
+# is Diagnostics and Insights is Usage.
 # ---------------------------------------------------------------------------------------
-
-- id: REQ-SURFACE-overview
-  title: >-
-    The Overview surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
-  type: feature
-  tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-terminal
   title: >-
-    The Terminal surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The Terminal surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
     - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-board
   title: >-
-    The Board surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The Board surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-agents
   title: >-
-    The Agents surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The Agents surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
     - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
-
-- id: REQ-SURFACE-specs
-  title: >-
-    The Specs surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
-  type: feature
-  tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
-
-- id: REQ-SURFACE-runs
-  title: >-
-    The Runs surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
-  type: feature
-  tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
-
-- id: REQ-SURFACE-insights
-  title: >-
-    The Insights surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
-  type: feature
-  tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
 
 - id: REQ-SURFACE-review
   title: >-
-    The Review surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The Review surface is in the one list, has an action and a status, and is a row of its
+    own in the sidebar, marked once while it is the place you are on
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
-    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
-
-- id: REQ-SURFACE-ledger
-  title: >-
-    The Ledger surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
-  type: feature
-  tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else moves_the_mark_when_the_action_for_a_place_is_dispatched"
     - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-history
   title: >-
-    The History surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The History surface is in the one list, has an action and a status, and is reached from
+    the More menu at the sidebar's foot, which carries the mark while the menu is closed
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
-- id: REQ-SURFACE-debug
+- id: REQ-SURFACE-usage
   title: >-
-    The Debug surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The Usage surface is in the one list and is not built, so it is hidden: no sidebar row, no
+    More row and no keymap action reaches it, and its absence is written where the switch
+    would draw it
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet names_only_surfaces_the_one_list_has_and_none_that_the_app_renders_a_component_for"
+    - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet every_surface_the_build_has_not_written_yet_says_so_and_names_the_specification"
+
+- id: REQ-SURFACE-diagnostics
+  title: >-
+    The Diagnostics surface is in the one list, has an action and a status, and is reached
+    from the More menu at the sidebar's foot, which carries the mark while the menu is closed
+  type: feature
+  tests:
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 - id: REQ-SURFACE-settings
   title: >-
-    The Settings surface is in the one list, has a chord and a status, and is drawn by the
-    rail, in its primary six or under its More disclosure
+    The Settings surface is in the one list, has an action and a status, and is reached from
+    the More menu at the sidebar's foot, which carries the mark while the menu is closed
   type: feature
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something mod_1_to_mod_0_and_the_two_shifted_chords_reach_the_twelve_surfaces"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list draws_every_surface_on_the_rail_and_the_five_tabbed_ones_in_the_tab_row"
-    - "ui/src/shell/shell.dom.test.tsx::the two renderings of one list marks_the_surface_you_are_on_exactly_once_in_each_rendering"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
     - "ui/src/components/empty.dom.test.tsx::a surface the v3 build has not written yet draws_nothing_at_all_on_a_surface_the_tree_does_have"
 
 # ---------------------------------------------------------------------------------------
@@ -268,22 +221,35 @@
 
 - id: REQ-INV-one-surface-list
   title: >-
-    There are twelve surfaces and exactly one list of them, and every id in it has a chord
-    and a status while no other id does
+    There are eight surfaces and exactly one list of them, and every id in it that can be
+    reached has an action and a status while no other id does
   type: story
   tests:
-    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does"
+    - "ui/src/app.keybindings.dom.test.tsx::which bindings actually do something every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does"
+    - "ui/src/components/palette.dom.test.tsx::what the design does not draw the_rows_for_a_merged_surface_open_the_view_it_became"
 
 - id: REQ-INV-one-navigation
   title: >-
-    The rail is the one navigation, it marks the surface you are on exactly once whether
-    More is open or closed, and a folded surface's badge is carried by More
+    The sidebar is the one navigation and there is no top bar, it marks the place you are
+    on exactly once whether More is open or closed, and More does not offer a surface that
+    is not built
   type: story
   tests:
-    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed"
-    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list draws_the_six_primary_surfaces_and_folds_the_other_six_under_more"
-    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list draws_no_second_navigation_in_the_top_bar"
-    - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else marks_the_place_you_are_on_exactly_once_with_more_open_or_closed"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else there_is_no_top_bar"
+    - "ui/src/shell/shell.dom.test.tsx::one sidebar, and nothing else more_opens_history_diagnostics_and_settings_and_does_not_offer_usage"
+
+- id: REQ-INV-waiting-slot
+  title: >-
+    What is waiting on you is said at the top of the sidebar on every surface, in words
+    and in a status region, and a row goes to the agent and answers nothing
+  type: story
+  tests:
+    - "ui/src/shell/shell.dom.test.tsx::the waiting slot, in the frame the_waiting_slot_is_present_with_nothing_waiting_and_says_so"
+    - "ui/src/shell/shell.dom.test.tsx::the waiting slot, in the frame a_waiting_agent_is_announced_and_not_only_drawn"
+    - "ui/src/design/tervin/waitingblock.dom.test.tsx::the waiting slot the_status_region_says_what_the_block_draws"
+    - "ui/src/design/tervin/waitingblock.dom.test.tsx::the waiting slot a_click_on_an_agent_in_a_pane_goes_to_that_pane_and_answers_nothing"
 
 - id: REQ-STATUS-parsed-or-refused
   title: >-

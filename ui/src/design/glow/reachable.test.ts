@@ -85,9 +85,10 @@ describe("every Glow primitive is reachable", () => {
 
   it("finds_a_plausible_number_of_primitives_so_a_broken_glob_cannot_pass_silently", () => {
     // Without this, a path mistake makes the loops above iterate zero times and the whole
-    // file reports success while checking nothing. Twenty-eight today: twenty-four
+    // file reports success while checking nothing. Twenty-six today: twenty-two
     // components, the icon set, the sparkline's path function, the graph's dagre wrapper
-    // and the two mirrored exit durations.
-    expect(modules().length).toBeGreaterThanOrEqual(28);
+    // and the two mirrored exit durations. It was twenty-eight until spec 048 phase 2
+    // deleted `Rail` and `TopBar` with the rail and the bar they drew.
+    expect(modules().length).toBeGreaterThanOrEqual(26);
   });
 });

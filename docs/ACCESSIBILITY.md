@@ -98,46 +98,66 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 ### Supported — observed in a test
 
-- **Five landmarks**: the command bar (`banner`, named "Command bar"), the surface rail
-  (`navigation`, named "Surfaces"), the toast host (`log`, named "Notices"), the surface
-  (`main`, named "Surface"), and the status bar (`contentinfo`, named "Workspace status").
-  Every operable control inside each of them answers to a name, on every surface the rail
-  lists, and a name made only of a glyph does not count.
+- **Four landmarks**: the sidebar (`navigation`, named "Places"), the toast host (`log`,
+  named "Notices"), the surface (`main`, named "Surface"), and the status bar
+  (`contentinfo`, named "Workspace status"). There is no `banner`: the command bar was the
+  top bar, which spec 048 phase 2 removed, and `there_is_no_top_bar` holds its absence.
+  Every operable control inside each of them answers to a name, on every surface the
+  sidebar reaches, and a name made only of a glyph does not count.
   `every_control_in_the_<surface>_chrome_answers_to_a_name` is one test per surface,
   because only one surface is in the DOM's flow at a time. The set is read from
   `SURFACES` in `App.tsx` rather than written down here or in the test — which is also
   what makes those tests the whole rather than a sample — so this sentence cannot again
   be a count taken from a copy: it said "eight" while the dock listed seven.
-- **The fifth is on the Terminal and nowhere else, and that is the honest count.** The
+- **The fourth is on the Terminal and nowhere else, and that is the honest count.** The
   status bar is drawn under the terminal well, so `contentinfo` exists on one surface of
-  the twelve. It replaced a status rail along the bottom of the *window*, which was in the
-  rotor from everywhere and read out a shell, a directory and a host belonging to a
-  rectangle nobody was looking at. Four landmarks on eleven surfaces and five on one is a
-  smaller claim than the old four-everywhere, and it is the true one.
-- **The surface list has one rendering in the frame, and it says where you are.** The rail
-  is a `navigation` landmark of buttons, one tab stop each, and the one you are on carries
-  `aria-current="page"`, which is announced as "current page" rather than as "true":
-  `is_a_navigation_landmark_with_one_item_per_surface` and
-  `says_which_surface_is_current_with_the_attribute_the_fill_and_the_bar_both_read`. Six
-  surfaces are drawn and six are folded under a More button, which is a disclosure with
-  `aria-expanded` and `aria-controls` and opens in the rail's own column rather than as a
-  menu, so the folded six are reached by the same Tab walk once it is open. A folded
-  surface you are on is drawn while More is closed, and
-  `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed` walks all
-  twelve on the mounted shell both ways. A folded surface's badge is not lost either: More
-  is named with that surface's own sentence, "More surfaces, Debug, 2 errors logged since you last opened Debug", which is
-  `says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed`. The top bar's
-  tab row, a `tablist` of five, was removed on 2026-11-14; the Glow `Tabs` pattern it used
+  the seven that can be opened. It replaced a status rail along the bottom of the *window*,
+  which was in the rotor from everywhere and read out a shell, a directory and a host
+  belonging to a rectangle nobody was looking at. Three landmarks on six surfaces and four
+  on one is a smaller claim than the old four-everywhere, and it is the true one.
+- **The surface list has one rendering in the frame, and it says where you are.** The
+  sidebar is a `navigation` landmark of buttons, one tab stop each, and the one you are on
+  carries `aria-current="page"`, which is announced as "current page" rather than as
+  "true": `the_sidebar_is_the_only_navigation_and_names_four_places_search_and_more`. Four
+  places are rows, Terminal, Board, Agents and Review, and three are in a menu that the
+  More button opens, History, Diagnostics and Settings. The menu is the vendored shadcn
+  DropdownMenu on Base UI, so its popup carries `role="menu"`, its rows `menuitem`, and
+  the arrow keys and Escape belong to the popup while it is open and to nobody while it is
+  closed. A place in the menu that you are on cannot carry the mark while the menu is
+  closed, so More carries it instead and is named for it, "More, on History":
+  `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed` walks every reachable
+  surface on the mounted shell both ways, and
+  `more_opens_history_diagnostics_and_settings_and_does_not_offer_usage` holds that the
+  hidden surface is not a row. The top bar's tab row, a `tablist` of five, was removed on
+  2026-11-14 and the top bar itself by spec 048 phase 2; the Glow `Tabs` pattern it used
   is still what Review's tabs are, and its three tests are unchanged.
-- **Quiet chrome hides readouts and no announcement.** The two live regions in the top
-  bar, the bell, a lost daemon and every amber field under the well stay whatever the
-  setting says: `keeps_both_live_regions_the_bell_and_the_palette_pill_while_quiet` and
-  `never_hides_a_lost_daemon`. Nobody has listened to the More disclosure or the quiet
-  bar with a screen reader; these are claims about roles and names in the tree.
-- **The chevron says what it will do**, "Expand the rail" or "Collapse the rail", rather
-  than naming the state it is in, and the rail's badge says what it counts rather than only
-  how many. `offers_the_chevron_as_what_it_will_do_rather_than_as_what_the_rail_is`.
-- **The identity menu can be walked with the arrows.** It is the Glow `Kebab`, which claims
+- **What is waiting on you is a region, and it is in the sidebar on every surface.** The
+  waiting slot holds a `role="status"` region that is in the document from the start and
+  empty, so the sentence arriving is a change: "1 agent is waiting on you",
+  `a_waiting_agent_is_announced_and_not_only_drawn` on the mounted shell and
+  `the_status_region_says_what_the_block_draws` on the component. Each waiting agent is a
+  button named for the agent, the kind of request and what it needs,
+  `a_row_names_the_agent_the_kind_and_what_it_needs`, and pressing one moves to that
+  agent's pane and answers nothing. In the 64px rail the block is one square whose name is
+  the whole sentence: `in_the_rail_it_is_a_square_with_the_count_and_the_sentence_as_its_name`.
+  It replaced the bell, whose badge and popover were removed with the top bar.
+- **A command that finished out of sight is still announced.** The second live region was
+  the top bar's and is `shell/Announcements.tsx` now, a `status` with `aria-live="polite"`
+  mounted empty by the shell: `a_command_finished_elsewhere_is_still_announced`.
+- **Quiet chrome hides readouts and no announcement.** Both live regions, the waiting
+  slot, the problem row and every amber field under the well stay whatever the setting
+  says. A lost daemon is the problem row's sentence and not the daemon dot's, which is why
+  hiding the dot cannot hide it: `a_lost_supervisor_is_a_problem_and_never_an_exit` mounts
+  the shell quiet and reads it. The row says how many problems there are in words and
+  carries a glyph beside them, so the colour is not the statement:
+  `the_problem_row_is_absent_until_a_problem_exists`. Nobody has listened to the More menu,
+  the waiting slot or the problem row with a screen reader; these are claims about roles
+  and names in the tree.
+- **Every control the rail draws as an icon has a name.** Below 1000px of window width, or
+  where the person chose it, the sidebar is 64px of icons, and each one carries the label
+  its row showed: `names_every_control_it_draws_as_an_icon`. There is no chevron on the
+  sidebar since spec 048 phase 2; the choice is a row in the palette.
+- **A Glow `Kebab` can be walked with the arrows.** The component claims
   `role="menu"`, and a menu a keyboard can only Tab through is a promise the role makes and
   the component does not keep. One row is in the tab order, ArrowDown and ArrowUp move
   between rows and wrap at both ends, Home and End reach the ends, Escape closes and puts
@@ -147,17 +167,18 @@ Everything in §1 above is the mechanism; none of it is a report.
   `reaches_the_ends_with_home_and_end`,
   `lands_on_the_first_row_when_the_menu_is_opened_from_the_keyboard`,
   `leaves_the_keyboard_where_it_was_when_the_menu_is_opened_with_a_pointer` and
-  `closes_on_escape_from_a_row_and_puts_the_keyboard_back_on_the_trigger`, with
-  `walks_its_rows_with_the_arrows_and_stops_before_the_footer_the_version_is_in` holding
-  the identity's own sheet, whose footer is not a row a walk may fall into.
+  `closes_on_escape_from_a_row_and_puts_the_keyboard_back_on_the_trigger`. The identity
+  menu in the top bar was the reader this paragraph was written for, and it was removed by
+  spec 048 phase 2: its rows are the foot of the More menu now, which is a Base UI menu
+  and not a `Kebab`, and no test here walks that menu's rows with the arrows.
   **The walk steps over a disabled row and has no choice**, because the refusal is the
   native `disabled` attribute and a disabled button cannot take focus:
-  `steps_over_a_disabled_row_because_a_disabled_row_cannot_take_focus_at_all`. What that
-  costs is that a reader walking with the arrows never lands on the three dimmed outward
-  rows and so never hears their `aria-describedby`. It is acceptable only because the
-  reason for those rows is not on any one of them: it is the sheet's own footer, which is
-  drawn the whole time the rows are.
-- **No control is nested inside another on any of the twelve surfaces.** A button inside a
+  `steps_over_a_disabled_row_because_a_disabled_row_cannot_take_focus_at_all`. That is a
+  claim about the `Kebab`. In the More menu the three outward rows are disabled when the
+  build has no opener, and the reason is a sentence under them that is drawn the whole
+  time they are; whether a walk with the arrows lands on a disabled row there has not been
+  observed.
+- **No control is nested inside another on any of the surfaces.** A button inside a
   button is rearranged by the parser into a sibling, so the tree a person operates stops
   being the tree anybody wrote:
   `nests_no_control_inside_another_control_on_any_surface` walks the whole document on each
@@ -170,8 +191,10 @@ Everything in §1 above is the mechanism; none of it is a report.
   `the_rotor_finds_the_deck_and_the_thread_by_name`, in both of the Agents surface's
   states, because a heading that exists in only one of them is a place that cannot be
   found from the other.
-- **Badges say what they count.** "Review, 3 changed files", not "Review 3" —
-  `the_surface_badges_say_what_they_count_rather_than_only_how_many`.
+- **The one count in the sidebar says what it counts.** "Review, 3 changed files", not
+  "Review 3": `review_says_how_many_files_changed_in_its_name_and_draws_no_count_at_zero`.
+  Agents carries no count of its own since spec 048 phase 2, because the waiting slot
+  above the places says who is waiting and for what.
 - **A control that closes something says what it closes.** "Close the inspector", and the
   visible word is the first word of the name, which is WCAG 2.5.3 —
   `the_close_control_says_which_panel_it_closes_rather_than_only_close`.
@@ -184,8 +207,8 @@ Everything in §1 above is the mechanism; none of it is a report.
 
 ### Unverified
 
-Whether the five landmarks are the right five, whether the surface headings are at
-sensible levels for a rotor, and whether the badge sentences are the ones somebody
+Whether the four landmarks are the right four, whether the surface headings are at
+sensible levels for a rotor, and whether the count and waiting sentences are the ones somebody
 listening would want. These are judgements about an experience and they are unmade.
 
 ---

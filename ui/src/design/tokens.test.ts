@@ -569,6 +569,12 @@ describe("the design tokens the interface reads", () => {
       // commit ahead of its readers on purpose. The next name to arrive here needs an
       // argument of one of those three kinds, written beside it, and the history is what
       // says what such an argument looks like.
+      //
+      // **The top bar's height. Spec 048 phase 2 removed the bar and the one rule that read
+      // this; the token stays until `base.css` is deleted in phase 8, because
+      // `docs/DESIGN.md`'s chrome-height table and `design-doc.test.ts` still name it as
+      // the old system's figure.
+      "--topbar-h",
     ]);
   });
 

@@ -12,19 +12,22 @@
 # whose accessible name matches exactly, taking the first in document order, and its name
 # is the element's `aria-label`, else its `title`, else its whole text content. The steps
 # were `role: tab` while the top bar drew a tab row of five; that row was removed on
-# 2026-11-14 and the rail is the one navigation, so they are the rail's buttons now.
+# 2026-11-14, and spec 048 phase 2 removed the top bar and the rail under it. The one
+# navigation is the sidebar, `ui/src/shell/Sidebar.tsx`, a `navigation` named "Places",
+# so the steps are its buttons now.
 #
-# ## Why three surfaces and not six
+# ## Why these places and not all seven
 #
-# A journey has to name a control the same way on every machine. Three of the rail's
-# primary six can carry a badge, Agents, Specs and Review, and `badgeFor` in
-# `ui/src/App.tsx` reads the count into the accessible name, so `Agents` is the name only
-# while nothing is waiting. The other six are behind More, whose own name carries a folded
-# surface's count and whose open state is a remembered preference: a click on it opens the
-# six on one profile and closes them on another, which is the defect the rail's chevron
-# step was removed for on 2026-09-06. Terminal, Board and Settings carry no badge and are
-# always drawn. The Agents, Specs and History steps that stood here went with the tab row,
-# and the claim that all twelve are reachable is held in
+# A journey has to name a control the same way on every machine. Review's row carries the
+# count of changed files, and `badgeFor` in `ui/src/App.tsx` reads that count into the
+# accessible name, so `Review` is the name only in a clean checkout. Terminal and Board
+# carry no count and are always drawn. Agents carries none either since spec 048, and is
+# left out because two places prove the rows and a third would prove nothing more.
+# Settings is one of the three under More, so reaching it is two clicks, and that pair is
+# the only evidence here that the menu opens and that a place in it can be gone to. More's
+# own name is `More` only while you are not on one of its three: on Settings it is
+# `More, on Settings`, which is why More is clicked once, from Board, and not again. The
+# claim that every reachable surface can be reached is held in
 # `ui/src/shell/shell.dom.test.tsx`, not by this journey.
 #
 # ## What a click here does today, which is nothing
@@ -36,7 +39,7 @@
 # returning `hit.tagName` answered `BUTTON/glow-tab` for `role: tab` and `name: Terminal`
 # while the tab row existed, and the element itself came back as nothing, so every `click`
 # step failed with `click() found no element with role "tab" and name "Terminal"` and was
-# recorded as a step that observed nothing. The rail's buttons have not been run through
+# recorded as a step that observed nothing. The sidebar's buttons have not been run through
 # Warden since the steps moved to them, so whether they fail the same way is not known.
 #
 # The same control is reachable by the other route in the same session. `POST /element` with
@@ -47,19 +50,24 @@
 #
 # ## Why these names and not the labels, continued
 #
-# It is also why the palette pill is named with the chord attached. `ui/src/shell/TopBar.tsx`
-# draws the pill as a button holding the words `Search commands` and a key cap, and the key
-# cap is inside the button, so the name is the two run together. The names below were
-# measured off a rendered shell on 2026-09-06 rather than read off the source, because the
-# concatenation is exactly the kind of thing a reading gets wrong. The cost is that
-# rebinding the palette moves this literal, and the fix if that becomes annoying is an
-# `aria-label` on the pill rather than a looser match here.
+# It is also why two names below have a chord attached. At its full width the sidebar
+# draws Search as a button holding the word and a key cap, and the key cap is inside the
+# button, so by Warden's rule the name is the two run together, `Search⌘K`. The Settings
+# row in the More menu is the same shape with `⌘,`, and that one is observed rather than
+# read: `more_opens_history_diagnostics_and_settings_and_does_not_offer_usage` in
+# `ui/src/shell/shell.dom.test.tsx` asserts the row's text is `Settings⌘,`. The Search
+# name is read off `Sidebar.tsx` and has not been measured on a rendered shell, which the
+# pill's name before it was, on 2026-09-06. Two things move these literals. Rebinding
+# either action changes its key cap, and below 1000px of window width the sidebar is the
+# 64px rail, where each button carries an `aria-label` that is the word alone, `Search`
+# and `More`. The journey assumes the default 1440px window. The fix if either becomes
+# annoying is an `aria-label` on the full-width rows rather than a looser match here.
 
 id: CUJ-surfaces
 name: Every surface opens
 description: >-
-  Three surfaces open from the rail, which is the one navigation, and the command palette
-  opens from the pill in the top bar. This is
+  Two places open from the sidebar, which is the one navigation, Settings opens from the
+  More menu at its foot, and the command palette opens from Search. This is
   the shell doing its one job: it makes no claim about what any surface then draws.
 # Warden routes a broken journey to a team. This repository is built from source by its
 # owner and has no teams, so the slug names the product rather than inventing an owner.
@@ -79,10 +87,11 @@ requirementIds:
   - REQ-INV-one-navigation
 
 steps:
-  # In the order `SURFACES` holds them, which is the order the rail draws them in. A journey
-  # that clicked them alphabetically would pass while the rail was in the wrong order.
+  # In the order `SURFACES` holds them, which is the order the sidebar draws them in. A
+  # journey that clicked them alphabetically would pass while the sidebar was in the wrong
+  # order.
   - order: 1
-    name: Open Terminal from the rail
+    name: Open Terminal from the sidebar
     action:
       kind: click
       role: button
@@ -92,7 +101,7 @@ steps:
       - REQ-INV-one-navigation
 
   - order: 2
-    name: Open Board from the rail
+    name: Open Board from the sidebar
     action:
       kind: click
       role: button
@@ -100,12 +109,23 @@ steps:
     requirementIds:
       - REQ-SURFACE-board
 
+  # Two steps for one surface, because Settings is in a menu and the menu is a control of
+  # its own. From Board, where More's name is the word alone.
   - order: 3
-    name: Open Settings from the rail
+    name: Open the More menu at the sidebar's foot
     action:
       kind: click
       role: button
-      name: Settings
+      name: More
+    requirementIds:
+      - REQ-INV-one-navigation
+
+  - order: 4
+    name: Open Settings from the More menu
+    action:
+      kind: click
+      role: menuitem
+      name: "Settings⌘,"
     requirementIds:
       - REQ-SURFACE-settings
 
@@ -113,22 +133,22 @@ steps:
   # a palette built from a literal of its own fell a surface behind, and History was the
   # one surface a search could not find.
   #
-  # After the rail's steps rather than among them, because it opens over the workspace: a click aimed
-  # at the rail behind it is a click at whatever the overlay does with it, which is not a
-  # measurement of the rail.
-  - order: 4
-    name: Open the command palette from the top bar
+  # After the sidebar's steps rather than among them, because it opens over the workspace:
+  # a click aimed at the sidebar behind it is a click at whatever the overlay does with it,
+  # which is not a measurement of the sidebar.
+  - order: 5
+    name: Open the command palette from Search in the sidebar
     action:
       kind: click
       role: button
-      name: "Search commands⌘K"
+      name: "Search⌘K"
     requirementIds:
       - REQ-INV-one-surface-list
 
   # A step of its own rather than a flag on the one above, because what is being recorded
   # is the palette open over the workspace, and a frame taken as part of the click would be
   # of whichever of the two the timing landed on.
-  - order: 5
+  - order: 6
     name: Photograph the palette over the workspace
     action:
       kind: screenshot

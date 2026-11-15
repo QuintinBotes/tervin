@@ -278,7 +278,7 @@ and it is taken in phase 2d's measured run.
 | `SettingsSurface` | `src/surfaces/settings/SettingsSurface.tsx` | 118,880 | 29,765 |
 | `AgentsSurface` | `src/surfaces/agents/AgentsSurface.tsx` | 50,814 | 14,200 |
 | `PlanSurface` | `src/components/PlanSurface.tsx` | 15,893 | 5,514 |
-| `DebugSurface` | `src/surfaces/debug/DebugSurface.tsx` | 14,464 | 4,824 |
+| `DebugSurface` | `src/surfaces/diagnostics/DebugSurface.tsx` | 14,464 | 4,824 |
 | `ReviewSurface` | `src/surfaces/review/ReviewSurface.tsx` | 13,514 | 4,760 |
 | `HistorySurface` | `src/surfaces/history/HistorySurface.tsx` | 11,929 | 4,117 |
 | `LedgerSurface` | `src/surfaces/ledger/LedgerSurface.tsx` | 11,271 | 3,893 |
@@ -286,6 +286,12 @@ and it is taken in phase 2d's measured run.
 
 `HistorySurface` also takes a stylesheet of its own, 1,261 raw and 496 gzip, which is not in
 the CSS row above and arrives with it.
+
+The table is the split as it was measured, and the tree has moved under it since. Spec 048
+phase 2 renamed the Debug surface Diagnostics, which is the path the row above now names,
+and made the Ledger and Runs views of History and Specs a view of Board, so those three
+chunks are fetched by the surface that holds them rather than by the switch. `PlanSurface`
+was retired before that. None of the sizes has been re-measured.
 
 The seven sum to 236,765 while 228,438 left the first load. The 8,327-byte difference is
 the split itself: seven chunks need module wrappers and cross-chunk re-exports that one

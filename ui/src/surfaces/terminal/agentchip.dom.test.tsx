@@ -16,9 +16,9 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import type * as api from "../lib/api";
-import { keymapFor } from "../lib/keymap";
-import { useWorkspace } from "../lib/store";
+import type * as api from "../../lib/api";
+import { keymapFor } from "../../lib/keymap";
+import { useWorkspace } from "../../lib/store";
 import { DefaultAgentChip } from "./DefaultAgentChip";
 
 function profile(over: Partial<api.AgentProfile> = {}): api.AgentProfile {

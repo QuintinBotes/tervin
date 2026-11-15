@@ -96,9 +96,8 @@ import {
   type TriggerRunPorts,
   type TriggerThreadPorts,
 } from "./lib/triggers";
-// The v3 shell. `ui/src/shell/` is the furniture the design draws around a surface, as
-// against `ui/src/components/`, which is the surfaces themselves. `Shell` is the frame the
-// window is: the bar, the rail, the surface area and the toast host, in one grid.
+// `ui/src/shell/` is the furniture the design draws around a surface. `Shell` is the frame
+// the window is: the sidebar, the surface area beside it and the toast host.
 import { Shell } from "./shell/Shell";
 import { ApprovalSheet } from "./components/ApprovalSheet";
 import { ContextInspector } from "./components/ContextInspector";
@@ -170,32 +169,20 @@ import { GitPanel } from "./components/GitPanel";
  * dynamic specifier, and the bundler answers it by putting *every* module the pattern could
  * match into the graph, which is the opposite of the thing being asked for here.
  */
-const SpecsSurface = lazy(() =>
-  import("./surfaces/specs/SpecsSurface").then((m) => ({ default: m.SpecsSurface })),
-);
 const ReviewSurface = lazy(() =>
   import("./surfaces/review/ReviewSurface").then((m) => ({ default: m.ReviewSurface })),
-);
-const LedgerSurface = lazy(() =>
-  import("./surfaces/ledger/LedgerSurface").then((m) => ({ default: m.LedgerSurface })),
-);
-const RunsSurface = lazy(() =>
-  import("./surfaces/runs/RunsSurface").then((m) => ({ default: m.RunsSurface })),
 );
 const HistorySurface = lazy(() =>
   import("./surfaces/history/HistorySurface").then((m) => ({ default: m.HistorySurface })),
 );
-const DebugSurface = lazy(() =>
-  import("./surfaces/debug/DebugSurface").then((m) => ({ default: m.DebugSurface })),
+const DiagnosticsSurface = lazy(() =>
+  import("./surfaces/diagnostics/DebugSurface").then((m) => ({ default: m.DebugSurface })),
 );
 const SettingsSurface = lazy(() =>
   import("./surfaces/settings/SettingsSurface").then((m) => ({ default: m.SettingsSurface })),
 );
 const AgentsView = lazy(() =>
   import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
-);
-const OverviewSurface = lazy(() =>
-  import("./surfaces/overview/OverviewSurface").then((m) => ({ default: m.OverviewSurface })),
 );
 
 /**
@@ -306,34 +293,28 @@ const triggerFirePorts: TriggerFirePorts = {
 };
 
 /**
- * The surfaces, in the order the switcher shows them, and which six are `primary`.
+ * The surfaces, in the order the sidebar shows them, and which four are `primary`.
  *
  * Exported because the palette lists them too, and it used to list them from a literal
- * of its own: that copy had four members to this one's five, so History — bound to ⌘5,
- * in `ACTION_STATUS`, and in the nav below — was the one surface a search could not
- * find. Two lists cannot disagree if there is one. That is why adding a surface here is
- * the whole of adding it to the palette, the keymap's table and the switcher as well.
+ * of its own: that copy fell a member behind, and History was the one surface a search
+ * could not find. Two lists cannot disagree if there is one. That is why adding a surface
+ * here is the whole of adding it to the sidebar, the palette and the dispatcher as well.
  *
- * **`primary` is where on the rail a member is drawn, not a second list.** The rail draws
- * the six a working session moves between and folds the other six under one More
- * disclosure, so the flag says which side of that control a member sits on. The top bar's
- * tab row read a `tab` flag here until the row was removed: it repeated five of these a
- * few hundred pixels from the rail, and two navigations is one more than a window needs.
- * Folded is not removed. The palette, the chords and the rail's own More reach all
- * twelve, and `marks_the_surface_you_are_on_exactly_once_whether_more_is_open_or_closed`
- * in `shell/shell.dom.test.tsx` walks every surface through the rail both ways.
+ * **`primary` is where in the sidebar a member is drawn, not a second list.** The four a
+ * working session moves between are rows of their own, with ⌘1 to ⌘4; the rest are in the
+ * More menu at the foot. `marks_the_place_you_are_on_exactly_once_with_more_open_or_closed`
+ * in `shell/shell.dom.test.tsx` walks every surface through both.
  *
- * **One of these is not built in this tree yet**, Insights, and it draws an `Empty`
- * naming the specification. Specs is not among them: it draws the plan review it took
- * over from `PlanSurface` in phase 3, and Board left the list when phase 3 built it; Runs
- * followed in Task 14, and Overview when it was drawn from reads the window already had.
- * Insights is in the switcher rather than absent from it, because a surface reachable by a
- * chord and named nowhere is precisely the defect this one-list rule exists to prevent.
+ * **Eight since spec 048, and the four that left are still drawn.** Specs is a view of
+ * Board, Runs and the Ledger are views of History, and each reads the commands it read as
+ * a surface. Overview is removed.
+ *
+ * **`hidden` is the one member no route reaches.** Usage is not built, and the owner's
+ * decision is that it is not offered until it is: no sidebar row, no palette row, no
+ * action in the keymap. It keeps its place in the list and its sentence in
+ * `UnbuiltSurface`, so building it is a component and the removal of one flag.
  */
-export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
-  // First in the list and folded: Overview is the morning read, and the primary six are
-  // what a working session moves between.
-  { id: "overview", label: "Overview", primary: false },
+export const SURFACES: { id: Surface; label: string; primary: boolean; hidden?: true }[] = [
   // What a launch opens on, which is `store.ts`'s default.
   { id: "terminal", label: "Terminal", primary: true },
   { id: "board", label: "Board", primary: true },
@@ -341,24 +322,12 @@ export const SURFACES: { id: Surface; label: string; primary: boolean }[] = [
   // deadline attached: an ACP agent waits indefinitely, and a Claude Code hook waits about
   // a minute, or a few seconds on an older release, before the call is denied.
   { id: "agents", label: "Agents", primary: true },
-  // Specs, drawn by `surfaces/specs/SpecsSurface.tsx`, which is `PlanSurface` after
-  // phase 3 moved it. The label is the surface the switcher names, because a row reading
-  // "Plan" would name a component rather than a place.
-  { id: "specs", label: "Specs", primary: true },
-  { id: "runs", label: "Runs", primary: false },
-  { id: "insights", label: "Insights", primary: false },
   { id: "review", label: "Review", primary: true },
-  // The Ledger is what somebody opens to find out what actually happened.
-  { id: "ledger", label: "Ledger", primary: false },
-  // History holds prompt history and its search, which the Ledger does not: the Ledger
-  // is what ran, and this is what was asked. It is the one you go to deliberately, which
-  // is why it is folded and on a shifted chord.
+  // Commands, runs and decisions: what ran, what was launched, and what was answered.
   { id: "history", label: "History", primary: false },
-  { id: "debug", label: "Debug", primary: false },
-  // Last, and a surface rather than the dialog it was until phase 2b: it is a place with
-  // a sub-nav and twelve sections, and a dialog over the workspace was a place pretending
-  // to be an interruption. Primary because ⌘5 and ⌘, both land here.
-  { id: "settings", label: "Settings", primary: true },
+  { id: "usage", label: "Usage", primary: false, hidden: true },
+  { id: "diagnostics", label: "Diagnostics", primary: false },
+  { id: "settings", label: "Settings", primary: false },
 ];
 
 /**
@@ -423,16 +392,26 @@ const INSPECTOR_FIXED_CHROME = 404;
 const TAB_STRIP_W = 168;
 
 /**
- * The surface rail's two widths, which stand between the window edge and every surface.
+ * The sidebar's two widths, which stand between the window edge and every surface.
  *
- * A copy of `glow.css`'s `.glow-rail`, and the copy is what `design/columns.test.ts`
- * exists to hold: the rail is a stylesheet rule and this is arithmetic, and there is no
- * way for TypeScript to read a CSS declaration. It is counted for the same reason the file
- * explorer and a vertical tab strip are counted below: all three take width from the well
- * before the inspector is asked whether it fits, and it is the one of the three that is
- * always there.
+ * Written once, here, and read by `shell/Sidebar.tsx` for the width it draws and by
+ * `inspectorMinWidth` below for the arithmetic, so the two cannot disagree.
  */
-const RAIL_W = { collapsed: 64, expanded: 220 } as const;
+export const SIDEBAR_W = { rail: 64, full: 256 } as const;
+
+/**
+ * The window width below which the sidebar is the 64px rail whatever was chosen.
+ *
+ * 1000 is the design's own figure ("collapsing to a 64px icon rail below about 1000px"):
+ * at 900, the narrowest window, the full sidebar would leave the well 644px, which is
+ * under eighty columns at the default font.
+ */
+export const RAIL_BELOW = 1000;
+
+/** Whether the sidebar is drawn as the rail: the window forces it, or the person chose it. */
+export function sidebarIsRail(windowWidth: number, railExpanded: boolean): boolean {
+  return windowWidth < RAIL_BELOW || !railExpanded;
+}
 
 /**
  * The width below which zone 4, the context inspector, force-closes.
@@ -451,10 +430,9 @@ const RAIL_W = { collapsed: 64, expanded: 220 } as const;
  *  - **The file explorer**, which sits between the window edge and the well when it is
  *    on, at `listColumnWidth` (320 by default) plus its 1px rule and the 5px handle.
  *  - **A vertical tab strip**, 168px on the left or the right, likewise.
- *  - **The surface rail**, which is new in the v3 shell and is the only one of the four
- *    that is always drawn: 64 with its icons, 220 with its labels. It is a preference
- *    rather than a layout, so a reader who expands the rail takes 156px out of the well
- *    and the inspector has to close 156px sooner.
+ *  - **The sidebar**, which is the only one of the four that is always drawn: 256 with its
+ *    labels, 64 as the rail. The full width takes 192px more out of the well, so the
+ *    inspector has to close 192px sooner beside it.
  *
  * The two columns are the Terminal surface's, and they are counted whatever surface is
  * showing on purpose: a threshold that changed as the user walked between surfaces would
@@ -464,7 +442,7 @@ const RAIL_W = { collapsed: 64, expanded: 220 } as const;
 function inspectorMinWidth(
   appearance: Appearance,
   listColumnWidth: number,
-  railExpanded: boolean,
+  rail: boolean,
 ): number {
   const well = WELL_MIN_COLUMNS * appearance.fontSize * CELL_W_PER_FONT_PX;
   const tabs =
@@ -476,26 +454,16 @@ function inspectorMinWidth(
   const explorer = appearance.explorerVisible
     ? Math.max(180, Math.min(listColumnWidth, 520)) + 6
     : 0;
-  const rail = railExpanded ? RAIL_W.expanded : RAIL_W.collapsed;
-  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + rail);
+  const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;
+  return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + sidebar);
 }
 
 /*
- * `NARROW = 860` was here, and it is deleted rather than left as a number nothing can
- * reach.
- *
- * It was the width below which a two-column surface hid its supporting column entirely and
- * offered a button to bring it back: collapse, never squeeze, because a two-column
- * compromise at 700px gives two unusable columns instead of one good one. That argument was
- * right and the threshold is now unreachable, `tauri.conf.json` refuses a window narrower
- * than 1280, so `window.innerWidth < 860` is false for the life of every process, and a
- * branch nothing can enter is worse than no branch: it is a rendering nobody sees, nobody
- * maintains, and every reader has to reason about.
- *
- * The design's own breakpoints are 1280, 1440 and 1920, and none of the three collapses a
- * column: what changes across them is the Board's column width and, above 1920, a cap on
- * the content. The one threshold that survives in this file is `inspectorMinWidth`, which
- * is not a breakpoint at all but arithmetic against the well's eighty columns.
+ * There is one breakpoint in this file, `RAIL_BELOW`, and it moves the sidebar and nothing
+ * else. `NARROW = 860` used to hide a two-column surface's supporting column and was
+ * deleted when the window's minimum made it unreachable; the minimum is 900 since spec
+ * 048 and no surface collapses a column on it. `inspectorMinWidth` is not a breakpoint but
+ * arithmetic against the well's eighty columns.
  */
 
 export default function App() {
@@ -526,7 +494,11 @@ export default function App() {
 
   // Recomputed on render because the terminal font size, the explorer and the tab strip
   // all move it, and all three are controls the user reaches without touching the window.
-  const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth, s.railExpanded);
+  //
+  // The sidebar's term is the choice and not the window: asking the window whether the
+  // sidebar is the rail, to decide a threshold the window is then compared with, would
+  // make the answer depend on itself. Below `RAIL_BELOW` the inspector is closed either way.
+  const inspectorMin = inspectorMinWidth(s.appearance, s.listColumnWidth, !s.railExpanded);
 
   useEffect(() => {
     const onResize = () => {
@@ -1165,7 +1137,7 @@ export default function App() {
 
   return (
     <>
-      <Shell keymap={keymap} waitingCount={waiting.length}>
+      <Shell keymap={keymap}>
         {/* Hidden, never unmounted. Every other surface is conditional; this one cannot
             be, because unmounting a `TerminalPane` closes its PTY — so looking at
             History used to kill the command you went there to read about. A command
@@ -1206,38 +1178,21 @@ export default function App() {
           `app.codesplit.test.ts` holds the arrangement in this file.
         */}
         <Suspense fallback={null}>
-          {/* Specs draws the plan review until phase 3 folds it into the Specs surface's
-              proposed tasks. The component keeps its name and its empty state's route;
-              what moved is the place, because deleting it here and writing it again there
-              would be the same surface built twice. */}
           {/* The one built surface in this switch that is not lazy. It is inside
               the boundary rather than beside it because it is conditional like the rest:
               what the Terminal's exception is about is a surface that is never unmounted,
               and Board is unmounted the moment somebody leaves it. */}
           {s.surface === "board" && <BoardSurface />}
-          {s.surface === "specs" && <SpecsSurface />}
           {s.surface === "agents" && <AgentsSurface />}
           {s.surface === "review" && <ReviewWithRepository />}
-          {/* `DebugSurface` takes no `narrow`, and it is the only surface here that does
-              not: it is the log stacked over the dock at every width, so there is no
-              supporting column to collapse and a prop that decided nothing would read as
-              a two-column surface that had forgotten to become one. */}
-          {s.surface === "debug" && <DebugSurface />}
-          {s.surface === "ledger" && <LedgerSurface />}
-          {s.surface === "runs" && <RunsSurface />}
+          {s.surface === "diagnostics" && <DiagnosticsSurface />}
+          {/* Commands, runs and decisions. Runs and the Ledger were surfaces of their own
+              until spec 048 and are views of this one, each fetched when its tab opens. */}
           {s.surface === "history" && <HistorySurface />}
-          {/* Settings, drawn as a surface rather than as a dialog over one. The body is
-              the same panel it was; what it lost is the scrim, the fixed 940 by 660 box
-              and the close button, none of which a place has. */}
           {s.surface === "settings" && <SettingsSurface />}
-          {s.surface === "overview" && <OverviewSurface />}
-          {/* The one the v3 build has not written yet, Insights. It says so and names the
-              specification section that describes it, because a rail item that switched to
-              a blank rectangle is a silent disabled control and one that was simply missing
-              is the defect the one-list rule exists to prevent. It draws nothing on the
-              eleven surfaces above, which is why there is no condition here: the list of
-              which one is the component's, and a copy of it in this switch would be the
-              second list. */}
+          {/* The one surface not written yet, Usage. It draws nothing on the seven above,
+              which is why there is no condition here: the list of which one is the
+              component's, and a copy of it in this switch would be the second list. */}
           <UnbuiltSurface surface={s.surface} />
         </Suspense>
 
@@ -1757,7 +1712,7 @@ export const OFF_SCREEN: CSSProperties = {
  * count is the product's most consequential single number.
  */
 export function waitingPhrase(count: number): string {
-  return `${count} agent${count === 1 ? "" : "s"} waiting on you`;
+  return t("waiting.agents", { n: count });
 }
 
 /**
@@ -1793,85 +1748,30 @@ export function finishedElsewhere(finished: Record<string, FinishedBlock>): stri
 }
 
 /**
- * The count drawn beside a surface label, and what that count is.
+ * The count drawn beside a place in the sidebar, and what that count is.
  *
- * Four surfaces carry one, and only while it is above zero. A badge that is always
- * present and sometimes says nothing teaches the eye to stop reading it, which is the
- * same argument the bell's badge is absent under rather than reading zero.
+ * One place carries one, Review, and only while it is above zero: a count that is always
+ * present and sometimes says nothing teaches the eye to stop reading it. `reads` is what
+ * the row is named with, so a pointer and a screen reader are told the same thing.
  *
- * `title` is what a pointer asks for and `reads` is what the button is named with, so
- * they are one derivation: a tooltip and an accessible name that disagreed about what
- * a number counts would be two answers to one question.
+ * **Agents, Specs and Debug each carried a badge until spec 048 and none does now.** What
+ * they counted is in the sidebar's two fixed places: an agent or a plan waiting is a row in
+ * the waiting slot, and errors nobody has looked at are the problem row. A second count
+ * beside a label would be two answers to one question.
  *
- * A surface with no count behind it is absent from this table rather than returning
- * zero, and that includes every surface the v3 build has not written yet: a badge over
- * an empty state would be a number about a feature that is not there. `logErrors` is
- * cleared the moment Debug is on screen, so that badge is what arrived while you were
- * not looking rather than a running total of everything that has ever gone wrong.
+ * shortcut: counts changed files in the project, where the design counts change sets;
+ * phase 5 (T076) derives it from the same selector as Review's list.
  */
 export function badgeFor(
   surface: Surface,
-  counts: {
-    awaitingPlan: number;
-    waitingAgents: number;
-    changed: number;
-    logErrors: number;
-  },
-): { count: number; title: string; reads: string } | null {
-  // Specs, because that is where the plan review is drawn from phase 2b on.
-  if (surface === "specs" && counts.awaitingPlan > 0) {
-    return {
-      count: counts.awaitingPlan,
-      title: t("app.badge.plan"),
-      reads: `${counts.awaitingPlan} waiting for your decision`,
-    };
-  }
-  // Agents waiting on you, not agents running, which is the same argument the Debug badge
-  // makes one arm down. A count of what is running is lit for most of a working session,
-  // because an agent running is the ordinary state rather than a call for attention, and a
-  // badge that is usually lit is one people stop reading. An agent that has stopped to ask
-  // is the opposite: it is the one number in the bar with a clock on it, because an ACP
-  // agent waits as long as you take and a Claude Code hook about a minute, or a few seconds
-  // on an older release.
-  //
-  // **Rows and not decisions, and the pair the badge names is what settles it.** The badge
-  // sits on the rail beside the surface's name, so what it counts has to be what that
-  // surface's list holds: the Agents table has one row per agent, and a Thread holding
-  // three requests is one row. The other number is on the surface and says so, in the
-  // inbox's own heading, which counts questions rather than agents. `waitingAgents` is
-  // `threadsNeedingUser`, which is `waitingOnYou` over the whole state, and it is what the
-  // surface's title, the top bar's chip and its live region are all drawn from, so the four
-  // cannot disagree. `waitingPhrase` writes the sentence for the same reason.
-  if (surface === "agents" && counts.waitingAgents > 0) {
-    return {
-      count: counts.waitingAgents,
-      title: "Agents waiting on you",
-      reads: waitingPhrase(counts.waitingAgents),
-    };
-  }
+  counts: { changed: number },
+): { count: number; reads: string } | null {
   if (surface === "review" && counts.changed > 0) {
     return {
       count: counts.changed,
-      title: "Changed files",
       reads: `${counts.changed} changed file${counts.changed === 1 ? "" : "s"}`,
     };
   }
-  // Errors only. A log feed's warning count is a number that is almost never zero — a
-  // denied permission is a warning, and so is every event Tervin recorded and could not
-  // read — so a badge counting those would be lit for the whole life of the window and
-  // would stop meaning anything. An error line is a Thread that failed or a pane whose
-  // supervisor went away, which is worth a mark in the bar.
-  if (surface === "debug" && counts.logErrors > 0) {
-    return {
-      count: counts.logErrors,
-      title: t("app.badge.debug"),
-      reads: `${counts.logErrors} error${counts.logErrors === 1 ? "" : "s"} logged since you last opened Debug`,
-    };
-  }
-  // Background work had a badge here while Tasks was a surface. It went with the
-  // surface rather than moving to another one: the Deck draws the running tasks now,
-  // and a count in the switcher pointing at a band inside Agents would be a badge about
-  // something the label beside it is not.
   return null;
 }
 
@@ -3763,13 +3663,11 @@ export function dispatchAction(
 ): ActionOutcome {
   const s = useWorkspace.getState();
 
-  // The twelve surface moves, answered from the one list before the switch rather than
-  // as twelve cases inside it. Written out, the pair that has to agree, the action id
-  // and the surface it moves to, was a copied line away from disagreeing, and that is
-  // the defect the one-list rule exists to stop. `keymap.ts` builds `DEFAULT_BINDINGS`'
-  // surface rows and their `ACTION_STATUS` entries from the same twelve, so a surface
-  // added to `SURFACES` is bound, statused and dispatched by that one edit.
-  const moveTo = SURFACES.find((entry) => `surface.${entry.id}` === action);
+  // The surface moves, answered from the one list before the switch rather than as a case
+  // each inside it. Written out, the pair that has to agree, the action id and the surface
+  // it moves to, was a copied line away from disagreeing, and that is the defect the
+  // one-list rule exists to stop. A hidden surface has no action: nothing reaches it.
+  const moveTo = SURFACES.find((entry) => !entry.hidden && `surface.${entry.id}` === action);
   if (moveTo) {
     s.setSurface(moveTo.id);
     return "done";
@@ -4140,6 +4038,11 @@ export function dispatchAction(
     case "agent.profile":
       // The menu the key cap is drawn in, not Settings. Toggled rather than opened, so
       // the chord that summons it also dismisses it.
+      //
+      // The menu hangs from the default-agent chip, which is in the Terminal surface's
+      // band since spec 048 removed the top bar, so the surface is shown first: a menu
+      // opened on a surface nobody is looking at would take the keyboard and draw nothing.
+      if (!s.profileMenuOpen) s.setSurface("terminal");
       s.setProfileMenu(!s.profileMenuOpen);
       return "done";
 

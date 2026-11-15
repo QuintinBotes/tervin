@@ -16,9 +16,9 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import type * as api from "../lib/api";
-import { leaf } from "../lib/panes";
-import { useWorkspace, type Pane, type Tab } from "../lib/store";
+import type * as api from "../../lib/api";
+import { leaf } from "../../lib/panes";
+import { useWorkspace, type Pane, type Tab } from "../../lib/store";
 import { GitChip } from "./GitChip";
 
 const ROOT = "/Users/dev/proj";

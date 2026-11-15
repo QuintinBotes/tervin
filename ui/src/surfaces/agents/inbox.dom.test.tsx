@@ -108,7 +108,9 @@ describe("The queue of decisions waiting on you", () => {
     // nothing, and the sentence under it already says it in words.
     expect(container.querySelector('[data-testid="approval-inbox-count"]')).toBeNull();
     expect(container.textContent).toContain("Nothing is waiting on you.");
-    expect(container.textContent).toContain("Your answers are in the Ledger");
+    // "History" since spec 048: the Ledger is its Decisions view and no longer a surface.
+    expect(container.textContent).toContain("Your answers are recorded in History.");
+    expect(container.textContent).toContain("holds them under Decisions.");
     // And the route out of it is a sentence rather than a control: nothing anybody presses
     // puts a request here, so the way out names where the answers already given are kept.
     expect(

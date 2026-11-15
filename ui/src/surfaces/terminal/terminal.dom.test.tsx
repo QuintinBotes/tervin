@@ -106,7 +106,7 @@ describe("the surface's three columns", () => {
     // closes its PTY, so a tab rendered only while selected loses its shell the moment you
     // look at something else.
     const { container } = await mountApp();
-    act(() => useWorkspace.getState().setSurface("ledger"));
+    act(() => useWorkspace.getState().setSurface("history"));
     expect(container.querySelector('[data-testid="terminal-stack"]')).not.toBeNull();
   });
 

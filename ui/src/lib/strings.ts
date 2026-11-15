@@ -109,8 +109,36 @@ export const STRINGS = {
   "program.status.error": "error",
   "program.reportedBy": "reported by the program",
   "app.keyHints.hide": "Hide the keyboard hints. Settings, under Appearance, brings them back.",
-  "app.badge.plan": "A plan is waiting for your decision",
-  "app.badge.debug": "Errors logged since you last opened Debug",
+  "board.view.tasks": "Tasks",
+  "board.view.specs": "Specs",
+  "board.view.label": "What the Board shows",
+  "history.view.runs": "Runs",
+  "history.view.decisions": "Decisions",
+  "history.view.label": "What History shows",
+  "nav.places": "Places",
+  "nav.search": "Search",
+  "nav.more": "More",
+  "nav.more.on": "More, on {place}",
+  "nav.surface": "Surface",
+  // The sidebar's waiting slot (spec 048). The sentence is the brief's own.
+  "waiting.label": "Waiting on you",
+  "waiting.none": "Nothing is waiting on you",
+  "waiting.agents": "{n, plural, one {# agent is} other {# agents are}} waiting on you",
+  "waiting.commands": "{n, plural, one {# command is} other {# commands are}} waiting on you",
+  "waiting.command": "A command you ran",
+  "waiting.kind.approval": "approval",
+  "waiting.kind.question": "question",
+  "waiting.kind.plan": "plan",
+  "waiting.kind.review": "review",
+  "waiting.kind.waiting": "waiting",
+  "problem.count": "{n, plural, one {# problem} other {# problems}}",
+  "problem.daemonLost":
+    "Tervin cannot reach the daemon that holds these panes: {reason}. It cannot say whether their commands are still running.",
+  "problem.logErrors":
+    "{n, plural, one {# error} other {# errors}} logged since you last opened Diagnostics",
+  "problem.remoteEnded": "The session to {host} has ended",
+  "app.notice.planReady":
+    "A plan is ready for your decision. It is listed at the top of the sidebar and under Specs on the Board.",
   "app.waiting.title": "Opens the Agents surface.",
   "app.trigger.suppressed":
     "A trigger is matching output faster than Tervin reports matches. Some matches were not shown.",
@@ -821,7 +849,7 @@ export const STRINGS = {
   "agents.timeline.close": "All agents",
   "agents.timeline.close.why":
     "Show every agent again. “{title}” keeps running, stays selected, and the composer below still sends to it.",
-  "agents.inbox.way": "Your answers are in the Ledger.",
+  "agents.inbox.way": "Your answers are recorded in History.",
   "agents.rebuild": "Rebuild index",
   "agents.rebuild.why":
     "Walk the project again. The row it adds below says what the walk found, or why it stopped.",
@@ -1182,7 +1210,7 @@ export const STRINGS = {
   /* ------------------------------------------------------------------ the palette */
 
   "palette.label": "Command palette",
-  "palette.placeholder": "Actions, layouts, agents, workflows, history, aliases…",
+  "palette.placeholder": "Type a command or search",
   "palette.results": "Results",
   "palette.detach": "Detach this pane to its own window",
   "palette.detach.reason": "Refused: Tervin builds one window.",

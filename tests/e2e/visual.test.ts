@@ -585,12 +585,13 @@ describe("The widths a picture is stored at", () => {
     // Named rather than counted, for the same reason `BASELINED_SURFACES` is: adding a
     // width multiplies the committed pictures by the number of surfaces, and every one of
     // them is a picture somebody has to look at when it moves.
-    expect(BASELINE_WIDTHS.map((width) => width.cssWidth)).toEqual([1280, 1440]);
+    expect(BASELINE_WIDTHS.map((width) => width.cssWidth)).toEqual([900, 1440]);
     // **Both come from `tauri.conf.json` now, and that is the change.** They were 720 and
     // 1440, one on each side of `NARROW` in `App.tsx`, which made them two *arrangements*
     // of the shell rather than two sizes of one. The v3 window minimum is 1280 by 760,
     // which puts 860 out of reach, so the collapse was deleted and the narrow width is the
-    // narrowest window a person can make. Read out of the config rather than restated, so
+    // narrowest window a person can make. Spec 048 lowered that minimum to 900, where the
+    // sidebar is a rail. Read out of the config rather than restated, so
     // the pair cannot drift from the window they are pictures of.
     const conf = fs.readFileSync(
       path.join(import.meta.dirname, "..", "..", "crates", "tervin-app", "tauri.conf.json"),
@@ -642,7 +643,7 @@ describe("A frame taken at a width no picture is stored at", () => {
     // It names the width it got and the widths it stores, because the two together are
     // the diagnosis: a window that did not become the size it was told to.
     expect(verdict.message).toContain("1728 CSS pixels is not one of the widths");
-    expect(verdict.message).toContain("1280");
+    expect(verdict.message).toContain("900");
     expect(verdict.message).toContain("1440");
     // A refusal is not a comparison, so nothing is written and no count is reported.
     expect(verdict.message).not.toContain("pixels differ");

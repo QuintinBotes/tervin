@@ -8,10 +8,10 @@
  * `legacy` they lose to a utility and still beat `theme` and `base`. `legacy.css` puts
  * them there; this file only names the order, and has to be imported before it.
  *
- * `base` is declared and empty. Tailwind's preflight is not imported: it resets margins,
- * list styles, heading sizes and `svg { display: block }` on every element, and the old
- * interface relies on the user agent's defaults for all of those. The first phase that
- * mounts a shadcn component gives it a reset scoped to the new components.
+ * Tailwind's preflight is not imported: it resets margins, list styles, heading sizes and
+ * `svg { display: block }` on every element, and the old interface relies on the user
+ * agent's defaults for all of those. `base` holds the reset the new components need and
+ * no more, scoped to `.tv`; it is at the foot of this file and says what it sets.
  *
  * `source(none)` and a `@source` per redrawn folder, and this is load-bearing. Tailwind
  * otherwise reads every file in the repository and emits a utility for any word that is
@@ -28,6 +28,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "../components/ui/**/*.{ts,tsx}";
 @source "./tervin/**/*.{ts,tsx}";
+@source "../shell/**/*.{ts,tsx}";
 @source not "../**/*.test.{ts,tsx}";
 @import "tw-animate-css";
 @import "./theme.css";
@@ -47,3 +48,37 @@
 @custom-variant data-active (&:where([data-state="active"], [data-active]:not([data-active="false"])));
 @custom-variant data-horizontal (&:where([data-orientation="horizontal"]));
 @custom-variant data-vertical (&:where([data-orientation="vertical"]));
+
+/*
+ * The reset, scoped to what the redesign draws.
+ *
+ * `.tv` is on the root of every redrawn region: the sidebar, and each popup a stock
+ * component portals out of it (menu, dialog, tooltip). Everything else on the page is the
+ * old interface and is not touched.
+ *
+ * In `base`, below `legacy`, on purpose. `base.css` already resets `button` and sets
+ * `box-sizing` for the whole page, and those rules are right for new components too; a
+ * reset above `legacy` would also strip an old component mounted inside a redrawn region.
+ * What is set here is only what the old sheets leave to the user agent or set for the old
+ * chrome: the face, the size, the ink and the colour a bare `border` draws in.
+ */
+@layer base {
+  .tv {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--foreground);
+  }
+  .tv,
+  .tv * {
+    border-color: var(--border);
+  }
+  .tv :where(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tv :where(p) {
+    margin: 0;
+  }
+}

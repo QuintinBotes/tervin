@@ -185,6 +185,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  // The view is store state since spec 048, so a test that moved it would open the next one there.
+  useWorkspace.setState({ historyView: "commands" });
   // The surface keeps a session's revisions outside React so a surface switch does not
   // lose them; every case here mounts against the same Thread and would inherit the last
   // one's edit.
@@ -326,8 +328,8 @@ describe("no surface in this slice branches on the chrome", () => {
     // one a chrome sweep walks past.
     for (const chrome of CHROMES) {
       const view = await settled(<HistorySurface />, chrome.id);
-      const prompts = view.getByRole("tab", { name: "Prompts" });
-      prompts.click();
+      // The palette's route to it: prompt search has no tab since spec 048.
+      act(() => useWorkspace.getState().showHistory("prompts"));
       await waitFor(() => expect(view.container.textContent).toContain("About prompt history"));
       cleanup();
     }

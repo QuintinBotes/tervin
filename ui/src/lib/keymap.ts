@@ -171,16 +171,11 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
 
   // Overlays.
   //
-  // **⌘K, and ⌘P beside it.** This was ⌘K, moved to ⌘P, and is both. The move was made
-  // because ⌘K is `terminal.clear` in a pane, the macOS terminal convention every other
-  // one of them keeps, and the terminal was Tervin's default surface, so the palette's
-  // advertised chord cleared the screen from the place it was read most. The v3 shell
-  // changes both halves of that: Board is the default surface, and the design draws a
-  // ⌘K keycap inside the palette pill in the top bar, which is a promise about a key.
-  // A pill saying ⌘K over a binding that is ⌘P is the stale-chord defect written into
-  // the chrome, so ⌘K it is. The pane keeps its own ⌘K: `terminal.clear` below is
-  // `when: "terminal"` and a scoped binding shadows a global one, which is exactly the
-  // arrangement `Keymap.resolve` documents and `keymap.test.ts` asserts.
+  // **⌘K everywhere, and ⌘P beside it.** The sidebar's Search row draws a ⌘K key cap,
+  // which is a promise about a key, and until spec 048 the promise broke in the one place
+  // it was read most: `terminal.clear` was ⌘K inside a pane, and a scoped binding shadows
+  // a global one. The owner's decision is that ⌘K is the palette wherever the keyboard
+  // is, and Clear moved to ⇧⌘K. ⌃L still clears in the shell and is never bound here.
   //
   // ⌘P stays bound so nobody's hands break, and it is a second action id rather than a
   // second chord on this one. A binding is listed, rebindable and resettable by its id:
@@ -249,67 +244,38 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // nothing from it. The column predates this row — it was reachable only through
   // Settings → Appearance, a mouse route to chrome in a keyboard-first product.
   { id: "explorer.toggle", label: "Toggle file explorer", keys: "mod+shift+e", when: "global" },
-  // ⌘, is the platform's own chord for a preferences window and it stays on Settings now
-  // that Settings is a surface: the second row, `surface.settings` on ⌘5, is below with
-  // the rest of them. Two ids for one destination, because a rebind moves a row.
+  // ⌘, is the platform's own chord for a preferences window and it is the one default
+  // chord Settings has. `surface.settings` below is the same destination under the id
+  // every surface has, with no default chord, so a rebind of either moves one row.
   { id: "settings.open", label: "Settings", keys: "mod+,", when: "global" },
 
-  // Surfaces. Twelve of them, and every one has a chord.
+  // Surfaces. Every one the sidebar offers has an action, and four have a default chord.
   //
-  // A twelve-surface workspace with no keyboard route is mouse-dependent, which is the
-  // opposite of what a terminal-first product should be, and twelve is where that stops
-  // being an argument about convenience: the switcher this tree draws does not fit the
-  // narrowest window the config permits, which `design/columns.test.ts` measures. `mod+N`
-  // rather than `mod+shift+N` for ten of them because these are the most frequent moves
-  // in the app; the last two are shifted because there are ten digits and twelve
-  // surfaces, and History and Debug are the two anybody goes to deliberately rather than
-  // watches.
+  // ⌘1 to ⌘4 are the four places a working session moves between, in the sidebar's own
+  // order, which is the brief's. History, Diagnostics and Settings are under More and are
+  // gone to deliberately, so each has an action somebody can bind and an empty default:
+  // `keys: ""` is "no default chord", and `mergeBindings` leaves such a row out of the
+  // keymap until an override gives it one. ⌘5 to ⌘0, ⇧⌘8 and ⇧⌘9 were surface chords
+  // until spec 048 and are bound to nothing now, so they reach the program in the pane.
   //
-  // **The digits are the specification's, not the rail's order.** ⌘1 to ⌘5 are the five
-  // the top bar's tab row drew until it was removed, in that row's order, because those
-  // are the moves a working session makes and a hand should not have to know where
-  // Overview sits on the rail to reach Agents. The row went and the chords stayed: a
-  // navigation can be redrawn, and a chord somebody has learned cannot be.
-  // ⌘6 to ⌘0 are the rest in rail order. `SURFACES` in `App.tsx` is the list; this table
-  // writes its ids a second time, because `App.tsx` imports this module and the reverse
-  // would be a cycle. So
-  // `every_surface_in_the_one_list_has_a_chord_and_a_status_and_no_other_id_does` in
+  // `SURFACES` in `App.tsx` is the list; this table writes its ids a second time, because
+  // `App.tsx` imports this module and the reverse would be a cycle. So
+  // `every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does` in
   // `app.keybindings.dom.test.tsx` holds the two together from a file that can see both.
+  // Usage is in the list and not here: it is hidden until it is built, and an action for
+  // it would be a row in Settings' editor naming a place nobody can open.
   //
-  // **Two other files write surface ids too, and both are bound.** This used to say the
-  // table was the only second writing, and it was not: `design/glow/icons.tsx`'s
-  // `RAIL_ICONS` writes all twelve as the keys of the glyph table, held by a type rather
-  // than a test, since `RailIconName` is `keyof typeof RAIL_ICONS` and `SurfaceRail.tsx`'s
-  // `RailGlyph` takes it; and `components/UnbuiltSurface.tsx`'s `UNBUILT` writes the one
-  // with nothing behind it, held by `empty.dom.test.tsx` against `SURFACES` and against
-  // what `App.tsx` renders. A second writing is allowed here; an unbound one is not.
-  //
-  // **A user who had already rebound one keeps their chord** through every one of those
-  // moves. Overrides are stored against the action id — `surface.history`, never `mod+8`
-  // — so a default sliding underneath one is exactly the case `mergeBindings` exists for,
-  // and `keybindings.store.test.ts` asserts it rather than leaving it as an argument.
-  // History has been on `mod+5`, then `mod+7`, then `mod+8`, and is on `mod+shift+8`;
-  // nobody who bound it themselves has felt any of that.
-  //
-  // Every digit here was unclaimed by the other bindings in this table and by macOS,
-  // which puts nothing on the unshifted digits and nothing on the two shifted ones. ⌘0
-  // was `terminal.zoomReset` and that binding moved to ⇧⌘0; the reason is written where
-  // it now sits.
+  // **A user who had already rebound one keeps their chord.** Overrides are stored against
+  // the action id, so a default sliding underneath one is exactly the case `mergeBindings`
+  // exists for. `RENAMED_ACTIONS` carries an override across the one id that was renamed;
+  // an override for a surface that is gone stays in `orphans`, where Settings lists it.
   { id: "surface.terminal", label: "Terminal surface", keys: "mod+1", when: "global" },
   { id: "surface.board", label: "Board surface", keys: "mod+2", when: "global" },
   { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
-  { id: "surface.specs", label: "Specs surface", keys: "mod+4", when: "global" },
-  // ⌘5 and ⌘, both reach Settings, and they are two rows rather than one row with two
-  // chords: a binding is listed, rebindable and resettable by its id, so a single row
-  // holding both would be a rebind that moved two chords and put back one.
-  { id: "surface.settings", label: "Settings surface", keys: "mod+5", when: "global" },
-  { id: "surface.overview", label: "Overview surface", keys: "mod+6", when: "global" },
-  { id: "surface.runs", label: "Runs surface", keys: "mod+7", when: "global" },
-  { id: "surface.insights", label: "Insights surface", keys: "mod+8", when: "global" },
-  { id: "surface.review", label: "Review surface", keys: "mod+9", when: "global" },
-  { id: "surface.ledger", label: "Ledger surface", keys: "mod+0", when: "global" },
-  { id: "surface.history", label: "History surface", keys: "mod+shift+8", when: "global" },
-  { id: "surface.debug", label: "Debug surface", keys: "mod+shift+9", when: "global" },
+  { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
+  { id: "surface.history", label: "History surface", keys: "", when: "global" },
+  { id: "surface.diagnostics", label: "Diagnostics surface", keys: "", when: "global" },
+  { id: "surface.settings", label: "Settings surface", keys: "", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
 
   // Agents.
@@ -349,7 +315,9 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // check runs on the `paste` event those contents arrive in, inside `TerminalPane`,
   // which is the only point where there is anything to check.
   { id: "terminal.selectAll", label: "Select all", keys: "mod+a", when: "terminal" },
-  { id: "terminal.clear", label: "Clear terminal", keys: "mod+k", when: "terminal" },
+  // ⇧⌘K since spec 048, when ⌘K became the palette everywhere. Unclaimed by the rest of
+  // this table and by macOS. A stored override keeps whatever chord it names.
+  { id: "terminal.clear", label: "Clear terminal", keys: "mod+shift+k", when: "terminal" },
   { id: "terminal.zoomIn", label: "Increase font size", keys: "mod+=", when: "global" },
   { id: "terminal.zoomOut", label: "Decrease font size", keys: "mod+-", when: "global" },
   // ⇧⌘0 and not ⌘0, which is what every terminal puts this on and what this was. The v3
@@ -516,21 +484,16 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "input.broadcast": { where: "window" },
   "scrollback.vi": { where: "window" },
   "settings.open": { where: "window" },
-  // The twelve, in `SURFACES`' rail order. Written out rather than derived, for the
-  // reason the bindings above are: `App.tsx` imports this module, so this module cannot
-  // import `SURFACES` back. `app.keybindings.dom.test.tsx` sees both files and asserts
-  // they name the same twelve.
-  "surface.overview": { where: "window" },
+  // One per surface the sidebar offers, in `SURFACES`' order. Written out rather than
+  // derived, for the reason the bindings above are: `App.tsx` imports this module, so this
+  // module cannot import `SURFACES` back. `app.keybindings.dom.test.tsx` sees both files
+  // and asserts they name the same ones.
   "surface.terminal": { where: "window" },
   "surface.board": { where: "window" },
   "surface.agents": { where: "window" },
-  "surface.specs": { where: "window" },
-  "surface.runs": { where: "window" },
-  "surface.insights": { where: "window" },
   "surface.review": { where: "window" },
-  "surface.ledger": { where: "window" },
   "surface.history": { where: "window" },
-  "surface.debug": { where: "window" },
+  "surface.diagnostics": { where: "window" },
   "surface.settings": { where: "window" },
   "connections.open": { where: "window" },
   "thread.new": { where: "window" },
@@ -809,17 +772,20 @@ export function customBindingLabel(binding: CustomBinding): string {
  * list-order decision `conflicts()` exists to surface instead.
  */
 export function mergeBindings(
-  overrides: BindingOverrides,
+  stored: BindingOverrides,
   custom: CustomBinding[] = [],
 ): {
   bindings: KeyBinding[];
   orphans: string[];
 } {
+  const overrides = renamedOverrides(stored);
   const bindings: KeyBinding[] = [];
   for (const binding of DEFAULT_BINDINGS) {
     const keys = overrides[binding.id];
     if (keys === undefined) {
-      bindings.push(binding);
+      // An empty default is an action with no chord of its own: absent from the keymap,
+      // like one unbound in Settings, until an override names a chord for it.
+      if (binding.keys !== "") bindings.push(binding);
       continue;
     }
     // An unbound action leaves the list entirely, so `resolve` returns null for its
@@ -844,6 +810,33 @@ export function mergeBindings(
   const orphans = Object.keys(overrides).filter((id) => !known.has(id));
 
   return { bindings, orphans };
+}
+
+/**
+ * Action ids that were renamed, old to new, so a stored override follows its action.
+ *
+ * One entry: Debug became Diagnostics in spec 048. Insights became Usage, which is hidden
+ * and has no action, so an override for it stays an orphan with the surfaces that left.
+ */
+const RENAMED_ACTIONS: Readonly<Record<string, string>> = {
+  "surface.debug": "surface.diagnostics",
+};
+
+/**
+ * Stored overrides under the ids this build uses.
+ *
+ * Applied on every merge rather than written back, so the stored record is untouched and
+ * a return to an older build finds the chord under the id that build knows. An override
+ * already stored under the new id wins over one carried from the old.
+ */
+function renamedOverrides(stored: BindingOverrides): BindingOverrides {
+  const out: BindingOverrides = {};
+  for (const [id, keys] of Object.entries(stored)) {
+    const now = RENAMED_ACTIONS[id] ?? id;
+    if (now !== id && now in stored) continue;
+    out[now] = keys;
+  }
+  return out;
 }
 
 /**
@@ -1408,7 +1401,7 @@ export class Keymap {
   /** Bindings that failed to parse, surfaced in settings rather than swallowed. */
   readonly invalid: { binding: KeyBinding; reason: string }[] = [];
 
-  constructor(bindings: KeyBinding[] = DEFAULT_BINDINGS) {
+  constructor(bindings: KeyBinding[] = mergeBindings({}).bindings) {
     for (const binding of bindings) {
       const chords = parseSequence(binding.keys);
       if (!chords) {

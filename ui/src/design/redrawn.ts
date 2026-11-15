@@ -5,7 +5,7 @@
  * `motion.test.ts` hold the brief's rules over exactly these, so a folder left out is a
  * folder neither of them reads. Paths are relative to `ui/src`.
  */
-export const REDRAWN_FOLDERS = ["components/ui", "design/tervin"] as const;
+export const REDRAWN_FOLDERS = ["components/ui", "design/tervin", "shell"] as const;
 
 /**
  * The redesign's own stylesheets.

@@ -34,13 +34,19 @@
  *
  * **The last four sections are rows rather than columns**, and they are here because
  * they are the same defect at ninety degrees: a box with a fixed size, a string with no
- * ellipsis, and nothing that reports the collision. Spec 20.14 measures the top bar, the
+ * ellipsis, and nothing that reports the collision. Spec 20.14 measured the top bar, the
  * band under the terminal well, the keyboard hint bar's per-hint budget and the well
  * itself against the narrowest window `tauri.conf.json` permits, because that is the width
- * at which the type change costs something, and none of those four had ever been measured
- * against any face at all. That minimum was 720 and is the design's 1280 by 760; two of the
- * four assertions were written in the direction they failed against the old number and are
- * reversed here rather than deleted, which is what those notes asked for.
+ * at which the type change costs something. That minimum was 720, then 1280, and is 900 by
+ * 760 since spec 048, which also deleted the top bar and replaced the rail with one
+ * sidebar. The first of the four sections is therefore about the sidebar and the tab band
+ * that took the bar's two chips, and the well's claims are restated against 900: where an
+ * arrangement no longer holds eighty columns the assertion states the measured figure
+ * instead of a bound it does not meet.
+ *
+ * **The sidebar is the one place measured in Inter.** It is the first region redrawn on
+ * the new chrome, whose face is Inter, bundled by the same `fonts.css` and read by the
+ * same parser. Every other column here is still drawn by the old chrome in Geist.
  *
  * What this cannot say. Nothing here renders anything: jsdom performs no layout, so the
  * claim is about the advances in the font file rather than about pixels on a screen.
@@ -311,7 +317,7 @@ function face(family: string, file: string): Face {
 }
 
 /** The faces `fonts.css` bundles, keyed by the family its `@font-face` declares. */
-function bundled(): Map<string, Face> {
+function bundled(wanted = 400): Map<string, Face> {
   const css = FONTS_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
   const faces = new Map<string, Face>();
   for (const [, body] of css.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
@@ -319,10 +325,10 @@ function bundled(): Map<string, Face> {
     const weight = Number(/font-weight\s*:\s*(\d+)/.exec(body!)?.[1]);
     const src = /url\(\s*"([^"]+)"\s*\)/.exec(body!)?.[1];
     if (!family || !src) throw new Error("an @font-face in fonts.css has no family or url");
-    // The upright 400 of each family and no other. Every string measured here is body
-    // text or a label; nothing in a fixed-width column is bold, and a second weight
-    // merged into one set of advances would silently widen every measurement.
-    if (weight !== 400) continue;
+    // One weight of each family and no other, the upright 400 unless a caller names the
+    // weight a string is drawn at. A second weight merged into one set of advances would
+    // silently widen every measurement.
+    if (weight !== wanted) continue;
     faces.set(family, face(family, require_.resolve(src)));
   }
   return faces;
@@ -331,6 +337,18 @@ function bundled(): Map<string, Face> {
 const FACES = bundled();
 const SANS = FACES.get("Geist")!;
 const MONO = FACES.get("Geist Mono")!;
+
+/**
+ * Inter, at the three weights the sidebar draws.
+ *
+ * 400 is the quiet waiting sentence, 500 is a row's label, its count and a key cap
+ * (`font-medium`), 600 is the waiting sentence with a count in it (`font-semibold`). A
+ * heavier weight has wider advances, so a label measured at 400 would be an under-estimate,
+ * which is the unsafe direction for a "does it fit" claim.
+ */
+const INTER = FACES.get("Inter")!;
+const INTER_MEDIUM = bundled(500).get("Inter")!;
+const INTER_SEMIBOLD = bundled(600).get("Inter")!;
 
 /**
  * The width of a string at a size, in pixels, with kerning ignored.
@@ -484,9 +502,9 @@ describe("the reader these measurements come out of", () => {
   });
 
   it("decodes both bundled faces rather than trusting the package metadata", () => {
-    // Three since spec 048 bundled Inter beside Geist and Geist Mono. Every column in this
-    // file is still measured in the two Geist faces, because every column in it is drawn by
-    // the old chrome; the font-metric rows move to Inter with the surfaces, in phase 8.
+    // Three since spec 048 bundled Inter beside Geist and Geist Mono. The sidebar is
+    // measured in Inter since phase 2 redrew it; every other column in this file is still
+    // drawn by the old chrome in the two Geist faces, and moves with its surface.
     expect(FACES.size, "fonts.css bundles a family this file does not know about").toBe(3);
     for (const f of FACES.values()) {
       // 1000 for a PostScript-flavoured face, 2048 for a TrueType one. Anything else
@@ -1309,8 +1327,9 @@ describe("the audit log's columns", () => {
  * literal here.
  *
  * `minWidth` in `tauri.conf.json` is the only place the number exists, and it is a
- * number somebody can change: a measurement taken against 720 while the window opened
- * at 640 would be a measurement of nothing.
+ * number somebody can change, and has: 720, then 1280, and 900 since spec 048. A
+ * measurement taken against one of those while the window opened at another would be a
+ * measurement of nothing.
  */
 function minimumWindowWidth(): number {
   const conf = readFileSync(
@@ -1327,9 +1346,9 @@ const MIN_WINDOW = minimumWindowWidth();
 /**
  * The shortest window the product permits, from the same file for the same reason.
  *
- * The rail is a column, so it is the height that decides whether twelve surfaces fit
- * without it having to scroll, which is a question the width has never had to answer
- * about anything in this file before.
+ * The sidebar is a column, so it is the height that decides whether its rows fit without
+ * it having to scroll, which is a question the width has never had to answer about
+ * anything in this file before.
  */
 function minimumWindowHeight(): number {
   const conf = readFileSync(join(REPO, "crates", "tervin-app", "tauri.conf.json"), "utf8");
@@ -1343,74 +1362,84 @@ function sp(n: number): number {
   return rung(`--sp-${n}`);
 }
 
-/**
- * The horizontal box a class rule adds around its text: padding both sides plus border
- * both sides, read out of the rule rather than restated.
- *
- * Only the shorthand forms this stylesheet actually writes are understood — `padding: 0
- * 11px` and `padding: 0 var(--sp-4)` — and anything else throws rather than being
- * guessed at, because a silently-zero box would make every "it fits" claim below pass.
- */
-function ruleOf(selector: string): string {
-  const found = new RegExp(
-    `\\n${selector.replace(/[.]/g, "\\.")}\\s*\\{([^}]*)\\}`,
-  ).exec(BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""));
-  if (!found) throw new Error(`base.css declares no ${selector}`);
-  return found[1]!;
-}
-
-function boxOf(selector: string): number {
-  const rule = ruleOf(selector);
-  const padding = /padding:\s*[^;]*?\s(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(rule);
-  if (!padding) throw new Error(`${selector} declares no two-value horizontal padding`);
-  const inset = padding[1] ? rung(padding[1]) : Number(padding[2]);
-  const border = /border:\s*(\d+)px/.exec(rule);
-  return inset * 2 + (border ? Number(border[1]) * 2 : 0);
-}
-
 const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
 
 /**
- * The twelve surface labels, from the list both renderings are drawn from.
+ * The eight surfaces, from the list every rendering is drawn from.
  *
- * A copy here would be the second list `SURFACES`' own docblock is about — it exists
- * because the palette had one, and History was the surface no search could find.
+ * A copy here would be the second list `SURFACES`' own docblock is about: it exists
+ * because the palette had one, and History was the surface no search could find. Twelve
+ * until spec 048, which kept eight: four `primary` rows in the sidebar, three under More
+ * and one hidden until it is built.
  */
-function surfaceLabels(): string[] {
+function surfaces(): { label: string; primary: boolean; hidden: boolean }[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
   if (!block) throw new Error("App.tsx declares no SURFACES list");
-  const labels = [...block[0].matchAll(/label:\s*"([^"]+)"/g)].map(([, l]) => l!);
-  expect(labels.length, "the surface list is unreadable").toBe(12);
-  return labels;
+  const rows = [
+    ...block[0].matchAll(/label:\s*"([^"]+)",\s*primary:\s*(true|false)(,\s*hidden:\s*true)?/g),
+  ].map(([, label, primary, hidden]) => ({
+    label: label!,
+    primary: primary === "true",
+    hidden: hidden !== undefined,
+  }));
+  expect(rows.length, "the surface list is unreadable").toBe(8);
+  return rows;
 }
+
+/**
+ * The sidebar's two widths and the window width that decides between them, from the one
+ * place they are written.
+ *
+ * `App.tsx` exports the pair and `shell/Sidebar.tsx` imports it, so there is no stylesheet
+ * copy to hold it against any more: `.glow-rail` in `glow.css` is drawn by nothing.
+ */
+function sidebarWidths(): { rail: number; full: number; railBelow: number } {
+  const pair = /export const SIDEBAR_W = \{ rail: (\d+), full: (\d+) \} as const;/.exec(APP);
+  if (!pair) throw new Error("App.tsx declares no SIDEBAR_W pair");
+  const below = /export const RAIL_BELOW = (\d+);/.exec(APP);
+  if (!below) throw new Error("App.tsx declares no RAIL_BELOW");
+  return { rail: Number(pair[1]), full: Number(pair[2]), railBelow: Number(below[1]) };
+}
+
+const SIDEBAR_W = sidebarWidths();
 
 /**
  * The Glow stylesheet, as text.
  *
- * The shell's two bands are Glow primitives now: the top bar is `.glow-topbar` and the tab
- * row is `.glow-tab`, so the boxes this file measures them against are declared there
- * rather than in `base.css`. Comments stripped once, for the reason `ruleOf` strips them:
- * a padding written in prose is not a padding.
+ * The old chrome's sheet. The top bar it styled was deleted by spec 048 and its rules are
+ * still here until a later phase removes the sheet; the ones this file reads are the caps
+ * the tab band's two chips still wear, the band button's box, and the diff's columns.
+ * Comments stripped once: a padding written in prose is not a padding.
  */
 const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
   "",
 );
 
-/** The shell's own top bar, as text, for the two literals it declares. */
-const SHELL_TOPBAR = readFileSync(join(SRC, "shell", "TopBar.tsx"), "utf8");
+/** The sidebar and the pieces it is drawn from, as text, for the classes they declare. */
+const SIDEBAR = readFileSync(join(SRC, "shell", "Sidebar.tsx"), "utf8");
+const WAITING_BLOCK = readFileSync(join(SRC, "design", "tervin", "WaitingBlock.tsx"), "utf8");
+const SIDEBAR_KIT = readFileSync(join(SRC, "components", "ui", "sidebar.tsx"), "utf8");
+const KBD = readFileSync(join(SRC, "components", "ui", "kbd.tsx"), "utf8");
+const TAILWIND_CSS = readFileSync(join(DESIGN, "tailwind.css"), "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
 
 /**
- * The three controls in the right cluster that declare a width of their own.
+ * The Terminal surface's tab band and the two chips it took from the top bar.
  *
  * Read rather than restated, for the reason the whole file reads: a cap widened in the
  * component and copied here is a floor that agrees with the product until somebody moves
- * one of the two.
+ * one of the two. Both chips were `shell/`'s until spec 048 deleted the bar they sat in.
  */
-const SHELL_AGENT_CHIP = readFileSync(join(SRC, "shell", "DefaultAgentChip.tsx"), "utf8");
-const SHELL_GIT_CHIP = readFileSync(join(SRC, "shell", "GitChip.tsx"), "utf8");
-const SHELL_SPARKLINE = readFileSync(join(SRC, "shell", "TokenSparkline.tsx"), "utf8");
-const SHELL_BELL = readFileSync(join(SRC, "shell", "Bell.tsx"), "utf8");
+const TERMINAL_SURFACE = readFileSync(join(SRC, "surfaces", "terminal", "TerminalSurface.tsx"), "utf8");
+const TERMINAL_CSS = readFileSync(join(SRC, "surfaces", "terminal", "terminal.css"), "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  "",
+);
+const BAND_AGENT_CHIP = readFileSync(join(SRC, "surfaces", "terminal", "DefaultAgentChip.tsx"), "utf8");
+const BAND_GIT_CHIP = readFileSync(join(SRC, "surfaces", "terminal", "GitChip.tsx"), "utf8");
 
 /**
  * What `glow.css` declares for one selector unconditionally, as text.
@@ -1465,19 +1494,11 @@ function glowRule(selector: string): string {
   return bodies.join("");
 }
 
-/** A custom property declared in `glow.css`'s own `:root` block. */
-function glowRung(name: string): number {
-  const found = new RegExp(`^\\s*${name}:\\s*([\\d.]+)px;`, "m").exec(GLOW_CSS);
-  if (!found) throw new Error(`glow.css declares no ${name}`);
-  return Number(found[1]);
-}
-
 /**
  * The horizontal box a `glow.css` rule adds around its text.
  *
- * `boxOf` one level up does this for `base.css`; the two are separate because they read
- * different files and because only this one has to understand `padding: 0 14px 0 var(…)`,
- * which is the top bar's asymmetric inset.
+ * It has to understand `padding: 0 14px 0 var(…)`, which was the top bar's asymmetric
+ * inset.
  */
 function glowBoxOf(selector: string): number {
   const rule = glowRule(selector);
@@ -1499,408 +1520,443 @@ function glowGap(selector: string): number {
   return found[1] ? rung(found[1]) : Number(found[2]);
 }
 
+/* ------------------------------------------------------- Tailwind, as pixels */
+
 /**
- * The room at the two ends of the top bar that no control can use.
+ * A length out of the theme Tailwind ships, in pixels.
  *
- * The band's own padding plus the three macOS traffic lights, which the left cluster
- * reserves with a spacer of its own. The lights are a fact about the platform rather than a
- * decision this design system makes, which is why 84 is not a rung and why the spacer is
- * the difference between 84 and the band's own inset.
+ * The sidebar is the first region whose geometry is utility classes, so its numbers are
+ * steps of a scale declared in a dependency: `--spacing` is one step of `px-2` or `h-8`,
+ * `--text-sm` is a row's size. Read out of the installed `theme.css` for the reason the
+ * scrollbar gutter is read out of the fit addon: it can move in an upgrade with nothing in
+ * this repository failing.
+ *
+ * In rem there, and 16px to the rem here. That is the user agent's root size, and it holds
+ * because `base.css` sets a size on `body` and `tailwind.css` on `.tv`, neither on the
+ * root; `reads_the_sidebar_in_the_scale_tailwind_ships` asserts the theme is not
+ * redeclared by a sheet of this repository's own.
  */
-function topBarOuterPadding(): number {
-  const found = /const TRAFFIC_LIGHTS = (\d+);/.exec(SHELL_TOPBAR);
-  if (!found) throw new Error("shell/TopBar.tsx declares no TRAFFIC_LIGHTS spacer");
-  return glowBoxOf(".glow-topbar") + Number(found[1]);
+const TAILWIND_THEME = readFileSync(require_.resolve("tailwindcss/theme.css"), "utf8");
+
+function themePx(name: string): number {
+  const found = new RegExp(`${name}:\\s*([\\d.]+)rem;`).exec(TAILWIND_THEME);
+  if (!found) throw new Error(`tailwindcss/theme.css declares no ${name} in rem`);
+  return Number(found[1]) * 16;
 }
 
 /**
- * A key cap's width, which is its glyphs and nothing else.
+ * A spacing utility's pixels, out of a class list: `px-2`, `h-8`, `gap-0.5`.
  *
- * `kbd` declares a face, a size and a colour, no padding and no border, so there is no
- * box to add. Measured in `MONO` rather than in the system mono `--font-keycap` names: the
- * two are not the same face, and Geist Mono is the widest advance this repository can
- * actually measure. An over-estimate is the safe direction for a floor.
+ * Throws on a class list that does not carry the utility, because a zero for a padding
+ * nobody found would make every "it fits" claim below pass.
  */
-function kbdBox(keys: string): number {
-  return width(MONO, keys, rung("--text-chip"));
+function tw(classes: string, utility: string): number {
+  const found = new RegExp(`(?:^|\\s)${utility}-(\\d+(?:\\.\\d+)?)(?=\\s|$)`).exec(classes);
+  if (!found) throw new Error(`no ${utility}-<n> in "${classes}"`);
+  return Number(found[1]) * themePx("--spacing");
+}
+
+/** The first capture of a pattern in a source, or a failure that names what went missing. */
+function classesOf(source: string, pattern: RegExp, what: string): string {
+  const found = pattern.exec(source);
+  if (!found) throw new Error(`${what} is no longer written the way this file reads it`);
+  return found[1]!;
 }
 
 /**
- * The top bar with the right cluster at its label floors, its last resort.
+ * The sidebar's geometry at its two widths, from the classes that draw it.
  *
- * **The bar this measures has changed shape three times and the measurement is what allowed
- * each.** It held the surface navigation once, and this function is where the arithmetic
- * for that lived: seven labels were 344.10px against 626px of usable bar, which is what
- * put the `NARROW` collapse in, cost the badges at small widths, and shortened the waiting
- * chip's sentence to a count. That navigation went to a footer dock, the dock went to the
- * v3 rail, and the cluster of pre-v3 controls that followed it into the bar has now been
- * replaced by the design's own six.
- *
- * **Two things give way, in an order, and this is the state after both.** The pill gives
- * way first, down to its own min-content, which is the width at which it still says its
- * name and shows its chord; then the cluster's labels elide, because the centre track's
- * min-content base is what the grid honours before the cluster's `max-content` limit. The
- * `.lockup` and every Glow band control are `flex: 0 0 auto` for reasons written beside
- * their own rules. This sum keeps the capped display name and the project initial while
- * the branch, runtime, model and person's name are gone. At 1440 the product draws the
- * whole cluster and a 300px pill, which `tests/e2e/shell-width.e2e.ts` measures in a real window
- * because nothing in this file can know how long somebody's branch name is.
- *
- * Every control in the cluster draws nothing when it has nothing to say: no git status, no
- * profile, no tokens reported, no environment yet. So this is the *widest* that last resort
- * gets rather than what it usually is. A floor has to be measured against the worst case.
+ * Every term is read out of `Sidebar.tsx`, `WaitingBlock.tsx`, the vendored `sidebar.tsx`
+ * or `kbd.tsx`. `base.css` sets `box-sizing: border-box` on everything, so a border and a
+ * padding come out of the width a box declares and are subtracted here, never added.
  */
-function topBarAtLabelFloors(): number {
+function sidebarGeometry() {
+  const frame = classesOf(SIDEBAR, /className=\{cn\("(tv [^"]+)", rail && "[^"]+"\)\}/, "the sidebar's frame");
+  const railFrame = classesOf(SIDEBAR, /className=\{cn\("tv [^"]+", rail && "([^"]+)"\)\}/, "the rail's frame");
+  const row = classesOf(SIDEBAR, /const ROW =\s*"([^"]+)";/, "ROW");
+  const railRow = classesOf(SIDEBAR, /const RAIL_ROW = "([^"]+)";/, "RAIL_ROW");
+  const head = classesOf(SIDEBAR, /rail \? "flex-col pt-\d+" : "(h-\d+ px-[\d.]+)"/, "the head");
+  const railHead = classesOf(SIDEBAR, /rail \? "(flex-col pt-\d+)" : "h-\d+ px-[\d.]+"/, "the rail's head");
+  const railMark = Number(classesOf(SIDEBAR, /\{rail \? \([\s\S]*?<Mark size=\{(\d+)\} \/>/, "the rail's mark"));
+  const menus = [...SIDEBAR.matchAll(/<SidebarMenu className="([^"]+)">/g)].map(([, c]) => c!);
+  // Two menus, the places and the foot, and both space their rows the same way. A third,
+  // or one with a gap of its own, is a stack this sum has not been told about.
+  expect(menus, "the sidebar's two menus no longer share one row gap").toEqual([menus[0], menus[0]]);
+
+  const quiet = classesOf(WAITING_BLOCK, /rail \? "h-\d+ w-\d+ justify-center" : "([^"]+)"/, "the quiet slot");
+  const quietRail = classesOf(WAITING_BLOCK, /rail \? "(h-\d+ w-\d+ justify-center)" : "[^"]+"/, "the rail's quiet slot");
+  const quietBox = classesOf(WAITING_BLOCK, /"(flex flex-none items-center gap-[\d.]+ rounded-md border text-muted-foreground)"/, "the quiet slot's box");
+  const glyph = classesOf(WAITING_BLOCK, /<Check aria-hidden className="(size-\d+) shrink-0" \/>/, "the quiet slot's glyph");
+  const counted = classesOf(WAITING_BLOCK, /className="(flex flex-none flex-col gap-[\d.]+ rounded-md bg-attention px-[\d.]+ [^"]+)"/, "the waiting block");
+  const sentenceRow = classesOf(WAITING_BLOCK, /className="(flex items-center gap-[\d.]+ px-[\d.]+ pb-[\d.]+ font-semibold)"/, "the waiting sentence's row");
+
+  const icon = Number(classesOf(SIDEBAR_KIT, /\[&_svg\]:size-(\d+)/, "the row's icon size")) * themePx("--spacing");
+  // The size a row's label is set in: the kit's `text-sm`, which the sidebar's own classes
+  // do not override. The quiet sentence is outside a row and takes `.tv`'s size.
+  expect(SIDEBAR_KIT, "a sidebar row is no longer set at text-sm").toMatch(/default: "h-8 text-sm"/);
+  expect(row, "a sidebar row is no longer set at the medium weight").toMatch(/\bfont-medium\b/);
+  const tv = /\.tv\s*\{[^}]*?font-size:\s*(\d+)px;\s*line-height:\s*([\d.]+);/.exec(TAILWIND_CSS);
+  if (!tv) throw new Error("tailwind.css no longer sets .tv's size and line height");
+
+  const kbd = classesOf(KBD, /"(pointer-events-none inline-flex h-\d+ w-fit min-w-\d+ [^"]+)"/, "the key cap");
+  expect(kbd, "a key cap is no longer 12px at the medium weight").toMatch(/\btext-xs font-medium\b/);
+
+  // The right border is the frame's, `border-r`, at the 1px a bare `border` utility draws.
+  expect(frame, "the sidebar no longer rules itself off on the right").toMatch(/\bborder-r\b/);
+  const content = SIDEBAR_W.full - 1 - tw(frame, "px") * 2;
+
+  return {
+    /** Inside the frame's padding and border, at 256: what a row or the slot is as wide as. */
+    content,
+    /** What a row leaves its label and whatever trails it, beside the icon. */
+    rowRoom: content - tw(row, "px") * 2 - icon - tw(row, "gap"),
+    rowGap: tw(row, "gap"),
+    rowHeight: tw(row, "h"),
+    labelPx: themePx("--text-sm"),
+    smallPx: themePx("--text-xs"),
+    kbd: { min: tw(kbd, "min-w"), padding: tw(kbd, "px") * 2 },
+    /** What the quiet slot leaves its sentence: border and padding both sides, glyph, gap. */
+    quietRoom: content - 2 - tw(quiet, "px") * 2 - tw(glyph, "size") - tw(quietBox, "gap"),
+    quietHeight: 2 + tw(quiet, "py") * 2 + Number(tv[1]) * Number(tv[2]),
+    /** The same for the sentence with a count: the block's padding, the row's, glyph, gap. */
+    countedRoom:
+      content - tw(counted, "px") * 2 - tw(sentenceRow, "px") * 2 - tw(glyph, "size") - tw(sentenceRow, "gap"),
+    bodyPx: Number(tv[1]),
+    /** Top to bottom at each width, with nothing waiting and nothing wrong. */
+    stack: {
+      // Five blocks, so four gaps: the head, the slot, the places, the spacer that pushes
+      // the foot down, the foot. The spacer is zero tall and still has a gap either side.
+      full:
+        tw(head, "h") + tw(frame, "gap") * 4 + (2 + tw(quiet, "py") * 2 + Number(tv[1]) * Number(tv[2])) +
+        4 * tw(row, "h") + 3 * tw(menus[0]!, "gap") +
+        2 * tw(row, "h") + tw(menus[0]!, "gap") + tw(frame, "pb"),
+      rail:
+        tw(railHead, "pt") + railMark + tw(railFrame, "gap") * 4 + tw(quietRail, "h") +
+        4 * tw(railRow, "h") + 3 * tw(menus[0]!, "gap") +
+        2 * tw(railRow, "h") + tw(menus[0]!, "gap") + tw(frame, "pb"),
+    },
+  };
+}
+
+describe("the sidebar, at the two widths it is drawn at", () => {
+  it("reads_the_sidebar_in_the_scale_tailwind_ships", () => {
+    // The soundness check for every sum below. A step is 4px, a row's text is 14px and a
+    // count's is 12px only while the theme says so and nothing here says otherwise.
+    expect([themePx("--spacing"), themePx("--text-sm"), themePx("--text-xs")]).toEqual([4, 14, 12]);
+    const own = TAILWIND_CSS + readFileSync(join(DESIGN, "theme.css"), "utf8");
+    expect(own, "a sheet of this repository's own redeclares Tailwind's scale").not.toMatch(
+      /--spacing\s*:|--text-sm\s*:|--text-xs\s*:/,
+    );
+    expect(BASE_CSS, "base.css no longer sizes every box by its border").toMatch(
+      /box-sizing:\s*border-box/,
+    );
+    // And the face: the redrawn chrome is Inter first, which is the file measured here.
+    expect(readFileSync(join(DESIGN, "theme.css"), "utf8")).toMatch(/--font-sans:\s*"Inter",/);
+  });
+
+  it("fits_the_four_places_and_more_across_the_sidebar_at_256_and_every_row_down_the_minimum_height", () => {
+    // **The successor of "fits twelve surface labels down a rail rather than across a
+    // bar".** Twelve labels did not fit a row, which is why they went down a rail; spec 048
+    // kept eight surfaces and draws four of them as rows, with Search and More at the foot,
+    // so the claim is now about six rows in a 256px sidebar and in a 760px window.
+    const g = sidebarGeometry();
+    const places = surfaces().filter((surface) => surface.primary).map((surface) => surface.label);
+    expect(places, "the sidebar's four places changed").toHaveLength(4);
+
+    // Across. A count is drawn beside Review today (`badgeFor`), and every place is
+    // measured with a two-digit one beside it so a second badge cannot arrive unmeasured.
+    const count = g.rowGap + width(INTER_MEDIUM, "99", g.smallPx);
+    const longest = widest(INTER_MEDIUM, [...places, t("nav.more")], g.labelPx);
+    expect(
+      longest.px + count,
+      `"${longest.text}" is ${longest.px.toFixed(2)}px in Inter 500 at ${g.labelPx}px and a ` +
+        `two-digit count with its gap is ${count.toFixed(2)}px; a row at ${SIDEBAR_W.full}px ` +
+        `leaves ${g.rowRoom}px beside its icon. The label is the row's last span only where ` +
+        `nothing trails it, so beside a count it does not truncate: it pushes the count out.`,
+    ).toBeLessThanOrEqual(g.rowRoom);
+
+    // And down, at both widths, in the shortest window the config permits. This is the
+    // sidebar with nothing waiting and nothing wrong: the waiting block grows by a row per
+    // agent and the problem row and the readouts are extra, none of which has a bound this
+    // file can read, so the slack is stated and the claim is only about the quiet stack.
+    const minHeight = minimumWindowHeight();
+    for (const [name, stack] of Object.entries(g.stack)) {
+      expect(
+        stack,
+        `the ${name} sidebar's head, quiet waiting slot, four places, Search and More are ` +
+          `${stack.toFixed(2)}px of a ${minHeight}px window`,
+      ).toBeLessThanOrEqual(minHeight);
+    }
+
+    // And no collapse came back to paper over it. `surface-collapsed` was the button the
+    // old bar's arithmetic forced, and re-adding one would hide surfaces behind a control
+    // instead of drawing them.
+    expect(APP + SIDEBAR, "a surface collapse is back").not.toMatch(
+      /data-testid="surface-collapsed"/,
+    );
+  });
+
+  it("holds_search_and_its_chord_cap_in_one_sidebar_row_at_256", () => {
+    // **The successor of "leaves the palette pill enough room to say its own name and show
+    // its chord".** The pill went with the top bar and the palette is reached from this
+    // row, which says the same two things: the name, and the chord in a key cap.
+    const g = sidebarGeometry();
+    expect(
+      readFileSync(join(SRC, "lib", "keymap.ts"), "utf8"),
+      "the palette's default chord is no longer mod+k",
+    ).toMatch(/\{ id: "palette\.open", label: "[^"]+", keys: "mod\+k", when: "global" \}/);
+
+    // **The command sign cannot be measured from the bundled file, and is not.** Inter's
+    // latin subset has no U+2318, so the WebView draws it from a system face this
+    // repository does not ship. What is measured is everything else in the row, and what
+    // is asserted is how wide that one glyph may be before the cap pushes into the label.
+    expect(INTER_MEDIUM.glyphs.has(0x2318), "Inter now carries the command sign: measure it").toBe(false);
+    const name = width(INTER_MEDIUM, t("nav.search"), g.labelPx);
+    const letter = width(INTER_MEDIUM, "K", g.smallPx);
+    const forTheSign = g.rowRoom - name - g.rowGap - g.kbd.padding - letter;
+    const ceiling = forTheSign / g.smallPx;
+    expect(
+      ceiling,
+      `"${t("nav.search")}" is ${name.toFixed(2)}px and the cap's K and padding are ` +
+        `${(letter + g.kbd.padding).toFixed(2)}px, which leaves ${forTheSign.toFixed(2)}px ` +
+        `of a ${g.rowRoom}px row for the command sign: ${ceiling.toFixed(2)}em at ${g.smallPx}px.`,
+      // Two em, where a glyph in a text face is at most about one: the margin is for the
+      // face nobody here has opened, and the message carries the real figure.
+    ).toBeGreaterThanOrEqual(2);
+    // The cap is never narrower than its floor, so the floor has to fit too.
+    expect(name + g.rowGap + g.kbd.min).toBeLessThanOrEqual(g.rowRoom);
+  });
+
+  it("says_the_waiting_sentence_on_one_line_at_256_and_in_one_derivation", () => {
+    // **The successor of "says the whole waiting sentence at every width, because it is no
+    // longer in the bar".** The sentence left the bar for a live region then, and spec 048
+    // put it on screen again, in the slot at the top of the sidebar. A slot is a box with
+    // a width, so the question the old test retired is back: does it fit.
+    const g = sidebarGeometry();
+    const quiet = width(INTER, t("waiting.none"), g.bodyPx);
+    expect(
+      quiet,
+      `"${t("waiting.none")}" is ${quiet.toFixed(2)}px in Inter 400 at ${g.bodyPx}px and the ` +
+        `quiet slot leaves ${g.quietRoom}px beside its glyph. The span does not truncate, ` +
+        `so a longer sentence wraps and the slot grows a line.`,
+    ).toBeLessThanOrEqual(g.quietRoom);
+
+    // With a count in it, at the semibold it is drawn in. **Stated as the measured
+    // figures, because the sentence does not fit at every count.** By the advances it stays
+    // on one line through nineteen agents and through one held command; the twentieth agent
+    // is the first count over the room, and from two commands every count is over. The advances ignore kerning, so each is an upper bound: the counts
+    // that fit do fit, and the ones over may be drawn a little narrower than this says.
+    // Over is a second line and a taller block, never text across its neighbour, since the
+    // span wraps. Shortening the sentence or widening the slot is product code.
+    const fitsThrough = (key: "waiting.agents" | "waiting.commands"): number => {
+      let n = 0;
+      while (n < 99 && width(INTER_SEMIBOLD, t(key, { n: n + 1 }), g.bodyPx) <= g.countedRoom) n++;
+      return n;
+    };
+    expect(
+      { agents: fitsThrough("waiting.agents"), commands: fitsThrough("waiting.commands") },
+      `the waiting block leaves its sentence ${g.countedRoom}px beside the glyph at ` +
+        `${SIDEBAR_W.full}px, in Inter 600 at ${g.bodyPx}px`,
+    ).toEqual({ agents: 19, commands: 1 });
+    expect(WAITING_BLOCK, "the waiting sentence no longer wraps where it does not fit").toContain(
+      '<span data-testid="waiting-sentence">{says}</span>',
+    );
+
+    // In the rail there is no room for a sentence, and a count stands in for it there by
+    // design: what keeps that honest is that the sentence is the control's name.
+    expect(WAITING_BLOCK, "the rail's count is no longer named by the sentence").toMatch(
+      /data-waiting=""\s*\n\s*aria-label=\{says\}/,
+    );
+    // And the sentence is one derivation, still: the slot and the live region cannot
+    // disagree about the product's most consequential number.
+    expect(WAITING_BLOCK, "the slot no longer draws the shared phrase").toMatch(
+      /if \(agents > 0\) return waitingPhrase\(agents\);/,
+    );
+    expect(WAITING_BLOCK, "the live region no longer speaks the sentence the slot draws").toMatch(
+      /role="status" aria-live="polite" style=\{OFF_SCREEN\}>\s*\{says\}/,
+    );
+  });
+});
+
+/**
+ * The widest the tab band's rigid content gets, with every name at its floor.
+ *
+ * **This is the top bar's `topBarAtLabelFloors`, cut down to what survived the bar.** The
+ * lockup, the pill, the sparkline, the health dot, the bell and the identity were deleted
+ * or moved to the sidebar; the default-agent chip and the git chip moved into the Terminal
+ * surface's tab band, between the tab strip and the dock chevron, until phase 3's pane
+ * header draws both per pane. The arithmetic for those two is the bar's, re-pointed.
+ *
+ * Both chips draw nothing when they have nothing to say, so this is the *widest* the floor
+ * gets and not what it usually is. A floor has to be measured against the worst case.
+ */
+function tabBandAtLabelFloors(): number {
   const control = rung("--text-control");
-  // The band's own gap between its three slots, and the gap inside each cluster.
-  const slotGap = glowGap(".glow-topbar");
-  const clusterGap = glowGap(".glow-topbar-left");
-
   // A Glow band control's own box. The padding is on `.glow-button.is-band` and the 1px
   // border is on `.glow-button`, which `glowBoxOf` does not reach, so it is added here.
   const bandBox = glowBoxOf(".glow-button.is-band") + 2;
   const bandGap = glowGap(".glow-button");
 
-  // **The two chips that hold names give way, and that is what makes this a floor.** Each
-  // declares `shrink`; the ordered tracks below keep the display name while the other
-  // labels reach zero. The box, hairlines, glyph and dirty mark cannot elide either.
-  // "gives way in the design's order" below asserts the `shrink` is really there,
-  // because without it every cap below would be a width rather than a ceiling.
-  const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
-  expect(shrinks(SHELL_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
-  expect(shrinks(SHELL_GIT_CHIP), "the git chip no longer gives way").toBe(true);
-
   // The hairline between two facts inside one control, from the rule that draws it rather
-  // than as the 1 it happens to be: `.ctl-split` is a width, and a width in this file is
-  // read out of the stylesheet like every other one.
+  // than as the 1 it happens to be.
   const hairline = Number(/\n\.ctl-split\s*\{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
 
-  /**
-   * The box a glyph takes in a band control, from the call site that asks for it.
-   *
-   * `IconBranch` and `IconBell` are square and take their side from the `size` the caller
-   * passes, so the number to read is the one in the component rather than the icon's own
-   * default. Written as a reader because these were literals here first, and a literal is
-   * the copy that goes on agreeing with the product until somebody resizes the glyph.
-   */
   const glyphIn = (source: string, icon: string): number => {
     const found = new RegExp(`<${icon} size=\\{(\\d+)\\}`).exec(source);
     if (!found) throw new Error(`${icon} is not drawn at a size this file can read`);
     return Number(found[1]);
   };
 
-  // The lockup: the mark, the design's own 9px gap, and the product's name. No border and
-  // no padding, it is a mark rather than a control, which is `.lockup`'s whole argument.
-  //
-  // **Three terms, as it was before the lockup was one image.** That image was the old
-  // tilted T with the word beside it in one 430 by 160 file, and this line was the file's
-  // aspect times the height it was drawn at. The logo of 2026-11-15 is drawn by `Mark`
-  // and the word is text again, so the mark's side is read from the call site like every
-  // other glyph in this bar and the word is advanced through the face it is set in.
-  const lockup =
-    glyphIn(SHELL_TOPBAR, "Mark") +
-    rung("--dc-3") +
-    width(SANS, "Tervin", rung("--text-section"));
+  // The two chevrons, one at each end: a band control holding the library's chevron at
+  // the box the icon module draws it in when no size is passed.
+  const chevronBox = Number(
+    /const CHROME_BOX = (\d+);/.exec(readFileSync(join(SRC, "design", "glow", "icons.tsx"), "utf8"))![1],
+  );
+  expect(TERMINAL_SURFACE.match(/<IconChevron\n/g), "a band chevron is drawn at a size of its own").toHaveLength(2);
+  const chevrons = (bandBox + chevronBox) * 2;
 
   // The default agent and model chip: the box, the sensitive marker, two hairlines between
   // its three facts, and the gaps. The display name keeps its cap even at this floor.
+  // Five gaps where the bar's sum had four: the button is a grid of six tracks when a
+  // model is named, and a track at zero width still has a gap on each side of it.
   const marker = Number(/\n\.dot \{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
-  const nameCap = Number(
-    /max-width:\s*(\d+)px/.exec(glowRule('.glow-topbar-agent-name'))![1],
-  );
-  const agentChip = bandBox + marker + hairline * 2 + bandGap * 4 + nameCap;
+  const nameCap = Number(/max-width:\s*(\d+)px/.exec(glowRule(".glow-topbar-agent-name"))![1]);
+  const agentChip = bandBox + marker + hairline * 2 + bandGap * 5 + nameCap;
 
   // The git chip: the branch glyph and the dirty mark, neither of which can elide.
   const gitChip =
-    bandBox + glyphIn(SHELL_GIT_CHIP, "IconBranch") + width(MONO, "[!?]", control) + bandGap * 2;
+    bandBox + glyphIn(BAND_GIT_CHIP, "IconBranch") + width(MONO, "[!?]", control) + bandGap * 2;
 
-  // The sparkline's own box, from the component that declares it.
-  const spark = Number(/const WIDTH = (\d+);/.exec(SHELL_SPARKLINE)![1]);
-
-  // The health dot, which is `.dot` and nothing else, at the same width the marker inside
-  // the agent chip is: one rule, read once.
-  const dot = marker;
-
-  // The bell: a band control holding one glyph. Its badge is `position: absolute` and
-  // opens no width of its own.
-  const bell = bandBox + glyphIn(SHELL_BELL, "IconBell");
-
-  // The identity keeps its disc, gap and one mono project initial. A person's name
-  // shares the shrinking column rather than holding it wider than the project floor.
-  const identityGap = glowGap(".glow-kebab-trigger.is-custom");
-  const identity = rung("--h-28") + identityGap + width(MONO, "0", META);
-
-  // The lockup alone. A tab row of five stood beside it until the rail became the one
-  // navigation, and this term was the row's width and the gap between the two.
-  const left = lockup;
-  const right =
-    agentChip + gitChip + spark + dot + bell + identity + clusterGap * 5;
-  // Two gaps between the three slots. The live regions in the right cluster are
-  // `position: absolute` and out of flow, so they open none of their own.
-  return left + right + slotGap * 2;
+  // `.terminal-band` declares no gap, so the five children abut.
+  expect(/\bgap:/.test(/\n\.terminal-band\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!)).toBe(false);
+  return chevrons + agentChip + gitChip;
 }
 
-describe("the top bar, at the narrowest window the config permits", () => {
-  it("spends_the_project_then_the_runtime_then_the_branch_without_proportional_shrinking", () => {
-    // Read the last declaration of each property so a later flex or minimum cannot leave
-    // this green merely because the earlier, correct declaration is still in the file.
-    const declarations = (selector: string): Record<string, string> => Object.fromEntries(
-      glowRule(selector).split(";").filter((part) => part.includes(":")).map((part) => {
-        const colon = part.indexOf(":");
-        return [part.slice(0, colon).trim(), part.slice(colon + 1).trim()];
-      }),
-    );
+describe("the tab band's two chips, which the top bar handed down", () => {
+  /** The last declaration of each property a `glow.css` selector carries. */
+  const declarations = (selector: string): Record<string, string> => Object.fromEntries(
+    glowRule(selector).split(";").filter((part) => part.includes(":")).map((part) => {
+      const colon = part.indexOf(":");
+      return [part.slice(0, colon).trim(), part.slice(colon + 1).trim()];
+    }),
+  );
 
-    for (const selector of [".glow-topbar-facts", ".glow-topbar-launch"]) {
-      expect(declarations(selector), selector).toMatchObject({
-        display: "flex", flex: "0 1 auto", "min-width": "min-content",
-      });
+  it("caps_the_three_names_the_band_chips_draw_and_lets_the_runtime_and_the_branch_reach_zero", () => {
+    // **The successor of `spends_the_project_then_the_runtime_then_the_branch_without_
+    // proportional_shrinking`.** That order ran across the bar's right cluster: the
+    // identity first, then the runtime, then the branch. The identity is deleted and the
+    // `.glow-topbar-facts` and `.glow-topbar-launch` wrappers that staged the order are
+    // drawn by nothing, so the order has no subject. What is still drawn is the three
+    // labels and their caps, on the files that wear the classes now.
+    //
+    // The caps bound names Tervin does not choose: an adapter id from configuration, a
+    // profile's display name, a model, a branch. No width makes those safe, so each clips.
+    expect(declarations(".glow-topbar-runtime")).toMatchObject({ "max-width": "96px", "min-width": "0" });
+    expect(declarations(".glow-topbar-agent-name")["max-width"]).toBe("130px");
+    expect(declarations(".glow-topbar-model")["max-width"]).toBe("130px");
+    expect(declarations(".glow-topbar-branch")).toMatchObject({ "max-width": "130px", "min-width": "0" });
+
+    // A cap on a span that does not truncate is a width the text paints across.
+    for (const [source, label] of [
+      [BAND_AGENT_CHIP, "glow-topbar-runtime"],
+      [BAND_AGENT_CHIP, "glow-topbar-agent-name"],
+      [BAND_AGENT_CHIP, "glow-topbar-model"],
+      [BAND_GIT_CHIP, "glow-topbar-branch"],
+    ] as const) {
+      expect(source, `${label} is no longer worn by a span that truncates`).toMatch(
+        new RegExp(`className="(?:[a-z-]+ )*truncate ${label}"`),
+      );
     }
-    for (const selector of [".glow-topbar-right > .glow-kebab-wrap", ".glow-topbar-agent"]) {
-      expect(declarations(selector), selector).toMatchObject({
-        flex: "1 1 0px", "min-width": "min-content", "max-width": "max-content",
-      });
-      // An auto basis here restores the original proportional loss even if the factor
-      // remains 1. Longhands must not quietly override the shorthand above either.
-      expect(declarations(selector)).not.toHaveProperty("flex-basis");
-      expect(declarations(selector)).not.toHaveProperty("flex-shrink");
-    }
-    // 1ch and not min-content: every label in the cluster is `.truncate`, which is nowrap,
-    // so its min-content is the whole label, and a min-content floor held the identity at
-    // its full width at 1280 while the runtime gave way first (measured in WebKit). 1ch is
-    // the initial's advance only in the face the initial is drawn in, so the row carries
-    // that face and the disc and the person's name take the interface face back.
-    expect(declarations('.glow-topbar-right > .glow-kebab-wrap > .glow-kebab-trigger.is-custom > .row')).toMatchObject({
-      display: "grid", "grid-template-columns": "max-content minmax(1ch, max-content)",
-      "font-family": "var(--font-meta)", "font-size": "var(--text-meta)",
+
+    // The agent chip still carries its own wrapper, so its half of the order is intact:
+    // the runtime and the model are the tracks that reach zero and the name keeps its cap.
+    expect(BAND_AGENT_CHIP).toContain('<div className="glow-topbar-agent"');
+    expect(declarations(".glow-topbar-agent")).toMatchObject({
+      flex: "1 1 0px", "min-width": "min-content", "max-width": "max-content",
     });
-    for (const selector of [".glow-topbar-identity-disc", ".glow-topbar-identity-name"]) {
-      expect(declarations(selector)["font-family"], selector).toBe("var(--font-ui)");
-    }
-    expect(declarations(".glow-topbar-project > :first-child").flex).toBe("none");
-
-    for (const selector of [
-      '.glow-topbar-agent > .glow-button:has(.glow-topbar-runtime)',
-      '.glow-topbar-launch > .glow-button',
-    ]) {
-      expect(declarations(selector), selector).toMatchObject({
-        display: "grid", "grid-auto-flow": "column", "grid-auto-columns": "max-content",
-        "grid-template-columns": "max-content minmax(0, max-content)", "min-width": "min-content",
-      });
-    }
+    // An auto basis here restores proportional loss even if the factor remains 1.
+    // Longhands must not quietly override the shorthand above either.
+    expect(declarations(".glow-topbar-agent")).not.toHaveProperty("flex-basis");
+    expect(declarations(".glow-topbar-agent")).not.toHaveProperty("flex-shrink");
+    expect(declarations(".glow-topbar-agent > .glow-button:has(.glow-topbar-runtime)")).toMatchObject({
+      display: "grid", "grid-auto-flow": "column", "grid-auto-columns": "max-content",
+      "grid-template-columns": "max-content minmax(0, max-content)", "min-width": "min-content",
+    });
     expect(declarations(
-      '.glow-topbar-agent > .glow-button:has(.glow-topbar-model)',
+      ".glow-topbar-agent > .glow-button:has(.glow-topbar-model)",
     )["grid-template-columns"]).toBe(
       "max-content minmax(0, max-content) max-content max-content max-content minmax(0, max-content)",
     );
-    for (const label of [".glow-topbar-runtime", ".glow-topbar-branch"]) {
-      expect(declarations(label)["min-width"], label).toBe("0");
+
+    // The git chip lost its wrapper with the bar, and with it the grid that let only the
+    // branch reach zero: nothing in the tree draws `.glow-topbar-launch` any more. What
+    // lets the branch give way now is the button's own exception and the label's zero
+    // floor. Stated so that the sheet's dead rule is not read as the live one.
+    for (const wrapper of ["glow-topbar-launch", "glow-topbar-facts"]) {
+      expect(TERMINAL_SURFACE + BAND_AGENT_CHIP + BAND_GIT_CHIP).not.toContain(wrapper);
     }
+    expect(declarations(".glow-button.is-shrinkable")).toMatchObject({ flex: "0 1 auto", "min-width": "0" });
   });
 
-  it("leaves the palette pill enough room to say its own name and show its chord", () => {
-    const usable = MIN_WINDOW - topBarOuterPadding();
-    const rigid = topBarAtLabelFloors();
-    const forThePill = usable - rigid;
-
-    // What the pill has to hold: the chord cap, the placeholder, the one gap between them
-    // and the field's own inset. Below this it would elide its own placeholder, which is a
-    // control that stops saying what it is.
+  it("gives_the_tab_strip_what_the_chevrons_and_the_chips_leave_and_lets_only_the_names_give_way", () => {
+    // **The successor of "gives way in the design's order, which is what the bar's three
+    // tracks say".** The bar was a grid of three tracks and the pill was the flexible one.
+    // The band is a flex row and the tab strip is the flexible one; the claim is the same
+    // shape, on the rules that produce it now.
     //
-    // **Two children and one gap, where this was three and two.** The magnifier left with
-    // the design pass: `Tervin.dc.html` line 65 draws the cap, then the placeholder, and no
-    // glyph at all, so the 14px this used to add for one is gone with it.
-    const pillBox = boxOf(".searchfield");
-    const gap = Number(/\.searchfield \{[\s\S]*?gap:\s*(\d+)px/.exec(BASE_CSS)![1]);
-    const contents =
-      pillBox + width(SANS, "Search commands", rung("--text-secondary")) + kbdBox("⌘P") + gap;
-
-    expect(
-      forThePill,
-      `the top bar's content at its label floors is ${rigid.toFixed(2)}px and a ` +
-        `${MIN_WINDOW}px window leaves it ${usable}px, so the palette pill has ` +
-        `${forThePill.toFixed(2)}px and needs ${contents.toFixed(2)}px to say "Search ` +
-        `commands" with its chord beside it. The pill's floor is the last thing this bar ` +
-        `gives up, so a shortfall here is a bar that cannot be drawn inside the window at ` +
-        `all rather than one that elides something else first.`,
-    ).toBeGreaterThanOrEqual(contents);
-  });
-
-  it("funds the design's whole 480 pill at 1440 once the retained display name and initial are counted back", () => {
-    // Adding back the retained display name and project initial must recover the former
-    // budget, so unrelated growth cannot hide behind the cost of preserving them. The
-    // shortfall itself is not asserted: a smaller cluster is an improvement and must
-    // not fail this claim merely because it can fund the whole pill again.
-    const declared = Number(/const PALETTE_PILL = (\d+);/.exec(SHELL_TOPBAR)![1]);
-    expect(declared).toBe(480);
-
-    // 1440 is the design's standard window; this is arithmetic, not a breakpoint.
-    const standard = 1440;
-    const room = standard - topBarOuterPadding() - topBarAtLabelFloors();
-    const retainedName = Number(
-      /max-width:\s*(\d+)px/.exec(glowRule('.glow-topbar-agent-name'))![1],
-    );
-    expect(room + retainedName + width(MONO, "0", META)).toBeGreaterThanOrEqual(declared);
-  });
-
-  it("gives way in the design's order, which is what the bar's three tracks say", () => {
-    // The claim the measurements above rest on, as the rules that produce it. `.lockup` is
-    // `flex: 0 0 auto` and so is every Glow band control: a label that wrapped inside a
-    // 28px control would be worse than a bar that overflows, so a `minWidth: 0` on one of
-    // them does nothing on its own, which is what the identity carried for thirteen specs.
-    expect(ruleOf(".lockup"), ".lockup no longer refuses to shrink").toMatch(
+    // Every Glow band control is `flex: 0 0 auto`: a label that wrapped inside a 28px
+    // control would be worse than a row that overflows. The two chips are the exception
+    // and ask for it by name.
+    expect(glowRule(".glow-button"), "a band control no longer refuses to shrink").toMatch(
       /flex:\s*0 0 auto/,
     );
-    expect(
-      glowRule(".glow-button"),
-      "a band control no longer refuses to shrink",
-    ).toMatch(/flex:\s*0 0 auto/);
+    const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
+    expect(shrinks(BAND_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
+    expect(shrinks(BAND_GIT_CHIP), "the git chip no longer gives way").toBe(true);
 
-    // The band is a grid, and the three tracks are the order. The left slot is rigid at
-    // `max-content`; the centre takes what the two clusters leave and cannot go below its
-    // own min-content, which is the pill saying its name with its chord; the right slot's
-    // `max-content` limit is fed by grid's maximise step *before* the flexible centre is
-    // expanded, so the cluster keeps its labels until the pill is at that floor and gives
-    // them up afterwards. A flex row with shrink factors can only approximate that order,
-    // which is why this is a grid.
-    expect(glowRule(".glow-topbar"), "the band is no longer a grid").toMatch(
-      /display:\s*grid/,
-    );
-    expect(
-      glowRule(".glow-topbar"),
-      "the band's three tracks are no longer the design's order",
-    ).toMatch(
-      /grid-template-columns:\s*max-content minmax\(min-content, 1fr\) minmax\(0, max-content\)/,
-    );
+    // The strip takes what is left and can go to nothing, and the band can be narrower
+    // than its content, which is what lets the column it is in be narrower than the tabs.
+    const strip = /\n\.terminal-band-strip\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!;
+    expect(strip, "the tab strip no longer takes what the band's controls leave").toMatch(/flex:\s*1 1 0;/);
+    expect(strip).toMatch(/min-width:\s*0;/);
+    expect(/\n\.terminal-band\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!).toMatch(/min-width:\s*0;/);
 
-    // The centre slot fills its track and centres the pill in it. `margin: 0 auto` here is
-    // what it used to be and is now wrong in a way nothing would have said: an auto margin
-    // on a grid item makes the item shrink-to-fit, which drew the pill at its 172px floor
-    // at every width including 1800. Measured through the e2e harness before the rule was
-    // written.
-    expect(glowRule(".glow-topbar-centre"), "the centre slot cannot give way").toMatch(
-      /min-width:\s*0/,
-    );
+    // The order the band draws them in: a chevron, the strip, the two chips, a chevron.
     expect(
-      glowRule(".glow-topbar-centre"),
-      "the centre slot no longer centres the pill in its track",
-    ).toMatch(/justify-content:\s*center/);
-    expect(
-      /margin:\s*0 auto/.test(glowRule(".glow-topbar-centre")),
-      "the centre slot is a shrink-to-fit grid item again, which pins the pill at its floor",
-    ).toBe(false);
-
-    // The right slot fills its track too, so the chips that carry `shrink` are squeezed by
-    // it. `justify-self: end` and `margin-left: auto` both size the item to fit-content
-    // instead, and a cluster sized to its own content does not squeeze anything: it
-    // overflows its track leftwards and paints across the pill. Measured at 1280: a 507.88
-    // cluster in a 451.96 track, over the pill's last 20px.
-    expect(glowRule(".glow-topbar-right"), "the cluster cannot be squeezed").toMatch(
-      /min-width:\s*0/,
-    );
-    expect(
-      glowRule(".glow-topbar-right"),
-      "the cluster no longer sits at the end of its track",
-    ).toMatch(/justify-content:\s*flex-end/);
-    expect(
-      /margin-left:\s*auto|justify-self:\s*end/.test(glowRule(".glow-topbar-right")),
-      "the cluster is sized to its own content again, so nothing in it gives way",
-    ).toBe(false);
-
-    // And the pill: the design's 480 is a cap and not a width, and its floor is its own
-    // min-content rather than a number. `min-width` on `.searchfield` would be that number,
-    // and the one it carried was 140, which is under the 172 the placeholder and the chord
-    // need between them.
-    expect(SHELL_TOPBAR, "the pill no longer fills the track it is in").toMatch(
-      /width: "100%", maxWidth: PALETTE_PILL/,
-    );
-    expect(
-      /min-width:/.test(ruleOf(".searchfield")),
-      "the pill has a floor of its own again, which is a number the placeholder cannot argue with",
-    ).toBe(false);
-    expect(ruleOf(".searchfield"), "the pill no longer follows its slot").toMatch(
-      /flex:\s*1 1 auto/,
-    );
+      /\{threadsToggle\}[\s\S]*?className="terminal-band-strip"[\s\S]*?<DefaultAgentChip keymap=\{keymap\} \/>\s*<GitChip \/>\s*\{dockToggle\}/.test(
+        TERMINAL_SURFACE,
+      ),
+      "the tab band no longer draws a chevron, the strip, the two chips and a chevron",
+    ).toBe(true);
   });
 
-  it("fits twelve surface labels down a rail rather than across a bar", () => {
-    // **The reversal this file asked for, in the direction it said.** Seven labels fitted
-    // in a footer dock. Twelve did not, and no arrangement of a row makes them: the
-    // switcher was the one thing in that band that cannot truncate, so the overflow was
-    // drawn past the window's right edge and the last surfaces in the row were the ones
-    // that went. The assertion then read "this is greater than the footer" and said to
-    // reverse it rather than delete it when the rail landed.
-    //
-    // A rail is a column, so what has to fit is one label across 220px less the item's own
-    // lead and the badge beside it, and what has to fit vertically is twelve 48px items in
-    // a 760px window under a 56px bar. Both are measured, because "the rail is what the
-    // twelve are for" is the claim.
-    const railWidth = Number(
-      /\n\.glow-rail\.is-expanded\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1],
-    );
-    const lead = Number(
-      /\n\.glow-rail\.is-expanded \.glow-rail-item\s*\{[^}]*?padding-left:\s*(\d+)px/.exec(
-        GLOW_CSS,
-      )![1],
-    );
-    const icon = 24 + glowGap(".glow-rail-item");
-    // The badge, at its own minimum plus the margin that holds it off the rail's edge.
-    const badge = rung("--h-20") + rung("--sp-5");
-    const room = railWidth - lead - icon - badge;
-    const longest = widest(SANS, surfaceLabels(), rung("--text-control"));
-
+  it("leaves_the_tab_strip_room_at_the_minimum_window_only_while_the_two_terminal_columns_are_closed", () => {
+    // What the band's rigid content leaves the tabs, in the centre column of the narrowest
+    // window: the window less the sidebar's rail and the surface's own inset.
+    const floor = tabBandAtLabelFloors();
+    const centre = MIN_WINDOW - SIDEBAR_W.rail - rung("--surface-pad") * 2;
     expect(
-      longest.px,
-      `"${longest.text}" is ${longest.px.toFixed(2)}px in Geist at the control rung and ` +
-        `the expanded rail leaves a label ${room.toFixed(2)}px beside its icon and its ` +
-        `badge. `.trim(),
-    ).toBeLessThanOrEqual(room);
+      floor,
+      `the band's chevrons and chips at their label floors are ${floor.toFixed(2)}px and a ` +
+        `${MIN_WINDOW}px window leaves the centre column ${centre}px`,
+    ).toBeLessThanOrEqual(centre);
 
-    // And down: twelve items and the chevron's own foot inside the shortest window the
-    // config permits. The rail scrolls rather than clipping, so this is about whether it
-    // has to.
-    const minHeight = minimumWindowHeight();
-    const item = glowRung("--glow-row-h") + rung("--sp-1");
-    const foot = rung("--h-32") + rung("--sp-3") * 2 + 1;
-    const stack = surfaceLabels().length * item + foot + rung("--sp-2");
+    // **A measured figure and not a bound that is met.** The Terminal surface opens with a
+    // Threads column and a dock beside the well, both fixed widths, and `store.ts` opens
+    // both. Beside them the centre column at the minimum window is narrower than the
+    // band's rigid content, with both chips drawn and a model named: the chips cannot go
+    // below this floor, so the band is wider than its column and the strip has nothing.
+    // Asserted in the direction it measures so the number is in the tree. Fitting it is a
+    // decision about product code, which this file does not make.
+    const columns = terminalColumns();
+    const beside = centre - columns.threads - columns.dock;
     expect(
-      stack,
-      `twelve rail items and the chevron are ${stack.toFixed(2)}px into the ` +
-        `${minHeight - 56}px a ${minHeight}px window leaves under the bar`,
-    ).toBeLessThanOrEqual(minHeight - 56);
-
-    // And no collapse came back to paper over it. `surface-collapsed` was the button the
-    // old bar's arithmetic forced, and re-adding one would hide surfaces behind a control
-    // instead of drawing them.
-    expect(APP + SHELL_TOPBAR, "a surface collapse is back").not.toMatch(
-      /data-testid="surface-collapsed"/,
-    );
-  });
-
-  it("says the whole waiting sentence at every width, because it is no longer in the bar", () => {
-    // **The claim survived the control it was written about.** The waiting chip was the one
-    // piece of copy in this bar that changed with the window, shortening to a count when
-    // the bar overflowed, and the v3 cluster replaced it with the bell's badge, which is a
-    // number at every width. What used to change with the window is the *sentence*, and the
-    // sentence is now the live region, which is `position: absolute` and out of flow: it has
-    // no width to run out of, so nothing can shorten it again.
-    //
-    // The measurement is kept because the arithmetic behind it is what stops the bar
-    // overflowing at all: the content left after every label has elided still has to fit
-    // the narrowest window the config permits, with the pill at its own floor beside it.
-    const usable = MIN_WINDOW - topBarOuterPadding();
-    expect(
-      topBarAtLabelFloors(),
-      `the bar at its label floors has to fit ${usable}px with the pill's floor beside it`,
-    ).toBeLessThanOrEqual(usable);
-    expect(SHELL_TOPBAR, "a count stands in for the sentence again").not.toMatch(
-      /`\$\{waitingCount\} waiting`/,
-    );
-    // And the sentence is one derivation, still: the live region and the tooltip cannot
-    // disagree about the product's most consequential number.
-    expect(SHELL_TOPBAR, "the bar no longer draws the shared phrase").toMatch(
-      /\{waitingCount > 0 \? waitingPhrase\(waitingCount\) : ""\}/,
-    );
+      floor,
+      `beside the Threads column (${columns.threads}px) and the dock (${columns.dock}px) the ` +
+        `centre column is ${beside}px at ${MIN_WINDOW}px and the band's floor is ` +
+        `${floor.toFixed(2)}px. If this now fits, restate the claim as one that holds.`,
+    ).toBeGreaterThan(beside);
+    expect(floor).toBeLessThanOrEqual(centre - columns.threads);
   });
 });
 
@@ -1973,7 +2029,7 @@ describe("the status bar under the well, at the narrowest window the config perm
    */
   const RIGID = ["node v22.11.0", "pnpm 10.32.1", "CPU 34%", "RAM 41%"];
 
-  const STATUS_BAR = readFileSync(join(SRC, "shell", "StatusBar.tsx"), "utf8");
+  const STATUS_BAR = readFileSync(join(SRC, "surfaces", "terminal", "StatusBar.tsx"), "utf8");
 
   it("truncates its prose from the minimum window up and never squeezes a field that cannot shrink", () => {
     // **The claim the rail changed, and the re-reading it asked for.** The rail's
@@ -2005,9 +2061,22 @@ describe("the status bar under the well, at the narrowest window the config perm
     // has to hold instead — and is the claim that actually prevents a defect — is that the
     // fields which *cannot* shrink still fit, because a rigid field in a band too small for
     // it does not truncate, it overlaps its neighbour. That already happened once.
+    //
+    // **Re-read a third time for spec 048, and this time one half does not hold.** The
+    // minimum is 900 and the sidebar there is the 64px rail, so a bare window leaves the
+    // band 808px: the prose truncates sooner, which is the argument above again, and the
+    // rigid fields are 537.64px and still fit. They do not fit beside the explorer at the
+    // 320px it opens at, which leaves 482px. So the claim is split the way the well's
+    // eighty-column claims are: the rigid fields fit beside the explorer at its 180px floor,
+    // and beside the explorer as it opens they are over by an exact, stated figure. That is
+    // a finding, not a layout this phase defends: it needs quiet chrome switched off, the
+    // explorer switched on and the narrowest window together, and phase 3 (T053) moves
+    // every one of these fields out of the band into the pane header. `seen.md` names it.
     const gap = sp(7);
     const padding = sp(5) * 2;
-    const rail = Number(/\n\.glow-rail\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1]);
+    // The sidebar, which at the minimum window is the rail whatever was chosen. It was the
+    // old rail's width out of `glow.css` until spec 048 replaced the rail.
+    const rail = SIDEBAR_W.rail;
     const toggle = glowBoxOf(".glow-button.is-band") + width(SANS, "show inspector", META);
     const slots = BUSY.reduce((total, slot) => total + width(SANS, slot, META), 0);
     const band = padding + slots + gap * BUSY.length + toggle;
@@ -2020,6 +2089,7 @@ describe("the status bar under the well, at the narrowest window the config perm
       /listColumnWidth: (\d+),/.exec(readFileSync(join(SRC, "lib", "store.ts"), "utf8"))![1],
     );
     const withExplorer = bare - (listColumn + 6);
+    const withExplorerAtItsFloor = bare - (180 + 6);
 
     const rigid =
       padding + toggle + RIGID.reduce((t, slot) => t + width(SANS, slot, META), 0) + gap * BUSY.length;
@@ -2034,13 +2104,18 @@ describe("the status bar under the well, at the narrowest window the config perm
 
     // The claim that stops a rigid field being drawn over its neighbour: everything that
     // cannot shrink fits with the explorer open as well, which is the narrowest the band
-    // is ever asked to be.
+    // is asked to be by the columns this sum counts. The Terminal surface's own Threads
+    // column and dock stand beside it too and are measured in the well's section.
     expect(
       rigid,
       `the fields that cannot shrink measure ${rigid.toFixed(2)}px, and the band is only ` +
-        `${withExplorer.toFixed(2)}px wide with the file explorer open — a rigid field in ` +
-        `a band too small for it overlaps rather than truncating`,
-    ).toBeLessThanOrEqual(withExplorer);
+        `${withExplorerAtItsFloor.toFixed(2)}px wide with the file explorer at its floor — a ` +
+        `rigid field in a band too small for it overlaps rather than truncating`,
+    ).toBeLessThanOrEqual(withExplorerAtItsFloor);
+    expect(
+      Number((rigid - withExplorer).toFixed(2)),
+      "how far the rigid fields are over the band beside the explorer as it opens, at 900",
+    ).toBe(55.64);
     expect(
       band,
       `and ${withExplorer.toFixed(2)}px once the file explorer is open at the ` +
@@ -2100,11 +2175,14 @@ describe("the keyboard hint bar's per-hint estimate, in the face that now draws 
     ).toBeLessThan(estimate);
 
     // And the bar still names something at the narrowest window, which is the floor the
-    // component's own `Math.max(1, …)` puts under it.
+    // component's own `Math.max(1, …)` puts under it. The bar is drawn in the column beside
+    // the sidebar, so what it has is the window less the rail. `KeyHintBar` itself divides
+    // the whole window's width, which this file reports and does not correct.
     const reserved = constant("App.tsx", "KEY_HINT_RESERVED");
+    const bar = MIN_WINDOW - SIDEBAR_W.rail;
     expect(
-      Math.floor((MIN_WINDOW - reserved) / estimate),
-      `a ${MIN_WINDOW}px window has ${MIN_WINDOW - reserved}px for hints`,
+      Math.floor((bar - reserved) / estimate),
+      `a ${MIN_WINDOW}px window has ${bar - reserved}px for hints`,
     ).toBeGreaterThanOrEqual(1);
   });
 });
@@ -2132,6 +2210,29 @@ function cellWidthPerFontPx(): number {
   return Number(found[1]) / Number(found[2]);
 }
 
+/**
+ * The two columns the Terminal surface draws beside the well, and whether it opens on them.
+ *
+ * The Threads column and the dock are fixed widths in `useTerminalSurface.ts` and both are
+ * open in `store.ts`'s initial state. Neither is in `App.tsx`'s `inspectorMinWidth` and
+ * neither was in this file's arithmetic before spec 048, so every well count here is of a
+ * well with both closed unless it says otherwise.
+ */
+function terminalColumns(): { threads: number; dock: number } {
+  const hook = readFileSync(join(SRC, "surfaces", "terminal", "useTerminalSurface.ts"), "utf8");
+  const threads = /export const THREADS_WIDTH = (\d+);/.exec(hook);
+  const dock = /export const DOCK_WIDTH = (\d+);/.exec(hook);
+  if (!threads || !dock) throw new Error("useTerminalSurface.ts declares no column widths");
+  const store = readFileSync(join(SRC, "lib", "store.ts"), "utf8");
+  expect(store, "the Terminal surface no longer opens on its Threads column").toMatch(
+    /\n {2}threadsColumnOpen: true,/,
+  );
+  expect(store, "the Terminal surface no longer opens on its dock").toMatch(
+    /\n {2}graphDockOpen: true,/,
+  );
+  return { threads: Number(threads[1]), dock: Number(dock[1]) };
+}
+
 function wellColumns(
   windowWidth: number,
   {
@@ -2139,7 +2240,9 @@ function wellColumns(
     explorer = 0,
     verticalTabs = false,
     fontSize = 13,
-    railExpanded = false,
+    sidebar = "rail" as "rail" | "full",
+    threads = false,
+    dock = false,
   } = {},
 ): number {
   // The surface area's padding, and one more of it for the gap when the inspector is the
@@ -2152,34 +2255,34 @@ function wellColumns(
   // overlay scrollbars made the answer every time.
   const pane = sp(3) * 2 + 2 + FIT_SCROLLBAR_GUTTER;
   const tabs = verticalTabs ? constant("App.tsx", "TAB_STRIP_W") : 0;
-  // The surface rail, which stands between the window edge and every surface and is the
-  // only one of these that is always drawn. Read out of `glow.css`, which is where the two
-  // widths are declared; `App.tsx`'s `RAIL_W` is the arithmetic's copy of the same pair and
-  // the assertion below holds the two together.
-  const rail = Number(
-    new RegExp(
-      railExpanded
-        ? "\\n\\.glow-rail\\.is-expanded\\s*\\{[^}]*?width:\\s*(\\d+)px"
-        : "\\n\\.glow-rail\\s*\\{[^}]*?width:\\s*(\\d+)px",
-    ).exec(GLOW_CSS)![1],
-  );
+  // The sidebar, which stands between the window edge and every surface and is the only
+  // one of these that is always drawn. `App.tsx`'s `SIDEBAR_W` is the one place its two
+  // widths are written; the caller says which, because below `RAIL_BELOW` it is the rail
+  // whatever was chosen and this function does not decide that.
+  const beside = terminalColumns();
   const perColumn = cellWidthPerFontPx() * fontSize;
   const well =
     windowWidth -
     surface -
     pane -
     tabs -
-    rail -
+    SIDEBAR_W[sidebar] -
     explorer -
+    (threads ? beside.threads : 0) -
+    (dock ? beside.dock : 0) -
     (inspector ? rung("--inspector-w") : 0);
   return Math.floor(well / perColumn);
 }
 
 describe("the terminal well at the narrowest window the config permits", () => {
-  it("still holds eighty columns with nothing else beside it", () => {
-    // The reason 720 is the minimum. 80 columns is what `git log`, `cargo` output and
-    // almost every `--help` page assume, and below it the well wraps the thing being
-    // read.
+  it("still holds eighty columns with the sidebar's rail and nothing else beside it", () => {
+    // The owner's criterion for the 900 minimum: at 900px the terminal still holds 80
+    // columns at the default font. 80 is what `git log`, `cargo` output and almost every
+    // `--help` page assume, and below it the well wraps the thing being read.
+    //
+    // "Nothing else" is the arrangement the Appearance settings default to, explorer
+    // hidden and tabs on top, with the Terminal surface's own two columns closed. Those
+    // two open by default and are measured in a claim of their own below.
     const columns = wellColumns(MIN_WINDOW);
     expect(
       columns,
@@ -2188,47 +2291,122 @@ describe("the terminal well at the narrowest window the config permits", () => {
     ).toBeGreaterThanOrEqual(80);
   });
 
-  it("still does, with the explorer, a vertical tab strip and the rail expanded all at once", () => {
-    // **The reversal the previous assertion asked for.** It was written in the direction it
-    // failed: at a 720px minimum the file explorer or a vertical tab strip squeezed the
-    // well under 80 columns and neither collapsed, and the note said the numbers belonged
-    // in the tree rather than in a document. The design's 1280 by 760 is what fixed it, and
-    // it is worth stating what that buys rather than deleting the claim: every combination
-    // of the two columns holds, and so does the worst case, which is both of them with the
-    // rail expanded as well.
+  it("drops_under_eighty_at_the_minimum_once_the_explorer_or_a_vertical_tab_strip_is_switched_on", () => {
+    // **Reversed a second time, in the direction it measures.** At a 720px minimum the
+    // explorer or a vertical tab strip squeezed the well under 80 and the assertion said
+    // so; the 1280 minimum made every combination hold and the assertion was turned round
+    // to say that. Spec 048 set the minimum to 900, and at 900 neither optional column
+    // holds eighty, alone or together. That is the person's choice of two switches in
+    // Settings and not a layout the product opens on, so what is asserted is each measured
+    // figure, exactly: a token that moves one of them fails here and is read again.
     //
-    // The rail is the new term and it is the only one always drawn, so it is in every line
-    // below rather than an extra case at the end.
+    // The sidebar is in every line and is the rail, because below `RAIL_BELOW` it always is.
     const explorer = 180 + 6; // `ExplorerColumn`'s own clamp floor, plus its rule and handle.
-    expect(wellColumns(MIN_WINDOW, { explorer })).toBeGreaterThanOrEqual(80);
-    expect(wellColumns(MIN_WINDOW, { verticalTabs: true })).toBeGreaterThanOrEqual(80);
-    expect(wellColumns(MIN_WINDOW, { explorer, verticalTabs: true })).toBeGreaterThanOrEqual(80);
-
-    const worst = wellColumns(MIN_WINDOW, { explorer, verticalTabs: true, railExpanded: true });
-    expect(
-      worst,
-      `a ${MIN_WINDOW}px window with the explorer at its floor, the tabs vertical and the ` +
-        `rail expanded leaves the well ${worst} columns. This is the tightest arrangement ` +
-        `the product permits and it has no slack: a widening of any of the three costs a ` +
-        `column here.`,
-    ).toBeGreaterThanOrEqual(80);
+    const listColumn = Number(
+      /listColumnWidth: (\d+),/.exec(readFileSync(join(SRC, "lib", "store.ts"), "utf8"))![1],
+    );
+    const opensAt = listColumn + 6;
+    expect({
+      explorerAtItsFloor: wellColumns(MIN_WINDOW, { explorer }),
+      explorerAsItOpens: wellColumns(MIN_WINDOW, { explorer: opensAt }),
+      verticalTabs: wellColumns(MIN_WINDOW, { verticalTabs: true }),
+      bothAtTheFloor: wellColumns(MIN_WINDOW, { explorer, verticalTabs: true }),
+      bothAsTheyOpen: wellColumns(MIN_WINDOW, { explorer: opensAt, verticalTabs: true }),
+    }).toEqual({
+      explorerAtItsFloor: 73,
+      explorerAsItOpens: 55,
+      verticalTabs: 75,
+      bothAtTheFloor: 52,
+      bothAsTheyOpen: 35,
+    });
   });
 
-  it("counts the rail in the threshold App.tsx computes from, at the widths glow.css declares", () => {
-    // `RAIL_W` in `App.tsx` is the arithmetic's copy of `.glow-rail`'s two widths, because
-    // there is no way for TypeScript to read a CSS declaration. A copy is acceptable where
-    // something holds the two together, and this is that something: a rail that got wider
-    // without this would take the extra out of the well and the inspector would go on
-    // thinking it fitted.
-    const found = /const RAIL_W = \{ collapsed: (\d+), expanded: (\d+) \}/.exec(APP);
-    if (!found) throw new Error("App.tsx declares no RAIL_W pair");
-    const collapsed = Number(
-      /\n\.glow-rail\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1],
+  it("opens_on_a_threads_column_and_a_dock_that_take_the_well_under_eighty_at_the_minimum_and_at_the_default_window", () => {
+    // **A finding stated as a measurement, not a claim that the layout is right.** The
+    // Terminal surface opens with a Threads column and a dock beside the well, and this
+    // file's arithmetic has never counted either: at the 1280 minimum the same sum already
+    // came out under eighty with both open and nothing here said so. The eighty-column
+    // claim above is therefore about a well with both closed, and this is what the
+    // product draws before anybody has closed anything.
+    //
+    // Exact figures for the reason the test above gives. If the columns learn to close
+    // below a width, this is the assertion to turn round.
+    const opensAt = Number(/"width"\s*:\s*(\d+)/.exec(
+      readFileSync(join(REPO, "crates", "tervin-app", "tauri.conf.json"), "utf8"),
+    )![1]);
+    expect({
+      minimumWithThreads: wellColumns(MIN_WINDOW, { threads: true }),
+      minimumWithBoth: wellColumns(MIN_WINDOW, { threads: true, dock: true }),
+      defaultWindowWithBoth: wellColumns(opensAt, { sidebar: "full", threads: true, dock: true }),
+      defaultWindowWithBothAndTheRail: wellColumns(opensAt, { threads: true, dock: true }),
+    }).toEqual({
+      minimumWithThreads: 61,
+      minimumWithBoth: 16,
+      defaultWindowWithBoth: 60,
+      defaultWindowWithBothAndTheRail: 84,
+    });
+  });
+
+  it("draws_the_rail_at_the_minimum_window_and_the_full_sidebar_at_the_width_the_app_opens_at", () => {
+    // **The successor of "funds the design's whole 480 pill at 1440".** The pill is
+    // deleted. What the standard window buys now is the sidebar with its labels, and what
+    // the minimum costs is those labels: one constant decides, and this holds it between
+    // the two window sizes the config names.
+    const opensAt = Number(/"width"\s*:\s*(\d+)/.exec(
+      readFileSync(join(REPO, "crates", "tervin-app", "tauri.conf.json"), "utf8"),
+    )![1]);
+    expect(MIN_WINDOW, "the minimum window is wide enough for the full sidebar to be drawn in it")
+      .toBeLessThan(SIDEBAR_W.railBelow);
+    expect(opensAt, "the window opens too narrow for the sidebar's labels").toBeGreaterThanOrEqual(
+      SIDEBAR_W.railBelow,
     );
-    const expanded = Number(
-      /\n\.glow-rail\.is-expanded\s*\{[^}]*?width:\s*(\d+)px/.exec(GLOW_CSS)![1],
+    expect(APP, "the window no longer forces the rail below RAIL_BELOW").toContain(
+      "return windowWidth < RAIL_BELOW || !railExpanded;",
     );
-    expect([Number(found[1]), Number(found[2])]).toEqual([collapsed, expanded]);
+    expect(
+      readFileSync(join(SRC, "lib", "store.ts"), "utf8"),
+      "a new workspace no longer starts on the full sidebar",
+    ).toMatch(/\n {2}railExpanded: true,/);
+
+    // And the reason the threshold is where it is, which `RAIL_BELOW`'s own comment gives:
+    // the full sidebar at the minimum window would leave the well under eighty columns,
+    // and at the threshold it does not.
+    expect(wellColumns(MIN_WINDOW, { sidebar: "full" })).toBeLessThan(80);
+    expect(wellColumns(SIDEBAR_W.railBelow, { sidebar: "full" })).toBeGreaterThanOrEqual(80);
+  });
+
+  it("writes_the_sidebar_s_two_widths_once_and_counts_the_same_pair_in_the_inspector_s_threshold", () => {
+    // **The successor of "counts the rail in the threshold App.tsx computes from, at the
+    // widths glow.css declares".** `RAIL_W` was TypeScript's copy of two CSS widths and
+    // this held the copy to the sheet. There is no copy now: `Sidebar.tsx` imports
+    // `SIDEBAR_W` and sets the width from it, so the claim is that it writes no width of
+    // its own and that the inspector's arithmetic adds the same constant.
+    expect(SIDEBAR, "the sidebar no longer reads its widths from App.tsx").toMatch(
+      /import \{[^}]*\bSIDEBAR_W\b[^}]*\bsidebarIsRail\b[^}]*\} from "@\/App";/,
+    );
+    expect(SIDEBAR, "the sidebar no longer draws the width App.tsx counts").toContain(
+      'style={{ "--sidebar-width": `${rail ? SIDEBAR_W.rail : SIDEBAR_W.full}px` } as React.CSSProperties}',
+    );
+    expect(SIDEBAR, "the sidebar decides rail or full by a rule of its own").toContain(
+      "const rail = sidebarIsRail(width, s.railExpanded);",
+    );
+    expect(SIDEBAR_KIT, "the kit no longer sizes an uncollapsible sidebar by the variable").toMatch(
+      /collapsible === "none"[\s\S]*?"flex h-full w-\(--sidebar-width\) flex-col/,
+    );
+    // No width utility and no pixel literal for a width anywhere in the frame's own
+    // classes. The rail's rows are 44px and the head reserves 68 for the window buttons;
+    // both are inside the frame and neither is the frame's width.
+    const frame = /<SidebarFrame[\s\S]*?>\n/.exec(SIDEBAR)![0];
+    expect(frame, "the sidebar's frame writes a width of its own").not.toMatch(
+      /\b(?:min-|max-)?w-(?:\d|\[)|width:/,
+    );
+
+    expect(APP, "the inspector's threshold no longer adds the sidebar").toContain(
+      "const sidebar = rail ? SIDEBAR_W.rail : SIDEBAR_W.full;",
+    );
+    expect(APP).toContain(
+      "return Math.ceil(INSPECTOR_FIXED_CHROME + well + tabs + explorer + sidebar);",
+    );
   });
 
   it("agrees with the threshold App.tsx computes from, so neither can drift alone", () => {

@@ -1,4 +1,8 @@
+import { lazy } from "react";
 import { BlocksPanel } from "../../components/BlocksPanel";
+import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { useWorkspace, type HistoryView } from "../../lib/store";
+import { t } from "../../lib/strings";
 import { PromptHistory } from "../../components/PromptHistory";
 import { Button } from "../../design/glow/Button";
 import { Chip } from "../../design/glow/Chip";
@@ -6,12 +10,57 @@ import { Empty } from "../../design/glow/Empty";
 import { Field } from "../../design/glow/Field";
 import { Panel } from "../../design/glow/Panel";
 import { Pill } from "../../design/glow/Pill";
-import { Segmented } from "../../design/glow/Segmented";
 import { Select } from "../../design/glow/Select";
 import { PromptsAbout } from "./PromptsAbout";
 import { useHistory } from "./useHistory";
 
+/**
+ * Runs and the Ledger, which were surfaces of their own until spec 048 and are views of
+ * this one. Lazy, as they were, and unchanged: each reads the commands it read before
+ * (`run_list` and `run_trace`; `ledger_recent` and `ledger_verify`).
+ */
+const RunsSurface = lazy(() =>
+  import("../runs/RunsSurface").then((m) => ({ default: m.RunsSurface })),
+);
+const LedgerSurface = lazy(() =>
+  import("../ledger/LedgerSurface").then((m) => ({ default: m.LedgerSurface })),
+);
+
+/** The three views the tabs name. Prompt search is the fourth and opens from the palette. */
+const VIEWS = ["commands", "runs", "decisions"] as const;
+
+/**
+ * History: what ran, what was launched, and what was decided, in one place.
+ *
+ * Which view is showing is in the store, because routes outside this surface open one of
+ * them: the palette's rows, and the empty states that used to name the Ledger.
+ */
 export function HistorySurface() {
+  const view = useWorkspace((s) => s.historyView);
+  const show = useWorkspace((s) => s.showHistory);
+  return (
+    <div className="col grow" style={{ minWidth: 0, minHeight: 0, gap: "var(--sp-4)" }}>
+      <Tabs value={view} onValueChange={(next) => show(next as HistoryView)} style={{ flex: "none" }}>
+        <TabsList className="tv" aria-label={t("history.view.label")}>
+          {VIEWS.map((id) => (
+            <TabsTrigger key={id} value={id}>
+              {t(`history.view.${id}`)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      {view === "runs" ? (
+        <RunsSurface />
+      ) : view === "decisions" ? (
+        <LedgerSurface />
+      ) : (
+        <HistoryCommands prompts={view === "prompts"} />
+      )}
+    </div>
+  );
+}
+
+function HistoryCommands({ prompts }: { prompts: boolean }) {
   const history = useHistory();
   return (
     <div className="history-surface col grow">
@@ -21,9 +70,8 @@ export function HistorySurface() {
           <h1 className="surface-title">{history.title}</h1>
           <p className="surface-line">{history.line}</p>
         </div>
-        <Segmented options={history.viewOptions} value={history.view} onChange={history.setView} />
       </div>
-      {history.view === "prompts" ? (
+      {prompts ? (
         <Panel className="history-prompts col grow">
           <div className="history-list grow"><PromptHistory /></div>
           <PromptsAbout />

@@ -30,17 +30,15 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, type RenderResult } from "@testing-library/react";
+import { cleanup, render, type RenderResult } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "../lib/store";
 import { CHROMES, applyChrome } from "../design/themes";
 import { formatChord } from "../lib/keymap";
-import { Bell } from "../shell/Bell";
 import { ApprovalSheet } from "./ApprovalSheet";
 import { CommandHistory } from "./CommandHistory";
-import { CommandPalette } from "./CommandPalette";
 import { DirectoryJump } from "./DirectoryJump";
 import { KeyReference } from "./KeyReference";
 import { PasteHistory } from "./PasteHistory";
@@ -195,7 +193,9 @@ afterEach(() => {
 const OVERLAYS: Array<
   [name: string, element: React.ReactNode, open?: (view: RenderResult) => void]
 > = [
-  ["command palette", <CommandPalette key="p" onNewPane={() => {}} />],
+  // The command palette left this list in spec 048 phase 2. It is drawn on the stock
+  // Dialog now (`components/ui/command.tsx`), in the new system's tokens, so it has no
+  // `.overlay-surface` to hold to this recipe; `palette.dom.test.tsx` holds what it draws.
   ["approval sheet", <ApprovalSheet key="a" />],
   ["saved commands", <SavedCommands key="v" />],
   ["command history", <CommandHistory key="h" />],
@@ -204,17 +204,9 @@ const OVERLAYS: Array<
   ["universal search", <UniversalSearch key="u" />],
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
-  [
-    // The application menu was here until the v3 cluster; its rows are the identity's
-    // menu now, and that sheet is the Glow `Kebab`'s own surface rather than this
-    // recipe's. What replaces it in this list is the other popover the top bar opens.
-    "notifications",
-    <Bell key="m" />,
-    // `fireEvent` rather than a bare `.click()`: React 19 flushes a state update
-    // inside `act`, and a raw DOM click leaves the card unrendered when the line
-    // below reads for it.
-    (view) => fireEvent.click(view.getByTestId("bell")),
-  ],
+  // The bell's panel was the last entry until spec 048 phase 2 deleted the bell with the
+  // top bar: what it listed is the sidebar's waiting slot and problem row, neither of
+  // which is a card over a scrim.
 ];
 
 /** Mount one overlay with a chrome applied, exactly as `App` applies it. */
@@ -413,7 +405,8 @@ describe("the header the redesign gives every picker", () => {
    * pass on a palette that had grown a magnifier.
    */
   const HEADED: Array<[name: string, element: React.ReactNode, mark: string]> = [
-    ["command palette", <CommandPalette key="p" onNewPane={() => {}} />, "❯"],
+    // The palette opened with `❯` until spec 048 phase 2 drew it as the design does, with
+    // a magnifier in the stock command field; `palette.dom.test.tsx` holds that header.
     ["directory jump", <DirectoryJump key="d" />, "cd"],
   ];
 

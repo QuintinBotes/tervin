@@ -373,12 +373,15 @@ describe("what a screen reader can reach in the workspace", () => {
       // own change rather than a gap in the sweep. It replaced a status rail that ran along
       // the bottom of the *window* and was therefore on screen from everywhere, saying
       // `zsh · proj` about a pane nobody was looking at; it is drawn under the terminal
-      // well now, so on the other eleven surfaces there is no workspace-status region and a
+      // well now, so on the other surfaces there is no workspace-status region and a
       // check for one would be asking for a landmark the product deliberately does not
       // draw.
+      //
+      // **There is no command bar on this list since spec 048 phase 2 removed it.** The
+      // sidebar is the one navigation, and every control the bar held is in it, in the
+      // More menu or in the Terminal surface, each swept as part of the region it is in.
       const zones: [string, HTMLElement][] = [
-        ["the command bar", namedRegion("banner", "Command bar")],
-        ["the surface rail", namedRegion("navigation", "Surfaces")],
+        ["the sidebar", namedRegion("navigation", "Places")],
         ["the toast host", namedRegion("log", "Notices")],
         [`the ${surface} surface`, namedRegion("main", "Surface")],
         ...(surface === "terminal"
@@ -488,17 +491,17 @@ describe("what a screen reader can reach in the workspace", () => {
     expect(region!.getAttribute("aria-live")).toBe("polite");
     expect(region!.getAttribute("role")).toBe("status");
     expect(region!.textContent).toBe("");
-    // And there is nothing on screen saying otherwise: the bell's badge is absent while
-    // nothing is waiting, which is what makes a badge worth reading when it appears.
-    expect(queryByTestId("bell-badge")).toBeNull();
+    // And what is on screen says the same: the waiting slot is quiet, in words, which is
+    // what makes the block worth reading when it appears. The bell's badge held this
+    // until spec 048 phase 2 replaced the bell with the slot.
+    expect(queryByTestId("waiting-slot")!.textContent).toBe("Nothing is waiting on you");
 
     act(() => useWorkspace.setState({ threads: { thr_waiting: waitingThread() } }));
 
-    // The same count in both, because they are one derivation over one store. The region
-    // says the sentence and the badge says the number: a badge announcing "1 agent
-    // waiting on you" beside a region saying it would be the same claim read twice.
-    expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent waiting on you");
-    expect(queryByTestId("bell-badge")!.textContent).toBe("1");
+    // The same sentence in both, because they are one derivation over one store: the
+    // region speaks what the slot draws, word for word.
+    expect(queryByTestId("waiting-announcement")!.textContent).toBe("1 agent is waiting on you");
+    expect(queryByTestId("waiting-sentence")!.textContent).toBe("1 agent is waiting on you");
 
     act(() => useWorkspace.setState({ threads: {} }));
     expect(queryByTestId("waiting-announcement")!.textContent).toBe("");
@@ -745,28 +748,27 @@ describe("what a screen reader can reach in the workspace", () => {
     await mountApp();
     fillTheWorkspace();
 
-    // The surface rail, not the command bar and no longer the footer dock: the v3 shell
-    // draws all twelve surfaces down the left edge and the badges went with them. What is
-    // asserted is unchanged through both moves, which is the point of checking it here
-    // rather than in a snapshot.
+    // The sidebar, which is where the one count left beside a place is drawn. What is
+    // asserted is unchanged through the footer dock, the rail and now the sidebar, which
+    // is the point of checking it here rather than in a snapshot.
     //
-    // The rail draws its labels only when it is expanded, and the accessible name is there
-    // either way: that is what makes a collapsed rail answerable at all, and it is why this
-    // reads names rather than text.
-    const rail = namedRegion("navigation", "Surfaces");
+    // The sidebar draws its labels only at its full width, and the accessible name is
+    // there either way: that is what makes the icon rail answerable at all, and it is why
+    // this reads names rather than text.
+    const rail = namedRegion("navigation", "Places");
     const named = (name: string) => within(rail).queryAllByRole("button", { name });
     // "Review, 3 changed files" rather than "Review 3", which is a number next to a
     // word and could be anything. The tooltip and the name come from one derivation,
     // so a pointer and a screen reader are told the same thing.
     expect(named("Review, 3 changed files")).toHaveLength(1);
-    // Agents rather than questions, because the badge sits beside the surface's name and
-    // that surface's table has one row per agent. One of the two Threads here is waiting
-    // and one is working, and the one decision they hold between them is counted in the
-    // inbox's own heading instead, which says decisions in as many words.
-    expect(named("Agents, 1 agent waiting on you")).toHaveLength(1);
-    // And a surface with nothing to count is named by its label alone: no Thread here
-    // has proposed a plan, so the Specs button carries no number to explain.
-    expect(named("Specs")).toHaveLength(1);
+    // Agents carries no count of its own since spec 048 phase 2: one of the two Threads
+    // here is waiting, and the waiting slot above the places says so in a sentence, as
+    // agents and not as questions. A second count beside the label would be two answers
+    // to one question.
+    expect(named("Agents")).toHaveLength(1);
+    expect(within(rail).getByTestId("waiting-sentence").textContent).toBe("1 agent is waiting on you");
+    // And a place with nothing to count is named by its label alone.
+    expect(named("Board")).toHaveLength(1);
   });
 });
 
@@ -955,8 +957,11 @@ describe("what a screen reader can reach in an overlay", () => {
     // `.overlay-surface` in a comment explaining that it is *not* one, and a substring
     // search reads that as a dialog — which is the whole panel column swept as an
     // overlay, and a claim about names that quietly became a claim about somewhere else.
+    //
+    // Or the stock dialog, which the command palette is drawn on since spec 048 phase 2:
+    // it wears neither class and is a dialog all the same.
     const drawsACard = (source: string) =>
-      /className="[^"]*overlay-(?:scrim|surface)/.test(source);
+      /className="[^"]*overlay-(?:scrim|surface)|<CommandDialog\b/.test(source);
 
     const dialogs = new Set(rendered.filter((c) => drawsACard(sourceOf(c))));
     const covered = new Set(OVERLAYS.map(([component]) => component));

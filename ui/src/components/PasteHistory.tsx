@@ -147,7 +147,7 @@ export function PasteHistory() {
               {!keeping ? (
                 <>
                   Paste history is switched off in Settings, so nothing is being kept.{" "}
-                  <Shortcut action="settings.open" otherwise="Settings in the top bar" />{" "}
+                  <Shortcut action="settings.open" otherwise="Settings, under More in the sidebar," />{" "}
                   opens the setting that switches it back on.
                 </>
               ) : query ? (

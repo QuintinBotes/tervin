@@ -42,8 +42,15 @@ and "~30% of the window"; those are argument rather than specification.
 
 **Where the components are, and which test holds which claim below.** Three chromes ship, Glow is
 the one `DEFAULT_CHROME_ID` names, and the vocabulary a new surface is built out of is the Glow
-library under [`ui/src/design/glow/`](../ui/src/design/glow/): twelve primitives and twelve
-composites, each documented control by control in [`COMPONENTS.md`](./COMPONENTS.md). No single scan
+library under [`ui/src/design/glow/`](../ui/src/design/glow/): twelve primitives and ten
+composites, each documented control by control in [`COMPONENTS.md`](./COMPONENTS.md). There were
+twelve composites until spec 048 phase 2 deleted the top bar and the rail with the frame they drew.
+**That spec is redrawing the interface on shadcn/ui, on Base UI with Tailwind v4, and until its
+phase 8 the two systems sit side by side.** The redrawn folders are the ones
+`ui/src/design/redrawn.ts` lists, `components/ui`, `design/tervin` and `shell`, and the frame is
+the first thing redrawn: this document's Geometry, Layout and Interaction sections describe the
+sidebar where they used to describe a top bar and a rail, and everything else here is still the
+Glow system the surfaces are drawn in. No single scan
 holds this document. The colour table, the type scale, the height rungs, the corner rungs, the
 chrome heights and the motion table are read back out of the code by
 [`design-doc.test.ts`](../ui/src/design/design-doc.test.ts), cell by cell against what `applyChrome`
@@ -285,7 +292,7 @@ enumerated glass surfaces because glass is a material rather than a state.
 nav underline, a 2px left border on a selected row, a 1px button outline, a prompt glyph, a fill on
 a control no larger across than 44px, and the far stop of the mark's own gradient. 44 is the rung the design gives
 its primary action, the one control a person is meant to aim at, and above it there is only the
-command bar's 56: an accent-filled bar is a tinted region rather than a control. The bound was 30 for
+56 rung, which was the command bar's until spec 048 phase 2 removed that bar: an accent-filled bar is a tinted region rather than a control. The bound was 30 for
 as long as 30 was the top of the button set, and `accent.test.ts` measures it, resolving each fill
 site through the height rungs rather than reading a number off the rule. The rule is about the token,
 `#625CFF`, and not about the colour: it said *teal* through two accents. The exception is `.file-link`, the
@@ -295,8 +302,8 @@ seen on disk, which are the rows that leave the surface they are drawn on; the a
 exception everybody copies.
 
 **Green, amber and red are states and never emphasis.** They appear as a 6px dot, a chip's 1px outline
-with its label in the same colour, a tone utility on a word, the outlined danger button, and the
-bell's badge, and nowhere else. They fill nothing larger than a dot; a pending approval's amber
+with its label in the same colour, a tone utility on a word and the outlined danger button, and
+nowhere else. The bell's badge was the fifth until spec 048 phase 2 removed the bell. They fill nothing larger than a dot; a pending approval's amber
 *block* is filled from `--amber-bg`, a tint token of its own, so the state colour never becomes a
 field.
 
@@ -307,13 +314,13 @@ under Paper it is not there at all. Eleven of them shipped. `design/accent.test.
 token in a border position anywhere in the product, the one exception being the scrollbar thumb's
 3px `--bg` border, which is padding rather than a line.
 
-**The top bar has no fill and the status bar does.** The bar sits on `--bg` with a `--line` rule along
-its bottom edge; the 28px band under the terminal well is painted `--panel2` with a `--line` rule
-along its top. The band is a floor and the bar is not a ceiling, which is written in the zones
-section of `base.css` because the obvious tidy is to give them the same treatment. Neither rule lives
-in that sheet any more: the bar is `.glow-topbar` and the band writes its two halves at its own call
-site, so what is there is the argument, and `app.zones.dom.test.tsx` reads it back off the two
-elements that draw it.
+**The status bar has a fill, and the sidebar's is not a chrome's.** The 28px band under the terminal
+well is painted `--panel2` with a `--line` rule along its top: the band is a floor. The top bar sat
+on `--bg` with a `--line` rule along its bottom edge, a bar that was not a ceiling, and it was
+removed by spec 048 phase 2. What stands at the window's edge now is the sidebar, which is drawn
+from the redesign's own tokens in `ui/src/design/theme.css`, `--sidebar` and the ones beside it,
+rather than from the three chromes this section tabulates. `app.zones.dom.test.tsx` is where the
+band's fill and rule were read back off the element that draws them.
 
 **The window is opaque and nothing behind it is blurred.** Both are Warp appearance settings and both
 arrive through one door: tauri's window effects need a transparent window, and `transparent` on
@@ -383,10 +390,10 @@ and never exceeds it. The mark is one of the three elements `design/live.ts` all
 accent at rest, beside the primary button and the criteria bar, because the mark is an identity
 rather than a state.
 
-**The mark is drawn in two places in the window.** The lockup at the left of the top bar, at **32**,
-which is the lockup's own `--h-32`, with the product's name beside it; and the identity menu's
-footer, at **16**, beside the version readout, so a person building from source finds the glyph and
-the number on one line. Outside the window the same two bars are the menu bar's template image,
+**The mark is drawn in one place in the window**, the sidebar's head: at **20** beside the word
+"Tervin" at the sidebar's full width, and at **28** alone in the 64px rail, where it carries the
+name the word carried. It was drawn in two until spec 048 phase 2, at 32 in the top bar's lockup
+and at 16 in the identity menu's footer, and both went with the top bar. Outside the window the same two bars are the menu bar's template image,
 `menu_bar::mark_rgba` in `crates/tervin-app/src/macos.rs`, alpha only and without the tile, because
 macOS paints a template image in the menu bar's own colour.
 
@@ -639,7 +646,7 @@ back out of the stylesheet.
 The 22px rung is drawn once per surface, by `.surface-title`, and it is not the 16px rung moved up:
 that one stays where it is, for a dialog's heading and the query line in a picker. A card's heading
 is read after the card has appeared and is already the largest thing inside it, while the surface
-title's job is to say which of the twelve surfaces you are on, so one rung serving both would set a
+title's job is to say which surface you are on, so one rung serving both would set a
 dialog's heading at the size of the surface behind it. It is 600, from the 500 it shipped
 at: at 500 the largest text on the page was no heavier than the body under it, which reads as a
 caption that happens to be big, and every other heading role is 600 with the size to separate them.
@@ -716,7 +723,7 @@ list**, kept by name because it is the panel padding.
 
 Controls are **20 / 28 / 32 / 36 / 44 / 56** px tall and there is no seventh: a state chip, a filter
 chip, an inline button and a tab, a form control, the search pill and the primary action, and the
-command bar. One set shared by the three chromes, because the geometry is global: a control that
+command bar, which spec 048 phase 2 removed, so the sixth rung no longer has a band of its own in the frame. One set shared by the three chromes, because the geometry is global: a control that
 changed height with the chrome would make a screenshot under one of them stop describing the other
 two. [`COMPONENTS.md`](./COMPONENTS.md) has the role for each rung and every component pinned to it.
 
@@ -728,9 +735,9 @@ left to hold and both families are on the one scale. What the split protected is
 the whole of the sentence above: a system acquires a seventh button height the way it acquired a
 fifth, one correct call site at a time.
 
-Chrome: top bar **56**, tab strip **36**, panel header **38**, status bar **28**, keyboard hint bar
-**32**. The bar carries the 44px search pill, which is the one control in it meant to
-be aimed at, and the rest is 32px chips with 12px above and below. The tab strip is the second band
+Chrome: tab strip **36**, panel header **38**, status bar **28**, keyboard hint bar
+**32**. There is no top bar. Its 56px band, which carried the 44px search pill and 32px chips, was
+removed by spec 048 phase 2, and Search is a row at the sidebar's foot. The tab strip is a band
 that is exactly a rung and reads it: the design draws a 36px tab filling a 36px strip with no
 shoulder above or below, so the band has one control in it and that control is the band. It was 29,
 which was never its own number — it was the pane header's, carried here while the two were the ends
@@ -741,30 +748,47 @@ tokens. The hint bar is the last thing in the surface's own column when it is as
 its own content: a 28px inline control with 2px above and below to keep it off the hairline at each
 edge.
 
-**The surface rail is a width rather than a height**, at **64** collapsed and **220** expanded with nothing between.
-64 is a 24px icon in a 48px hit target with 20px either side, which is the narrowest a target can be
-and still be aimed at without care; 220 is what fits the longest surface name, its badge and the air
-the design draws, with no label ever wrapping. A rail that could be any width in between is a rail
-that has to decide what to truncate, and the answer to that is always wrong for one label. The
-chevron that moves it is pinned to the rail's bottom edge and the preference persists. **There is no
-rail footer beyond that chevron**: the twelve surfaces are the whole of the column, and a status
-line at its foot is the band that the shell deliberately no longer has.
+**The sidebar is a width rather than a height**, at **64** as a rail and **256** at full width, with nothing between.
+Both are `SIDEBAR_W` in `App.tsx`, which `shell/Sidebar.tsx` draws from and the inspector's
+arithmetic reads. It is the rail below **1000** of window width whatever was chosen, `RAIL_BELOW`,
+and at any width where the person chose it. 1000 is the brief's own figure, and the reason under
+it is the well: at 900, the narrowest window, the full sidebar would leave the well under eighty
+columns at the default font. A sidebar that could be any width in between is one that has to
+decide what to truncate, and the answer to that is always wrong for one label. There is no chevron:
+the choice is a row in the palette, and the preference persists as `railExpanded`, which defaults
+to the full width.
+
+**Top to bottom the sidebar is six things.** The head, which is the window's drag region, the
+mark and the word "Tervin". The waiting slot, which is present on every surface and says "Nothing
+is waiting on you" as a quiet outlined row, or is a solid block in the attention colour with a
+pause glyph, the count as a sentence and one row per agent. The four places, Terminal, Board,
+Agents and Review, at 32px a row, and 44 by 36 as icons in the rail. The problem row, which is
+absent until there is a problem: a daemon the window can no longer reach, log errors nobody has
+seen, a remote session that ended. Search, which opens the palette and shows the chord bound to
+it. And More, a menu holding History, Diagnostics and Settings, then the keyboard reference, the
+three links that leave the window, the version and the git identity. **The attention colour,
+`--attention`, is read by the waiting components and by nothing else**, which
+`design/tailwind-usage.test.ts` holds over every file in `ui/src`: a colour that means "this is
+waiting on you" and is also used for emphasis means nothing. The colour is never the statement
+either; the glyph and the sentence are.
 
 **The status rail that ran along the bottom of the window is gone, and the dock inside it with it.**
-It was 42, which was exactly the dock's own height, and both are replaced: the navigation by the rail
-alone since the top bar's tab row was removed on 2026-11-14, the facts by the 28px status bar under the well, where they sit under the pane they
+It was 42, which was exactly the dock's own height, and both are replaced: the navigation by the
+sidebar alone, since the top bar's tab row was removed on 2026-11-14 and the top bar by spec 048
+phase 2, and the facts by the 28px status bar under the well, where they sit under the pane they
 describe rather than under a surface that may not be showing it.
 
-**The rail draws six and folds six, and the chrome is quiet by default.** Both are departures from
-the v3 design, which draws twelve rail items, a tab row and every readout, and both were asked for
-by the owner on 2026-11-14 rather than derived from it. The rail's six are Terminal, Board, Agents,
-Specs, Review and Settings; the other six open in place under a More disclosure at the item height,
-which still draws a folded surface while you are on it and carries a folded surface's badge while
-it is closed. Quiet chrome, a switch under Settings → Appearance, hides the token line and a daemon
-dot that is not red in the top bar, and the tool versions, model, cost, disclosure level and machine
-load in the status bar. It hides readouts only: nothing waiting on you, no fault, no live region and
-no control. How either looks in the real window has not been observed; both were built against the
-dom tests.
+**The sidebar draws four places and a menu of three, and the chrome is quiet by default.** The
+brief for spec 048 asks for a window where the terminal is the main thing and everything else is
+one step away, and this is that count: twelve surfaces became eight, of which Usage is not built
+and is hidden until it is, so seven can be opened. The four are Terminal, Board, Agents and Review;
+History, Diagnostics and Settings are in the More menu, and More carries the current-place mark
+while it is closed over the place you are on. Quiet chrome, a switch under Settings → Appearance,
+hides the token line and the daemon dot in the sidebar's foot, and the tool versions, model, cost,
+disclosure level and machine load in the status bar. It hides readouts only: nothing waiting on
+you, no fault, no live region and no control. A lost daemon is the problem row's and no setting
+hides it. How any of this looks in the real window has not been observed; it was built against
+the dom tests.
 
 **The terminal grid starts at the well's own 16px inset, plus the Block card's 3px accent bar.** The
 design draws a column of per-line received-at times down the leading edge of a Block's body, and
@@ -793,7 +817,7 @@ tree is
 list docks above it instead. Paper Chrome names both numbers without saying which axis either is
 spent on, and the argument for the reading taken is at `--review-tree-w` in `base.css`.
 
-The surface area between the bar and the rail is inset **14** and separates the zones inside it by
+The surface area beside the sidebar is inset **14** and separates the zones inside it by
 the same **14**, so the gutter beside the terminal reads like the gutter around it. 14 is a rung on
 the scale above and is deliberately not one of the `--sp-N` names: it is chrome geometry, and it is
 what the collapse thresholds are measured from.
@@ -828,7 +852,7 @@ the composer's `border-top` below. Each edge drawn once, by the chrome side of i
 design does. `--tervin-well-line` did not leave with the border — it is the well's boundary with the
 chrome wherever one is drawn, and four readers still draw one: `.command-echo`, `.ansi-swatch`,
 and the palette editors in `ThemeEditor.tsx` and Settings' appearance page. The two
-marks that *were* borders on this box are inset rings now, for the reason the bell's already was: a
+marks that *were* borders on this box are inset rings now, for the reason the pane bell's already was: a
 border changes the box xterm measures its grid from, so a mark that came and went would reflow the
 terminal and tell the shell it had been resized.
 
@@ -891,36 +915,39 @@ component:
 
 ## Layout
 
-**The window is one grid, and it has three regions.** A 56px command bar across the top;
-under it a row of two columns, the surface rail on the left and the surface's own column
-beside it. That is the whole frame. The rail's grid column is `auto`, so the two widths
-Geometry publishes are declared once by `.glow-rail` and the track is whatever the rail
-came out as; a copy of 64 and 220 in the frame would be the one that stops agreeing. The
-second row is `1fr`, which is what makes the surface the only region that grows and is
-the defect the notice rail used to be: a full-bleed band between the surface and the
-bottom of the window takes its space from the terminal every time somebody has to be told
-something. `ui/src/shell/Shell.tsx` is the whole arrangement and
-`ui/src/shell/shell.dom.test.tsx` reads both templates back off the rendered grid.
+**The window is one row, and it has two regions.** The sidebar on the left and the surface's
+own column beside it. That is the whole frame, and there is no band across the top of it: the
+56px command bar was removed by spec 048 phase 2. The sidebar is `flex: none` at one of the two
+widths Geometry publishes, both read from `SIDEBAR_W`, so a copy of 64 and 256 in the frame
+would be the one that stops agreeing. The column beside it is the only region that grows, and
+it holds the surface and, when it is asked for, the keyboard hint bar under it. Nothing sits
+between the surface and the bottom of the window, which is the defect the notice rail used to
+be: a full-bleed band there takes its space from the terminal every time somebody has to be
+told something. `ui/src/shell/Shell.tsx` is the whole arrangement, and
+`is_two_widths_from_one_constant_and_the_window_decides_below_the_breakpoint` in
+`ui/src/shell/shell.dom.test.tsx` reads the sidebar's width back off the rendered element.
 
-**Two things are drawn out of that grid and neither is a row of it**: the toast host,
+**Two things are drawn out of that row and neither is a region of it**: the toast host,
 fixed at the bottom centre over the well, and the overlays, drawn after the shell. Both
 are out of flow, so neither takes a track and neither can push the surface up.
 
 **The status bar is under the Terminal well and nowhere else.** It is a row inside that
 surface's own column rather than a band across the window, so a fact about a pane is drawn
 under the pane it is about rather than under whatever surface happens to be up. The other
-eleven surfaces have no such band, and the `contentinfo` landmark is drawn only where the
+surfaces have no such band, and the `contentinfo` landmark is drawn only where the
 band is. This is a smaller claim than the rail it replaced made, and it is the true one:
 the rail said `zsh · proj` from every surface, including the ones with no pane on them.
 
-**The rail collapses and nothing else does.** 64 to 220 and back, on the chevron pinned to
-its bottom edge, with the preference persisted as `railExpanded`; there is nothing between
-the two widths, and no window width moves it. That is the product's whole collapse
-mechanism now that the top bar's navigation has moved onto the rail, and it is the reason
-the two bars can be rigid: they give way by eliding text and by nothing else.
+**The sidebar collapses and nothing else does.** 256 to 64 and back, on the person's choice,
+persisted as `railExpanded`, and on one window width: below 1000 it is the rail whatever was
+chosen. There is nothing between the two widths. That is the product's whole collapse
+mechanism, and `RAIL_BELOW` is the one breakpoint `ui/src` reads.
 
-The design states three breakpoints and Tervin builds one of the behaviours behind them,
-which is worth writing down rather than implying:
+The v3 design stated three breakpoints and Tervin builds one of the behaviours behind them,
+which is worth writing down rather than implying. They were drawn for a window whose minimum
+was 1280, and the minimum is 900 since spec 048 phase 2, so there is a range under Compact
+that the table has no row for; what happens there is the rail above and the inspector's
+computed force-close below.
 
 | Breakpoint | Width | What the design asks for | What this tree does |
 |---|---|---|---|
@@ -932,67 +959,45 @@ Nothing in `ui/src` reads any of the three, and that is still true of the Board:
 built it with a flexible column rather than a breakpoint, so the two figures above are a
 basis and a floor on one layout instead of two layouts to keep in step. The 1920 cap has
 not arrived. The one width the tree does hold to is the minimum, which is not a
-breakpoint but a floor: `columns.test.ts` reads it out of `crates/tervin-app/tauri.conf.json`
-rather than restating it, and measures the bar, the rail and the well against it.
+breakpoint but a floor, and it is read out of `crates/tervin-app/tauri.conf.json` rather than
+restated: `design-doc.test.ts` holds the figure this document prints against it.
+`columns.test.ts` reads it too, and what it measures against it is the top bar's stylesheet
+rules, which are still in `glow.css` with nothing drawing them.
 
 - Agent UI never exceeds ~30% of the window by default. **This governs the terminal-first arrangement**,
-  where the agent chrome is the inspector beside the well and a chip in the top bar. It caps how much of a
+  where the agent chrome is the inspector beside the well and a chip in the Terminal's tab band. It caps how much of a
   terminal the agents may take and not how much of a surface: the Agents surface and its Mission Control
   mode are agent UI end to end and use the full window, the way Review and History do.
 - **Collapse, never squeeze.** Hide the column and give it a button to come back with; never shrink
   buttons until labels wrap or clip. **There is no overflow menu in Tervin**, and no `⋯` appears
   anywhere in `ui/src`: the two mechanisms the product has are the hide-and-restore above and,
-  for the two shell bars, eliding text. Exactly two things hide and come back, and neither is a
+  for the status bar, eliding text. Exactly two things hide and come back, and neither is a
   surface losing a column at a width: the context inspector, on the computed force-close below,
-  and the surface rail, on its own chevron.
+  and the sidebar's labels, below 1000px or on the person's choice. More at the sidebar's foot
+  is a menu of three places and the build's own rows, drawn with the three-dot glyph Lucide
+  calls `Ellipsis`; it holds nothing that overflowed from anywhere.
 - Every flex child holding text: `min-width:0` plus
   `overflow:hidden; text-overflow:ellipsis; white-space:nowrap`. **`min-width` alone does nothing on a
   `.btn`**, which is `flex: 0 0 auto` so a label never wraps inside a fixed height: a control that is
   meant to give way has to say `flex: 0 1 auto` as well.
-- **Neither shell bar may wrap.** `flex-wrap: wrap` is available to a bar inside a panel and is refused
-  for the top bar and the status bar: both have a fixed height, so a second line is drawn over the
-  surface between them, and a bar that changed height as its contents changed would push the terminal
-  around while somebody was reading it. They give way by eliding text and by nothing else. Every field
-  in the status bar is `.truncate`; in the top bar two things give way and they do it in an order. The
-  palette pill goes first, from the design's own 480 as a *cap* down to its own min-content, which is
-  the width at which it still says its name and shows its chord; the right-hand cluster's labels elide
-  after that. There is no tab row in the bar to hold rigid: it repeated five of the rail's surfaces
-  and went when the rail became the one navigation.
-  **Inside the right cluster the order is decided, on 2026-09-13:** the identity's project
-  name gives way to its initial first,
-  because that initial survives, the full root stays in the identity's title, and the
-  status bar's directory slot names the focused pane's directory inside the project.
-  That slot follows the pane's directory and falls back to the project root only when
-  the pane has none; the window title is the fixed string `Tervin`. The agent's runtime
-  id gives way to nothing second because the profile's display name stays: the name is
-  what the person chose, while the id is the adapter's vocabulary from configuration.
-  The branch gives way last because, whenever it has no news, the chip is the only place
-  in the window that names it. The status bar names it when it is ahead or behind or an
-  operation is in progress. It also names it when the focused pane has walked out of the
-  project, which is when the chip goes quiet. The person's name shares the project's
-  shrinking column. An optional model shares the runtime's stage; existing caps still
-  elide unusually long runtime, display, model and branch names even in a wide window.
-  Nested flex rows use zero bases for the identity and agent, auto bases for the facts
-  beside them, and intrinsic minima: each earlier label reaches its floor before the
-  next row shrinks. The identity's floor is one glyph of the project name, written as
-  `1ch` in the face the initial is drawn in, because a truncating label is nowrap and its
-  min-content is the whole label. Proportional shrink weights cannot promise that order.
-  Retaining the display name also raises the cluster's final floor: the worst-case
-  arithmetic at 1440 no longer funds the whole 480 pill, although it still funds the
-  pill's own minimum at 1280. The 480 remains a cap, available in wider windows.
-  `.glow-topbar` is a grid and the order is its three tracks: `max-content` for the lockup and the
-  tabs, `minmax(min-content, 1fr)` for the pill, `minmax(0, max-content)` for the cluster. Grid feeds
-  the cluster's `max-content` limit before it expands the flexible centre, which is what makes the
-  order an order rather than a proportion.
-  **The shell's own tracks are `minmax(0, 1fr)`, so no surface can widen the shell.** `1fr` is
-  `minmax(auto, 1fr)` and inherits its items' min-content floor: with the implicit `auto` track the
-  shell had, the bar's 1620px min-content made the whole shell 1620 wide in a 1280 window, invisible
-  behind `overflow: hidden` and reachable by a programmatic scroll. A surface that overflows now
-  overflows inside its own box.
-  **Neither bar collapses anything.** Both did below 860px, and moving the navigation out of the bar
-  onto the rail is what paid for it. `columns.test.ts` measures the bar at the narrowest window the config permits
-  and fails if a `surface-collapsed` button returns, and `tests/e2e/shell-width.e2e.ts` measures the
-  drawn bar and the shell in a real window at both widths.
+- **The status bar may not wrap.** `flex-wrap: wrap` is available to a bar inside a panel and is refused
+  for the band under the well: it has a fixed height, so a second line would be drawn over the
+  surface above it, and a bar that changed height as its contents changed would push the terminal
+  around while somebody was reading it. It gives way by eliding text and by nothing else, and every
+  field in it is `.truncate`. Its directory slot follows the focused pane's directory and falls back
+  to the project root only when the pane has none, and it names the branch when it is ahead or
+  behind, when an operation is in progress, or when the focused pane has walked out of the project.
+  **This bullet was about two bars and most of it was about the other one.** The top bar gave way in
+  a decided order, the palette pill from 480 down to its min-content and then the right-hand
+  cluster's labels, identity before runtime before branch, on a three-track grid. Spec 048 phase 2
+  removed the bar, so none of that order is drawn. The identity is in the More menu, and the agent
+  chip and the git chip are interim controls in the Terminal's tab band. The `.glow-topbar` rules
+  and the measurements `columns.test.ts` and `tests/e2e/shell-width.e2e.ts` make of them describe a
+  band nothing mounts.
+  **The surface's column is `min-width: 0`, so no surface can widen the shell.** A flex item's
+  automatic minimum is its min-content, and a surface holding one long unbroken row would otherwise
+  push the shell past the window, invisible behind `overflow: hidden` and reachable by a
+  programmatic scroll. A surface that overflows now overflows inside its own box.
 - Panes, drawers and bottom panels are user-resizable by dragging their divider, and those sizes persist.
 - **Nothing is fixed-position over terminal output, and the toast host is the one exception.** A notice
   is an interruption rather than a zone, and it used to be drawn as one: a full-bleed rail between the
@@ -1013,15 +1018,19 @@ rather than restating it, and measures the bar, the rail and the well against it
 - **A two-column surface has two columns at every width the window permits.** It collapsed to one
   below **860px** and returned via a button, on the argument that two columns at 700px are two
   unusable ones; that argument is unchanged and the threshold is gone, because the minimum window
-  is **1280 by 760** and nothing can reach 860. `NARROW` in `App.tsx` went with the branch it
+  is **900 by 760** and nothing can reach 860. The minimum was 1280 by 760 until spec 048 phase 2,
+  and what a two-column surface looks like in the 900 to 1279 that opened has not been observed. `NARROW` in `App.tsx` went with the branch it
   chose, and the three breakpoints in the table above hide nothing, which is what let it go.
 - **The context inspector force-closes below the width at which the well would hold fewer than 80 columns,
   and that width is computed rather than chosen.** 330 of inspector, 14 of surface padding each side and
   14 of gap, the pane's own 8 each side, two 1px well borders and xterm's 14px scrollbar gutter; plus the
-  file explorer and a vertical tab strip when either is on, because both stand between the window edge and
+  sidebar, 256 at its full width and 64 as the rail, which is always drawn; plus the
+  file explorer and a vertical tab strip when either is on, because all three stand between the window edge and
   the well; against a cell measured at 8.0361px at the default `fontSize: 13` and scaled from there. At
-  the defaults that is **1047px**; with the explorer open it is around 1374, and at `fontSize: 20` around
-  1395. A force-close is the *layout's* answer and is
+  the defaults, with the sidebar at its full width, that is **1303px**, and **1111px** with the sidebar as the rail;
+  with the explorer open it is around 1629, and at `fontSize: 20` around 1650. It was 1047 while the
+  arithmetic left the rail out, so the inspector now closes in a window it used to stay open in,
+  and the default 1440 window is above the threshold by 137px. A force-close is the *layout's* answer and is
   held apart from the user's, so widening the window reopens what was asked for; and while it is in force
   `⌘B` says why rather than toggling a column that cannot be drawn.
 - **Every field in the status bar is derived on render, and a field with nothing behind it draws
@@ -1053,37 +1062,42 @@ Keyboard first:
 history intact, and the row says so because a word that promises more than the key does is the same
 defect as a key that does nothing.
 
-`⌘K` is the palette everywhere and `terminal.clear` inside a pane, which is the one chord in the
-product bound in two contexts. The pane wins it, because a scoped binding shadows a global one; the
-pill in the top bar draws a `⌘K` cap and the palette is what it opens from everywhere else. `⌘P`
+`⌘K` is the palette everywhere, a pane included. It was also `terminal.clear` inside a pane until
+spec 048 phase 2, the one chord in the product bound in two contexts, and the pane won it because
+a scoped binding shadows a global one, so the chord the search control printed did nothing where
+most of a session is spent. `terminal.clear` is `⇧⌘K` now, and Search in the sidebar draws the
+cap of whatever chord `palette.open` is bound to. `⌘P`
 opens it too, under `palette.open.previous`, so a hand that learned the previous chord still works.
 That is a second row rather than a second chord on the same row, because a binding is rebound by
 its id and one row holding two chords would move both and put back one.
 
-**The twelve surfaces have twelve chords.** ⌘1 to ⌘5 are the five the top bar's tab row drew until
-it was removed, in that row's order, and the chords were kept when the row went;
-⌘6 to ⌘0 are the rest in the list's order; History and Debug are shifted, because there are ten digits
-and twelve surfaces and those two are the ones anybody goes to deliberately.
+**The four places have four chords, and the three under More have an action and no chord.** ⌘1 to
+⌘4 are Terminal, Board, Agents and Review, in the sidebar's own order. History, Diagnostics and
+Settings are gone to deliberately, so `surface.history`, `surface.diagnostics` and
+`surface.settings` each exist with an empty default, which `mergeBindings` leaves out of the
+keymap until somebody binds one in Settings. Usage is hidden until it is built and has no action
+at all.
 
 | Key | Action |
 |---|---|
 | `⌘1` | Terminal surface |
 | `⌘2` | Board surface |
 | `⌘3` | Agents surface |
-| `⌘4` | Specs surface |
-| `⌘5` | Settings surface |
-| `⌘6` | Overview surface |
-| `⌘7` | Runs surface |
-| `⌘8` | Insights surface |
-| `⌘9` | Review surface |
-| `⌘0` | Ledger surface |
-| `⇧⌘8` | History surface |
-| `⇧⌘9` | Debug surface |
+| `⌘4` | Review surface |
 | `⌘,` | Settings |
+| `⇧⌘K` | Clear terminal |
 
-`⌘,` is the platform's chord for a preferences window and it reaches the same place ⌘5 does, under
-its own id for the reason `⌘P` has one. **`⌘0` was Reset font size** and is the Ledger's now; the
-reset moved to `⇧⌘0`, and the pair a hand actually reaches for, `⌘=` and `⌘-`, did not move.
+`⌘,` is the platform's chord for a preferences window, under `settings.open`, and it is the one
+default chord that reaches a place in the More menu.
+
+**Eight chords left this table with spec 048 phase 2, with the surfaces they opened.** ⌘5 to ⌘0,
+⇧⌘8 and ⇧⌘9 were Settings, Overview, Runs, Insights, Review, the Ledger, History and Debug. None is
+bound now, so each reaches the program in the pane. ⌘4 was Specs and is Review's. Six actions went with them, `surface.overview`,
+`surface.specs`, `surface.runs`, `surface.insights`, `surface.ledger` and `surface.debug`. A stored
+override for `surface.debug` is carried to `surface.diagnostics` by `RENAMED_ACTIONS`; an override
+for one of the other five stays an orphan, where Settings lists it. Reset font size was on ⌘0
+before the Ledger took it and stays where it moved to, `⇧⌘0`, and the pair a hand actually reaches
+for, `⌘=` and `⌘-`, did not move.
 
 **Two rows left this table with spec 20.15, because nothing dispatched them:** `⇧⌘A` for Approve and
 `⇧⇥` for Cycle agent mode, both `where: "none"` in `ACTION_STATUS`. A pending request is answered

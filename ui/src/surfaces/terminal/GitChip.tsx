@@ -24,9 +24,9 @@
  * nothing a reader can see except a hover state.
  */
 
-import { Button, IconBranch } from "../design/glow";
-import { focusedPaneIsInProject } from "../App";
-import { useWorkspace } from "../lib/store";
+import { Button, IconBranch } from "../../design/glow";
+import { focusedPaneIsInProject } from "../../App";
+import { useWorkspace } from "../../lib/store";
 
 export function GitChip() {
   const s = useWorkspace();

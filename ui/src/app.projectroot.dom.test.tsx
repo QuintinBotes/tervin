@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import * as api from "./lib/api";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "./app.harness";
 import { DEFAULT_APPEARANCE, useWorkspace, type ThreadView } from "./lib/store";
@@ -193,6 +193,24 @@ function el(testid: string): HTMLElement {
   return found as HTMLElement;
 }
 
+/**
+ * The whole root the More menu's foot holds, which is drawn only while the menu is open.
+ *
+ * Opened and closed again by the control a person presses, so the rest of a case reads
+ * the window as it was. The menu is portalled to the body, hence `el` and not the sidebar.
+ */
+async function projectUnderMore(): Promise<string> {
+  const more = within(el("sidebar")).getByRole("button", { name: /^More/ });
+  await act(async () => {
+    fireEvent.click(more);
+  });
+  const root = el("more-identity").title;
+  await act(async () => {
+    fireEvent.click(more);
+  });
+  return root;
+}
+
 beforeAll(() => {
   installBrowserGaps();
   // jsdom has no layout, so it implements neither. The Thread timeline pins itself to
@@ -241,24 +259,23 @@ describe("a cd that leaves the project", () => {
 
     expect(followed).toContain(TESTBED_CWD);
 
-    // 1. The tag in zone 1, which is the one the owner read as "which project is open".
-    // Its face is shortened and its tooltip is not, so both are asserted: a face that
-    // moved while the tooltip stayed is the same disagreement one control deep.
+    // 1. The project's name in the More menu's foot, which is where "which project is
+    // open" is answered now that there is no top bar to hold a tag. Its face is the
+    // project's leaf and its tooltip is the whole root, and the tooltip is the one
+    // asserted: a face that moved while the tooltip stayed is the same disagreement one
+    // control deep, and two checkouts can share a leaf.
     //
-    // The identity's own face is the *product's* name, which does not move with the
-    // project and is asserted to be exactly that rather than merely to lack the old
-    // one — the tag was reduced to the mark after being reported twice, once as "maybe
-    // make this only the logo??" and again for holding a project the pane had left, and
-    // the redesign's lockup put a wordmark beside the mark. A wordmark naming Tervin is
-    // the one label in this bar that cannot go stale. It is the word beside the mark and
-    // the button's whole text, which is its accessible name: the mark is `aria-hidden`.
+    // The sidebar's head is the *product's* name, which does not move with the project
+    // and is asserted to be exactly that rather than merely to lack the old one. The tag
+    // was reported twice, once as "maybe make this only the logo??" and again for holding
+    // a project the pane had left, and a wordmark naming Tervin is the one label in the
+    // frame that cannot go stale.
     //
-    // Where the project's name *is* drawn is the repo chip, under `paneInProject` — and
-    // it is not asserted here, because this fixture opens no repository and the chip is
-    // absent for that reason rather than for this one. `topbar.dom.test.tsx` is where
-    // its name is a claim.
-    expect(el("identity-project").title).toBe(TESTBED);
-    expect(el("lockup").textContent, "the lockup names a project rather than Tervin").toBe(
+    // The repo chip in the Terminal's tab band also draws the project's name, under
+    // `paneInProject`, and it is not asserted here because this fixture opens no
+    // repository and the chip is absent for that reason rather than for this one.
+    expect(await projectUnderMore()).toBe(TESTBED);
+    expect(el("sidebar-head").textContent, "the head names a project rather than Tervin").toBe(
       "Tervin",
     );
 
@@ -345,7 +362,7 @@ describe("a cd that leaves the project", () => {
     expect(followed).toContain(`${PROJECT}/ui/src`);
     // Exact, for the reason the first case gives one way round: this one has to fail if
     // the tag followed the pane into a directory that is inside the project already open.
-    expect(el("identity-project").title).toBe(PROJECT);
+    expect(await projectUnderMore()).toBe(PROJECT);
     // The explorer is the surface that *does* follow the pane, so it names the
     // subdirectory even though the project root did not move. That is the whole
     // difference between the two: one answers "where am I", the other "what is open".
@@ -383,6 +400,10 @@ describe("a root that moves under a running Thread", () => {
       threadIsRunningIn(THREAD_CWD);
       useWorkspace.getState().setSurface("agents");
     });
+    // The Agents surface is fetched when it is first opened, so the header is waited for
+    // here: a count of the rail taken before the surface drew would be taken of a window
+    // the reader never saw.
+    await waitFor(() => el("thread-header-cwd"));
   }
 
   it("says_which_directory_the_running_thread_keeps_and_which_the_next_one_starts_in", async () => {

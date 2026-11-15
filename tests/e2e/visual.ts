@@ -140,7 +140,7 @@ export function surfaceRoute(actionId: string): { label: string; chord: string[]
  */
 export const SURFACES_THE_PICTURES_ARE_TAKEN_ON = [
   "surface.terminal",
-  "surface.specs",
+  "surface.board",
   "surface.review",
 ] as const;
 
@@ -320,7 +320,9 @@ export interface BaselineWidth {
  */
 export const BASELINE_WIDTHS: readonly BaselineWidth[] = [
   {
-    cssWidth: 1280,
+    // 900 since spec 048 phase 2, where the sidebar is its 64px rail. The committed
+    // pictures are still the old interface's at 1280 and are retaken in that spec's phase 8.
+    cssWidth: 900,
     what: "minWidth in tauri.conf.json: the narrowest window a person can make",
   },
   {

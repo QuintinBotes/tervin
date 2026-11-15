@@ -881,7 +881,9 @@ export function KeysSection() {
                   <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
                     <div className="row" style={{ gap: "var(--sp-2)" }}>
                       <span style={{ width: ACTION_COLUMN, flex: "none" }}>{binding.label}</span>
-                      {keys === null ? (
+                      {/* Empty is a default with no chord of its own, which reads the same
+                          as one unbound here: there is no key to draw. */}
+                      {keys === null || keys === "" ? (
                         <span className="meta" data-testid={`keybinding-chord-${binding.id}`}>
                           Not bound
                         </span>
@@ -894,7 +896,9 @@ export function KeysSection() {
                           the user to find out by pressing the button. A changed row is
                           the only place the default is otherwise unreadable. */}
                       {keys !== binding.keys && (
-                        <span className="meta">Default {formatChord(binding.keys)}</span>
+                        <span className="meta">
+                          {binding.keys === "" ? "No default" : `Default ${formatChord(binding.keys)}`}
+                        </span>
                       )}
                     </div>
 

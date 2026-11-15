@@ -59,7 +59,6 @@ const DETAIL_ELSEWHERE = {
  * both answer "what was I doing", and in separate views because a search that returns
  * both is a search that returns neither well.
  */
-type View = "commands" | "prompts";
 
 /** The three narrowings that filter rows already in hand. */
 type Narrowing = "failed" | "slow" | "noted";
@@ -110,7 +109,6 @@ const NARROWINGS: readonly {
 
 export function useHistory() {
   const s = useWorkspace();
-  const [view, setViewState] = useState<View>("commands");
   const [query, setQuery] = useState("");
   const [narrowed, setNarrowed] = useState<ReadonlySet<Narrowing>>(() => new Set());
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
@@ -306,12 +304,6 @@ export function useHistory() {
 
   return {
     title: t("history.title"), line: t("history.line"),
-    view,
-    viewOptions: [
-      { id: "commands", label: t("history.view.commands") },
-      { id: "prompts", label: t("history.view.prompts") },
-    ],
-    setView: (id: string) => { if (id === "commands" || id === "prompts") setViewState(id); },
     query, setQuery, searchLabel: t("history.search.label"), searchPlaceholder: t("history.search.placeholder"),
     controlsLabel: t("history.controls.label"), chips,
     host: host ?? "", hostGroups, hostLabel: t("history.filter.host"), hostHint: t("history.filter.host.hint"),

@@ -409,22 +409,24 @@ describe("naming a pane", () => {
     // text box is for, and what selecting the whole scrollback instead was taking away.
     expect(keymap.resolve(selectAll, "composer")).toBeNull();
 
-    // ⌘K is the second pair, and the one the field was worst under: it clears the
-    // terminal in a pane, so typing a name into a box eight pixels above the scrollback
-    // could wipe it. In the field it now resolves to nothing, which leaves the browser's
-    // own handling of the key in a text box.
+    // Clearing the terminal is the second pair, and the one the field was worst under:
+    // typing a name into a box eight pixels above the scrollback could wipe it. In the
+    // field the chord resolves to nothing, which leaves the browser's own handling of the
+    // key in a text box.
     //
-    // ⌘K holds both meanings again: `terminal.clear` inside a pane and `palette.open`
-    // everywhere else, which is what the v3 top bar's palette pill promises. In the
-    // rename field the pane's meaning is the one that must not fire: a chord aimed at a
-    // text box that wiped the buffer behind it is the whole finding, and the field is a
-    // `composer`, so the global one answers instead.
+    // The chord is ⇧⌘K since spec 048 gave ⌘K to the palette in every context, so ⌘K can
+    // no longer tell the two contexts apart and ⇧⌘K is the one asserted. What it proves is
+    // unchanged: a chord aimed at a text box that wiped the buffer behind it is the whole
+    // finding, and the field is a `composer`, where `terminal.clear` does not reach.
     //
-    // ⌘P is asserted beside it because it is the claim that outlives a binding decision:
-    // the field can reach a global binding at all, rather than only that it stopped
-    // reaching a pane one.
+    // ⌘K and ⌘P are asserted beside it because they are the claim that outlives a binding
+    // decision: the field can reach a global binding at all, rather than only that it
+    // stopped reaching a pane one.
+    const clear = new KeyboardEvent("keydown", { key: "k", metaKey: true, shiftKey: true });
+    expect(keymap.resolve(clear, "terminal")).toBe("terminal.clear");
+    expect(keymap.resolve(clear, "composer")).toBeNull();
+
     const k = new KeyboardEvent("keydown", { key: "k", metaKey: true });
-    expect(keymap.resolve(k, "terminal")).toBe("terminal.clear");
     expect(keymap.resolve(k, "composer")).toBe("palette.open");
 
     const p = new KeyboardEvent("keydown", { key: "p", metaKey: true });

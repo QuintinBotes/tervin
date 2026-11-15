@@ -210,7 +210,12 @@ describe("the one overlay card", () => {
     // holds today, one fewer than before Settings became a surface and two fewer than
     // before the Unicode picker went; the assertion is a floor rather than a count,
     // because adding a dialog is a normal thing to do and removing most of them is not.
-    expect(CARDS.length).toBeGreaterThanOrEqual(16);
+    //
+    // Fifteen since spec 048 phase 2: the command palette left this census for the stock
+    // Dialog (`components/ui/command.tsx`), whose card is held by the new system's own
+    // tests. It is a dialog leaving the old recipe, not a scan that stopped finding it.
+    expect(CARDS.length).toBeGreaterThanOrEqual(15);
+    expect(CARDS.map((c) => c.file)).not.toContain("components/CommandPalette.tsx");
 
     // Spec 20.10.1's own list, by file, so a failure below has somewhere to start and
     // so a surface being renamed out of this scan is visible rather than silent.
@@ -223,7 +228,6 @@ describe("the one overlay card", () => {
         "App.tsx",
         "components/ApprovalSheet.tsx",
         "components/CommandHistory.tsx",
-        "components/CommandPalette.tsx",
         "components/DirectoryJump.tsx",
         "components/SavedCommands.tsx",
       ]),

@@ -48,16 +48,16 @@ import { resolve } from "node:path";
 // A value import rather than a type one since the band gained the machine's own load:
 // that is the one field here with a source outside the store, and it is spied on rather
 // than reached.
-import * as api from "../lib/api";
+import * as api from "../../lib/api";
 import {
   DEFAULT_APPEARANCE,
   useWorkspace,
   type Pane,
   type Tab,
   type ThreadView,
-} from "../lib/store";
-import { DEFAULT_DISCLOSURE } from "../lib/disclosure";
-import { leaf } from "../lib/panes";
+} from "../../lib/store";
+import { DEFAULT_DISCLOSURE } from "../../lib/disclosure";
+import { leaf } from "../../lib/panes";
 import { MACHINE_POLL_MS, StatusBar } from "./StatusBar";
 
 const THREAD = "thr_bar";

@@ -44,8 +44,10 @@ import { ExplorerColumn, TabStrip } from "../../App";
 import { PaneTree } from "../../components/PaneTree";
 import { SearchOverlay } from "../../components/SearchOverlay";
 import { Shortcut } from "../../components/Shortcut";
-import { StatusBar } from "../../shell/StatusBar";
-import { useWorkspace } from "../../lib/store";
+import { StatusBar } from "./StatusBar";
+import { DefaultAgentChip } from "./DefaultAgentChip";
+import { GitChip } from "./GitChip";
+import { useKeymap, useWorkspace } from "../../lib/store";
 import { Button } from "../../design/glow/Button";
 import { IconChevron } from "../../design/glow/icons";
 import { Composer } from "./Composer";
@@ -56,6 +58,7 @@ import { useTerminalSurface } from "./useTerminalSurface";
 export function TerminalSurface({ visible }: { visible: boolean }) {
   const s = useWorkspace();
   const layout = useTerminalSurface();
+  const keymap = useKeymap();
   const { tabBarPosition, explorerVisible, explorerSide } = s.appearance;
   const tabsVertical = tabBarPosition === "left" || tabBarPosition === "right";
   const activeTab = s.tabs.find((tab) => tab.id === s.activeTabId);
@@ -202,7 +205,15 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
       }
     >
       {threadsToggle}
-      <div className="terminal-band-strip">{tabsVertical ? null : <TabStrip />}</div>
+      {/* A drag handle for the window where the strip is empty: the sidebar's head is the
+          other one, and the top bar that used to carry it is gone. */}
+      <div className="terminal-band-strip" data-tauri-drag-region>
+        {tabsVertical ? null : <TabStrip />}
+      </div>
+      {/* Interim, from the top bar spec 048 removed: what a launch would use, and the
+          branch. Phase 3's pane header draws both per pane and these two leave. */}
+      <DefaultAgentChip keymap={keymap} />
+      <GitChip />
       {dockToggle}
     </div>
   );

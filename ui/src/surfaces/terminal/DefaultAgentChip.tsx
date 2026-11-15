@@ -22,13 +22,13 @@
  */
 
 import { useEffect, useRef } from "react";
-import { Button } from "../design/glow";
-import { withChord } from "../App";
-import { profileRows, shadowedProfileNote } from "../lib/profiles";
-import type { Keymap } from "../lib/keymap";
-import { t } from "../lib/strings";
-import { tierLabel, tierRung } from "../lib/threadstate";
-import { useWorkspace } from "../lib/store";
+import { Button } from "../../design/glow";
+import { withChord } from "../../App";
+import { profileRows, shadowedProfileNote } from "../../lib/profiles";
+import type { Keymap } from "../../lib/keymap";
+import { t } from "../../lib/strings";
+import { tierLabel, tierRung } from "../../lib/threadstate";
+import { useWorkspace } from "../../lib/store";
 
 export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
   const s = useWorkspace();
