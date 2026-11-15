@@ -4481,9 +4481,7 @@ function connectionPane(
  * What a new pane takes from the default terminal profile, when one is set.
  *
  * Everything except the id and the running state, so `makePane` can spread it and keep
- * deciding the directory itself — the caller's directory wins, because "+ Pane" from a
- * pane in `~/src` means there and the profile's own directory is only the answer for
- * when nobody said.
+ * deciding the directory itself, through {@link newPaneCwd}.
  *
  * Empty when no default is set, which is the same shape a pane had before profiles
  * existed: no program, so `pty_spawn` opens the login shell.
@@ -4503,6 +4501,28 @@ export function defaultPaneFields(
     profileId: profile.id,
     ...paneOverrides(profile),
   };
+}
+
+/**
+ * Where a new pane's shell starts when its caller named no directory (spec 051, US1).
+ *
+ * The one rule for every route that opens a terminal beside or instead of the focused one.
+ * The default profile's directory first, because the person chose it for every new
+ * terminal. Then the focused pane's, which OSC 7 keeps current, so splitting a pane in
+ * `~/src/checkout` means there and not the repository it is in. Not a remote pane's, whose
+ * path is on another machine, and not `.`, the placeholder a pane made before the
+ * environment answered carries. Then the project root.
+ */
+export function newPaneCwd(
+  state: Pick<
+    WorkspaceState,
+    "terminalProfiles" | "defaultTerminalLaunch" | "tabs" | "activeTabId" | "panes" | "environment"
+  >,
+): string {
+  const focusedId = state.tabs.find((t) => t.id === state.activeTabId)?.activePaneId;
+  const focused = focusedId ? state.panes[focusedId] : undefined;
+  const here = focused && !focused.remote && focused.cwd !== "." ? focused.cwd : undefined;
+  return defaultPaneFields(state).cwd ?? (here || state.environment?.project_root) ?? ".";
 }
 
 /**

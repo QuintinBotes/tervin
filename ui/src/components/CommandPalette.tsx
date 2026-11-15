@@ -85,6 +85,7 @@ import { t } from "../lib/strings";
 import {
   defaultPaneFields,
   LAYOUT_MODES,
+  newPaneCwd,
   tabDisplayTitle,
   threadsNeedingUser,
   useWorkspace,
@@ -611,14 +612,15 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     });
     // The same pane `⌘D` produces, down to the default terminal profile: a split from
     // the palette and a split from the keyboard opening different terminals would be
-    // one feature with two answers.
+    // one feature with two answers. Read when the row runs rather than when the list was
+    // built, so the directory is the focused pane's as it is now.
     const freshPane = () => {
-      const profile = defaultPaneFields(s);
+      const now = useWorkspace.getState();
       return {
         id: crypto.randomUUID(),
         title: "Shell",
-        ...profile,
-        cwd: profile.cwd ?? s.environment?.project_root ?? ".",
+        ...defaultPaneFields(now),
+        cwd: newPaneCwd(now),
         threadId: null,
         exited: false,
         exitCode: null,

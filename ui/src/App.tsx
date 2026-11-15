@@ -39,6 +39,7 @@ import {
   describeHost,
   inspectorVisible,
   keyContextFor,
+  newPaneCwd,
   profileAppearance,
   runningInPanes,
   tabDisplayTitle,
@@ -2006,8 +2007,9 @@ export function TabStrip({
       return;
     }
     // A tab, and a pane inside it — a tab with no pane is not a usable thing.
+    const fresh = makePane();
     store.addTab();
-    store.addPane(makePane());
+    store.addPane(fresh);
   }
 
   return (
@@ -3175,15 +3177,16 @@ export function ClipboardRequestRow({ request }: { request: ClipboardRequest }) 
 // ------------------------------------------------------------------ actions
 
 /**
- * A fresh pane, in the given directory or the project root.
+ * A fresh pane, in the given directory or where `newPaneCwd` says.
  *
  * "Fresh shell" until terminal profiles existed, and it is still that when no default
  * profile is set. With one set it is that profile: its program, arguments, environment
  * and appearance, so `⌘T` and the `+` open the terminal the user said they wanted
  * rather than a bare login shell they then have to change.
  *
- * The directory is decided here rather than by the profile whenever the caller named
- * one: splitting a pane in `~/src` means there.
+ * The directory is the caller's when it named one, and otherwise the focused pane's:
+ * splitting a pane in `~/src` means there. So a route that makes a tab builds its pane
+ * before `addTab`, while the pane it came from is still the focused one.
  */
 function makePane(cwd?: string): Pane {
   const state = useWorkspace.getState();
@@ -3192,7 +3195,7 @@ function makePane(cwd?: string): Pane {
     id: crypto.randomUUID(),
     title: "Shell",
     ...profile,
-    cwd: cwd ?? profile.cwd ?? state.environment?.project_root ?? ".",
+    cwd: cwd ?? newPaneCwd(state),
     threadId: null,
     exited: false,
     exitCode: null,
@@ -3420,8 +3423,11 @@ export function dispatchAction(
       // The `+` button already branched correctly on `newButtonAction`, and does not
       // branch here: this is the binding named "New tab" rather than a preference about
       // what a button means, so it makes a tab whatever that preference says.
-      s.addTab();
-      s.addPane(makePane());
+      {
+        const fresh = makePane();
+        s.addTab();
+        s.addPane(fresh);
+      }
       return "done";
     case "pane.split.right":
       s.setSurface("terminal");
