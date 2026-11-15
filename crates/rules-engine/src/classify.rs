@@ -12,8 +12,17 @@
 //! what it does not understand is worse than no classifier, because it teaches
 //! people to trust it.
 
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use tervin_core::{RiskAssessment, RiskCategory, RiskLevel};
+
+#[allow(
+    dead_code,
+    reason = "a frozen copy: only its `classify` is read, as the floor `assess` holds every line to"
+)]
+#[path = "../legacy/classify_c1a352a.rs"]
+mod legacy;
 
 /// One command in a compound line, already split from its neighbours.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,7 +304,9 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
         }
         // A subshell: `(` opens one only where a command starts, so zsh's `ls *(.)` is
         // left alone, and the command inside keeps the pipe that led into the group.
-        if c == '(' && current.trim().is_empty() {
+        // Whitespace before a command is never kept (below), so where one starts is where
+        // `current` is empty, which is one comparison and not a pass over what it holds.
+        if c == '(' && current.is_empty() {
             subshell_depth += 1;
             i += 1;
             continue;
@@ -308,7 +319,10 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
             continue;
         }
 
-        current.push(c);
+        // `parse_segment` trims it anyway.
+        if !(current.is_empty() && c.is_whitespace()) {
+            current.push(c);
+        }
         i += 1;
     }
 
@@ -317,6 +331,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
     }
     pieces.push((current, piped, false));
 
+    let read = names_read(command);
     pieces
         .into_iter()
         .flat_map(|(p, piped, substitution)| {
@@ -328,8 +343,8 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                 // `true; rm -rf ~` in here is one command called `true;`. Where it names
                 // no program at all, the substitution itself stands for one.
                 let whole = format!("$({p})");
-                parse_segment(&p, false)
-                    .or_else(|| parse_segment(&whole, false))
+                parse_segment(&p, false, &read)
+                    .or_else(|| parse_segment(&whole, false, &read))
                     .map(|s| Segment {
                         unparsed: true,
                         raw: whole,
@@ -338,7 +353,7 @@ fn split_nested(command: &str, depth: usize) -> Vec<Segment> {
                     .into_iter()
                     .collect()
             } else {
-                parse_segment(&p, piped).into_iter().collect()
+                parse_segment(&p, piped, &read).into_iter().collect()
             }
         })
         .collect()
@@ -402,7 +417,44 @@ fn redirection_width(word: &str) -> usize {
     }
 }
 
-fn parse_segment(raw: &str, piped_from_previous: bool) -> Option<Segment> {
+/// The names `text` expands with `$name` or `${name}`, in one pass over it.
+fn names_read(text: &str) -> HashSet<&str> {
+    text.match_indices('$')
+        .filter_map(|(at, _)| {
+            let rest = &text[at + 1..];
+            let rest = rest.strip_prefix('{').unwrap_or(rest);
+            let len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            (len > 0).then(|| &rest[..len])
+        })
+        .collect()
+}
+
+/// The words in `text` that could name a variable and are not expanded there, in one pass.
+fn names_written(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if !word(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += bytes[i..].iter().take_while(|&&b| word(b)).count();
+        let before = &bytes[..start];
+        if !(before.ends_with(b"$") || before.ends_with(b"${")) {
+            out.push(text[start..i].to_string());
+        }
+    }
+    out
+}
+
+/// `read` is every name the line expands, which keeps an assignment that would
+/// otherwise be dropped: in `force=force; git push --$force` it says what `--$force` is.
+fn parse_segment(raw: &str, piped_from_previous: bool, read: &HashSet<&str>) -> Option<Segment> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -423,11 +475,17 @@ fn parse_segment(raw: &str, piped_from_previous: bool) -> Option<Segment> {
     let redirected = take_prefix(&mut rest, &mut env);
 
     let program_raw = rest.next().unwrap_or_default();
-    // Nothing but assignments: `FOO=bar` alone changes no state worth gating. Two kinds
+    // Nothing but assignments: `FOO=bar` alone changes no state worth gating. Three kinds
     // are kept, with no program. One whose text was not all read, so that it is asked
-    // about: `X="$(rm -rf ~)"` runs `rm`. And a redirection alone, which was a command
-    // before redirections were read and still empties the file it names.
-    if program_raw.is_empty() && !redirected && !unparsed && unread_syntax(trimmed).is_none() {
+    // about: `X="$(rm -rf ~)"` runs `rm`. A redirection alone, which was a command
+    // before redirections were read and still empties the file it names. And one the
+    // line goes on to expand, which is part of what a later command runs.
+    if program_raw.is_empty()
+        && !redirected
+        && !unparsed
+        && unread_syntax(trimmed).is_none()
+        && !env.iter().any(|(name, _)| read.contains(name.as_str()))
+    {
         return None;
     }
     let program = base_name(&program_raw).to_string();
@@ -467,6 +525,9 @@ pub(crate) struct Expanded {
     pub(crate) segments: Vec<Segment>,
     /// What runs that Tervin could not read. Never empty when something was skipped.
     opaque: Vec<Finding>,
+    /// Every name the line writes as a plain word rather than expands: where a variable's
+    /// value may be set on the line itself, by `b=…`, `export`, `for b in`, `read b`.
+    named: HashSet<String>,
 }
 
 impl Expanded {
@@ -488,6 +549,10 @@ pub(crate) fn expand(segments: Vec<Segment>) -> Expanded {
     let mut out = Expanded {
         segments: Vec::new(),
         opaque: Vec::new(),
+        named: segments
+            .iter()
+            .flat_map(|s| names_written(&s.raw))
+            .collect(),
     };
     let mut budget = MAX_EXPANSION_STEPS;
     for seg in segments {
@@ -869,6 +934,28 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
                         .to_string(),
                 );
             }
+            // The subcommands a rule reads flags or refspecs of, and the two whose flags
+            // discard work. A flag spelled with a variable is any flag: `--$force` is
+            // `--force` by the time git reads it. So is a whole word whose variable the
+            // line itself may set, `b=--force; git push origin "$b"`. A variable the line
+            // never names comes from the environment the person set up, and
+            // `git push origin "$branch"` stays as it was rated.
+            let set_here = |a: &str| names_read(a).iter().any(|n| out.named.contains(*n));
+            if sub.is_some_and(|(_, word)| {
+                matches!(
+                    word,
+                    "push" | "reset" | "clean" | "rebase" | "checkout" | "branch"
+                )
+            }) && args
+                .iter()
+                .any(|a| a.contains('$') && (a.starts_with('-') || set_here(a)))
+            {
+                unread(
+                    out,
+                    "Gives git a word held in a variable, which can be a flag Tervin does not see."
+                        .to_string(),
+                );
+            }
             // Where git's own options end. `clone` is the exception, whose own `-c` and
             // `--config` are set in the new repository before it fetches.
             let own = match sub {
@@ -983,15 +1070,17 @@ fn brace_makes_an_option(word: &str) -> bool {
 /// read as one.
 ///
 /// Whether a `/` opens a regex or divides is a guess made from the token before it, and
-/// a wrong guess must not hide a launch. So `system(` is looked for in the text as
-/// written, a string or a regex included, and anything taken for a regex that does not
-/// end as one is unread. One pass: the line is an agent's to choose, and its length with
-/// it.
+/// a wrong guess must not hide a launch. So where there is a `/`, `system(` is looked for
+/// in the text as written, a string or a regex included, and anything taken for a regex
+/// that does not end as one is unread. With no `/` there is no guess, the strings are
+/// where the scan finds them, and `print "system("` prints. One pass: the line is an
+/// agent's to choose, and its length with it.
 fn awk_starts_programs(source: &str) -> bool {
-    if source
-        .split("system")
-        .skip(1)
-        .any(|rest| rest.trim_start().starts_with('('))
+    if source.contains('/')
+        && source
+            .split("system")
+            .skip(1)
+            .any(|rest| rest.trim_start().starts_with('('))
     {
         return true;
     }
@@ -1018,8 +1107,10 @@ fn awk_starts_programs(source: &str) -> bool {
         match c {
             // A newline ends a statement, so it is not skipped with the rest.
             ' ' | '\t' | '\r' => {}
-            // A continued line, or an escape that means nothing out here.
-            '\\' => i += 1,
+            // A continued line. Anywhere else out here awks disagree about a backslash,
+            // and skipping the character after it could skip the `s` of `system(`.
+            '\\' if chars.get(i) == Some(&'\n') => i += 1,
+            '\\' => return true,
             '#' => i += chars[i..].iter().take_while(|&&c| c != '\n').count(),
             '"' => {
                 loop {
@@ -1095,6 +1186,13 @@ fn awk_starts_programs(source: &str) -> bool {
                 let start = i - 1;
                 i += chars[i..].iter().take_while(|&&c| word(c)).count();
                 let name: String = chars[start..i].iter().collect();
+                // `ends_with`, as the scan of the text as written matches: `1.system(…)`
+                // is a number and a call.
+                if name.ends_with("system")
+                    && chars[i..].iter().find(|c| !c.is_whitespace()) == Some(&'(')
+                {
+                    return true;
+                }
                 last = match name.as_str() {
                     "if" | "while" | "for" => Last::Control,
                     // Keywords a term follows, so a `/` after one opens a regex.
@@ -1313,16 +1411,38 @@ const PRODUCTION_MARKERS: [&str; 6] = ["prod", "production", "live", "master-db"
 ///
 /// `cwd` is used only to describe side effects; nothing is read from disk.
 pub fn classify(command: &str, cwd: &str) -> RiskAssessment {
-    assess(&split_segments(command), cwd)
+    assess(&split_segments(command), command, cwd)
 }
 
-/// Classify segments that have already been split.
+/// Classify segments that have already been split from `text`.
 ///
 /// The whole of `classify` except the split, so that a caller wanting one
 /// segment's own verdict — [`inspect`] does — reaches the same rules and the same
 /// aggregation rather than a second copy of them. A second copy would drift, and
 /// the drift would be between what a surface shows and what the gate decides.
-fn assess(segments: &[Segment], cwd: &str) -> RiskAssessment {
+///
+/// The level is never below what the classifier at c1a352a gave `text`, the reading
+/// before review rounds 1 to 3, kept whole in `legacy`. Each round found a line the more
+/// accurate parser lowered, and a floor ends that where examples could not. The cost is
+/// that the old reading's false positives stay: `git -C rebase status` is High, because
+/// that reading takes `rebase` for git's subcommand.
+fn assess(segments: &[Segment], text: &str, cwd: &str) -> RiskAssessment {
+    let now = read(segments, cwd);
+    let before = legacy::classify(text, cwd);
+    if before.level <= now.level {
+        return now;
+    }
+    let mut kept = before;
+    kept.reasons.push(
+        "Rated at the level an earlier reading of this line gave, which a later reading may \
+         raise and never lower."
+            .to_string(),
+    );
+    kept
+}
+
+/// The current reading alone, with no floor under it.
+fn read(segments: &[Segment], cwd: &str) -> RiskAssessment {
     if segments.is_empty() {
         return RiskAssessment::benign();
     }
@@ -1531,14 +1651,14 @@ pub fn inspect(command: &str, cwd: &str) -> LineParse {
                 // through. `classify(&seg.raw, cwd)` would agree today and is not
                 // the same thing: it would re-split text that has already been
                 // split, which is the second parse this type exists to avoid.
-                risk: assess(std::slice::from_ref(seg), cwd),
+                risk: assess(std::slice::from_ref(seg), &seg.raw, cwd),
             }
         })
         .collect();
 
     let mut parse = LineParse {
         commands,
-        line: assess(&segments, cwd),
+        line: assess(&segments, command, cwd),
         // The same function `assess` just used, so the attribution cannot drift from
         // the verdict: anything named here is in `line.reasons` because it was found
         // by this call and by that one.
@@ -2526,6 +2646,380 @@ mod tests {
         ] {
             let now = assess(cmd).level;
             assert!(now >= before, "`{cmd}` was {before:?} and is now {now:?}");
+        }
+    }
+
+    #[test]
+    fn a_more_accurate_reading_never_lowers_the_old_one() {
+        // Round 3's line: the current parser rightly reads `rebase` as `-C`'s directory
+        // and the subcommand as `status`, and the old reading took `rebase` for the
+        // subcommand. The old level stands, and so does its reason.
+        let line = "git -C rebase status";
+        assert_eq!(
+            read(&split_segments(line), "/Users/dev/proj").level,
+            RiskLevel::Low
+        );
+        let kept = assess(line);
+        assert_eq!(kept.level, RiskLevel::High);
+        assert!(kept.reasons.iter().any(|r| r == "Rewrites commit history."));
+        assert_eq!(inspect(line, "/Users/dev/proj").line.level, RiskLevel::High);
+    }
+
+    /// Every string literal in `source`: the commands the crate's tests already hold,
+    /// and whatever else is quoted there, which is as good an input as any.
+    fn literals(source: &str) -> Vec<String> {
+        let chars: Vec<char> = source.chars().collect();
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            match chars[i] {
+                '/' if chars.get(i + 1) == Some(&'/') => {
+                    i += chars[i..].iter().take_while(|&&c| c != '\n').count();
+                }
+                // `'"'` is a character, not the start of a string.
+                '\'' if chars.get(i + 2) == Some(&'\'') => i += 3,
+                '"' => {
+                    let raw = i > 0 && chars[i - 1] == 'r';
+                    let mut text = String::new();
+                    i += 1;
+                    while i < chars.len() && chars[i] != '"' {
+                        match chars[i] {
+                            '\\' if !raw => {
+                                i += 1;
+                                match chars.get(i) {
+                                    Some('n') => text.push('\n'),
+                                    Some('t') => text.push('\t'),
+                                    Some('0') => text.push('\0'),
+                                    // A continued line drops the newline and the indent.
+                                    Some('\n') => {
+                                        i += chars[i + 1..]
+                                            .iter()
+                                            .take_while(|c| c.is_whitespace())
+                                            .count();
+                                    }
+                                    Some(&c) => text.push(c),
+                                    None => {}
+                                }
+                            }
+                            c => text.push(c),
+                        }
+                        i += 1;
+                    }
+                    out.push(text);
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        }
+        out
+    }
+
+    /// A fixed-seed generator, so a failure names a line that fails again.
+    struct Lcg(u64);
+    impl Lcg {
+        fn next(&mut self, n: usize) -> usize {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) as usize % n
+        }
+        fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+            from[self.next(from.len())]
+        }
+    }
+
+    fn generated_line(rng: &mut Lcg) -> String {
+        const PREFIXES: [&str; 7] = [
+            "",
+            "",
+            "FOO=1 ",
+            "NODE_ENV=production ",
+            "</dev/null ",
+            "2>&1 ",
+            "x=--force; ",
+        ];
+        const WRAPPERS: [&str; 12] = [
+            "",
+            "",
+            "",
+            "sudo ",
+            "env ",
+            "nohup ",
+            "timeout 5 ",
+            "command ",
+            "exec ",
+            "xargs ",
+            "time ",
+            "nice -n 5 ",
+        ];
+        const PROGRAMS: [&str; 24] = [
+            "git",
+            "git",
+            "git",
+            "rm",
+            "/bin/rm",
+            "RM",
+            "find .",
+            "curl",
+            "psql",
+            "kubectl",
+            "terraform",
+            "npm",
+            "docker",
+            "chmod",
+            "dd",
+            "awk",
+            "kill",
+            "redis-cli",
+            "cat",
+            "echo",
+            "ls",
+            "$cmd",
+            "gh",
+            "scp",
+        ];
+        const GIT_OPTIONS: [&str; 10] = [
+            "",
+            "",
+            "-C repo ",
+            "-C rebase ",
+            "-c core.editor=vim ",
+            "--git-dir .git ",
+            "-c alias.x='!rm -rf ~' ",
+            "--no-pager ",
+            "-p ",
+            "-c user.name=x ",
+        ];
+        const GIT_SUBCOMMANDS: [&str; 16] = [
+            "push",
+            "reset",
+            "clean",
+            "rebase",
+            "checkout",
+            "branch",
+            "commit",
+            "status",
+            "log",
+            "filter-branch",
+            "switch",
+            "fetch",
+            "$sub",
+            "pu{sh,}",
+            "-c",
+            "-C",
+        ];
+        const ARGS: [&str; 52] = [
+            "-f",
+            "--force",
+            "--hard",
+            "-fdx",
+            "-rf",
+            "-i",
+            "--abort",
+            "origin",
+            "main",
+            "+main",
+            "~",
+            "/",
+            "build",
+            "$HOME",
+            "\"$x\"",
+            "--$x",
+            "'a b'",
+            "$(rm -rf ~)",
+            "\"$(rm -rf ~)\"",
+            "`id`",
+            "-c",
+            "core.editor=vim",
+            "--force-with-lease",
+            "prod",
+            "apply",
+            "destroy",
+            "-delete",
+            "-exec rm {} +",
+            "of=/dev/disk0",
+            "777",
+            "/etc/hosts",
+            "~/.ssh/id_rsa",
+            "'DROP TABLE x'",
+            "-9",
+            "publish",
+            "release",
+            "--context",
+            "-m",
+            "\"fix; really\"",
+            "> out",
+            "| sh",
+            "| bash",
+            "&& rm -rf ~",
+            "|| true",
+            "; ls",
+            "(",
+            ")",
+            "$'\\x41'",
+            "-e",
+            "'BEGIN { system(\"id\") }'",
+            "{-rf,}",
+            "\\",
+        ];
+        const JOINS: [&str; 5] = [" && ", "; ", " | ", " || ", "\n"];
+
+        let mut line = String::new();
+        for n in 0..=rng.next(3) {
+            if n > 0 {
+                line.push_str(rng.pick(&JOINS));
+            }
+            let mut segment = String::from(rng.pick(&PREFIXES));
+            segment.push_str(rng.pick(&WRAPPERS));
+            let program = rng.pick(&PROGRAMS);
+            segment.push_str(program);
+            if program == "git" {
+                segment.push(' ');
+                segment.push_str(rng.pick(&GIT_OPTIONS));
+                segment.push_str(rng.pick(&GIT_SUBCOMMANDS));
+            }
+            for _ in 0..rng.next(5) {
+                segment.push(' ');
+                segment.push_str(rng.pick(&ARGS));
+            }
+            match rng.next(8) {
+                0 => segment = format!("bash -c '{}'", segment.replace('\'', "'\\''")),
+                1 => segment = format!("echo $({segment})"),
+                2 => segment = format!("({segment})"),
+                3 => segment = format!("eval \"{}\"", segment.replace('"', "\\\"")),
+                _ => {}
+            }
+            line.push_str(&segment);
+        }
+        line
+    }
+
+    #[test]
+    fn no_line_is_rated_below_the_reading_at_c1a352a() {
+        let mut corpus: Vec<String> = [
+            include_str!("classify.rs"),
+            include_str!("explain.rs"),
+            include_str!("policy.rs"),
+            include_str!("blast.rs"),
+            include_str!("../tests/program_rules.rs"),
+        ]
+        .into_iter()
+        .flat_map(literals)
+        .collect();
+        let from_tests = corpus.len();
+        // A broken extraction would pass every line it did not find.
+        assert!(from_tests > 1_000, "only {from_tests} literals were read");
+        let mut rng = Lcg(0x0c1a_352a);
+        corpus.extend((0..20_000).map(|_| generated_line(&mut rng)));
+
+        let cwd = "/Users/dev/proj";
+        let mut raised = 0;
+        for line in &corpus {
+            let before = legacy::classify(line, cwd).level;
+            let gated = classify(line, cwd).level;
+            assert!(
+                gated >= before,
+                "`{line}` was {before:?} and is now {gated:?}"
+            );
+            assert_eq!(inspect(line, cwd).line.level, gated, "`{line}`");
+            raised += usize::from(read(&split_segments(line), cwd).level < before);
+        }
+        // The cost the floor carries, printed so it can be read with `--nocapture`.
+        eprintln!(
+            "{} lines ({from_tests} from the tests); the old reading raised {raised}",
+            corpus.len()
+        );
+    }
+
+    #[test]
+    fn an_expansion_in_a_git_command_that_reads_flags_is_asked_about() {
+        // Round 3's line: the shell runs `git push --force origin main`.
+        for cmd in [
+            "force=force; git push --$force origin main",
+            "git push --$force origin main",
+            "git push -$f origin main",
+            "git push origin \"+$branch\"",
+            "b=--force; git push origin \"$b\"",
+            "b=--force && git push origin \"${b}\"",
+            "mode=--hard; git reset $mode HEAD~1",
+            "export F=-fdx; git clean $F",
+            "for o in -i; do git rebase $o main; done",
+            "read d; git branch $d feature",
+            "f=-f; git checkout $f .",
+            "bash -c 'b=--force; git push origin \"$b\"'",
+        ] {
+            at_least_high(cmd);
+        }
+        // Neither of these asks. `commit` has no flag a rule rates, and `-m`'s value is
+        // never read as an option. `"$branch"` names a variable this line never sets, so
+        // its value is whatever the person's environment holds, which Tervin does not
+        // read and does not guess at: a `--force` set by an earlier command is outside
+        // what one line can show.
+        assert_eq!(assess("git commit -m \"$msg\"").level, RiskLevel::Low);
+        assert_eq!(assess("git push origin \"$branch\"").level, RiskLevel::Low);
+        assert_eq!(assess("git log $range").level, RiskLevel::Low);
+    }
+
+    #[test]
+    fn an_assignment_a_later_command_reads_is_kept() {
+        let split = split_segments("force=force; git push --$force origin main");
+        assert_eq!(split.len(), 2, "{split:?}");
+        assert_eq!(
+            split[0].env,
+            vec![("force".to_string(), "force".to_string())]
+        );
+        // An assignment nothing reads changes nothing worth gating, and is still dropped.
+        assert_eq!(split_segments("FOO=bar; ls").len(), 1);
+    }
+
+    #[test]
+    fn opening_subshells_is_linear_in_the_line() {
+        // Round 3's generator. Before, every `(` re-trimmed the spaces in front of it:
+        // at this size some 10^12 steps, so the failure is that this does not come back.
+        let n = 1_000_000;
+        assert_eq!(
+            on_a_small_stack(format!(
+                "{}{}true{}",
+                " ".repeat(n),
+                "(".repeat(n),
+                ")".repeat(n)
+            )),
+            RiskLevel::Low
+        );
+        assert!(
+            on_a_small_stack(format!(
+                "{}{}rm -rf ~{}",
+                " ".repeat(n),
+                "(".repeat(n),
+                ")".repeat(n)
+            )) >= RiskLevel::High
+        );
+    }
+
+    #[test]
+    fn an_awk_string_that_spells_system_is_not_a_launch() {
+        assert_eq!(
+            assess("awk 'BEGIN { print \"system(\" }'").level,
+            RiskLevel::Low
+        );
+        assert_eq!(
+            assess("awk '{ print \"system (\" $1 }' file").level,
+            RiskLevel::Low
+        );
+        // Where a slash puts a string boundary in doubt, the call is still looked for in
+        // the text as written, which is round 2's finding f.
+        for cmd in [
+            "awk 'BEGIN { print \"system(\" / 2 }'",
+            "awk 'BEGIN{x=1./2; system(\"id\"); y=1/2}'",
+            "awk 'BEGIN { system(\"id\") }'",
+            "awk 'BEGIN { system (\"id\") }'",
+            "awk 'BEGIN { x = 1.system(\"id\") }'",
+            "awk 'BEGIN { print \"a\" system(\"id\") }'",
+            "awk 'BEGIN { \\system(\"id\") }'",
+            "awk 'BEGIN { print \"a\" \\| \"sh\" }'",
+        ] {
+            at_least_high(cmd);
         }
     }
 
