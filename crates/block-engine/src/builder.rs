@@ -783,6 +783,12 @@ impl BlockBuilder {
             // ran and what came of it; a percentage mid-flight is current state, not
             // record.
             ShellSignal::Progress { .. } => {}
+
+            // A program's status is read off the chunk by the host for the reason
+            // progress is: this path pauses on the alternate screen, and a
+            // full-screen agent is exactly who reports one. It is the program's
+            // claim about now, so it makes no event and changes no Block.
+            ShellSignal::ProgramStatus { .. } => {}
         }
     }
 
@@ -1164,6 +1170,43 @@ mod tests {
         // Critically: the output is exactly the command's output, with no
         // marker bytes and no prompt.
         assert_eq!(finished.output.inline, b"hello\r\n");
+    }
+
+    #[test]
+    fn a_program_status_makes_no_block_event_and_changes_no_block() {
+        // OSC 7501 is the program's claim about now. The same command cycle is run
+        // with a report in the middle of its output and without, and what the
+        // Block engine says has to be the same thing both times.
+        let run = |report: &str| {
+            let (mut b, pane) = builder();
+            let stream = format!(
+                "\x1b]7373;cmd={}\x07\x1b]133;C\x07hel{report}lo\r\n\x1b]133;D;0\x07",
+                b64("echo hello")
+            );
+            b.consume(&chunk(&pane, stream.as_bytes()))
+        };
+        // Kinds, with a run of one kind counted once: the report's bytes are cut
+        // out of the output like any marker's, so the output on either side of it
+        // is counted in two `Progress` events where the bare run has one.
+        let shape = |events: &[BlockEvent]| -> Vec<String> {
+            let mut kinds: Vec<String> = events
+                .iter()
+                .map(|e| match e {
+                    BlockEvent::Finished(b) => format!(
+                        "finished {:?} {:?} {:?} {:?}",
+                        b.command, b.exit_code, b.status, b.output.inline
+                    ),
+                    other => format!("{:?}", std::mem::discriminant(other)),
+                })
+                .collect();
+            kinds.dedup();
+            kinds
+        };
+
+        let without = run("");
+        let with = run("\x1b]7501;state=blocked:kind=permission\x1b\\");
+        assert_eq!(shape(&with), shape(&without));
+        assert!(shape(&with).iter().any(|e| e.starts_with("finished")));
     }
 
     #[test]

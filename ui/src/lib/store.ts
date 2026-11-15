@@ -312,6 +312,14 @@ export interface Pane {
    */
   progress?: PaneProgressShown;
   /**
+   * The status the program in this pane last reported about itself, through OSC 7501.
+   *
+   * The program's own claim and never Tervin's: it is drawn with "reported by the
+   * program" and changes no Thread. Held only while it stands, and absent from
+   * `SavedPane`, for the reasons `progress` is. See `applyProgramStatusChange`.
+   */
+  programStatus?: api.ProgramStatus;
+  /**
    * The program in this pane is reading input it does not echo — a password prompt.
    *
    * `sudo`, `ssh` asking for a passphrase, `read -s`, a bare `stty -echo`. Observed by
@@ -3154,6 +3162,14 @@ interface WorkspaceActions {
    */
   setPaneProgress: (paneId: string, progress: PaneProgressShown | null) => void;
   /**
+   * The program in a pane reported its status, withdrew it, or a shell prompt began
+   * after it, through OSC 7501. A prompt ends `working`, `blocked` and `idle`: a
+   * program that was killed never says it stopped, and the protocol ends its claim
+   * there. `done` and `error` are what a program leaves behind to be found, and stay
+   * until replaced, withdrawn, or the pane's process ends.
+   */
+  applyProgramStatusChange: (paneId: string, change: api.ProgramStatusChange) => void;
+  /**
    * Record, or withdraw, this pane's reason for recording no command boundaries.
    *
    * `null` withdraws it, and only evidence may: the pane calls this with null when a
@@ -5703,7 +5719,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // work it was doing, and a percentage that outlives the process is a claim
       // about nothing. There is no clearing event to wait for — the program that
       // would have sent st=0 is the one that just ended.
-      const { secureInput: _ended, progress: _stated, ...rest } = pane;
+      // The program's reported status goes too, every state of it. OSC 7501 lets `done`
+      // and `error` outlive the program that said them, and leaves how long to the
+      // terminal; here the process that ended is the pane's own, so nothing is left in it
+      // for a result to be found beside.
+      const { secureInput: _ended, progress: _stated, programStatus: _claimed, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, exited: true, exitCode, connecting: false } },
       };
@@ -5736,7 +5756,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       //
       // Nothing else is touched — see the action's own documentation for why an exit is
       // not written here.
-      const { progress: _unobservable, ...rest } = pane;
+      // The program's reported status goes for the same reason, and silently: a pane
+      // that dropped "working" must not be read as one whose program finished.
+      const { progress: _unobservable, programStatus: _unseen, ...rest } = pane;
       return {
         panes: { ...s.panes, [paneId]: { ...rest, supervisorLost: reason, connecting: false } },
       };
@@ -5856,6 +5878,25 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         return { panes: { ...s.panes, [paneId]: without } };
       }
       return { panes: { ...s.panes, [paneId]: { ...pane, progress: next } } };
+    }),
+
+  applyProgramStatusChange: (paneId, change) =>
+    set((s) => {
+      const pane = s.panes[paneId];
+      if (!pane) return {};
+      const was = pane.programStatus;
+      if (change.change === "reported") {
+        // A program re-reports on every redraw, so the same state again is the common
+        // case and must not be a new object.
+        if (was?.state === change.status.state) return {};
+        return { panes: { ...s.panes, [paneId]: { ...pane, programStatus: change.status } } };
+      }
+      if (!was) return {};
+      if (change.change === "prompt_started" && (was.state === "done" || was.state === "error")) {
+        return {};
+      }
+      const { programStatus: _withdrawn, ...without } = pane;
+      return { panes: { ...s.panes, [paneId]: without } };
     }),
 
   setPaneNoBlocks: (paneId, reason) =>
@@ -8150,14 +8191,17 @@ export function threadsNeedingUser(state: WorkspaceState): ThreadView[] {
 }
 
 /**
- * A pane asking for someone: a bell or a program's notification not yet seen, or a
- * Thread in that pane waiting on you.
+ * A pane asking for someone: a bell or a program's notification not yet seen, a Thread
+ * in that pane waiting on you, or a program in it reporting that it is blocked on input
+ * (OSC 7501). The last is the program's claim and a state rather than an event, so no
+ * visit clears it: it goes when the program says otherwise or stops being there to say it.
  *
  * One derivation, so the ring a pane draws and the pane `pane.focus.waiting` goes to
  * cannot disagree about which panes those are.
  */
 export function paneWantsYou(state: WorkspaceState, paneId: string): boolean {
   if (state.panes[paneId]?.bell) return true;
+  if (state.panes[paneId]?.programStatus?.state === "blocked") return true;
   return threadsNeedingUser(state).some((t) => t.windowPaneId === paneId);
 }
 

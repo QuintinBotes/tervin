@@ -37,7 +37,10 @@ use harness::{only_in_output, run, InProcess};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use terminal_core::{PrivateMode, ProgressState, PtyConfig, PtyEvent, PtySession, ShellSignal};
+use terminal_core::{
+    program_status_changes, PrivateMode, ProgramStatus, ProgramStatusChange, ProgressState,
+    PtyConfig, PtyEvent, PtySession, ShellSignal,
+};
 use tervin_core::PaneId;
 
 /// How long to wait for a shell to produce expected output.
@@ -310,6 +313,117 @@ fn shell_integration_markers_survive_the_round_trip() {
 #[test]
 fn a_programs_own_progress_number_survives_the_round_trip() {
     harness::claims::a_programs_own_progress_number_survives_the_round_trip(&InProcess);
+}
+
+#[test]
+fn every_state_the_protocol_defines_survives_a_real_terminal() {
+    harness::claims::every_state_the_protocol_defines_survives_a_real_terminal(&InProcess);
+}
+
+/// The status reports in `pane`, each with the chunk it arrived in.
+fn status_reports(pane: &harness::Pane) -> Vec<(&terminal_core::PtyChunk, usize)> {
+    pane.chunks
+        .iter()
+        .flat_map(|chunk| {
+            chunk
+                .signals
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| matches!(s.signal, ShellSignal::ProgramStatus { .. }))
+                .map(move |(index, _)| (chunk, index))
+        })
+        .collect()
+}
+
+#[test]
+fn a_status_report_split_across_two_reads_yields_one_signal() {
+    // The sleep is what forces a chunk boundary inside the sequence: the pump
+    // flushes on a quiet moment, so the report's head and tail arrive apart.
+    let script = format!(
+        concat!(
+            r#"printf '\033]7501;state=wor'; sleep 1; printf 'king:app=sync\033\\';"#,
+            "echo {}\n",
+        ),
+        only_in_output("SPLIT-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("SPLIT-DONE")
+    });
+    assert!(
+        pane.plain().contains("SPLIT-DONE"),
+        "the script never ran:\n{:?}",
+        pane.text
+    );
+
+    let reports = status_reports(&pane);
+    assert_eq!(reports.len(), 1, "every signal: {:?}", pane.signals);
+    let (chunk, index) = reports[0];
+    let signal = &chunk.signals[index];
+    assert_eq!(
+        signal.signal,
+        ShellSignal::ProgramStatus {
+            status: Some(ProgramStatus::Working)
+        }
+    );
+    // Positioned as every other signal is: the end is one past the terminator in
+    // the bytes it arrived with, and the head is named only if it is in them.
+    assert!(chunk.bytes[..signal.end].ends_with(b"king:app=sync\x1b\\"));
+    if let Some(start) = signal.start {
+        assert_eq!(
+            &chunk.bytes[start..signal.end],
+            b"\x1b]7501;state=working:app=sync\x1b\\"
+        );
+    }
+}
+
+#[test]
+fn a_status_report_leaves_the_bytes_around_it_untouched() {
+    let script = "printf 'BEF''ORE\\033]7501;state=done\\033\\\\AFT''ER\\n'\n";
+    let pane = run(&InProcess, "/bin/sh", &[], &[script], |text| {
+        text.contains("AFTER")
+    });
+    // The scanner is non-destructive: the report's own bytes are still in the
+    // stream for the renderer, between the text that was on either side of it.
+    assert!(
+        pane.text.contains("BEFORE\x1b]7501;state=done\x1b\\AFTER"),
+        "the report or the text around it was altered:\n{:?}",
+        pane.text
+    );
+    assert_eq!(status_reports(&pane).len(), 1);
+}
+
+#[test]
+fn the_last_status_in_a_chunk_is_the_one_that_stands() {
+    // One `printf`, so the three reports are one write. What the host announces
+    // from a chunk is `program_status_changes`, so that is what is asked here.
+    let script = format!(
+        concat!(
+            r#"printf '\033]7501;state=working\033\\\033]7501;state=blocked\033\\\033]7501;state=error\033\\';"#,
+            "echo {}\n",
+        ),
+        only_in_output("LAST-DONE"),
+    );
+    let pane = run(&InProcess, "/bin/sh", &[], &[&script], |text| {
+        text.contains("LAST-DONE")
+    });
+    assert_eq!(status_reports(&pane).len(), 3, "{:?}", pane.signals);
+
+    let announced: Vec<ProgramStatusChange> = pane
+        .chunks
+        .iter()
+        .flat_map(|chunk| program_status_changes(chunk.signals.iter().map(|s| &s.signal)))
+        .collect();
+    assert_eq!(
+        announced.last(),
+        Some(&ProgramStatusChange::Reported {
+            status: ProgramStatus::Error
+        }),
+        "announced: {announced:?}"
+    );
+    assert!(
+        announced.len() < 3,
+        "a report superseded within its own chunk was announced anyway: {announced:?}"
+    );
 }
 
 #[test]

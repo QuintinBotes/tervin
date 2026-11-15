@@ -59,7 +59,10 @@ use tervin_core::PaneId;
 /// tag-dispatched, so an older app handed a newer daemon's frame would fail to
 /// parse the whole chunk — every signal and offset in it, not just the one it does
 /// not know — and the pane it feeds would go quiet mid-stream.
-pub const PROTOCOL_VERSION: u32 = 3;
+/// 4 adds [`ShellSignal::ProgramStatus`] to the chunk metadata, for the reason 3
+/// was taken: an older app would fail to parse any chunk that carries one, and a
+/// coding agent reports its status on every turn.
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// A frame carrying one [`PtyChunk`] of output, daemon to app.
 const KIND_OUTPUT: u8 = 1;

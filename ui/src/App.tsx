@@ -56,7 +56,7 @@ import {
 import { applyChrome, findChrome } from "./design/themes";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
-import { t } from "./lib/strings";
+import { programStatusLabel, t } from "./lib/strings";
 import { lineFromEvent } from "./lib/logfeed";
 import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
 import {
@@ -2231,11 +2231,17 @@ export function TabStrip({
         const panes = tab.root ? listPanes(tab.root) : [];
         const anyExited = panes.some((id) => s.panes[id]?.exited);
         const anyBell = panes.some((id) => s.panes[id]?.bell);
-        // The other half of `paneWantsYou`. The chord goes to a pane holding a waiting
+        // One of the other two sources in `paneWantsYou`. The chord goes to a pane holding a waiting
         // Thread, so a tab holding one says so; reading the bell alone left a tab the
         // chord would open with nothing drawn on it.
         const anyThreadWaiting = threadsNeedingUser(s).some(
           (thread) => thread.windowPaneId != null && panes.includes(thread.windowPaneId),
+        );
+        // The third source in `paneWantsYou`: a program saying it is blocked on input
+        // (OSC 7501). Computed here and not read from that function because the marker
+        // has to say which kind of waiting it is, and this one is the program's claim.
+        const anyProgramBlocked = panes.some(
+          (id) => s.panes[id]?.programStatus?.state === "blocked",
         );
         const running = runningInPanes(s, panes);
         // One per tab: the marker has one slot, and with a split the first pane to report
@@ -2252,7 +2258,7 @@ export function TabStrip({
          * is why the role below is conditional: an `img` with no name is worse than no
          * `img`, because a rotor lists it and it identifies nothing.
          */
-        const activity =
+        const activityBesidesProgram =
           anyBell && anyThreadWaiting
             ? t("app.tabBellAndThread")
             : anyThreadWaiting
@@ -2268,6 +2274,13 @@ export function TabStrip({
                   : anyExited
                     ? "A pane in this tab has exited"
                     : undefined;
+        // The program's sentence stands alone or after the bell's and the Thread's, never
+        // in place of them and never worded as theirs.
+        const activity = !anyProgramBlocked
+          ? activityBesidesProgram
+          : anyBell || anyThreadWaiting
+            ? `${activityBesidesProgram}. ${t("app.tabProgramBlocked")}`
+            : t("app.tabProgramBlocked");
         /**
          * The same ladder as a shape and a colour, in that order.
          *
@@ -2298,6 +2311,8 @@ export function TabStrip({
           ? { glyph: "[!]", tone: "amber" }
           : anyThreadWaiting
             ? { glyph: "[?]", tone: "amber" }
+          : anyProgramBlocked
+            ? { glyph: "[>]", tone: "amber" }
           : running.length > 0
             ? { glyph: "[…]", tone: "teal" }
             : finished
@@ -2307,6 +2322,8 @@ export function TabStrip({
                 : { glyph: "[ ]", tone: "muted" };
         // The same one-slot argument, for a program's OSC 9;4 progress.
         const progress = panes.map((id) => s.panes[id]?.progress).find(Boolean);
+        // And for a program's own status report, OSC 7501.
+        const programStatus = panes.map((id) => s.panes[id]?.programStatus).find(Boolean);
         const shown = tabDisplayTitle(tab, s.panes);
         // What the program actually wrote, before the path was cut to its last segment.
         // The strip shows the segment because sixty characters of `user@host:~/…` is the
@@ -2637,6 +2654,13 @@ export function TabStrip({
             {progress && (
               <span className="dim tabular" title={progressTitle(progress)}>
                 {progressLabel(progress)}
+              </span>
+            )}
+            {/* What a program in this tab says about itself, with whose words they are
+                written out on the tab and not left to a tooltip. */}
+            {programStatus && (
+              <span className="dim" data-program-status={programStatus.state}>
+                {programStatusLabel(programStatus.state)}
               </span>
             )}
             {/* A span rather than a button, because the tab is already a button and a

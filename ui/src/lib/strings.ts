@@ -98,6 +98,16 @@ export const STRINGS = {
   "app.tabBellAndThread":
     "A pane in this tab rang the bell or sent a notification, and a Thread in it is waiting on you",
   "pane.waiting": "waiting on you",
+  "app.tabProgramBlocked": "A program in this tab says it is waiting for input",
+  "pane.programWaiting": "a program here says it is waiting for input",
+  // OSC 7501. Each word is the protocol's own name for the state, and none of them is
+  // drawn without `program.reportedBy` beside it: the claim is the program's.
+  "program.status.idle": "idle",
+  "program.status.working": "working",
+  "program.status.done": "done",
+  "program.status.blocked": "blocked",
+  "program.status.error": "error",
+  "program.reportedBy": "reported by the program",
   "app.keyHints.hide": "Hide the keyboard hints. Settings, under Appearance, brings them back.",
   "app.badge.plan": "A plan is waiting for your decision",
   "app.badge.debug": "Errors logged since you last opened Debug",
@@ -2553,4 +2563,23 @@ export function t(key: StringKey, vars: Vars = {}): string {
     const value = vars[name];
     return value === undefined ? whole : String(value);
   });
+}
+
+/** The states a program can report through OSC 7501. */
+type ProgramStatusState = "idle" | "working" | "done" | "blocked" | "error";
+
+/**
+ * A program's reported status in words, always with whose words they are.
+ *
+ * The one place the state and its provenance are joined, read by the pane head, the tab
+ * and the pane's accessible name, so none of them can draw the state as Tervin's own.
+ */
+export function programStatusWords(state: ProgramStatusState): string {
+  return `${t(`program.status.${state}`)} · ${t("program.reportedBy")}`;
+}
+
+/** The same, behind the bracketed glyph the tab marker's vocabulary uses for that state. */
+export function programStatusLabel(state: ProgramStatusState): string {
+  const glyph = { idle: "[ ]", working: "[…]", done: "[✓]", blocked: "[>]", error: "[✗]" }[state];
+  return `${glyph} ${programStatusWords(state)}`;
 }

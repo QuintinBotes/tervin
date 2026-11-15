@@ -60,6 +60,18 @@ that carries the pane's name — so entering a pane is announced with the pane's
 through `aria-labelledby` to that element, including while the pane is being
 renamed, when the element is the field and the name is what is being typed into it.
 
+**A program's own status report joins the pane's name, with whose word it is.** While a
+program's OSC 7501 report stands, the group's `aria-labelledby` gains a second element reading
+the state and "reported by the program", on the focused pane as well as the others, because it
+is what the pane is and not a call for someone
+(`a_screen_reader_entering_the_pane_hears_the_state_and_who_reported_it`). When the report is
+`blocked` and the pane does not have the keyboard, the waiting element reads "a program here
+says it is waiting for input" in place of "waiting on you", and the tab's marker is `[>]` with
+"A program in this tab says it is waiting for input" as its title and its accessible name
+(`adds_the_programs_claim_to_the_panes_spoken_name_only_while_it_stands`,
+`the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence`). Nobody has
+listened to any of it: these assert the names jsdom computes, not what VoiceOver says.
+
 **In a split, that element is the one the pane head draws and the name announced is the
 name drawn.** On a single pane it is not drawn at all: R3 made the head a split-only band,
 on the grounds that a line reading `pane 1 · ~/proj · focused` beside nothing is 29px of

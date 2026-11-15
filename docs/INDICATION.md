@@ -547,6 +547,27 @@ so the next sweep does not "fix" them.
   drawn from it would be a true number in the wrong one. Elapsed time is the thing Tervin
   itself knows, and it is still what ticks.
 
+  **A program may also say what state it is in, and that is its claim too.** Spec 039 taught
+  the scanner OSC 7501, the Program Status Protocol: a program reports that it is idle,
+  working, done, blocked on input or failed, and the pane holds the report through
+  `applyProgramStatusChange` for as long as it stands. Tervin shows what a program reports
+  about itself and cannot confirm it. So the label is the state's word with "reported by the
+  program" written beside it on the tab, on the pane's head and in the pane's spoken name,
+  from one function (`a_reported_status_is_drawn_with_the_words_reported_by_the_program`),
+  and it is plain text for every state: no loop and no glow, because motion on the chrome is
+  Tervin saying something is live and Tervin has observed nothing
+  (`no_glow_and_no_loop_is_drawn_for_a_report_that_is_not_working`). It changes no Thread
+  (`a_reported_status_changes_no_thread_state`). A report of `blocked` is the one that does
+  more than read: it makes the pane one that wants you, with its own glyph and its own
+  sentence on the tab, "A program in this tab says it is waiting for input". The claim ends
+  when the program replaces or withdraws it, when the pane's process ends, when the window
+  loses the supervisor holding the pane, and, for `working`, `blocked` and `idle`, when the
+  shell draws its next prompt, which is how a program that was killed stops being believed
+  (`a_shell_prompt_ends_working_blocked_and_idle_and_leaves_done_and_error`). That last needs
+  shell integration; without it a killed program's report stands until the pane's process
+  ends. No capability row and no Settings row describes this, because there is nothing to
+  switch: it raises no banner and sends nothing.
+
   **This entry said "anywhere" until the Glow component library, and the word was doing two
   jobs.** One of them it still does: no bar may be drawn over work in flight, in any voice,
   from any of the three sources above. The other was an accident of when the list was

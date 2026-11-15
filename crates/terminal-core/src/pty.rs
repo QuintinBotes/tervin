@@ -1176,6 +1176,28 @@ mod tests {
     }
 
     #[test]
+    fn a_status_report_split_between_two_reads_is_one_signal_over_its_whole_span() {
+        // OSC 7501 is one sequence per report, so it needs no accumulator: the
+        // scanner already carries a payload across reads, and this pins that the
+        // state that comes out is the one the two halves spell together.
+        let chunk = coalesce(&[
+            b"deploying\x1b]7501;state=blo",
+            b"cked:kind=permission\x1b\\ok",
+        ]);
+
+        assert_eq!(chunk.signals.len(), 1);
+        let (start, end) = first_signal(&chunk);
+        assert_eq!(start, Some(9));
+        assert_eq!(&chunk.bytes[end..], b"ok");
+        assert_eq!(
+            chunk.signals[0].signal,
+            ShellSignal::ProgramStatus {
+                status: Some(crate::signals::ProgramStatus::Blocked)
+            }
+        );
+    }
+
+    #[test]
     fn a_marker_split_between_esc_and_its_introducer_still_says_where_it_began() {
         // One byte narrower than the case above and lost the same way: the scanner
         // has seen `ESC` but not yet the `]` that says what kind of sequence it is.

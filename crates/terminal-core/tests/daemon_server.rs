@@ -583,6 +583,37 @@ fn an_app_from_the_protocol_2_release_is_refused_not_half_understood() {
 }
 
 #[test]
+fn an_app_from_the_release_before_program_status_is_refused_not_half_understood() {
+    // Protocol 4 added `ShellSignal::ProgramStatus` to the chunk metadata. A v3 app
+    // reading a v4 daemon's frames would fail to parse whole chunks the moment a
+    // program reported its status, which for a coding agent is every turn. The
+    // literal 3 is the release this change leaves behind, so the test keeps its
+    // meaning when a later change takes the number after 4.
+    let dir = TempDir::new().expect("could not make a temporary directory");
+    let socket = socket_in(&dir);
+    let supervisor = Supervisor::bind(&socket).expect("could not bind the daemon socket");
+
+    let mut client = RawClient::connect(&socket);
+    client.send(&ControlMessage::Hello { protocol: 3 });
+
+    let controls = client.drain_to_end();
+    let last = controls
+        .last()
+        .unwrap_or_else(|| panic!("the daemon hung up without saying why"));
+    match last {
+        ControlMessage::Refused { reason } => assert!(
+            reason.contains("3") && reason.contains(&PROTOCOL_VERSION.to_string()),
+            "the skew message has to name the old release's version and this one's: {reason}"
+        ),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(
+        supervisor.pane_ids().is_empty(),
+        "a pane was opened for an app from another release"
+    );
+}
+
+#[test]
 fn a_message_before_the_handshake_is_refused_rather_than_acted_on() {
     let dir = TempDir::new().expect("could not make a temporary directory");
     let socket = socket_in(&dir);
