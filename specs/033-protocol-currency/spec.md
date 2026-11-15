@@ -93,8 +93,9 @@ the page describes no signature.
 
 **Why this priority**: a v2 permission request read by the v1 parser is classified Low (Context); the cheapest fix is the one that refuses the session.
 
-**Independent Test**: `crates/agent-runtime/tests/acp_session.rs`'s Python agent (`:38-70`) gains scenarios over the same real pipe:
-`answers_2_to_a_request_for_1`, `rejects_with_32022` (`supported: [2]`), `answers_1`.
+**Independent Test**: `crates/agent-runtime/tests/acp_session.rs`'s Python agent (`FAKE_AGENT`) answers over the same real pipe,
+switched by environment on its `basic` scenario rather than by named scenarios: `FAKE_PROTOCOL=2` (answers 2 to a request for
+1), `FAKE_PROTOCOL=0` (names no version), `FAKE_REJECT_VERSION=2` (`-32022` with `supported: [2]`), and the default (answers 1).
 
 **Acceptance Scenarios**:
 
@@ -251,7 +252,7 @@ round trip. The in-process `Cursor` tests stay as unit tests.
 
 ## Success Criteria
 
-- **SC-001**: `a_version_tervin_did_not_ask_for_closes_the_connection_before_any_session` and
+- **SC-001**: `an_agent_that_answers_another_protocol_version_is_disconnected_before_a_session` and
   `a_v2_command_subject_is_classified_on_its_command_and_a_denial_leaves_no_file` pass on the fake agent over a pipe.
 - **SC-002**: `the_prompt_response_does_not_end_a_v2_turn_and_idle_does` passes.
 - **SC-003**: `mcp_wire.rs` passes `a_legacy_client_and_a_modern_client_are_both_served_by_one_process` and `a_tampered_request_state_records_nothing`.
