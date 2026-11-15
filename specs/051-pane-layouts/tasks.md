@@ -36,8 +36,8 @@ although it is not on `CLAUDE.md`'s protected list, because it decides what reac
 
 ## Phase 2: Foundational (blocks US2, US5 and US6)
 
-- [ ] T003 [P] Failing tests in `ui/src/lib/panes.test.ts`: `every_pane_has_a_rectangle_and_they_tile_the_unit_square_without_overlap`, `a_pane_hidden_by_a_zoom_still_has_its_rectangle`, `the_neighbour_to_the_left_is_the_adjacent_pane_that_overlaps_it`, `with_two_neighbours_the_one_crossing_the_centre_line_wins`, `there_is_no_neighbour_past_the_edge_of_the_tab`, `equal_overlaps_resolve_to_the_top_left_pane_every_time`.
-- [ ] T004 Implement `paneRects` and `neighbour` in `ui/src/lib/panes.ts`, `EPSILON` carrying its reason (fractions are sums of floats). Delete `parentOf` if nothing then calls it. T003 passes.
+- [x] T003 [P] Failing tests in `ui/src/lib/panes.test.ts`: `every_pane_has_a_rectangle_and_they_tile_the_unit_square_without_overlap`, `a_pane_hidden_by_a_zoom_still_has_its_rectangle`, `the_neighbour_to_the_left_is_the_adjacent_pane_that_overlaps_it`, `with_two_neighbours_the_one_crossing_the_centre_line_wins`, `there_is_no_neighbour_past_the_edge_of_the_tab`, `equal_overlaps_resolve_to_the_top_left_pane_every_time`.
+- [x] T004 Implement `paneRects` and `neighbour` in `ui/src/lib/panes.ts`, `EPSILON` carrying its reason (fractions are sums of floats). Delete `parentOf` if nothing then calls it. T003 passes.
 
 **Checkpoint**: one geometry function answers every directional question.
 

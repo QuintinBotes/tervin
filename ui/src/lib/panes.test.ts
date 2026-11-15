@@ -7,9 +7,10 @@ import {
   evenSizes,
   leaf,
   listPanes,
+  neighbour,
   nextPane,
   paneCount,
-  parentOf,
+  paneRects,
   prevPane,
   resizeSplit,
   serialise,
@@ -157,11 +158,12 @@ describe("detaching", () => {
     // unable to produce a pane the tree never held.
     let tree = splitPane(leaf("a"), "a", "row", "b");
     tree = splitPane(tree, "b", "column", "c");
-    const before = parentOf(tree, "c")!;
-    if (before.type !== "split") throw new Error("expected a split");
-    const leafForC = before.children.find(
-      (child) => child.type === "leaf" && child.paneId === "c",
-    )!;
+    // `a | (b / c)`: the column is the second child and `c` is its second.
+    if (tree.type !== "split") throw new Error("expected a split");
+    const column = tree.children[1]!;
+    if (column.type !== "split") throw new Error("expected a column");
+    const leafForC = column.children[1]!;
+    expect(leafForC).toMatchObject({ type: "leaf", paneId: "c" });
 
     expect(detachPane(tree, "c")!.detached).toBe(leafForC);
   });
@@ -398,22 +400,119 @@ describe("dragging a divider", () => {
 });
 
 describe("structure", () => {
-  it("finds the split that owns a pane", () => {
-    let tree = splitPane(leaf("a"), "a", "row", "b");
-    tree = splitPane(tree, "b", "column", "c");
-    const parent = parentOf(tree, "c");
-    expect(parent?.type).toBe("split");
-    if (parent?.type === "split") expect(parent.direction).toBe("column");
-  });
-
-  it("a lone leaf has no parent", () => {
-    expect(parentOf(leaf("a"), "a")).toBeNull();
-  });
-
   it("counts panes", () => {
     let tree = splitPane(leaf("a"), "a", "row", "b");
     tree = splitPane(tree, "b", "column", "c");
     expect(paneCount(tree)).toBe(3);
+  });
+});
+
+describe("geometry", () => {
+  /** `a | (b / c)`, uneven, so no answer below can fall out of a symmetric layout. */
+  function besideStacked(): PaneNode {
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "column", "c");
+    if (tree.type !== "split") throw new Error("expected a split");
+    tree = setDividerPosition(tree, tree.id, 0, 0.3);
+    const column = (tree as Extract<PaneNode, { type: "split" }>).children[1]!;
+    return setDividerPosition(tree, column.id, 0, 0.6);
+  }
+
+  /** Three panes stacked at the given shares, beside `c` filling the right half. */
+  function stackedBeside(shares: number[]): PaneNode {
+    const names = ["a", "b", "d"].slice(0, shares.length);
+    let tree = splitPane(leaf(names[0]!), names[0]!, "row", "c");
+    for (let i = 1; i < names.length; i++) {
+      tree = splitPane(tree, names[i - 1]!, "column", names[i]!);
+    }
+    if (tree.type !== "split") throw new Error("expected a split");
+    const column = tree.children[0]!;
+    if (column.type !== "split") throw new Error("expected the left half to be a column");
+    return { ...tree, children: [{ ...column, sizes: shares }, tree.children[1]!] };
+  }
+
+  it("every_pane_has_a_rectangle_and_they_tile_the_unit_square_without_overlap", () => {
+    // The tab is the unit square, and the panes are the whole of it: a gap would be a
+    // place focus could never go, and an overlap two panes claiming one place.
+    let tree = besideStacked();
+    tree = splitPane(tree, "c", "row", "e");
+    const rects = paneRects(tree);
+
+    expect(rects.map((r) => r.paneId).sort()).toEqual(listPanes(tree).sort());
+    const area = rects.reduce((sum, r) => sum + r.w * r.h, 0);
+    expect(area).toBeCloseTo(1, 9);
+    for (const r of rects) {
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.w).toBeLessThanOrEqual(1 + 1e-9);
+      expect(r.y + r.h).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    for (const [i, p] of rects.entries()) {
+      for (const q of rects.slice(i + 1)) {
+        const wide = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x);
+        const tall = Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y);
+        expect(Math.max(0, wide) * Math.max(0, tall)).toBeCloseTo(0, 9);
+      }
+    }
+    // And the shares are the ones the tree holds: `a` is the 30% the divider was put at.
+    expect(rects.find((r) => r.paneId === "a")).toMatchObject({ x: 0, y: 0, h: 1 });
+    expect(rects.find((r) => r.paneId === "a")!.w).toBeCloseTo(0.3, 9);
+    expect(rects.find((r) => r.paneId === "b")!.h).toBeCloseTo(0.6, 9);
+  });
+
+  it("a_pane_hidden_by_a_zoom_still_has_its_rectangle", () => {
+    // A zoom is the tab's, not the tree's, so the geometry does not change under one.
+    // That is the reason it is read from the fractions: a measured box for a pane behind
+    // a zoom is `display: none` and measures zero, and a neighbour computed from zeros
+    // would be no neighbour at all.
+    const rects = paneRects(besideStacked());
+    expect(rects).toHaveLength(3);
+    for (const r of rects) {
+      expect(r.w).toBeGreaterThan(0);
+      expect(r.h).toBeGreaterThan(0);
+    }
+  });
+
+  it("the_neighbour_to_the_left_is_the_adjacent_pane_that_overlaps_it", () => {
+    const rects = paneRects(besideStacked());
+    expect(neighbour(rects, "b", "left")).toBe("a");
+    expect(neighbour(rects, "c", "left")).toBe("a");
+    expect(neighbour(rects, "b", "down")).toBe("c");
+    expect(neighbour(rects, "c", "up")).toBe("b");
+  });
+
+  it("with_two_neighbours_the_one_crossing_the_centre_line_wins", () => {
+    // `b` is the smallest of the three to `c`'s left and the only one its centre line
+    // crosses, so overlap alone would choose `a` or `d` and land somewhere the eye was
+    // not looking.
+    const rects = paneRects(stackedBeside([0.4, 0.2, 0.4]));
+    expect(neighbour(rects, "c", "left")).toBe("b");
+  });
+
+  it("there_is_no_neighbour_past_the_edge_of_the_tab", () => {
+    const rects = paneRects(besideStacked());
+    expect(neighbour(rects, "a", "left")).toBeNull();
+    expect(neighbour(rects, "a", "up")).toBeNull();
+    expect(neighbour(rects, "a", "down")).toBeNull();
+    expect(neighbour(rects, "b", "right")).toBeNull();
+    expect(neighbour(rects, "c", "down")).toBeNull();
+    expect(neighbour(paneRects(leaf("a")), "a", "right")).toBeNull();
+    // A pane the tab does not hold has no edge to look past.
+    expect(neighbour(rects, "zzz", "left")).toBeNull();
+  });
+
+  it("equal_overlaps_resolve_to_the_top_left_pane_every_time", () => {
+    // `c`'s centre line is exactly the boundary between `a` and `b`, which overlap it
+    // equally. The answer must not depend on the order the rectangles arrive in.
+    const rects = paneRects(stackedBeside([0.5, 0.5]));
+    expect(neighbour(rects, "c", "left")).toBe("a");
+    expect(neighbour([...rects].reverse(), "c", "left")).toBe("a");
+
+    let stacked = splitPane(leaf("a"), "a", "column", "c");
+    stacked = splitPane(stacked, "a", "row", "b");
+    const across = paneRects(stacked);
+    expect(neighbour(across, "c", "up")).toBe("a");
+    expect(neighbour([...across].reverse(), "c", "up")).toBe("a");
   });
 });
 

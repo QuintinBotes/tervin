@@ -301,17 +301,92 @@ export function evenSizes(root: PaneNode): PaneNode {
   };
 }
 
-/** The split that owns a pane, for directional focus movement. */
-export function parentOf(root: PaneNode, paneId: string): PaneNode | null {
-  if (root.type === "leaf") return null;
-  if (root.children.some((c) => c.type === "leaf" && c.paneId === paneId)) {
-    return root;
-  }
-  for (const child of root.children) {
-    const found = parentOf(child, paneId);
-    if (found) return found;
-  }
-  return null;
+/** A pane's place in its tab, as a rectangle in the unit square the tab is. */
+export interface PaneRect {
+  paneId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PaneDirection = "left" | "right" | "up" | "down";
+
+/**
+ * Two edges closer than this are the same edge. Every coordinate is a sum of products of
+ * floating-point fractions, so a pane's right edge and its neighbour's left edge can differ
+ * in the sixteenth digit while being one line on screen.
+ */
+const EPSILON = 1e-9;
+
+/**
+ * Every pane's rectangle, from the tree's fractions rather than from the DOM.
+ *
+ * Measured boxes would make the answer depend on layout jsdom does not perform, and a pane
+ * behind a zoom is `display: none` and measures zero. The fractions are the arrangement
+ * itself, so they give the same rectangles in a test, in the window, and behind a zoom.
+ */
+export function paneRects(root: PaneNode): PaneRect[] {
+  const out: PaneRect[] = [];
+  const walk = (node: PaneNode, x: number, y: number, w: number, h: number): void => {
+    if (node.type === "leaf") {
+      out.push({ paneId: node.paneId, x, y, w, h });
+      return;
+    }
+    let offset = 0;
+    node.children.forEach((child, index) => {
+      const share = node.sizes[index] ?? 1 / node.children.length;
+      if (node.direction === "row") walk(child, x + offset * w, y, share * w, h);
+      else walk(child, x, y + offset * h, w, share * h);
+      offset += share;
+    });
+  };
+  walk(root, 0, 0, 1, 1);
+  return out;
+}
+
+/**
+ * The pane next to `from` in a direction, or null at the edge of the tab.
+ *
+ * A candidate lies wholly beyond `from`'s edge and overlaps it across the direction of
+ * travel. The nearest wins; among those touching, the one `from`'s centre line crosses,
+ * which is where the eye already is; then the most overlap; then the top-left, so a tie
+ * has one answer whatever order the rectangles arrive in.
+ */
+export function neighbour(rects: PaneRect[], from: string, dir: PaneDirection): string | null {
+  const origin = rects.find((r) => r.paneId === from);
+  if (!origin) return null;
+  const sideways = dir === "left" || dir === "right";
+  const along = (r: PaneRect) => (sideways ? [r.x, r.x + r.w] : [r.y, r.y + r.h]) as const;
+  const across = (r: PaneRect) => (sideways ? [r.y, r.y + r.h] : [r.x, r.x + r.w]) as const;
+  const [start, end] = along(origin);
+  const [low, high] = across(origin);
+  const centre = (low + high) / 2;
+  const forward = dir === "right" || dir === "down";
+
+  const candidates = rects
+    .filter((r) => r.paneId !== from)
+    .map((r) => {
+      const [near, far] = along(r);
+      const [from0, to0] = across(r);
+      return {
+        r,
+        gap: forward ? near - end : start - far,
+        overlap: Math.min(high, to0) - Math.max(low, from0),
+        crosses: from0 <= centre + EPSILON && to0 >= centre - EPSILON,
+      };
+    })
+    .filter((c) => c.gap > -EPSILON && c.overlap > EPSILON);
+
+  const differ = (a: number, b: number) => Math.abs(a - b) > EPSILON;
+  candidates.sort((p, q) => {
+    if (differ(p.gap, q.gap)) return p.gap - q.gap;
+    if (p.crosses !== q.crosses) return p.crosses ? -1 : 1;
+    if (differ(p.overlap, q.overlap)) return q.overlap - p.overlap;
+    if (differ(p.r.y, q.r.y)) return p.r.y - q.r.y;
+    return p.r.x - q.r.x;
+  });
+  return candidates[0]?.r.paneId ?? null;
 }
 
 /** The leaf holding `paneId`, or null when the tree does not contain it. */
