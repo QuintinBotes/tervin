@@ -511,8 +511,20 @@ agent that wrote it, so one agent's record cannot reach into another's plans dir
 directory the path names is the one it must resolve inside, and no broader one is tried instead.
 A plan is read the way it is written, through its directory held open and asked where it is, and
 a file that has become a link is not followed. A notebook's missing directories are made one name
-at a time below a held `.tervin/`, never by path, and if the last one is outside the project by
-the end, the ones that walk made are removed by name while empty and the save is refused.
+at a time below a held `.tervin/`, never by path. Each one is recorded with its device and inode
+as soon as it is made. If the walk fails, or the last directory is outside the project by the end,
+the save is refused and the directories that walk made are removed, deepest first, by name while
+empty and only where the name still has the recorded identity.
+
+**A refused notebook save can still leave a directory behind, and says which.** One that cannot be
+removed, one whose identity could not be read, and one renamed away so that its name holds
+something else are each left in place and named in the refusal with the reason; a directory
+renamed away is not searched for. The identity check and the removal are two calls, because no
+call removes a directory by inode, so a process that swaps another empty directory in between them
+gets that one removed instead; only an empty directory can be removed that way, and a swap between
+making a directory and recording its identity has the same effect. A save whose
+directories were made inside `.tervin/` and whose file then fails to write keeps those
+directories, empty and inside `.tervin/`.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
 swapped in for a directory between the check and the write. It does not hold against a process
