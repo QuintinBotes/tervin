@@ -436,7 +436,8 @@ fn names_read(text: &str) -> HashSet<&str> {
         .collect()
 }
 
-/// The words in `text` that could name a variable and are not expanded there, in one pass.
+/// The words in `text` that could name a variable and are not expanded there, in one pass,
+/// and the names `${name:=…}` and `${name=…}` assign while they expand them.
 fn names_written(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
@@ -450,11 +451,27 @@ fn names_written(text: &str) -> Vec<String> {
         let start = i;
         i += bytes[i..].iter().take_while(|&&b| word(b)).count();
         let before = &bytes[..start];
-        if !(before.ends_with(b"$") || before.ends_with(b"${")) {
+        let assigned =
+            before.ends_with(b"${") && matches!(&bytes[i..], [b'=', ..] | [b':', b'=', ..]);
+        if assigned || !(before.ends_with(b"$") || before.ends_with(b"${")) {
             out.push(text[start..i].to_string());
         }
     }
     out
+}
+
+/// Whether `word` holds an expansion whose value the line computes rather than reads from
+/// the environment: a lifted substitution's mark, or a parameter expansion with an
+/// operator, which supplies a value (`${x:-v}`, `${x:=v}`, `${x:+v}`) or rewrites one
+/// (`${x#v}`, `${!x}`). `${branch}` alone is a name, as `$branch` is.
+fn computed_here(word: &str) -> bool {
+    word.match_indices("${").any(|(at, _)| {
+        let inner = &word[at + 2..];
+        let name = inner
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(inner.len());
+        name == 0 || !inner[name..].starts_with('}')
+    })
 }
 
 /// `read` is every name the line expands, which keeps an assignment that would
@@ -964,10 +981,10 @@ fn expand_one(seg: Segment, depth: usize, budget: &mut usize, out: &mut Expanded
             // line itself may set, `b=--force; git push origin "$b"`. A variable the line
             // never names comes from the environment the person set up, and
             // `git push origin "$branch"` stays as it was rated.
-            // A substitution's output is made on the line as surely as `b=…` is.
-            let set_here = |a: &str| {
-                a.contains(SUBSTITUTED) || names_read(a).iter().any(|n| out.named.contains(*n))
-            };
+            // A substitution's output is made on the line as surely as `b=…` is, and so is
+            // what `${x:-…}` or `${x:=…}` supplies (review round 5, F1).
+            let set_here =
+                |a: &str| computed_here(a) || names_read(a).iter().any(|n| out.named.contains(*n));
             if sub.is_some_and(|(_, word)| {
                 matches!(
                     word,
@@ -3040,6 +3057,39 @@ mod tests {
         assert_eq!(assess("git commit -m \"$msg\"").level, RiskLevel::Low);
         assert_eq!(assess("git push origin \"$branch\"").level, RiskLevel::Low);
         assert_eq!(assess("git log $range").level, RiskLevel::Low);
+    }
+
+    #[test]
+    fn a_parameter_expansion_that_assigns_or_defaults_a_git_flag_is_asked_about() {
+        // Review round 5, F1: bash builds `git push --force origin main` from both.
+        for cmd in [
+            ": \"${x:=--force}\"; git push \"$x\" origin main",
+            "git push \"${x:---force}\" origin main",
+            ": ${x=--force}; git push $x origin main",
+            "echo ${x:=--hard}; git reset $x HEAD~1",
+            "bash -c ': \"${x:=--force}\"; git push \"$x\" origin main'",
+            "git push \"${x-+main}\" origin",
+            "git push origin \"${x:++main}\"",
+            "git push \"${x:?--force}\" origin main",
+            "git push \"${!x}\" origin main",
+            "git reset ${m:---hard} HEAD~1",
+            "git clean ${f:--fdx}",
+            "git rebase ${i:--i} main",
+            "git checkout ${f:--f} .",
+            "git branch ${d:--D} topic",
+        ] {
+            at_least_high(cmd);
+        }
+        // A variable the line never sets is the environment's, as round 4 left it, and a
+        // default in a subcommand that reads no flag a rule rates asks nothing.
+        for cmd in [
+            "git push origin \"$branch\"",
+            "git push origin \"${branch}\"",
+            "git log \"${range:-HEAD}\"",
+            "echo \"${x:-default}\"",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
     }
 
     #[test]
