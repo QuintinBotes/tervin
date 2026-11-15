@@ -188,6 +188,23 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
 | A criterion ticked by hand (carried decision 10) | Counts as Met, drawn as marked by the person and never as proved by a check |
 | `fleet_events_since` (010 T005) | Not built; the existing reads serve the relaunch case |
 
+### Decided by the owner on 2026-11-15
+
+| Question | Answer |
+|---|---|
+| The redesign (spec 048) | Approved. Built in `../tervin-redesign` on `redesign-shadcn`; each phase is committed locally once it passes its checks, and nothing is pushed until the owner says |
+| Command cards | Full DOM cards, so output folds and an agent's steps nest as the design draws them. It is its own spec, 049, built after the rest of the redesign; until then phase 3 restyles today's cards |
+| Keys that answer an approval | Cmd+Return and Cmd+. after a review has passed, only for the approval in the focused pane. Buttons until then |
+| Cmd+K | Opens the palette everywhere. Clearing the terminal moves to Shift+Cmd+K |
+| Features the design does not draw | Kept and opened from the palette: the quick terminal, the graph dock, the Threads column, prompt history search, the ledger's verification view |
+| The terminal in the light theme | Light. It is the darkest surface in the dark theme only |
+| Settings' Account section | Left out. Tervin has no account |
+| Usage (Insights) | Hidden until it is built |
+| Everyday shell the stricter classifier asks about (#165) | Read properly: classify what a function body, a trap, an alias or a substitution runs, and ask only when that is risky. Goes through the review |
+| The program-status feature query (039) | Answered, after a review of the reply |
+| A remote or pod agent with Tervin disconnected | Default "wait"; configurable per host |
+| A container's network (008 T001) | Open, and the preview says "network: bridge, egress open" |
+
 Still open, with the default each plan builds on: carried decisions 9 (Stint's answers) and 11 (where
 a handoff packet is read); spec 008's five launch defaults (T001 to T004, T007); spec 007 T001;
 spec 011 T002 to T007; spec 010 T001 to T003 and T006 to T008.
