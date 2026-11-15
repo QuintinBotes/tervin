@@ -654,7 +654,11 @@ describe("the event tags", () => {
       }
     }
 
-    expect(tags.length, "the number of .tag elements changed").toBe(15);
+    // None left: spec 048 phase 7 redrew all fifteen (the `.tervin/` listing, the trigger
+    // rows and the Block annotation) as stock badges in the interface face, which is not
+    // `--font-meta`, and `tailwind-usage.test.ts` holds what those files may draw. Kept at
+    // zero, so a `.tag` coming back is measured again rather than slipping past.
+    expect(tags.length, "the number of .tag elements changed").toBe(0);
     expect(
       tags.filter((text) => text.includes("{") || text === ""),
       `A .tag element no longer has literal text. Its characters cannot be measured ` +

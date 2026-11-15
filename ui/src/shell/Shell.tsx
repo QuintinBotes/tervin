@@ -42,10 +42,7 @@ export function Shell({ keymap, children }: ShellProps) {
     <TooltipProvider>
       <div
         data-testid="shell"
-        className="flex h-full min-h-0"
-        // The old chrome's page colour, because every surface drawn inside is still the
-        // old interface. It becomes `--background` when the last of them is redrawn.
-        style={{ background: "var(--tervin-bg)" }}
+        className="flex h-full min-h-0 bg-background"
       >
         <Sidebar keymap={keymap} />
 

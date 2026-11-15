@@ -128,7 +128,7 @@ function openPicker(container: HTMLElement): HTMLInputElement {
     reachedTarget,
     "the chord reached the terminal instead of opening the picker",
   ).toBe(false);
-  const input = container.querySelector<HTMLInputElement>('[data-testid="paste-history-input"]');
+  const input = document.querySelector<HTMLInputElement>('[data-testid="paste-history-input"]');
   if (!input) throw new Error("the paste-history picker did not open");
   return input;
 }
@@ -163,9 +163,9 @@ function pasteDialogButton(container: HTMLElement, label: string): HTMLButtonEle
   return found;
 }
 
-/** Every row the picker is drawing, as text. */
-function rows(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('[data-testid="paste-history-result"]')].map(
+/** Every row the picker is drawing, as text. The picker portals out of the app's container. */
+function rows(_container?: HTMLElement): string[] {
+  return [...document.querySelectorAll('[data-testid="paste-history-result"]')].map(
     (row) => row.textContent ?? "",
   );
 }
@@ -358,7 +358,7 @@ describe("what the picker does with an entry", () => {
 
     expect(reachedTarget).toBe(false);
     expect(useWorkspace.getState().pasteHistoryOpen).toBe(false);
-    expect(container.querySelector('[data-testid="paste-history-input"]')).toBeNull();
+    expect(document.querySelector('[data-testid="paste-history-input"]')).toBeNull();
   });
 
   it("forgets_everything_when_clear_is_pressed_without_waiting_for_quit", async () => {
@@ -366,7 +366,7 @@ describe("what the picker does with an entry", () => {
 
     paste(paneInput(container), PASTED);
     openPicker(container);
-    fireEvent.click(container.querySelector('[data-testid="paste-history-clear"]')!);
+    fireEvent.click(document.querySelector('[data-testid="paste-history-clear"]')!);
 
     expect(rows(container)).toEqual([]);
     // The ring, not just the drawing of it: an overlay that emptied its own copy would
@@ -374,7 +374,7 @@ describe("what the picker does with an entry", () => {
     expect(entries()).toEqual([]);
     // And the control is gone with the list it acted on, rather than sitting there
     // greyed out beside an empty picker.
-    expect(container.querySelector('[data-testid="paste-history-clear"]')).toBeNull();
+    expect(document.querySelector('[data-testid="paste-history-clear"]')).toBeNull();
   });
 });
 
@@ -394,7 +394,7 @@ describe("the setting", () => {
     expect(rows(container)).toEqual([]);
     // And the picker says which kind of empty it is, rather than drawing a blank list
     // that reads as a broken feature.
-    expect(container.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
+    expect(document.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
       "switched off",
     );
   });
@@ -413,7 +413,7 @@ describe("the setting", () => {
     });
 
     expect(rows(container)).toEqual([]);
-    expect(container.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
+    expect(document.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
       "switched off",
     );
   });
@@ -435,7 +435,7 @@ describe("the setting", () => {
     expect(entries()).toEqual([]);
     openPicker(container);
     expect(rows(container)).toEqual([]);
-    expect(container.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
+    expect(document.querySelector('[data-testid="paste-history-empty"]')?.textContent).toContain(
       "Tervin cannot read the system clipboard",
     );
   });

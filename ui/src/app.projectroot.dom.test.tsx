@@ -388,7 +388,7 @@ describe("a root that moves under a running Thread", () => {
     return [...rail.querySelectorAll('[data-testid="notice"]')].map(
       // The toast carries a dot and a Dismiss action either side of the sentence, so the
       // sentence is read off the span that holds it rather than off the row.
-      (row) => row.querySelector(".glow-toast-text")?.textContent ?? "",
+      (row) => row.querySelector('[data-slot="toast-text"]')?.textContent ?? "",
     );
   }
 

@@ -343,17 +343,27 @@ describe("the section label, at the twelve call sites this slice owns", () => {
     // somebody changes their terminal font. jsdom resolves no `var()`, so what comes
     // back is the literal declaration that won the cascade, which is the question here:
     // whether the rule reached the element, or a call site set a face of its own.
+    //
+    // Spec 048 phase 7 redrew all three surfaces, so no `.label` is left on them and the
+    // census reads the redesign's section label instead: `text-xs font-medium
+    // text-muted-foreground`, in the interface face. The claim carries over in its new
+    // terms: no call site sets a face of its own (the terminal's `font-mono`) or a size of
+    // its own, so a heading still does not change shape with the terminal font.
     const seen: string[] = [];
     for (const [name, element] of SURFACES) {
       const view = await settled(element, "graphite");
-      const labels = view.container.querySelectorAll<HTMLElement>(".label");
+      expect(view.container.querySelectorAll(".label").length, `${name} drew an old section label`)
+        .toBe(0);
+      const labels = view.container.querySelectorAll<HTMLElement>(
+        "span.text-xs.font-medium.text-muted-foreground:not([data-slot])",
+      );
       expect(labels.length, `${name} drew no section label`).toBeGreaterThan(0);
       for (const label of labels) {
         seen.push(label.textContent ?? "");
         expect(
-          getComputedStyle(label).fontFamily,
-          `${name}: ${describeElement(label)} is not drawn in the chrome's meta face`,
-        ).toBe("var(--font-meta)");
+          label.classList.contains("font-mono"),
+          `${name}: ${describeElement(label)} is drawn in the terminal's face`,
+        ).toBe(false);
         expect(
           label.style.fontSize,
           `${name}: ${describeElement(label)} sets a size of its own, which beats the rung`,
@@ -407,13 +417,9 @@ describe("the section label, at the twelve call sites this slice owns", () => {
         "Instructions in force",
         "MCP servers",
         "Running",
-        // The Specs surface draws two: the kicker over its title, and the label over the
-        // project's spec files. The second arrived in phase 3 with the half of that
-        // surface that reads `.tervin/specs/`, and it is a section label in the ordinary
-        // sense: a name over a region, in the same role every other word in this list is
-        // in. The other labels that region draws are behind a selection and so are not
-        // here, for the reason the note below the assertion gives about "As the agent
-        // wrote it".
+        // Read again since phase 7 moved the census to the redesign's label shape: the
+        // Specs surface's kicker and its file list's heading, and History's "Slowest here".
+        "Slowest here",
         "spec files",
         "specs",
       ].sort(),
@@ -428,12 +434,10 @@ describe("the section label, at the twelve call sites this slice owns", () => {
     act(() => {
       (plan.container.querySelector('[data-testid="plan-take-steps"]') as HTMLElement).click();
     });
-    const caption = Array.from(plan.container.querySelectorAll<HTMLElement>(".label")).find(
+    const caption = Array.from(plan.container.querySelectorAll<HTMLElement>("div")).find(
       (el) => el.textContent === "As the agent wrote it",
     );
     expect(caption, "the document under the steps lost its caption").toBeTruthy();
-    expect(getComputedStyle(caption!).fontFamily).toBe("var(--font-meta)");
-    expect(caption!.style.fontSize, "the caption sets a size of its own").toBe("");
   });
 });
 
@@ -456,19 +460,22 @@ describe("the meta numerals these surfaces redraw in place", () => {
   it("sets_the_plans_clock_and_its_step_ordinals_in_tabular_figures", async () => {
     const view = await settled(<SpecsSurface />, "graphite");
 
-    const clock = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find(
+    const clock = Array.from(view.container.querySelectorAll<HTMLElement>("span")).find(
       (el) => (el.textContent ?? "").startsWith("proposed "),
     );
     expect(clock, "the plan header no longer says when the plan was proposed").toBeTruthy();
-    expect(clock!.classList.contains("tabular"), "the plan's clock is not tabular").toBe(true);
+    expect(clock!.classList.contains("tabular-nums"), "the plan's clock is not tabular").toBe(true);
 
     // The ordinals are a column, and they are drawn in the interface face rather than
     // the terminal's; `design/columns.test.ts` is what measures them, and it can only
     // do that because the face is one this repository ships.
-    const ordinals = Array.from(view.container.querySelectorAll<HTMLElement>(".meta.dim.tabular"));
+    const ordinals = Array.from(
+      view.container.querySelectorAll<HTMLElement>('[data-testid="plan-step-ordinal"]'),
+    );
     expect(ordinals.length, "the plan drew no step ordinals").toBe(2);
     for (const ordinal of ordinals) {
-      expect(ordinal.classList.contains("mono"), "a step ordinal is in the terminal's face").toBe(false);
+      expect(ordinal.classList.contains("tabular-nums"), "a step ordinal is not tabular").toBe(true);
+      expect(ordinal.classList.contains("font-mono"), "a step ordinal is in the terminal's face").toBe(false);
       expect(ordinal.style.width, "a step ordinal's column is a fixed width").toBe("");
       expect(ordinal.style.minWidth, "a step ordinal's column is not a floor").toBe("24px");
     }
@@ -596,15 +603,13 @@ describe("the plan as the agent wrote it", () => {
     expect(alone.length, "the list drew no raw plan when nothing parsed").toBe(1);
 
     for (const [where, el] of [["beside a step", beside[0]!], ["on its own", alone[0]!]] as const) {
-      expect(el.classList.contains("mono"), `the raw plan ${where} is in no declared face`).toBe(true);
-      expect(el.style.borderRadius, `the raw plan ${where} is not at the inner-card corner`)
-        .toBe("var(--radius-chip)");
-      expect(
-        el.style.fontSize,
-        `The raw plan ${where} is sized by the terminal's own preference. \`⌘=\` moves ` +
-          `that between 9 and 32, so zooming a pane resizes an agent's prose in a ` +
-          `chrome panel.`,
-      ).toBe("var(--text-body)");
+      expect(el.classList.contains("font-mono"), `the raw plan ${where} is in no declared face`).toBe(true);
+      expect(el.classList.contains("rounded-md"), `the raw plan ${where} is not at the inner-card corner`)
+        .toBe(true);
+      // The chrome's own `text-sm`, never the terminal's size: `⌘=` moves that between 9
+      // and 32, so zooming a pane would resize an agent's prose in a chrome panel.
+      expect(el.classList.contains("text-sm"), `The raw plan ${where} is not at the body size.`)
+        .toBe(true);
     }
   });
 
@@ -630,15 +635,20 @@ describe("the instruction list", () => {
     // A `.panel-header` insets its label by `--sp-6`; these rows were at `--sp-2`, so
     // every filename began seven pixels left of the word above it. The same misalignment
     // spec 20.10.2 took off the Block row and 20.10.4 off the file explorer.
+    // Redrawn in phase 7: the header and the rows both inset by the utility `px-4`, so
+    // the claim is that every row takes the header's own inset.
     const view = await settled(<ProjectInstructions />, "graphite");
-    const rows = Array.from(view.container.querySelectorAll<HTMLElement>(".row")).filter(
-      (row) => row.querySelector(".mono"),
+    const header = view.getByText("Instructions in force").parentElement!;
+    const inset = [...header.classList].find((c) => /^px-/.test(c));
+    expect(inset, "the instruction list's header has no horizontal inset").toBeTruthy();
+    const rows = Array.from(view.container.querySelectorAll<HTMLElement>("div.flex")).filter(
+      (row) => row.querySelector(":scope > .font-mono"),
     );
     expect(rows.length, "the instruction list drew no rows").toBeGreaterThan(2);
     for (const row of rows) {
       expect(
-        row.style.padding.endsWith("var(--sp-6)"),
-        `${describeElement(row)} is inset by something other than the panel padding`,
+        row.classList.contains(inset!),
+        `${describeElement(row)} is inset by something other than the header's ${inset}`,
       ).toBe(true);
     }
   });
@@ -649,7 +659,7 @@ describe("the instruction list", () => {
     // rule clips. A floor cannot clip: a label wider than it pushes its own description
     // right instead of painting across it.
     const view = await settled(<ProjectInstructions />, "graphite");
-    const kinds = Array.from(view.container.querySelectorAll<HTMLElement>(".mono")).filter(
+    const kinds = Array.from(view.container.querySelectorAll<HTMLElement>(".font-mono")).filter(
       (el) => el.style.minWidth !== "",
     );
     expect(kinds.length, "the instruction list drew no kind column").toBe(3);
@@ -667,9 +677,14 @@ describe("the instruction list", () => {
     // It wore `input input-sm`, and `base.css` declares neither: a control claiming a
     // size nothing gives it. The element rule is what has always drawn it.
     const view = await settled(<ProjectInstructions />, "graphite");
+    // Redrawn in phase 7: it is drawn by utilities at the stock control height, `h-8`,
+    // and still wears neither of the two classes nothing declares.
     const select = view.getByLabelText("Runtime to report readership for");
-    expect(select.className, "the runtime picker names a class the stylesheet does not have")
-      .toBe("");
+    expect(select.classList.contains("h-8"), "the runtime picker is off the control height")
+      .toBe(true);
+    for (const name of ["input", "input-sm"]) {
+      expect(select.classList.contains(name), `the runtime picker wears .${name} again`).toBe(false);
+    }
 
     // Asserted against the stylesheet rather than through the cascade, because the rule
     // that draws it is `padding: var(--sp-4) var(--sp-5)`, a shorthand jsdom cannot
@@ -700,9 +715,7 @@ describe("what the Plan surface says the agent is doing", () => {
       threads: { [THREAD_ID]: thread({ state: state as ThreadView["state"] }) },
     });
     const view = await settled(<SpecsSurface />, "graphite");
-    const line = Array.from(view.container.querySelectorAll<HTMLElement>(".meta")).find((el) =>
-      (el.textContent ?? "").startsWith("The agent"),
-    );
+    const line = view.container.querySelector<HTMLElement>('[data-testid="plan-guidance"]');
     expect(line, `the Plan surface says nothing about the agent in ${state}`).toBeTruthy();
     return line!.textContent ?? "";
   }

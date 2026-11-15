@@ -4,7 +4,7 @@
  * Ruling R8 is what this file holds: the picture may plot tokens per turn against elapsed
  * time, and it may not plot them against an axis nobody measured. Every claim below is
  * about which of those two a given series gets, and the first one is the binding between
- * this module and `design/glow/sparkline-path.ts` — without it the "one term differs"
+ * this module and `design/tervin/sparkline-path.ts` — without it the "one term differs"
  * argument in `tokenline.ts`'s own header is a comment rather than a fact.
  *
  * **One claim left this file and was not weakened.**
@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { path } from "../../design/glow/sparkline-path";
+import { path } from "../../design/tervin/sparkline-path";
 import type { CostPoint } from "../../lib/store";
 import { tokenLine } from "./tokenline";
 

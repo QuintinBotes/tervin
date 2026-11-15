@@ -273,7 +273,7 @@ describe("the file tree on the Agents surface", () => {
     const column = document.querySelector('[data-testid="explorer-column-agents"]')!;
     await waitFor(() => expect(column.textContent).toContain("main.rs"));
     await act(async () => {
-      fireEvent.click([...column.querySelectorAll(".tree-row")].find((r) =>
+      fireEvent.click([...column.querySelectorAll('[role="treeitem"]')].find((r) =>
         r.textContent?.includes("main.rs"),
       )!);
     });
@@ -317,7 +317,7 @@ describe("the file tree on the Agents surface", () => {
     // Two `act` blocks and not one: the menu is state, so it is not in the DOM until
     // React has flushed the press that opened it.
     await act(async () => {
-      const row = [...column.querySelectorAll(".tree-row")].find((el) =>
+      const row = [...column.querySelectorAll('[role="treeitem"]')].find((el) =>
         el.textContent?.includes("main.rs"),
       )!;
       fireEvent.contextMenu(row);

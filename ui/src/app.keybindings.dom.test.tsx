@@ -612,11 +612,11 @@ describe("which bindings actually do something", () => {
     await act(async () => {
       useWorkspace.getState().setWorkflowsOpen(true);
     });
-    expect(container.querySelector('[data-testid="workflows-close"]')).toBeTruthy();
+    expect(document.querySelector('[data-testid="workflows-close"]')).toBeTruthy();
 
     expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
     expect(useWorkspace.getState().workflowsOpen).toBe(false);
-    expect(container.querySelector('[data-testid="workflows-close"]')).toBeNull();
+    expect(document.querySelector('[data-testid="workflows-close"]')).toBeNull();
     // And the pane has the keyboard back, rather than Escape still being answered here.
     expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
   });
@@ -630,11 +630,11 @@ describe("which bindings actually do something", () => {
     await act(async () => {
       useWorkspace.getState().setWorkspaceDirOpen(true);
     });
-    expect(container.querySelector('[aria-label="Project directory"]')).toBeTruthy();
+    expect(document.querySelector('[aria-label="Project directory"]')).toBeTruthy();
 
     expect(pressKey(document.body, "Escape").reachedTarget).toBe(false);
     expect(useWorkspace.getState().workspaceDirOpen).toBe(false);
-    expect(container.querySelector('[aria-label="Project directory"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Project directory"]')).toBeNull();
     expect(pressKey(paneInput(container), "Escape")).toEqual({ reachedTarget: true });
   });
 

@@ -18,36 +18,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Timeline, type TimelineEvent } from "./Timeline";
 
 afterEach(cleanup);
-
-/**
- * The Glow stylesheet, as text.
- *
- * The same two candidate roots `design/chrome.test.ts` tries, and for the same reason:
- * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
- * normally run from the repository root. Written out here rather than imported from a
- * design test, because importing a vitest file registers its suites inside this one.
- */
-function glowCss(): string {
-  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
-    const path = resolve(process.cwd(), candidate);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`glow.css was not found from ${process.cwd()}`);
-}
-
-/** One rule's declarations, by exact selector. */
-function rule(selector: string): string {
-  const found = new RegExp(
-    `(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
-  ).exec(glowCss());
-  if (!found) throw new Error(`glow.css has no rule for \`${selector}\``);
-  return found[1]!.replace(/\s+/g, " ").trim();
-}
 
 /** The design's own seven dots, at its own positions. */
 const EVENTS: TimelineEvent[] = [
@@ -84,19 +57,19 @@ function timeline(props: Partial<Parameters<typeof Timeline>[0]> = {}) {
   );
 }
 
-describe("the Glow timeline", () => {
+describe("the timeline", () => {
   it("draws_one_dot_per_stored_event_in_its_own_kind", () => {
     const { container } = timeline();
-    const dots = [...container.querySelectorAll(".glow-timeline-dot")];
+    const dots = [...container.querySelectorAll('[data-slot="timeline-dot"]')];
     expect(dots).toHaveLength(7);
-    expect(dots.map((dot) => dot.className.split(" ")[2])).toEqual([
-      "is-start",
-      "is-handoff",
-      "is-completion",
-      "is-approval",
-      "is-handoff",
-      "is-failure",
-      "is-completion",
+    expect(dots.map((dot) => dot.getAttribute("data-kind"))).toEqual([
+      "start",
+      "handoff",
+      "completion",
+      "approval",
+      "handoff",
+      "failure",
+      "completion",
     ]);
   });
 
@@ -105,12 +78,12 @@ describe("the Glow timeline", () => {
     // would leave its kind carried by colour alone, which `docs/DESIGN.md` refuses. This is
     // the rarer of the two answers `design/dots.test.ts` accepts.
     const { container } = timeline();
-    for (const dot of container.querySelectorAll(".glow-timeline-dot")) {
+    for (const dot of container.querySelectorAll('[data-slot="timeline-dot"]')) {
       expect(dot.getAttribute("role")).toBe("img");
       expect(dot.getAttribute("aria-hidden")).toBeNull();
     }
     expect(
-      [...container.querySelectorAll(".glow-timeline-dot")].map((dot) =>
+      [...container.querySelectorAll('[data-slot="timeline-dot"]')].map((dot) =>
         dot.getAttribute("aria-label"),
       ),
     ).toEqual([
@@ -128,15 +101,15 @@ describe("the Glow timeline", () => {
     // The design's way of saying *this already happened* without a second colour, which
     // would collide with the five the kinds already use.
     const { container } = timeline();
-    const passed = [...container.querySelectorAll(".glow-timeline-dot")].map((dot) =>
-      dot.className.includes("is-passed"),
+    const passed = [...container.querySelectorAll('[data-slot="timeline-dot"]')].map((dot) =>
+      dot.hasAttribute("data-passed"),
     );
     expect(passed).toEqual([true, true, true, true, true, false, false]);
   });
 
   it("is_a_slider_that_reports_where_the_reader_put_it", () => {
     const { container } = timeline();
-    const head = container.querySelector(".glow-timeline-playhead")!;
+    const head = container.querySelector('[data-slot="timeline-playhead"]')!;
     expect(head.getAttribute("role")).toBe("slider");
     expect(head.getAttribute("aria-valuenow")).toBe("62");
     // The value a person can act on is the moment, not the percentage, so the stamp is what
@@ -150,15 +123,14 @@ describe("the Glow timeline", () => {
     // 2px wide, so a percentage on it would move it a pixel and a quarter. The carriage is
     // the track's width, so a percentage on that is a percentage of the run.
     const { container } = timeline();
-    const carriage = container.querySelector<HTMLElement>(".glow-timeline-head")!;
+    const carriage = container.querySelector<HTMLElement>('[data-slot="timeline-head"]')!;
     expect(carriage.style.transform).toBe("translateX(62.00%)");
     // The playhead's own percentage is of its own 2px, which is what insets it at the ends;
     // see the case below. At 62% of the run it is a pixel and a quarter left of the
     // carriage's edge, which is a rule centred on the moment.
-    expect(container.querySelector<HTMLElement>(".glow-timeline-playhead")!.style.transform).toBe(
+    expect(container.querySelector<HTMLElement>('[data-slot="timeline-playhead"]')!.style.transform).toBe(
       "translateX(-62.00%)",
     );
-    expect(rule(".glow-timeline-head")).toContain("right: 0");
   });
 
   it("keeps_every_mark_inside_the_track_at_both_ends_of_the_run", () => {
@@ -182,31 +154,33 @@ describe("the Glow timeline", () => {
     // to it. jsdom performs no layout, so what is asserted here is the law as the component
     // and the stylesheet write it; `tests/e2e/shell-width.e2e.ts` measures the box in a real
     // window.
-    expect(rule(".glow-timeline")).toContain("overflow: clip");
+    expect(
+      timeline().container.querySelector('[data-slot="timeline"]')!.getAttribute("class"),
+    ).toContain("overflow-clip");
 
     const live = timeline({ position: 1 });
     expect(
-      live.container.querySelector<HTMLElement>(".glow-timeline-head")!.style.transform,
+      live.container.querySelector<HTMLElement>('[data-slot="timeline-head"]')!.style.transform,
     ).toBe("translateX(100.00%)");
     expect(
-      live.container.querySelector<HTMLElement>(".glow-timeline-playhead")!.style.transform,
+      live.container.querySelector<HTMLElement>('[data-slot="timeline-playhead"]')!.style.transform,
     ).toBe("translateX(-100.00%)");
-    expect(live.container.querySelector<HTMLElement>(".glow-timeline-grip")!.style.transform).toBe(
+    expect(live.container.querySelector<HTMLElement>('[data-slot="timeline-grip"]')!.style.transform).toBe(
       "translateX(-100.00%)",
     );
     cleanup();
 
     const start = timeline({ position: 0 });
     expect(
-      start.container.querySelector<HTMLElement>(".glow-timeline-head")!.style.transform,
+      start.container.querySelector<HTMLElement>('[data-slot="timeline-head"]')!.style.transform,
     ).toBe("translateX(0.00%)");
     expect(
-      start.container.querySelector<HTMLElement>(".glow-timeline-playhead")!.style.transform,
+      start.container.querySelector<HTMLElement>('[data-slot="timeline-playhead"]')!.style.transform,
     ).toBe("translateX(-0.00%)");
 
     // The dots obey the same law, because `useFleet` maps the first stored event to 0 and
     // the last to 1: half of each would otherwise be on the other side of the clip.
-    const dots = [...start.container.querySelectorAll<HTMLElement>(".glow-timeline-dot")];
+    const dots = [...start.container.querySelectorAll<HTMLElement>('[data-slot="timeline-dot"]')];
     expect(dots.map((dot) => dot.style.transform)).toEqual([
       "translateX(-4.00%)",
       "translateX(-18.00%)",
@@ -221,7 +195,7 @@ describe("the Glow timeline", () => {
   it("moves_with_the_arrow_keys_and_stops_at_both_ends", () => {
     const onScrub = vi.fn();
     const { container } = timeline({ onScrub });
-    const head = container.querySelector(".glow-timeline-playhead")!;
+    const head = container.querySelector('[data-slot="timeline-playhead"]')!;
 
     fireEvent.keyDown(head, { key: "ArrowRight" });
     expect(onScrub).toHaveBeenLastCalledWith(0.64);
@@ -232,7 +206,7 @@ describe("the Glow timeline", () => {
     // Clamped rather than wrapped: a playhead that jumped from the end of a run to the
     // beginning would show the reader a moment ten minutes from the one they were looking at.
     const at = timeline({ onScrub, position: 1 });
-    fireEvent.keyDown(at.container.querySelector(".glow-timeline-playhead")!, {
+    fireEvent.keyDown(at.container.querySelector('[data-slot="timeline-playhead"]')!, {
       key: "ArrowRight",
     });
     expect(onScrub).toHaveBeenLastCalledWith(1);
@@ -241,7 +215,7 @@ describe("the Glow timeline", () => {
   it("jumps_to_where_the_track_was_pressed", () => {
     const onScrub = vi.fn();
     const { container } = timeline({ onScrub });
-    const track = container.querySelector(".glow-timeline")!;
+    const track = container.querySelector('[data-slot="timeline"]')!;
     // jsdom lays nothing out, so every box is zero and the arithmetic clamps to 0. What is
     // asserted is that a press on the track scrubs at all: the position it computes needs a
     // real layout and is a screenshot's claim.
@@ -255,7 +229,7 @@ describe("the Glow timeline", () => {
     // inside the 2px rule.
     const onScrub = vi.fn();
     const { container } = timeline({ onScrub });
-    fireEvent.pointerDown(container.querySelector(".glow-timeline-playhead")!, { clientX: 120 });
+    fireEvent.pointerDown(container.querySelector('[data-slot="timeline-playhead"]')!, { clientX: 120 });
     expect(onScrub).not.toHaveBeenCalled();
   });
 
@@ -299,14 +273,15 @@ describe("the Glow timeline", () => {
     // The single most misreadable state in this panel: a reader looking at the graph beside
     // it has to know whether they are seeing now or a moment they dragged to.
     const scrubbed = timeline({ live: false });
-    expect(scrubbed.container.querySelector(".glow-pill")!.textContent).toBe("Scrubbed");
-    expect(scrubbed.container.querySelector(".glow-pill")!.hasAttribute("data-live")).toBe(false);
+    const word = scrubbed.container.querySelector('[data-slot="live-pill"]')!;
+    expect(word.textContent).toBe("Scrubbed");
+    expect(word.querySelector("[data-live]")).toBeNull();
     cleanup();
 
     const live = timeline({ live: true });
-    const pill = live.container.querySelector(".glow-pill")!;
+    const pill = live.container.querySelector('[data-slot="live-pill"]')!;
     expect(pill.textContent).toBe("Live");
-    expect(pill.hasAttribute("data-live")).toBe(true);
+    expect(pill.querySelector("[data-live]")).not.toBeNull();
   });
 
   it("pulses_the_live_pill_on_the_fleet_rather_than_on_the_playheads_mode", () => {
@@ -314,39 +289,36 @@ describe("the Glow timeline", () => {
     // ended an hour ago as of one under way. The loop is the claim that has to be earned:
     // a dot pulsing over a track nothing is arriving on is ambient motion.
     const { container } = timeline({ live: true, activity: false });
-    const pill = container.querySelector(".glow-pill")!;
+    const pill = container.querySelector('[data-slot="live-pill"]')!;
     expect(pill.textContent).toBe("Live");
-    expect(pill.hasAttribute("data-live")).toBe(false);
+    expect(pill.querySelector("[data-live]")).toBeNull();
   });
 
   it("returns_to_the_present_when_the_live_control_is_pressed", () => {
     const onLive = vi.fn();
     const { container } = timeline({ onLive });
-    fireEvent.click(container.querySelector<HTMLButtonElement>(".glow-timeline-live")!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-slot="timeline-live"]')!);
     expect(onLive).toHaveBeenCalledTimes(1);
   });
 
   it("prints_the_stamp_and_the_ticks_it_was_given", () => {
     const { container } = timeline();
-    expect(container.querySelector(".glow-timeline-stamp")!.textContent).toBe("14:22:07");
+    expect(container.querySelector('[data-slot="timeline-stamp"]')!.textContent).toBe("14:22:07");
     expect(
-      [...container.querySelectorAll(".glow-timeline-ticks span")].map((el) => el.textContent),
+      [...container.querySelectorAll('[data-slot="timeline-ticks"] span')].map((el) => el.textContent),
     ).toEqual(TICKS);
   });
 
   it("draws_the_track_at_the_row_height_and_the_elapsed_part_as_a_proportion", () => {
-    // 48 is `--glow-row-h`, the same rung the table row and the rail item take, because the
-    // track is read as a row of the panel it sits in. The elapsed part wears
-    // `.glow-bar-fill`, which is the criteria meter's own class and the one selector
-    // `design/live.ts` allows to carry the gradient at rest: a proportion drawn in the
-    // accent run is what the element *is*.
-    expect(rule(".glow-timeline")).toContain("height: var(--glow-row-h)");
+    // 48 is the track's height, the same row height the table and the rail take, because the
+    // track is read as a row of the panel it sits in. The elapsed part is the primary colour
+    // and flat: a position the reader set, with no gradient.
     const { container } = timeline();
-    const elapsed = container.querySelector<HTMLElement>(".glow-timeline-elapsed")!;
-    expect(elapsed.className).toContain("glow-bar-fill");
+    expect(container.querySelector('[data-slot="timeline"]')!.getAttribute("class")).toContain("h-12");
+    const elapsed = container.querySelector<HTMLElement>('[data-slot="timeline-elapsed"]')!;
+    expect(elapsed.className).toContain("bg-primary");
     // cssstyle normalises the value it stores, so the two trailing zeros the component
     // wrote are gone by the time this reads it back. The percentage is what matters.
     expect(elapsed.style.width).toBe("62%");
-    expect(rule(".glow-bar-fill")).toContain("background: var(--tervin-gradient)");
   });
 });

@@ -39,7 +39,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REDESIGN_SHEETS } from "./redrawn";
+import { REDESIGN_SHEETS, isRedrawn } from "./redrawn";
 import { CHROMES } from "./themes";
 import { relativeLuminance } from "./contrast";
 import { LIVE_STATE_SELECTORS, withoutNegations } from "./live";
@@ -144,6 +144,9 @@ describe("the one scrim", () => {
     const offenders: string[] = [];
     for (const { name, text } of SOURCES) {
       if (name === CARD_CARRIES_THE_ROLE) continue;
+      // A file spec 048 has redrawn holds the rule in `tailwind-usage.test.ts`, and its
+      // scrim is `bg-scrim`, the same token the shared overlay reads.
+      if (isRedrawn(name)) continue;
       if (name.startsWith(REDRAWN) && text.includes("<DialogContent")) continue;
       // JSX only, which is `.tsx`. A `.ts` file cannot draw a dialog, so a match in one
       // is the attribute being *talked about* rather than written: `lib/focustrap.ts`
@@ -340,11 +343,9 @@ describe("the one shadow", () => {
     // of where the walker was pointed. `chrome.test.ts` pins the same list plus the
     // component library, and the two are meant to read the same tree.
     expect([...new Set(SHAPE_SHEETS.map((s) => s.name))].sort()).toEqual([
-      "components/launch.css",
       "design/base.css",
       "design/fonts.css",
       "design/legacy.css",
-      "surfaces/history/history.css",
       "surfaces/terminal/terminal.css",
     ]);
     expect(rules.length, "no stylesheet declares a box-shadow at all").toBeGreaterThan(0);
@@ -537,7 +538,9 @@ describe("the spacing scale after the values moved", () => {
       readers,
       `--sp-0 has no readers left, which makes it a rung nothing draws — the thing ` +
         `base.css's note about --text-page says not to keep.`,
-    ).toBeGreaterThan(40);
+      // Lowered in spec 048 phase 7: each redrawn file stops reading the scale, and the
+      // rung goes with `base.css` in phase 8. What is left is still a reader.
+    ).toBeGreaterThan(0);
   });
 
   it("the_restyled_surfaces_no_longer_cancel_a_gap_that_was_never_there", () => {

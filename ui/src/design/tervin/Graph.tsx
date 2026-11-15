@@ -26,8 +26,9 @@
 
 import type { ReactNode } from "react";
 
-import { Pill } from "./Pill";
-import { Button } from "./Button";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { LivePill } from "./LivePill";
 import {
   layoutGraph,
   type GraphClusterInput,
@@ -56,18 +57,14 @@ export interface GraphProps {
   onNodeClick: (id: string) => void;
   onResetView: () => void;
   /**
-   * What the panel that holds this graph puts in the band under its head.
+   * What the panel that holds this graph puts in the band under its head: the controls that
+   * are the dock's rather than the picture's, the view switch and Auto-follow, with Reset
+   * view pushed right.
    *
-   * `Tervin.dc.html:314-318` draws a second ruled band between the head and the canvas,
-   * 36 tall, holding the controls that are the *dock's* rather than the picture's — the
-   * view switch and Auto-follow — with Reset view pushed right. The band is drawn here and
-   * not by the caller because it sits inside this component's own box: a ruled row above a
-   * panel whose head is already ruled is two rules where the design has one, and a caller
-   * cannot put a row between this component's two children.
-   *
-   * Optional, and the band is drawn either way, because Reset view lives in it. A graph
-   * with no dock around it gets the band with one control in it rather than a second
-   * arrangement of the same panel.
+   * The band is drawn here and not by the caller because it sits inside this component's own
+   * box: a ruled row above a panel whose head is already ruled is two rules, and a caller
+   * cannot put a row between this component's two children. Optional, and the band is drawn
+   * either way, because Reset view lives in it.
    */
   controls?: ReactNode;
 }
@@ -80,6 +77,16 @@ export interface GraphProps {
  * so phase 5 has the number the design chose to measure against.
  */
 export const SVG_NODE_CEILING = 200;
+
+/**
+ * Room under the layout for the state word of a running or waiting node.
+ *
+ * The layout leaves 24 below a circle and the caption already sits 34 below its centre, so
+ * a third line would be cut by the viewBox without this. 16 is one 12px line and its gap.
+ */
+const STATE_ROOM = 16;
+
+const STATE_WORD = { running: "Running", waiting: "Waiting" } as const;
 
 export function Graph({
   view,
@@ -95,38 +102,38 @@ export function Graph({
   const laid = layoutGraph({ view, nodes, edges, clusters });
 
   return (
-    <div className="glow-graph-panel">
-      <div className="glow-graph-head">
-        <span className="glow-graph-heading">Orchestration graph</span>
-        {/* The Live pill is the status pill, not a second one drawn here: three states in
-            this product mean "something is happening now" and they are all one component,
-            so the dot pulses at the same 1.6s everywhere. The word says the panel is on the
-            present; `activity` is what says the fleet is doing something, and without it
-            the dot pulsed over "No agents running". */}
-        {live ? (
-          <Pill state="running" label="Live" live={activity} register="machine" />
-        ) : null}
+    <div data-slot="graph-panel" className="tv flex h-full min-h-0 flex-col">
+      <div data-slot="graph-head" className="flex h-11 flex-none items-center gap-3 border-b pr-4 pl-3.5">
+        <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
+          Orchestration graph
+        </span>
+        {/* The word says the panel is on the present; `activity` is what says the fleet is
+            doing something, and without it the dot pulsed over "No agents running". */}
+        {live ? <LivePill label="Live" active={activity} /> : null}
       </div>
-      {/* The design's second band, `Tervin.dc.html:314-318`. Reset view moved down into it
-          from the head, which is where that file puts it: the head is the panel's name and
-          its state, and the band is what you can do to the picture. */}
-      <div className="glow-graph-controls">
+      <div data-slot="graph-controls" className="flex h-9 flex-none items-center gap-3 border-b px-3">
         {controls}
-        <span className="glow-graph-reset">
-          <Button variant="ghost" size="band" onClick={onResetView}>
+        <span data-slot="graph-reset" className="ml-auto flex-none">
+          <Button variant="ghost" size="xs" onClick={onResetView}>
             Reset view
           </Button>
         </span>
       </div>
-      <div className="glow-graph">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         {laid.nodes.length === 0 ? (
           // The design's own words. Not an empty-state component: this is a panel inside a
           // dock rather than a surface, and there is no route out of it to offer.
-          <div className="glow-graph-empty">No agents running</div>
+          <div
+            data-slot="graph-empty"
+            className="absolute inset-0 grid place-items-center text-sm text-muted-foreground"
+          >
+            No agents running
+          </div>
         ) : (
           <svg
-            className="glow-graph-canvas"
-            viewBox={`0 0 ${laid.width} ${laid.height}`}
+            data-slot="graph-canvas"
+            className="block h-full w-full"
+            viewBox={`0 0 ${laid.width} ${laid.height + STATE_ROOM}`}
             // `group` and not `img`. An image has presentational children, so every node
             // inside would have had its role and its name stripped and the whole picture
             // would have announced as one sentence with nothing to walk into. A group keeps
@@ -141,7 +148,7 @@ export function Graph({
                   from the element that points at it: `currentColor` inside one resolves
                   against the `<defs>` and every edge would come out the same colour. */}
               <marker
-                id="glow-arrow"
+                id="graph-arrow"
                 viewBox="0 0 10 10"
                 refX="9"
                 refY="5"
@@ -149,10 +156,10 @@ export function Graph({
                 markerHeight="5"
                 orient="auto-start-reverse"
               >
-                <path className="glow-graph-arrow" d="M0 0 L10 5 L0 10 z" />
+                <path className="fill-muted-foreground" d="M0 0 L10 5 L0 10 z" />
               </marker>
               <marker
-                id="glow-arrow-live"
+                id="graph-arrow-live"
                 viewBox="0 0 10 10"
                 refX="9"
                 refY="5"
@@ -160,13 +167,16 @@ export function Graph({
                 markerHeight="5"
                 orient="auto-start-reverse"
               >
-                <path className="glow-graph-arrow is-live" d="M0 0 L10 5 L0 10 z" />
+                <path className="fill-primary" d="M0 0 L10 5 L0 10 z" />
               </marker>
             </defs>
             {laid.clusters.map((cluster) => (
               <g key={cluster.id}>
+                {/* Dashed rather than solid: a solid box is a container somebody can act on
+                    and a cluster is only a grouping the layout found. */}
                 <rect
-                  className="glow-graph-cluster"
+                  data-slot="graph-cluster"
+                  className="fill-muted/40 stroke-border [stroke-dasharray:3_4]"
                   x={cluster.x}
                   y={cluster.y}
                   width={cluster.width}
@@ -174,7 +184,8 @@ export function Graph({
                   rx={12}
                 />
                 <text
-                  className="glow-graph-cluster-label"
+                  data-slot="graph-cluster-label"
+                  className="fill-muted-foreground text-xs"
                   x={cluster.x + 8}
                   y={cluster.y - 6}
                 >
@@ -185,16 +196,20 @@ export function Graph({
             {laid.edges.map((edge) => (
               <g key={`${edge.from}->${edge.to}`}>
                 <path
-                  className="glow-graph-edge"
-                  // `data-live` and not `.is-live`: the flow loop and the running stroke are
-                  // both keyed on it, and `design/live.ts` closes the list of selectors a
-                  // loop may be read from at eight, of which this is one.
+                  data-slot="graph-edge"
+                  // `data-live` and not a class: the flow loop and the running stroke are
+                  // both keyed on it, and it is the one selector a loop may be read from.
                   data-live={edge.live ? "" : undefined}
+                  className={cn(
+                    "fill-none stroke-muted-foreground stroke-2 opacity-60 [stroke-dasharray:4_5] [stroke-linecap:round]",
+                    "data-[live]:stroke-primary data-[live]:opacity-100 data-[live]:[stroke-dasharray:8_6] data-[live]:animate-[edge-flow_1.2s_linear_infinite]",
+                  )}
                   d={edge.d}
-                  markerEnd={`url(#${edge.live ? "glow-arrow-live" : "glow-arrow"})`}
+                  markerEnd={`url(#${edge.live ? "graph-arrow-live" : "graph-arrow"})`}
                 />
                 <text
-                  className="glow-graph-edge-label"
+                  data-slot="graph-edge-label"
+                  className="fill-muted-foreground text-xs"
                   x={edge.labelX}
                   y={edge.labelY}
                   textAnchor="middle"
@@ -206,16 +221,9 @@ export function Graph({
             {laid.nodes.map((node) => (
               <g
                 key={node.id}
-                // The role's colour arrives as `.glow-role-*`, which sets `color`, and the
-                // circle's tint is a `color-mix` of `currentColor`. Not a custom property
-                // written inline: `design/tokens.test.ts` resolves every interpolated
-                // `var()` in the tree and refuses one it cannot expand, and a role token
-                // whose suffix is the return of a function call is exactly that shape. Its
-                // scan reads comments as well as code, so this paragraph deliberately
-                // describes the form rather than spelling it out.
-                className={`glow-graph-node${
-                  node.role ? ` glow-role-${roleToken(node.role)}` : ""
-                }${node.state === "idle" || node.state === "done" ? "" : ` is-${node.state}`}`}
+                data-slot="graph-node"
+                data-state={node.state}
+                className="group cursor-pointer outline-none"
                 role="button"
                 tabIndex={0}
                 aria-label={node.role ? `${node.role}: ${node.caption}` : node.caption}
@@ -226,14 +234,25 @@ export function Graph({
                   onNodeClick(node.id);
                 }}
               >
+                {/* A running node rings in the primary colour and glows, because it is
+                    running; a waiting one is ringed in the ink and dashed, and says so in
+                    the word under it. The word is the statement in both. */}
                 <circle
-                  className="glow-graph-node-body"
+                  data-slot="graph-node-body"
+                  data-live={node.state === "running" ? "" : undefined}
+                  className={cn(
+                    "fill-primary/15 stroke-border group-focus-visible:stroke-ring group-focus-visible:[stroke-width:3]",
+                    node.state === "running" &&
+                      "stroke-primary [stroke-width:2] data-[live]:[filter:var(--live-filter)]",
+                    node.state === "waiting" && "stroke-foreground [stroke-width:2] [stroke-dasharray:4_3]",
+                  )}
                   cx={node.x}
                   cy={node.y}
                   r={node.r}
                 />
                 <text
-                  className="glow-graph-node-tag"
+                  data-slot="graph-node-tag"
+                  className="fill-foreground font-mono text-xs font-medium"
                   x={node.x}
                   y={node.y + 4}
                   textAnchor="middle"
@@ -242,7 +261,11 @@ export function Graph({
                 </text>
                 {node.role && (
                   <text
-                    className="glow-graph-node-label"
+                    data-slot="graph-node-label"
+                    className={cn(
+                      "fill-foreground text-xs",
+                      (node.state === "running" || node.state === "waiting") && "font-semibold",
+                    )}
                     x={node.x}
                     y={node.y + node.r + 18}
                     textAnchor="middle"
@@ -251,13 +274,25 @@ export function Graph({
                   </text>
                 )}
                 <text
-                  className="glow-graph-caption"
+                  data-slot="graph-caption"
+                  className="fill-muted-foreground text-xs"
                   x={node.x}
                   y={node.y + node.r + 34}
                   textAnchor="middle"
                 >
                   {node.caption}
                 </text>
+                {(node.state === "running" || node.state === "waiting") && (
+                  <text
+                    data-slot="graph-node-state"
+                    className="fill-foreground text-xs font-medium"
+                    x={node.x}
+                    y={node.y + node.r + 50}
+                    textAnchor="middle"
+                  >
+                    {STATE_WORD[node.state]}
+                  </text>
+                )}
               </g>
             ))}
           </svg>
@@ -265,16 +300,4 @@ export function Graph({
       </div>
     </div>
   );
-}
-
-/**
- * A role's display name mapped to the token suffix that carries its colour.
- *
- * Five names and a fallback, because a Custom role's label is whatever somebody typed and
- * `--tervin-role-<that>` would be a property nothing defines, which CSS drops silently.
- */
-function roleToken(role: string): string {
-  const known = ["planner", "coder", "tester", "reviewer"];
-  const lower = role.toLowerCase();
-  return known.includes(lower) ? lower : "custom";
 }

@@ -26,7 +26,7 @@
  * finishes.
  *
  * **Nothing here times an enter**, and there is deliberately no `MODAL_ENTER_MS`. An enter
- * that drifted from its rung would be invisible; these two are the only durations a
+ * that drifted from its rung would go unnoticed; these two are the only durations a
  * component has a reason to know.
  */
 

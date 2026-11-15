@@ -866,7 +866,10 @@ describe("the mark docs/DESIGN.md publishes", () => {
   }
 
   it("prints_the_tile_and_the_two_bars_at_the_numbers_the_mark_is_actually_drawn_from", () => {
-    const drawn = bars();
+    // Source order is the tile and then the two bars, which is paint order; the table
+    // prints the bars first, so the tile is moved to the end before the two are compared.
+    const [tile, ...barsOnly] = bars();
+    const drawn = tile ? [...barsOnly, tile] : [];
     const printed = tableRows();
 
     // Non-vacuity in both directions: a JSX reflow that broke the attribute scan and a
@@ -885,7 +888,7 @@ describe("the mark docs/DESIGN.md publishes", () => {
       })),
       `The mark's geometry and docs/DESIGN.md's table for it have parted. The numbers are ` +
         `the brand asset's, at docs/superpowers/specs/assets/tervin-mark.svg, in the order ` +
-        `the component declares them: the two bars, then the tile they are drawn on.`,
+        `the table prints them: the two bars, then the tile they are drawn on.`,
     ).toEqual(printed);
     expect(
       drawn.filter((bar) => bar.transform !== undefined),

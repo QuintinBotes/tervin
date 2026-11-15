@@ -55,7 +55,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REDESIGN_SHEETS, REDRAWN_FOLDERS } from "./redrawn";
+import { REDESIGN_SHEETS, isRedrawn } from "./redrawn";
 import { LIVE_STATE_SELECTORS, stopsAnimationOn, withoutNegations } from "./live";
 
 const DESIGN = new URL("./", import.meta.url).pathname;
@@ -1194,7 +1194,7 @@ const slowerThanTheCeiling = (tokens: { file: string; token: string }[]) =>
 
 describe("what a redrawn component is allowed to animate", () => {
   const REDRAWN = classTokens(
-    SOURCES.filter((file) => REDRAWN_FOLDERS.some((folder) => file.name.startsWith(`${folder}/`))),
+    SOURCES.filter((file) => isRedrawn(file.name)),
   );
 
   it("a_class_starts_a_loop_only_on_something_live", () => {

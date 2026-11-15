@@ -244,7 +244,7 @@ export function layoutGraph(input: GraphInput): LaidGraph {
   const laidClusters: LaidCluster[] = clusters.flatMap((cluster) => {
     const laid = graph.node(cluster.id);
     // A cluster nothing was parented into gets no box from dagre. Drawing one at NaN is how
-    // an empty Spec would put an invisible rectangle over the picture.
+    // an empty Spec would put a rectangle nobody can see over the picture.
     if (!laid || laid.width === undefined || laid.height === undefined) return [];
     return [
       {

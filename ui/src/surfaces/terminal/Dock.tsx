@@ -17,17 +17,17 @@
  * `TerminalSurface.tsx` opens, and it is not this file's.
  */
 
-import { Graph } from "../../design/glow/Graph";
-import { Segmented } from "../../design/glow/Segmented";
-import { Timeline } from "../../design/glow/Timeline";
-import { Toggle } from "../../design/glow/Toggle";
+import { Graph } from "@/design/tervin/Graph";
+import { Timeline } from "@/design/tervin/Timeline";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useFleet } from "./useFleet";
 
 export function Dock() {
   const fleet = useFleet();
 
   return (
-    <div className="col" data-testid="dock" style={{ minWidth: 0, minHeight: 0 }}>
+    <div data-testid="dock" className="tv flex min-h-0 min-w-0 flex-col">
       <Graph
         view={fleet.view}
         nodes={fleet.nodes}
@@ -37,26 +37,41 @@ export function Dock() {
         activity={fleet.activity}
         onNodeClick={fleet.onNodeClick}
         onResetView={fleet.onResetView}
-        // The design's band order, `:314-317`: the view switch, then the word, then the
-        // switch it names. The word came second here, which put a control before the label
-        // that says what it does.
+        // The design's band order: the view switch, then the word, then the switch it
+        // names. A control before the label that says what it does is a switch with no name
+        // ahead of it for a reader tabbing through.
         controls={
           <>
             <span data-testid="dock-view">
-              <Segmented
-                options={fleet.viewOptions}
-                value={fleet.view}
-                onChange={fleet.onView}
-                // The band rung. At the form's 36 it was exactly as tall as the band it is
-                // now inside, so the row had no air above or below it.
-                size="chip"
-              />
+              <ToggleGroup
+                aria-label="Graph view"
+                value={[fleet.view]}
+                onValueChange={(next) => {
+                  // A press on the chosen one would empty the group; a choice of one stays chosen.
+                  const picked = next[0];
+                  if (picked !== undefined && picked !== fleet.view) fleet.onView(picked);
+                }}
+                spacing={0}
+                className="rounded-lg border bg-muted p-0.5"
+              >
+                {fleet.viewOptions.map((option) => (
+                  <ToggleGroupItem
+                    key={option.id}
+                    value={option.id}
+                    size="sm"
+                    className="rounded-md px-3 text-xs data-[pressed]:bg-background data-[pressed]:text-foreground"
+                  >
+                    {option.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </span>
-            <span className="meta">{fleet.autoFollowLabel}</span>
-            <Toggle
-              on={fleet.autoFollow}
-              onChange={fleet.onAutoFollow}
-              label={fleet.autoFollowLabel}
+            <span className="text-xs text-muted-foreground">{fleet.autoFollowLabel}</span>
+            <Switch
+              size="sm"
+              checked={fleet.autoFollow}
+              onCheckedChange={fleet.onAutoFollow}
+              aria-label={fleet.autoFollowLabel}
             />
           </>
         }
@@ -66,28 +81,14 @@ export function Dock() {
           between the circles: a graph with nothing between its nodes reads as a graph
           still loading, and what is true is that no handoff has been reported.
 
-          Inset rather than flush, now that the dock's own padding is gone: the bands above
-          are the design's and they run edge to edge, so everything that is not a band
-          carries its own. */}
-      <span
-        className="meta dim"
-        data-testid="dock-no-edges"
-        style={{ flex: "none", padding: "var(--sp-3) var(--sp-5) 0" }}
-      >
+          Inset rather than flush: the bands above are ruled edge to edge, so everything
+          that is not a band carries its own inset. */}
+      <span data-testid="dock-no-edges" className="flex-none px-3 pt-2 text-xs text-muted-foreground">
         {fleet.noEdges}
       </span>
 
-      {/* The track's own section, `:333`: ruled off the canvas above it and inset 12, which
-          is the last of the design's four boxes down this aside. */}
-      <div
-        className="col"
-        style={{
-          flex: "none",
-          gap: "var(--sp-3)",
-          padding: "var(--sp-4) var(--sp-5) var(--sp-5)",
-          borderTop: "1px solid var(--tervin-line)",
-        }}
-      >
+      {/* The track's own section: ruled off the canvas above it and inset inside the rule. */}
+      <div data-slot="dock-track" className="flex flex-none flex-col gap-2 border-t px-3 pt-3 pb-3">
         <Timeline
           events={fleet.events}
           position={fleet.position}

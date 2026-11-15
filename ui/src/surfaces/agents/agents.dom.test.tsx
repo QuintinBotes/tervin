@@ -336,13 +336,14 @@ function descendants(root: HTMLElement): HTMLElement[] {
  * — which is precisely the string this is looking for.
  */
 function inTheTerminalFace(el: HTMLElement): boolean {
-  if (el.classList.contains("mono")) return true;
+  // `font-mono` is the redrawn spelling (spec 048); jsdom has no Tailwind sheet to resolve it.
+  if (el.classList.contains("mono") || el.classList.contains("font-mono")) return true;
   return getComputedStyle(el).fontFamily.includes("--font-mono");
 }
 
 /** Whether an element clips its own overflow, by class or by rule. */
 function clips(el: HTMLElement): boolean {
-  if (el.classList.contains("truncate")) return true;
+  if (el.classList.contains("truncate") || el.classList.contains("overflow-hidden")) return true;
   const style = getComputedStyle(el);
   return style.overflow === "hidden" || style.overflowX === "hidden";
 }
@@ -469,30 +470,19 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
       inspector.container.querySelector<HTMLElement>('[data-testid="inspector-activity-row"]')!,
     ]);
 
+    // Redrawn (spec 048): the geometry is a set of utility classes, and jsdom has no
+    // Tailwind sheet to read it back through. So the claim is made on the classes: both
+    // rows wear exactly the same ones, and they include the 2px marker.
+    const [panelRow, inspectorRow] = rows.map(([, row]) => row);
+    expect(panelRow?.className, "the two event rows wear different geometries").toBe(
+      inspectorRow?.className,
+    );
     for (const [where, row] of rows) {
       expect(row, `${where} drew no event row`).toBeTruthy();
-      expect(row.classList.contains("event-row"), `${where}'s event row does not wear the rule`)
+      expect(row.classList.contains("border-l-2"), `${where}'s event row does not wear the marker`)
         .toBe(true);
 
-      // Read back through the cascade, so a call site that wears the class and then
-      // beats it with an inline value fails here — which a class-attribute check
-      // cannot see. These were two inline geometries at two different paddings.
-      //
-      // **Only the margin can be read that way, and the reason is jsdom's.** Its
-      // treatment of a declaration containing `var()` differs by property and all three
-      // shapes are in this one rule: `margin-bottom: var(--sp-0)` is a longhand and
-      // survives as the literal string; `padding: var(--sp-1) var(--sp-2)` is a
-      // shorthand it cannot expand and it drops the declaration entirely, reporting
-      // `0` whether the rule reached the element or not; `border-left: 2px solid
-      // var(--tervin-line)` is a shorthand it *does* try to expand and the `var()` in
-      // the colour position invalidates all of it, so the width comes back `16px`.
-      // Spec 20.10.1 met the third on `.overlay-surface`'s edge and asserted that
-      // against the stylesheet instead. Same answer here: the margin is the property
-      // that proves the rule reached this element, and the padding and the marker are
-      // asserted against `base.css` in the claim below, with the absence of an inline
-      // override asserted here so nothing can beat the rule after it arrives.
-      expect(getComputedStyle(row).marginBottom, `${where}'s event row sets its own rhythm`)
-        .toBe("var(--sp-0)");
+      // And nothing inline beats the classes after they arrive.
       for (const property of ["padding", "borderLeftWidth", "borderLeftStyle", "marginBottom"]) {
         expect(
           row.style[property as "padding"],
@@ -509,8 +499,8 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
     const permission = container.querySelector<HTMLElement>('[data-event-kind="permission.requested"]')!;
     const failed = container.querySelector<HTMLElement>('[data-event-kind="thread.failed"]')!;
 
-    expect(permission.style.borderLeftColor).toBe("var(--tervin-amber)");
-    expect(failed.style.borderLeftColor).toBe("var(--tervin-red)");
+    expect(permission.style.borderLeftColor).toBe("var(--foreground)");
+    expect(failed.style.borderLeftColor).toBe("var(--destructive)");
     // And nothing else about the border, which is the rule's.
     for (const row of [permission, failed]) {
       expect(row.style.borderLeftWidth, "a call site writes the marker's width again").toBe("");
@@ -521,15 +511,14 @@ describe("the timeline row is one rule at both of the places it is drawn", () =>
   it("declares_the_row_once_in_the_stylesheet_and_nowhere_in_a_component", () => {
     // The static half. A second `2px solid` marker written inline is how the two
     // geometries diverged the first time, and it is invisible to the DOM assertions
-    // above until somebody renders the surface that has it.
-    const rule = /\.event-row\s*\{([^}]*)\}/.exec(BASE_CSS.replace(/\/\*[\s\S]*?\*\//g, ""));
-    expect(rule, "base.css declares no .event-row").toBeTruthy();
-    expect(rule![1], "the event row's marker is not the 2px state block")
-      .toContain("border-left: 2px solid var(--tervin-line)");
-    expect(rule![1], "the event row's inset is not on the spacing scale")
-      .toContain("padding: var(--sp-1) var(--sp-2)");
-    expect(rule![1], "the event row's rhythm is not the scale's bottom rung")
-      .toContain("margin-bottom: var(--sp-0)");
+    // above until somebody renders the surface that has it. Redrawn (spec 048), the row
+    // is one class string written in each file, so both files must carry the same one.
+    const ROW = "mb-0.5 border-l-2 px-2 py-1";
+    for (const file of ["components/ThreadPanel.tsx", "components/ContextInspector.tsx"]) {
+      expect(source(file), `${file} no longer writes the shared event-row classes`).toContain(
+        `"${ROW}"`,
+      );
+    }
 
     for (const file of ["components/ThreadPanel.tsx", "components/ContextInspector.tsx"]) {
       expect(
@@ -549,12 +538,12 @@ describe("the permission card is a component rather than an inline style object"
     const { container } = mount(<ContextInspector />, "graphite", DEFAULT_APPEARANCE.fontFamily);
     const card = container.querySelector<HTMLElement>('[data-testid="inspector-permission"]')!;
     expect(card, "the inspector drew no permission card").toBeTruthy();
-    expect(card.classList.contains("permission-card")).toBe(true);
-
-    const style = getComputedStyle(card);
-    expect(style.borderRadius).toBe("var(--radius-chip)");
-    expect(style.borderWidth, "the card's edge width is at the call site again").toBe("1px");
+    // Redrawn (spec 048): the inner card's corner is `rounded-md`, the rung under the
+    // thread card's `rounded-lg`, and its 1px edge is the bare `border`.
+    expect(card.classList.contains("rounded-md")).toBe(true);
+    expect(card.classList.contains("border")).toBe(true);
     expect(card.style.borderRadius, "the call site writes a corner of its own").toBe("");
+    expect(card.style.borderWidth, "the card's edge width is at the call site again").toBe("");
   });
 
   it("colours_its_edge_with_the_risk_level_including_the_level_that_is_low", () => {
@@ -564,9 +553,9 @@ describe("the permission card is a component rather than an inline style object"
     // expression with an unreachable arm is how the four names in
     // `design/tokens.test.ts` stop matching what renders.
     for (const [level, expected] of [
-      ["critical", "var(--tervin-red)"],
-      ["high", "var(--tervin-amber)"],
-      ["low", "var(--tervin-line)"],
+      ["critical", "var(--destructive)"],
+      ["high", "var(--foreground)"],
+      ["low", "var(--border)"],
     ] as const) {
       const pending = request();
       useWorkspace.setState({ pendingApprovals: [{ ...pending, risk: { ...pending.risk, level } }] });

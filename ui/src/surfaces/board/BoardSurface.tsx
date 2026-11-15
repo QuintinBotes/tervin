@@ -13,9 +13,16 @@ import { LaunchModal } from "../../components/LaunchModal";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useWorkspace, type BoardView as BoardShows } from "../../lib/store";
 import { t } from "../../lib/strings";
-import { Button } from "../../design/glow/Button";
-import { Empty } from "../../design/glow/Empty";
-import { Modal } from "../../design/glow/Modal";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
+import { Empty } from "../../design/tervin/Empty";
 import { BoardAbsences, BoardColumns, SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { useBoard } from "./useBoard";
@@ -43,7 +50,7 @@ export function BoardSurface() {
   /**
    * The board's own heading, which is where the keyboard lands when the last card goes.
    *
-   * Focusable but not a Tab stop, the same arrangement `Modal` gives its card: Tab still
+   * Focusable but not a Tab stop, the same arrangement the dialog gives its card: Tab still
    * walks from here into the first real control rather than stopping on a title.
    */
   const heading = useRef<HTMLHeadingElement>(null);
@@ -100,7 +107,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
     // The chord returns there too; the menu returns to its surviving kebab trigger.
     // A partial-start failure can move the card while this dialog remains open, so a
     // refreshed column set also resolves the target against the card's new DOM node.
-    const selector = launchSource === "menu" ? ".glow-kebab-trigger" : "[data-card-body]";
+    const selector = launchSource === "menu" ? '[data-slot="row-menu-trigger"]' : "[data-card-body]";
     setLaunchFrom(root.current?.querySelector<HTMLElement>(`[data-testid="board-card-${launchId}"] ${selector}`) ?? null);
   }, [launchId, launchSource, board.columns]);
   const askingAbout = board.pendingDelete?.id ?? null;
@@ -108,7 +115,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
     if (askingAbout === null) return;
     setCameFrom(
       root.current?.querySelector<HTMLElement>(
-        `[data-testid="board-card-${askingAbout}"] .glow-kebab-trigger`,
+        `[data-testid="board-card-${askingAbout}"] [data-slot="row-menu-trigger"]`,
       ) ?? null,
     );
   }, [askingAbout]);
@@ -139,9 +146,9 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
     const find = (selector: string) => root.current?.querySelector<HTMLElement>(selector) ?? null;
     const target =
       (wanted.kind === "card"
-        ? find(`[data-testid="board-card-${wanted.id}"] .glow-kebab-trigger`) ??
-          find(`[data-board-column="${wanted.column}"] [data-task-id] .glow-kebab-trigger`) ??
-          find("[data-task-id] .glow-kebab-trigger")
+        ? find(`[data-testid="board-card-${wanted.id}"] [data-slot="row-menu-trigger"]`) ??
+          find(`[data-board-column="${wanted.column}"] [data-task-id] [data-slot="row-menu-trigger"]`) ??
+          find('[data-task-id] [data-slot="row-menu-trigger"]')
         : null) ?? heading.current;
     if (!target) return;
     target.focus();
@@ -157,7 +164,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
     // focus rules query and the region the tests mount against.
     <div ref={root} data-testid="board-surface" style={{ display: "contents" }}>
       {board.problem !== null && (
-        <div data-testid="board-unreadable" style={{ flex: "none" }}>
+        <div data-testid="board-unreadable" className="flex-none">
           <Empty
             absent="The board could not be read"
             route={{ kind: "control", label: "Read the board again", onPress: board.reload }}
@@ -165,13 +172,13 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
             {/* The host's own words. A sentence of this surface's would be a second
                 account of one failure, and the useful half is the part Tervin did not
                 write. */}
-            <p className="meta">{board.problem}</p>
+            <p className="m-0 text-xs text-muted-foreground">{board.problem}</p>
           </Empty>
         </div>
       )}
 
       {board.empty && (
-        <div data-testid="board-empty" style={{ flex: "none" }}>
+        <div data-testid="board-empty" className="flex-none">
           <Empty
             absent="Nothing on the board yet."
             // A control and not a chord: Specs is a view of this surface since spec 048,
@@ -183,7 +190,7 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
               onPress: () => useWorkspace.getState().showBoard("specs"),
             }}
           >
-            <p className="meta">
+            <p className="m-0 text-xs text-muted-foreground">
               A Task is one piece of delegated work: a spec somebody wrote, a Role, and a
               branch it runs on. Specs are the files under .tervin/specs/ in this project,
               and Tervin reads them rather than writing them. Approving a plan under Specs
@@ -198,12 +205,12 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
       )}
 
       {board.offBoard !== null && (
-        <p className="meta" data-testid="board-offboard" style={{ flex: "none", margin: 0 }}>
+        <p className="m-0 flex-none text-xs text-muted-foreground" data-testid="board-offboard">
           {board.offBoard}
         </p>
       )}
 
-      {/* Like the delete dialog, Glow owns Tab containment and Escape here; this is
+      {/* Like the delete dialog, the dialog owns Tab containment and Escape here; this is
           a local surface dialog, so overlayOpen does not gain a workspace flag. */}
       <LaunchModal taskId={board.pendingLaunch?.id ?? null} returnFocusTo={launchFrom}
         onClose={board.cancelLaunch} onLaunched={board.launched} onFailure={board.reload} />
@@ -222,45 +229,48 @@ function BoardTasks({ heading }: { heading: RefObject<HTMLHeadingElement | null>
           exists so a keystroke cannot fall through a layer into a pane, and Board is a
           surface, so the terminal is already off screen when this is on. `Modal` contains
           Tab and stops Escape itself, so nothing here reaches the workspace behind. */}
-      <Modal
+      <Dialog
         open={board.pendingDelete !== null}
-        title="Delete this Task?"
-        subtitle={board.pendingDelete?.key}
-        onClose={board.cancelDelete}
-        returnFocusTo={cameFrom}
-        footer={
-          <>
+        onOpenChange={(open) => {
+          if (!open) board.cancelDelete();
+        }}
+      >
+        <DialogContent
+          aria-modal="true"
+          showCloseButton={false}
+          finalFocus={cameFrom ? () => cameFrom : undefined}
+          className="w-[440px] max-w-[92vw] sm:max-w-[92vw]"
+        >
+          <DialogHeader>
+            <DialogTitle>Delete this Task?</DialogTitle>
+            {board.pendingDelete?.key && (
+              <DialogDescription>{board.pendingDelete.key}</DialogDescription>
+            )}
+          </DialogHeader>
+          <p className="m-0 text-xs text-muted-foreground">
+            {board.pendingDelete === null
+              ? ""
+              : board.pendingDelete.criteria === 0
+                ? `${board.pendingDelete.key} goes, with its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`
+                : `${board.pendingDelete.key} goes, with its ${board.pendingDelete.criteria} acceptance criteria, its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`}
+          </p>
+          <p className="m-0 text-xs text-muted-foreground">
+            Archive keeps the card and everything it recorded, and takes it off the board.
+          </p>
+          <DialogFooter>
             {/* **The safe answer is the primary one**, which is `ApprovalSheet`'s own
                 arrangement and its argument: that sheet used to draw the destructive red
                 on the control that stops an action rather than on the one that lets it
                 through, and the accent now sits on the refusal. Exactly one primary per
                 view, so Delete beside it is a plain ghost. The word on it is the whole of
                 what it says it does. */}
-            <Button variant="primary" size="modal" onClick={board.cancelDelete}>
-              Keep it
-            </Button>
-            <Button
-              variant="ghost"
-              size="modal"
-              onClick={board.confirmDelete}
-              testId="board-delete-confirm"
-            >
+            <Button onClick={board.cancelDelete}>Keep it</Button>
+            <Button variant="ghost" onClick={board.confirmDelete} data-testid="board-delete-confirm">
               Delete
             </Button>
-          </>
-        }
-      >
-        <p className="meta" style={{ margin: 0 }}>
-          {board.pendingDelete === null
-            ? ""
-            : board.pendingDelete.criteria === 0
-              ? `${board.pendingDelete.key} goes, with its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`
-              : `${board.pendingDelete.key} goes, with its ${board.pendingDelete.criteria} acceptance criteria, its transitions, its verdicts and any gate request standing on it. Its Ledger rows are sealed and stay. Nothing here can be undone.`}
-        </p>
-        <p className="meta" style={{ margin: 0 }}>
-          Archive keeps the card and everything it recorded, and takes it off the board.
-        </p>
-      </Modal>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

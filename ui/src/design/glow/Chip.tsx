@@ -27,7 +27,7 @@
  * `[data-live]`, one of `design/live.ts`'s eight, for the glow. Nothing here loops.
  */
 
-import { Sparkline } from "./Sparkline";
+import { Sparkline } from "../tervin/Sparkline";
 
 /** Which of the five this chip is. */
 export type ChipKind = "filter" | "stat" | "runtime" | "key" | "count";

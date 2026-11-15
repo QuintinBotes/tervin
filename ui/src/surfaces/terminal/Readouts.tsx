@@ -26,7 +26,7 @@
 import { useEffect, useState } from "react";
 import { formatTokens, formatUsd, railCost, withChord } from "../../App";
 import * as api from "../../lib/api";
-import { Button } from "../../design/glow";
+import { Button } from "@/components/ui/button";
 import { t } from "../../lib/strings";
 import {
   inspectorVisible,
@@ -61,23 +61,14 @@ export function Readouts({ paneId }: { paneId: string | null }) {
 
   return (
     <span
-      className="row"
+      className="tv flex min-w-0 flex-[0_1_auto] items-center gap-2.5 overflow-hidden whitespace-nowrap text-terminal-muted tabular-nums"
       data-testid="readouts"
-      style={{
-        flex: "0 1 auto",
-        minWidth: 0,
-        gap: "var(--sp-5)",
-        fontVariantNumeric: "tabular-nums",
-        color: "var(--terminal-muted)",
-        overflow: "hidden",
-        whiteSpace: "nowrap",
-      }}
     >
       {on.versions && <ToolVersions />}
 
       {on.tokens && meta?.model && (
         <span
-          className="truncate"
+          className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
           data-testid="bar-model"
           title={`The model this session reports using: ${meta.model}`}
         >
@@ -87,7 +78,7 @@ export function Readouts({ paneId }: { paneId: string | null }) {
 
       {cost && (tokens || usd) && (
         <span
-          className="truncate"
+          className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
           data-testid="bar-cost"
           title={
             cost.breakdown.length > 0
@@ -127,11 +118,10 @@ export function BackgroundTasks() {
     : `${tasks.length} background tasks`;
   return (
     <span
-      className="meta truncate"
+      className="tv min-w-0 flex-[0_1_auto] overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground tabular-nums"
       data-testid="bar-tasks"
       // Tabular, because an index walk redraws this count several times a second and
       // proportional figures would shift the controls beside it on every tick.
-      style={{ flex: "0 1 auto", minWidth: 0, fontVariantNumeric: "tabular-nums" }}
       title={[...tasks.map((task) => task.title), t("app.rail.tasks")].join("\n")}
     >
       {phrase}
@@ -199,21 +189,19 @@ function ToolVersions() {
       {/* Written out rather than drawn from a list, because `design/columns.test.ts`
           finds this band's fields by reading this file for a literal `data-testid="bar-…"`
           and holds each one it finds to truncating with a title. Two fields drawn by one
-          component from a prop are invisible to that scan — which is the arrangement the
+          component from a prop cannot be seen by that scan — which is the arrangement the
           two load figures are stuck with and have to assert for themselves. These two are
           not stuck with it. */}
       <span
-        className="truncate"
+        className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap${node.figure ? " flex-none" : ""}`}
         data-testid="bar-node"
-        style={node.figure ? { flex: "none" } : undefined}
         title={node.title}
       >
         {node.text}
       </span>
       <span
-        className="truncate"
+        className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap${pnpm.figure ? " flex-none" : ""}`}
         data-testid="bar-pnpm"
-        style={pnpm.figure ? { flex: "none" } : undefined}
         title={pnpm.title}
       >
         {pnpm.text}
@@ -232,7 +220,7 @@ function ToolVersions() {
  * field along. So a field carrying a version holds its width and the prose beside it
  * shrinks first. A field carrying a *sentence* — not installed, version unknown — is prose
  * itself, and an ellipsis through prose still reads as prose, so it takes the shrink like
- * every other slot. `.truncate` stays on the element either way, and the whole value is in
+ * every other slot. the ellipsis stays on the element either way, and the whole value is in
  * the `title` either way.
  *
  * The version text is the program's own, unaltered: `node --version` prints `v22.11.0` and
@@ -385,7 +373,7 @@ function MachineLoad() {
     load.cpu.reason === load.memory.reason
   ) {
     return (
-      <span className="truncate" data-testid="bar-load-refused" title={load.cpu.reason}>
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" data-testid="bar-load-refused" title={load.cpu.reason}>
         {load.cpu.reason}
       </span>
     );
@@ -397,28 +385,14 @@ function MachineLoad() {
     // truncating with a `title`, because each of them is a field. This is not a field, it
     // is where the pointer is noticed, and the two fields inside it carry both.
     <span
-      style={{
-        display: "flex",
-        // The band's own gap, so the pair reads as two fields of it rather than as a
-        // group that was added later.
-        gap: "var(--sp-7)",
-        minWidth: 0,
-        // **The group holds its width exactly while the figures inside it do.**
-        //
-        // This used to shrink unconditionally, with the reason "otherwise the pair refuses
-        // to shrink and the fields to its left are the ones the ellipsis reaches first" —
-        // which had the rule backwards and was invisible until the band ran out of room.
-        // The two `Figure`s are `flex: none` at rest; a parent that shrinks below them does
-        // not ellipse them, it lets them *overflow it*, and what they overflow into is the
-        // inspector button. Photographed at 1440 with both side columns open, the band is
-        // 708px: this box was squeezed to 82.8px for 112.6px of content and `RAM 64%` was
-        // drawn from 546.9 to 595.2, under a button starting at 581.4.
-        //
-        // So at rest the group is as rigid as its contents and the prose beside it gives
-        // way, which is the same sentence `Figure` already carries. Expanded it is prose
-        // itself — "34%, Tervin at least 8% of 34%" — and shrinks like everything else.
-        flex: expanded ? undefined : "none",
-      }}
+      // The band's own gap, so the pair reads as two fields of it rather than as a group
+      // that was added later.
+      className={`flex min-w-0 gap-2.5${expanded ? "" : " flex-none"}`}
+      // **The group holds its width exactly while the figures inside it do.** At rest it is
+      // as rigid as its contents and the prose beside it gives way; the two `Figure`s are
+      // `flex: none` at rest, and a parent that shrank below them would let them overflow
+      // it into the inspector button instead of ellipsing. Expanded it is prose itself and
+      // shrinks like everything else.
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}
     >
@@ -465,7 +439,7 @@ function sharePercent(value: number): string {
  * **Its test id is a prop, so `design/columns.test.ts` does not see these two fields.**
  * That scan reads this file for a literal `data-testid="bar-…"` and holds each one it
  * finds to truncating with a title; two fields drawn by one component are written once
- * and are invisible to it. The rule still applies and is asserted instead by
+ * and cannot be seen by it. The rule still applies and is asserted instead by
  * `both_figures_truncate_and_keep_the_whole_claim_reachable` in `statusbar.dom.test.tsx`,
  * over the rendered band rather than over the source.
  */
@@ -484,7 +458,7 @@ function Figure({
 }) {
   if (reading.state === "refused") {
     return (
-      <span className="truncate" data-testid={testId} title={reading.reason}>
+      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" data-testid={testId} title={reading.reason}>
         {reading.reason}
       </span>
     );
@@ -516,10 +490,10 @@ function Figure({
 
   return (
     <span
-      className="truncate"
+      className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap${expanded ? "" : " flex-none"}`}
       data-testid={testId}
       // **At rest this figure does not shrink, and that is the honesty rule pointed at a
-      // measurement.** Every slot in this band is `.truncate`, which is right for a path
+      // measurement.** Every slot in this band ellipses, which is right for a path
       // or a mode name — an ellipsis through prose still reads as prose. A measurement
       // ellipsed is not a shortened measurement, it is a different number: photographed at
       // 1440 with both side columns open, these two read `CPU 5…` and `RAM 7…`, which
@@ -528,9 +502,8 @@ function Figure({
       // first, which is what `flex: none` here arranges.
       //
       // Expanded it takes the shrink like everything else, because then it *is* prose —
-      // "34%, Tervin at least 8% of 34%" — and `.truncate` stays on the element so the
+      // "34%, Tervin at least 8% of 34%" — and the ellipsis stays on the element so the
       // band's rule still holds over it. The whole claim is in the title either way.
-      style={expanded ? undefined : { flex: "none" }}
       // The whole claim, always, whether or not the figure is expanded: the expansion is
       // a pointer gesture and this line is read by people and by screen readers who are
       // making no gesture at all.
@@ -560,8 +533,8 @@ export function ReturnLink() {
   return (
     <Button
       variant="ghost"
-      size="band"
-      testId="bar-return"
+      size="xs"
+      data-testid="bar-return"
       onClick={() => s.returnFromReveal()}
       // "the surface, the Thread and the pane you came from" rather than "that were in front
       // of you before you came here": the three things restored are the claim.
@@ -604,15 +577,12 @@ export function ReturnLink() {
  * site on this band: the band is drawn under the Terminal well and the Agents surface has
  * no terminal well, so a branch for it would be a sentence that can never be read.
  *
- * The Glow ghost button at the `band` rung, which is the library's 28px control and arrived
- * for this band. It was `.btn btn-xs` for one task, because the smallest Glow rung was
- * `inline` at 32 and a 32px control in a 28px band with `overflow: hidden` is clipped top
- * and bottom; the rung is on the scale, so what changed is that the library has it rather
- * than that the band grew.
+ * A ghost button at the smallest height, 24px, which is what a band holding controls and
+ * text on one line has room for.
  */
 export function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeymap> }) {
   const s = useWorkspace();
-  const visible = inspectorVisible(s);
+  const shown = inspectorVisible(s);
   const refusal = s.inspectorForceClosed ? TOO_NARROW_FOR_INSPECTOR : null;
 
   // Whether this control has been pressed while it could not act.
@@ -642,24 +612,24 @@ export function InspectorToggle({ keymap }: { keymap: ReturnType<typeof useKeyma
     <>
       <Button
         variant="ghost"
-        size="band"
-        testId="bar-inspector"
-        pressed={visible}
+        size="xs"
+        data-testid="bar-inspector"
+        aria-pressed={shown}
         title={refusal ?? withChord(keymap, "The context inspector", "inspector.toggle")}
         // Announced to a screen reader as the control's own description, so the reason
         // arrives with the control rather than as a row somewhere else on the page.
-        describedBy={askedAndRefused ? "bar-inspector-refusal" : undefined}
+        aria-describedby={askedAndRefused ? "bar-inspector-refusal" : undefined}
         onClick={() => {
           if (refusal) setAskedAndRefused(true);
           s.toggleInspector();
         }}
       >
-        {visible ? "hide inspector" : "show inspector"}
+        {shown ? "hide inspector" : "show inspector"}
       </Button>
       {askedAndRefused && refusal && (
         <span
           id="bar-inspector-refusal"
-          className="meta selectable"
+          className="tv text-xs text-muted-foreground select-text"
           data-testid="bar-inspector-refusal"
           // `role="status"` rather than `alert`: this is the answer to something the
           // reader just did, not an interruption.

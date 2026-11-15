@@ -31,6 +31,10 @@ import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { writeToPane } from "./TerminalPane";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { CommandDialog, CommandInput, CommandList } from "./ui/command";
+import { Input } from "./ui/input";
 
 type Mode = { kind: "list" } | { kind: "fill"; command: api.SavedCommandView } | { kind: "new" };
 
@@ -126,7 +130,7 @@ export function SavedCommands() {
 
   return (
     <Overlay onClose={close} label="Saved commands">
-      <input
+      <CommandInput
         ref={inputRef}
         data-testid="saved-commands-input"
         value={query}
@@ -150,106 +154,82 @@ export function SavedCommands() {
         placeholder="Search saved commands"
         aria-label="Search saved commands"
         spellCheck={false}
-        style={{
-          border: "none",
-          borderBottom: "1px solid var(--tervin-line)",
-          borderRadius: 0,
-          padding: "var(--sp-3)",
-          fontSize: "var(--text-body)",
-          background: "transparent",
-        }}
       />
 
-      <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+      <CommandList className="flex-1">
         {shown.length === 0 ? (
-          <div className="empty">
+          <div data-slot="empty" className="max-w-[62ch] p-4 text-sm text-muted-foreground">
             {query ? (
               <>Nothing saved matches “{query}”.</>
             ) : (
               <>
                 Nothing saved yet. <strong>Save a command</strong> below writes one, with
                 the parts that change named:{" "}
-                <code>{"deploy {{env:staging}}"}</code>.
+                <code className="font-mono">{"deploy {{env:staging}}"}</code>.
               </>
             )}
           </div>
         ) : (
-          shown.map((view, i) => (
-            <div
-              key={view.id}
-              data-testid="saved-commands-result"
-              className="block-row"
-              role="button"
-              tabIndex={-1}
-              aria-selected={i === selected}
-              onMouseEnter={() => setSelected(i)}
-              onClick={() => accept(view)}
-              style={{
-                cursor: "pointer",
-                background: i === selected ? "var(--tervin-hover)" : undefined,
-                borderLeft:
-                  i === selected ? "2px solid var(--tervin-accent)" : "2px solid transparent",
-              }}
-            >
-              <div className="row" style={{ padding: "6px 12px", gap: "var(--sp-2)" }}>
-                <span style={{ fontSize: "var(--text-body)", flex: "none" }}>{view.name}</span>
-                <span className="meta mono truncate grow" title={view.template}>
-                  {view.template}
-                </span>
-                {view.parameters.length > 0 && (
+          <div role="listbox" aria-label="Saved commands">
+            {shown.map((view, i) => (
+              // Not a `CommandItem`: that is a button, and this row holds one of its own.
+              <div
+                key={view.id}
+                data-testid="saved-commands-result"
+                role="option"
+                tabIndex={-1}
+                aria-selected={i === selected}
+                onMouseEnter={() => setSelected(i)}
+                onClick={() => accept(view)}
+                className="flex cursor-pointer flex-col rounded-md px-2 py-1 text-sm text-muted-foreground aria-selected:bg-accent aria-selected:text-foreground"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="flex-none text-foreground">{view.name}</span>
                   <span
-                    className="chip"
-                    title={view.parameters.map((p) => p.name).join(", ")}
+                    className="min-w-0 flex-1 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap text-muted-foreground"
+                    title={view.template}
                   >
-                    {view.parameters.length} to fill
+                    {view.template}
                   </span>
-                )}
-                <button
-                  className="btn btn-xs btn-ghost"
-                  title="Forget this command"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void api
-                      .savedCommandDelete(view.id)
-                      .then(load)
-                      .catch((err) => s.pushNotice(describeError(err)));
-                  }}
-                >
-                  Forget
-                </button>
-              </div>
-              {view.description && (
-                <div className="meta" style={{ padding: "0 12px 6px 12px" }}>
-                  {view.description}
+                  {view.parameters.length > 0 && (
+                    <Badge variant="outline" title={view.parameters.map((p) => p.name).join(", ")}>
+                      {view.parameters.length} to fill
+                    </Badge>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    title="Forget this command"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void api
+                        .savedCommandDelete(view.id)
+                        .then(load)
+                        .catch((err) => s.pushNotice(describeError(err)));
+                    }}
+                  >
+                    Forget
+                  </Button>
                 </div>
-              )}
-            </div>
-          ))
+                {view.description && (
+                  <div className="text-xs text-muted-foreground">{view.description}</div>
+                )}
+              </div>
+            ))}
+          </div>
         )}
-      </div>
+      </CommandList>
 
-      <div
-        className="row"
-        style={{
-          flex: "none",
-          padding: "var(--sp-2) var(--sp-3)",
-          borderTop: "1px solid var(--tervin-line)",
-          gap: "var(--sp-2)",
-        }}
-      >
-        <span className="meta grow">
+      <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           Enter fills the command into the pane; it does not run it.
         </span>
-        <button
-          className="btn btn-xs"
-          data-testid="saved-commands-new"
-          onClick={() => setMode({ kind: "new" })}
-        >
+        <Button variant="outline" size="sm" data-testid="saved-commands-new" onClick={() => setMode({ kind: "new" })}>
           Save a command
-        </button>
-        <button className="btn btn-xs" data-testid="saved-commands-close" onClick={close}>
+        </Button>
+        <Button variant="outline" size="sm" data-testid="saved-commands-close" onClick={close}>
           Close
-        </button>
+        </Button>
       </div>
     </Overlay>
   );
@@ -266,22 +246,9 @@ function Overlay({
   label: string;
 }) {
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      onClick={onClose}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        style={{ width: "min(700px, 94vw)", maxHeight: "72vh" }}
-      >
-        {children}
-      </div>
-    </div>
+    <CommandDialog label={label} onClose={onClose} className="w-[700px]">
+      {children}
+    </CommandDialog>
   );
 }
 
@@ -313,16 +280,18 @@ function FillForm({
 
   return (
     <>
-      <div className="panel-header">
-        <span className="label">{command.name}</span>
-        <span className="meta truncate grow">{command.description ?? ""}</span>
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+        <span className="text-xs font-medium text-muted-foreground">{command.name}</span>
+        <span className="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
+          {command.description ?? ""}
+        </span>
       </div>
 
-      <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-2)", overflow: "auto" }}>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
         {command.parameters.map((p, i) => (
-          <label key={p.name} className="col" style={{ gap: 4 }}>
-            <span className="meta">{p.name}</span>
-            <input
+          <label key={p.name} className="flex min-w-0 flex-col gap-1">
+            <span className="text-xs text-muted-foreground">{p.name}</span>
+            <Input
               ref={i === 0 ? firstRef : undefined}
               data-testid={`saved-command-value-${p.name}`}
               value={values[p.name] ?? ""}
@@ -342,27 +311,15 @@ function FillForm({
           </label>
         ))}
 
-        <div className="col" style={{ gap: 4, marginTop: "var(--sp-2)" }}>
-          <span className="meta">This is what will be typed</span>
-          <pre
-            className="mono selectable"
-            style={{
-              margin: 0,
-              padding: "var(--sp-2)",
-              background: "var(--tervin-bg)",
-              border: "1px solid var(--tervin-line)",
-              borderRadius: "var(--radius-chip)",
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-all",
-              fontSize: "var(--text-meta)",
-            }}
-          >
+        <div className="mt-2 flex min-w-0 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">This is what will be typed</span>
+          <pre className="m-0 rounded-md border bg-muted p-2 font-mono text-xs break-all whitespace-pre-wrap select-text">
             {preview}
           </pre>
           {unfilled.length > 0 && (
-            // Stated rather than silently emptied. An unfilled hole stays visible in the
+            // Stated rather than silently emptied. An unfilled hole stays on screen in the
             // command so it fails loudly instead of running with an argument missing.
-            <span className="meta tone-amber">
+            <span className="text-xs text-foreground">
               {unfilled.map((p) => p.name).join(", ")} not filled in. They stay in the
               command, so it will not run with an argument missing.
             </span>
@@ -370,24 +327,16 @@ function FillForm({
         </div>
       </div>
 
-      <div
-        className="row"
-        style={{
-          flex: "none",
-          padding: "var(--sp-2) var(--sp-3)",
-          borderTop: "1px solid var(--tervin-line)",
-          gap: "var(--sp-2)",
-        }}
-      >
-        <span className="meta grow">It will be typed into the pane, not run.</span>
-        <button className="btn btn-xs" onClick={onCancel}>
+      <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">It will be typed into the pane, not run.</span>
+        <Button variant="outline" size="sm" onClick={onCancel}>
           Back
-        </button>
-        <button className="btn btn-xs" data-testid="saved-command-fill" onClick={() => onSubmit(entries)}>
+        </Button>
+        <Button variant="default" size="sm" data-testid="saved-command-fill" onClick={() => onSubmit(entries)}>
           {/* What the click does, in the verb that cannot be mistaken for running.
               Spec 39.3 took the invariant's own word off every control that wore it. */}
           Type into the pane
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -419,13 +368,13 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
 
   return (
     <>
-      <div className="panel-header">
-        <span className="label">Save a command</span>
+      <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+        <span className="text-xs font-medium text-muted-foreground">Save a command</span>
       </div>
-      <div className="col grow" style={{ padding: "var(--sp-3)", gap: "var(--sp-2)", overflow: "auto" }}>
-        <label className="col" style={{ gap: 4 }}>
-          <span className="meta">Name</span>
-          <input
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">Name</span>
+          <Input
             ref={nameRef}
             data-testid="saved-command-name"
             value={name}
@@ -433,10 +382,10 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
             spellCheck={false}
           />
         </label>
-        <label className="col" style={{ gap: 4 }}>
-          <span className="meta">
-            Command. Name the parts that change: <code>{"{{like_this}}"}</code> or{" "}
-            <code>{"{{like_this:default}}"}</code>
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">
+            Command. Name the parts that change: <code className="font-mono">{"{{like_this}}"}</code> or{" "}
+            <code className="font-mono">{"{{like_this:default}}"}</code>
           </span>
           <textarea
             data-testid="saved-command-template"
@@ -444,40 +393,33 @@ function NewForm({ onCancel, onSaved }: { onCancel: () => void; onSaved: () => v
             onChange={(e) => setTemplate(e.target.value)}
             rows={3}
             spellCheck={false}
-            className="mono"
+            className="min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 font-mono text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
         </label>
-        <label className="col" style={{ gap: 4 }}>
-          <span className="meta">What it does (optional)</span>
-          <input value={description} onChange={(e) => setDescription(e.target.value)} />
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-xs text-muted-foreground">What it does (optional)</span>
+          <Input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <span className="meta">
+        <span className="text-xs text-muted-foreground">
           {unique.length === 0
             ? "No parts to fill in; it goes straight into the pane."
             : `You will be asked for: ${unique.join(", ")}`}
         </span>
       </div>
-      <div
-        className="row"
-        style={{
-          flex: "none",
-          padding: "var(--sp-2) var(--sp-3)",
-          borderTop: "1px solid var(--tervin-line)",
-          gap: "var(--sp-2)",
-        }}
-      >
-        <div className="grow" />
-        <button className="btn btn-xs" onClick={onCancel}>
+      <div className="flex flex-none items-center gap-2 border-t px-3 py-2">
+        <div className="min-w-0 flex-1" />
+        <Button variant="outline" size="sm" onClick={onCancel}>
           Back
-        </button>
-        <button
-          className="btn btn-xs"
+        </Button>
+        <Button
+          variant="default"
+          size="sm"
           data-testid="saved-command-save"
           onClick={save}
           disabled={!name.trim() || !template.trim()}
         >
           Save
-        </button>
+        </Button>
       </div>
     </>
   );

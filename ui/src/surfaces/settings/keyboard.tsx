@@ -32,9 +32,9 @@ import {
   type CustomBinding,
   type KeyContext,
 } from "../../lib/keymap";
-import { Button } from "../../design/glow/Button";
-import { Field } from "../../design/glow/Field";
-import { Select } from "../../design/glow/Select";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { GroupedSelect, ITEM, LIST, LabelledInput, NOTE } from "./bodyparts";
 import { ACTION_COLUMN, Group, SwitchRow } from "./controls";
 import { collidingWith, labelFor, shadowedByGlobalHotkey } from "./useSettings";
 
@@ -220,28 +220,28 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
       // Record. "Not set" is drawn in the control's own column either way.
       hint={slot.hint}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span data-testid={`${slot.testId}-chord`} className="row" style={{ gap: "var(--sp-2)" }}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span data-testid={`${slot.testId}-chord`} className="flex min-w-0 items-center gap-2">
           {unreadable !== null ? (
-            <span className="meta tone-red">The host could not be asked: {unreadable}</span>
+            <span className="text-xs text-destructive">The host could not be asked: {unreadable}</span>
           ) : status === null ? (
-            <span className="meta">Reading the setting…</span>
+            <span className={NOTE}>Reading the setting…</span>
           ) : accelerator === null ? (
-            <span className="meta">Not set</span>
+            <span className={NOTE}>Not set</span>
           ) : chord === null ? (
             // A stored value this build cannot read. Named rather than drawn as a
             // blank: it is a chord somebody chose, and clearing it is a decision.
-            <span className="meta tone-red">
+            <span className="text-xs text-destructive">
               {accelerator} is stored and this build cannot read it. Clear it, or record
               another chord.
             </span>
           ) : (
             <>
-              <kbd>{formatChord(chord)}</kbd>
+              <Kbd>{formatChord(chord)}</Kbd>
               {status.registered ? (
-                <span className="meta">registered with the system</span>
+                <span className={NOTE}>registered with the system</span>
               ) : (
-                <span className="meta tone-red">
+                <span className="text-xs text-destructive">
                   not registered{status.problem ? `: ${status.problem}` : ""}
                 </span>
               )}
@@ -251,10 +251,9 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
 
         {unreadable === null && (
           <Button
-            variant="ghost"
-
-            size="inline"
-            testId={`${slot.testId}-record`}
+            variant="outline"
+            size="sm"
+            data-testid={`${slot.testId}-record`}
             onClick={() => {
               const store = useWorkspace.getState();
               if (recording) {
@@ -274,9 +273,8 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
         {accelerator !== null && (
           <Button
             variant="ghost"
-
-            size="inline"
-            testId={`${slot.testId}-clear`}
+            size="sm"
+            data-testid={`${slot.testId}-clear`}
             onClick={() => {
               setNote(null);
               void slot
@@ -291,23 +289,22 @@ function GlobalHotkeyField({ slot }: { slot: ChordSlot }) {
       </div>
 
       {recording && (
-        <div className="meta" data-testid={`${slot.testId}-recording`}>
+        <div className={NOTE} data-testid={`${slot.testId}-recording`}>
           {slot.prompt}
         </div>
       )}
 
       {note && (
         <div
-          className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
+          className={note.tone === "refused" ? "text-xs text-destructive" : "text-xs text-foreground"}
           data-testid={`${slot.testId}-note`}
-          style={{ textWrap: "pretty" }}
         >
           {note.text}
         </div>
       )}
 
       {status?.registered && (
-        <div className="meta" data-testid={`${slot.testId}-caveat`} style={{ textWrap: "pretty" }}>
+        <div className={NOTE} data-testid={`${slot.testId}-caveat`}>
           {/* The caveat and the way to settle it. What went between them is the
               mechanism: a combination the system keeps for itself can be accepted and
               then swallowed before any application sees it, and Tervin cannot observe
@@ -520,33 +517,32 @@ function CustomBindingsField() {
       // before looking for the checkbox on a row that does not have it.
       hint={t("settings.customBindings.hint")}
     >
-      <div className="field-list">
+      <div className={LIST}>
         {s.customKeybindings.map((binding) => (
           <div
             key={binding.id}
-            className="row"
             data-testid={`keybinding-custom-${binding.id}`}
-            style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "flex-start" }}
+            className={`${ITEM} items-start`}
           >
-            <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-              <div className="row" style={{ gap: "var(--sp-2)" }}>
-                <span style={{ width: ACTION_COLUMN, flex: "none" }}>
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 items-center gap-2">
+                <span style={{ width: ACTION_COLUMN }} className="flex-none">
                   {customBindingLabel(binding)}
                 </span>
-                <kbd data-testid={`keybinding-custom-chord-${binding.id}`}>
+                <Kbd data-testid={`keybinding-custom-chord-${binding.id}`}>
                   {formatChord(binding.keys)}
-                </kbd>
-                <span className="meta">
+                </Kbd>
+                <span className={NOTE}>
                   {KEY_CONTEXTS.find(([id]) => id === binding.when)?.[1] ?? binding.when}
                 </span>
               </div>
               {binding.performable && (
-                <div className="meta">
+                <div className={NOTE}>
                   Falls through to the program when there is nothing for it to do.
                 </div>
               )}
               {ACTION_STATUS[binding.action]?.where !== "window" && (
-                <div className="meta tone-amber" style={{ textWrap: "pretty" }}>
+                <div className="text-xs text-foreground">
                   {binding.action} is not an action this build dispatches, so these keys do
                   nothing. Removing the row changes only what is stored.
                 </div>
@@ -554,9 +550,8 @@ function CustomBindingsField() {
             </div>
             <Button
               variant="ghost"
-
-              size="inline"
-              testId={`keybinding-custom-remove-${binding.id}`}
+              size="sm"
+              data-testid={`keybinding-custom-remove-${binding.id}`}
               onClick={() => useWorkspace.getState().removeCustomKeybinding(binding.id)}
             >
               Remove
@@ -564,19 +559,16 @@ function CustomBindingsField() {
           </div>
         ))}
 
-        <div
-          className="col"
-          data-testid="keybinding-custom-composer"
-          style={{ padding: "var(--sp-2)", gap: "var(--sp-2)" }}
-        >
-          <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+        <div data-testid="keybinding-custom-composer" className="flex min-w-0 flex-col gap-2 px-3 py-2">
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
             {/* Two groups, which is what the native select drew as two runs of options
                 with nothing between them: an action that takes an argument, and an action
                 that does not. Glow's `Select` gives the division a heading, so the reader
                 is told what the argument field beside it is for before they have to
                 discover it by picking a row. */}
             <div data-testid="keybinding-custom-action">
-              <Select
+              <GroupedSelect
+                label={t("settings.field.action")}
                 placeholder={t("settings.field.action")}
                 value={action}
                 onChange={(id) => {
@@ -589,38 +581,27 @@ function CustomBindingsField() {
                 groups={[
                   {
                     label: "Takes an argument",
-                    rows: PARAMETERIZED_ACTIONS.map((entry) => ({
-                      id: entry.id,
-                      label: entry.name,
-                      initial: entry.name.slice(0, 1),
-                      colour: "var(--tervin-line)",
-                    })),
+                    rows: PARAMETERIZED_ACTIONS.map((entry) => ({ id: entry.id, label: entry.name })),
                   },
                   {
                     label: "Stock actions",
-                    rows: AUTHORABLE_STOCK.map((binding) => ({
-                      id: binding.id,
-                      label: binding.label,
-                      initial: binding.label.slice(0, 1),
-                      colour: "var(--tervin-line)",
-                    })),
+                    rows: AUTHORABLE_STOCK.map((binding) => ({ id: binding.id, label: binding.label })),
                   },
                 ]}
               />
             </div>
             {parameterized && (
-              <div className="col" style={{ gap: "var(--sp-0)", width: "16ch" }}>
-                <Field
-                  label={t("settings.field.argument")}
-                  kind="text"
-                  testId="keybinding-custom-arg"
-                  value={arg}
-                  onChange={setArg}
-                />
-              </div>
+              <LabelledInput
+                label={t("settings.field.argument")}
+                className="w-[16ch]"
+                testId="keybinding-custom-arg"
+                value={arg}
+                onChange={setArg}
+              />
             )}
             <div data-testid="keybinding-custom-when">
-              <Select
+              <GroupedSelect
+                label={t("settings.field.scope")}
                 placeholder={t("settings.field.scope")}
                 value={when}
                 onChange={(id) => {
@@ -630,20 +611,15 @@ function CustomBindingsField() {
                 groups={[
                   {
                     label: "Scope",
-                    rows: KEY_CONTEXTS.map(([id, name]) => ({
-                      id,
-                      label: name,
-                      initial: name.slice(0, 1),
-                      colour: "var(--tervin-line)",
-                    })),
+                    rows: KEY_CONTEXTS.map(([id, name]) => ({ id, label: name })),
                   },
                 ]}
               />
             </div>
           </div>
-          {parameterized && <div className="meta">{parameterized.argHint}</div>}
+          {parameterized && <div className={NOTE}>{parameterized.argHint}</div>}
 
-          <div className="row" style={{ gap: "var(--sp-3)", flexWrap: "wrap", alignItems: "center" }}>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             {/* Both are switches rather than form checkboxes: each is a two-position
                 answer that takes effect on the composer as it is pressed, which is what
                 Glow's `Toggle` is, and the row beside it draws the name. */}
@@ -668,10 +644,9 @@ function CustomBindingsField() {
               />
             )}
             <Button
-              variant="ghost"
-
-              size="inline"
-              testId="keybinding-custom-record"
+              variant="outline"
+              size="sm"
+              data-testid="keybinding-custom-record"
               onClick={() => {
                 const store = useWorkspace.getState();
                 if (recording) {
@@ -687,14 +662,14 @@ function CustomBindingsField() {
             >
               {recording ? "Cancel" : twoChord ? "Record sequence" : "Record chord"}
             </Button>
-            {keys !== null && <kbd data-testid="keybinding-custom-keys">{formatChord(keys)}</kbd>}
-            <Button variant="primary" size="form" testId="keybinding-custom-add" onClick={add}>
+            {keys !== null && <Kbd data-testid="keybinding-custom-keys">{formatChord(keys)}</Kbd>}
+            <Button data-testid="keybinding-custom-add" onClick={add}>
               Add binding
             </Button>
           </div>
 
           {recording && (
-            <div className="meta" data-testid="keybinding-custom-recording">
+            <div className={NOTE} data-testid="keybinding-custom-recording">
               {firstChord === null
                 ? twoChord
                   ? t("settings.binding.pressFirst")
@@ -706,9 +681,8 @@ function CustomBindingsField() {
 
           {note && (
             <div
-              className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
+              className={note.tone === "refused" ? "text-xs text-destructive" : "text-xs text-foreground"}
               data-testid="keybinding-custom-note"
-              style={{ textWrap: "pretty" }}
             >
               {note.text}
             </div>
@@ -848,7 +822,7 @@ export function KeysSection() {
   }, [recording]);
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="flex min-w-0 flex-col gap-5">
       {/* First, because it is the only chord here that works when Tervin does not have
           the keyboard, and the only one whose absence is the shipped default. */}
       <GlobalHotkeyField slot={SUMMON_SLOT} />
@@ -856,7 +830,7 @@ export function KeysSection() {
 
       {KEY_CONTEXTS.map(([context, label, hint]) => (
         <Group key={context} label={label} hint={hint}>
-          <div className="field-list">
+          <div className={LIST}>
             {DEFAULT_BINDINGS.filter((b) => b.when === context).map((binding) => {
               const override = s.keybindings[binding.id];
               const keys = override === undefined ? binding.keys : override;
@@ -869,79 +843,69 @@ export function KeysSection() {
                     : status.reason;
 
               return (
-                <div
-                  key={binding.id}
-                  className="row"
-                  style={{
-                    padding: "var(--sp-2)",
-                    gap: "var(--sp-2)",
-                    alignItems: "flex-start",
-                  }}
-                >
-                  <div className="col grow" style={{ gap: "var(--sp-0)", minWidth: 0 }}>
-                    <div className="row" style={{ gap: "var(--sp-2)" }}>
-                      <span style={{ width: ACTION_COLUMN, flex: "none" }}>{binding.label}</span>
+                <div key={binding.id} className={`${ITEM} items-start`}>
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0.5">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span style={{ width: ACTION_COLUMN }} className="flex-none">
+                        {binding.label}
+                      </span>
                       {/* Empty is a default with no chord of its own, which reads the same
                           as one unbound here: there is no key to draw. */}
                       {keys === null || keys === "" ? (
-                        <span className="meta" data-testid={`keybinding-chord-${binding.id}`}>
+                        <span className={NOTE} data-testid={`keybinding-chord-${binding.id}`}>
                           Not bound
                         </span>
                       ) : (
-                        <kbd data-testid={`keybinding-chord-${binding.id}`}>
+                        <Kbd data-testid={`keybinding-chord-${binding.id}`}>
                           {formatChord(keys)}
-                        </kbd>
+                        </Kbd>
                       )}
                       {/* What Reset returns the row to, printed rather than left for
                           the user to find out by pressing the button. A changed row is
                           the only place the default is otherwise unreadable. */}
                       {keys !== binding.keys && (
-                        <span className="meta">
+                        <span className={NOTE}>
                           {binding.keys === "" ? "No default" : `Default ${formatChord(binding.keys)}`}
                         </span>
                       )}
                     </div>
 
                     {elsewhere && (
-                      <div className="meta" style={{ textWrap: "pretty" }}>
+                      <div className={NOTE}>
                         {elsewhere}
                       </div>
                     )}
 
                     {recording === binding.id && (
-                      <div className="meta" data-testid="keybinding-recording">
+                      <div className={NOTE} data-testid="keybinding-recording">
                         Press the chord for {binding.label}. Escape cancels.
                       </div>
                     )}
 
                     {note?.id === binding.id && (
                       <div
-                        className={`meta ${note.tone === "refused" ? "tone-red" : "tone-amber"}`}
+                        className={
+                          note.tone === "refused" ? "text-xs text-destructive" : "text-xs text-foreground"
+                        }
                         data-testid="keybinding-note"
-                        style={{ textWrap: "pretty" }}
                       >
                         {note.text}
                       </div>
                     )}
 
                     {pending?.id === binding.id && (
-                      <div
-                        className="col"
-                        data-testid="keybinding-conflict"
-                        style={{ gap: "var(--sp-2)", marginTop: "var(--sp-1)" }}
-                      >
-                        <span style={{ textWrap: "pretty" }}>
+                      <div data-testid="keybinding-conflict" className="mt-1 flex min-w-0 flex-col gap-2">
+                        <span>
                           {formatChord(pending.keys)} is{" "}
                           {pending.rivals.map((id) => labelFor(id, useWorkspace.getState().customKeybindings)).join(" and ")}. Two actions on one
                           chord in the same scope resolve by list order, which is not
                           something you can see, so this is not stored until you answer.
                         </span>
-                        <div className="row" style={{ gap: "var(--sp-2)" }}>
+                        <div className="flex min-w-0 items-center gap-2">
                           <Button
-                            variant="ghost"
-
-                            size="inline"
-                            testId="keybinding-conflict-retry"
+                            variant="outline"
+                            size="sm"
+                            data-testid="keybinding-conflict-retry"
                             onClick={() => {
                               setPending(null);
                               useWorkspace.getState().setRecordingBinding(binding.id);
@@ -950,10 +914,8 @@ export function KeysSection() {
                             Record a different chord
                           </Button>
                           <Button
-                            variant="primary"
-
-                            size="form"
-                            testId="keybinding-conflict-take"
+                            size="sm"
+                            data-testid="keybinding-conflict-take"
                             onClick={() => {
                               // The loser is unbound rather than left alone, so the
                               // collision is resolved instead of stored: with both
@@ -994,9 +956,8 @@ export function KeysSection() {
                   {binding.id in s.keybindings && (
                     <Button
                       variant="ghost"
-
-                      size="inline"
-                      testId={`keybinding-reset-${binding.id}`}
+                      size="sm"
+                      data-testid={`keybinding-reset-${binding.id}`}
                       onClick={() => {
                         // The row's own note describes a chord that is about to stop
                         // being in force; a neighbour's is left alone.
@@ -1010,10 +971,9 @@ export function KeysSection() {
                   )}
 
                   <Button
-                    variant="ghost"
-
-                    size="inline"
-                    testId={`keybinding-record-${binding.id}`}
+                    variant="outline"
+                    size="sm"
+                    data-testid={`keybinding-record-${binding.id}`}
                     onClick={() => {
                       const store = useWorkspace.getState();
                       if (recording === binding.id) {
@@ -1044,31 +1004,19 @@ export function KeysSection() {
           // field exists at all, which the field's own presence is the evidence for.
           hint={t("settings.orphanBindings.hint")}
         >
-          <div className="field-list">
+          <div className={LIST}>
             {orphans.map((id) => {
               const keys = s.keybindings[id];
               return (
-                <div
-                  key={id}
-                  className="row"
-                  data-testid={`keybinding-orphan-${id}`}
-                  style={{
-                    padding: "var(--sp-2)",
-                    gap: "var(--sp-2)",
-                    alignItems: "center",
-                  }}
-                >
+                <div key={id} data-testid={`keybinding-orphan-${id}`} className={ITEM}>
                   {/* The stored id, because there is no label to show: the table that
                       held one is the table this id has fallen out of. */}
-                  <span className="mono grow" style={{ minWidth: 0 }}>
-                    {id}
-                  </span>
-                  {keys ? <kbd>{formatChord(keys)}</kbd> : <span className="meta">Not bound</span>}
+                  <span className="min-h-0 min-w-0 flex-1 font-mono text-xs">{id}</span>
+                  {keys ? <Kbd>{formatChord(keys)}</Kbd> : <span className={NOTE}>Not bound</span>}
                   <Button
                     variant="ghost"
-
-                    size="inline"
-                    testId={`keybinding-orphan-remove-${id}`}
+                    size="sm"
+                    data-testid={`keybinding-orphan-remove-${id}`}
                     onClick={() => useWorkspace.getState().resetKeybinding(id)}
                   >
                     Remove
@@ -1087,25 +1035,24 @@ export function KeysSection() {
           could act on. What stays is what is stored and what happens to a chord Tervin
           does not answer, the second of which is the invariant that keeps vim, emacs and
           readline usable and is not something the table itself shows. */}
-      <div className="meta" style={{ maxWidth: "68ch", textWrap: "pretty" }}>
+      <div className={`${NOTE} max-w-[68ch]`}>
         Only the rows you change are stored; the rest follow Tervin's defaults. A chord
         Tervin does not answer reaches the program in the pane untouched.
       </div>
 
       {stored.length > 0 &&
         (confirmingResetAll ? (
-          <div className="col" style={{ gap: "var(--sp-2)", maxWidth: "68ch" }}>
-            <span style={{ textWrap: "pretty" }}>
+          <div className="flex min-w-0 max-w-[68ch] flex-col gap-2">
+            <span>
               Remove all {stored.length} stored{" "}
               {stored.length === 1 ? "change" : "changes"} and go back to Tervin's
               defaults? There is no undo.
             </span>
-            <div className="row" style={{ gap: "var(--sp-2)" }}>
+            <div className="flex min-w-0 items-center gap-2">
               <Button
-                variant="ghost"
-
-                size="inline"
-                testId="keybindings-reset-all-confirm"
+                variant="destructive"
+                size="sm"
+                data-testid="keybindings-reset-all-confirm"
                 onClick={() => {
                   setNote(null);
                   setPending(null);
@@ -1116,10 +1063,9 @@ export function KeysSection() {
                 Reset everything
               </Button>
               <Button
-                variant="ghost"
-
-                size="inline"
-                testId="keybindings-reset-all-cancel"
+                variant="outline"
+                size="sm"
+                data-testid="keybindings-reset-all-cancel"
                 onClick={() => setConfirmingResetAll(false)}
               >
                 Keep them
@@ -1127,21 +1073,20 @@ export function KeysSection() {
             </div>
           </div>
         ) : (
-          <div className="row" style={{ gap: "var(--sp-2)", alignItems: "center" }}>
+          <div className="flex min-w-0 items-center gap-2">
             {/* Secondary, and asked twice. `DESIGN.md` allows one primary per view and
                 this is not it: the frequent thing here is recording a chord, not
                 discarding every chord at once. The confirmation is for the same reason:
                 a row can be recorded again in seconds and a whole table cannot. */}
             <Button
-              variant="ghost"
-
-              size="inline"
-              testId="keybindings-reset-all"
+              variant="outline"
+              size="sm"
+              data-testid="keybindings-reset-all"
               onClick={() => setConfirmingResetAll(true)}
             >
               Reset all keybindings
             </Button>
-            <span className="meta">
+            <span className={NOTE}>
               {stored.length} stored {stored.length === 1 ? "change" : "changes"}.
             </span>
           </div>

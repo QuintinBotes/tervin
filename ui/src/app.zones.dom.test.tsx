@@ -485,11 +485,14 @@ describe("zone 2, the surface area", () => {
     // caused it are the ones nobody has read yet. A stack that floats costs nothing.
     const host = document.querySelector<HTMLElement>('[data-testid="toast-host"]')!;
     expect(host.contains(notice)).toBe(true);
-    expect(getComputedStyle(host).position).toBe("fixed");
+    // Read as utilities since spec 048's phase 7 redrew the host: jsdom applies no
+    // Tailwind, so the class is the declaration, as it is for every redrawn surface here.
+    const declared = host.className.split(/\s+/);
+    expect(declared).toContain("fixed");
     // `pointer-events: none` on the stack, so the gaps between sentences do not swallow a
     // press aimed at the terminal underneath. This is the one thing drawn over the well,
     // and it may not take the pointer with it.
-    expect(getComputedStyle(host).pointerEvents).toBe("none");
+    expect(declared).toContain("pointer-events-none");
   });
 });
 
@@ -900,7 +903,8 @@ describe("zone 3, the terminal canvas", () => {
       .querySelector<HTMLElement>('[data-testid="terminal-stack"]')
       ?.closest<HTMLElement>(".terminal-columns");
     if (!row) throw new Error("the Terminal surface drew no column row");
-    expect(getComputedStyle(row).gap).toBe("0px");
+    // A utility now, and jsdom applies no stylesheet, so the class is what is asserted.
+    expect(row.classList.contains("gap-0")).toBe(true);
 
     // Both controls are still on screen and both are still outside the column they close,
     // which is the claim that made them live on the edge in the first place.

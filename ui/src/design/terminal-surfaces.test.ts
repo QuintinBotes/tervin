@@ -285,7 +285,7 @@ describe("the Block row and the lines written under it", () => {
     ).toBe(command);
   });
 
-  it("the_guided_explanation_rule_has_a_renderer_rather_than_only_a_comment", () => {
+  it("the_guided_explanation_is_drawn_by_the_block_panel_and_the_old_rule_has_no_renderer_left", () => {
     // `.block-explain` was defined in `base.css` and drawn by nothing: `BlocksPanel`
     // wrote a fifth inline geometry and named the class only in a comment. A rule
     // nobody renders is a decision nobody is following, and it is invisible to
@@ -294,7 +294,11 @@ describe("the Block row and the lines written under it", () => {
       /className=["'`][^"'`]*\bblock-explain\b/.test(text),
     ).map(({ name }) => name);
 
-    expect(renderers).toEqual(["components/BlocksPanel.tsx"]);
+    // `BlocksPanel` was redrawn in phase 7 and draws the sentence with utilities at the
+    // command's edge, so the stylesheet's rule has no renderer and phase 8 deletes it.
+    expect(renderers).toEqual([]);
+    const panel = SOURCES.find((s) => s.name === "components/BlocksPanel.tsx")!.text;
+    expect(panel).toContain('data-testid="block-explanation"');
   });
 });
 
@@ -429,11 +433,12 @@ describe("the pane's own chrome", () => {
 
     expect(
       fills,
-      `PaneTree paints a background. The two bars are .pane-bar, which owns the fill; ` +
+      `PaneTree paints a background. The two bars wear one fill class between them; ` +
         `the one background left here is the inactive-pane dim layer, which is the ` +
-        `well's own colour and not a surface.`,
-    ).toEqual(["--tervin-well"]);
-    expect(rule(".pane-bar").get("background")).toBe("var(--tervin-raised)");
+        `well's own colour (\`--terminal\`) and not a surface.`,
+    ).toEqual(["--terminal"]);
+    // The two bars are one constant, so they cannot be given two fills at their call sites.
+    expect(tree.match(/PANE_BAR/g)!.length).toBe(3);
   });
 
   it("a_pane_bar_holds_one_rung_and_still_grows_for_a_sentence_that_wraps", () => {
@@ -486,14 +491,13 @@ describe("what the restyled surfaces are no longer allowed to write", () => {
   });
 
   it("the_completion_list_takes_a_row_geometry_the_stylesheet_defines", () => {
-    // `.palette-row` is written out in `base.css` with the argument for exactly this
-    // control: a block of candidates under a query, one of which is always current, so
-    // the mark is the fill and a 2px accent border has nothing left to add.
-    // `PathComplete` drew a fourth geometry inline — the fill *and* the border, which
-    // is the palette's answer and the panel list's answer at once.
+    // The picker row is a block of candidates under a query, one of which is always
+    // current, so the mark is the fill and a 2px accent border has nothing left to add.
+    // Since phase 7 the fill is the stock list row's (`aria-selected:bg-accent`) rather
+    // than `.palette-row`; the claim is the same one.
     const complete = SOURCES.find((s) => s.name === "components/PathComplete.tsx")!.text;
 
-    expect(complete).toContain('className="palette-row"');
+    expect(complete).toContain("aria-selected:bg-accent");
     expect(
       [...complete.matchAll(/background:|borderLeft:/g)].length,
       `PathComplete is painting its own row. Selection in this control is .palette-row's ` +

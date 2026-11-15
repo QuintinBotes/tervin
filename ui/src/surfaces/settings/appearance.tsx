@@ -4,8 +4,8 @@
  * drawn by `SettingsSurface.tsx`.
  *
  * The design's first section, and the widest: what is here is everything today's
- * Appearance and Terminal sections held, composed on Glow's `Select`, `Segmented`,
- * `Toggle` and the settings row.
+ * Appearance and Terminal sections held, composed on the stock `Select`,
+ * `ToggleGroup`, `Switch` and the settings row.
  *
  * Everything previews live. A chrome or a font change is applied as CSS variables and
  * pushed into the running terminals in place, so you judge a choice by looking at your
@@ -29,10 +29,22 @@ import { PALETTES, findChrome, findPalette } from "../../design/themes";
 import type { TerminalPalette } from "../../design/themes";
 import { weakestPair } from "../../design/contrast";
 import { PaletteEditor } from "../../components/ThemeEditor";
-import { Button } from "../../design/glow/Button";
-import { Field } from "../../design/glow/Field";
-import { Select } from "../../design/glow/Select";
-import { ChoiceRow, Group, ROW_LABEL_COLUMN, SettingRow, SwitchRow } from "./controls";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  ChoiceRow,
+  Group,
+  ROW_LABEL_COLUMN,
+  SettingRow,
+  SettingsButton,
+  SwitchRow,
+  TextField,
+} from "./controls";
 import {
   RENDERER_NAMES,
   rendererFellBackNote,
@@ -67,6 +79,12 @@ export const SCROLLBACK_MAX = 100_000;
  */
 export const SCROLLBACK_STEP = 1_000;
 
+/** The cursor shapes, id to the word the menu shows. */
+const CURSOR_STYLES = { block: "Block", underline: "Underline", bar: "Bar" } as const;
+
+/** A native range, because a slider's drag and arrow-key steps are the platform's. */
+const RANGE = "w-full max-w-xs accent-primary";
+
 export function AppearanceSection() {
   const s = useWorkspace();
   const a = s.appearance;
@@ -98,12 +116,12 @@ export function AppearanceSection() {
   }
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="tv flex min-w-0 flex-col">
       <Group
         label={t("settings.label.terminalPalette")}
         hint={`${PALETTES.length} full 16-colour terminal palettes ship, plus any you write. The theme above does not change them.`}
       >
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(196px, 1fr))", gap: "var(--sp-2)" }}>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-2">
           {choices.map((p) => {
             // Measured here rather than described. Four of the fifteen were drawn for a
             // light page, and on the well their hues read low, a fact the preview shows
@@ -118,66 +136,52 @@ export function AppearanceSection() {
               <button
                 key={p.id}
                 onClick={() => s.setAppearance({ themeId: p.id })}
-                className="col"
+                className="flex min-w-0 flex-col overflow-hidden rounded-md border border-border text-left aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary"
                 title={p.note}
                 // The applied palette, as state rather than as a border colour. Fifteen
                 // cards that differ only in one edge's hue is exactly the case where
                 // the eye is the only reader; every other choice in this panel now says
                 // which one is current, and this is the largest of them.
                 aria-pressed={a.themeId === p.id}
-                style={{
-                  border: `1px solid ${a.themeId === p.id ? "var(--tervin-accent)" : "var(--tervin-line)"}`,
-                  borderRadius: "var(--radius-chip)",
-                  overflow: "hidden",
-                  textAlign: "left",
-                }}
               >
                 {/* A real preview, on the real well. The background is the chrome's
                     under both themes, so what this shows is what the terminal will
                     look like rather than what the palette wishes it looked like. */}
-                <div style={{ background: chrome.tokens.well, padding: "var(--sp-2)" }}>
-                  <div className="row" style={{ gap: "var(--sp-1)", marginBottom: "var(--sp-2)" }}>
+                <div className="p-2" style={{ background: chrome.tokens.well }}>
+                  <div className="mb-2 flex min-w-0 items-center gap-1">
                     {[p.ansi.red, p.ansi.green, p.ansi.yellow, p.ansi.blue, p.ansi.magenta, p.ansi.cyan].map(
                       (c) => (
-                        <span key={c} className="ansi-swatch" style={{ background: c }} />
+                        <span key={c} className="size-2.5 rounded-sm" style={{ background: c }} />
                       ),
                     )}
                   </div>
                   <div
-                    className="mono"
-                    // `--text-chip`, the floor of the scale, because 11 is not a rung on
-                    // it and this is a miniature that has to fit the swatch: the rung
-                    // above would be the one that clips the prompt, and the same token
-                    // draws the measurement in this card's footer.
-                    style={{
-                      color: p.foreground,
-                      fontSize: "var(--text-chip)",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                    }}
+                    // The 12px floor, because this is a miniature that has to fit the
+                    // swatch; the colours are the palette's own, which are data.
+                    className="overflow-hidden font-mono text-xs whitespace-nowrap"
+                    style={{ color: p.foreground }}
                   >
                     <span style={{ color: p.ansi.brightCyan }}>~/proj</span>{" "}
                     <span style={{ color: p.ansi.brightGreen }}>main</span>{" "}
                     <span style={{ color: p.cursor }}>❯</span> cargo test
                   </div>
                 </div>
-                <div className="row" style={{ padding: "var(--sp-1) var(--sp-2)" }}>
+                <div className="flex min-w-0 items-center gap-2 px-2 py-1">
                   {/* Truncated, because a palette the user wrote is named by the user
                       and this card is 196px wide. Without it a long name pushed the
                       measurement beside it out of the card, which is the one thing in
                       the footer worth reading. */}
-                  <span className="truncate" style={{ fontSize: "var(--text-meta)" }}>
+                  <span className="min-w-0 overflow-hidden text-xs text-ellipsis whitespace-nowrap">
                     {p.name}
                   </span>
-                  <div className="grow" />
+                  <div className="min-h-0 min-w-0 flex-1" />
                   {/* The measurement, not a verdict, and in the position the light/dark
                       tag used to hold. A palette has no light or dark of its own any
                       more, because it is always drawn on a dark well, so the honest thing to
                       put here is the number that says how it fares there. */}
                   <span
-                    className="meta tabular"
+                    className="text-xs text-muted-foreground tabular-nums"
                     data-testid={`palette-weakest-${p.id}`}
-                    style={{ fontSize: "var(--text-chip)" }}
                   >
                     weakest {weakest.ratio.toFixed(1)}:1
                   </span>
@@ -186,35 +190,35 @@ export function AppearanceSection() {
             );
           })}
         </div>
-        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
-          <Button
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <SettingsButton
             variant="ghost"
             size="inline"
             testId="theme-new"
             onClick={() => setEditor({ base: applied, editing: false })}
           >
             New palette
-          </Button>
+          </SettingsButton>
           {/* Edits the palette in use, and only that one. The editor previews on a panel
               rather than on the workspace, so editing a palette you cannot see beside it
               would be judging colours against the wrong background. Apply a palette to
               edit it. */}
           {appliedIsCustom && (
-            <Button
+            <SettingsButton
               variant="ghost"
               size="inline"
               testId="theme-edit"
               onClick={() => setEditor({ base: applied, editing: true })}
             >
               Edit {applied.name}
-            </Button>
+            </SettingsButton>
           )}
           {/* One copy of the shared sentence and one condition for the clause that is
               not always true. The two branches this replaces opened with the same
               string written twice, and the second tested `customPalettes.length > 0`
             // inside a branch `appliedIsCustom` had already made redundant, so the
               third output was the shared sentence with a trailing space. */}
-          <span className="meta">
+          <span className="text-xs text-muted-foreground">
             {`Starts from the applied palette; import a palette file from inside the editor.${
               !appliedIsCustom && s.customPalettes.length > 0
                 ? " To change a palette you wrote, apply it first."
@@ -231,21 +235,16 @@ export function AppearanceSection() {
         // boxes there mean, which is the same diagnosis made checkable instead of stated.
         hint={t("settings.terminalFont.hint")}
       >
-        {/* The name is the `<label for>` Glow's `Field` draws, which is what the
-            `aria-label` here stood in for: the group's own heading is a `<div>` and
-            associates with nothing, so this control was announced as "edit text" with no
-            name at all. The field draws its own now, and the group's heading is the
-            heading of the group. */}
-        <div className="col" style={{ gap: "var(--sp-0)" }}>
-          <Field
-            label={t("settings.field.terminalFont")}
-            kind="text"
-            testId="terminal-font-input"
-            value={a.fontFamily}
-            onChange={(fontFamily) => s.setAppearance({ fontFamily })}
-          />
-        </div>
-        <div className="row" style={{ marginTop: "var(--sp-2)", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+        {/* The name is the `<label for>` the field draws: the group's own heading is a
+            `<div>` and associates with nothing, so without it this control was announced
+            as "edit text" with no name at all. */}
+        <TextField
+          label={t("settings.field.terminalFont")}
+          testId="terminal-font-input"
+          value={a.fontFamily}
+          onChange={(fontFamily) => s.setAppearance({ fontFamily })}
+        />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {[
             "MesloLGS NF",
             "JetBrainsMono Nerd Font",
@@ -256,7 +255,7 @@ export function AppearanceSection() {
             "SF Mono",
             "Menlo",
           ].map((font) => (
-            <Button
+            <SettingsButton
               key={font}
               variant="ghost"
               size="inline"
@@ -267,38 +266,23 @@ export function AppearanceSection() {
                   font and is not set in it is a chip a reader cannot judge, and the button
                   around it is chrome and belongs in the chrome's own face. */}
               <span style={{ fontFamily: `"${font}", monospace` }}>{font}</span>
-            </Button>
+            </SettingsButton>
           ))}
         </div>
         <div
-          className="mono"
+          className="rounded-lg border border-terminal-border bg-terminal p-2 font-mono text-terminal-foreground"
           data-testid="terminal-font-preview"
+          // A specimen of the well sitting inside a chrome panel, so it takes the well's
+          // edge, ink and corner rather than the panel's: a font preview in the panel's ink
+          // is unreadable on the well's ground, in the one control whose whole job is to
+          // show what the face looks like in the terminal.
           style={{
-            marginTop: "var(--sp-2)",
-            padding: "var(--sp-2)",
-            // A specimen of the well sitting inside a chrome panel, so it takes the
-            // well's edge and the well's ink rather than the panel's. Without the
-            // colour it inherited the chrome's, which under Paper is near-black on the
-            // near-black well: a font preview nobody could read, in the one control
-            // whose whole job is to show what the face looks like in the terminal.
-            //
-            // And the well's corner with them. It was written at a button's corner;
-            // a slab of well material takes the rung the well
-            // itself is drawn at, which is what `.command-echo` already does with the
-            // same three declarations. This is not that component: it has to carry the
-            // user's own face, size, line height and a pinned ligature setting, which
-            // is four overrides on a rule that pins all four, but it is the same
-            // material and the corner does not depend on the type.
-            border: "1px solid var(--tervin-well-line)",
-            borderRadius: "var(--radius-panel)",
-            background: "var(--tervin-well)",
-            color: "var(--tervin-well-ink)",
             fontFamily: a.fontFamily,
             fontSize: a.fontSize,
             lineHeight: a.lineHeight,
-            // Pinned off, overriding the `.mono` rule: the grid is drawn cell by
-            // cell by xterm, which does no ligature shaping. A preview showing
-            // => as one glyph would promise a terminal that cannot deliver it.
+            // Pinned off: the grid is drawn cell by cell by xterm, which does no ligature
+            // shaping. A preview showing => as one glyph would promise a terminal that
+            // cannot deliver it.
             fontVariantLigatures: "none",
           }}
         >
@@ -312,16 +296,17 @@ export function AppearanceSection() {
               emoji" is a sentence Tervin has no reason to say. */}
           {"0Oo1lI |=> != >= <= --> ~/proj       日本語"}
         </div>
-        <div className="meta" style={{ marginTop: "var(--sp-1)" }}>
+        <div className="text-xs text-muted-foreground">
           If the four glyphs after the arrows show as boxes, the selected font is
           not a Nerd Font.
         </div>
       </Group>
 
-      <div className="row" style={{ gap: "var(--sp-5)", flexWrap: "wrap", alignItems: "flex-start" }}>
+      <div className="flex min-w-0 flex-wrap items-start gap-x-6">
         <Group label={`Size · ${a.fontSize}px`}>
           <input
             type="range"
+            className={RANGE}
             min={9}
             max={24}
             value={a.fontSize}
@@ -332,6 +317,7 @@ export function AppearanceSection() {
         <Group label={`Line height · ${a.lineHeight.toFixed(2)}`}>
           <input
             type="range"
+            className={RANGE}
             min={1}
             max={2}
             step={0.05}
@@ -342,27 +328,23 @@ export function AppearanceSection() {
         </Group>
         <Group label={t("settings.label.cursor")}>
           <Select
-            placeholder={t("settings.field.cursorStyle")}
             value={a.cursorStyle}
-            onChange={(id) =>
-              s.setAppearance({ cursorStyle: id as typeof a.cursorStyle })
-            }
-            groups={[
-              {
-                label: "Cursor",
-                rows: [
-                  { id: "block", label: "Block", initial: "B", colour: "var(--tervin-line)" },
-                  {
-                    id: "underline",
-                    label: "Underline",
-                    initial: "U",
-                    colour: "var(--tervin-line)",
-                  },
-                  { id: "bar", label: "Bar", initial: "I", colour: "var(--tervin-line)" },
-                ],
-              },
-            ]}
-          />
+            items={CURSOR_STYLES}
+            onValueChange={(id) => {
+              if (id) s.setAppearance({ cursorStyle: id as typeof a.cursorStyle });
+            }}
+          >
+            <SelectTrigger aria-label={t("settings.field.cursorStyle")} className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(CURSOR_STYLES).map(([id, name]) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </Group>
       </div>
 
@@ -383,6 +365,7 @@ export function AppearanceSection() {
       >
         <input
           type="range"
+          className={RANGE}
           min={0}
           max={MAX_INACTIVE_PANE_DIM}
           step={0.05}
@@ -431,7 +414,7 @@ export function AppearanceSection() {
         refused={t("settings.translucency.refused")}
       />
 
-      <div className="col" style={{ gap: "var(--sp-2)" }}>
+      <div className="flex flex-col gap-3 border-t py-3">
         <SwitchRow
           on={a.cursorBlink}
           onChange={(cursorBlink) => s.setAppearance({ cursorBlink })}
@@ -497,6 +480,7 @@ export function AppearanceSection() {
       >
         <input
           type="range"
+          className={RANGE}
           min={SCROLLBACK_MIN}
           max={SCROLLBACK_MAX}
           step={SCROLLBACK_STEP}
@@ -521,24 +505,13 @@ export function AppearanceSection() {
           hint={t("settings.ligatures.toggle")}
         />
         <div
-          className="mono"
+          // Chrome material, and deliberately not the well's: this previews Tervin's own
+          // monospaced text, which is drawn on panels (a Block, a diff, a command line).
+          className="rounded-md border p-2 font-mono"
           data-testid="interface-ligature-preview"
-          style={{
-            padding: "var(--sp-2)",
-            // Chrome material, and deliberately not the well's: this previews Tervin's
-            // own monospaced text, which is drawn on panels: a Block, a diff, a command
-            // line in the Deck. Its neighbour three fields up is the terminal's face and
-            // is drawn on the well for the same reason. The corner is the inner-card
-            // rung, which is what this is inside the field it sits in.
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-chip)",
-            // Restates what `.mono` already inherits, rather than relying on it:
-            // the preview three fields up pins the same property *off*, and two
-            // `.mono` boxes disagreeing is only readable if both say which way
-            // they go. Bound to the variable itself, never to `a.ligatures`, so a
-            // preview cannot come to disagree with the interface it previews.
-            fontVariantLigatures: "var(--mono-ligatures)",
-          }}
+          // Bound to the variable itself, never to `a.ligatures`, so a preview cannot come
+          // to disagree with the interface it previews.
+          style={{ fontVariantLigatures: "var(--mono-ligatures)" }}
         >
           {"|=> != >= <= --> ~/proj"}
         </div>
@@ -627,7 +600,7 @@ export function AppearanceSection() {
           // the grid and nothing else in Tervin depends on it.
           hint={t("settings.screenReader.hint")}
         />
-        <div className="meta" data-testid="reduced-motion-note" style={{ maxWidth: "68ch" }}>
+        <div className="max-w-[68ch] text-xs text-muted-foreground" data-testid="reduced-motion-note">
           Motion follows System Settings → Accessibility → Display → Reduce motion. A
           program's own animation in the terminal is unaffected: Tervin does not edit its
           output.
@@ -641,8 +614,8 @@ export function AppearanceSection() {
         // the choices, which the four buttons under this make without needing it said.
         hint={t("settings.layout.hint")}
       >
-        <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>Tabs</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>Tabs</span>
           <ChoiceRow
             options={(["top", "bottom", "left", "right"] as const).map((pos) => ({
               id: pos,
@@ -653,8 +626,8 @@ export function AppearanceSection() {
           />
         </div>
 
-        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>The + button</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>The + button</span>
           {/* The two sentences that were per-option tooltips are the one under the row
               now, for the option in force: a `title` is unreadable by touch, by keyboard,
               and by anyone who does not hover. */}
@@ -673,8 +646,8 @@ export function AppearanceSection() {
           />
         </div>
 
-        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
-          <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>File explorer</span>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>File explorer</span>
           <SwitchRow
             on={a.explorerVisible}
             onChange={(explorerVisible) => s.setAppearance({ explorerVisible })}
@@ -691,7 +664,7 @@ export function AppearanceSection() {
             />
           )}
         </div>
-        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+        <div className="text-xs text-pretty text-muted-foreground">
           {/* Says what a click does, and says the half a reader of a *settings* row
               cannot see from here: that the path is still reachable, from a control the
               row beside the name carries. The safety property travels with that control
@@ -731,7 +704,7 @@ export function AppearanceSection() {
                 : t("settings.composer.native.why")
           }
         />
-        <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
+        <div className="text-xs text-pretty text-muted-foreground">
           {/* Default is native on purpose: guessing wrong makes a text box eat
               keystrokes, which is worse than not guessing. */}
           {a.composerMode === "vim"
@@ -780,26 +753,20 @@ function RendererField() {
       // below does, with the rung it fell from named.
       hint={t("settings.renderer.hint")}
     >
-      <div className="meta" data-testid="renderer-in-use" style={{ textWrap: "pretty" }}>
+      <div className="text-xs text-pretty text-muted-foreground" data-testid="renderer-in-use">
         {rendererInUse(inUse)}
       </div>
 
       {fellBack && (
         <div
-          className="col"
+          className="flex min-w-0 flex-col gap-2 rounded-md border p-2"
           data-testid="renderer-fell-back"
-          style={{
-            gap: "var(--sp-2)",
-            padding: "var(--sp-2)",
-            border: "1px solid var(--tervin-line)",
-            borderRadius: "var(--radius-chip)",
-          }}
         >
-          <span style={{ textWrap: "pretty" }}>
+          <span className="text-pretty">
             {rendererFellBackNote(fellBack.from, fellBack.to)}
           </span>
-          <div className="row" style={{ gap: "var(--sp-2)" }}>
-            <Button
+          <div className="flex min-w-0 items-center gap-2">
+            <SettingsButton
               variant="ghost"
               size="inline"
               testId="renderer-retry-fast"
@@ -821,13 +788,13 @@ function RendererField() {
               }}
             >
               Try the fast renderer again
-            </Button>
+            </SettingsButton>
           </div>
         </div>
       )}
 
-      <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
-        <span className="meta" style={{ width: ROW_LABEL_COLUMN }}>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground" style={{ width: ROW_LABEL_COLUMN }}>
           Use
         </span>
         {/* `auto` rather than `null` as the id: a segment is addressed by a string, and

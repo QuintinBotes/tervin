@@ -270,8 +270,8 @@ export function useHistory() {
   const hostGroups = [{
     label: t("history.filter.host"),
     rows: [
-      { id: "", label: t("history.filter.host.all"), initial: "", colour: "var(--tervin-line)" },
-      ...hosts.map((name) => ({ id: name, label: name, initial: "", colour: "var(--tervin-line)" })),
+      { id: "", label: t("history.filter.host.all") },
+      ...hosts.map((name) => ({ id: name, label: name })),
     ],
   }];
   const failed = s.blocks.filter((block) => block.status === "failed" || block.error_count > 0).length;

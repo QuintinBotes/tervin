@@ -4,12 +4,11 @@
  * The list, the detail and the diff are drawn by `design/tervin/Review.tsx` and
  * `DiffView.tsx`, which Tailwind reads; this file holds what is not drawing, and the empty
  * state, which `components/empty.dom.test.tsx` reads out of this file. Every word comes from
- * `useChanges()`. The verdict bar and the two bands above the columns are still the Glow
- * pieces they were.
+ * `useChanges()`.
  */
 
 import { Button } from "../../components/ui/button";
-import { Empty } from "../../design/glow/Empty";
+import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { ChangeSetDetail, ChangeSetList, ReviewFrame } from "../../design/tervin/Review";
 import { useChanges } from "./useChanges";
@@ -31,18 +30,28 @@ export function ReviewSurface() {
         <>
           <VerdictBar verdict={review.verdict} />
           {review.leftovers && (
-            <div className="review-band col selectable" data-testid="review-leftovers">
-              <div className="meta">{review.leftovers.text}</div>
+            <div
+              className="flex flex-none flex-col gap-1 border-b px-3 py-1 text-xs text-muted-foreground select-text"
+              data-testid="review-leftovers"
+            >
+              <div>{review.leftovers.text}</div>
               {review.leftovers.rows.map((row) => (
-                <div key={row.path} className="meta mono truncate" title={row.path}>
+                <div
+                  key={row.path}
+                  className="min-w-0 overflow-hidden font-mono text-ellipsis whitespace-nowrap"
+                  title={row.path}
+                >
                   {row.text}
                 </div>
               ))}
-              {review.leftovers.rest && <div className="meta">{review.leftovers.rest}</div>}
+              {review.leftovers.rest && <div>{review.leftovers.rest}</div>}
             </div>
           )}
           {review.paneElsewhere && (
-            <div className="review-band meta selectable" data-testid="review-pane-elsewhere">
+            <div
+              className="flex-none border-b px-3 py-1 text-xs text-muted-foreground select-text"
+              data-testid="review-pane-elsewhere"
+            >
               {review.paneElsewhere}
             </div>
           )}

@@ -20,7 +20,7 @@
  */
 
 import { SURFACES } from "../App";
-import { Empty } from "../design/glow/Empty";
+import { Empty } from "../design/tervin/Empty";
 import type { Surface } from "../lib/store";
 
 /** The specification the sentence points at. */
@@ -62,9 +62,8 @@ export function UnbuiltSurface({ surface }: { surface: Surface }) {
   if (label === undefined) return null;
   return (
     <div
-      className="grow col"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
       data-testid={`unbuilt-${entry.surface}`}
-      style={{ minWidth: 0, minHeight: 0 }}
     >
       <Empty
         absent={`The ${label} surface is not built in this tree yet`}

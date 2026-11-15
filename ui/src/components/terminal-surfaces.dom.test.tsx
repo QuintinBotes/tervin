@@ -263,16 +263,14 @@ describe("the bars a pane draws outside its well", () => {
         }));
       });
 
-      const bars = [...view.container.querySelectorAll<HTMLElement>(".pane-bar")];
-      expect(bars.length, `${chromeId}: a pane's two bars are not both .pane-bar`).toBe(2);
+      const bars = [...view.container.querySelectorAll<HTMLElement>('[data-slot="pane-bar"]')];
+      expect(bars.length, `${chromeId}: a pane's two bars are not both pane bars`).toBe(2);
 
-      const fills = bars.map((bar) => getComputedStyle(bar).background);
-      expect(
-        new Set(fills).size,
-        `${chromeId}: the bar above the well and the bar below it resolve to ` +
-          `${fills.join(" and ")}. One box, one material.`,
-      ).toBe(1);
-      expect(fills[0]).toBe("var(--tervin-raised)");
+      // The fill is a theme token written as a class, and jsdom paints no utility, so the
+      // claim is that both bars ask for the same one and no inline background overrides it.
+      const fills = bars.map((bar) => bar.classList.contains("bg-card"));
+      expect(fills, `${chromeId}: the two bars do not both wear the card fill. One box, one material.`).toEqual([true, true]);
+      expect(bars.map((bar) => bar.style.background)).toEqual(["", ""]);
 
       cleanup();
       useWorkspace.setState({ panes: {}, tabs: [] });

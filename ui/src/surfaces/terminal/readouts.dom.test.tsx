@@ -553,15 +553,13 @@ describe("the two versions the readouts draw", () => {
       versions({ pnpm: { state: "not_installed", reason: "`pnpm` is not installed." } }),
     );
 
-    expect(`node flex=${el.querySelector<HTMLElement>('[data-testid="bar-node"]')!.style.flex}`).toBe(
-      "node flex=0 0 auto",
-    );
-    expect(el.querySelector<HTMLElement>('[data-testid="bar-pnpm"]')!.style.flex).toBe("");
-    // Both are still `.truncate` with a title, which is the rule over every field and is
+    expect(el.querySelector<HTMLElement>('[data-testid="bar-node"]')!.className).toContain("flex-none");
+    expect(el.querySelector<HTMLElement>('[data-testid="bar-pnpm"]')!.className).not.toContain("flex-none");
+    // Both still ellipse with a title, which is the rule over every field and is
     // what keeps the shrink an ellipsis rather than a second line.
     for (const id of ["bar-node", "bar-pnpm"]) {
       const field = el.querySelector(`[data-testid="${id}"]`)!;
-      expect(field.className, `${id} left the truncation rule`).toContain("truncate");
+      expect(field.className, `${id} left the truncation rule`).toContain("text-ellipsis");
       expect(field.getAttribute("title"), `${id} has nothing to read the whole value from`).toBeTruthy();
     }
   });
@@ -734,11 +732,11 @@ describe("the controls in the tab band", () => {
       "bar-inspector",
       "bar-return",
     ]);
-    // Each at the band's own rung, which is the whole of why the Glow button gained one:
-    // the band is 28 with `overflow: hidden`, and a 32px control in it is clipped.
+    // Each at the smallest button height, 24px: a taller control in a band that clips its
+    // overflow is cut top and bottom.
     for (const button of buttons) {
       expect(
-        button.classList.contains("is-band"),
+        button.classList.contains("h-6"),
         `${button.getAttribute("data-testid")} is not at the band's rung`,
       ).toBe(true);
     }
@@ -1000,13 +998,13 @@ describe("the machine's own load in the readouts", () => {
     // jsdom lays nothing out, so what is asserted here is the declaration that stops it.
     const el = await withLoad(machineLoad());
     const pair = el.querySelector<HTMLElement>('[data-testid="bar-cpu"]')!.parentElement!;
-    expect(`resting flex=${pair.style.flex}`).toBe("resting flex=0 0 auto");
+    expect(pair.className).toContain("flex-none");
 
     // Expanded the pair is prose and takes the shrink like every other slot, which is the
     // same sentence each figure inside it already carries.
     hover(el);
-    expect(el.querySelector<HTMLElement>('[data-testid="bar-cpu"]')!.parentElement!.style.flex).toBe(
-      "",
+    expect(el.querySelector<HTMLElement>('[data-testid="bar-cpu"]')!.parentElement!.className).not.toContain(
+      "flex-none",
     );
   });
 
@@ -1022,14 +1020,11 @@ describe("the machine's own load in the readouts", () => {
     );
     for (const id of ["bar-cpu", "bar-ram"]) {
       const field = el.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
-      // `0 0 auto` and not `none`: the DOM expands the shorthand, and asserting the
-      // spelling rather than the meaning would fail on a stylesheet that said the same
-      // thing a different way. Grow 0 is the half that matters: the figure never
-      // shrinks below its content.
-      expect(`${id} flex=${field.style.flex}`).toBe(`${id} flex=0 0 auto`);
-      // Still `.truncate`, so the rule over every field is untouched and the expansion
-      // below still elides rather than overflowing its neighbours.
-      expect(field.className, `${id} left the truncation rule`).toContain("truncate");
+      // `flex-none`: the figure never shrinks below its content.
+      expect(field.className, `${id} flex`).toContain("flex-none");
+      // Still ellipsing, so the rule over every field is untouched and the expansion below
+      // still elides rather than overflowing its neighbours.
+      expect(field.className, `${id} left the truncation rule`).toContain("text-ellipsis");
     }
     cleanup();
   });
@@ -1051,7 +1046,7 @@ describe("the machine's own load in the readouts", () => {
       const el = await withLoad(load);
       for (const id of ["bar-cpu", "bar-ram"]) {
         const field = el.querySelector(`[data-testid="${id}"]`)!;
-        expect(field.className, `${id} does not truncate`).toContain("truncate");
+        expect(field.className, `${id} does not truncate`).toContain("text-ellipsis");
         expect(field.getAttribute("title"), `${id} has nothing to read the value from`)
           .toBeTruthy();
       }

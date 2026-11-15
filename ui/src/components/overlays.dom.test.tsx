@@ -196,18 +196,41 @@ const OVERLAYS: Array<
   // The command palette left this list in spec 048 phase 2. It is drawn on the stock
   // Dialog now (`components/ui/command.tsx`), in the new system's tokens, so it has no
   // `.overlay-surface` to hold to this recipe; `palette.dom.test.tsx` holds what it draws.
+  // Saved commands, command history, directory jump, paste history, the keyboard
+  // reference and find in pane left this list in spec 048 phase 7. They are drawn on the
+  // stock Dialog (`components/ui/command.tsx`) or as a popover in the new tokens, so none
+  // wears `.overlay-surface`; `REDRAWN_OVERLAYS` below keeps them in the one claim that is
+  // not about that class, that no chrome changes what they render.
+  // Universal search left this list in spec 048 phase 7: it is on the stock Dialog now.
+  // The bell's panel was the last entry until spec 048 phase 2 deleted the bell with the
+  // top bar: what it listed is the sidebar's waiting slot and problem row, neither of
+  // which is a card over a scrim.
+];
+
+/**
+ * The overlays drawn in the new system. Their dialogs portal out of the container, so the
+ * comparison below reads the whole body.
+ */
+const REDRAWN_OVERLAYS: typeof OVERLAYS = [
+  // Phase 7: the approval sheet keeps its own scrim (it takes no Escape and no outside
+  // press) and draws the inline approval card's frame in the new tokens.
   ["approval sheet", <ApprovalSheet key="a" />],
   ["saved commands", <SavedCommands key="v" />],
   ["command history", <CommandHistory key="h" />],
   ["directory jump", <DirectoryJump key="d" />],
   ["paste history", <PasteHistory key="t" />],
-  ["universal search", <UniversalSearch key="u" />],
   ["keyboard reference", <KeyReference key="k" />],
   ["find in pane", <SearchOverlay key="f" paneId={null} />],
-  // The bell's panel was the last entry until spec 048 phase 2 deleted the bell with the
-  // top bar: what it listed is the sidebar's waiting slot and problem row, neither of
-  // which is a card over a scrim.
+  ["universal search", <UniversalSearch key="u" />],
 ];
+
+/**
+ * The body as markup, minus the ids React generates per mount (`_r_3_`), which
+ * count up across renders and say nothing about what was drawn.
+ */
+function drawn(): string {
+  return document.body.innerHTML.replace(/_r_[0-9a-z]+_/g, "_r_");
+}
 
 /** Mount one overlay with a chrome applied, exactly as `App` applies it. */
 function mount(element: React.ReactNode, chromeId: string) {
@@ -289,60 +312,43 @@ describe("the card every dialog opens on", () => {
     }
   }
 
-  it("keeps_the_approval_sheets_edge_the_only_thing_a_card_recolours", () => {
-    // The one permitted deviation, asserted as a deviation rather than excluded from
-    // the sweep. The redesign moved the edge from the risk level's colour to the accent
-    // and thickened it by half a pixel: the accent is this design's one word for *this
-    // needs you*, and it is the same edge a focused pane wears, so the card reads as the
-    // thing holding the keyboard. The level lost nothing by it — it was drawn in the edge
-    // *and* in a word and a dot in the kicker row, and those are still there.
-    //
-    // The material is still the stylesheet's, which is the half this test exists for:
-    // the fill, the corner and the shadow are untouched, and the width is the only other
-    // declaration the sheet writes.
+  it("draws_the_approval_sheet_in_the_attention_frame_and_writes_no_material_inline", () => {
+    // The sheet is the inline approval card inside a dialog: the 2px attention frame is the
+    // design's one mark for *this is waiting on you*. It is a class, so the fill, the
+    // corner and the shadow are the tokens' rather than an inline literal.
     const { container } = mount(<ApprovalSheet />, "graphite");
-    const box = card(container);
-    expect(box.style.borderColor).toBe("var(--tervin-accent)");
-    expect(box.style.borderWidth).toBe("1.5px");
-    expect(box.style.background).toBe("");
-    expect(box.style.borderRadius).toBe("");
-    expect(box.style.boxShadow).toBe("");
+    const box = container.querySelector<HTMLElement>('[data-testid="approval-sheet-card"]')!;
+    expect(box.className).toContain("border-attention");
+    expect(box.className).toContain("border-2");
+    expect(box.getAttribute("style")).toBeNull();
   });
 
   it("keeps_the_approval_sheet_s_decisions_on_screen_by_scrolling_only_its_body", () => {
-    // The rule this replaced, and why it was wrong. `.overlay-surface` is
-    // `overflow: hidden` and every other dialog has an inner `.grow` that scrolls; the
-    // sheet had no such child and overrode the card to `auto` instead, so the whole card
-    // scrolled as one piece. On a request carrying a long command and every reason behind
-    // it, that put "Allow once" and "Don't run it" past the bottom edge at 1440x900:
-    // the two controls answering the question were reachable only by a scroll nothing
-    // advertised, on the surface where a wrong answer costs the most.
-    //
-    // So the card is back to hiding, and the body between the kicker and the decisions is
-    // the scroll box. Both halves are asserted, because either one alone is satisfied by
-    // the broken arrangement: a card that hides with nothing scrolling inside it simply
-    // clips the decisions instead of pushing them off.
+    // On a request carrying a long command and every reason behind it, a card that
+    // scrolled as one piece put "Allow once" and "Don't run it" past the bottom edge at
+    // 1440x900, reachable only by a scroll nothing advertised. So the card hides and the
+    // body between the head and the decisions is the scroll box. Both halves are asserted,
+    // because a card that hides with nothing scrolling inside it simply clips the decisions.
     const { container } = mount(<ApprovalSheet />, "graphite");
-    expect(card(container).style.overflow).toBe("");
+    const box = container.querySelector<HTMLElement>('[data-testid="approval-sheet-card"]')!;
+    expect(box.className).toContain("overflow-hidden");
 
-    const scrollers = [...card(container).children].filter(
-      (el) => (el as HTMLElement).style.overflow === "auto",
-    );
+    const scrollers = [...box.children].filter((el) => el.classList.contains("overflow-auto"));
     expect(scrollers, "the sheet's body is the one scroll box inside the card").toHaveLength(1);
-    // `min-height: 0` is what lets it shrink: a flex item's floor is its own content, so
-    // without it the body refuses to give way and pushes the decisions back off screen.
-    expect((scrollers[0] as HTMLElement).style.minHeight).toBe("0px");
+    // `min-h-0` is what lets it shrink: a flex item's floor is its own content, so without
+    // it the body refuses to give way and pushes the decisions back off screen.
+    expect(scrollers[0]!.classList.contains("min-h-0")).toBe(true);
 
-    // And the decisions are a sibling of that box rather than inside it, which is the
-    // claim the reader actually cares about: they do not move when the body scrolls.
-    const decisions = card(container).querySelector('[data-testid="approval-approve-workspace"]');
+    // And the decisions are a sibling of that box rather than inside it: they do not move
+    // when the body scrolls.
+    const decisions = box.querySelector('[data-testid="approval-approve-workspace"]');
     expect(decisions, "the sheet drew no decisions to check").toBeTruthy();
     expect(scrollers[0]!.contains(decisions!)).toBe(false);
   });
 });
 
 describe("no overlay branches on which chrome is in force", () => {
-  for (const [name, element, open] of OVERLAYS) {
+  for (const [name, element, open] of [...OVERLAYS, ...REDRAWN_OVERLAYS]) {
     // Settings is the one surface whose *subject* is the chrome — the picker's pressed
     // state and the terminal-palette previews both move with it, on purpose — so its
     // body comparison lives in `components.dom.test.tsx`, which excises exactly those
@@ -356,7 +362,7 @@ describe("no overlay branches on which chrome is in force", () => {
       // of two would leave the third free to branch with nothing to say so.
       const under = mount(element, CHROMES[0]!.id);
       open?.(under);
-      const reference = under.container.innerHTML;
+      const reference = drawn();
       expect(reference.length, `the ${name} rendered nothing to compare`).toBeGreaterThan(50);
 
       for (const chrome of CHROMES.slice(1)) {
@@ -366,7 +372,7 @@ describe("no overlay branches on which chrome is in force", () => {
         open?.(other);
 
         expect(
-          other.container.innerHTML,
+          drawn(),
           `The ${name} rendered differently under ${chrome.name} than under ` +
             `${CHROMES[0]!.name}. The one rule of this design system is that a component ` +
             `never branches on the chrome, only tokens do, because a branch is what ` +
@@ -387,9 +393,10 @@ describe("a dialog's heading", () => {
       const { container } = mount(<ApprovalSheet />, chrome.id);
       const heading = container.querySelector("#approval-heading") as HTMLElement;
       expect(heading.tagName).toBe("STRONG");
-      expect(heading.classList.contains("title")).toBe(true);
+      // The new system's dialog title: 15px at 600, as utilities rather than an inline size.
+      expect(heading.classList.contains("text-[15px]")).toBe(true);
+      expect(heading.classList.contains("font-semibold")).toBe(true);
       expect(heading.style.fontSize).toBe("");
-      expect(getComputedStyle(heading).getPropertyValue("font-weight")).toBe("600");
     });
   }
 });
@@ -411,9 +418,9 @@ describe("the header the redesign gives every picker", () => {
   ];
 
   for (const [name, element, mark] of HEADED) {
-    it(`opens_the_${name.replace(/ /g, "_")}_with_its_mark_in_the_accent_beside_the_box`, () => {
-      const { container } = mount(element, "graphite");
-      const box = container.querySelector("input");
+    it(`opens_the_${name.replace(/ /g, "_")}_with_its_mark_in_the_primary_colour_beside_the_box`, () => {
+      mount(element, "graphite");
+      const box = document.querySelector("input");
       expect(box, "the picker drew no query box").toBeTruthy();
 
       // The mark is the first thing in the header row and the box is beside it, which is
@@ -421,17 +428,13 @@ describe("the header the redesign gives every picker", () => {
       const header = box!.parentElement!;
       const first = header.firstElementChild as HTMLElement;
       expect(first.textContent).toBe(mark);
-      expect(first.style.color).toBe("var(--tervin-accent)");
+      expect(first.className).toContain("text-primary");
       expect(header.contains(box!)).toBe(true);
 
       // And the rule under the header belongs to the row, not to the input: an input
       // carrying its own bottom border left the mark and the chord outside the line.
-      // Read off the longhand style, because jsdom serialises both `border` and
-      // `borderBottom` back from the shorthand and answers `medium` for a box that has
-      // written `border: none` — which is indistinguishable from a box that wrote
-      // nothing at all.
-      expect(box!.style.borderBottomStyle).toBe("none");
-      expect((header as HTMLElement).style.borderBottom).toContain("var(--tervin-line)");
+      expect(header.className).toContain("border-b");
+      expect(box!.className).toContain("border-0");
     });
   }
 
@@ -441,14 +444,14 @@ describe("the header the redesign gives every picker", () => {
     // looking at an instruction to press a key that opens nothing. The slot is empty
     // rather than defaulted when the action has been unbound, which is the case this
     // asserts from both ends.
-    const { container } = mount(<DirectoryJump key="d" />, "graphite");
-    const header = container.querySelector("input")!.parentElement!;
+    mount(<DirectoryJump key="d" />, "graphite");
+    const header = document.querySelector("input")!.parentElement!;
     expect(header.lastElementChild?.textContent).toBe(formatChord("mod+j"));
     cleanup();
 
     useWorkspace.setState({ keybindings: { "directory.jump": null } });
-    const unbound = mount(<DirectoryJump key="d" />, "graphite").container;
-    const bare = unbound.querySelector("input")!.parentElement!;
+    mount(<DirectoryJump key="d" />, "graphite");
+    const bare = document.querySelector("input")!.parentElement!;
     expect(bare.lastElementChild?.textContent).not.toBe(formatChord("mod+j"));
     expect(bare.textContent).not.toContain("⌘J");
   });

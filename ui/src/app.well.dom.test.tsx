@@ -75,6 +75,13 @@ afterEach(() => {
 /** A `var(--name)` used as a whole value, which is how every surface here paints. */
 const TOKEN = /^var\(\s*(--[A-Za-z0-9_-]+)\s*\)$/;
 
+/**
+ * A bare theme-token background utility, with no variant before it and no opacity after:
+ * a `hover:bg-accent` paints nothing at rest and a `bg-input/30` is not the token's colour.
+ */
+const BG_UTILITY =
+  /(?:^|\s)bg-(background|card|popover|muted|accent|secondary|sidebar|terminal|terminal-card)(?=\s|$)/;
+
 /** Every `var(--name)` anywhere inside a value, including inside a shorthand or a mix. */
 const TOKENS = /var\(\s*(--[A-Za-z0-9_-]+)/g;
 
@@ -98,7 +105,12 @@ function applied(name: string): string {
  * somebody had to be clever about.
  */
 function painted(el: HTMLElement): string | null {
-  const value = (el.style.background || el.style.backgroundColor || "").trim();
+  // A redrawn surface paints with a theme utility (`bg-background`) rather than an inline
+  // `var()`. jsdom applies no Tailwind, so the utility is read as the token it names.
+  const utility = typeof el.className === "string" ? BG_UTILITY.exec(el.className) : null;
+  const value =
+    (el.style.background || el.style.backgroundColor || "").trim() ||
+    (utility ? `var(--${utility[1]})` : "");
   if (!value) return null;
   if (isHexColor(value)) return value;
   const token = TOKEN.exec(value);
@@ -165,8 +177,10 @@ describe("the well against the workspace behind it", () => {
         `Nothing between the well and the page paints a background any more, so this ` +
           `test measures nothing. Find what replaced them and measure that instead.`,
       ).toHaveLength(2);
+      // The page is the theme's `--background` since spec 048's phase 7 redrew the shell;
+      // it was the chrome's own `--tervin-bg`.
       expect(behind.at(-1)!.colour, "the outermost painted surface is the page").toBe(
-        chrome.tokens.bg,
+        applied("--background"),
       );
 
       // The owner's rule, at the level of the rendered stack: in the dark theme the

@@ -3,7 +3,7 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { useVerdict } from "./useVerdict";
-import type { EmptyProps } from "../../design/glow/Empty";
+import type { EmptyProps } from "../../design/tervin/Empty";
 
 // Six paths cover an ordinary visit; git worktree list remains the route to the rest.
 const LISTED_LEFTOVERS = 6;

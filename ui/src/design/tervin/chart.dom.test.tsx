@@ -20,37 +20,10 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { Chart, type ChartBar } from "./Chart";
 import { path } from "./sparkline-path";
 
 afterEach(cleanup);
-
-/**
- * The Glow stylesheet, as text.
- *
- * The same two candidate roots `design/chrome.test.ts` tries, and for the same reason:
- * jsdom rewrites `import.meta.url`, and vitest's root is `ui/` while the command is
- * normally run from the repository root. Written out here rather than imported from a
- * design test, because importing a vitest file registers its suites inside this one.
- */
-function glowCss(): string {
-  for (const candidate of ["ui/src/design/glow/glow.css", "src/design/glow/glow.css"]) {
-    const path_ = resolve(process.cwd(), candidate);
-    if (existsSync(path_)) return readFileSync(path_, "utf8");
-  }
-  throw new Error(`glow.css was not found from ${process.cwd()}`);
-}
-
-/** One rule's declarations, by exact selector. */
-function rule(selector: string): string {
-  const found = new RegExp(
-    `(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`,
-  ).exec(glowCss());
-  if (!found) throw new Error(`glow.css has no rule for \`${selector}\``);
-  return found[1]!.replace(/\s+/g, " ").trim();
-}
 
 /** The design file's own twelve-point sample. */
 const SP = [0.4, 0.62, 0.35, 0.7, 0.5, 0.78, 0.44, 0.66, 0.52, 0.82, 0.6, 0.74];
@@ -62,16 +35,16 @@ const BARS: ChartBar[] = [
   { label: "Rejected", count: "2", proportion: 0.08, tone: "red" },
 ];
 
-describe("the Glow chart", () => {
+describe("the chart", () => {
   it("says_what_is_being_counted_and_over_what_on_the_chart_itself", () => {
     // A chart whose unit lives in a caption elsewhere is one that gets screenshotted without
     // it and then argued about.
     const { container } = render(
       <Chart kind="line" unit="Cost per day, USD" range="last 12 days" series={SP} />,
     );
-    const head = container.querySelector(".glow-chart-head")!;
+    const head = container.querySelector('[data-slot="chart-head"]')!;
     expect(head.textContent).toBe("Cost per day, USDlast 12 days");
-    expect(container.querySelector(".glow-chart-range")!.textContent).toBe("last 12 days");
+    expect(container.querySelector('[data-slot="chart-range"]')!.textContent).toBe("last 12 days");
   });
 
   it("draws_the_line_through_the_design_files_own_arithmetic", () => {
@@ -81,14 +54,14 @@ describe("the Glow chart", () => {
     const { container } = render(
       <Chart kind="line" unit="Cost per day, USD" range="last 12 days" series={SP} />,
     );
-    const svg = container.querySelector("svg.glow-chart-line")!;
+    const svg = container.querySelector('svg[data-slot="chart-line"]')!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 300 100");
-    expect(container.querySelector(".glow-chart-stroke")!.getAttribute("d")).toBe(
+    expect(container.querySelector('[data-slot="chart-stroke"]')!.getAttribute("d")).toBe(
       path(SP, 300, 100),
     );
     // The area first, so the stroke sits over its own fill rather than under it.
-    const paths = [...svg.querySelectorAll("path")].map((el) => el.getAttribute("class"));
-    expect(paths).toEqual(["glow-chart-area", "glow-chart-stroke"]);
+    const paths = [...svg.querySelectorAll("path")].map((el) => el.getAttribute("data-slot"));
+    expect(paths).toEqual(["chart-area", "chart-stroke"]);
   });
 
   it("draws_three_unlabelled_grid_rules_to_make_a_slope_readable", () => {
@@ -99,7 +72,7 @@ describe("the Glow chart", () => {
       <Chart kind="line" unit="Cost per day, USD" range="last 12 days" series={SP} />,
     );
     expect(
-      [...container.querySelectorAll(".glow-chart-grid")].map((el) => el.getAttribute("y1")),
+      [...container.querySelectorAll('[data-slot="chart-grid"]')].map((el) => el.getAttribute("y1")),
     ).toEqual(["25", "50", "75"]);
   });
 
@@ -117,12 +90,12 @@ describe("the Glow chart", () => {
       <Chart kind="line" unit="Tokens per run" range="last 20 runs" series={null} />,
     );
     expect(container.querySelector("svg")).toBeNull();
-    expect(container.querySelector(".glow-chart-absent")!.textContent).toBe(
+    expect(container.querySelector('[data-slot="chart-absent"]')!.textContent).toBe(
       "No data yet. This series starts once a runtime reports it.",
     );
     // And the unit and range stay: a chart that has not started is still a chart of
     // something, and hiding what it will be leaves an anonymous box.
-    expect(container.querySelector(".glow-chart-head")!.textContent).toBe(
+    expect(container.querySelector('[data-slot="chart-head"]')!.textContent).toBe(
       "Tokens per runlast 20 runs",
     );
   });
@@ -135,13 +108,18 @@ describe("the Glow chart", () => {
       <Chart kind="line" unit="Tokens per run" range="last 20 runs" series={[0.5]} />,
     );
     expect(container.querySelector("svg")).toBeNull();
-    expect(container.querySelector(".glow-chart-absent")).toBeTruthy();
+    expect(container.querySelector('[data-slot="chart-absent"]')).toBeTruthy();
   });
 
   it("keeps_the_absent_box_the_size_of_the_chart_that_will_replace_it", () => {
     // A one-line sentence where a chart will be is a surface that reflows the moment the
     // first point arrives, which moves everything under it while somebody is reading.
-    expect(rule(".glow-chart-absent")).toContain("height: 120px");
+    const { container } = render(
+      <Chart kind="line" unit="Tokens per run" range="last 20 runs" series={null} />,
+    );
+    expect(container.querySelector('[data-slot="chart-absent"]')!.getAttribute("class")).toContain(
+      "h-[120px]",
+    );
   });
 
   it("draws_a_bar_row_per_outcome_with_its_count_as_text_beside_it", () => {
@@ -150,38 +128,44 @@ describe("the Glow chart", () => {
     const { container } = render(
       <Chart kind="bar" unit="Review outcomes" range="last 30 days" bars={BARS} />,
     );
-    expect([...container.querySelectorAll(".glow-chart-row")].map((el) => el.textContent)).toEqual([
+    expect([...container.querySelectorAll('[data-slot="chart-row"]')].map((el) => el.textContent)).toEqual([
       "Approved16",
       "Sent back7",
       "Rejected2",
     ]);
     expect(
-      [...container.querySelectorAll<HTMLElement>(".glow-chart-bar-fill")].map(
+      [...container.querySelectorAll<HTMLElement>('[data-slot="chart-bar-fill"]')].map(
         (el) => el.style.width,
       ),
     ).toEqual(["64%", "28%", "8%"]);
   });
 
-  it("takes_each_bars_colour_from_a_class_rather_than_from_a_value", () => {
+  it("takes_each_bars_ink_from_a_theme_class_rather_than_from_a_value", () => {
     const { container } = render(
       <Chart kind="bar" unit="Review outcomes" range="last 30 days" bars={BARS} />,
     );
     expect(
-      [...container.querySelectorAll(".glow-chart-bar-fill")].map((el) => el.className),
+      [...container.querySelectorAll('[data-slot="chart-bar-fill"]')].map((el) => [
+        el.getAttribute("data-tone"),
+        el.getAttribute("class")!.includes(
+          { green: "bg-success", amber: "bg-foreground", red: "bg-destructive" }[
+            el.getAttribute("data-tone") as "green"
+          ],
+        ),
+      ]),
     ).toEqual([
-      "glow-chart-bar-fill is-green",
-      "glow-chart-bar-fill is-amber",
-      "glow-chart-bar-fill is-red",
+      ["green", true],
+      ["amber", true],
+      ["red", true],
     ]);
-    expect(rule(".glow-chart-bar-fill.is-green")).toContain("--bar-ink: var(--tervin-green)");
   });
 
   it("says_no_data_yet_for_a_bar_chart_with_no_rows", () => {
     const { container } = render(
       <Chart kind="bar" unit="Review outcomes" range="last 30 days" bars={[]} />,
     );
-    expect(container.querySelector(".glow-chart-bar")).toBeNull();
-    expect(container.querySelector(".glow-chart-absent")).toBeTruthy();
+    expect(container.querySelector('[data-slot="chart-bar"]')).toBeNull();
+    expect(container.querySelector('[data-slot="chart-absent"]')).toBeTruthy();
   });
 
   it("is_not_the_progress_bar_indication_md_refuses_and_carries_none_of_its_marks", () => {

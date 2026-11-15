@@ -739,3 +739,155 @@ What a person should look at first, in this order:
 - **The old sections inside the page are still Glow.** Appearance's palette grid and font
   picker, the disclosure and clipboard rows, the audit log, the macOS table and every group's
   body are drawn as they were. Redrawing them is phase 7's (T096, T097) or a later pass.
+
+## Phase 7: the remaining components on the new system
+
+### The inventory (T095), 2026-11-15
+
+Taken by a script before any change: every source file outside `design/glow`, `base.css` and
+`themes.ts` that read a `--tervin-*` token, a `var(--h-N)` rung, `--font-ui` or `--font-meta`,
+imported from `design/glow`, or wrote a class the old sheets define. 93 files, grouped by where
+they are drawn:
+
+| Where | Files |
+|---|---|
+| Overlays and dialogs | `ApprovalSheet`, `LaunchModal` (and `launch.css`), `CommandHistory`, `DirectoryJump`, `PasteHistory`, `PromptHistory`, `SavedCommands`, `KeyReference`, `SearchOverlay`, `PathComplete`, `CompletionMenu`, `UniversalSearch`, `WorkspaceDirectory`, `Workflows`, `Notebook`, `MarkdownView`, `ConnectionsPanel` |
+| Panels beside the terminal | `FileExplorer`, `FileView`, `FileCompare`, `CodeEditor`, `GitPanel`, `ContextInspector`, `ThreadPanel`, `ProjectInstructions`, `lib/pathlabel.tsx` |
+| The terminal surface | `TerminalSurface`, `ThreadsColumn`, `Dock`, `Composer`, `DefaultAgentChip`, `Readouts`, `useComposer`, `useFleet`, `useThreads`, `TokenSparkline`, `PaneTree`, `surfaces/terminal/terminal.css`, `TerminalPane`, `terminal/blockcards.ts`, `BlockHeader`, `pathdecorations.ts`, `wellc.ts`, `WellColumn` |
+| Old bodies inside new surfaces | Settings: `about`, `agents`, `appearance`, `controls`, `keyboard`, `ledger`, `macos`, `roles`, `rules`, `terminal`, `Triggers`, `ThemeEditor`; Board: `BoardSurface`, `useBoard`, `SpecsSurface`, `SpecFiles`, `Surface.tsx`; Agents: `AgentsSurface`, `useAgents`; Review: `ReviewSurface`, `VerdictBar`, `useChanges`, `useVerdict`; History: `HistorySurface`, `PromptsAbout`, `useHistory`, `history.css`, `BlocksPanel`, `LedgerSurface`, `useLedger`, `RunsSurface`; Diagnostics: `DebugSurface`, `useDebug` |
+| Already-redrawn files still leaning on Glow | `design/tervin/Agents`, `Board` (the Glow `Kebab`), `History`, `Decisions`, `Runs`, `Settings`; `shell/Shell` (`--tervin-bg`), `Sidebar`, `ToastHost` (the Glow `Toast`) |
+| The rest | `App.tsx`, `main.tsx` (the fatal overlay), `quick.tsx`, `Mark`, `UnbuiltSurface`, `lib/toasts.ts`, `lib/severity.ts`, `lib/threadstate.ts` |
+
+### Gates (T103), 2026-11-15
+
+| Gate | Result |
+|---|---|
+| `pnpm exec vitest run --maxWorkers=4` | 5,368 passed, 1 failed (the known `tests/e2e/app-launcher.test.ts`), 387 files |
+| `pnpm typecheck` | clean |
+| `pnpm exec eslint ui/src tests/e2e --max-warnings 4` | clean |
+| `pnpm exec vite build` | succeeds |
+| NUL-byte sweep, with `bash` | clean: the only "not text" is `ui/src/lib/markdown.test.ts`, the known one; "unreadable" lines are the files this phase moved or deleted, not yet staged |
+| `ui/src/lib/ipc.registered.test.ts` | green, unedited; no Tauri command added, removed or reshaped, and no file under `crates/` changed |
+| `cargo test`, `pnpm e2e` | not run: no Rust changed, and `pnpm e2e` needs the built app |
+
+### How a file is converted, and the check that says so
+
+Tailwind reads only what `tailwind.css` names, so a converted file is named one at a time:
+`REDRAWN_FILES` in `ui/src/design/redrawn.ts` and an `@source` line each, held equal by
+`tailwind_reads_the_redrawn_folders_and_no_other`. Every rule `tailwind-usage.test.ts` holds over
+the new folders then holds over the file, plus a new one, `nothing_redrawn_reads_the_old_system`:
+no `--tervin-*`, no `var(--h-N)`, no `--font-ui`/`--font-meta`, no import from `design/glow` and no
+old class name in a `className`. A file is either registered whole or untouched. Old-system design
+tests (`overlays`, `components`, `geometry`, `columns`, `dots`, `glyphs`, `prose`, `type-floor`)
+skip registered files with `isRedrawn()`, and their floors were lowered to what is left, each with
+a comment.
+
+Words a converted file says in prose that are also old class names (`grow`, `visible`,
+`invisible`, `shadow`, `truncate`) are kept out of the build by one `@source not inline(...)`
+line, so no utility lands on an old element; phase 8 removes it with the old sheets.
+
+New shared pieces in `ui/src/design/tervin/`: `Empty` (the Glow `Empty`'s three props; a
+hand-written empty state is `<div data-slot="empty">` or `"empty-row"`, which
+`empty.dom.test.tsx`'s census reads), `RowMenu` (the Glow `Kebab`'s props on the stock
+DropdownMenu), `Toast`, `Picker` (the Glow `Select`'s rows that say why they cannot be chosen,
+drawn in the stock Select's classes), `roles.tsx` (the five role glyphs, without role hues),
+`shapes.ts` (the data shapes hooks hand to components), `LivePill`, and `Graph`, `graph-layout`,
+`Timeline`, `Chart`, `Sparkline`, `sparkline-path`, `exit-timing` moved from `design/glow` (T098)
+with no gradient stroke.
+
+### What was converted (T096 to T101)
+
+68 files are registered, every overlay, panel, Settings body, the Specs view, the terminal's
+columns and dock, the verdict bar, History's rows, Diagnostics, the quick window and the fatal
+overlay among them. Also off Glow, unregistered because they are hooks or already in a redrawn
+folder: `useAgents`, `useBoard`, `useDebug`, `useHistory`, `lib/toasts.ts`, `lib/severity.ts`,
+`lib/threadstate.ts`, `design/tervin/Agents.tsx` and `Board.tsx` (`RowMenu`), `shell/Shell.tsx`
+(`bg-background`), `shell/ToastHost.tsx` (the new `Toast`). Deleted: `components/launch.css`,
+`surfaces/history/history.css`, `surfaces/specs/Surface.tsx` (T101). `surfaces/terminal/terminal.css`
+holds only its header comment.
+
+Decisions taken while converting, each a place the window now differs from before:
+
+- **Old amber is not the attention colour.** Wherever the old interface drew amber (a warning, an
+  unverified fact, "observed"), the new one draws foreground ink with a glyph or a word; the
+  magenta stays for waiting on you. Green is `--success`, red `--destructive`.
+- **Role hues are gone.** The theme has none; a role is its glyph and its name.
+- **The mark no longer glows**: it is idle, and the glow was on an idle element. Its tile and bars
+  read the terminal and primary tokens.
+- **Dialogs.** Pickers and panels opened from the palette are on the stock Dialog or
+  `CommandDialog`. Three keep their own scrim and card in the Dialog's classes, because Base UI's
+  Dialog would change behaviour a test holds: the approval sheet (it must take focus on every new
+  request and must not be dismissed by Escape or an outside press), `MarkdownView` (about 30
+  assertions read the container) and the anchored popups (`CompletionMenu`, `PathComplete`,
+  `SearchOverlay`, the explorer's row menu).
+- **The approval sheet keeps "Don't run it" first and primary**, where the inline card makes
+  "Allow once" primary: `the_tab_order_reaches_the_action_then_deny_then_approve` pins the order.
+- **Native controls kept native** where a test drives them natively: range inputs, checkboxes,
+  `<select>`s in the search filters, the composer, ThreadPanel's pickers and `ThemeEditor`, the
+  colour well, textareas (there is no stock textarea), the default-profile radios.
+- **The row menu closes on a press outside it**, the platform's rule; the Glow one waited for the
+  press to become a drag. `pickup_closes_open_menus...` was rewritten to say so.
+
+### Tests changed and removed
+
+Each conversion rewrote the tests that found elements by an old class, an inline style or the
+render container (dialogs now portal to the body), keeping the claim. Claims about old pixels
+became claims about the new classes (an overlay asks for `w-[Npx]` with `max-w-[92vw]`, the toast
+host is `fixed bottom-8 max-h-[25vh] overflow-y-auto`, a refusal is `text-destructive`). Floors in
+the old-system tests were lowered with a comment. `docs/INDICATION.md` §5 moved from 53 to 59
+disabled-control expressions, with rows for the verdict bar, the Specs view's guarded button and
+the three Settings pass-throughs; `docs/DESIGN.md` no longer links the deleted `Surface.tsx`.
+
+Removed because their subject is gone:
+
+- `design/surface-vocabulary.test.ts`: `draws_three_elements_and_names_the_surface_in_the_document_outline`
+  (held now by `specs.document.dom.test.tsx`'s `keeps_the_one_line_one_line`),
+  `wraps_the_detail_only_when_there_is_one_so_an_empty_row_takes_no_gap` (nothing; `RunRow` is
+  gone), `says_the_state_in_a_word_and_the_percentage_as_a_number` (the word by
+  `specs.document.dom.test.tsx`, the no-bar claim by `specs.files.dom.test.tsx`),
+  `draws_no_seal_for_a_run_that_has_not_been_sealed` (nothing; the seal is gone),
+  `stays_two_rungs_rather_than_becoming_a_component_that_hides_sixty_sentences` (the census in
+  `empty.dom.test.tsx`). Its CSS-only tests stay until phase 8.
+- `mark.dom.test.tsx`: the two glow claims became `draws_no_glow_because_a_mark_is_not_running`;
+  `blurs_the_glow_by_the_asset_own_radius...` went with the glow; the tile-fill equality with the
+  asset's hex was dropped and the geometry equality kept.
+- `history.dom.test.tsx`: "hides the host Select's tile": the tile no longer exists.
+
+### What remains on the old system, and why
+
+Seven files, all the terminal's own: `App.tsx` (the tab strip's inline colours, the close-tab
+confirmation, the connections overlay frame, the key-hint bar, the clipboard question's row),
+`components/TerminalPane.tsx` (7,187 lines: the restore strip, the scrollback search, the well's
+strip and marks), and `terminal/blockcards.ts`, `BlockHeader.tsx`, `pathdecorations.ts`,
+`wellc.ts`, `WellColumn.tsx` (the well's decorations, which read `--tervin-well-*` at runtime).
+They were not converted because `App.tsx` and `TerminalPane.tsx` are each one file that cannot be
+registered half done, they carry the keymap's dispatch and the PTY's view, and the well's tokens
+are pinned by `well.test.ts`, `terminal-surfaces.test.ts` and `chrome.test.ts`, which phase 8
+retires. `BlockHeader`, `blockcards` and `TerminalPane` now take the role glyphs from
+`design/tervin/roles.tsx`, so none of the seven imports `design/glow`. `useLedger.ts` still
+returns old class words (`tone-amber`, `meta`) as values; nothing renders them as classes.
+
+For phase 8, carried from the conversions: `--font-mono`, `--font-mono-size`,
+`--font-mono-line-height`, `--inspector-w`, the `edge-flow` keyframes, and the pane rings
+(`[data-pane][data-focused]`, `[data-pane][data-wants-you]`) are defined only in `base.css` and
+are read by converted files; they must move before `base.css` goes. `docs/DESIGN.md`'s "The mark"
+section still describes the glow. The settings row's 68ch measure is an inline style kept so
+`prose.test.ts` and `design-doc.test.ts` can read it.
+
+### Not seen (T104)
+
+The window was not opened and `pnpm e2e` was not run (it needs the built app). Nothing in this
+phase was looked at on screen: every claim above is from jsdom tests and source scans, which lay
+nothing out. The timeline's fixed columns (54 and 118px) were measured at the old 11.5px meta size
+and are drawn at 12px now; `permission.requested` comes to about 117.9px, which only just fits,
+and Inter's widths were not measured.
+
+What a person should look at first, in this order:
+
+1. **The approval sheet** (a request with no pane): the attention frame and head, the order of
+   the buttons, Touch ID and the wider scopes.
+2. **Settings top to bottom**, both themes: every old section body is now in the page's rows.
+3. **The palette's pickers** (command history, saved commands, directory jump, paste history,
+   workflows, notebooks, universal search) at 900 wide, and that a pick fills the pane and runs
+   nothing.
+4. **The Threads column and the graph dock** (both from the palette), and the toasts.

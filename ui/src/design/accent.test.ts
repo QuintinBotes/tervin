@@ -306,21 +306,14 @@ describe("the accent, enumerated", () => {
         at(s.name, s.text, m.index),
       ),
     );
-    expect(painted.map((p) => p.split(":")[0])).toEqual(["components/Mark.tsx"]);
+    // Since phase 7 the mark paints with the redesign's own tokens, so nothing at all paints
+    // an SVG with the old accent.
+    expect(painted).toEqual([]);
 
-    // **The shape this bounds has changed twice and the claim has not.** The first mark
-    // was two tapered halves around a 6-unit seam and this asserted the seam was a line;
-    // the second was a prompt chevron with a block caret after it and the assertion became
-    // a bound on the caret's area. The third was the design's italic T and the fourth is
-    // the same two bars upright on a tile, both filled edge to edge with a blend, so there
-    // is no small element to bound any more, and a bound on area would fail a mark that
-    // is drawn exactly right.
-    //
-    // What is defended is what was always being defended: that the accent's appearance in
-    // the mark is the *identity* the discipline's last entry names, and never a licence to
-    // fill something else with the accent. So the mark's own paint is pinned instead: two
-    // stops, both chrome tokens, in the order the design's gradient runs. The scan
-    // above is what says nothing else in the product paints with the accent at all.
+    // **The shape this bounds has changed four times and the claim has not.** What is
+    // defended is that the mark's paint is pinned (two stops, both theme tokens, the
+    // primary colour first and the terminal's ink last) and that it writes no colour
+    // literal: the tile follows `--terminal`.
     const mark = SOURCES.find((s) => s.name === "components/Mark.tsx")!.text;
     expect(mark, "the mark is no longer drawn in the asset's own 512-unit box").toMatch(
       /viewBox="0 0 512 512"/,
@@ -328,42 +321,16 @@ describe("the accent, enumerated", () => {
     const stops = [...mark.matchAll(/<stop offset="(\d)" stopColor="var\((--[\w-]+)\)" \/>/g)].map(
       (m) => [m[1], m[2]],
     );
-    expect(
-      stops,
-      `The mark's fill is a two-stop <linearGradient> of chrome tokens: cyan, which is the ` +
-        `running colour and has no name of its own, and the accent. It cannot be ` +
-        `\`--tervin-gradient\`, because an SVG fill takes a paint server rather than a CSS ` +
-        `gradient string, and it may not be a hex, because then the mark would stop ` +
-        `taking the chrome.`,
-    ).toEqual([
-      ["0", "--tervin-role-coder"],
-      ["1", "--tervin-accent"],
+    expect(stops).toEqual([
+      ["0", "--primary"],
+      ["1", "--terminal-foreground"],
     ]);
-    // **Two literals, and they are the tile's.** The logo of 2026-11-15 is the T on its
-    // own near-black tile, and the tile is the same under every chrome by the design's
-    // own drawing: its light lockup sets the dark tile on a white page. So the ground the
-    // bars sit on is the logo's and not the chrome's, and it is written once as a fill
-    // and a hairline. The bars still take the chrome, which is what the stops above pin,
-    // and a third literal here is one chrome's mark becoming every chrome's.
     expect(
       [...mark.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map(([hex]) => hex),
-      "the mark writes a colour literal that is not its tile's fill or its tile's edge",
-    ).toEqual(["#060911", "#1c2740"]);
-
-    // And the glow, which is the other half of what the mark reads from the chrome. The
-    // group is in the SVG under every chrome, because a component never asks which one is
-    // on, and its opacity is the chrome's answer to whether it glows at all.
-    expect(mark, "the mark's blurred copy is no longer the class the sheet draws").toMatch(
-      /className="tervin-mark-glow"/,
-    );
-    expect(declaration(rule(".tervin-mark-glow"), "opacity")).toBe("var(--tervin-mark-glow)");
-    // The hover is read off the mark's *parent* rather than off the mark: at 16 or 20
-    // pixels the glyph is a target a pointer crosses by accident, and what a reader is
-    // pointing at is the control it sits in. Written without naming that control, so a
-    // second surface drawing the mark lights it too.
-    expect(declaration(rule(":hover > .tervin-mark .tervin-mark-glow"), "opacity")).toBe(
-      "var(--tervin-mark-glow-hover)",
-    );
+      "the mark writes a colour literal",
+    ).toEqual([]);
+    // And no glow: the redesign allows one on something running only, and a mark is idle.
+    expect(mark).not.toMatch(/feGaussianBlur|tervin-mark-glow/);
   });
 });
 

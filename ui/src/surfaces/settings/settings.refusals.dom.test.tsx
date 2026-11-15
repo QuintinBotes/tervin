@@ -147,12 +147,13 @@ describe("a refused row's shape", () => {
     const row = (await open("about")).getByTestId("signature-refused");
 
     // The redesign's row: the label and its clause on the leading edge, the answer on the
-    // trailing one, in a column of the same width every control in the panel gets. That
-    // is what makes the refusal read as this row's answer rather than as a note about it
-    // — the sentence is *where the button would have been*.
+    // trailing one, right-aligned in a sentence no wider than the column every control in
+    // the panel gets. That is what makes the refusal read as this row's answer rather than
+    // as a note about it — the sentence is *where the button would have been*.
     const column = row.lastElementChild as HTMLElement;
-    expect(column.style.width).toBe("200px");
-    expect(column.style.justifyContent).toBe("flex-end");
+    const sentence = column.firstElementChild as HTMLElement;
+    expect(sentence.className).toContain("max-w-[200px]");
+    expect(sentence.className).toContain("text-right");
     expect(column.textContent).toContain("Unsigned by decision");
 
     // And the label is not in it. A refusal that swallowed the row would leave the panel
@@ -165,16 +166,10 @@ describe("a refused row's shape", () => {
   it("writes_no_rule_of_its_own_and_names_the_class_that_will_carry_one", async () => {
     const row = (await open("about")).getByTestId("signature-refused");
 
-    // No inline rule, for the reason `design/components.test.ts` bans one across the four
-    // files this dialog is built from: `.field-list` owns the hairline between two rows,
-    // because a border written per row inside a frame cannot say "not the last".
+    // No inline rule: the hairline above the row is the page's own `border-t` utility, the
+    // same one every settings row wears, and not a declaration written here.
     expect(row.style.borderBottom).toBe("");
-
-    // And the hook for the one the reference *does* draw. It is under every settings row
-    // there, the last included — the baseline the label, the clause and the answer sit on
-    // together rather than a separator between two rows — so it is a rule on this class in
-    // `base.css`, beside the one it is an exception to, and not a declaration here.
-    expect(row.classList.contains("setting-row")).toBe(true);
+    expect(row.classList.contains("border-t")).toBe(true);
   });
 
   it("names_the_setting_at_the_rung_the_control_beside_it_is_set_in", async () => {
@@ -182,12 +177,10 @@ describe("a refused row's shape", () => {
     const label = (row.firstElementChild as HTMLElement).firstElementChild as HTMLElement;
 
     expect(label.textContent).toContain("Signature");
-    // The body rung, and no weight written anywhere on it. This row's label names one
-    // control sitting beside it, not a group stacked under it — `Field`'s 16/600 is the
-    // group heading and was what this wore. What separates the label from its own clause
-    // is ink and half a pixel, which is the reference's arrangement.
-    expect(label.style.fontSize).toBe("var(--text-body)");
+    // The page's row label: 500 weight at the body size, with nothing written inline. The
+    // clause under it is the 12px muted line, which is what separates the two.
+    expect(label.className).toContain("font-medium");
+    expect(label.style.fontSize).toBe("");
     expect(label.style.fontWeight).toBe("");
-    expect(label.className).toBe("");
   });
 });

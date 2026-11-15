@@ -5,7 +5,7 @@
  * line would say it reported zero, and those are different facts about the world. A Claude
  * Code hook reports no usage, an ACP agent may or may not, and a runtime can price the work
  * in dollars without counting tokens at all, so the line is drawn only where
- * `costPoints` has points, and drawn for nobody else. The Glow `Sparkline` writes "no
+ * `costPoints` has points, and drawn for nobody else. The `Sparkline` writes "no
  * tokens reported" for a series it cannot draw, which is right inside a chart and wrong in
  * a 56px band: the bar's own rule is that a field with nothing behind it draws no element.
  *
@@ -20,7 +20,7 @@
  * minute's tokens to last hour's.
  */
 
-import { Sparkline } from "../design/glow";
+import { Sparkline } from "../design/tervin/Sparkline";
 import { useWorkspace, type CostPoint, type ThreadView } from "../lib/store";
 import { deckGroup } from "../lib/threadstate";
 
@@ -83,25 +83,14 @@ export function TokenSparkline() {
   if (!series) return null;
 
   return (
-    <span data-testid="token-sparkline" style={{ display: "inline-flex", flex: "none" }}>
+    <span data-testid="token-sparkline" className="tv inline-flex flex-none">
       <Sparkline
         series={series}
         width={WIDTH}
         height={HEIGHT}
-        // The design's own stroke, which is the cyan-to-violet gradient. No chrome token
-        // carries it in a form a stroke can read, so it is declared inside the SVG as a
-        // paint server, the way `components/Mark.tsx` declares the mark's fill, and the two
-        // stops are the colours the design's gradient runs between: `--tervin-role-coder`,
-        // the design's cyan under every chrome, read through the Coder role because no
-        // chrome token carries that hue alone, and `--tervin-accent`, Glow's violet and each
-        // flat chrome's own accent. Colour references and never literals.
-        //
-        // **A gradient here is a state and not decoration**, which is what lets it past
-        // decision 1. This element exists only while a running Thread is reporting tokens,
-        // so what carries the blend is a live readout by construction; `colour` below is the
-        // fallback the library uses when no stops are passed, and nothing here passes none.
-        gradient={["var(--tervin-role-coder)", "var(--tervin-accent)"]}
-        colour="var(--tervin-accent)"
+        // The primary colour, flat. This element exists only while a running Thread is
+        // reporting tokens, so what it draws is a live readout by construction.
+        colour="var(--primary)"
       />
     </span>
   );

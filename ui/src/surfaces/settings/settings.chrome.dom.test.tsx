@@ -150,22 +150,24 @@ describe("a choice among alternatives", () => {
   it("says_which_option_is_current_rather_than_leaving_it_to_a_border_colour", () => {
     const view = open();
 
-    // The rows in Settings that choose between two and four fixed labels are Glow's
-    // `Segmented` (a `role="tab"` with `aria-selected`), and the design's two new ones,
-    // Theme and Terminal colours, are a ToggleGroup whose state is `aria-pressed`. Either
-    // way the state is one attribute, not a border colour.
+    // The rows in Settings that choose between two and four fixed labels are a
+    // ToggleGroup whose state is `aria-pressed`, as are the design's Theme and Terminal
+    // colours. Either way the state is one attribute, not a border colour.
     const dialog = view.getByTestId("settings-surface");
-    const lists = () => [...dialog.querySelectorAll('[role="tablist"]')];
+    const lists = () =>
+      [...dialog.querySelectorAll('[data-slot="toggle-group"]')].filter(
+        (g) => !["settings-theme", "settings-terminal-colours"].includes(g.getAttribute("data-testid") ?? ""),
+      );
 
     // Tab position, the `+` button, the composer's three modes and the renderers in
     // Appearance; the disclosure level and clipboard writes, inline in Approvals since
     // Settings became one page. The explorer's two sides appear only while it is shown.
     expect(lists().length, "a choice row on the page lost its control").toBe(6);
     for (const list of lists()) {
-      const tabs = [...list.querySelectorAll('[role="tab"]')];
-      expect(tabs.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
+      const options = [...list.querySelectorAll("[aria-pressed]")];
+      expect(options.length, "a choice offers nothing to choose between").toBeGreaterThan(1);
       expect(
-        tabs.filter((t) => t.getAttribute("aria-selected") === "true").length,
+        options.filter((o) => o.getAttribute("aria-pressed") === "true").length,
         "a choice row says two options are current, or none",
       ).toBe(1);
     }
@@ -178,7 +180,9 @@ describe("a choice among alternatives", () => {
     expect(lists().length, "the explorer's two sides do not say which one is current").toBe(7);
 
     // The theme's three, the terminal colours' two, and the palette grid's previews.
-    const pressed = [...dialog.querySelectorAll("[aria-pressed]")];
+    const pressed = [...dialog.querySelectorAll("[aria-pressed]")].filter(
+      (el) => !lists().some((g) => g.contains(el)),
+    );
     expect(pressed.length, "the theme rows or the palette grid lost their state").toBe(
       3 + 2 + PALETTES.length,
     );
@@ -188,18 +192,12 @@ describe("a choice among alternatives", () => {
     ).toBe(3);
 
     // A palette card that says it is applied and draws no outline is the half a screen
-    // reader gets right and the eye does not.
-    const cards = [...pressed].filter((el) => (el as HTMLElement).style.border !== "");
-    expect(cards.length, "the palette cards stopped writing their own edge").toBe(
+    // reader gets right and the eye does not: the outline is written against the same
+    // attribute, so the two cannot come apart.
+    const cards = pressed.filter((el) => el.className.includes("aria-pressed:border-primary"));
+    expect(cards.length, "the palette cards stopped drawing their applied edge").toBe(
       PALETTES.length,
     );
-    for (const el of cards) {
-      const border = (el as HTMLElement).style.border;
-      expect(
-        border.includes("var(--tervin-accent)"),
-        `a palette claims to be applied and draws no accent: ${el.textContent}`,
-      ).toBe(el.getAttribute("aria-pressed") === "true");
-    }
 
     // And the theme segments carry their state in the attribute alone: no inline style.
     for (const id of ["system", "dark", "light"]) {
@@ -214,43 +212,43 @@ describe("a field's list", () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-keys"));
 
-    const lists = [...view.getByTestId("settings-surface").querySelectorAll(".field-list")];
+    // Redrawn in phase 7: a framed list is `bodyparts.tsx`'s `LIST`, which rules between
+    // its rows with `divide-y` (Tailwind writes it as `> :not(:last-child)`, so never under
+    // the last row) where `.field-list` did the same in `base.css`.
+    const lists = [
+      ...view.getByTestId("settings-surface").querySelectorAll<HTMLElement>(".divide-y.rounded-lg.border"),
+    ];
     expect(lists.length, "the keybinding editor draws no framed list").toBeGreaterThan(0);
-
-    // Read through the selector engine rather than through `getComputedStyle`: the rule
-    // is `border-bottom: 1px solid var(--tervin-line)`, a shorthand whose `var()` in the
-    // colour position invalidates the whole declaration for jsdom, which is the same
-    // limitation `overlays.dom.test.tsx` records at its own border check. What is
-    // checkable here is which elements the rule reaches; `design/components.test.ts`
-    // pins what it gives them.
-    const ruled = new Set(document.querySelectorAll(".field-list > *:not(:last-child)"));
 
     for (const list of lists) {
       const rows = [...list.children] as HTMLElement[];
       expect(rows.length, "a framed list with nothing in it is a 2px box").toBeGreaterThan(0);
       // Seven of thirteen lists in this panel used to write the hairline on each row,
       // which leaves the last one with a rule under it and nothing beneath — a line
-      // separating a row from the *field below* rather than from another row. The rule
+      // separating a row from the *field below* rather than from another row. The list
       // owns it now, which is the half no call site can express.
-      for (const row of rows.slice(0, -1)) {
-        expect(ruled.has(row), "a row inside a framed list carries no rule under it").toBe(true);
+      for (const row of rows) {
+        expect(
+          [...row.classList].filter((c) => /^border-[btxy]?$|^border-[bt]-/.test(c)),
+          "a row writes the hairline itself again",
+        ).toEqual([]);
         expect(row.style.borderBottom, "a row writes the hairline itself again").toBe("");
       }
-      expect(
-        ruled.has(rows[rows.length - 1]!),
-        "the last row of a framed list carries a hairline",
-      ).toBe(false);
     }
   });
 
   it("is_an_inner_card_rather_than_a_control", () => {
     const view = open();
     fireEvent.click(view.getByTestId("settings-nav-keys"));
-    const list = view.getByTestId("settings-surface").querySelector(".field-list")!;
-    // All six framed lists were written at a button's corner. This is a card of rows
-    // inside a dialog's card rather than a box you press. Same rung-by-proximity
-    // correction spec 20.10.3 made on `.permission-card`.
-    expect(getComputedStyle(list).borderRadius).toBe("var(--radius-chip)");
+    const list = view.getByTestId("settings-surface").querySelector<HTMLElement>(".divide-y.rounded-lg.border")!;
+    expect(list, "the keybinding editor draws no framed list").toBeTruthy();
+    // A card of rows inside the page rather than a box you press. Since phase 7 it is a
+    // bordered, rounded box that is not itself a control: no role, nothing focusable. Its corner is
+    // `rounded-lg`, which is also the stock Button's, so the corner no longer tells the two
+    // apart the way `--radius-chip` against a button's 8px did.
+    expect(list.tagName).toBe("DIV");
+    expect(list.getAttribute("role")).toBeNull();
+    expect(list.getAttribute("tabindex")).toBeNull();
   });
 });
 

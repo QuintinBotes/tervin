@@ -9,8 +9,8 @@
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
-import { Button } from "../../design/glow/Button";
-import { Group, SwitchRow } from "./controls";
+import { Badge } from "@/components/ui/badge";
+import { Group, SettingsButton, SwitchRow } from "./controls";
 import { isNotification, notifyKey, type MacosRows } from "./useSettings";
 
 /**
@@ -19,16 +19,16 @@ import { isNotification, notifyKey, type MacosRows } from "./useSettings";
  * Three words rather than the type's own names, and "Absent" rather than "Not built" for
  * the third: two of these rows cannot be built at all while Tervin ships unsigned, and
  * "not built" would read as a to-do on a decision SECURITY.md records as permanent. The
- * reason under the row is what distinguishes them; the chip only says how much is here.
+ * reason under the row is what distinguishes them; the badge only says how much is here.
  *
  * `unknown` has no entry because the host never sends one: every row in this section is
  * a question that has been answered, and a level this table cannot name falls through to
  * the level's own word rather than being drawn as one of the three.
  */
-const MACOS_LEVELS: Record<string, { word: string; chip: string }> = {
-  supported: { word: "Built", chip: "chip chip-teal" },
-  partial: { word: "Partly", chip: "chip chip-amber" },
-  absent: { word: "Absent", chip: "chip" },
+const MACOS_LEVELS: Record<string, { word: string }> = {
+  supported: { word: "Built" },
+  partial: { word: "Partly" },
+  absent: { word: "Absent" },
 };
 
 /**
@@ -145,8 +145,8 @@ export function MacosSection({
   // line about reading cannot tell whether it is the section they asked for.
   if (unread) {
     return (
-      <div className="col" style={{ gap: "var(--sp-5)" }}>
-        <div className="meta tone-amber" data-testid="macos-unread">
+      <div className="tv flex min-w-0 flex-col gap-4">
+        <div className="text-xs text-foreground" data-testid="macos-unread">
           Tervin could not read what its macOS integration is, so nothing is listed here.
           This says nothing about which parts work. {unread}
         </div>
@@ -155,8 +155,8 @@ export function MacosSection({
   }
   if (!status) {
     return (
-      <div className="col" style={{ gap: "var(--sp-5)" }}>
-        <div className="meta" data-testid="macos-reading">
+      <div className="tv flex min-w-0 flex-col gap-4">
+        <div className="text-xs text-muted-foreground" data-testid="macos-reading">
           Reading what this build does on macOS…
         </div>
       </div>
@@ -164,7 +164,7 @@ export function MacosSection({
   }
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="tv flex min-w-0 flex-col gap-4">
       {/* One heading, and it is the surface header every other section now draws. This
           was `.section-title` at 18/600 with a paragraph under it, an arrangement whose
           own comment argued it up from 14 because the `Field` labels *inside* it were 16,
@@ -181,7 +181,7 @@ export function MacosSection({
           to a reader who can already see it. The header's one line stands alone now,
           which is the rule this panel is being held to everywhere else. */}
       {status.not_applicable && (
-        <div className="meta tone-amber" data-testid="macos-not-applicable">
+        <div className="text-xs text-foreground" data-testid="macos-not-applicable">
           {status.not_applicable}
         </div>
       )}
@@ -189,7 +189,7 @@ export function MacosSection({
       {/* Said once, above every row it bears on, rather than repeated under each switch.
           Three copies of one sentence reads as three problems. */}
       {only === "notifications" && notifications?.systemNotice && (
-        <div className="meta tone-amber" data-testid="macos-notification-notice">
+        <div className="text-xs text-foreground" data-testid="macos-notification-notice">
           {notifications.systemNotice}
         </div>
       )}
@@ -207,7 +207,7 @@ export function MacosSection({
         .filter((group) => group.rows.length > 0)
         .map((group) => (
         <Group key={group.title} label={group.title}>
-          <div className="field-list">
+          <div className="overflow-hidden rounded-lg border divide-y">
             {group.rows.map((row) => (
               <MacosCapabilityRow
                 key={row.id}
@@ -281,30 +281,26 @@ function MacosCapabilityRow({
   const cannotTurnOn = touchId !== null && !usable && !touchId.on;
 
   return (
-    <div
-      data-testid={`macos-row-${row.id}`}
-      className="col"
-      style={{ gap: "var(--sp-0)", padding: "var(--sp-2)" }}
-    >
-      <div className="row" style={{ gap: "var(--sp-2)" }}>
-        <span style={{ fontWeight: 600 }}>{row.label}</span>
-        <span className={shown?.chip ?? "chip"} data-testid={`macos-level-${row.id}`}>
+    <div data-testid={`macos-row-${row.id}`} className="flex min-w-0 flex-col gap-0.5 p-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="font-medium">{row.label}</span>
+        <Badge variant="outline" data-testid={`macos-level-${row.id}`}>
           {shown?.word ?? level.level}
-        </span>
-        <div className="grow" />
+        </Badge>
+        <div className="min-h-0 min-w-0 flex-1" />
         {/* A control that sets nothing: the switch and the pair of themes live in
             Appearance, and a second one here would be a second answer to one question.
             Absent on a row that reports an absence, because a control on a row that says
             "not here" is the silent dead end this product refuses. */}
         {onOpenAppearance && usable && (
-          <Button
+          <SettingsButton
             variant="ghost"
             size="band"
             testId="macos-open-appearance"
             onClick={onOpenAppearance}
           >
             Open Appearance
-          </Button>
+          </SettingsButton>
         )}
         {/* The one row in the section with a setting of its own, and it only has one
             because the thing behind it is built: the gate runs inside the host's single
@@ -317,7 +313,7 @@ function MacosCapabilityRow({
               label="Require a fingerprint"
               testId="macos-touch-id"
               disabled
-              // The host's own sentence, which is already drawn under the row: Glow's
+              // The host's own sentence, which is already drawn under the row: the
               // rule is that a disabled control carries its reason itself, and this row
               // most needs it, because a switch greyed with nothing said would read as
               // Tervin's refusal rather than as the machine's. The fallback is for a
@@ -348,7 +344,7 @@ function MacosCapabilityRow({
           />
         )}
       </div>
-      <div className="meta" style={{ maxWidth: "76ch" }}>
+      <div className="max-w-[76ch] text-xs text-muted-foreground">
         {row.detail}
       </div>
       {/* Turned on, on a machine that has stopped being able to ask. Said here rather than
@@ -356,7 +352,7 @@ function MacosCapabilityRow({
           describes what is happening to approvals right now: they are being refused, not
           gated, and the switch beside this is how that stops. */}
       {touchId?.on && !usable && (
-        <div className="meta tone-amber" style={{ maxWidth: "76ch" }} data-testid="macos-touch-id-stranded">
+        <div className="max-w-[76ch] text-xs text-foreground" data-testid="macos-touch-id-stranded">
           This is on and this Mac cannot ask, so every High and Critical approval is
           refused, not confirmed. Nothing ran and no request was lost. Turn this off to
           answer them in the approval sheet again.
@@ -366,12 +362,12 @@ function MacosCapabilityRow({
           of what an absent row has to offer; summarising either is how a limit becomes a
           shrug. */}
       {note && (
-        <div className="meta tone-amber" style={{ maxWidth: "76ch" }} data-testid={`macos-note-${row.id}`}>
+        <div className="max-w-[76ch] text-xs text-foreground" data-testid={`macos-note-${row.id}`}>
           {note}
         </div>
       )}
       {reason && (
-        <div className="meta" style={{ maxWidth: "76ch" }} data-testid={`macos-reason-${row.id}`}>
+        <div className="max-w-[76ch] text-xs text-muted-foreground" data-testid={`macos-reason-${row.id}`}>
           {reason}
         </div>
       )}

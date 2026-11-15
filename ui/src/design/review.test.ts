@@ -187,28 +187,28 @@ describe("the three lists of paths this slice owns", () => {
     // hierarchy, and it has to survive a column dragged to its 220px floor, where six
     // levels at 13px a step spend 78px on nothing. It is asserted here because this is
     // where the expression is read, not because it is the same claim.
-    const header = declaration(rule(".panel-header"), "padding")!;
-    expect(header).toBe("0 var(--sp-6)");
-    const marker = /^(\d+)px/.exec(declaration(rule(".tree-row"), "border-left")!)![1]!;
-
+    //
+    // Both panels are drawn on the new system now, so the inset is read from their own
+    // classes: the header is `px-4` (16px), the explorer's row inset is that less the 2px
+    // edge a tree row reserves, and each level in is one step of ten.
     const explorer = SOURCES.find((s) => s.name === "components/FileExplorer.tsx")!.text;
-    const indent = /paddingLeft: `([^`]*)`/.exec(explorer);
-    expect(indent, "the explorer's row indent was not readable").not.toBeNull();
+    const inset = /const ROW_INSET = (\d+);/.exec(explorer);
+    expect(inset, "the explorer's row inset was not readable").not.toBeNull();
     expect(
-      indent![1],
+      Number(inset![1]),
       `The explorer's rows no longer start where the \`Files\` label above them does. ` +
-        `The row inset is the panel padding less the ${marker}px the marker border adds ` +
-        `outside it, and each level in is one step of --sp-4.`,
-    ).toBe(`calc(var(--sp-6) - ${marker}px + \${depth} * var(--sp-4))`);
+        `The row inset is the 16px panel padding less the 2px the marker border adds ` +
+        `outside it.`,
+    ).toBe(16 - 2);
+    expect(explorer).toMatch(/const INDENT_STEP = 10;/);
+    expect(explorer).toMatch(/paddingLeft: ROW_INSET \+ depth \* INDENT_STEP/);
+    expect(explorer).toMatch(/flex h-10 flex-none items-center gap-2\.5 border-b px-4/);
 
-    // And the repository panel, whose three bands are written at the call site: the
-    // branch line, each group header, and each path row. All at the panel inset.
+    // And the repository panel, whose bands are written at the call site: the branch
+    // line, each group header, each path row, and the footer. All at the panel inset.
     const git = SOURCES.find((s) => s.name === "components/GitPanel.tsx")!.text;
-    const insets = [...git.matchAll(/padding: "var\(--sp-\d\) (var\(--sp-\d\))"/g)].map(
-      ([, inset]) => inset,
-    );
+    const insets = [...git.matchAll(/className="[^"]*\bpx-4\b[^"]*"/g)];
     expect(insets.length, "the repository panel's bands were not readable").toBe(4);
-    expect(new Set(insets)).toEqual(new Set(["var(--sp-6)"]));
   });
 });
 

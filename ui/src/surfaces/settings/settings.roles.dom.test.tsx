@@ -110,7 +110,7 @@ describe("what a Role's row says about what holds it", () => {
     const rendered = await rolesSection();
     const row = await rendered.findByTestId("role-role_old");
     expect(rendered.getByTestId("role-no-tile-role_old").textContent).toBe("no tile");
-    expect(row.querySelector(".glow-role-tile")).toBeNull();
+    expect(row.querySelector("[data-role]")).toBeNull();
     // And the other half of the same row: an empty project root is offered everywhere,
     // which is a fact about reach rather than about this project.
     expect(rendered.getByTestId("role-unbound-role_old").textContent).toContain(
@@ -119,13 +119,13 @@ describe("what a Role's row says about what holds it", () => {
   });
 
   it("draws_the_design_tile_for_a_role_that_has_one_and_the_users_accent_beside_it", async () => {
-    // The two facts R12 separated: the tile's colour is the design's, from `.glow-role-*`,
-    // and the swatch's is the user's string. A section that drew one control for both
+    // The two facts R12 separated: the tile is the design's, a glyph in neutral ink, and
+    // the swatch's colour is the user's string. A section that drew one control for both
     // would be claiming the five shapes carry the user's colour.
     vi.mocked(api.roleList).mockResolvedValue([view({ glyph: "reviewer", colour: "#FF9F1C" })]);
     const rendered = await rolesSection();
     const row = await rendered.findByTestId("role-role_1");
-    expect(row.querySelector(".glow-role-reviewer")).toBeTruthy();
+    expect(row.querySelector('[data-role="reviewer"]')).toBeTruthy();
     const swatch = row.querySelector<HTMLElement>('[data-testid="role-swatch"]')!;
     expect(swatch.style.background).toContain("rgb(255, 159, 28)");
   });

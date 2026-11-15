@@ -28,11 +28,11 @@
  * the `translateX(-50%)` these elements used to declare in the stylesheet. Two things make
  * it the law rather than a special case at the ends. `useFleet` maps the first stored event
  * to 0 and the last to 1, so both extremes are the ordinary reading of this track; and
- * `.glow-timeline` clips, because the playhead's carriage is as wide as the track and moves
+ * the track clips, because the playhead's carriage is as wide as the track and moves
  * by up to a track width, so anything drawn outside the track is now cut rather than merely
  * untidy. The cost is that a mark near an end is up to half its own width off the moment it
  * marks, and the widest mark on this track decides that number. A dot is `.dot`'s 6px and
- * **9px once the playhead has passed it** (`.glow-timeline-dot.is-passed`), both border
+ * **9px once the playhead has passed it** (the passed dot), both border
  * boxes under the sheet's global `box-sizing`, and at Live every dot is passed and the last
  * of them is at 1. So the worst case is **4.5px** on the last dot of a finished run, 3px on
  * an unpassed one and a single pixel on the 2px rule. What it buys is that no mark is drawn
@@ -49,10 +49,11 @@
  */
 
 import { useRef } from "react";
+import { Pause, Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { beginAxisDrag } from "../../lib/drag";
-import { IconPause, IconPlay } from "./icons";
-import { Button } from "./Button";
-import { Pill } from "./Pill";
+import { LivePill } from "./LivePill";
 
 /** What happened, which decides the dot's colour. */
 export type TimelineEventKind = "start" | "handoff" | "approval" | "completion" | "failure";
@@ -132,10 +133,11 @@ export function Timeline({
   const percent = `${(position * 100).toFixed(2)}%`;
 
   return (
-    <div className="glow-timeline-panel">
+    <div data-slot="timeline-panel" className="tv flex flex-col gap-3">
       <div
         ref={track}
-        className="glow-timeline"
+        data-slot="timeline"
+        className="relative flex h-12 cursor-ew-resize items-center overflow-clip"
         onPointerDown={(event) => {
           const container = track.current;
           if (!container) return;
@@ -154,13 +156,16 @@ export function Timeline({
           onScrub(clamp((event.clientX - box.left) / Math.max(box.width, 1)));
         }}
       >
-        <div className="glow-timeline-track" aria-hidden="true" />
-        {/* `.glow-bar-fill` is the criteria meter's class and is worn deliberately: it is
-            the one selector `design/live.ts` allows to carry the gradient at rest, on the
-            argument that a proportion drawn in the accent run is what the element *is*. The
-            played part of a run is a proportion in exactly that sense. */}
         <div
-          className="glow-bar-fill glow-timeline-elapsed"
+          data-slot="timeline-track"
+          className="absolute inset-x-0 h-[3px] rounded-sm bg-muted"
+          aria-hidden="true"
+        />
+        {/* The played part of a run is a proportion the reader set, not a claim about how
+            far anything has got, so it is the primary colour and nothing more. */}
+        <div
+          data-slot="timeline-elapsed"
+          className="absolute left-0 h-[3px] rounded-sm bg-primary"
           aria-hidden="true"
           style={{ width: percent }}
         />
@@ -169,9 +174,13 @@ export function Timeline({
             // The index is in the key because two events can share a moment: a handoff and
             // the start it caused are the same instant on a track this coarse.
             key={`${event.kind}-${event.t}-${index}`}
-            className={`dot glow-timeline-dot is-${event.kind}${
-              event.t <= position ? " is-passed" : ""
-            }`}
+            data-slot="timeline-dot"
+            data-kind={event.kind}
+            data-passed={event.t <= position ? "" : undefined}
+            className={cn(
+              "absolute size-1.5 rounded-full border-2 border-background data-[passed]:size-[9px]",
+              DOT_INK[event.kind],
+            )}
             role="img"
             aria-label={`${KIND_WORDS[event.kind]} at ${event.at}`}
             title={`${KIND_WORDS[event.kind]} at ${event.at}`}
@@ -184,10 +193,15 @@ export function Timeline({
         {/* The carriage spans the track so a percentage transform on it is a percentage of
             the run; the 2px rule inside is what a percentage would otherwise be measured
             against, and it is two pixels wide. */}
-        <div className="glow-timeline-head" style={{ transform: `translateX(${percent})` }}>
+        <div
+          data-slot="timeline-head"
+          className="pointer-events-none absolute inset-x-0 top-1 bottom-4"
+          style={{ transform: `translateX(${percent})` }}
+        >
           <div
             ref={grip}
-            className="glow-timeline-playhead"
+            data-slot="timeline-playhead"
+            className="pointer-events-auto absolute top-0 bottom-0 left-0 w-0.5 rounded-sm bg-foreground"
             // The same percentage the carriage carries, negated, which is a percentage of
             // the playhead's own 2px: none of its width at the start of the run, half of it
             // in the middle, all of it at the end. See the law above the component.
@@ -225,52 +239,72 @@ export function Timeline({
             {/* The handle takes the same inset as the rule it sits on, because it is 9px
                 wide and would otherwise be the thing the clip cut at the ends. */}
             <span
-              className="glow-timeline-grip"
+              data-slot="timeline-grip"
+              className="absolute -top-1 left-1/2 size-[9px] rounded-sm bg-foreground"
               aria-hidden="true"
               style={{ transform: `translateX(-${percent})` }}
             />
           </div>
         </div>
-        <div className="glow-timeline-ticks" aria-hidden="true">
+        <div
+          data-slot="timeline-ticks"
+          className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-between text-xs text-muted-foreground"
+          aria-hidden="true"
+        >
           {ticks.map((tick) => (
             <span key={tick}>{tick}</span>
           ))}
         </div>
       </div>
-      <div className="glow-timeline-transport">
+      <div className="flex min-w-0 items-center gap-3">
         <Button
           variant="ghost"
-          size="inline"
+          size="icon-xs"
           onClick={onPlayPause}
-          label={playing ? "Pause" : "Play"}
+          aria-label={playing ? "Pause" : "Play"}
         >
-          {playing ? <IconPause /> : <IconPlay />}
+          {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
         </Button>
         <Button
           variant="ghost"
-          size="inline"
+          size="xs"
           onClick={() => onSpeed(speed === 1 ? 2 : speed === 2 ? 4 : 1)}
-          label={`Playback speed, ${speed} times. Press to cycle.`}
+          aria-label={`Playback speed, ${speed} times. Press to cycle.`}
         >
           {`${speed}x`}
         </Button>
-        <span className="glow-timeline-stamp">{stamp}</span>
+        <span
+          data-slot="timeline-stamp"
+          className="ml-auto font-mono text-xs tabular-nums text-muted-foreground"
+        >
+          {stamp}
+        </span>
         {/* The word, always. A reader who cannot tell whether the graph beside this is now
             or a moment they dragged to is reading the wrong picture with no way to know.
             The pulse is the fleet's and not the mode's: "Live" over an empty track is a
             true word with nothing behind it to animate. */}
-        <button type="button" className="glow-timeline-live" onClick={onLive}>
-          <Pill
-            state={live ? "running" : "paused"}
-            label={live ? "Live" : "Scrubbed"}
-            live={activity}
-            // `Tervin.dc.html:342` sets this one in the chrome's mono, uppercase and
-            // tracked, which is the register every status on the Terminal artboard is in;
-            // the sentence register the component defaults to is the Board card's.
-            register="machine"
-          />
-        </button>
+        <Button
+          variant="ghost"
+          size="xs"
+          data-slot="timeline-live"
+          className="flex-none"
+          onClick={onLive}
+        >
+          <LivePill label={live ? "Live" : "Scrubbed"} active={live && activity} muted={!live} />
+        </Button>
       </div>
     </div>
   );
 }
+
+/**
+ * The ink of a dot per kind, from the theme and never the attention colour. The dot is the
+ * colour on a statement: each carries `role="img"` and a name that says its kind and time.
+ */
+const DOT_INK: Record<TimelineEventKind, string> = {
+  start: "bg-primary",
+  handoff: "bg-muted-foreground",
+  approval: "bg-foreground",
+  completion: "bg-success",
+  failure: "bg-destructive",
+};

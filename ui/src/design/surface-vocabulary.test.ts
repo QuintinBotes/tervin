@@ -1,46 +1,21 @@
 /**
- * @vitest-environment jsdom
+ * The v2 surface vocabulary's stylesheet rules, which stay until phase 8 deletes `base.css`.
  *
- * The two components of the v2 surface vocabulary that Specs still reads.
- *
- * This file covered six. Phase 2c re-composed seven surfaces out of `design/glow/`, and
- * `FilterChip`, `DataTable`, `DataRow`, `Cell` and `NoticeStrip` lost their last readers
- * with the components that drew them; 2c's retirement task deleted all five with their
- * stylesheet rules, and the claims went to the Glow primitives that replaced them.
- * `chip.dom.test.tsx` holds a filter chip saying which way it is pressed,
- * `table.dom.test.tsx` holds a real `<table>` with a row that is operable only where the
- * caller gave it something to do, and `docs/COMPONENTS.md` records the rest.
- *
- * Two halves, and they answer different questions. The stylesheet half is
- * `components.test.ts`'s: every number in `docs/COMPONENTS.md` read back out of
- * `base.css`, so the document and the product cannot drift apart. The mounted half is the
- * one this vocabulary needs and the older components did not, because a run row carries
- * two rules about *behaviour* rather than about pixels, and a rule about behaviour is not
- * visible in a declaration:
- *
- * - a run's state is a word and not only the colour of its seam,
- * - a percentage a program stated is text and never a filled track.
- *
- * Each of those is a thing somebody could remove without changing a single value in the
- * stylesheet, which is why they are asserted against rendered markup.
- *
- * **The seam's motion is asserted as an absence**, which is the one claim here that would
- * otherwise be a comment. The redesign specifies a stripe scrolling forever beside a
- * running run; this product de-animated its waiting dot rather than draw one, and the
- * seam follows it. The v3 motion table allows a loop, so the general ban `motion.test.ts`
- * used to hold is gone: what it holds now is that a loop runs between 1s and 2s and only
- * under a live-state selector. `.run-seam-running` is neither of those things, so a
- * scrolling stripe still cannot arrive by that route, and a `.run-seam` given a
- * non-looping animation would pass there and is refused here.
+ * `Surface.tsx` (`SurfaceHeader` and `RunRow`) went in spec 048 phase 7, when Specs, its
+ * last reader, was drawn on the stock components. The mounted tests went with it:
+ * the header's three elements and heading level, the run row's empty-detail wrapper, its
+ * state word and unbarred percentage, and the unsealed run drawing no seal. The state
+ * word claim is held by `specs.document.dom.test.tsx`
+ * (`says_skipped_rather_than_drawing_a_line_through_it_and_stopping`,
+ * `keeps_the_green_for_the_gate_tervin_actually_held`); the no-bar claim by
+ * `specs.files.dom.test.tsx` (`counts_criteria_as_a_fraction_of_what_somebody_wrote_and_draws_no_bar_from_it`).
+ * What is left reads `base.css` only, and goes with it.
  */
 
-import { createElement as h } from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@testing-library/react";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RunRow, SurfaceHeader } from "../surfaces/specs/Surface";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -70,8 +45,6 @@ function token(name: string): string {
   expect(match, `base.css defines no ${name}`).not.toBeNull();
   return match![1]!.trim();
 }
-
-afterEach(cleanup);
 
 describe("the surface header, which is identical on all eight", () => {
   it("draws_the_title_at_the_rung_the_redesign_adds_rather_than_at_the_dialog_rung", () => {
@@ -105,20 +78,6 @@ describe("the surface header, which is identical on all eight", () => {
     // wears. A second rule holding the same five declarations is the drift this
     // stylesheet spends most of its length undoing.
     expect(CSS).not.toMatch(/\.surface-kicker\s*[,{]/);
-  });
-
-  it("draws_three_elements_and_names_the_surface_in_the_document_outline", () => {
-    const { container } = render(
-      h(SurfaceHeader, {
-        kicker: "ledger",
-        title: "Everything that ran",
-        line: "One command or one agent turn, each row sealing the one before it.",
-      }),
-    );
-    const heading = container.querySelector("h2.surface-title");
-    expect(heading?.textContent).toBe("Everything that ran");
-    expect(container.querySelector(".label")?.textContent).toBe("ledger");
-    expect(container.querySelector(".surface-line")?.textContent).toContain("sealing the one");
   });
 });
 
@@ -154,73 +113,6 @@ describe("the run row", () => {
     // misalign and stretch the track the grid exists to keep narrow.
     expect(declaration(".run-detail", "grid-column")).toBe("2");
   });
-
-  it("wraps_the_detail_only_when_there_is_one_so_an_empty_row_takes_no_gap", () => {
-    const bare = render(
-      h(RunRow, {
-        command: "ls",
-        actor: "You",
-        gate: "can be stopped",
-        state: "exit 0",
-      }),
-    );
-    expect(bare.container.querySelector(".run-detail")).toBeNull();
-    cleanup();
-
-    const detailed = render(
-      h(RunRow, {
-        command: "cargo test --workspace",
-        actor: "You",
-        gate: "can be stopped",
-        state: "failed",
-        children: h("p", null, "Runs the crate's tests. Nothing here writes outside target/."),
-      }),
-    );
-    const detail = detailed.container.querySelector(".run-detail");
-    expect(detail?.textContent).toContain("Nothing here writes outside");
-    // Inside the grid, not beside it: a detail placed outside `.run-body` would start at
-    // the seam rather than at the command.
-    expect(detail?.parentElement?.className).toBe("run-body");
-  });
-
-  it("says_the_state_in_a_word_and_the_percentage_as_a_number", () => {
-    const { container } = render(
-      h(RunRow, {
-        command: "cargo test --workspace",
-        actor: "Claude Code",
-        gate: "can be stopped",
-        state: "running",
-        stateTone: "teal",
-        percent: "68%",
-        running: true,
-      }),
-    );
-
-    expect(container.querySelector(".run-word")?.textContent).toBe("running");
-    expect(container.textContent).toContain("68%");
-    expect(container.textContent).toContain("can be stopped");
-    expect(container.textContent).toContain("Claude Code");
-    // No track behind the number, by any of the three routes something could draw one.
-    expect(container.querySelector("progress")).toBeNull();
-    expect(container.querySelector('[role="progressbar"]')).toBeNull();
-    expect(container.innerHTML).not.toMatch(/width:\s*68%/);
-    // And the seam is reinforcement rather than the only copy of the state.
-    expect(container.querySelector(".run-seam-running")?.getAttribute("aria-hidden")).toBe("true");
-  });
-
-  it("draws_no_seal_for_a_run_that_has_not_been_sealed", () => {
-    // An open run has no seal, and an empty one drawn anyway would be a claim about the
-    // record. The absence is the honest rendering.
-    const { container } = render(
-      h(RunRow, {
-        command: "pnpm exec vitest run",
-        actor: "You",
-        gate: "not known",
-        state: "running",
-      }),
-    );
-    expect(container.textContent).not.toContain("seal");
-  });
 });
 
 describe("the two rungs inside an empty state", () => {
@@ -229,19 +121,5 @@ describe("the two rungs inside an empty state", () => {
     expect(declaration(".empty-lead", "color")).toBe("var(--tervin-ink)");
     expect(declaration(".empty-way", "font-size")).toBe("var(--text-control)");
     expect(declaration(".empty-way", "color")).toBe("var(--tervin-muted)");
-  });
-
-  it("stays_two_rungs_rather_than_becoming_a_component_that_hides_sixty_sentences", () => {
-    // `components/empty.dom.test.tsx` enumerates every empty state in the product by
-    // scanning the sources for `<div className="empty">` and matching the prose inside it
-    // against a recorded fragment. A component taking the sentence as a prop would leave
-    // one site where there are sixty and nothing would fail to say so. So the empty state
-    // is two class names and the sentences stay literal at their call sites.
-    expect(existsSync(resolve(HERE, "..", "surfaces", "specs", "Surface.tsx"))).toBe(true);
-    const surface = readFileSync(
-      resolve(HERE, "..", "surfaces", "specs", "Surface.tsx"),
-      "utf8",
-    );
-    expect(surface).not.toMatch(/className="empty/);
   });
 });

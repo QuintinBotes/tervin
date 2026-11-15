@@ -1429,6 +1429,8 @@ describe("ConnectionsPanel reachability", () => {
   });
 });
 
+// Both pickers draw on the stock Dialog, which portals out of the render container, so
+// they are read off the document body.
 describe("SavedCommands", () => {
   function view(over: Partial<api.SavedCommandView> = {}): api.SavedCommandView {
     return {
@@ -1447,40 +1449,40 @@ describe("SavedCommands", () => {
 
   it("explains what a saved command is when there are none", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("Nothing saved yet");
-    expect(container.textContent).toContain("{{env:staging}}");
+    expect(document.body.textContent).toContain("Nothing saved yet");
+    expect(document.body.textContent).toContain("{{env:staging}}");
   });
 
   it("says how many parts a command needs filled", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("2 to fill");
+    expect(document.body.textContent).toContain("2 to fill");
   });
 
   it("states that Enter does not run the command", async () => {
     // A saved command is often the destructive kind, so which it does has to be explicit.
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(container.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("does not run it");
   });
 
   it("shows the filled-in line and warns about anything left blank", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([view()]);
-    const { container } = render(<SavedCommands />);
+    render(<SavedCommands />);
     await new Promise((r) => setTimeout(r, 20));
 
-    const row = container.querySelector('[role="button"]') as HTMLElement;
+    const row = document.querySelector('[data-testid="saved-commands-result"]') as HTMLElement;
     row.click();
     await new Promise((r) => setTimeout(r, 20));
 
     // The default is prefilled; `service` is not, so its hole stays visible rather than
     // being emptied. An argument silently missing changes what a command does.
-    expect(container.textContent).toContain("deploy staging --service {{service}}");
-    expect(container.textContent).toContain("not filled in");
+    expect(document.body.textContent).toContain("deploy staging --service {{service}}");
+    expect(document.body.textContent).toContain("not filled in");
   });
 });
 
@@ -1501,33 +1503,33 @@ describe("CommandHistory", () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([
       hit({ command: "cargo test", failed_last_time: true }),
     ]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("failed last time");
+    expect(document.body.textContent).toContain("failed last time");
   });
 
   it("says nothing about a command that succeeded", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("cargo test --workspace");
-    expect(container.textContent).not.toContain("failed last time");
+    expect(document.body.textContent).toContain("cargo test --workspace");
+    expect(document.body.textContent).not.toContain("failed last time");
   });
 
   it("states that Enter does not run the command", async () => {
     // Reusing a command from history is exactly when you want to glance at it: it may name
     // a branch that no longer exists.
     vi.spyOn(api, "commandHistory").mockResolvedValue([hit()]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("does not run it");
+    expect(document.body.textContent).toContain("does not run it");
   });
 
   it("explains that history fills up by use rather than showing a blank panel", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([]);
-    const { container } = render(<CommandHistory />);
+    render(<CommandHistory />);
     await new Promise((r) => setTimeout(r, 150));
-    expect(container.textContent).toContain("as you run them");
+    expect(document.body.textContent).toContain("as you run them");
   });
 
   it("searches every project by default, since that is the point", async () => {
@@ -1730,7 +1732,7 @@ describe("ConnectionsPanel", () => {
     });
     const { container } = render(<ConnectionsPanel />);
 
-    const chip = container.querySelector(".chip");
+    const chip = container.querySelector('[data-slot="badge"]');
     expect(chip).not.toBeNull();
     // Verbatim, not summarised.
     expect(chip?.getAttribute("title")).toBe(note);
@@ -1762,7 +1764,7 @@ describe("ConnectionsPanel", () => {
     });
     const { container } = render(<ConnectionsPanel />);
     expect(container.textContent).toContain("zsh");
-    expect(container.querySelector(".chip")).toBeNull();
+    expect(container.querySelector('[data-slot="badge"]')).toBeNull();
   });
 });
 

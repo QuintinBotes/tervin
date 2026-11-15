@@ -79,7 +79,7 @@ function count(word: string): number | null {
 
 /** The commands drawn in the list, top to bottom. */
 function commands(): string[] {
-  return [...document.querySelectorAll(".block-line code")].map((c) => c.textContent ?? "");
+  return [...document.querySelectorAll('[data-slot="block-line"] code')].map((c) => c.textContent ?? "");
 }
 
 beforeAll(() => {

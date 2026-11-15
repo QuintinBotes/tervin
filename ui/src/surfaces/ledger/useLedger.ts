@@ -4,9 +4,8 @@ import { writeToPane } from "../../components/TerminalPane";
 import { t, type StringKey } from "../../lib/strings";
 import { formatClock, formatDuration } from "../../lib/time";
 import { sealState } from "../../lib/seal";
-import type { ButtonProps } from "../../design/glow/Button";
-import type { EmptyRoute } from "../../design/glow/Empty";
-import type { PillState } from "../../design/glow/Pill";
+import type { EmptyRoute } from "../../design/tervin/Empty";
+import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import {
   gateWasEnforceable, ledgerRecent, ledgerVerify, OUTCOME_LABEL,
   type LedgerActor, type LedgerVerification, type SealedRun,
@@ -249,12 +248,12 @@ export function useLedger() {
   const sealPill: PillState = checking ? "running" : checked?.result === "intact" ? "done"
     : checked?.result === "broken" ? "clarifying" : "held";
   const checkButton: ButtonProps = {
-    variant: "ghost", size: "inline", onClick: check, testId: "ledger-check",
+    variant: "ghost", onClick: check, testId: "ledger-check",
     children: checking ? t("ledger.seal.checking") : t("ledger.seal.check"),
     ...(checking ? { disabled: true, disabledReason: seal.why } : { disabled: false }),
   };
   const exportButton: ButtonProps = {
-    variant: "ghost", size: "inline", onClick: () => {}, testId: "ledger-export",
+    variant: "ghost", onClick: () => {}, testId: "ledger-export",
     children: t("ledger.seal.export"), disabled: true,
     disabledReason: t("ledger.seal.exportRefused"),
   };
@@ -314,7 +313,7 @@ export function useLedger() {
         gate: stoppable(run), at: when(run.started_at, now), duration: took,
         end: { ...end, state: outcomeState(run), why: [OUTCOME_LABEL[run.outcome], took].filter(Boolean).join(" · ") },
         threadButton: run.thread_id ? {
-          variant: "ghost", size: "band", onClick: () => followToThread(run),
+          variant: "ghost", onClick: () => followToThread(run),
           testId: "ledger-open-thread", title: t("ledger.thread.why"), children: t("ledger.thread.open"),
         } satisfies ButtonProps : null,
       };

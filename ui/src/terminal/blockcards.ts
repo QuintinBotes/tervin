@@ -88,7 +88,7 @@ import type {
   Terminal,
 } from "@xterm/xterm";
 import type { BlockStatus } from "../lib/api";
-import type { Role } from "../design/glow/icons";
+import type { Role } from "../design/tervin/roles";
 import { DIFF_SCAN_START, scanDiffRow } from "./difflines";
 import type { DiffKind, DiffScan } from "./difflines";
 import { frontTrimEvidence, frontTrimmed, watchFrontTrims } from "./fronttrim";

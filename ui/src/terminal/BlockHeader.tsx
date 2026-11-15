@@ -48,7 +48,7 @@
 import { memo } from "react";
 import type { BlockStatus } from "../lib/api";
 import { formatDuration } from "../lib/time";
-import { RoleIcon } from "../design/glow/icons";
+import { RoleIcon } from "../design/tervin/roles";
 import { StateGlyph } from "../design/tervin/StateGlyph";
 import type { BlockRole } from "./blockcards";
 

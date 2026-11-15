@@ -37,11 +37,10 @@ import { deckGroup, threadStatus, type DeckGroup } from "../../lib/threadstate";
 import { placementNote } from "../../lib/placement";
 import { t } from "../../lib/strings";
 import { formatDuration, formatElapsed } from "../../lib/time";
-import type { ButtonProps } from "../../design/glow/Button";
-import type { EmptyRoute } from "../../design/glow/Empty";
-import type { KebabItem } from "../../design/glow/Kebab";
-import type { PillState } from "../../design/glow/Pill";
-import type { Role } from "../../design/glow/icons";
+import type { EmptyRoute } from "../../design/tervin/Empty";
+import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
+import type { Role } from "../../design/tervin/roles";
+import type { ActionProps as ButtonProps, StateWord as PillState } from "../../design/tervin/shapes";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
 
@@ -860,7 +859,6 @@ export function useAgents() {
     hasTasks: tasks.length > 0,
     rebuild: {
       variant: "ghost",
-      size: "band",
       testId: "agents-rebuild-index",
       title: t("agents.rebuild.why"),
       onClick: () => {

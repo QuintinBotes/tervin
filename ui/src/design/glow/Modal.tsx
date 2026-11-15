@@ -29,7 +29,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { containTab } from "../../lib/focustrap";
-import { MODAL_EXIT_MS } from "./exit-timing";
+import { MODAL_EXIT_MS } from "../tervin/exit-timing";
 import { IconClose } from "./icons";
 
 export interface ModalProps {

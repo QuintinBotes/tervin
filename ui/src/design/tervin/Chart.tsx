@@ -27,6 +27,7 @@
  * so a chart and the sparkline of the same numbers cannot disagree about their shape.
  */
 
+import { cn } from "@/lib/utils";
 import { area, path } from "./sparkline-path";
 
 /** The tones a bar row can take. Five, and each is a token rather than a colour. */
@@ -80,16 +81,26 @@ export function Chart({ kind, unit, range, series, bars }: ChartProps) {
   const empty = kind === "line" ? !series || series.length < 2 : bars!.length === 0;
 
   return (
-    <div className="glow-chart">
-      <div className="glow-chart-head">
+    <div data-slot="chart" className="tv flex flex-col gap-3">
+      <div data-slot="chart-head" className="flex text-xs font-medium text-muted-foreground">
         {unit}
-        <span className="glow-chart-range">{range}</span>
+        <span data-slot="chart-range" className="ml-auto">
+          {range}
+        </span>
       </div>
       {empty ? (
-        <div className="glow-chart-absent">{NO_DATA}</div>
+        // The same height as the chart, so a surface whose chart has not started does not
+        // reflow when it does.
+        <div
+          data-slot="chart-absent"
+          className="grid h-[120px] place-items-center rounded-lg border p-7 text-center text-sm text-muted-foreground"
+        >
+          {NO_DATA}
+        </div>
       ) : kind === "line" ? (
         <svg
-          className="glow-chart-line"
+          data-slot="chart-line"
+          className="block"
           width={LINE_WIDTH}
           height={LINE_HEIGHT}
           viewBox={`0 0 ${LINE_WIDTH} ${LINE_HEIGHT}`}
@@ -101,7 +112,8 @@ export function Chart({ kind, unit, range, series, bars }: ChartProps) {
           {GRID.map((at) => (
             <line
               key={at}
-              className="glow-chart-grid"
+              data-slot="chart-grid"
+              className="stroke-border"
               x1={0}
               x2={LINE_WIDTH}
               y1={LINE_HEIGHT * at}
@@ -109,21 +121,31 @@ export function Chart({ kind, unit, range, series, bars }: ChartProps) {
             />
           ))}
           {/* The area first, so the stroke sits over its own fill. */}
-          <path className="glow-chart-area" d={area(series!, LINE_WIDTH, LINE_HEIGHT)} />
-          <path className="glow-chart-stroke" d={path(series!, LINE_WIDTH, LINE_HEIGHT)} />
+          <path
+            data-slot="chart-area"
+            className="fill-primary/20 stroke-none"
+            d={area(series!, LINE_WIDTH, LINE_HEIGHT)}
+          />
+          <path
+            data-slot="chart-stroke"
+            className="fill-none stroke-primary [stroke-linejoin:round] [stroke-width:1.6]"
+            d={path(series!, LINE_WIDTH, LINE_HEIGHT)}
+          />
         </svg>
       ) : (
         bars!.map((bar) => (
           <div key={bar.label}>
-            <div className="glow-chart-row">
+            <div data-slot="chart-row" className="mb-1 flex text-xs text-foreground">
               {bar.label}
               {/* The count as text beside the bar, always. A length is a comparison and a
                   number is a fact, and a reader acting on one of these needs the fact. */}
-              <span className="glow-chart-count">{bar.count}</span>
+              <span className="ml-auto text-xs tabular-nums text-muted-foreground">{bar.count}</span>
             </div>
-            <div className="glow-chart-bar">
+            <div data-slot="chart-bar" className="h-1.5 overflow-hidden rounded-full bg-muted">
               <span
-                className={`glow-chart-bar-fill is-${bar.tone}`}
+                data-slot="chart-bar-fill"
+                data-tone={bar.tone}
+                className={cn("block h-full rounded-full", BAR_INK[bar.tone])}
                 style={{ width: `${(bar.proportion * 100).toFixed(1)}%` }}
               />
             </div>
@@ -133,3 +155,12 @@ export function Chart({ kind, unit, range, series, bars }: ChartProps) {
     </div>
   );
 }
+
+/** The five tones, as theme ink. The count beside each bar is the statement, not its colour. */
+const BAR_INK: Record<ChartTone, string> = {
+  cyan: "bg-primary",
+  green: "bg-success",
+  amber: "bg-foreground",
+  red: "bg-destructive",
+  violet: "bg-muted-foreground",
+};

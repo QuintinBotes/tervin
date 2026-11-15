@@ -1,28 +1,9 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BlockSummary, LedgerGate, SealedRun, Trace } from "../../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../../lib/store";
 import { HistorySurface } from "./HistorySurface";
-
-/** A source file, from either working directory vitest may be started in. */
-function source(relative: string): string {
-  for (const root of ["ui/src", "src"]) {
-    const path = resolve(process.cwd(), root, relative);
-    if (existsSync(path)) return readFileSync(path, "utf8");
-  }
-  throw new Error(`${relative} was not found from ${process.cwd()}`);
-}
-
-beforeAll(() => {
-  // This surface's own rules are not otherwise loaded into jsdom: vitest does not apply
-  // a `.css` import, and `getComputedStyle` below reads only what the parser sees.
-  const sheet = document.createElement("style");
-  sheet.textContent = source("surfaces/history/history.css");
-  document.head.append(sheet);
-});
 
 let rows: BlockSummary[];
 let ledger: SealedRun[];
@@ -107,13 +88,13 @@ describe("History, redrawn (spec 048 T080)", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Commands", "Runs", "Decisions", "Prompts"]);
     expect(screen.getByRole("tablist").getAttribute("aria-label")).toBe("What History shows");
     expect(screen.getByLabelText("Search history")).toBeTruthy();
-    expect(screen.getByLabelText("Host").classList.contains("glow-select-field")).toBe(true);
+    expect(screen.getByLabelText("Host").getAttribute("data-slot")).toBe("select-trigger");
     // Six filters, each a pressable on or off said in `aria-pressed`, four of them counted.
     const controls = screen.getByTestId("history-controls");
     const chips = within(controls).getAllByRole("button").filter((b) => b.hasAttribute("aria-pressed"));
     expect(chips.map((chip) => chip.textContent)).toEqual(["All 3", "Failed 0", "Slow 0", "Noted 0", "Bookmarked", "This project"]);
     expect(chips[0]!.getAttribute("aria-pressed")).toBe("true");
-    expect(sessions(container).map((card) => [...card.querySelectorAll(".block-line code")].map((code) => code.textContent))).toEqual([["first"], ["second"], ["third"]]);
+    expect(sessions(container).map((card) => [...card.querySelectorAll('[data-slot="block-line"] code')].map((code) => code.textContent))).toEqual([["first"], ["second"], ["third"]]);
     fireEvent.click(screen.getByTestId("history-about"));
     const slowest = within(screen.getByTestId("history-slowest"));
     // A glyph and a word, never a colour alone.
@@ -124,7 +105,7 @@ describe("History, redrawn (spec 048 T080)", () => {
     useWorkspace.setState({ runningBlocks: { live: { blockId: "live", paneId: "one", command: "still running", startedAt: Date.now() } } });
     const { container } = await mount();
     expect(screen.getAllByText("still running")).toHaveLength(1);
-    const lines = [...container.querySelectorAll<HTMLElement>('.block-line[role="button"]')];
+    const lines = [...container.querySelectorAll<HTMLElement>('[data-slot="block-line"][role="button"]')];
     expect(lines.filter((line) => line.tabIndex === 0)).toHaveLength(1);
     lines[0]!.focus();
     fireEvent.keyDown(lines[0]!, { key: "ArrowDown" });
@@ -138,12 +119,12 @@ describe("History, redrawn (spec 048 T080)", () => {
   it("keeps only one inline detail open while moving between session cards", async () => {
     useWorkspace.setState({ inspectorOpen: false });
     const { container } = await mount();
-    const lines = [...container.querySelectorAll<HTMLElement>('.block-line[role="button"]')];
+    const lines = [...container.querySelectorAll<HTMLElement>('[data-slot="block-line"][role="button"]')];
     fireEvent.click(lines[0]!);
-    await waitFor(() => expect(container.querySelectorAll(".block-row-open")).toHaveLength(1));
+    await waitFor(() => expect(container.querySelectorAll("[data-slot=\"block-row\"][data-open]")).toHaveLength(1));
     fireEvent.click(lines[1]!);
-    await waitFor(() => expect(container.querySelectorAll(".block-row-open")).toHaveLength(1));
-    expect(container.querySelector(".block-row-open")?.textContent).toContain("second");
+    await waitFor(() => expect(container.querySelectorAll("[data-slot=\"block-row\"][data-open]")).toHaveLength(1));
+    expect(container.querySelector("[data-slot=\"block-row\"][data-open]")?.textContent).toContain("second");
   });
 
   it("opens_prompts_from_its_tab_and_from_the_palettes_route_alike", async () => {
@@ -166,21 +147,9 @@ describe("History, redrawn (spec 048 T080)", () => {
     const { container } = await mount();
     fireEvent.click(screen.getByRole("button", { name: "Noted 0" }));
     expect(screen.getByText("still running")).toBeTruthy();
-    expect(container.querySelector(".glow-empty-absent")).toBeNull();
+    expect(container.querySelector('[data-slot="empty"]')).toBeNull();
     act(() => useWorkspace.setState({ runningBlocks: {} }));
     expect(screen.getByText("No Blocks match this filter.")).toBeTruthy();
-  });
-
-  it("hides the host Select's tile, which no host in this list has a colour for", async () => {
-    // Every row `useHistory.ts` hands the Select the same blank `initial` and the same
-    // `--tervin-line` `colour` (see `hostGroups`), so the tile would draw an identical
-    // swatch behind every option. `history.css` conceals it by class name; querying that
-    // exact name, rather than asserting an absence, is what makes a rename inside Glow
-    // fail here instead of quietly bringing the swatch back.
-    const { container } = await mount();
-    const tile = container.querySelector<HTMLElement>(".history-controls .glow-select-tile");
-    expect(tile, "the Select's tile changed name or moved, and history.css's rule may no longer match").toBeTruthy();
-    expect(getComputedStyle(tile!).display).toBe("none");
   });
 });
 

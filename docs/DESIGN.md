@@ -904,9 +904,9 @@ changed-file link, the chrome swatch, the nav badge and the tab label, with the 
 number and the two behavioural rules that are part of the components rather than decoration. The
 redesign's own six, the surface header, the filter chip, the data table, the run row, the notice
 strip and the two rungs inside an empty state, are that document's **The surface vocabulary**
-section; five are drawn by
-[`ui/src/surfaces/specs/Surface.tsx`](../ui/src/surfaces/specs/Surface.tsx), because four carry a rule about
-behaviour rather than about pixels and a stylesheet cannot hold one.
+section. Spec 048 phase 7 retired `ui/src/surfaces/specs/Surface.tsx`, which drew five of them:
+the Specs view is drawn from the stock components now, and the rules about behaviour that file
+carried are held by the Specs view's own tests.
 
 Two rules from that document are repeated here because they are the ones violated from outside a
 component:

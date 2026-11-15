@@ -256,7 +256,7 @@ describe("the composer, before anything has been sent", () => {
     // The pair is a Glow `Segmented`, so an option is found by the name a reader sees.
     fireEvent.click(
       [
-        ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+        ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] button'),
       ].find((option) => option.textContent === "Terminal")!,
     );
 

@@ -147,7 +147,9 @@ describe("the status dots", () => {
     // failed by measuring the wrong thing rather than by measuring nothing, and a third
     // that measured nothing would look identical to a clean result.
     expect(FILES.length, "the walk found no component files").toBeGreaterThan(40);
-    expect(DOTS.length, "the walk found no dots at all").toBeGreaterThan(35);
+    // Spec 048 phase 7 redrew most dots as a glyph and a word, which leaves nine; the
+    // floor stays under them so a walk that read nothing still fails.
+    expect(DOTS.length, "the walk found no dots at all").toBeGreaterThan(5);
     expect(
       FILES.filter((f) => /\.test\.tsx$/.test(f)),
       "a test file entered the scan, and its markup quotes the product rather than being it",
@@ -177,7 +179,8 @@ describe("the status dots", () => {
       "the walk no longer reaches every Glow component that draws a dot",
     ).toEqual([
       "Pill.tsx dot glow-pill-dot declared",
-      "Timeline.tsx dot glow-timeline-dot declared",
+      // `Timeline.tsx` was the third and the `role="img"` answer; phase 7 moved it to
+      // `design/tervin/Timeline.tsx`, so only the decorative answer is represented here.
       "Toast.tsx dot glow-toast-dot declared",
     ]);
   });

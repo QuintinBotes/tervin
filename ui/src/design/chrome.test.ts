@@ -501,12 +501,10 @@ describe("where a gradient, a glow and a blur are allowed to appear", () => {
     // stylesheet fails here until somebody adds it deliberately, and narrowing the walker
     // back to `design/` fails here too.
     expect([...SHEETS.map((s) => s.name)].sort()).toEqual([
-      "components/launch.css",
       "design/base.css",
       "design/fonts.css",
       "design/glow/glow.css",
       "design/legacy.css",
-      "surfaces/history/history.css",
       "surfaces/terminal/terminal.css",
     ]);
     expect(

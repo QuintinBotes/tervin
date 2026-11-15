@@ -587,12 +587,12 @@ describe("the shell, at the narrowest window", () => {
     const slots = [...readouts!.querySelectorAll<HTMLElement>("[data-testid^='bar-']")];
     expect(slots.length, "the readouts drew no fields, so this proves nothing").toBeGreaterThan(0);
     for (const slot of slots) {
-      expect(slot.className, `${name(slot)} does not truncate`).toContain("truncate");
+      expect(slot.className, `${name(slot)} does not truncate`).toContain("text-ellipsis");
       expect(slot.getAttribute("title"), `${name(slot)} has no title to read in full`)
         .toBeTruthy();
     }
-    expect(readouts!.style.overflow, "the readouts no longer contain their own overflow").toBe(
-      "hidden",
+    expect(readouts!.className, "the readouts no longer contain their own overflow").toContain(
+      "overflow-hidden",
     );
   });
 });
@@ -617,8 +617,30 @@ describe("the overlays, at the narrowest window", () => {
       useWorkspace.setState({ [flag]: true } as never);
     });
 
-    const card = document.querySelector<HTMLElement>(".overlay-scrim .overlay-surface");
+    // A redrawn overlay is Base UI's Dialog, portalled to the body, and asks for its width
+    // in classes; one still on the old system is a card under the scrim with an inline width.
+    const redrawn = document.querySelector<HTMLElement>(
+      '[data-slot="dialog-content"], [data-slot="command-dialog"]',
+    );
+    const card = redrawn ?? document.querySelector<HTMLElement>(".overlay-scrim .overlay-surface");
     expect(card, "the overlay did not open").not.toBeNull();
+
+    if (redrawn) {
+      // The same claim in Tailwind: a preferred `w-[Npx]` capped by `max-w-[Xvw]`, and the
+      // `sm:` cap too, because at 900 the `sm` breakpoint is on and its cap is the one used.
+      const classes = redrawn.className.split(/\s+/);
+      expect(classes, "the dialog declares no width at all").toEqual(
+        expect.arrayContaining([expect.stringMatching(/^w-\[\d+px\]$/)]),
+      );
+      for (const prefix of ["", "sm:"]) {
+        const cap = classes.find((c) => c.startsWith(`${prefix}max-w-`));
+        expect(
+          cap,
+          `${prefix}max-w is not a share of the window: at 900 the dialog cannot give way`,
+        ).toMatch(/^(sm:)?max-w-\[\d+vw\]$/);
+      }
+      return;
+    }
 
     // Every card in the product is written `min(Npx, Xvw)` or `min(Npx, 100%)`, which is
     // what makes it fit a window narrower than its preferred width. A bare `620px` looks

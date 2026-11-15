@@ -20,7 +20,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Kebab } from "@/design/glow/Kebab";
+import { RowMenu } from "./RowMenu";
 import { beginBoardDrag, type BoardDragTarget } from "@/lib/boarddrag";
 import type {
   BoardAbsence,
@@ -113,7 +113,7 @@ function BoardCard({
       >
         <div className="flex items-start gap-2">
           <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{card.title}</span>
-          <Kebab
+          <RowMenu
             dismissRequest={menuDismissal}
             items={card.kebab}
             disabledReason={card.kebabReason}
@@ -250,7 +250,7 @@ export function BoardColumns({ board }: { board: BoardView }) {
           onStart: (answers) => {
             handle.dataset.dragging = "true";
             setTargets(answers);
-            // Dismissed through Kebab, so it can keep focus that is outside it and return
+            // Dismissed through RowMenu, so it can keep focus that is outside it and return
             // focus from a closing menu to its own trigger.
             setMenuDismissal((version) => version + 1);
           },

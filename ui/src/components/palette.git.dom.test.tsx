@@ -483,11 +483,11 @@ describe("the palette sources that come from behind the IPC boundary", () => {
     // it.
     const panel = render(<ConnectionsPanel />);
     await waitFor(() => expect(panel.container.textContent).toContain(SAVED.profile.label));
-    const row = [...panel.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...panel.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes(SAVED.profile.label),
     );
     if (!row) throw new Error("the panel drew no row for the saved connection");
-    // The row's own control rather than the row element. `.list-row` is a container and
+    // The row's own control rather than the row element. `connection-row` is a container and
     // the row's other actions — `rename`, `forget` — are siblings of the control that
     // opens the connection, because a button may not contain a button. That control is
     // the first of them, and it is the one carrying the label and the preview.

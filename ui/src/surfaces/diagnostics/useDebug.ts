@@ -9,8 +9,8 @@ import { describeError, inspectorVisible, useWorkspace, type BlockDiagnostics } 
 import { progressLabel, progressTitle } from "../../components/BlocksPanel";
 import { timeOf } from "../../lib/time";
 import { t } from "../../lib/strings";
-import type { EmptyProps } from "../../design/glow/Empty";
-import type { PillState } from "../../design/glow/Pill";
+import type { EmptyProps } from "../../design/tervin/Empty";
+import type { StateWord as PillState } from "../../design/tervin/shapes";
 
 // The parser's vocabulary, worst first; a filter matches one member exactly.
 const SEVERITIES: readonly api.Severity[] = ["error", "warning", "info", "hint"];

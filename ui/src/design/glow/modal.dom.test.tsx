@@ -21,7 +21,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Modal } from "./Modal";
-import { MODAL_EXIT_MS } from "./exit-timing";
+import { MODAL_EXIT_MS } from "../tervin/exit-timing";
 
 afterEach(cleanup);
 

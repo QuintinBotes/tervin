@@ -438,8 +438,8 @@ function surfaceLines(): { file: string; at: string; line: string }[] {
     // sentence under the one title a reader arrives at, so it is budgeted with the rest;
     // measuring it against `.surface-line`'s 76ch is an approximation in Review's favour,
     // because `.review-line` caps no measure at all and its column is narrower than that.
-    if (file === "surfaces/specs/Surface.tsx") continue;
-    for (const opening of text.matchAll(/<p className="(?:surface|review)-line">/g)) {
+    // `data-surface-line` is the redrawn shape (Specs, phase 7), which has no class to find.
+    for (const opening of text.matchAll(/<p className="(?:surface|review)-line">|<p\s+data-surface-line=""/g)) {
       fromTable(file, at(file, text, opening.index));
     }
   }
@@ -466,12 +466,13 @@ describe("what a surface may say under its title", () => {
     // (one page now, with a heading and a line per section drawn by `design/tervin`) and
     // History, Runs and the Ledger (headers drawn by `design/tervin` too). Six lines remain
     // in the old shapes. The floor stays just under them, so a scan that read nothing still
-    // fails, and the next surface redrawn lowers it in the same change.
+    // fails, and the next surface redrawn lowers it in the same change. Phase 7 redrew
+    // Specs' header, which leaves five.
     expect(
       lines.length,
       "The surface-header scan found almost nothing, which means the scan broke rather " +
         "than that the product lost its surfaces.",
-    ).toBeGreaterThan(5);
+    ).toBeGreaterThan(4);
 
     expect(
       [...new Set(lines.map((l) => l.file))].sort(),
@@ -499,8 +500,8 @@ describe("what a surface may say under its title", () => {
       "surfaces/diagnostics/DebugSurface.tsx",
       // Overview stood here from 2026-11-14 until spec 048 phase 2 removed the surface, and
       // Settings until phase 6 drew it as one page whose section lines are catalogue keys.
-      // Specs, which still draws the v2 `<SurfaceHeader>`: phase 3 moved that component
-      // into this surface's own folder rather than re-composing it out of Glow.
+      // Specs, which draws its own header with a `data-surface-line` paragraph since
+      // phase 7 took `Surface.tsx` away.
       "surfaces/specs/SpecsSurface.tsx",
     ]);
   });
@@ -715,6 +716,9 @@ const NO_CLAUSE_OF_ITS_OWN: Record<string, string> = {
   "surfaces/settings/controls.tsx":
     "The folder's row primitives. `SettingRow` is where the clause's measure is declared " +
     "and it renders whatever its caller passes; the sentences are the call sites'.",
+  "surfaces/settings/bodyparts.tsx":
+    "The pieces three section files share since spec 048 phase 7 (a framed list, a " +
+    "labelled input, a mark, a picker); they render what their callers pass.",
   "surfaces/settings/macos.tsx":
     "A fixed set of notification switches whose labels are the whole fact. A clause under " +
     "\"Bell\" would be the label written twice.",

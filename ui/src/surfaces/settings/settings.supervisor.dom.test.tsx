@@ -191,7 +191,7 @@ describe("the pane supervisor in Settings", () => {
     expect(row.textContent).toContain("the daemon closed the connection");
     // Not green. The dot is the only part of this row read at a glance, and a green one
     // over a lost connection is the whole of what this state must not look like.
-    expect(row.querySelector(".dot-green")).toBeNull();
+    expect(row.querySelector(".text-success")).toBeNull();
   });
 });
 

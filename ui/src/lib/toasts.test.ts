@@ -13,7 +13,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIN_DWELL_MS, dwellFor } from "./dwell";
-import { TOAST_EXIT_MS } from "../design/glow/exit-timing";
+import { TOAST_EXIT_MS } from "../design/tervin/exit-timing";
 import { createToastSlice, pushToast, type ToastSlice } from "./toasts";
 
 /** The smallest thing that behaves like the store this slice will live in. */

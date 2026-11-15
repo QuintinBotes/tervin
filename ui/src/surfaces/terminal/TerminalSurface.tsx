@@ -21,7 +21,7 @@
  * `safeFit` declines to resize it, and its shell is never told about a size change it
  * cannot see. `ResizeObserver` fires again when the box comes back, which is the fit.
  *
- * **Three properties this stack and every ancestor of it may never grow.** No `filter`, no
+ * **Three properties this stack and every ancestor of it may never gain.** No `filter`, no
  * `transform`, no `opacity` below 1. xterm's canvas and WebGL renderers draw into their own
  * layers, and any of the three forces the compositor to rasterise that layer through a
  * second pass: on WebGL it drops the fast path outright, and on canvas it resamples the
@@ -33,8 +33,8 @@
  * Block could live somewhere a decoration cannot put it. It does not, and three things in
  * this tree said so before the code was written: `app.zones.dom.test.tsx` walks this chain
  * for `backdrop-filter` by name and for a border, because the v3 shell decided the well
- * *is* the surface rather than a rectangle placed on a page; and `themes.ts` and
- * `glow.css` both state that blur over a flat background is invisible, which is what sits
+ * *is* the surface rather than a rectangle placed on a page; and `themes.ts`
+ * states that blur over a flat background does not show, which is what sits
  * behind this stack. A pass per frame that shows nothing is decoration claiming a
  * material. `docs/ARCHITECTURE.md` carries the whole argument.
  */
@@ -48,12 +48,12 @@ import { Shortcut } from "../../components/Shortcut";
 import { BackgroundTasks, InspectorToggle, Readouts, ReturnLink } from "./Readouts";
 import { DefaultAgentChip } from "./DefaultAgentChip";
 import { useKeymap, useWorkspace } from "../../lib/store";
-import { Button } from "../../design/glow/Button";
-import { IconChevron } from "../../design/glow/icons";
+import { ChevronDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Composer } from "./Composer";
 import { Dock } from "./Dock";
 import { ThreadsColumn } from "./ThreadsColumn";
-import { useTerminalSurface } from "./useTerminalSurface";
+import { isInFront, useTerminalSurface, type TerminalSurfaceProps } from "./useTerminalSurface";
 
 /** What a pane's header asks of the workspace: the actions the keymap's chords run. */
 const PANE_CHROME: PaneChrome = {
@@ -65,7 +65,8 @@ const PANE_CHROME: PaneChrome = {
   readouts: (paneId) => <Readouts paneId={paneId} />,
 };
 
-export function TerminalSurface({ visible }: { visible: boolean }) {
+export function TerminalSurface(props: TerminalSurfaceProps) {
+  const front = isInFront(props);
   const s = useWorkspace();
   const layout = useTerminalSurface();
   const keymap = useKeymap();
@@ -75,29 +76,24 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
 
   // App.tsx's pane-tree block, carried here unchanged: phase 2d rebuilds the well and owns it.
   const everShown = useRef(new Set<string>());
-  if (visible && s.activeTabId) everShown.current.add(s.activeTabId);
+  if (front && s.activeTabId) everShown.current.add(s.activeTabId);
   // A closed tab's id is never coming back: pane and tab ids are generated per run.
   for (const id of everShown.current) {
     if (!s.tabs.some((tab) => tab.id === id)) everShown.current.delete(id);
   }
 
   const panes = (
+    // Stretch, not centre: centring leaves the divider colour showing as bands above and
+    // below each pane.
+    // The divider colour is painted inline so a test that walks the stack behind the well can
+    // measure it: jsdom applies no stylesheet, and a class here would paint nothing to it.
     <div
-      className="grow"
-      style={{
-        display: "flex",
-        // Stretch, not centre: centring leaves the divider colour showing as bands above
-        // and below each pane.
-        alignItems: "stretch",
-        minHeight: 0,
-        minWidth: 0,
-        background: "var(--tervin-line)",
-        position: "relative",
-      }}
+      className="tv relative flex min-h-0 min-w-0 flex-1 items-stretch"
+      style={{ background: "var(--border)" }}
     >
       {s.searchOpen && <SearchOverlay paneId={activeTab?.activePaneId ?? null} />}
       {!activeTab?.root && (
-        <div className="empty">
+        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">
           {/* The chord is the useful half of this sentence, so it is read from the binding
               rather than written here. Unbound, the sentence says where the action still
               is instead of naming a key that does nothing. */}
@@ -108,11 +104,11 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
       )}
       {s.tabs.map((tab) => {
         if (!tab.root || !everShown.current.has(tab.id)) return null;
-        const shown = visible && tab.id === s.activeTabId;
+        const shown = front && tab.id === s.activeTabId;
         return (
           <div
             key={tab.id}
-            style={{ display: shown ? "flex" : "none", flex: 1, minWidth: 0, minHeight: 0 }}
+            className={`min-h-0 min-w-0 flex-1 ${shown ? "flex" : "hidden"}`}
           >
             <PaneTree
               node={tab.root}
@@ -140,9 +136,8 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   // column is four boxes with no fifth.
   const well = (
     <div
-      className="col grow"
+      className="tv flex min-h-0 min-w-0 flex-1 flex-col items-stretch"
       data-testid="terminal-stack"
-      style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
     >
       {panes}
     </div>
@@ -165,17 +160,18 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   const threadsToggle = (
     <Button
       variant="ghost"
-      size="band"
-      testId="terminal-threads-toggle"
-      label={layout.threadsLabel}
-      pressed={layout.threadsOpen}
+      size="icon-xs"
+      data-testid="terminal-threads-toggle"
+      aria-label={layout.threadsLabel}
+      aria-pressed={layout.threadsOpen}
       onClick={layout.toggleThreads}
     >
-      {/* The library's own chevron, turned to point where the press sends the
-          column. A typed guillemet would be a second glyph inside the interface face
-          with nothing saying which typeface draws it. */}
-      <IconChevron
-        style={{ transform: layout.threadsOpen ? "rotate(90deg)" : "rotate(-90deg)" }}
+      {/* A chevron turned to point where the press sends the column. A typed guillemet
+          would be a second glyph inside the interface face with nothing saying which
+          typeface draws it. */}
+      <ChevronDown
+        aria-hidden
+        className={layout.threadsOpen ? "rotate-90" : "-rotate-90"}
       />
     </Button>
   );
@@ -183,15 +179,13 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   const dockToggle = (
     <Button
       variant="ghost"
-      size="band"
-      testId="terminal-dock-toggle"
-      label={layout.dockLabel}
-      pressed={layout.dockOpen}
+      size="icon-xs"
+      data-testid="terminal-dock-toggle"
+      aria-label={layout.dockLabel}
+      aria-pressed={layout.dockOpen}
       onClick={layout.toggleDock}
     >
-      <IconChevron
-        style={{ transform: layout.dockOpen ? "rotate(-90deg)" : "rotate(90deg)" }}
-      />
+      <ChevronDown aria-hidden className={layout.dockOpen ? "-rotate-90" : "rotate-90"} />
     </Button>
   );
 
@@ -210,14 +204,15 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   // controls that reopen a closed column. The default — tabs on top — gains nothing.
   const band = (
     <div
-      className={
+      // Height, ground and rule are `design/tervin/terminal.css`'s; the row itself is here.
+      className={`tv flex min-w-0 flex-none items-center ${
         tabBarPosition === "bottom" ? "terminal-band terminal-band-below" : "terminal-band"
-      }
+      }`}
     >
       {threadsToggle}
       {/* A drag handle for the window where the strip is empty: the sidebar's head is the
           other one, and the top bar that used to carry it is gone. */}
-      <div className="terminal-band-strip" data-tauri-drag-region>
+      <div className="terminal-band-strip flex min-w-0 flex-[1_1_0] *:w-full *:min-w-0" data-tauri-drag-region>
         {tabsVertical ? null : <TabStrip />}
       </div>
       {/* The status bar's three things that are not about one pane, at the band's right end
@@ -237,7 +232,7 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   const withTabs = !tabsVertical ? (
     well
   ) : (
-    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+    <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
       {tabBarPosition === "left" ? (
         <>
           <TabStrip />
@@ -257,7 +252,7 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   // shrink, which a `min-height: auto` default would refuse the moment a run of output made
   // the panes taller than the window.
   const centre = (
-    <div className="col grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+    <div className="tv flex min-h-0 min-w-0 flex-1 flex-col items-stretch">
       {tabBarPosition !== "bottom" && band}
       {withTabs}
       {tabBarPosition === "bottom" && band}
@@ -268,7 +263,7 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
   const middle = !explorerVisible ? (
     centre
   ) : (
-    <div className="row grow" style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}>
+    <div className="tv flex min-h-0 min-w-0 flex-1 items-stretch">
       {explorerSide === "left" ? (
         <>
           <ExplorerColumn where="terminal" />
@@ -283,26 +278,18 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
     </div>
   );
 
-  // `terminal-columns` is `gap: 0` over `.row`'s 8, and it is the other half of the
-  // gutter: the three columns abut, each boundary drawn by the rule its neighbour carries
-  // — the Threads column's `border-right` and the dock's `border-left` — which is the
-  // design's `grid-template-columns: 280px 1fr` with a ruled edge rather than a space.
+  // The three columns abut with no gap, each boundary drawn by the rule its neighbour
+  // carries (the Threads column's right border and the dock's left border): the design's
+  // `grid-template-columns: 280px 1fr` with a ruled edge rather than a space.
+  // `terminal-columns` and `terminal-dock` stay as names for what finds these two boxes.
   return (
     <PaneChromeContext.Provider value={PANE_CHROME}>
-      <div
-        className="row grow terminal-columns"
-        style={{ minWidth: 0, minHeight: 0, alignItems: "stretch" }}
-      >
+      <div className="terminal-columns tv flex min-h-0 min-w-0 flex-1 items-stretch gap-0">
         {layout.threadsOpen && (
           <div
             data-testid="terminal-threads"
-            style={{
-              width: layout.threadsWidth,
-              flex: "none",
-              minHeight: 0,
-              display: "flex",
-              borderRight: "1px solid var(--tervin-line)",
-            }}
+            className="tv flex min-h-0 flex-none border-r"
+            style={{ width: layout.threadsWidth }}
           >
             <ThreadsColumn />
           </div>
@@ -315,7 +302,7 @@ export function TerminalSurface({ visible }: { visible: boolean }) {
         {layout.dockOpen && (
           <div
             data-testid="terminal-dock"
-            className="terminal-dock"
+            className="terminal-dock tv flex min-h-0 flex-none border-l bg-card"
             style={{ width: layout.dockWidth }}
           >
             <Dock />

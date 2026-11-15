@@ -9,6 +9,7 @@
 import { useKeymap, useWorkspace } from "../../lib/store";
 import { formatChord } from "../../lib/keymap";
 import { t } from "../../lib/strings";
+import { Kbd } from "@/components/ui/kbd";
 import { Group, SettingRow } from "./controls";
 
 /**
@@ -32,16 +33,16 @@ export function AboutSection() {
   const s = useWorkspace();
   const keymap = useKeymap();
   return (
-    <div className="col" style={{ gap: "var(--sp-4)" }}>
+    <div className="tv flex min-w-0 flex-col gap-4">
       <div>
-        <div className="section-title">Tervin</div>
-        <div className="meta">The agent-native terminal workspace.</div>
+        <div className="text-[15px] font-semibold">Tervin</div>
+        <div className="text-xs text-muted-foreground">The agent-native terminal workspace.</div>
         {/* Which build this is. A tree built from source has no installer receipt to
             read it off, so this line and the one in the application menu are the whole
             of the answer, and the question is asked whenever somebody is about to
             report something. */}
         {s.environment?.version && (
-          <div className="meta" data-testid="about-version">
+          <div className="text-xs text-muted-foreground" data-testid="about-version">
             Version {s.environment.version}
           </div>
         )}
@@ -51,7 +52,7 @@ export function AboutSection() {
           enumerates every outbound call in the Rust crates and asserts a real turn's body
           is exactly the prompt and its attachments. */}
       <Group label={t("settings.label.localFirst")} hint={t("settings.localFirst.hint")}>
-        <div className="meta col" style={{ gap: "var(--sp-0)" }}>
+        <div className="flex flex-col text-xs text-muted-foreground">
           <span>Workspace database, Blocks, events, and audit log are stored locally.</span>
           <span>No telemetry. No cloud sync. No account.</span>
           {/* The record, and not a count of it. An enumeration spelled out here is a
@@ -65,7 +66,7 @@ export function AboutSection() {
             with what it carries. An agent you run is a separate program and talks to its
             own provider.
           </span>
-          <span className="mono selectable">{s.environment?.home}/.local/share/tervin</span>
+          <span className="font-mono select-text">{s.environment?.home}/.local/share/tervin</span>
         </div>
       </Group>
       {/* Beside the version, which is where the question is asked: a reader who has just
@@ -91,7 +92,7 @@ export function AboutSection() {
         refused={t("settings.signature.refused")}
       />
       <Group label={t("settings.label.keyboard")} hint={t("settings.aboutKeyboard.hint")}>
-        <div className="meta" style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px var(--sp-3)" }}>
+        <div className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {ABOUT_SHORTCUTS.map((id) => {
             const binding = keymap.all().find((b) => b.id === id);
             // Absent when the action has been unbound, and the row goes with it. This
@@ -101,8 +102,8 @@ export function AboutSection() {
             // is worth having and is not worth maintaining twice.
             if (!binding) return null;
             return (
-              <div key={id} style={{ display: "contents" }}>
-                <kbd>{formatChord(binding.keys)}</kbd>
+              <div key={id} className="contents">
+                <Kbd>{formatChord(binding.keys)}</Kbd>
                 <span>{binding.label}</span>
               </div>
             );

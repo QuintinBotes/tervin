@@ -110,13 +110,13 @@ function press(dialog: HTMLElement, testId: string): void {
 /**
  * Choose one of the renderer's three options, by the word drawn on it.
  *
- * The row is Glow's `Segmented` since phase 2c, and a segment carries no test id: the
- * component addresses an option by the name it announces, which is what a reader picks it
- * by. `Automatic` is the third, and it is a choice like the other two rather than the
- * absence of one.
+ * The row is a stock `ToggleGroup` since spec 048's phase 7, and an item carries no test
+ * id: the component addresses an option by the name it announces, which is what a reader
+ * picks it by. `Automatic` is the third, and it is a choice like the other two rather than
+ * the absence of one.
  */
 function pin(dialog: HTMLElement, label: string): void {
-  const option = [...dialog.querySelectorAll('[role="tab"]')].find(
+  const option = [...dialog.querySelectorAll('[data-slot="toggle-group-item"]')].find(
     (el) => el.textContent === label,
   );
   if (!option) throw new Error(`Settings offers no ${label} renderer`);

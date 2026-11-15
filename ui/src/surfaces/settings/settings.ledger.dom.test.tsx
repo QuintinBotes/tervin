@@ -174,13 +174,13 @@ describe("the whole-ledger export that does not exist", () => {
     // oversight rather than as a route nobody has built.
     expect(control.disabled).toBe(true);
 
-    // The reason is text beside the control and not a tooltip on it, which is Glow's rule
+    // The reason is text beside the control and not a tooltip on it, which is the rule
     // for every disabled control and is this product's own reason for having one: a
     // browser dispatches no pointer events to a disabled control, so a `title` alone is no
     // indication at all to touch, to keyboard, or to anyone not hovering. The claim is
     // unchanged and the element it is read off has moved.
     expect(control.getAttribute("title")).toBeNull();
-    const reason = view.getByTestId("ledger-export").querySelector(".glow-reason")!;
+    const reason = view.getByTestId("ledger-export").querySelector('[data-slot="disabled-reason"]')!;
     expect(reason.textContent).toBe(
       "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs.",
     );

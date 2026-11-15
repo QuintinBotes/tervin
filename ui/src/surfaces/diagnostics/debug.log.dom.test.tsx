@@ -174,7 +174,7 @@ async function aPaneWithASession(): Promise<void> {
 }
 
 describe("the log the Debug surface draws", () => {
-  it("composes_counted_filters_and_the_log_from_glow_controls_and_a_real_table", async () => {
+  it("composes_counted_filters_and_the_log_from_stock_controls_and_a_real_table", async () => {
     await mountApp();
     await emit("thread://event", event({ payload: { type: "thread.failed" } }));
     act(() => useWorkspace.getState().setSurface("diagnostics"));
@@ -183,15 +183,15 @@ describe("the log the Debug surface draws", () => {
     // here, on an event or a filter; this one asserts on the first draw and has to say so.
     await waitFor(() => expect(document.querySelector('[data-testid="debug-surface"]')).not.toBeNull());
     const surface = document.querySelector('[data-testid="debug-surface"]')!;
-    expect(word("All")!.className).toContain("glow-chip is-filter");
-    expect(word("All")!.querySelector(".glow-chip-badge")!.textContent).toBe("1");
-    expect(word("error")!.querySelector(".glow-chip-badge")!.textContent).toBe("1");
-    expect(word("warning")!.querySelector(".glow-chip-badge")!.textContent).toBe("0");
-    expect(field().className).toBe("glow-field");
-    expect(surface.querySelectorAll('[data-testid="debug-lines"] table.glow-table')).toHaveLength(1);
+    expect(word("All")!.getAttribute("data-slot")).toBe("filter-chip");
+    expect(word("All")!.querySelector('[data-slot="badge"]')!.textContent).toBe("1");
+    expect(word("error")!.querySelector('[data-slot="badge"]')!.textContent).toBe("1");
+    expect(word("warning")!.querySelector('[data-slot="badge"]')!.textContent).toBe("0");
+    expect(field().getAttribute("data-slot")).toBe("input");
+    expect(surface.querySelectorAll('[data-testid="debug-lines"] table')).toHaveLength(1);
     expect(surface.querySelectorAll('[data-testid="debug-lines"] th[scope="col"]')).toHaveLength(5);
-    expect(surface.querySelectorAll('[data-testid="debug-lines"] tbody tr.glow-row')).toHaveLength(1);
-    expect(surface.querySelector(".btn, select, input:not(.glow-field)")).toBeNull();
+    expect(surface.querySelectorAll('[data-testid="debug-lines"] tbody tr')).toHaveLength(1);
+    expect(surface.querySelector('.btn, select, input:not([data-slot="input"])')).toBeNull();
   });
 
   it("shows_an_agent_event_and_a_pane_exit_side_by_side_which_is_the_point_of_the_feed", async () => {
@@ -229,13 +229,13 @@ describe("the log the Debug surface draws", () => {
     act(() => useWorkspace.getState().setSurface("diagnostics"));
 
     expect(names()).toEqual(["runtime.unclassified"]);
-    // Uppercase is the treatment and not the string. A row whose name had been
-    // upper-cased in TypeScript would be a kind nobody can grep the Rust for.
+    // The string is the kind, as sent. A row whose name had been re-cased in TypeScript
+    // would be a kind nobody can grep the Rust for.
     const cell = document.querySelector<HTMLElement>('[data-testid="debug-event"]')!;
-    expect(cell.style.textTransform).toBe("uppercase");
+    expect(cell.textContent).toBe("runtime.unclassified");
     // And the whole line is on the row, because the column clips: an event name ending
     // in an ellipsis with nowhere to read the rest is a name the surface did not give.
-    const row = document.querySelector('[data-testid="debug-lines"] tbody .glow-row')!;
+    const row = document.querySelector('[data-testid="debug-lines"] tbody tr')!;
     expect(row.querySelector("[title]")!.getAttribute("title")).toContain("runtime.unclassified");
   });
 
@@ -451,16 +451,16 @@ describe("the log the Debug surface draws", () => {
     await emit("thread://event", event({ id: "e3", payload: { type: "command.started" } }));
     act(() => useWorkspace.getState().setSurface("diagnostics"));
 
-    const rows = [...document.querySelectorAll('[data-testid="debug-lines"] tbody .glow-row')];
+    const rows = [...document.querySelectorAll('[data-testid="debug-lines"] tbody tr')];
     const said = rows.map(
-      (row) => row.querySelector('.glow-pill')?.textContent ?? null,
+      (row) => row.querySelector('[data-testid="debug-severity"]')?.textContent ?? null,
     );
     expect(said).toEqual(["error", "warning", "info"]);
 
     // Recorded severities carry words, including info, and never acquire live motion.
-    const pills = rows.map((row) => row.querySelector(".glow-pill")!);
-    expect(pills.map((pill) => pill.className)).toEqual([
-      "glow-pill is-failed", "glow-pill is-clarifying", "glow-pill is-draft",
+    const pills = rows.map((row) => row.querySelector('[data-testid="debug-severity"]')!);
+    expect(pills.map((pill) => pill.getAttribute("data-state"))).toEqual([
+      "failed", "clarifying", "draft",
     ]);
     expect(pills.every((pill) => !pill.hasAttribute("data-live"))).toBe(true);
   });

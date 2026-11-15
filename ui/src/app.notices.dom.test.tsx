@@ -206,35 +206,31 @@ describe("a notice on the rail", () => {
  * wrong here is a rule losing a declaration, and the rule is where that shows.
  */
 describe("the toast host's own bound", () => {
-  /** The shipped stylesheet, found from either root the suite is run from. */
-  function baseCss(): string {
-    for (const candidate of ["ui/src/design/base.css", "src/design/base.css"]) {
+  /** The host's own source, whose classes are the bound since spec 048 phase 7. */
+  function hostSource(): string {
+    for (const candidate of ["ui/src/shell/ToastHost.tsx", "src/shell/ToastHost.tsx"]) {
       const path = resolve(process.cwd(), candidate);
       if (existsSync(path)) return readFileSync(path, "utf8");
     }
-    throw new Error(`base.css was not found from ${process.cwd()}`);
+    throw new Error(`ToastHost.tsx was not found from ${process.cwd()}`);
   }
 
   it("scrolls_past_a_quarter_of_the_window_rather_than_growing_off_the_top_of_it", () => {
-    const rule = /\n\.toast-host\s*\{([^}]*)\}/.exec(
-      baseCss().replace(/\/\*[\s\S]*?\*\//g, ""),
-    );
-    expect(rule, "base.css declares no .toast-host").not.toBeNull();
-    const body = rule![1]!;
+    const host = /className="([^"]*)"\s*data-testid="toast-host"/.exec(hostSource());
+    expect(host, "the toast host's classes were not found").not.toBeNull();
+    const classes = host![1]!.split(/\s+/);
 
     // The rail's own number, moved rather than re-chosen: about six rows at this line
     // height, which is more than Tervin raises at once outside a pile-up and leaves the
     // terminal the larger part of the screen.
-    expect(body, "the toast host grows without a bound").toContain("max-height: 25vh");
-    expect(body, "the toast host clips its overflow instead of scrolling it").toContain(
-      "overflow-y: auto",
-    );
+    expect(classes, "the toast host grows without a bound").toContain("max-h-[25vh]");
+    expect(classes, "the toast host clips its overflow instead of scrolling it").toContain("overflow-y-auto");
     // And the axis nothing moves along is named, so the stack does not acquire a horizontal
     // scrollbar the moment the vertical one exists.
-    expect(body).toContain("overflow-x: hidden");
+    expect(classes).toContain("overflow-x-hidden");
     // Anchored on the bottom edge, which is what makes the two above load-bearing rather
     // than tidy: unbounded, this column grows towards the top of the window.
-    expect(body).toContain("bottom: var(--sp-8)");
+    expect(classes).toContain("bottom-8");
   });
 
   it("draws_the_newest_sentence_nearest_the_edge_the_stack_is_anchored_on", () => {
@@ -244,7 +240,7 @@ describe("the toast host's own bound", () => {
     // bound it would be the *new* sentence that went out of sight.
     hostWith("First.", "Second.");
     const drawn = [...screen.getAllByTestId("notice")].map(
-      (row) => row.querySelector(".glow-toast-text")?.textContent ?? "",
+      (row) => row.querySelector('[data-slot="toast-text"]')?.textContent ?? "",
     );
     expect(drawn).toEqual(["First.", "Second."]);
   });

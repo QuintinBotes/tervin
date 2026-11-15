@@ -33,7 +33,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { REDRAWN_FOLDERS } from "../design/redrawn";
+import { isRedrawn } from "../design/redrawn";
 import { installBrowserGaps, mountApp, resetWorkspace, setWindowWidth } from "../app.harness";
 import { SURFACES as DOCK_SURFACES } from "../App";
 import type * as api from "../lib/api";
@@ -773,6 +773,17 @@ describe("what a screen reader can reach in the workspace", () => {
  * them. Those are the two halves of `aria-modal`, and a list that covered one and not
  * the other would be the same defect this file exists to catch, one attribute along.
  */
+/**
+ * The card an overlay draws: the old shared surface, the stock dialog, the command
+ * dialog the pickers are built on, and the two anchored popups that are not dialogs (the
+ * find bar and the completion menu), each found by what it is.
+ */
+const OVERLAY_CARD =
+  '.overlay-surface, [data-slot="dialog-content"], [data-slot="command-dialog"], ' +
+  '[role="search"], [data-testid="completion-menu"], ' +
+  // The approval sheet keeps its own scrim (it takes no Escape) around the new card.
+  '[data-testid="approval-sheet-card"]';
+
 const OVERLAYS: Array<[component: string, name: string, open: () => void]> = [
   ["CommandPalette", "the command palette", () => useWorkspace.setState({ paletteOpen: true })],
   ["UniversalSearch", "universal search", () => useWorkspace.setState({ universalSearchOpen: true })],
@@ -876,7 +887,7 @@ describe("what a screen reader can reach in an overlay", () => {
       // The dialog itself, before anything is claimed about what is inside it. Without
       // this a flag that stopped opening anything would sweep an empty node list and
       // report a clean surface.
-      const cards = document.querySelectorAll<HTMLElement>(".overlay-surface");
+      const cards = document.querySelectorAll<HTMLElement>(OVERLAY_CARD);
       expect(cards.length, `${name} drew no overlay surface`).toBeGreaterThan(0);
 
       for (const card of cards) {
@@ -947,11 +958,19 @@ describe("what a screen reader can reach in an overlay", () => {
     // overlay, and a claim about names that quietly became a claim about somewhere else.
     //
     // Or the stock dialog, which the command palette is drawn on since spec 048 phase 2:
-    // it wears neither class and is a dialog all the same.
+    // it wears neither class and is a dialog all the same. A phase 7 overlay that kept its
+    // own elements draws the new scrim, `bg-scrim`, in place of `.overlay-scrim`.
     const drawsACard = (source: string) =>
-      /className="[^"]*overlay-(?:scrim|surface)|<CommandDialog\b/.test(source);
+      /className="[^"]*(?:overlay-(?:scrim|surface)|\bbg-scrim\b)|<CommandDialog\b|<Dialog\b|role="search"\s+className="tv absolute|data-testid="completion-menu"|data-testid="approval-sheet"/.test(source);
 
-    const dialogs = new Set(rendered.filter((c) => drawsACard(sourceOf(c))));
+    // Surfaces that own a dialog of their own, opened from inside the surface and not by a
+    // workspace flag, so there is no store state for a row of this list to set. The Board's
+    // delete confirmation is the one: `surfaces/board/board.dom.test.tsx` drives it, and
+    // Escape, Tab containment and the focus return are the stock dialog's.
+    const SURFACE_LOCAL = new Set(["BoardSurface"]);
+    const dialogs = new Set(
+      rendered.filter((c) => !SURFACE_LOCAL.has(c) && drawsACard(sourceOf(c))),
+    );
     const covered = new Set(OVERLAYS.map(([component]) => component));
 
     expect([...dialogs].filter((d) => !covered.has(d)).sort()).toEqual([]);
@@ -1162,7 +1181,7 @@ describe("the keyboard inside an overlay", () => {
     it(`${name.replace(/[^a-z]+/gi, "_")}_says_which_kind_of_overlay_it_is_instead`, async () => {
       await openOnly(open);
       expect(modals(), `${name} is in the not-a-dialog table and drew a modal dialog`).toEqual([]);
-      const card = document.querySelector<HTMLElement>(".overlay-surface");
+      const card = document.querySelector<HTMLElement>(OVERLAY_CARD);
       expect(card, `${name} drew no overlay surface`).not.toBeNull();
       // The card's own role, or the first one inside it. The completion menu is the
       // case that argues for reading the card first: it is a `group` holding a
@@ -1533,7 +1552,7 @@ describe("the focus ring", () => {
       // from `--ring` with `focus-visible:` classes, which is that system's one answer
       // rather than a component's own, and what this scan finds there is a button variant
       // *named* `outline`, not a declaration.
-      if (REDRAWN_FOLDERS.some((folder) => path.startsWith(`${folder}/`))) continue;
+      if (isRedrawn(path)) continue;
       text.split("\n").forEach((line, i) => {
         const code = line.trim();
         if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;

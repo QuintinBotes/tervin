@@ -156,12 +156,13 @@ describe("the card", () => {
   it("offers_the_cards_actions_with_start_agent_run_available", async () => {
     const view = await open([card("a", "backlog")]);
     const trigger = view.container.querySelector<HTMLButtonElement>(
-      '[data-testid="board-card-a"] .glow-kebab-trigger',
+      '[data-testid="board-card-a"] [data-slot="row-menu-trigger"]',
     )!;
     expect(trigger.getAttribute("aria-label")).toBe("Task actions");
     fireEvent.click(trigger);
-    const sheet = view.container.querySelector('[role="menu"]')!;
-    const refused = [...sheet.querySelectorAll("button")].filter((b) => b.disabled);
+    // Base UI portals the sheet to the body; a refused row is `data-disabled`.
+    const sheet = document.querySelector('[role="menu"]')!;
+    const refused = [...sheet.querySelectorAll('[role="menuitem"]')].filter((b) => b.hasAttribute("data-disabled"));
     expect(refused).toEqual([]);
     expect(sheet.textContent).toContain("Start agent run");
   });
@@ -388,21 +389,28 @@ describe("the board reads the pointer gesture", () => {
     dragBoxes();
     const wrapper = screen.getByTestId("board-card-a");
     const source = wrapper.querySelector<HTMLElement>("[data-card-body]")!;
-    const trigger = screen.getByTestId("board-card-b").querySelector<HTMLElement>(".glow-kebab-trigger")!;
+    const trigger = screen.getByTestId("board-card-b").querySelector<HTMLElement>('[data-slot="row-menu-trigger"]')!;
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     expect(screen.getByRole("menu")).toBeTruthy();
-    expect(screen.getByRole("menu").contains(document.activeElement), "the open menu must own focus before pickup").toBe(true);
+    // Base UI moves focus into the sheet after it has drawn it.
+    await waitFor(() =>
+      expect(screen.getByRole("menu").contains(document.activeElement), "the open menu must own focus before pickup").toBe(true),
+    );
     boardPointer("pointerdown", 150, source);
     boardPointer("pointermove", 153);
     expect(wrapper.hasAttribute("data-dragging")).toBe(false);
-    expect(screen.queryByRole("menu")).not.toBeNull();
+    // The stock menu (spec 048 phase 7) closes on the press outside it, the platform's rule,
+    // where the Glow one waited for the press to become a drag. Either way it is gone by pickup.
+    expect(screen.queryByRole("menu")).toBeNull();
     boardPointer("pointermove", 50);
     expect(wrapper.dataset.dragging).toBe("true");
     expect(screen.queryByRole("menu")).toBeNull();
-    expect(document.activeElement, "closing the focused menu must return focus to its surviving trigger").toBe(trigger);
+    await waitFor(() =>
+      expect(document.activeElement, "closing the focused menu must return focus to its surviving trigger").toBe(trigger),
+    );
     expect(source.tabIndex).toBe(0);
     expect(source.getAttribute("aria-disabled")).toBeNull();
-    expect(wrapper.querySelector(".glow-kebab-trigger")).not.toBeNull();
+    expect(wrapper.querySelector('[data-slot="row-menu-trigger"]')).not.toBeNull();
     expect(wrapper.closest("[data-column-id]")!.getAttribute("data-column-id")).toBe("in_progress");
     expect(screen.getByTestId("board-column-backlog").dataset.dropHot).toBe("true");
     boardPointer("pointermove", 350);
@@ -418,7 +426,7 @@ describe("the board reads the pointer gesture", () => {
       fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
       const source = screen.getByTestId("board-card-a").querySelector<HTMLElement>("[data-card-body]")!;
       const focused = focusOn === "card" ? source
-        : screen.getByTestId("board-card-c").querySelector<HTMLElement>(".glow-kebab-trigger")!;
+        : screen.getByTestId("board-card-c").querySelector<HTMLElement>('[data-slot="row-menu-trigger"]')!;
       boardPointer("pointerdown", 150, source);
       focused.focus();
       expect(document.activeElement).toBe(focused);
@@ -466,7 +474,7 @@ describe("the board reads the pointer gesture", () => {
     await open([card("a", "in_progress")]);
     dragBoxes();
     const wrapper = screen.getByTestId("board-card-a");
-    const glyph = wrapper.querySelector(".glow-kebab-trigger")!.firstElementChild;
+    const glyph = wrapper.querySelector('[data-slot="row-menu-trigger"]')!.firstElementChild;
     expect(glyph, "the kebab test must press a child of the button").not.toBeNull();
     boardPointer("pointerdown", 150, glyph!);
     boardPointer("pointermove", 50);
@@ -493,9 +501,11 @@ describe("the board reads the pointer gesture", () => {
     const wrapper = screen.getByTestId("board-card-a");
     // A second card's menu can request a refresh while this press is still a click.
     const copy = vi.spyOn(api, "taskCreate").mockResolvedValue(card("copy", "backlog"));
-    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
     vi.mocked(api.taskList).mockResolvedValue([card("a", "blocked"), card("b", "backlog")]);
     boardPointer("pointerdown", 150, wrapper.querySelector("[data-card-body]")!);
+    // Opened after the press: a stock menu closes on a press outside it, which the Glow
+    // one did not, and the claim is about a refresh arriving while the press is held.
+    fireEvent.click(screen.getByTestId("board-card-b").querySelector("button")!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Duplicate" }));
     await waitFor(() => expect(copy).toHaveBeenCalled());
     await waitFor(() => expect(wrapper.dataset.taskStatus).toBe("blocked"));
@@ -508,7 +518,7 @@ describe("the board reads the pointer gesture", () => {
 describe("the two nothings a board can be", () => {
   it("points_an_empty_board_at_the_surface_that_fills_it", async () => {
     const view = await open([]);
-    const empty = view.container.querySelector('[data-testid="board-empty"] .empty')!;
+    const empty = view.container.querySelector('[data-testid="board-empty"] [data-slot="empty"]')!;
     expect(empty.textContent).toContain("Nothing on the board yet");
     // One route, and it is a real one: approving a plan under Specs is how cards arrive
     // on this board, which is the only way in that this tree actually has. A control and
@@ -529,7 +539,7 @@ describe("the two nothings a board can be", () => {
       expect(view.container.querySelector('[data-testid="board-unreadable"]')).not.toBeNull(),
     );
 
-    const empty = view.container.querySelector('[data-testid="board-unreadable"] .empty')!;
+    const empty = view.container.querySelector('[data-testid="board-unreadable"] [data-slot="empty"]')!;
     expect(empty.textContent).toContain("The board could not be read");
     expect(empty.textContent).toContain("board.db is locked");
     expect(view.container.querySelector('[data-testid="board-empty"]')).toBeNull();
@@ -543,14 +553,16 @@ describe("the two nothings a board can be", () => {
 function openMenu(view: ReturnType<typeof render>, cardId: string): void {
   fireEvent.click(
     view.container.querySelector<HTMLButtonElement>(
-      `[data-testid="board-card-${cardId}"] .glow-kebab-trigger`,
+      `[data-testid="board-card-${cardId}"] [data-slot="row-menu-trigger"]`,
     )!,
   );
 }
 
 /** Choose a row in the open menu by the words on it. */
 function pick(view: ReturnType<typeof render>, label: string): void {
-  const row = [...view.container.querySelectorAll<HTMLButtonElement>('[role="menu"] button')]
+  void view;
+  // The menu is portalled to the body by Base UI.
+  const row = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')]
     .find((button) => button.textContent === label);
   expect(row, `no menu row reads "${label}"`).toBeDefined();
   fireEvent.click(row!);
@@ -565,7 +577,7 @@ function choose(view: ReturnType<typeof render>, cardId: string, label: string):
 /** The kebab trigger on one card, which is where the keyboard belongs after a removal. */
 function trigger(view: ReturnType<typeof render>, cardId: string): HTMLElement {
   return view.container.querySelector<HTMLElement>(
-    `[data-testid="board-card-${cardId}"] .glow-kebab-trigger`,
+    `[data-testid="board-card-${cardId}"] [data-slot="row-menu-trigger"]`,
   )!;
 }
 
@@ -585,7 +597,7 @@ describe("deleting a card asks first", () => {
 
     choose(view, "a", "Delete");
 
-    const dialog = view.container.querySelector('[role="dialog"]')!;
+    const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("TERV-a");
     expect(dialog.textContent).toContain("2 acceptance criteria");
     expect(dialog.textContent).toContain("Its Ledger rows are sealed and stay.");
@@ -601,7 +613,7 @@ describe("deleting a card asks first", () => {
 
     choose(view, "a", "Delete");
     fireEvent.click(
-      [...view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
         (button) => button.textContent === "Keep it",
       )!,
     );
@@ -618,12 +630,14 @@ describe("deleting a card asks first", () => {
     const view = await open([card("a", "backlog")]);
     choose(view, "a", "Delete");
 
+    // The dialog is portaled out of the surface, so it is read from the document. The
+    // primary variant is the one that fills with `bg-primary`; the ghost one does not.
     const footer = [
-      ...view.container.querySelectorAll<HTMLButtonElement>(".glow-modal-footer button"),
+      ...document.querySelectorAll<HTMLButtonElement>('[data-slot="dialog-footer"] button'),
     ];
-    const primary = footer.filter((button) => button.className.includes("is-primary"));
-    expect(primary.map((button) => button.textContent)).toEqual(["Keep it"]);
-    expect(view.getByTestId("board-delete-confirm").className).toContain("is-ghost");
+    const filled = (button: HTMLElement) => button.className.split(/\s+/).includes("bg-primary");
+    expect(footer.filter(filled).map((button) => button.textContent)).toEqual(["Keep it"]);
+    expect(filled(view.getByTestId("board-delete-confirm"))).toBe(false);
   });
 
   it("deletes_only_once_the_confirmation_is_answered_yes", async () => {
@@ -738,7 +752,7 @@ describe("focus when a removal and a dialog overlap", () => {
     pick(view, "Archive");
     // The archive is in flight. Now open C's confirmation.
     choose(view, "c", "Delete");
-    expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
 
     await act(async () => {
       gate.resolve(card("a", "backlog"));
@@ -748,13 +762,13 @@ describe("focus when a removal and a dialog overlap", () => {
     // A is gone, the dialog is still up, and the keyboard has not been sent to a control
     // behind it.
     expect(view.container.querySelector('[data-testid="board-card-a"]')).toBeNull();
-    expect(view.container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.activeElement).not.toBe(trigger(view, "b"));
 
     // Cancelling gives the request its turn, re-resolved against the board as it is now.
     await act(async () => {
       fireEvent.click(
-        [...view.container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+        [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
           (button) => button.textContent === "Keep it",
         )!,
       );
@@ -767,7 +781,7 @@ describe("focus when a removal and a dialog overlap", () => {
     // card this surface had just chosen. Waiting for the dialog to leave the tree is waiting
     // for exactly that timer rather than for a duration guessed here.
     await waitFor(() =>
-      expect(view.container.querySelector('[role="dialog"]')).toBeNull(),
+      expect(document.querySelector('[role="dialog"]')).toBeNull(),
     );
     expect(document.activeElement).toBe(trigger(view, "b"));
   });
@@ -867,7 +881,7 @@ describe("focus when a removal and a dialog overlap", () => {
   });
 
   it("returns_the_keyboard_to_the_trigger_that_opened_a_cancelled_confirmation", async () => {
-    // `Modal` focuses its own card in a passive effect, and React runs a child's effects
+    // The dialog moves focus into itself after it mounts, and React runs a child's effects
     // before its parent's, so reading `document.activeElement` in a parent effect recorded
     // the dialog. Cancelling then returned focus to a node being removed and it landed on
     // `document.body` with the Task still there.
@@ -875,9 +889,11 @@ describe("focus when a removal and a dialog overlap", () => {
     const view = await open([card("a", "backlog"), card("b", "backlog")]);
 
     choose(view, "a", "Delete");
-    const dialog = view.container.querySelector('[role="dialog"]')!;
-    expect(dialog.contains(document.activeElement), "the dialog never took the keyboard")
-      .toBe(true);
+    const dialog = document.querySelector('[role="dialog"]')!;
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement), "the dialog never took the keyboard")
+        .toBe(true),
+    );
 
     await act(async () => {
       fireEvent.click(
@@ -886,8 +902,8 @@ describe("focus when a removal and a dialog overlap", () => {
         )!,
       );
     });
-    // `Modal` returns focus when the exit finishes rather than when `open` flips, so the
-    // wait is the animation it declares rather than a guess.
+    // The dialog returns focus (`finalFocus`) when the exit finishes rather than when
+    // `open` flips, so the wait is for the exit rather than a guess.
     await waitFor(() => expect(document.activeElement).toBe(trigger(view, "a")));
     expect(view.container.querySelector('[data-testid="board-card-a"]')).not.toBeNull();
   });
@@ -906,8 +922,8 @@ describe("launch consent from the Board", () => {
       if (triggerKind === "menu") choose(view, "a", "Start agent run");
       else if (triggerKind === "chord" || triggerKind === "ctrl-chord") { source.focus(); fireEvent.keyDown(source, {key: "Enter", metaKey: triggerKind === "chord", ctrlKey: triggerKind === "ctrl-chord"}); }
       else { dragBoxes(); boardPointer("pointerdown", 50, source); boardPointer("pointermove", 150); boardPointer("pointerup", 150); }
-      expect(screen.getByRole("dialog", {name:"Start agent run"})).toBeTruthy();
-      expect(screen.getByTestId("board-surface").textContent).toContain("fetch");
+      // The dialog portals to the body, so its words are read off the dialog itself.
+      expect(screen.getByRole("dialog", {name:"Start agent run"}).textContent).toContain("fetch");
       expect(move).not.toHaveBeenCalled(); expect(launch).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", {name:"Cancel"}));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -981,11 +997,11 @@ it("a_partial_launch_error_refreshes_the_card_keeps_the_runtime_words_and_return
 it("a_review_task_cannot_be_archived_while_its_verdict_is_pending", async () => {
   const archive = vi.spyOn(api, "taskArchive");
   const view = await open([card("a", "in_review")]);
-  const trigger = view.container.querySelector<HTMLButtonElement>('[data-testid="board-card-a"] .glow-kebab-trigger')!;
+  const trigger = view.container.querySelector<HTMLButtonElement>('[data-testid="board-card-a"] [data-slot="row-menu-trigger"]')!;
   fireEvent.click(trigger);
   const menu = view.getByRole("menu");
-  const row = [...menu.querySelectorAll("button")].find((button) => button.textContent === "Archive")!;
-  expect(row.disabled).toBe(true);
+  const row = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((button) => button.textContent === "Archive")!;
+  expect(row.hasAttribute("data-disabled")).toBe(true);
   expect(menu.textContent).toContain("verdict bar");
   fireEvent.click(row);
   expect(archive).not.toHaveBeenCalled();

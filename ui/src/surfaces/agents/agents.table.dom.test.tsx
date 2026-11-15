@@ -105,7 +105,7 @@ describe("the controls a row of the agents table carries", () => {
       expect(controls.map((b) => b.textContent)).toContain("Open");
       // Stored records: nothing is running, so nothing is offered to stop.
       expect(row.querySelector('[data-testid="agents-stop"]')).toBeNull();
-      expect(row.querySelectorAll(".glow-kebab-trigger")).toHaveLength(1);
+      expect(row.querySelectorAll('[data-slot="row-menu-trigger"]')).toHaveLength(1);
     }
   });
 
@@ -117,9 +117,9 @@ describe("the controls a row of the agents table carries", () => {
     const view = render(<AgentsSurface />);
 
     act(() => {
-      fireEvent.click(view.container.querySelector(".glow-kebab-trigger")!);
+      fireEvent.click(view.container.querySelector('[data-slot="row-menu-trigger"]')!);
     });
-    const rows = [...view.container.querySelectorAll(".glow-kebab-row")].map(
+    const rows = [...document.querySelectorAll('[role="menuitem"]')].map(
       (row) => row.textContent ?? "",
     );
     expect(rows).not.toContain("Plan");
@@ -131,10 +131,10 @@ describe("the controls a row of the agents table carries", () => {
     useWorkspace.setState({ threads: { thr_deck: thread({ hasPlan: true }) } });
     const withPlan = render(<AgentsSurface />);
     act(() => {
-      fireEvent.click(withPlan.container.querySelector(".glow-kebab-trigger")!);
+      fireEvent.click(withPlan.container.querySelector('[data-slot="row-menu-trigger"]')!);
     });
     expect(
-      [...withPlan.container.querySelectorAll(".glow-kebab-row")].map((row) => row.textContent),
+      [...document.querySelectorAll('[role="menuitem"]')].map((row) => row.textContent),
     ).toContain("Plan");
   });
 });

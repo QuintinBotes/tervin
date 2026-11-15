@@ -46,6 +46,9 @@
  */
 
 import { useEffect } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import * as api from "../lib/api";
 import { useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
@@ -75,36 +78,38 @@ export function WorkspaceDirectory() {
   const enabled = dir?.consent.state === "given";
 
   return (
-    <div
-      className="overlay-scrim"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("workspace.label")}
-      onClick={close}
-      style={{ display: "grid", placeItems: "start center", paddingTop: "12vh", zIndex: 160 }}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="overlay-surface col"
-        style={{ width: "min(760px, 94vw)", maxHeight: "72vh" }}
+      <DialogContent
+        aria-label={t("workspace.label")}
+        aria-modal="true"
+        showCloseButton={false}
+        className="top-[12vh] flex max-h-[72vh] w-[760px] max-w-[94vw] translate-y-0 flex-col gap-0 overflow-hidden p-0 sm:max-w-[94vw]"
       >
-        <div className="panel-header">
-          <span className="label">{t("workspace.label")}</span>
-          <span className="meta truncate grow" title={dir?.project_root}>
+        <div className="flex h-10 flex-none items-center gap-2.5 border-b px-4">
+          <span className="text-xs font-medium text-muted-foreground">{t("workspace.label")}</span>
+          <span
+            className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground"
+            title={dir?.project_root}
+          >
             {dir
               ? t("workspace.header.at", { root: dir.project_root })
               : t("workspace.header.reading")}
           </span>
-          <button className="btn btn-xs btn-ghost" onClick={close}>
+          <Button variant="ghost" size="xs" onClick={close}>
             {t("workspace.close")}
-          </button>
+          </Button>
         </div>
 
-        <div className="grow" style={{ overflow: "auto", minHeight: 0 }}>
+        <div className="min-h-0 flex-1 overflow-auto">
           {!dir ? (
-            <div className="empty">Reading this project's .tervin/ directory…</div>
+            <div data-slot="empty" className={NOTE}>Reading this project's .tervin/ directory…</div>
           ) : !dir.present ? (
-            <div className="empty">
+            <div data-slot="empty" className={NOTE}>
               This project has no .tervin/ directory. One is a normal directory committed
               to the repository, holding workflows, notebooks, saved commands and launch
               configurations that everyone working on the repository gets.
@@ -114,7 +119,7 @@ export function WorkspaceDirectory() {
             // exists and holds nothing, so the sentence names what goes in it and where
             // each kind is written from — which is the difference between a directory
             // nobody has filled and one Tervin cannot read.
-            <div className="empty" data-testid="workspace-dir-empty">
+            <div data-slot="empty" className={NOTE} data-testid="workspace-dir-empty">
               This project has a .tervin/ directory and nothing in it yet. Workflows and
               triggers are files you commit to it; notebooks are written by{" "}
               <strong>New notebook</strong> on the Notebooks panel. Tervin reads this
@@ -137,30 +142,20 @@ export function WorkspaceDirectory() {
                 <div
                   key={problem.id}
                   data-testid="workspace-dir-trigger-problem"
-                  className="col"
-                  style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-6)" }}
+                  className={ROW}
                 >
-                  <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-                    <span className="truncate" style={{ minWidth: "12rem" }}>
-                      {problem.name}
-                    </span>
-                    <span className="meta truncate grow" style={{ minWidth: 0 }}>
-                      triggers.toml
-                    </span>
-                    <span
-                      className="tag tone-amber"
-                      title={t("workspace.tag.notRunning.why")}
-                    >
+                  <div className={LINE}>
+                    <span className={NAME}>{problem.name}</span>
+                    <span className={SUB}>triggers.toml</span>
+                    <Tag title={t("workspace.tag.notRunning.why")}>
                       {t("workspace.tag.notRunning")}
-                    </span>
+                    </Tag>
                   </div>
-                  <div className="meta selectable" style={{ textWrap: "pretty" }}>
-                    {problem.sentence}
-                  </div>
+                  <div className={SENTENCE}>{problem.sentence}</div>
                 </div>
               ))}
               {dir.truncated && (
-                <div className="meta" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+                <div className="px-6 py-2 text-xs text-muted-foreground">
                   {t("workspace.truncated")}
                 </div>
               )}
@@ -171,8 +166,34 @@ export function WorkspaceDirectory() {
         {dir?.present && (dir.entries.length > 0 || dir.problems.length > 0) && (
           <Decision dir={dir} onAnswer={(granted) => void s.answerWorkspaceDir(granted)} />
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const NOTE = "max-w-[62ch] p-6 text-sm text-muted-foreground";
+
+/** One row's inset and rhythm, shared by files, problems and trigger problems. */
+const ROW = "flex min-w-0 flex-col gap-0.5 px-6 py-2";
+const LINE = "flex min-w-0 items-baseline gap-2";
+const NAME = "min-w-[12rem] overflow-hidden text-ellipsis whitespace-nowrap";
+const SUB = "min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground";
+const SUBNAME = "w-32 flex-none overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground";
+const CODE = "min-w-0 flex-1 select-text font-mono break-words text-pretty";
+const SENTENCE = "select-text text-xs text-muted-foreground text-pretty";
+
+type Tone = "ok" | "plain";
+
+/** A state in a word. Colour is never the statement: the word is, and green only agrees. */
+function Tag({ tone = "plain", title, children }: { tone?: Tone; title: string; children: string }) {
+  return (
+    <Badge
+      variant="outline"
+      title={title}
+      className={tone === "ok" ? "text-success" : "text-muted-foreground"}
+    >
+      {children}
+    </Badge>
   );
 }
 
@@ -182,47 +203,33 @@ function Entry({ entry, enabled }: { entry: api.WorkspaceEntry; enabled: boolean
   return (
     <div
       data-testid="workspace-dir-entry"
-      className="col"
-      style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-6)" }}
+      className={ROW}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="truncate" style={{ minWidth: "12rem" }} title={entry.name}>
+      <div className={LINE}>
+        <span className={NAME} title={entry.name}>
           {entry.name}
         </span>
-        <span className="meta truncate grow" style={{ minWidth: 0 }}>
+        <span className={SUB}>
           {MEMBER_LABEL[entry.member]} · {entry.path} · {formatBytes(entry.bytes)}
           {entry.panes !== null && t("workspace.entry.panes", { n: entry.panes })}
         </span>
         <StatusTag enabled={enabled} member={entry.member} />
       </div>
-      {entry.description && <div className="meta">{entry.description}</div>}
+      {entry.description && <div className="text-xs text-muted-foreground">{entry.description}</div>}
       {entry.commands.map((command, i) => (
-        <div
-          key={`${i}-${command.command}`}
-          className="row"
-          style={{ gap: "var(--sp-2)", alignItems: "baseline" }}
-        >
-          {command.name && (
-            <span className="meta truncate" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
-              {command.name}
-            </span>
-          )}
+        <div key={`${i}-${command.command}`} className={LINE}>
+          {command.name && <span className={SUBNAME}>{command.name}</span>}
           {/* The command line is its own element and is never assembled from parts: it
               is the thing being read before it is agreed to, and it is what a reader
               will select and copy. */}
-          <span
-            className="mono selectable grow"
-            style={{ minWidth: 0, textWrap: "pretty", wordBreak: "break-word" }}
-          >
-            {command.command}
-          </span>
+          <span className={CODE}>{command.command}</span>
         </div>
       ))}
       {entry.triggers.map((trigger, i) => (
         <TriggerRow key={`${i}-${trigger.name}`} trigger={trigger} enabled={enabled} />
       ))}
       {note && (
-        <div className="meta" data-testid="workspace-dir-reach">
+        <div className="text-xs text-muted-foreground" data-testid="workspace-dir-reach">
           {note}
         </div>
       )}
@@ -248,26 +255,13 @@ function TriggerRow({
   return (
     <div
       data-testid="workspace-dir-trigger"
-      className="col"
-      style={{ gap: "var(--sp-0)", paddingLeft: "var(--sp-2)" }}
+      className="flex min-w-0 flex-col gap-0.5 pl-2"
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="meta truncate" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
-          {trigger.name}
-        </span>
-        <span
-          className="mono selectable grow"
-          style={{ minWidth: 0, textWrap: "pretty", wordBreak: "break-word" }}
-        >
-          {trigger.pattern}
-        </span>
+      <div className={LINE}>
+        <span className={SUBNAME}>{trigger.name}</span>
+        <span className={CODE}>{trigger.pattern}</span>
         {!trigger.enabled && (
-          <span
-            className="tag tone-muted"
-            title={t("workspace.tag.offInFile.why")}
-          >
-            {t("workspace.tag.offInFile")}
-          </span>
+          <Tag title={t("workspace.tag.offInFile.why")}>{t("workspace.tag.offInFile")}</Tag>
         )}
       </div>
       {trigger.actions.map((action, i) => (
@@ -291,11 +285,9 @@ function ActionRow({
   // and drawing it as active would be the comfortable claim rather than the true one.
   if (action.action === "highlight" || action.action === "notify" || action.action === "capture") {
     return (
-      <div className="meta row" style={{ gap: "var(--sp-2)" }}>
-        <span style={{ minWidth: "8rem", maxWidth: "8rem" }}>{REPORTS[action.action]}</span>
-        <span className="grow" style={{ minWidth: 0 }}>
-          {ALREADY_ACTIVE[action.action]}
-        </span>
+      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <span className="w-32 flex-none">{REPORTS[action.action]}</span>
+        <span className="min-w-0 flex-1">{ALREADY_ACTIVE[action.action]}</span>
       </div>
     );
   }
@@ -305,40 +297,27 @@ function ActionRow({
       ? action.command
       : action.prompt;
   return (
-    <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-      <span className="meta" style={{ minWidth: "8rem", maxWidth: "8rem" }}>
+    <div className={LINE}>
+      <span className="w-32 flex-none text-xs text-muted-foreground">
         {action.action === "run" ? t("workspace.action.runs") : t("workspace.action.startsThread")}
       </span>
-      <span
-        className="mono selectable grow"
-        style={{ minWidth: 0, textWrap: "pretty", wordBreak: "break-word" }}
-      >
-        {detail}
-      </span>
+      <span className={CODE}>{detail}</span>
       {action.action === "start_thread" &&
         (action.attach_output ? (
-          <span
-            className="tag tone-amber"
-            title={t("workspace.tag.outputAttached.why")}
-          >
+          <Tag title={t("workspace.tag.outputAttached.why")}>
             {t("workspace.tag.outputAttached")}
-          </span>
+          </Tag>
         ) : (
-          <span
-            className="tag tone-muted"
-            title={t("workspace.tag.noOutputAttached.why")}
-          >
+          <Tag title={t("workspace.tag.noOutputAttached.why")}>
             {t("workspace.tag.noOutputAttached")}
-          </span>
+          </Tag>
         ))}
       {enabled ? (
-        <span className="tag tone-green" title={t("workspace.tag.enabled.why")}>
+        <Tag tone="ok" title={t("workspace.tag.enabled.why")}>
           {t("workspace.tag.enabled")}
-        </span>
+        </Tag>
       ) : (
-        <span className="tag tone-muted" title={t("workspace.tag.notEnabled.why")}>
-          {t("workspace.tag.notEnabled")}
-        </span>
+        <Tag title={t("workspace.tag.notEnabled.why")}>{t("workspace.tag.notEnabled")}</Tag>
       )}
     </div>
   );
@@ -409,7 +388,7 @@ function reach(entry: api.WorkspaceEntry): string | null {
       // states each of them on its own row a few pixels below, in the same panel and
       // usually in the same eyeful — "Marking, saying so and noting a match on a Block
       // run nothing and happen either way" was the summary of three rows that are each
-      // already there, and a summary of what is visible underneath it is the sentence a
+      // already there, and a summary of what is on screen underneath it is the sentence a
       // reader skips. What stayed is the half no row below repeats: that Enabling covers
       // the two actions that leave the pane, and that a command a trigger runs still
       // goes to Tervin Rules.
@@ -422,26 +401,16 @@ function Problem({ problem }: { problem: api.WorkspaceProblem }) {
   return (
     <div
       data-testid="workspace-dir-problem"
-      className="col"
-      style={{ gap: "var(--sp-0)", padding: "var(--sp-2) var(--sp-6)" }}
+      className={ROW}
     >
-      <div className="row" style={{ gap: "var(--sp-2)", alignItems: "baseline" }}>
-        <span className="truncate" style={{ minWidth: "12rem" }} title={problem.path}>
+      <div className={LINE}>
+        <span className={NAME} title={problem.path}>
           {problem.path}
         </span>
-        <span className="meta truncate grow" style={{ minWidth: 0 }}>
-          {MEMBER_LABEL[problem.member]}
-        </span>
-        <span
-          className="tag tone-amber"
-          title={t("workspace.tag.unreadable.why")}
-        >
-          {t("workspace.tag.unreadable")}
-        </span>
+        <span className={SUB}>{MEMBER_LABEL[problem.member]}</span>
+        <Tag title={t("workspace.tag.unreadable.why")}>{t("workspace.tag.unreadable")}</Tag>
       </div>
-      <div className="meta selectable" style={{ textWrap: "pretty" }}>
-        {problem.sentence}
-      </div>
+      <div className={SENTENCE}>{problem.sentence}</div>
     </div>
   );
 }
@@ -460,22 +429,15 @@ function Problem({ problem }: { problem: api.WorkspaceProblem }) {
 function StatusTag({ enabled, member }: { enabled: boolean; member: api.WorkspaceMember }) {
   if (member === "triggers") {
     return (
-      <span
-        className="tag tone-muted"
-        title={t("workspace.tag.matchingNow.why")}
-      >
-        {t("workspace.tag.matchingNow")}
-      </span>
+      <Tag title={t("workspace.tag.matchingNow.why")}>{t("workspace.tag.matchingNow")}</Tag>
     );
   }
   return enabled ? (
-    <span className="tag tone-green" title={t("workspace.tag.enabled.why")}>
+    <Tag tone="ok" title={t("workspace.tag.enabled.why")}>
       {t("workspace.tag.enabled")}
-    </span>
+    </Tag>
   ) : (
-    <span className="tag tone-muted" title={t("workspace.tag.found.why")}>
-      {t("workspace.tag.found")}
-    </span>
+    <Tag title={t("workspace.tag.found.why")}>{t("workspace.tag.found")}</Tag>
   );
 }
 
@@ -531,22 +493,16 @@ function Decision({
   const patterns = dir.entries.reduce((n, entry) => n + entry.triggers.length, 0);
   return (
     <div
-      className="col"
-      style={{
-        flex: "none",
-        gap: "var(--sp-2)",
-        padding: "var(--sp-3) var(--sp-6)",
-        borderTop: "1px solid var(--tervin-line)",
-      }}
+      className="flex min-w-0 flex-none flex-col gap-2 border-t px-6 py-3"
     >
       {consent.state === "stale" && (
-        <div className="meta" data-testid="workspace-dir-stale">
+        <div className="text-xs text-muted-foreground" data-testid="workspace-dir-stale">
           {t("workspace.stale", { when: formatWhen(consent.at) })}
           {patterns > 0 && t("workspace.stale.matching", { n: patterns })}
         </div>
       )}
       {consent.state !== "given" && unattended > 0 && (
-        <div className="meta tone-amber" data-testid="workspace-dir-unattended">
+        <div className="text-xs font-medium text-foreground" data-testid="workspace-dir-unattended">
           {t("workspace.unattended.lead")}
           {runs > 0 && t("workspace.unattended.runs", { n: runs })}
           {runs > 0 && threads > 0 && t("workspace.unattended.and")}
@@ -555,30 +511,26 @@ function Decision({
           {threads > 0 && t("workspace.unattended.output")}
         </div>
       )}
-      <div className="row" style={{ gap: "var(--sp-3)", alignItems: "center" }}>
+      <div className="flex min-w-0 items-center gap-3">
         {consent.state === "given" ? (
           <>
-            <span className="meta grow">
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">
               {t("workspace.decision.given", { when: formatWhen(consent.at), lines })}
             </span>
-            <button
-              className="btn"
+            <Button
+              variant="outline"
               data-testid="workspace-dir-withdraw"
               onClick={() => onAnswer(false)}
             >
               {t("workspace.decision.withdraw")}
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <span className="meta grow">{t("workspace.decision.pending", { lines })}</span>
-            <button
-              className="btn btn-primary"
-              data-testid="workspace-dir-enable"
-              onClick={() => onAnswer(true)}
-            >
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("workspace.decision.pending", { lines })}</span>
+            <Button data-testid="workspace-dir-enable" onClick={() => onAnswer(true)}>
               {t("workspace.decision.enable")}
-            </button>
+            </Button>
           </>
         )}
       </div>

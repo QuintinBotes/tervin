@@ -239,8 +239,8 @@ describe("what the runtime says about itself", () => {
     );
     // Severity is carried through rather than flattened: an error and a warning about
     // the same session are not the same news.
-    expect(rows[1]!.querySelector(".dot-red")).not.toBeNull();
-    expect(rows[0]!.querySelector(".dot-amber")).not.toBeNull();
+    expect(rows[1]!.querySelector('[role="img"][aria-label="error"]')).not.toBeNull();
+    expect(rows[0]!.querySelector('[role="img"][aria-label="warning"]')).not.toBeNull();
   });
 
   it("ordinary_runtime_chatter_is_counted_rather_than_drawn_as_a_problem", () => {
@@ -604,10 +604,10 @@ describe("what a finished command said about itself", () => {
     // The count, not a word standing in for it: "23 passed, 1 failed", never "Almost
     // there!". Twelve is a different fact from one and the row says which.
     expect(view.getByTestId("block-warnings").textContent).toBe("12 warnings");
-    // Amber and never red. The exit code beside this already says the command
-    // succeeded, and a red chip on a Block that worked is the interface contradicting
-    // the shell.
-    expect(view.getByTestId("block-warnings").className).toContain("tone-amber");
+    // In the foreground ink and never red. The exit code beside this already says the
+    // command succeeded, and a red chip on a Block that worked is the interface
+    // contradicting the shell.
+    expect(view.getByTestId("block-warnings").className).not.toContain("text-destructive");
     expect(view.queryByTestId("block-errors")).toBeNull();
   });
 
@@ -823,7 +823,7 @@ describe("a program that states its own progress", () => {
     // `<meter>` would still fail there.
     const EXEMPT: Record<string, RegExp> = {
       "ui/src/design/glow/Bar.tsx": /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/g,
-      "ui/src/design/glow/Timeline.tsx": /aria-valuenow/g,
+      "ui/src/design/tervin/Timeline.tsx": /aria-valuenow/g,
     };
     const bar = /role=["']progressbar|<progress[\s/>]|<meter[\s/>]|aria-valuenow/;
 
@@ -865,7 +865,7 @@ describe("a program that states its own progress", () => {
       findings(
         "control.tsx",
         '<div role="progressbar" aria-valuenow={n} />\n<div aria-valuenow={n} />',
-        EXEMPT["ui/src/design/glow/Timeline.tsx"],
+        EXEMPT["ui/src/design/tervin/Timeline.tsx"],
       ),
     ).toEqual(["control.tsx:1"]);
 

@@ -152,8 +152,8 @@ export function useVerdict(chooseRoot: (path: string) => void) {
     picker: rows.length > 0 ? {
       label: "Task awaiting verdict", placeholder: "Choose a Task", value: selected,
       groups: [{ label: "Tasks in Review", rows: rows.map((row) => ({
-        id: row.task.id, label: `${row.task.key}: ${row.task.title}`, initial: "T",
-        colour: "var(--tervin-line)", note: row.gate?.summary ?? "No gate was recorded for this Task",
+        id: row.task.id, label: `${row.task.key}: ${row.task.title}`,
+        note: row.gate?.summary ?? "No gate was recorded for this Task",
         ...(busy || loading ? { unavailable: busy ? "Recording the verdict" : "Reading pending verdicts" } : {}),
       })) }], onChange: choose,
     } : null,

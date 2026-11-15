@@ -116,7 +116,8 @@ const TERMINAL_TEXT = new Set([
   "surfaces/settings/useSettings.ts: fontSize: string;",
   'surfaces/settings/useSettings.ts: fontSize: "",',
   'surfaces/settings/useSettings.ts: fontSize: profile.font_size ? String(profile.font_size) : "",',
-  "surfaces/settings/terminal.tsx: onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}",
+  // The fourth, `terminal.tsx`'s own font-size input, became `LabelledInput`'s
+  // `onChange={(fontSize) => …}` in phase 7 and is no longer a line this scan reads.
   // The form C prototype's two, which are the *terminal's* own size travelling from
   // `term.options.fontSize` onto the column of DOM cards drawn beside the grid: a card whose
   // rows are a different size from the grid's is a different measurement, and the value is

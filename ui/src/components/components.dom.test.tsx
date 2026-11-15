@@ -271,37 +271,35 @@ function canonicalIds(html: string): string {
  * of and this file is written for the other.
  */
 const VOCABULARY: Array<[name: string, selector: string]> = [
-  ["shell button", "button.btn:not(.btn-xs):not(.btn-lg)"],
-  ["inline button", "button.btn.btn-xs"],
-  ["dialog button", "button.btn.btn-lg"],
-  ["accent fill", "button.btn-primary"],
-  ["danger outline", "button.btn-danger"],
-  ["ghost", "button.btn-ghost"],
-  ["state chip", ".chip"],
-  ["dot", ".dot"],
-  ["fact list", "dl.fact-list"],
-  ["fact key", ".fact-list dt"],
-  ["command echo", "code.command-echo"],
-  ["changed-file link", "button.file-link"],
-  // The chrome swatch was pinned here until spec 048 phase 6 removed the chrome picker.
-  // The palette's result row was pinned here until spec 048 phase 2 drew the palette on
-  // the stock command item. `palette.dom.test.tsx` and `design/components.test.ts` hold
-  // its row now, and it is not part of the vocabulary a chrome is swept for.
-  // Tightened by spec 20.10.1, and the `, .overlay-scrim` it dropped is the record of
-  // why. Three of the four surfaces mounted here opened over the scrim and drew their
-  // own card, so the only entry that could be green for all of them was one that
-  // accepted either — a component pinned by the presence of its *wrapper*. They are on
-  // the shared surface now, so the entry names it and nothing else.
-  ["overlay surface", ".overlay-surface"],
-  ["section label", ".label"],
-  ["metadata", ".meta"],
+  // Spec 048 phase 7 redrew all four surfaces mounted here on the stock components, so the
+  // list names what they are drawn from now: each Glow class it pinned before (`.btn` and
+  // its variants, `.chip`, `.dot`, `.fact-list`, `.command-echo`, `.file-link`,
+  // `.overlay-surface`, `.label`, `.meta`) has its new-system counterpart below.
+  // `design/tailwind-usage.test.ts` holds what they may wear.
+  ["button", "button[data-slot=button]"],
+  ["state chip", "[data-slot=badge]"],
+  ["switch", "[data-slot=switch]"],
+  ["segmented control", "[data-slot=toggle-group]"],
+  ["select", "[data-slot=select-trigger]"],
+  ["text input", "input[data-slot=input]"],
+  ["key cap", "kbd[data-slot=kbd]"],
+  ["fact list", "dl"],
+  ["fact key", "dl dt"],
+  ["command echo", 'code[data-testid="inspector-command"]'],
+  ["changed-file link", 'button[data-testid="inspector-changed-file"]'],
+  // The approval sheet's card and the stock dialog the paste history opens in: the two
+  // dialogs among these four surfaces, which `.overlay-surface` used to name together.
+  ["overlay surface", '[data-testid="approval-sheet-card"]'],
+  ["dialog", "[data-slot=command-dialog]"],
+  ["empty row", "[data-slot=empty-row]"],
 ];
 
 describe("every pinned component, under each chrome", () => {
   for (const chrome of CHROMES) {
     it(`renders_the_whole_vocabulary_under_${chrome.id}`, () => {
-      const { container } = renderAll(chrome.id);
-      const missing = VOCABULARY.filter(([, selector]) => !container.querySelector(selector)).map(
+      renderAll(chrome.id);
+      // The document rather than the container: a stock dialog portals into `body`.
+      const missing = VOCABULARY.filter(([, selector]) => !document.body.querySelector(selector)).map(
         ([name]) => name,
       );
       expect(
@@ -377,16 +375,17 @@ describe("every pinned component, under each chrome", () => {
 
   for (const chrome of CHROMES) {
     it(`draws_the_empty_state_under_${chrome.id}_when_a_query_matches_nothing`, () => {
-      // `.empty` is the one component in the table that cannot be on screen beside the
+      // The empty state is the one component that cannot be on screen beside the
       // rest: it is what a surface draws *instead of* its rows. So it is rendered by
       // driving a picker to no results rather than by seeding a fixture into it,
       // which is also the only way to reach the sentence it is pinned for — an empty
       // state says what would appear here and how to make it appear.
-      const { container } = renderAll(chrome.id);
-      const input = container.querySelector('[data-testid="paste-history-input"]') as HTMLInputElement;
+      // The document: the paste history is a stock dialog, portalled into `body`.
+      renderAll(chrome.id);
+      const input = document.body.querySelector('[data-testid="paste-history-input"]') as HTMLInputElement;
       fireEvent.change(input, { target: { value: "qqzzxx-nothing-matches-this" } });
 
-      const empty = container.querySelector('[data-testid="paste-history-empty"].empty');
+      const empty = document.body.querySelector('[data-testid="paste-history-empty"][data-slot="empty"]');
       expect(empty, `nothing drew an empty state under ${chrome.name}`).toBeTruthy();
       expect(empty!.textContent).toMatch(/Nothing you copied or pasted here matches|switched off in Settings/);
     });
@@ -449,11 +448,11 @@ describe("the permission card and the value it must never draw", () => {
 describe("state reads as a word", () => {
   for (const chrome of CHROMES) {
     it(`puts_a_word_in_every_state_chip_under_${chrome.id}`, () => {
-      const { container } = renderAll(chrome.id);
-      // `.chip` alone: `.chip-waiting` was the second wearer of this claim and left the
-      // tree with the v3 cluster, and a selector for a class nothing draws is a selector
-      // that quietly matches nothing.
-      const chips = [...container.querySelectorAll(".chip")];
+      renderAll(chrome.id);
+      // The stock badge, which every state chip on these surfaces is drawn as since spec
+      // 048 phase 7 retired `.chip` from them. A selector for a class nothing draws is a
+      // selector that quietly matches nothing, which the count below refuses.
+      const chips = [...document.body.querySelectorAll("[data-slot=badge]")];
       expect(chips.length, "no chip was rendered to check").toBeGreaterThan(0);
 
       // A chip whose whole content is a glyph is an icon standing in for a state, which

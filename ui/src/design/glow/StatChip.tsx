@@ -31,7 +31,7 @@
  */
 
 import type { ReactNode } from "react";
-import { Sparkline } from "./Sparkline";
+import { Sparkline } from "../tervin/Sparkline";
 
 /** The five colours a stat chip can take, as classes rather than as a colour. */
 export type StatTone = "cyan" | "green" | "amber" | "violet" | "neutral";

@@ -377,7 +377,8 @@ describe("the rail's task slot", () => {
 
     const field = document.querySelector<HTMLElement>('[data-testid="bar-tasks"]')!;
     expect(field.textContent).toBe("Index /Users/dev/proj · 11 files");
-    expect(field.style.fontVariantNumeric).toBe("tabular-nums");
+    // The `tabular-nums` utility since spec 048's phase 7 redrew the field; it was inline.
+    expect(field.className.split(/\s+/)).toContain("tabular-nums");
   });
 });
 

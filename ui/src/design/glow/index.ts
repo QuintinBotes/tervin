@@ -28,8 +28,8 @@ export { Field, type FieldProps, type FieldKind, type FieldState } from "./Field
 export { Kebab, type KebabProps, type KebabItem } from "./Kebab";
 export { Empty, type EmptyProps, type EmptyRoute } from "./Empty";
 export { Bar, type BarProps } from "./Bar";
-export { Sparkline, type SparklineProps } from "./Sparkline";
-export { area, path } from "./sparkline-path";
+export { Sparkline, type SparklineProps } from "../tervin/Sparkline";
+export { area, path } from "../tervin/sparkline-path";
 export {
   Select,
   type SelectProps,
@@ -42,7 +42,7 @@ export { Toast, type ToastProps } from "./Toast";
 export { Table, Row, Cell, type TableProps, type RowProps, type CellProps } from "./Table";
 export { Tabs, type TabsProps, type TabItem } from "./Tabs";
 export { StatChip, type StatChipProps, type StatTone, type LiveTone } from "./StatChip";
-export { Graph, SVG_NODE_CEILING, type GraphProps } from "./Graph";
+export { Graph, SVG_NODE_CEILING, type GraphProps } from "../tervin/Graph";
 export {
   layoutGraph,
   type GraphView,
@@ -55,16 +55,16 @@ export {
   type LaidNode,
   type LaidEdge,
   type LaidCluster,
-} from "./graph-layout";
+} from "../tervin/graph-layout";
 export {
   Timeline,
   type TimelineProps,
   type TimelineEvent,
   type TimelineEventKind,
   type TimelineSpeed,
-} from "./Timeline";
-export { Chart, type ChartProps, type ChartBar, type ChartTone } from "./Chart";
-export { MODAL_EXIT_MS, TOAST_EXIT_MS } from "./exit-timing";
+} from "../tervin/Timeline";
+export { Chart, type ChartProps, type ChartBar, type ChartTone } from "../tervin/Chart";
+export { MODAL_EXIT_MS, TOAST_EXIT_MS } from "../tervin/exit-timing";
 export {
   IconAgents,
   IconBell,

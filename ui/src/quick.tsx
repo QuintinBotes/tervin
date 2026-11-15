@@ -78,7 +78,13 @@ export function QuickTerminal() {
 
   if (paneId === null) return null;
   return (
-    <div data-testid="quick-terminal" style={{ position: "fixed", inset: 0, display: "flex" }}>
+    // The terminal's own tokens: the window is nothing but the well, so there is no chrome
+    // for the ground to belong to.
+    <div
+      data-testid="quick-terminal"
+      className="bg-terminal text-terminal-foreground"
+      style={{ position: "fixed", inset: 0, display: "flex" }}
+    >
       <TerminalPane paneId={paneId} active onFocus={() => {}} />
     </div>
   );

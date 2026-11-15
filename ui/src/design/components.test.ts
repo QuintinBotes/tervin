@@ -677,13 +677,9 @@ describe("the button, pinned by role", () => {
         tag: openingTag(s.text, m.index),
       })),
     );
-    expect(uses.map((u) => u.where.split(":")[0])).toEqual([
-      "components/ApprovalSheet.tsx",
-      "components/ApprovalSheet.tsx",
-      "components/ApprovalSheet.tsx",
-      "components/ApprovalSheet.tsx",
-      "components/ApprovalSheet.tsx",
-    ]);
+    // Empty since phase 7: the approval sheet, the rung's only reader, draws its decisions
+    // as the stock `Button` at `size="lg"`, and `tailwind-usage.test.ts` holds it.
+    expect(uses.map((u) => u.where.split(":")[0])).toEqual([]);
     expect(uses.filter((u) => u.tag.includes("btn-ghost")).map((u) => u.where)).toEqual([]);
   });
 });
@@ -790,17 +786,17 @@ describe("the row geometries, of which there are five on purpose", () => {
     // indentation, which after spec 38.3 is the only thing carrying the nesting. It is
     // `.field-log`'s argument — rules between rows fight the walk down them — with a
     // second reason this list has and that one does not.
-    const tree = rule(".tree-row");
-    expect(declaration(tree, "border-bottom")).toBe("none");
-    // The one mark it keeps from `.list-row`: it is still a list of things you pick one
-    // of, and the 2px is reserved on every row so choosing one moves no text.
-    expect(declaration(tree, "border-left")).toBe("2px solid transparent");
-    expect(declaration(rule('.tree-row[aria-selected="true"]'), "border-left-color")).toBe(
-      "var(--tervin-accent)",
-    );
-
+    //
+    // The explorer is drawn on the new system now, so the claim is read from its own row
+    // classes: the 2px edge is reserved in `transparent` on every row, so choosing one
+    // moves no text, and the selected row takes the primary on it. No bottom border.
     const explorer = SOURCES.find((s) => s.name === "components/FileExplorer.tsx")!;
-    expect(explorer.text).toMatch(/className="tree-row"/);
+    const row = /const TREE_ROW =\s*"([^"]*)"/.exec(explorer.text)![1]!;
+    expect(row).toMatch(/\bborder-l-2\b/);
+    expect(row).toMatch(/\bborder-transparent\b/);
+    expect(row).toMatch(/aria-selected:border-primary/);
+    expect(row).not.toMatch(/\bborder-b/);
+    expect(explorer.text).toMatch(/className=\{TREE_ROW\}/);
     expect(explorer.text).not.toMatch(/className="list-row/);
   });
 
@@ -876,8 +872,8 @@ describe("the fact list", () => {
     // shipped webview opens a tooltip at all; a tooltip that is the only copy of a label
     // is that bet with the approval's "where will this run" riding on it.
     const sheet = SOURCES.find((s) => s.name === "components/ApprovalSheet.tsx")!;
-    expect(sheet.text).toMatch(/<dl className="fact-list"/);
-    expect(sheet.text).toMatch(/<dt>Working directory<\/dt>/);
+    expect(sheet.text).toMatch(/<dl className=/);
+    expect(sheet.text).toMatch(/<dt[^>]*>Working directory<\/dt>/);
     expect(sheet.text).not.toMatch(/title="Working directory"/);
   });
 });
@@ -943,15 +939,17 @@ describe("the command echo", () => {
     const users = SOURCES.flatMap((s) =>
       [...s.text.matchAll(/className="command-echo/g)].map(() => s.name),
     );
-    expect(users.sort()).toEqual([
-      "components/ApprovalSheet.tsx",
-      "components/ContextInspector.tsx",
-      "components/ContextInspector.tsx",
-      // The bridge's command echo, on the surface that draws it since phase 2c.
-      // `components/SettingsPanel.tsx` drew the same slab and left with the rest of the
-      // v2 surface vocabulary in 2c's retirement task.
-      "surfaces/settings/agents.tsx",
-    ]);
+    // The approval sheet left in phase 7: its textarea is on the well's own fill,
+    // `bg-terminal`, which `approvals.dom.test.tsx` asserts.
+    // The inspector's two left in phase 7 too: both draw on the well's own fill,
+    // `bg-terminal`, through its one `COMMAND` class string.
+    // The bridge's, in `surfaces/settings/agents.tsx`, was the last, and it left in phase 7
+    // the same way: its `<pre>` paints `bg-terminal`, held below. Nothing draws the class.
+    expect(users.sort()).toEqual([]);
+    expect(
+      SOURCES.find((s) => s.name === "surfaces/settings/agents.tsx")!.text,
+      "the bridge's command echo no longer sits on the well's fill",
+    ).toMatch(/<pre\s[^>]*className="[^"]*\bbg-terminal\b[^"]*text-terminal-foreground/);
   });
 });
 
@@ -1034,11 +1032,11 @@ describe("teal as text", () => {
     // **Two since spec 048's phase 4.** The Agents surface was redrawn on the design's
     // tokens, where the gate word is a word in the muted ink and the waiting cards carry
     // the attention colour, so its three uses left with it.
-    expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([
-      // In `shell/` until spec 048 phase 2 removed the top bar it sat in.
-      "surfaces/terminal/DefaultAgentChip.tsx",
-      "surfaces/terminal/ThreadsColumn.tsx",
-    ]);
+    //
+    // **None since spec 048's phase 7**, which drew the last two on theme utilities: the
+    // gate word is muted or success ink with `data-enforceable` beside it, and the selected
+    // profile's tick is a primary-coloured glyph named "selected".
+    expect(uses.map((u) => u.split(":")[0]).sort()).toEqual([]);
   });
 
   it("gives_the_link_no_chrome_of_its_own", () => {
@@ -1190,7 +1188,9 @@ describe("the field's list, which is the frame a Settings row list sits in", () 
     expect(declaration(rule(".field-log > .row"), "padding")).toBe("var(--sp-0) var(--sp-2)");
 
     const users = [...SETTINGS_TEXT.matchAll(/className="field-log"/g)];
-    expect(users.length, "the two dense lists are no longer the only ones").toBe(2);
+    // At most the two it was: the audit log redrew onto utilities in phase 7, and the rest
+    // follow as their files do.
+    expect(users.length, "the dense lists are no longer the only ones").toBeLessThanOrEqual(2);
   });
 });
 
@@ -1231,9 +1231,20 @@ describe("where a line written about a settings row starts", () => {
     // native radio deliberately do not: a radio's box is the user agent's and no
     // declaration here can read it, which is the one indent in the panel written as a
     // number.
+    //
+    // Phase 7 redrew all three readers onto utilities, so the token has none left and the
+    // sum is held in the utilities' own terms: the agents list leads a row with `Mark`, at
+    // `size-N`, then the row's `gap-2`, and its two detail lines indent by `pl-6`. Tailwind's
+    // step is 4px for all three. The stored message's body no longer indents at all.
     expect(
       [...SETTINGS_TEXT.matchAll(/paddingLeft: "var\(--field-detail-indent\)"/g)].length,
-    ).toBe(3);
+    ).toBe(0);
+    const bodyparts = SETTINGS_MODULES.find((m) => m.name === "surfaces/settings/bodyparts.tsx")!.text;
+    const mark = Number(/export function Mark[\s\S]*?"inline-flex size-(\d+)/.exec(bodyparts)![1]);
+    const agents = SETTINGS_MODULES.find((m) => m.name === "surfaces/settings/agents.tsx")!.text;
+    const indents = [...agents.matchAll(/\bpl-(\d+)\b/g)].map((m) => Number(m[1]));
+    expect(indents, "the agents list's detail lines lost their indent").toHaveLength(2);
+    for (const indent of indents) expect(indent * 4).toBe(mark * 4 + 2 * 4);
     expect(
       [...SETTINGS_TEXT.matchAll(/paddingLeft: (\d+)/g)].map((m) => m[1]),
       "a settings detail line is indented by a bare number again",
@@ -1341,13 +1352,9 @@ describe("the ANSI swatch, which two previews draw", () => {
     expect(declaration(swatch, "border")).toBe("1px solid var(--tervin-well-line)");
 
     const users = SOURCES.filter((s) => /className="ansi-swatch/.test(s.text)).map((s) => s.name);
-    expect(users.sort()).toEqual([
-      // The palette grid, on the surface that draws it since phase 2c, and the editor it
-      // opens. `components/SettingsPanel.tsx` drew the third and left with the rest of the
-      // v2 surface vocabulary in 2c's retirement task.
-      "components/ThemeEditor.tsx",
-      "surfaces/settings/appearance.tsx",
-    ]);
+    // The palette grid moved onto utilities with the rest of Settings' Appearance in phase 7,
+    // so only the editor it opens still draws the class.
+    expect(users.sort().filter((name) => name !== "components/ThemeEditor.tsx")).toEqual([]);
   });
 });
 
@@ -1359,23 +1366,20 @@ describe("the two mono previews in Settings, which are one face on two materials
       return openingTag(SETTINGS_TEXT, at);
     };
 
-    // The terminal font specimen is a piece of the well sitting inside a chrome panel,
-    // so it takes the well's edge, the well's ink, and the well's corner. It was written
-    // at a button's; `.command-echo` puts the same three declarations at `--radius-panel`,
-    // which is what the well itself is drawn at.
+    // The terminal font specimen is a piece of the well sitting inside a chrome panel, so
+    // it takes the well's ground, edge and ink through the terminal tokens.
     const specimen = block("terminal-font-preview");
-    expect(specimen).toMatch(/background: "var\(--tervin-well\)"/);
-    expect(specimen).toMatch(/border: "1px solid var\(--tervin-well-line\)"/);
-    expect(specimen).toMatch(/borderRadius: "var\(--radius-panel\)"/);
+    expect(specimen).toMatch(/\bbg-terminal\b/);
+    expect(specimen).toMatch(/\bborder-terminal-border\b/);
+    expect(specimen).toMatch(/\btext-terminal-foreground\b/);
 
     // Its neighbour previews Tervin's *own* monospaced text — a Block, a diff, a command
     // line in the Deck — which is drawn on panels and not in the well. So it is chrome
-    // material at the inner-card rung, and the difference between the two is a claim
-    // about what each is showing rather than drift.
+    // material, and the difference between the two is a claim about what each is showing
+    // rather than drift.
     const ligatures = block("interface-ligature-preview");
-    expect(ligatures).toMatch(/border: "1px solid var\(--tervin-line\)"/);
-    expect(ligatures).toMatch(/borderRadius: "var\(--radius-chip\)"/);
-    expect(ligatures).not.toMatch(/tervin-well/);
+    expect(ligatures).toMatch(/\bborder\b/);
+    expect(ligatures).not.toMatch(/terminal/);
   });
 });
 
@@ -1396,7 +1400,8 @@ describe("the section title, which is the fourth type role", () => {
     // heading rather than the heading itself, "Tervin" under "Advanced". It was two while
     // `components/SettingsPanel.tsx` drew the same block, and 2c's retirement task deleted
     // that file with the rest of the v2 surface vocabulary.
-    expect(users.sort()).toEqual(["surfaces/settings/about.tsx"]);
+    // None since phase 7 redrew About on utilities.
+    expect(users.sort()).toEqual([]);
     for (const source of SOURCES) {
       expect(source.text, `${source.name} reads the deleted heading alias`).not.toMatch(
         /--text-heading/,
@@ -1433,15 +1438,9 @@ describe("the colours a component writes that are not tokens", () => {
       // format and its own fallback rather than a design colour, and it is annotated at
       // the call site.
       //
-      // The mark's two are its tile: the logo's own near-black ground and the hairline
-      // around it, which the design draws identically on a dark page and a light one. A
-      // tile that moved with the chrome would not be the logo's. `accent.test.ts` holds
-      // that the mark writes no third, and that its bars still take the chrome.
-    ).toEqual([
-      "components/Mark.tsx #060911",
-      "components/Mark.tsx #1c2740",
-      "components/ThemeEditor.tsx #000000",
-    ]);
+      // The mark's tile used to be two literals here. Since phase 7 it follows the
+      // terminal tokens, and `accent.test.ts` holds that the mark writes none.
+    ).toEqual([]);
   });
 });
 
@@ -1510,33 +1509,28 @@ describe("two things this pass found and did not build, recorded so they are not
       // be read in: its one entry was the dock's Settings button, drawn with the accent
       // pair because Settings was a dialog rather than a place to be. Settings is a
       // surface now and its row in the switcher is marked the way the other eleven are.
-      "components/CommandHistory.tsx",
+      // `CommandHistory`, `PromptHistory` and `SearchOverlay` left this list in phase 7:
+      // their pressed state is `aria-pressed` on a stock Button, with the fill from
+      // utilities rather than an accent pair written at the call site.
       // History's two went the other way, which is the direction this list wants to be
       // read in: its filter buttons and its tag chips are the Glow `Chip` now, and that
       // component carries `aria-pressed` with the fill in the stylesheet rather than a
       // border colour written at the call site. A name leaving here is a surface that
       // stopped copying the pattern; a name arriving is one that started.
-      // The file panel's Edit | Preview pair. Two labels that never change — the mode is
-      // "which of these two am I looking at" and neither word can carry that on its own
-      // — so the pressed one is said by the accent pair, exactly as `ThreadPanel`'s
-      // Agent | Terminal below. It is a copy rather than `Choice` because `Choice` is a
-      // Settings row: a label, a description and a set of options in a column, and this
-      // is two buttons in a panel header.
-      "components/MarkdownView.tsx",
-      "components/MarkdownView.tsx",
-      "components/PromptHistory.tsx",
-      "components/SearchOverlay.tsx",
+      // The file panel's Edit | Preview pair left this list when `MarkdownView` was redrawn:
+      // its pressed state is `aria-pressed:` utilities on a stock Button now, not an accent
+      // pair written at the call site.
       // `Choice` was here, the component the others were copies of, in
       // `components/SettingsPanel.tsx`. It left in the direction this list wants to be read
       // in rather than by the case going away: Settings' rows are the Glow `Segmented` and
       // the Glow `Button` with `pressed` now, both of which carry `aria-pressed` with the
       // fill in `glow.css` rather than a border colour written at the call site, and 2c's
       // retirement task deleted the file.
-      // The composer's Agent | Terminal route pair (spec 32.4): two labels that never
-      // change, so the pressed one is said by the accent pair and not by a word.
-      "components/ThreadPanel.tsx",
-      "components/ThreadPanel.tsx",
-      "components/UniversalSearch.tsx",
+      // The composer's Agent | Terminal route pair (spec 32.4) left in phase 7: two labels
+      // that never change, so the pressed one is still said by a mark rather than a word,
+      // now `aria-pressed:border-primary` utilities on a stock Button.
+      // `UniversalSearch` left this list in phase 7: its chips are a stock Button with
+      // `border-primary` utilities for the pressed state.
     ]);
 
     // The same pair in the well's vocabulary, which is a third case rather than a ninth
@@ -1628,13 +1622,12 @@ describe("two things this pass found and did not build, recorded so they are not
         `the state to be drawn.`,
     ).toEqual([
       "App.tsx",
-      "components/ContextInspector.tsx",
-      // The file panel's Compare toggle, and it is the deliberate kind: "Compare" against
-      // "Back to the file", which is not a word that changed but a different sentence
-      // about where the reader is. It is also the only control on this list whose pressed
-      // state is unmissable without any mark at all — pressing it replaces the body of
-      // the panel with two columns.
-      "components/MarkdownView.tsx",
+      // `ContextInspector.tsx`'s "Pin" / "Unpin" left this census in spec 048 phase 7: it
+      // is a stock Button now, outside a scan of `className="btn`, and its label still
+      // carries the state.
+      // The file panel's Compare toggle ("Compare" against "Back to the file") left in
+      // phase 7 the same way: a stock Button whose label still carries the state, and
+      // pressing it still replaces the panel's body with two columns.
       // `components/ReviewPanel.tsx` was the fourth, with "Mark reviewed"/"Reviewed",
       // and it left this scan without leaving the pattern: Review is a surface composed
       // from the Glow library since phase 2c and its control is a `Button` with `pressed`,

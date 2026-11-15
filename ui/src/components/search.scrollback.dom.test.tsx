@@ -292,7 +292,7 @@ describe("searching every pane's scrollback at once", () => {
     // The group says what it is: not the pane in front of you, all of them. The bound is
     // stated too, so a count of one is not read as a count of everything there is.
     const group = view.getByTestId("universal-search-group-scrollback");
-    expect(group.querySelector(".label")?.textContent).toBe("Scrollback across panes");
+    expect(group.querySelector("[data-slot=search-group-heading]")?.textContent).toBe("Scrollback across panes");
     const bound = view.getByTestId("universal-search-partial-scrollback").textContent ?? "";
     expect(bound).toContain("2 panes searched");
     expect(bound).toContain("2,000 lines");

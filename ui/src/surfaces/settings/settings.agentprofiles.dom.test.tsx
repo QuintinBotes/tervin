@@ -143,7 +143,9 @@ describe("two agent profiles saved under one id", () => {
     // is unreachable for exactly the reader who needs it — and a radio has no label of
     // its own to change the way a button's does. The word is on the row.
     const view = await agentsSection();
-    const rows = [...view.container.querySelectorAll<HTMLElement>(".field-list > .row")];
+    const rows = [...view.container.querySelectorAll<HTMLElement>('input[name="default-profile"]')].map(
+      (radio) => radio.parentElement!,
+    );
 
     expect(rows[1]!.textContent).toContain("duplicate id");
     // And only on the row that is refused: a marker on both would say the file has two

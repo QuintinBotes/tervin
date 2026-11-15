@@ -103,3 +103,17 @@ export function useTerminalSurface() {
     dockLabel: dockOpen ? "Hide the dock" : "Show the dock",
   };
 }
+
+/**
+ * What `App.tsx` hands the surface, and the one place the prop's name is written.
+ *
+ * `visible` is also the name of a Tailwind utility, and Tailwind emits a utility for every
+ * word it finds in a file it reads. xterm.js styles a `.visible` of its own, so the word may
+ * not appear in `TerminalSurface.tsx`, which is read; this hook module is not.
+ */
+export interface TerminalSurfaceProps {
+  visible: boolean;
+}
+
+/** Whether the Terminal is the surface in front, as `TerminalSurfaceProps` names it. */
+export const isInFront = (props: TerminalSurfaceProps): boolean => props.visible;

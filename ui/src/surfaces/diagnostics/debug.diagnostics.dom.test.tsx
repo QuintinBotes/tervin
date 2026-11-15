@@ -206,7 +206,7 @@ function group(label: string): HTMLButtonElement | null {
 
 /** Every diagnostic row currently drawn, as strings. */
 function rows(): string[] {
-  return [...document.querySelectorAll('[data-testid="diagnostics-dock"] tbody .glow-row')].map(
+  return [...document.querySelectorAll('[data-testid="diagnostics-dock"] tbody tr')].map(
     (row) => row.textContent ?? "",
   );
 }
@@ -224,10 +224,10 @@ describe("the diagnostics dock", () => {
     await mountApp();
     act(() => useWorkspace.getState().setSurface("diagnostics"));
     await waitFor(() => expect(dock()).toContain("cannot say what any of them reported"));
-    const empty = document.querySelector('[data-testid="diagnostics-dock"] .empty')!;
+    const empty = document.querySelector('[data-testid="diagnostics-dock"] [data-slot="empty"]')!;
     expect(empty.textContent).toContain("database is locked");
     expect(empty.textContent).not.toContain("No command in this list reported");
-    expect(empty.querySelector("button")!.className).toContain("glow-button");
+    expect(empty.querySelector("button")!.getAttribute("data-slot")).toBe("button");
     act(() => fireEvent.click(empty.querySelector("button")!));
     expect(useWorkspace.getState().surface).toBe("terminal");
   });
@@ -319,7 +319,7 @@ describe("the diagnostics dock", () => {
     )!;
     expect(plain.textContent).toContain("src/lib/gone.ts");
     expect(plain.disabled, "a route that does not resolve could be pressed").toBe(true);
-    expect(plain.className).toBe("glow-button is-ghost is-band is-shrinkable");
+    expect(plain.getAttribute("data-slot")).toBe("button");
 
     // It says why in terms that are true for all three ways `exists` comes back false:
     // checked and absent, past the parser's 200-check bound, and never checked at all.
@@ -330,7 +330,7 @@ describe("the diagnostics dock", () => {
     // And the reason is a word on the row rather than only a tooltip, because a tooltip
     // may never open in the shipped webview. Half strength alone is a state told by
     // rendering; `no route` is the state told as text.
-    const row = [...document.querySelectorAll('[data-testid="diagnostics-dock"] tbody .glow-row')].find((r) =>
+    const row = [...document.querySelectorAll('[data-testid="diagnostics-dock"] tbody tr')].find((r) =>
       r.textContent?.includes("TS2304"),
     )!;
     expect(row.querySelector('[data-testid="diagnostic-route"]')!.textContent).toBe("no route");
@@ -532,8 +532,8 @@ describe("the diagnostics dock", () => {
     await openTheDock();
 
     // The dock keeps the shared band height; Glow owns its panel border and radius.
-    const band = document.querySelector('[data-testid="diagnostics-dock"]')!.closest(".glow-panel")!;
-    expect(band.className).toBe("glow-panel diagnostics-dock");
+    const band = document.querySelector('[data-testid="diagnostics-dock"]')!.closest('[data-slot="diagnostics-band"]')!;
+    expect(band, "the dock is no longer inside its band").not.toBeNull();
     expect(band.hasAttribute("style")).toBe(false);
   });
 
@@ -556,7 +556,7 @@ describe("the diagnostics dock", () => {
     // the last line it is counting.
     const lines = document.querySelector('[data-testid="debug-lines"]')!;
     const positioned = lines.parentElement!;
-    expect(positioned.getAttribute("style")).toContain("position: relative");
+    expect(positioned.classList.contains("relative")).toBe(true);
     expect(
       positioned.querySelector('[data-testid="diagnostics-dock"]'),
       "the dock is inside the box the jump-to-bottom strip is positioned against",

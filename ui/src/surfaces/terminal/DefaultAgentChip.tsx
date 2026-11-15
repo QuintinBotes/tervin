@@ -3,7 +3,7 @@
  *
  * The design calls this the default agent and model, and that is exactly what it says: it
  * is not a report of anything running. A Thread already started keeps whatever it was
- * started with, and the running agents are the Deck's; this chip answers the question a
+ * started with, and the running agents are the Threads column's; this chip answers the question a
  * person has *before* pressing anything, which is what the next launch will be.
  *
  * **The runtime is the adapter's own id and never a prettier name.** `claude-code`, `acp`,
@@ -22,13 +22,35 @@
  */
 
 import { useEffect, useRef } from "react";
-import { Button } from "../../design/glow";
+import { Check, Circle, Lock } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import { withChord } from "../../App";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import type { Keymap } from "../../lib/keymap";
 import { t } from "../../lib/strings";
 import { tierLabel, tierRung } from "../../lib/threadstate";
 import { useWorkspace } from "../../lib/store";
+
+/**
+ * Whether a profile is one the user marked sensitive, as a glyph a screen reader gets a name
+ * for. A lock is the sensitive one and a plain dot the ordinary one, so the marker is never
+ * colour alone, and `accessibility.dom.test.tsx` holds the names.
+ */
+function ProfileMark({ sensitive }: { sensitive: boolean }) {
+  const Icon = sensitive ? Lock : Circle;
+  return (
+    <Icon
+      role="img"
+      aria-label={sensitive ? "sensitive profile" : "ordinary profile"}
+      className={sensitive ? "size-3 flex-none" : "size-2 flex-none fill-current text-muted-foreground"}
+    />
+  );
+}
+
+/** The hairline between two facts inside one control. */
+const SPLIT = <span aria-hidden="true" className="h-3 w-px flex-none bg-border" />;
 
 export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
   const s = useWorkspace();
@@ -57,43 +79,48 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
   }, [open]);
 
   return (
-    <div className="glow-topbar-agent" onClick={(e) => e.stopPropagation()}>
+    // The wrapper takes what the band leaves it and can shrink to its content's minimum: the
+    // runtime and the model yield room first, and the name keeps its own cap.
+    <div
+      className="tv relative max-w-max min-w-min flex-[1_1_0px]"
+      onClick={(e) => e.stopPropagation()}
+    >
       <Button
         variant="ghost"
-        size="band"
-        // The runtime and optional model yield the room; the name retains its own cap.
-        // glow.css supplies the intrinsic floor so the branch cannot take this room first.
-        shrink
-        testId="default-agent-chip"
-        pressed={open}
+        size="xs"
+        className="w-full min-w-0 justify-start font-normal"
+        data-testid="default-agent-chip"
+        aria-pressed={open}
         title={withChord(keymap, "Default agent and model for a new launch", "agent.profile")}
         onClick={() => setOpen(!open)}
       >
         {profile ? (
           <>
             {/* Whether this profile is one the user marked sensitive. The design draws no
-                dot here and this is kept anyway: it is the only place in the chrome that
-                says a launch would use a profile the user singled out, and it is a word to
-                a screen reader rather than a colour, and `accessibility.dom.test.tsx` holds
-                that claim and it predates the cluster. */}
+                marker here and this is kept anyway: it is the only place in the chrome that
+                says a launch would use a profile the user singled out. */}
+            <ProfileMark sensitive={profile.sensitive} />
+            {/* The adapter's id, in mono: machine vocabulary should look like it. */}
             <span
-              className={`dot ${profile.sensitive ? "dot-amber" : "dot-teal"}`}
-              role="img"
-              aria-label={profile.sensitive ? "sensitive profile" : "ordinary profile"}
-            />
-            {/* The adapter's id, in the chrome's mono at the chip rung: machine
-                vocabulary, and `base.css` already argues that it should look like it. */}
-            <span className="mono dim truncate glow-topbar-runtime" data-testid="default-agent-runtime">
+              className="max-w-24 min-w-0 overflow-hidden font-mono text-ellipsis whitespace-nowrap text-muted-foreground"
+              data-testid="default-agent-runtime"
+            >
               {profile.runtime_id}
             </span>
-            <span className="ctl-split" aria-hidden="true" />
-            <span className="truncate glow-topbar-agent-name" data-testid="default-agent-name">
+            {SPLIT}
+            <span
+              className="max-w-[130px] min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+              data-testid="default-agent-name"
+            >
               {profile.name}
             </span>
             {profile.model && (
               <>
-                <span className="ctl-split" aria-hidden="true" />
-                <span className="mono dim truncate glow-topbar-model" data-testid="default-agent-model">
+                {SPLIT}
+                <span
+                  className="max-w-[130px] min-w-0 overflow-hidden font-mono text-ellipsis whitespace-nowrap text-muted-foreground"
+                  data-testid="default-agent-model"
+                >
                   {profile.model}
                 </span>
               </>
@@ -103,7 +130,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
           // Not "No agent". There are agents on the machine, quite possibly several: what
           // is absent is a profile saying which one a launch should use, and Settings is
           // where one is written.
-          <span className="truncate">No agent profile</span>
+          <span className="overflow-hidden text-ellipsis whitespace-nowrap">No agent profile</span>
         )}
       </Button>
 
@@ -111,7 +138,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
         <div
           ref={menuRef}
           data-testid="agent-profile-menu"
-          className="overlay-surface col"
+          className="absolute top-[calc(100%+4px)] right-0 z-[200] flex w-[300px] flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md outline-none"
           // A group rather than a `menu`: the ARIA menu pattern promises arrow-key
           // navigation and a roving tabindex, and this list is walked with Tab. A role
           // claiming keys that are not implemented is the interface equivalent of a
@@ -119,23 +146,12 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
           role="group"
           aria-label={t("app.profile.label")}
           tabIndex={-1}
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            right: 0,
-            width: 300,
-            zIndex: 200,
-          }}
         >
-          <div
-            className="row"
-            style={{
-              padding: "var(--sp-2) var(--sp-6)",
-              borderBottom: "1px solid var(--tervin-line)",
-            }}
-          >
-            <span className="label grow">{t("app.profile.label")}</span>
-            {profileChord && <kbd>{profileChord}</kbd>}
+          <div className="flex min-w-0 items-center gap-2 border-b px-4 py-2">
+            <span className="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
+              {t("app.profile.label")}
+            </span>
+            {profileChord && <Kbd>{profileChord}</Kbd>}
           </div>
           {/* `profileRows` and not the list itself, because `agents.toml` can hold two
               profiles under one id and this menu is where React said so first. Both rows
@@ -150,7 +166,7 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
             return (
               <button
                 key={key}
-                className="list-row"
+                className="flex w-full min-w-0 items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted disabled:opacity-50 aria-selected:bg-accent"
                 disabled={shadowed}
                 title={shadowed ? shadowedProfileNote(p.id, s.agents?.profiles_path) : undefined}
                 // A shadowed row is never the selected one: the selection resolves to the
@@ -161,16 +177,10 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
                   setOpen(false);
                 }}
               >
-                <span
-                  className={`dot ${p.sensitive ? "dot-amber" : "dot-teal"}`}
-                  role="img"
-                  aria-label={p.sensitive ? "sensitive profile" : "ordinary profile"}
-                />
-                <span className="col grow" style={{ gap: "var(--sp-0)" }}>
-                  <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
-                    {p.name}
-                  </span>
-                  <span className="mono meta truncate">
+                <ProfileMark sensitive={p.sensitive} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{p.name}</span>
+                  <span className="min-w-0 overflow-hidden font-mono text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
                     {/* The address, for a profile that launches nothing: it is the only
                         thing an endpoint has to say which server a Thread would reach, and
                         two endpoints are otherwise told apart by their names alone. */}
@@ -183,28 +193,31 @@ export function DefaultAgentChip({ keymap }: { keymap: Keymap }) {
                   </span>
                 </span>
                 {tier && (
-                  <span className="chip" title={tierLabel(tier)}>
+                  <Badge variant="outline" title={tierLabel(tier)}>
                     {tierRung(tier)}
-                  </span>
+                  </Badge>
                 )}
                 {/* The word beside the refusal, because a row that is only dimmer is a row
                     somebody reads as "not chosen" rather than "cannot be chosen". */}
-                {shadowed && <span className="meta">duplicate id</span>}
-                {!shadowed && p.id === s.activeProfileId && <span className="tone-teal">✓</span>}
+                {shadowed && <span className="text-xs text-muted-foreground">duplicate id</span>}
+                {!shadowed && p.id === s.activeProfileId && (
+                  <Check role="img" aria-label="selected" className="size-3.5 flex-none text-primary" />
+                )}
               </button>
             );
           })}
-          <div className="row" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
-            <span className="meta grow">{t("app.profile.default")}</span>
-            <button
-              className="btn btn-xs"
+          <div className="flex min-w-0 items-center gap-2 px-4 py-2">
+            <span className="min-w-0 flex-1 text-xs text-muted-foreground">{t("app.profile.default")}</span>
+            <Button
+              variant="outline"
+              size="xs"
               onClick={() => {
                 setOpen(false);
                 s.setSurface("settings");
               }}
             >
               Manage
-            </button>
+            </Button>
           </div>
         </div>
       )}

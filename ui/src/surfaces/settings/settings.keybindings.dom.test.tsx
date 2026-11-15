@@ -89,21 +89,20 @@ async function keyboardSection(): Promise<RenderResult> {
 /**
  * Choose an action in the composer, the way a reader chooses one.
  *
- * The picker is Glow's `Select` rather than a native one since phase 2c, so a `change`
+ * The picker is the stock `Select` rather than a native one since phase 2c, so a `change`
  * event on it names nothing: the field opens a listbox and a row is pressed. The row is
  * found by the name it announces, which is the name it draws, and that name is looked up
  * in the same two tables the component builds the list from rather than written here.
  */
-function chooseAction(view: RenderResult, id: string): void {
+async function chooseAction(view: RenderResult, id: string): Promise<void> {
   const name =
     PARAMETERIZED_ACTIONS.find((a) => a.id === id)?.name ??
     DEFAULT_BINDINGS.find((b) => b.id === id)!.label;
-  fireEvent.click(
-    within(view.getByTestId("keybinding-custom-action")).getByRole("button", {
-      expanded: false,
-    }),
-  );
-  fireEvent.click(view.getByRole("option", { name }));
+  fireEvent.click(within(view.getByTestId("keybinding-custom-action")).getByRole("combobox"));
+  // Base UI commits a row on a click that follows a pointer press on the same row.
+  const row = await view.findByRole("option", { name });
+  fireEvent.pointerDown(row);
+  fireEvent.click(row);
 }
 
 /**
@@ -468,7 +467,7 @@ describe("bindings the user authors whole", () => {
     // nothing seeded — the sequence exists only because it was recorded here.
     const view = await keyboardSection();
 
-    chooseAction(view, "palette.open");
+    await chooseAction(view, "palette.open");
     askForASequence(view);
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
     pressKey(document.body, "y", { meta: true });
@@ -562,7 +561,7 @@ describe("bindings the user authors whole", () => {
     // than stored and guessed at on every press for years.
     const view = await keyboardSection();
 
-    chooseAction(view, "terminal.sendText");
+    await chooseAction(view, "terminal.sendText");
     fireEvent.change(view.getByTestId("keybinding-custom-arg"), {
       target: { value: "echo \\q" },
     });
@@ -578,7 +577,7 @@ describe("bindings the user authors whole", () => {
   it("keys_another_binding_holds_are_refused_and_the_rival_is_named", async () => {
     const view = await keyboardSection();
 
-    chooseAction(view, "explorer.toggle");
+    await chooseAction(view, "explorer.toggle");
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
     // ⌘P, which `palette.open.previous` holds globally. It has been ⌘K and it is not
     // again: ⌘K is `palette.open` globally *and* `terminal.clear` in a pane, and a
@@ -606,7 +605,7 @@ describe("bindings the user authors whole", () => {
     // to the palette everywhere and moved Clear to ⇧⌘K; the claim moved with the chord.
     const view = await keyboardSection();
 
-    chooseAction(view, "explorer.toggle");
+    await chooseAction(view, "explorer.toggle");
     askForASequence(view);
     fireEvent.click(view.getByTestId("keybinding-custom-record"));
     pressKey(document.body, "k", { meta: true, shift: true });
@@ -649,7 +648,7 @@ describe("bindings the user authors whole", () => {
 
     // The palette always opens; a fall-through flag on it would be a control that
     // changes nothing, so there is no control.
-    chooseAction(view, "palette.open");
+    await chooseAction(view, "palette.open");
     expect(view.queryByTestId("keybinding-custom-performable")).toBeNull();
   });
 

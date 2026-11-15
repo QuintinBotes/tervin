@@ -16,8 +16,8 @@
 import type { ReactNode } from "react";
 import { Pause, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { ButtonProps as GlowButtonProps } from "@/design/glow/Button";
-import { Kebab } from "@/design/glow/Kebab";
+import { RowMenu } from "./RowMenu";
+import type { ActionProps } from "./shapes";
 import { t } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import type { AgentRow, InboxRow, QuestionRow } from "@/surfaces/agents/useAgents";
@@ -42,7 +42,7 @@ export function GroupHeading({ label, count, waiting }: { label: string; count: 
  * A disabled one says why beside itself rather than only in a tooltip: a reason a pointer
  * has to find is a silent disabled control.
  */
-function Answer({ props, variant }: { props: GlowButtonProps; variant: "default" | "outline" | "ghost" }) {
+function Answer({ props, variant }: { props: ActionProps; variant: "default" | "outline" | "ghost" }) {
   return (
     <>
       <Button
@@ -218,7 +218,7 @@ export function AgentRowView({ row }: { row: AgentRow }) {
             {t("agents.reviewChanges")}
           </Button>
         )}
-        <Kebab items={row.kebab} />
+        <RowMenu items={row.kebab} />
       </div>
     </div>
   );

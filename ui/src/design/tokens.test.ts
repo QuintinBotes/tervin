@@ -362,15 +362,15 @@ describe("the design tokens the interface reads", () => {
     // that it is spent: they now agree on the level in the word, the dot and the tone,
     // and disagree in the edge on purpose, because only one of the two is holding an
     // action still.
+    //
+    // **The inspector left in spec 048 phase 7**, which leaves nothing assembling a name:
+    // its permission card names each edge whole (`var(--destructive)`, `var(--foreground)`,
+    // `var(--border)`), still one per level and still including `low`, and
+    // `agents.dom.test.tsx` holds all three arms.
     expect(
       interpolated.sort(),
       `The names an interpolated custom property can expand to changed.`,
-    ).toEqual([
-      "components/ContextInspector.tsx: --tervin-amber",
-      "components/ContextInspector.tsx: --tervin-line",
-      "components/ContextInspector.tsx: --tervin-muted",
-      "components/ContextInspector.tsx: --tervin-red",
-    ]);
+    ).toEqual([]);
   });
 
   it("accounts for every defined property name that no surface reads", () => {
@@ -482,8 +482,18 @@ describe("the design tokens the interface reads", () => {
       // `the_one_state_colour_that_is_unreadable_under_a_chrome_is_amber_under_paper`
       // now refuses, as an absence, any rule putting `--tervin-amber` back on the fill.
       // So the pair a future pending chip needs is a checked pair rather than a promise,
-      // which is the difference this list is really about. `--tervin-amber-bg` is not
-      // here because `FileCompare.tsx` fills a diff row with it.
+      // which is the difference this list is really about. `--tervin-amber-bg` is here
+      // since `FileCompare.tsx` stopped filling a diff row with it: that file reads
+      // theme tokens now, and phase 8 deletes the old token with the rest.
+      // `--dc-4` is unread again: spec 048's phase 7 drew the mention list on theme utilities,
+      // and the two `terminal.css` rules that read it went with the old sheet. Phase 8 deletes
+      // the `--dc-N` scale with `base.css`.
+      "--dc-4",
+      // Its three readers, Settings' detail lines under a status dot, were redrawn in
+      // phase 7 and indent with `pl-6` beside `Mark`, a sum `components.test.ts` holds.
+      // Phase 8 deletes the token with `base.css`.
+      "--field-detail-indent",
+      "--tervin-amber-bg",
       "--tervin-amber-ink",
       "--tervin-amber-line",
       // **The one token in this product that a stylesheet cannot read, and the reason is

@@ -18,8 +18,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspace, type ThreadView } from "../../lib/store";
 import { deckGroup, inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
-import type { GraphNodeInput, GraphNodeState, GraphView } from "../../design/glow/graph-layout";
-import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/glow/Timeline";
+import type { GraphNodeInput, GraphNodeState, GraphView } from "../../design/tervin/graph-layout";
+import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/tervin/Timeline";
 
 /**
  * How many tick labels the track carries.

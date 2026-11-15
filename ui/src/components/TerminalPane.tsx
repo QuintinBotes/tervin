@@ -164,7 +164,7 @@ import {
   subscribeCards,
 } from "../terminal/blockcards";
 import type { BlockRole, CardView } from "../terminal/blockcards";
-import { ROLE_ICONS, type Role } from "../design/glow/icons";
+import { ROLE_ICONS, type Role } from "../design/tervin/roles";
 // The sentinel that separates a scrollback trim from the other ways a marker dies. Armed
 // here as well as in `blockcards.ts`, because it is only evidence about the trims that
 // happen after it is registered and a Block's own marker must never be the older of the two.

@@ -36,7 +36,7 @@ import {
 import type { BoardDragTarget } from "../../lib/boarddrag";
 import { threadStatus } from "../../lib/threadstate";
 import { describeError, useWorkspace, type ThreadView } from "../../lib/store";
-import type { KebabItem } from "../../design/glow/Kebab";
+import type { RowMenuItem as KebabItem } from "../../design/tervin/RowMenu";
 import type { GlyphState } from "../../design/tervin/StateGlyph";
 import { agentGlyph } from "../terminal/panefacts";
 

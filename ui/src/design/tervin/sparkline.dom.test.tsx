@@ -68,39 +68,45 @@ describe("the design's path function, ported", () => {
   });
 });
 
-describe("the Glow sparkline", () => {
+describe("the sparkline", () => {
   it("draws_the_series_as_one_stroked_path_in_the_colour_it_was_given", () => {
     const { container } = render(
-      <Sparkline series={SP} width={88} height={26} colour="var(--tervin-role-coder)" />,
+      <Sparkline series={SP} width={88} height={26} colour="var(--primary)" />,
     );
-    const svg = container.querySelector("svg.glow-sparkline")!;
+    const svg = container.querySelector('svg[data-slot="sparkline"]')!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 88 26");
     expect(svg.getAttribute("aria-hidden")).toBe("true");
 
     const paths = svg.querySelectorAll("path");
     expect(paths.length).toBe(1);
     expect(paths[0]!.getAttribute("d")).toBe(path(SP, 88, 26));
-    expect(paths[0]!.getAttribute("stroke")).toBe("var(--tervin-role-coder)");
+    expect(paths[0]!.getAttribute("stroke")).toBe("var(--primary)");
+  });
+
+  it("defaults_to_the_primary_colour_and_never_strokes_a_gradient", () => {
+    const { container } = render(<Sparkline series={SP} width={88} height={26} />);
+    expect(container.querySelector("linearGradient")).toBeNull();
+    expect(container.querySelector("path")!.getAttribute("stroke")).toBe("var(--primary)");
   });
 
   it("adds_the_area_under_the_line_only_when_the_filled_variant_is_asked_for", () => {
     const { container } = render(
-      <Sparkline series={SP} width={88} height={26} colour="var(--tervin-green)" filled />,
+      <Sparkline series={SP} width={88} height={26} colour="var(--success)" filled />,
     );
     const paths = [...container.querySelectorAll("path")];
     expect(paths.length).toBe(2);
     // The area first, so the line is drawn over its own fill rather than under it.
     expect(paths[0]!.getAttribute("d")).toBe(area(SP, 88, 26));
-    expect(paths[0]!.classList.contains("glow-sparkline-area")).toBe(true);
+    expect(paths[0]!.getAttribute("data-slot")).toBe("sparkline-area");
     expect(paths[1]!.getAttribute("d")).toBe(path(SP, 88, 26));
   });
 
   it("says_no_tokens_were_reported_rather_than_drawing_a_line_at_zero", () => {
     const { container } = render(
-      <Sparkline series={null} width={88} height={26} colour="var(--tervin-role-coder)" />,
+      <Sparkline series={null} width={88} height={26} colour="var(--primary)" />,
     );
     expect(container.querySelector("svg")).toBeNull();
-    expect(container.querySelector(".glow-sparkline-absent")!.textContent).toBe(
+    expect(container.querySelector('[data-slot="sparkline-absent"]')!.textContent).toBe(
       "no tokens reported",
     );
   });
@@ -112,10 +118,10 @@ describe("the Glow sparkline", () => {
     // than as a guard buried in the port.
     for (const series of [[], [0.5]]) {
       const { container } = render(
-        <Sparkline series={series} width={88} height={26} colour="var(--tervin-role-coder)" />,
+        <Sparkline series={series} width={88} height={26} colour="var(--primary)" />,
       );
       expect(container.querySelector("svg")).toBeNull();
-      expect(container.querySelector(".glow-sparkline-absent")!.textContent).toBe(
+      expect(container.querySelector('[data-slot="sparkline-absent"]')!.textContent).toBe(
         "no tokens reported",
       );
       cleanup();

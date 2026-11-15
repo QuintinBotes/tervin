@@ -17,7 +17,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-import { REDRAWN_FOLDERS } from "./redrawn";
+import { REDRAWN_FILES, REDRAWN_FOLDERS, isRedrawn } from "./redrawn";
 
 const SRC = join(new URL("./", import.meta.url).pathname, "..");
 
@@ -32,6 +32,8 @@ const MAY_READ_ATTENTION = new Set([
   THEME_FILE,
   "design/tervin/WaitingBlock.tsx",
   "design/tervin/ApprovalCard.tsx",
+  // The modal approval sheet: the same card as the inline one, for a request no pane draws.
+  "components/ApprovalSheet.tsx",
   "design/tervin/StateGlyph.tsx",
   // The pane header's "Waiting for approval" badge, and the tab's pause glyph (phase 3).
   "design/tervin/PaneHeader.tsx",
@@ -62,9 +64,7 @@ const read = (path: string): Source => ({
 });
 
 const EVERYTHING = walk(SRC).map(read);
-const REDRAWN = EVERYTHING.filter((file) =>
-  REDRAWN_FOLDERS.some((folder) => file.name.startsWith(`${folder}/`)),
-);
+const REDRAWN = EVERYTHING.filter((file) => isRedrawn(file.name));
 
 /** Every match of `pattern` in a file, as "file: match". */
 function hits(file: Source, pattern: RegExp): string[] {
@@ -100,6 +100,35 @@ const OLD_CLASS_NAMES = new Set(
     ].map(([, name]) => name!),
   ),
 );
+
+/**
+ * The string literals inside every `className` attribute: `"a b"`, a template's static
+ * parts, and the literals of a `cn()` call or a ternary within the braces. A class held in
+ * a constant elsewhere is not seen; the build test above still catches it when the name is
+ * also a utility.
+ */
+function classLiterals(text: string): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(/className=(["{])/g)) {
+    let i = match.index! + match[0].length;
+    if (match[1] === '"') {
+      out.push(text.slice(i, text.indexOf('"', i)));
+      continue;
+    }
+    // To the brace that closes the attribute, collecting literals on the way.
+    for (let depth = 1; i < text.length && depth > 0; i++) {
+      const c = text[i]!;
+      if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (c === '"' || c === "'" || c === "`") {
+        const end = text.indexOf(c, i + 1);
+        out.push(text.slice(i + 1, end).replace(/\$\{[^}]*\}/g, " "));
+        i = end;
+      }
+    }
+  }
+  return out;
+}
 
 const PALETTE =
   "black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
@@ -174,6 +203,27 @@ const RULES: Record<string, { scan: (file: Source) => string[]; breaks: Source }
     },
   },
 
+  nothing_redrawn_reads_the_old_system: {
+    // Phase 7's done condition, one file at a time: a redrawn file reads no old token,
+    // imports no Glow component and asks for no class the old sheets define. Phase 8
+    // deletes those sheets, and a file that still leaned on them would lose its look
+    // without a test going red.
+    scan: (file) => [
+      ...hits(file, /--tervin-[\w-]+|var\(--h-\d+|--font-(?:ui|meta)\b/g),
+      ...hits(file, /from\s+["'][^"']*design\/glow\b[^"']*["']/g),
+      ...classLiterals(file.text)
+        .flatMap((literal) => literal.split(/\s+/))
+        .filter((name) => OLD_CLASS_NAMES.has(name))
+        .map((name) => `${file.name}: class ${name}`),
+    ],
+    breaks: {
+      name: "components/X.tsx",
+      text:
+        `import { Pill } from "../design/glow/Pill";\n` +
+        `<i className={cn("meta", ok && "flex")} style={{ color: "var(--tervin-ink)" }} />`,
+    },
+  },
+
   nothing_draws_a_progress_bar: {
     scan: (file) => hits(file, /role=["']progressbar["']|<progress\b|<Progress\b/g),
     breaks: { name: "components/ui/x.tsx", text: `<div role="progressbar" aria-valuemax={100} />` },
@@ -204,10 +254,10 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
     expect(entry).toMatch(/^@import "tailwindcss\/utilities\.css" layer\(utilities\) source\(none\);$/m);
     // By line, and not after stripping comments: `/**/` inside a glob is not one.
     const read = [...entry.matchAll(/^@source\s+"([^"]+)";$/gm)].map(([, glob]) =>
-      // Relative to `ui/src/design`, down to the folder the glob starts in.
-      join("design", glob!.slice(0, glob!.indexOf("/**"))),
+      // Relative to `ui/src/design`, down to the folder a glob starts in, or the one file.
+      join("design", glob!.includes("/**") ? glob!.slice(0, glob!.indexOf("/**")) : glob!),
     );
-    expect(read.sort()).toEqual([...REDRAWN_FOLDERS].sort());
+    expect(read.sort()).toEqual([...REDRAWN_FOLDERS, ...REDRAWN_FILES].sort());
   });
 
   it("no_utility_the_build_emits_is_a_class_the_old_interface_already_uses", async () => {
@@ -261,6 +311,12 @@ describe("what the redrawn interface is allowed to ask Tailwind for", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it("reads_the_files_it_names_so_an_empty_walk_cannot_pass", () => {
+    for (const file of REDRAWN_FILES) {
+      expect(REDRAWN.some((source) => source.name === file), `${file} is not a source file`).toBe(true);
+    }
+  });
 
   it("reads_the_folders_it_names_so_an_empty_walk_cannot_pass", () => {
     for (const folder of REDRAWN_FOLDERS) {

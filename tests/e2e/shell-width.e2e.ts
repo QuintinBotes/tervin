@@ -150,7 +150,7 @@ function readTheWindow(): Reading {
       text: slot.textContent ?? "",
     },
     dock: boxOrNull('[data-testid="dock"]'),
-    scrubber: (document.querySelector(".glow-timeline-live") as HTMLElement | null)?.textContent ?? "",
+    scrubber: (document.querySelector("[data-slot=\"timeline-live\"]") as HTMLElement | null)?.textContent ?? "",
   };
 }
 

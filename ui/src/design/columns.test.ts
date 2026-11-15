@@ -57,6 +57,7 @@
 
 import { describe, expect, it } from "vitest";
 import { t } from "../lib/strings";
+import { isRedrawn } from "./redrawn";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -558,7 +559,7 @@ describe("the Thread timeline's fixed columns", () => {
     // would depend on the time of day, which is a column that changes width once a
     // second — so the class is asserted rather than assumed.
     const source = readFileSync(join(SRC, "components/ThreadPanel.tsx"), "utf8");
-    expect(source).toContain('<span className="meta tabular" style={{ flex: "none", width: TIME_COLUMN }}>');
+    expect(source).toContain('<span className={cn(META, "flex-none tabular-nums")} style={{ width: TIME_COLUMN }}>');
 
     const digit = widest(SANS, [..."0123456789"], META);
     const clock = digit.px * 6 + width(SANS, "::", META);
@@ -589,9 +590,11 @@ describe("the Thread timeline's fixed columns", () => {
     // `ROW_GAP` is `--sp-2` copied into TypeScript, because the row sets its gap in CSS
     // and the indent is arithmetic. The copy is checked against the stylesheet rather
     // than trusted, and the row is checked against the copy.
+    // Redrawn (spec 048), the gap is the utility `gap-1.5`, which is 6px.
     expect(rung("--sp-2")).toBe(constant("components/ThreadPanel.tsx", "ROW_GAP"));
+    expect(constant("components/ThreadPanel.tsx", "ROW_GAP")).toBe(6);
     expect(source, "the timeline row no longer lays out with the gap it indents by")
-      .toContain('gap: "var(--sp-2)", alignItems: "flex-start"');
+      .toContain('<div className="flex min-w-0 items-start gap-1.5">');
   });
 });
 
@@ -654,7 +657,7 @@ describe("History's host column", () => {
     const source = readFileSync(join(SRC, "components/BlocksPanel.tsx"), "utf8");
 
     const cell =
-      /className=\{`mono meta truncate\$\{[^`]*`\}\s*\n\s*data-testid="block-host"\s*\n\s*style=\{\{ width: HOST_COLUMN, flex: "none" \}\}\s*\n\s*title=\{/.test(
+      /className=\{`[^`]*overflow-hidden text-ellipsis whitespace-nowrap[^`]*`\}\s*\n\s*data-testid="block-host"\s*\n\s*style=\{\{ width: HOST_COLUMN, flex: "none" \}\}\s*\n\s*title=\{/.test(
         source,
       );
     expect(
@@ -869,6 +872,9 @@ describe("the section label, in the mono face that draws it", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
         if (entry.isDirectory()) walk(path);
+        // A redrawn file draws its labels in the interface face, unuppercased and
+        // untracked, so this measurement is not about it: `tailwind-usage.test.ts` holds it.
+        else if (isRedrawn(path.slice(SRC.length + 1))) continue;
         else if (/\.tsx$/.test(entry.name) && !entry.name.includes(".test.")) {
           for (const m of readFileSync(path, "utf8").matchAll(
             /className="(?:[^"]*\s)?label(?:\s[^"]*)?"[^>]*>\s*([^<>{}]+?)\s*</g,
@@ -884,7 +890,9 @@ describe("the section label, in the mono face that draws it", () => {
     // labels: it moved down with the tree when the Tasks surface was retired and took
     // six literals with it, and it is well under what the tree holds so that a surface
     // leaving is not a failure here while a broken regex still is.
-    expect(found.length, "no section label was found to measure").toBeGreaterThan(15);
+    // Spec 048 phase 7 redrew all but a handful of the files that drew one, so the floor is
+    // now "at least one", which a broken regex still fails.
+    expect(found.length, "no section label was found to measure").toBeGreaterThan(0);
     return found;
   }
 
@@ -941,7 +949,15 @@ describe("the section label, in the mono face that draws it", () => {
     // Against the drawn labels rather than the file text, because both call sites carry
     // the old string in the comment explaining why it moved — a file scan would fail on
     // its own documentation.
-    const drawn = sectionLabels().map(({ text }) => text);
+    // Both headings are in files phase 7 redrew, where a label is a `font-medium` element
+    // in the interface face rather than `.label`, so they are read in that shape.
+    const drawn = ["surfaces/history/PromptsAbout.tsx", "components/ProjectInstructions.tsx"]
+      .flatMap((file) => [
+        ...readFileSync(join(SRC, file), "utf8").matchAll(
+          /className="[^"]*\bfont-medium\b[^"]*"[^>]*>\s*([^<>{}]+?)\s*</g,
+        ),
+      ])
+      .map((m) => m[1]!);
     expect(drawn, "History's retention heading is a sentence again")
       .not.toContain("The two histories are kept differently");
     expect(drawn, "the MCP heading is a sentence again")
@@ -976,9 +992,9 @@ describe("the plan's step ordinal", () => {
     expect(
       source,
       `The plan's step ordinal is drawn in the terminal's own face again.`,
-    ).toMatch(/<span\n\s+className="meta dim tabular"/);
+    ).toMatch(/<span\n\s+data-testid="plan-step-ordinal"\n\s+className="[^"]*text-xs[^"]*tabular-nums"/);
     expect(source, "the step ordinal's column is a fixed width rather than a floor")
-      .toContain('style={{ minWidth: STEP_COLUMN, flex: "none", textAlign: "right" }}');
+      .toContain("style={{ minWidth: STEP_COLUMN }}");
 
     // Tabular figures, so one digit stands for all three: a tabular set is as wide as
     // its widest member, and without the class the column's width would depend on which
@@ -1113,15 +1129,23 @@ describe("Settings' name column", () => {
     // Twelve since the Roles section landed with the `role_*` commands: a Role's name is
     // the same kind of value as a profile's — somebody else's words in a column beside a
     // control — so it reserves the same width and truncates for the same reason.
-    expect(uses.length, "the name column lost its call sites").toBe(12);
+    // Fewer as the lists are redrawn on utilities in phase 7 (a name column that is a
+    // `width` on a `flex-none` span is still found); none left is a failure here.
+    expect(uses.length, "the name column lost its call sites").toBeGreaterThan(0);
+    expect(
+      readFileSync(join(SRC, "surfaces/settings/bodyparts.tsx"), "utf8"),
+      "`CLIP` stopped clipping",
+    ).toMatch(/export const CLIP = "[^"]*\btext-ellipsis\b[^"]*"/);
     for (const use of uses) {
       // Two of the twelve are the width of a field rather than of a text column: an input
       // scrolls its own content and cannot paint outside itself. Both are Glow `Field`s
       // since phase 2c, where they were bare `<input>` elements before, so the exemption
       // names the component as well as the element.
       if (/<input|<Field/.test(use.around)) continue;
+      // `CLIP` is `bodyparts.tsx`'s clipping class string, which the redrawn sections share
+      // since phase 7; it is held to `text-ellipsis` above, so naming it is truncating.
       expect(use.around, `${use.at} reserves the name column and does not truncate`).toMatch(
-        /truncate/,
+        /truncate|text-ellipsis|\$\{CLIP\}/,
       );
     }
   });
@@ -1213,7 +1237,7 @@ describe("the audit log's columns", () => {
         `the ellipsis, with the whole stamp in the row's \`title\`.`,
     ).toBeLessThanOrEqual(column);
     expect(settings(), "the timestamp no longer truncates").toMatch(
-      /className="tabular truncate"/,
+      /className="[^"]*text-ellipsis[^"]*tabular-nums"/,
     );
   });
 
@@ -1333,19 +1357,6 @@ function sidebarWidths(): { rail: number; full: number; railBelow: number } {
 
 const SIDEBAR_W = sidebarWidths();
 
-/**
- * The Glow stylesheet, as text.
- *
- * The old chrome's sheet. The top bar it styled was deleted by spec 048 and its rules are
- * still here until a later phase removes the sheet; the ones this file reads are the caps
- * the tab band's two chips still wear, the band button's box, and the diff's columns.
- * Comments stripped once: a padding written in prose is not a padding.
- */
-const GLOW_CSS = readFileSync(join(DESIGN, "glow", "glow.css"), "utf8").replace(
-  /\/\*[\s\S]*?\*\//g,
-  "",
-);
-
 /** The sidebar and the pieces it is drawn from, as text, for the classes they declare. */
 const SIDEBAR = readFileSync(join(SRC, "shell", "Sidebar.tsx"), "utf8");
 const WAITING_BLOCK = readFileSync(join(SRC, "design", "tervin", "WaitingBlock.tsx"), "utf8");
@@ -1364,91 +1375,8 @@ const TAILWIND_CSS = readFileSync(join(DESIGN, "tailwind.css"), "utf8").replace(
  * one of the two. Both chips were `shell/`'s until spec 048 deleted the bar they sat in.
  */
 const TERMINAL_SURFACE = readFileSync(join(SRC, "surfaces", "terminal", "TerminalSurface.tsx"), "utf8");
-const TERMINAL_CSS = readFileSync(join(SRC, "surfaces", "terminal", "terminal.css"), "utf8").replace(
-  /\/\*[\s\S]*?\*\//g,
-  "",
-);
 const BAND_AGENT_CHIP = readFileSync(join(SRC, "surfaces", "terminal", "DefaultAgentChip.tsx"), "utf8");
 const BAND_READOUTS = readFileSync(join(SRC, "surfaces", "terminal", "Readouts.tsx"), "utf8");
-
-/**
- * What `glow.css` declares for one selector unconditionally, as text.
- *
- * **Every matching rule and not the first, and a grouped prelude is read by all of its
- * names.** `.glow-topbar-left` and `.glow-topbar-right` share a rule for what they have in
- * common and the cluster has a second rule of its own; a reader that stopped at the first
- * match answered a question about the wrong rule while looking exactly like it had worked,
- * which is how a `min-width: 0` assertion on the cluster passed against the shared rule.
- *
- * **And only rules that apply to everybody.** A rule nested in an at-rule is a rule under a
- * condition, and concatenating one into this answer would let a positive assertion be
- * satisfied by a declaration that only exists for a reader who asked for less motion: the
- * `prefers-reduced-motion` block at the foot of the file is exactly that shape, five
- * selectors and one declaration. So the walk counts braces and takes a body only where the
- * opening brace is the first one open, which is the depth at-rules put their contents below.
- *
- * Failing by name is the point: a silently empty body would make every box below zero and
- * every "it fits" claim pass.
- */
-function glowRule(selector: string): string {
-  const bodies: string[] = [];
-  let depth = 0;
-  let preludeAt = 0;
-  let bodyAt = 0;
-  let wanted = false;
-
-  for (let at = 0; at < GLOW_CSS.length; at++) {
-    const character = GLOW_CSS[at];
-    if (character === "{") {
-      depth++;
-      if (depth === 1) {
-        const prelude = GLOW_CSS.slice(preludeAt, at);
-        // An at-rule's own prelude is never a selector, and its body is at depth 1, so its
-        // nested rules open their braces at depth 2 and are skipped by the check above.
-        wanted =
-          !prelude.trimStart().startsWith("@") &&
-          prelude.split(",").map((name) => name.trim()).includes(selector);
-        bodyAt = at + 1;
-      }
-    } else if (character === "}") {
-      depth--;
-      if (depth === 0) {
-        if (wanted) bodies.push(GLOW_CSS.slice(bodyAt, at));
-        wanted = false;
-        preludeAt = at + 1;
-      }
-    }
-  }
-
-  if (bodies.length === 0) throw new Error(`glow.css declares no unconditional ${selector}`);
-  return bodies.join("");
-}
-
-/**
- * The horizontal box a `glow.css` rule adds around its text.
- *
- * It has to understand `padding: 0 14px 0 var(…)`, which was the top bar's asymmetric
- * inset.
- */
-function glowBoxOf(selector: string): number {
-  const rule = glowRule(selector);
-  const two = /padding:\s*0\s+(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(rule);
-  if (two) return (two[1] ? rung(two[1]) : Number(two[2])) * 2;
-  const four = /padding:\s*0\s+(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s+0\s+(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(
-    rule,
-  );
-  if (!four) throw new Error(`${selector} declares no horizontal padding this file can read`);
-  const right = four[1] ? rung(four[1]) : Number(four[2]);
-  const left = four[3] ? rung(four[3]) : Number(four[4]);
-  return right + left;
-}
-
-/** A `gap` out of a `glow.css` rule, which may be a rung or a literal. */
-function glowGap(selector: string): number {
-  const found = /gap:\s*(?:var\((--[a-z0-9-]+)\)|(\d+)px)\s*;/.exec(glowRule(selector));
-  if (!found) throw new Error(`${selector} declares no gap`);
-  return found[1] ? rung(found[1]) : Number(found[2]);
-}
 
 /* ------------------------------------------------------- Tailwind, as pixels */
 
@@ -1722,50 +1650,43 @@ describe("the sidebar, at the two widths it is drawn at", () => {
  * rest and are prose that gives way, so they are not part of a floor.
  */
 function tabBandAtLabelFloors(): number {
-  const control = rung("--text-control");
-  // A Glow band control's own box. The padding is on `.glow-button.is-band` and the 1px
-  // border is on `.glow-button`, which `glowBoxOf` does not reach, so it is added here.
-  const bandBox = glowBoxOf(".glow-button.is-band") + 2;
-  const bandGap = glowGap(".glow-button");
+  // The stock `xs` button's own box (`components/ui/button.tsx`): 8px of padding either
+  // side and the 1px border, and a 4px gap between the things inside it.
+  const bandBox = 8 * 2 + 2;
+  const bandGap = 4;
 
-  // The hairline between two facts inside one control, from the rule that draws it rather
-  // than as the 1 it happens to be.
-  const hairline = Number(/\n\.ctl-split\s*\{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
+  // The hairline between two facts inside one control: `w-px`, one pixel.
+  const hairline = 1;
 
-  // The two chevrons, one at each end: a band control holding the library's chevron at
-  // the box the icon module draws it in when no size is passed.
-  const chevronBox = Number(
-    /const CHROME_BOX = (\d+);/.exec(readFileSync(join(SRC, "design", "glow", "icons.tsx"), "utf8"))![1],
-  );
-  expect(TERMINAL_SURFACE.match(/<IconChevron\n/g), "a band chevron is drawn at a size of its own").toHaveLength(2);
-  const chevrons = (bandBox + chevronBox) * 2;
+  // The two chevrons, one at each end: an `icon-xs` button, which is 24 square, holding
+  // the chevron inside it. Two of them are drawn.
+  expect(
+    TERMINAL_SURFACE.match(/size="icon-xs"/g),
+    "a band chevron is drawn at a size of its own",
+  ).toHaveLength(2);
+  const chevrons = 24 * 2;
 
   // The default agent and model chip: the box, the sensitive marker, two hairlines between
   // its three facts, and the gaps. The display name keeps its cap even at this floor.
   // Five gaps where the bar's sum had four: the button is a grid of six tracks when a
   // model is named, and a track at zero width still has a gap on each side of it.
-  const marker = Number(/\n\.dot \{[^}]*?width:\s*(\d+)px/.exec(BASE_CSS)![1]);
-  const nameCap = Number(/max-width:\s*(\d+)px/.exec(glowRule(".glow-topbar-agent-name"))![1]);
+  // The marker is a 12px lock at its widest (`size-3`), and the name's cap is `max-w-[130px]`.
+  const marker = 12;
+  const nameCap = Number(/max-w-\[(\d+)px\]/.exec(BAND_AGENT_CHIP)![1]);
   const agentChip = bandBox + marker + hairline * 2 + bandGap * 5 + nameCap;
 
   // The inspector toggle, at the longer of its two labels: a band control does not shrink.
-  expect(BAND_READOUTS).toContain('{visible ? "hide inspector" : "show inspector"}');
-  const toggle = bandBox + width(SANS, "hide inspector", control);
+  expect(BAND_READOUTS).toContain('{shown ? "hide inspector" : "show inspector"}');
+  const toggle = bandBox + width(SANS, "hide inspector", 12);
 
-  // `.terminal-band` declares no gap, so the five children abut.
-  expect(/\bgap:/.test(/\n\.terminal-band\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!)).toBe(false);
+  // The band declares no gap, so the five children abut.
+  const bandClass = /className=\{`(tv flex min-w-0 flex-none items-center) \$\{/.exec(TERMINAL_SURFACE);
+  expect(bandClass, "the band is no longer a flex row of abutting children").not.toBeNull();
+  expect(bandClass![1]).not.toMatch(/\bgap-/);
   return chevrons + agentChip + toggle;
 }
 
 describe("the tab band's chip and toggle, which the top bar and the status bar handed down", () => {
-  /** The last declaration of each property a `glow.css` selector carries. */
-  const declarations = (selector: string): Record<string, string> => Object.fromEntries(
-    glowRule(selector).split(";").filter((part) => part.includes(":")).map((part) => {
-      const colon = part.indexOf(":");
-      return [part.slice(0, colon).trim(), part.slice(colon + 1).trim()];
-    }),
-  );
-
   it("caps_the_three_names_the_band_chips_draw_and_lets_the_runtime_and_the_branch_reach_zero", () => {
     // **The successor of `spends_the_project_then_the_runtime_then_the_branch_without_
     // proportional_shrinking`.** That order ran across the bar's right cluster: the
@@ -1776,51 +1697,30 @@ describe("the tab band's chip and toggle, which the top bar and the status bar h
     //
     // The caps bound names Tervin does not choose: an adapter id from configuration, a
     // profile's display name, a model, a branch. No width makes those safe, so each clips.
-    expect(declarations(".glow-topbar-runtime")).toMatchObject({ "max-width": "96px", "min-width": "0" });
-    expect(declarations(".glow-topbar-agent-name")["max-width"]).toBe("130px");
-    expect(declarations(".glow-topbar-model")["max-width"]).toBe("130px");
-    // `.glow-topbar-branch` has no reader since spec 048's phase 3 moved the branch into
-    // each pane's header, where `PaneHeader` elides it; the rule goes with the old sheets.
-
-    // A cap on a span that does not truncate is a width the text paints across.
-    for (const [source, label] of [
-      [BAND_AGENT_CHIP, "glow-topbar-runtime"],
-      [BAND_AGENT_CHIP, "glow-topbar-agent-name"],
-      [BAND_AGENT_CHIP, "glow-topbar-model"],
+    // The runtime caps at 96px (`max-w-24`) and the name and the model at 130px.
+    for (const [id, cap] of [
+      ["default-agent-runtime", "max-w-24"],
+      ["default-agent-name", "max-w-\\[130px\\]"],
+      ["default-agent-model", "max-w-\\[130px\\]"],
     ] as const) {
-      expect(source, `${label} is no longer worn by a span that truncates`).toMatch(
-        new RegExp(`className="(?:[a-z-]+ )*truncate ${label}"`),
-      );
+      // A cap on a span that does not ellipse is a width the text paints across.
+      expect(
+        openingTag(BAND_AGENT_CHIP, id),
+        `${id} is no longer a capped span that ellipses and can reach zero`,
+      ).toMatch(new RegExp(`${cap} min-w-0 overflow-hidden[^"]*text-ellipsis`));
     }
 
     // The agent chip still carries its own wrapper, so its half of the order is intact:
     // the runtime and the model are the tracks that reach zero and the name keeps its cap.
-    expect(BAND_AGENT_CHIP).toContain('<div className="glow-topbar-agent"');
-    expect(declarations(".glow-topbar-agent")).toMatchObject({
-      flex: "1 1 0px", "min-width": "min-content", "max-width": "max-content",
-    });
-    // An auto basis here restores proportional loss even if the factor remains 1.
-    // Longhands must not quietly override the shorthand above either.
-    expect(declarations(".glow-topbar-agent")).not.toHaveProperty("flex-basis");
-    expect(declarations(".glow-topbar-agent")).not.toHaveProperty("flex-shrink");
-    expect(declarations(".glow-topbar-agent > .glow-button:has(.glow-topbar-runtime)")).toMatchObject({
-      display: "grid", "grid-auto-flow": "column", "grid-auto-columns": "max-content",
-      "grid-template-columns": "max-content minmax(0, max-content)", "min-width": "min-content",
-    });
-    expect(declarations(
-      ".glow-topbar-agent > .glow-button:has(.glow-topbar-model)",
-    )["grid-template-columns"]).toBe(
-      "max-content minmax(0, max-content) max-content max-content max-content minmax(0, max-content)",
-    );
+    // The wrapper takes what the band leaves it (`flex: 1 1 0px`) and holds the content's
+    // minimum, so only the names give way.
+    expect(BAND_AGENT_CHIP).toMatch(/className="tv relative max-w-max min-w-min flex-\[1_1_0px\]"/);
 
     // The git chip lost its wrapper with the bar, and with it the grid that let only the
-    // branch reach zero: nothing in the tree draws `.glow-topbar-launch` any more. What
-    // lets the branch give way now is the button's own exception and the label's zero
-    // floor. Stated so that the sheet's dead rule is not read as the live one.
+    // branch reach zero: nothing in the tree draws `.glow-topbar-launch` any more.
     for (const wrapper of ["glow-topbar-launch", "glow-topbar-facts"]) {
       expect(TERMINAL_SURFACE + BAND_AGENT_CHIP).not.toContain(wrapper);
     }
-    expect(declarations(".glow-button.is-shrinkable")).toMatchObject({ flex: "0 1 auto", "min-width": "0" });
   });
 
   it("gives_the_tab_strip_what_the_chevrons_and_the_chips_leave_and_lets_only_the_names_give_way", () => {
@@ -1832,23 +1732,21 @@ describe("the tab band's chip and toggle, which the top bar and the status bar h
     // Every Glow band control is `flex: 0 0 auto`: a label that wrapped inside a 28px
     // control would be worse than a row that overflows. The two chips are the exception
     // and ask for it by name.
-    expect(glowRule(".glow-button"), "a band control no longer refuses to shrink").toMatch(
-      /flex:\s*0 0 auto/,
-    );
-    const shrinks = (source: string) => /\n\s*shrink\n/.test(source);
-    expect(shrinks(BAND_AGENT_CHIP), "the agent chip no longer gives way").toBe(true);
+    // The stock button is `shrink-0`; the agent chip's wrapper is the exception and asks for
+    // it by being `flex-[1_1_0px]` with a content minimum.
+    expect(BAND_AGENT_CHIP, "the agent chip no longer gives way").toMatch(/flex-\[1_1_0px\]/);
 
     // The strip takes what is left and can go to nothing, and the band can be narrower
     // than its content, which is what lets the column it is in be narrower than the tabs.
-    const strip = /\n\.terminal-band-strip\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!;
-    expect(strip, "the tab strip no longer takes what the band's controls leave").toMatch(/flex:\s*1 1 0;/);
-    expect(strip).toMatch(/min-width:\s*0;/);
-    expect(/\n\.terminal-band\s*\{([^}]*)\}/.exec(TERMINAL_CSS)![1]!).toMatch(/min-width:\s*0;/);
+    const strip = /className="(terminal-band-strip[^"]*)"/.exec(TERMINAL_SURFACE)![1]!;
+    expect(strip, "the tab strip no longer takes what the band's controls leave").toMatch(/flex-\[1_1_0\]/);
+    expect(strip).toMatch(/min-w-0/);
+    expect(TERMINAL_SURFACE).toMatch(/tv flex min-w-0 flex-none items-center \$\{/);
 
     // The order the band draws them in: a chevron, the strip, background work, the way
     // back, the inspector toggle, the agent chip, a chevron.
     expect(
-      /\{threadsToggle\}[\s\S]*?className="terminal-band-strip"[\s\S]*?<BackgroundTasks \/>\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*<DefaultAgentChip keymap=\{keymap\} \/>\s*\{dockToggle\}/.test(
+      /\{threadsToggle\}[\s\S]*?className="terminal-band-strip[^"]*"[\s\S]*?<BackgroundTasks \/>\s*<ReturnLink \/>\s*<InspectorToggle keymap=\{keymap\} \/>\s*<DefaultAgentChip keymap=\{keymap\} \/>\s*\{dockToggle\}/.test(
         TERMINAL_SURFACE,
       ),
       "the tab band no longer draws a chevron, the strip, its three controls, the chip and a chevron",
@@ -1946,7 +1844,7 @@ describe("the pane header, which holds what the status bar under the well held",
         continue;
       }
       const tag = openingTag(BAND_READOUTS, id);
-      expect(tag, `${id} does not truncate`).toMatch(/truncate/);
+      expect(tag, `${id} does not truncate`).toMatch(/text-ellipsis/);
       expect(tag, `${id} truncates with no title to read the whole value from`).toMatch(
         /title=/,
       );

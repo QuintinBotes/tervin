@@ -107,15 +107,15 @@ describe("the Glow stat chip", () => {
     // that reported zeroes. A flat line for both would be the interface claiming a
     // measurement nobody took.
     const drawn = render(<StatChip tone="cyan" value="12" label="Agents active" series={SERIES} icon={<Glyph />} />);
-    const svg = drawn.container.querySelector("svg.glow-sparkline")!;
+    const svg = drawn.container.querySelector('svg[data-slot="sparkline"]')!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 60 24");
     cleanup();
 
     const absent = render(<StatChip tone="cyan" value="12" label="Agents active" series={null} icon={<Glyph />} />);
     // The chip's own glyph is an `<svg>` too, so the question is about the slot rather
     // than about the document: no sparkline was drawn there.
-    expect(absent.container.querySelector("svg.glow-sparkline")).toBeNull();
-    expect(absent.container.querySelector(".glow-sparkline-absent")!.textContent).toBe(
+    expect(absent.container.querySelector('svg[data-slot="sparkline"]')).toBeNull();
+    expect(absent.container.querySelector('[data-slot="sparkline-absent"]')!.textContent).toBe(
       "no tokens reported",
     );
   });
@@ -126,7 +126,7 @@ describe("the Glow stat chip", () => {
     // not draw the same thing.
     const { container } = render(<StatChip tone="neutral" value="4m 12s" label="Cycle time" icon={<Glyph />} />);
     expect(container.querySelector(".glow-stat-spark")).toBeNull();
-    expect(container.querySelector(".glow-sparkline-absent")).toBeNull();
+    expect(container.querySelector('[data-slot="sparkline-absent"]')).toBeNull();
   });
 
   it("draws_the_chip_the_badge_and_the_figure_at_the_designs_numbers", () => {

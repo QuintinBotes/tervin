@@ -132,7 +132,7 @@ describe("one sidebar, and nothing else", () => {
     expect(head.hasAttribute("data-tauri-drag-region")).toBe(true);
     expect(head.textContent).toBe("Tervin");
     // The mark is decoration beside the word, so the name is announced once.
-    expect(head.querySelector("svg.tervin-mark")!.getAttribute("aria-hidden")).toBe("true");
+    expect(head.querySelector('svg[data-slot="mark"]')!.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("more_opens_history_diagnostics_and_settings_and_does_not_offer_usage", () => {

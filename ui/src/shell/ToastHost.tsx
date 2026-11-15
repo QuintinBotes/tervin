@@ -29,7 +29,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Toast } from "../design/glow";
+import { Toast } from "../design/tervin/Toast";
 import { ClipboardRequestRow } from "../App";
 import { dwellFor } from "../lib/dwell";
 import { useWorkspace } from "../lib/store";
@@ -38,8 +38,11 @@ export function ToastHost() {
   const s = useWorkspace();
 
   return (
+    // Anchored at the foot, bounded at a quarter of the window and scrolling past it, so the
+    // stack never grows over the top of the terminal; no horizontal axis, since nothing
+    // moves along it. The host lets the pointer through and each row takes it back.
     <div
-      className="toast-host"
+      className="tv pointer-events-none fixed bottom-8 left-1/2 z-[200] flex max-h-[25vh] max-w-[min(560px,90vw)] -translate-x-1/2 flex-col items-center gap-3 overflow-x-hidden overflow-y-auto"
       data-testid="toast-host"
       role="log"
       aria-live="polite"
@@ -47,7 +50,11 @@ export function ToastHost() {
     >
       {/* Above the sentences, because these are the only rows that ask something. */}
       {s.clipboardRequests.map((request) => (
-        <div key={request.id} className="toast-question">
+        <div
+          key={request.id}
+          data-slot="toast-question"
+          className="pointer-events-auto max-w-full overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-md"
+        >
           <ClipboardRequestRow request={request} />
         </div>
       ))}
@@ -130,7 +137,7 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
       // The wrapper carries the focus half of the pause and the pointer half goes to the
       // toast's own `onHold`, which is where the component puts it. Focus does not bubble,
       // so `Capture` is what reaches the Dismiss button inside.
-      className="toast-notice"
+      className="pointer-events-auto max-w-full"
       onFocusCapture={() => setReading(true)}
       onBlurCapture={() => setReading(false)}
     >
@@ -141,6 +148,7 @@ function NoticeToast({ notice, index }: { notice: string; index: number }) {
         // honest tone for a list that carries both.
         tone="info"
         text={notice}
+        wrap
         action={{
           label: "Dismiss",
           testId: "notice-dismiss",

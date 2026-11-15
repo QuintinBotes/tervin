@@ -34,11 +34,10 @@ import { t } from "../../lib/strings";
 import { formatElapsed } from "../../lib/time";
 import { abbreviatePath, describeOutcome } from "./useComposer";
 import { tokenLine, type TokenLine } from "./tokenline";
-import type { CardState } from "../../design/glow/Card";
-import type { EmptyRoute } from "../../design/glow/Empty";
-import type { KebabItem } from "../../design/glow/Kebab";
-import type { PillState } from "../../design/glow/Pill";
-import { ROLE_ICONS, type Role } from "../../design/glow/icons";
+import type { EmptyRoute } from "../../design/tervin/Empty";
+import type { RowMenuItem } from "../../design/tervin/RowMenu";
+import { ROLE_ICONS, type Role } from "../../design/tervin/roles";
+import type { CardState, StateWord } from "../../design/tervin/shapes";
 
 /**
  * The card's token line box, in pixels.
@@ -91,12 +90,11 @@ const FILTER_FLOOR = 5;
  *
  * Five words to ten, and the mapping is a narrowing rather than a rename: `threadStatus`
  * writes the label, which is the runtime's own state with its underscores taken out, and
- * this only chooses the colour it is drawn in. `waiting` and `running` are the two that
- * glow, which is `Pill`'s own list and is why the partition is `deckGroup`'s rather than a
- * table of every `ThreadState`: a state this build has never seen lands in `idle` and is
+ * this only chooses the glyph and ink it is drawn in. The partition is `deckGroup`'s
+ * rather than a table of every `ThreadState`: a state this build has never seen lands in `idle` and is
  * drawn still, which is the honest answer to "Tervin cannot tell".
  */
-const PILL_FOR: Record<DeckGroup, PillState> = {
+const PILL_FOR: Record<DeckGroup, StateWord> = {
   waiting: "waiting",
   working: "running",
   failed: "failed",
@@ -109,19 +107,19 @@ const PILL_FOR: Record<DeckGroup, PillState> = {
  *
  * `Tervin.dc.html:420-427`'s `ST` table, which gives every state one colour and reads it
  * three ways. The tokens are the chrome's rather than the well's — this column is chrome —
- * and they are the same five `.glow-pill` already reaches for, so the pill's ink and the
- * line's stroke cannot disagree about what running looks like.
+ * and the same five the status word is drawn in, so its ink and the line's stroke cannot
+ * disagree about what running looks like.
  *
  * A token reference rather than a literal: `design/geometry.test.ts` refuses a colour
  * written in a component, and a surface that hard-coded the design's `#22D3EE` would be
  * one chrome switch away from being wrong.
  */
 const STATE_COLOUR: Record<DeckGroup, string> = {
-  waiting: "var(--tervin-amber)",
-  working: "var(--tervin-role-coder)",
-  failed: "var(--tervin-red)",
-  done: "var(--tervin-green)",
-  idle: "var(--tervin-muted)",
+  waiting: "var(--foreground)",
+  working: "var(--primary)",
+  failed: "var(--destructive)",
+  done: "var(--success)",
+  idle: "var(--muted-foreground)",
 };
 
 /**
@@ -236,7 +234,7 @@ export interface ThreadCard {
    * for the same reason. Five surfaces draw this marker and `app.threadstate.dom.test.tsx`
    * holds them to it character for character.
    */
-  pill: { state: PillState; label: string };
+  pill: { state: StateWord; label: string };
   /** Which of the Card's five states this card is drawn in. */
   card: CardState;
   gate: { word: string; why: string; enforceable: boolean };
@@ -287,7 +285,7 @@ export interface ThreadCard {
   killing: { ask: string; confirm: string; cancel: string } | null;
   onKillConfirm: () => void;
   onKillCancel: () => void;
-  kebab: KebabItem[];
+  kebab: RowMenuItem[];
   kebabReason: string;
   onOpen: () => void;
   /** Middle click: opens the Thread's tab without taking the keyboard off this list. */
@@ -354,7 +352,7 @@ export function useThreads() {
     // the field is inside a sheet that closed with it, so there is nothing else in the
     // card the keyboard can be given back to.
     document
-      .querySelector<HTMLElement>(`[data-threads-card="${CSS.escape(id)}"] .glow-card`)
+      .querySelector<HTMLElement>(`[data-threads-card="${CSS.escape(id)}"] [data-slot="card"]`)
       ?.focus();
   }, [renaming]);
 
@@ -423,7 +421,7 @@ export function useThreads() {
       // the two are different acts. Forgetting the record is the whole-column control.
       const live = thread.storedOnly !== true;
 
-      const kebab: KebabItem[] = [
+      const kebab: RowMenuItem[] = [
         {
           // "Pause" is the design's word and `thread_interrupt` is what it does: the turn
           // in flight stops and the session stays open. It is not a resume point and

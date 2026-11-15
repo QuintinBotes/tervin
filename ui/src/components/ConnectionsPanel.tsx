@@ -44,6 +44,19 @@ import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { paneGrid } from "./TerminalPane";
 import { Shortcut } from "./Shortcut";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+
+/** A line of caution in a group, in the ink and with its words: never colour alone. */
+const WARN = "px-4 py-1 text-xs text-foreground";
+/** A line of explanation in a group. */
+const NOTE = "px-4 py-1 text-xs text-pretty text-muted-foreground";
+/** An editor strip above a list: the fields it holds and the rule under it. */
+const EDITOR = "flex min-w-0 flex-col gap-2 border-b px-4 py-2";
+/** One line of text that gives way to the controls beside it rather than wrapping. */
+const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
 
 /** A connection being named, before it is saved. */
 interface Naming {
@@ -339,14 +352,14 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
    * user's own through `Shortcut`, so a rebound ⇧⌘O prints as whatever it was rebound to.
    */
   const division = editing && (
-    <div style={{ padding: "var(--sp-4) var(--sp-6) 0" }}>
-      <dl className="fact-list" data-testid="hosts-division">
-        <div>
-          <dt>Here</dt>
+    <div className="px-4 pt-2">
+      <dl className="grid grid-cols-[118px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs" data-testid="hosts-division">
+        <div className="col-span-2 grid grid-cols-subgrid">
+          <dt className="text-muted-foreground">Here</dt>
           <dd>Add a connection, rename it, forget it. This is the editor.</dd>
         </div>
-        <div>
-          <dt>While working</dt>
+        <div className="col-span-2 grid grid-cols-subgrid">
+          <dt className="text-muted-foreground">While working</dt>
           <dd>
             <Shortcut action="connections.open" otherwise={t("connections.shortcut.palette")} />{" "}
             opens the same lists to pick from. There is one of each list, so anything
@@ -359,16 +372,16 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
 
   if (!c) {
     return (
-      <div className="col" style={{ minHeight: 0 }}>
+      <div className="flex min-h-0 min-w-0 flex-col">
         {division}
         {arrangements}
-        <div className="empty">Looking for shells, hosts, sessions and devices…</div>
+        <div data-slot="empty" className="max-w-[62ch] p-6 text-sm text-muted-foreground">Looking for shells, hosts, sessions and devices…</div>
       </div>
     );
   }
 
   return (
-    <div className="col" style={{ minHeight: 0 }}>
+    <div className="flex min-h-0 min-w-0 flex-col">
       {division}
       {arrangements}
       <Group
@@ -376,14 +389,14 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         hint={t("connections.saved.hint")}
       >
         {savedError && (
-          <div className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+          <div className={WARN}>
             {savedError}
           </div>
         )}
         {/* Verbatim from the backend: a row it could not read is named, kept, and
             not offered — saying nothing would make the list quietly incomplete. */}
         {saved?.unreadable.map((warning) => (
-          <div key={warning} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+          <div key={warning} className={WARN}>
             {warning}
           </div>
         ))}
@@ -408,8 +421,8 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             // opens is what INDICATION.md §4 records for every row here.
             trailing={
               <>
-                <button
-                  className="btn btn-xs btn-ghost"
+                <Button
+                  size="xs" variant="ghost"
                   title={t("connections.title.rename")}
                   disabled={busy}
                   onClick={() =>
@@ -417,15 +430,15 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                   }
                 >
                   Rename
-                </button>
-                <button
-                  className="btn btn-xs btn-ghost"
+                </Button>
+                <Button
+                  size="xs" variant="ghost"
                   title={t("connections.title.forgetConnection")}
                   disabled={busy}
                   onClick={() => void forget(entry.profile.id)}
                 >
                   Forget
-                </button>
+                </Button>
               </>
             }
             // Through the store, so this row and the palette row for the same saved
@@ -439,7 +452,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
           />
         ))}
         {saved && saved.profiles.length === 0 && !naming && (
-          <div className="empty-row" data-testid="connections-saved-empty">
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-saved-empty">
             None yet. <strong>name</strong> on any connection below saves it here under a
             name of your own.
           </div>
@@ -473,7 +486,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             same reason — which is a diagnosis of something happening elsewhere on screen
             rather than a thing to do about this list. */}
         {c.shells.length === 0 && (
-          <div className="empty-row" data-testid="connections-shells-empty">
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-shells-empty">
             No shell was found on this machine. <strong>Rescan</strong> below looks again;
             if it still finds none, Tervin has nothing to open a pane with.
           </div>
@@ -495,7 +508,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         }`}
       >
         {c.ssh_warnings.map((warning) => (
-          <div key={warning} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+          <div key={warning} className={WARN}>
             {warning}
           </div>
         ))}
@@ -510,39 +523,39 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 trailing={
                   <>
                     {host.proxy_jump && (
-                      <span className="chip" title={`Jumps via ${host.proxy_jump}`}>
+                      <Badge variant="outline" title={`Jumps via ${host.proxy_jump}`}>
                         via {host.proxy_jump}
-                      </span>
+                      </Badge>
                     )}
                     {host.identity_file && (
-                      <span className="chip" title={`Uses ${host.identity_file}`}>
+                      <Badge variant="outline" title={`Uses ${host.identity_file}`}>
                         key
-                      </span>
+                      </Badge>
                     )}
                     <KeyChip state={keys[host.alias]} />
                     <ReachabilityChip alias={host.alias} state={reach[host.alias]} />
                     {recordedName && (
-                      <button
-                        className="btn btn-xs btn-ghost"
+                      <Button
+                        size="xs" variant="ghost"
                         title={`Commands recorded on ${recordedName}, in History`}
                         disabled={busy}
                         onClick={() => openHostHistory(recordedName)}
                       >
                         history
-                      </button>
+                      </Button>
                     )}
                     {/* Two reasons to be dim and they are not the same one: this host is
                         being probed, or a connection is opening somewhere in the panel.
                         The label carries the first; the second is the row's condition
                         and used to arrive through the button this one sat inside. */}
-                    <button
-                      className="btn btn-xs btn-ghost"
+                    <Button
+                      size="xs" variant="ghost"
                       title={t("connections.title.check")}
                       disabled={busy || checking === host.alias}
                       onClick={() => void check(host.alias)}
                     >
                       {checking === host.alias ? "checking…" : "check"}
-                    </button>
+                    </Button>
                   </>
                 }
                 preview={preview[`ssh:${host.alias}`]}
@@ -569,7 +582,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
             sentence names the file and the shape of an entry, which is what a reader can
             act on, and Rescan at the foot of the panel picks it up. */}
         {c.ssh_hosts.length === 0 && (
-          <div className="empty-row" data-testid="connections-ssh-empty">
+          <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-ssh-empty">
             No hosts in ~/.ssh/config. A <code>Host name</code> stanza with a{" "}
             <code>HostName</code> under it appears here; Tervin reads that file and never
             writes it, so add one there and <strong>Rescan</strong> below.
@@ -592,7 +605,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
               full: the note is what the tests exercised, and summarising it into a
               promise is exactly what the honesty rule forbids. */}
           {c.tmux_control_mode?.level === "partial" && (
-            <div className="meta" data-testid="tmux-cc-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
+            <div className={NOTE} data-testid="tmux-cc-note">
               {c.tmux_control_mode.note}
             </div>
           )}
@@ -602,7 +615,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
               here; conditioning it on that is how a stated absence became a silent one
               for every user who has this state. */}
           {c.tmux_control_mode?.level === "unsupported" && (
-            <div className="meta" data-testid="tmux-cc-note" style={{ padding: "var(--sp-2) var(--sp-6)", textWrap: "pretty" }}>
+            <div className={NOTE} data-testid="tmux-cc-note">
               {c.tmux_control_mode.reason}
             </div>
           )}
@@ -617,23 +630,23 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                 detail={`${session.program}${session.detail ? ` · ${session.detail}` : ""}`}
                 trailing={
                   <>
-                    {session.attached ? <span className="chip chip-teal">attached</span> : undefined}
+                    {session.attached ? <Badge variant="outline">attached</Badge> : undefined}
                     {session.program === "tmux" &&
                       c.tmux_control_mode?.level === "partial" &&
                       !live && (
-                        <button
-                          className="btn btn-xs btn-ghost"
+                        <Button
+                          size="xs" variant="ghost"
                           data-testid={`tmux-cc-attach-${session.name}`}
                           title={t("connections.title.attachAsTabs")}
                           disabled={busy}
                           onClick={() => void attachAsTabs(session.name)}
                         >
                           Attach as tabs
-                        </button>
+                        </Button>
                       )}
                     {session.program === "tmux" && live && (
-                      <button
-                        className="btn btn-xs btn-ghost"
+                      <Button
+                        size="xs" variant="ghost"
                         data-testid={`tmux-cc-detach-${session.name}`}
                         title={t("connections.title.detach")}
                         disabled={busy}
@@ -644,7 +657,7 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
                         }
                       >
                         Detach
-                      </button>
+                      </Button>
                     )}
                   </>
                 }
@@ -697,14 +710,14 @@ export function ConnectionsPanel({ editing = false }: { editing?: boolean } = {}
         </Group>
       )}
 
-      <div className="row" style={{ padding: "var(--sp-5) var(--sp-6)" }}>
-        <span className="meta grow">
+      <div className="flex min-w-0 items-center gap-2 px-4 py-3">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           Secrets are never shown. Tervin records which identity file a host names,
           never its contents.
         </span>
-        <button className="btn" onClick={() => void s.refreshConnections()}>
+        <Button variant="outline" onClick={() => void s.refreshConnections()}>
           Rescan
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -779,7 +792,7 @@ function LaunchConfigurations({
       hint={t("connections.layouts.hint")}
     >
       {layouts?.unreadable.map((problem) => (
-        <div key={problem} className="meta tone-amber" style={{ padding: "var(--sp-2) var(--sp-6)" }}>
+        <div key={problem} className={WARN}>
           {problem}
         </div>
       ))}
@@ -809,7 +822,7 @@ function LaunchConfigurations({
       ))}
 
       {layouts && layouts.configurations.length === 0 && !naming && (
-        <div className="empty-row" data-testid="connections-layouts-empty">
+        <div data-slot="empty-row" className="px-4 py-1 text-xs text-muted-foreground" data-testid="connections-layouts-empty">
           {/* The control this names is the one below, and it is not always there — the
               row under this draws a sentence instead when nothing open can be reopened.
               An empty state pointing at a button that is not on screen is the dead end
@@ -829,20 +842,20 @@ function LaunchConfigurations({
           disabled control with the explanation hidden behind a hover is the silent dead
           end DESIGN.md rejects. */}
       {!naming && (
-        <div className="row" style={{ padding: "var(--sp-3) var(--sp-6)" }}>
+        <div className="flex min-w-0 items-center gap-2 px-4 py-2">
           {draft.panes.length === 0 ? (
-            <span className="meta grow" style={{ textWrap: "pretty" }}>
+            <span className="min-w-0 flex-1 text-xs text-pretty text-muted-foreground">
               Nothing open here can be reopened, so there is nothing to save. A pane running
               an agent is not restartable; its Thread is in History.
             </span>
           ) : (
             <>
-              <span className="meta grow">
+              <span className="min-w-0 flex-1 text-xs text-muted-foreground">
                 {describeArrangement(draft.tabs.length, draft.panes.length)} can be saved.
               </span>
-              <button className="btn" onClick={() => setNaming({ name: "", commands: {} })}>
+              <Button variant="outline" onClick={() => setNaming({ name: "", commands: {} })}>
                 Save this arrangement
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -876,28 +889,26 @@ function ArrangementRow({
   const missing = unavailableProfiles(config, profileIds);
 
   return (
-    <div className="list-row col" style={{ alignItems: "stretch", gap: "var(--sp-0)" }}>
-      <div className="row">
-        <span className="truncate grow" style={{ fontSize: "var(--text-control)" }}>
-          {config.name}
-        </span>
-        <button className="btn btn-xs" title={t("connections.title.launchArrangement")} onClick={onOpen}>
+    <div className="flex min-w-0 flex-col items-stretch gap-0.5 border-b px-4 py-1.5" data-testid="connection-row">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className={cn(CLIP, "flex-1 text-sm")}>{config.name}</span>
+        <Button size="xs" variant="outline" title={t("connections.title.launchArrangement")} onClick={onOpen}>
           Launch
-        </button>
-        <button
-          className="btn btn-xs btn-ghost"
+        </Button>
+        <Button
+          size="xs" variant="ghost"
           title={t("connections.title.forgetArrangement")}
           onClick={onForget}
         >
           Forget
-        </button>
+        </Button>
       </div>
-      <span className="mono meta truncate" style={{ textAlign: "left" }}>
+      <span className={cn(CLIP, "text-left font-mono text-xs text-muted-foreground")}>
         {describeArrangement(config.tabs.length, config.panes.length)}
         {commands.length > 0 && ` · types ${commands.join(" · ")}`}
       </span>
       {missing.map((sentence) => (
-        <span key={sentence} className="meta tone-amber" style={{ textWrap: "pretty" }}>
+        <span key={sentence} className="text-xs text-pretty text-foreground">
           {sentence}
         </span>
       ))}
@@ -926,16 +937,9 @@ function ArrangementEditor({
   onCancel: () => void;
 }) {
   return (
-    <div
-      className="col"
-      style={{
-        gap: "var(--sp-3)",
-        padding: "var(--sp-4) var(--sp-6)",
-        borderBottom: "1px solid var(--tervin-line)",
-      }}
-    >
-      <div className="row" style={{ gap: "var(--sp-3)" }}>
-        <input
+    <div className={EDITOR}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Input
           aria-label={t("connections.field.arrangementName")}
           placeholder={t("connections.placeholder.name")}
           value={naming.name}
@@ -945,23 +949,22 @@ function ArrangementEditor({
             if (e.key === "Enter") onSave();
             if (e.key === "Escape") onCancel();
           }}
-          style={{ flex: 1, minWidth: 0 }}
         />
-        <button className="btn btn-primary" onClick={onSave}>
+        <Button variant="default" onClick={onSave}>
           Save
-        </button>
-        <button className="btn" onClick={onCancel}>
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
 
       {panes.map((pane) => (
-        <div key={pane.id} className="col" style={{ gap: "var(--sp-0)" }}>
-          <span className="meta truncate">
+        <div key={pane.id} className="flex min-w-0 flex-col gap-0.5">
+          <span className={cn(CLIP, "text-xs text-muted-foreground")}>
             {pane.title}
             {pane.cwd && ` · ${pane.cwd}`}
           </span>
-          <input
+          <Input
             aria-label={`Command for ${pane.title}`}
             placeholder={t("connections.placeholder.commandToTypeHere")}
             value={naming.commands[pane.id] ?? ""}
@@ -972,12 +975,11 @@ function ArrangementEditor({
               if (e.key === "Enter") onSave();
               if (e.key === "Escape") onCancel();
             }}
-            style={{ width: "100%", minWidth: 0 }}
           />
         </div>
       ))}
 
-      <span className="meta" style={{ textWrap: "pretty" }}>
+      <span className="text-xs text-pretty text-muted-foreground">
         A command saved here is typed onto that pane's prompt when the arrangement opens,
         with the cursor after it. Tervin does not send it.
       </span>
@@ -1003,9 +1005,9 @@ function Group({
 }) {
   return (
     <section>
-      <div className="panel-header col" style={{ alignItems: "flex-start", height: "auto", padding: "var(--sp-4) var(--sp-6)" }}>
-        <span className="label">{label}</span>
-        <span className="meta" style={{ textWrap: "pretty" }}>
+      <div className="flex flex-none flex-col items-start gap-0.5 border-b px-4 py-2">
+        <span className="text-xs font-medium text-muted-foreground">{label}</span>
+        <span className="text-xs text-pretty text-muted-foreground">
           {hint}
         </span>
       </div>
@@ -1052,38 +1054,36 @@ function Row({
   // guarantee that the preview is read before the row can be opened is unchanged.
   return (
     <div
-      className="list-row row"
+      className="flex min-w-0 items-center gap-2 border-b px-4 py-1.5"
+      data-testid="connection-row"
       onMouseEnter={onHover}
-      // `.list-row`'s own 12 is the gap between a control and its label. These are the
-      // three fields the inner `.row` used to hold, so they keep the 8 they had.
-      style={{ gap: "var(--sp-3)" }}
     >
       <button
-        className="col grow"
+        className="flex min-w-0 flex-1 flex-col items-stretch gap-0.5 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
         onFocus={onHover}
         onClick={onOpen}
         disabled={disabled}
-        // 2px between the name and the command under it: one thing on two lines, which
-        // is the stack the wrapper used to be.
-        style={{ alignItems: "stretch", gap: "var(--sp-0)", textAlign: "left" }}
         // The command that will run, so nothing is a surprise.
         title={preview ? `Runs: ${preview}` : undefined}
       >
-        <span className="truncate" style={{ fontSize: "var(--text-control)" }}>
-          {title}
+        <span className={cn(CLIP, "text-sm")}>{title}</span>
+        <span
+          className={cn(CLIP, "font-mono text-xs text-muted-foreground")}
+          data-testid="connection-preview"
+        >
+          {preview ?? detail}
         </span>
-        <span className="mono meta truncate">{preview ?? detail}</span>
       </button>
       {trailing}
       {onName && (
-        <button
-          className="btn btn-xs btn-ghost"
+        <Button
+          size="xs" variant="ghost"
           title={t("connections.title.name")}
           disabled={disabled}
           onClick={onName}
         >
           name
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -1113,16 +1113,9 @@ function NameEditor({
   onCancel: () => void;
 }) {
   return (
-    <div
-      className="col"
-      style={{
-        gap: "var(--sp-3)",
-        padding: "var(--sp-4) var(--sp-6)",
-        borderBottom: "1px solid var(--tervin-line)",
-      }}
-    >
-      <div className="row" style={{ gap: "var(--sp-3)" }}>
-        <input
+    <div className={EDITOR}>
+      <div className="flex min-w-0 items-center gap-2">
+        <Input
           aria-label={t("connections.field.connectionName")}
           placeholder={t("connections.placeholder.name")}
           value={naming.label}
@@ -1132,34 +1125,32 @@ function NameEditor({
             if (e.key === "Enter") onSave();
             if (e.key === "Escape") onCancel();
           }}
-          style={{ flex: 1, minWidth: 0 }}
         />
-        <button className="btn btn-primary" onClick={onSave}>
+        <Button variant="default" onClick={onSave}>
           Save
-        </button>
-        <button className="btn" onClick={onCancel}>
+        </Button>
+        <Button variant="outline" onClick={onCancel}>
           Cancel
-        </button>
+        </Button>
       </div>
 
       {naming.honoursCwd ? (
-        <div className="row" style={{ gap: "var(--sp-3)" }}>
-          <span className="meta">Starts in</span>
-          <input
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="text-xs text-muted-foreground">Starts in</span>
+          <Input
             aria-label={t("connections.field.workingDirectory")}
             value={naming.cwd}
             onChange={(e) => onChange({ ...naming, cwd: e.target.value })}
-            style={{ flex: 1, minWidth: 0 }}
           />
         </div>
       ) : (
-        <span className="meta" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-pretty text-muted-foreground">
           This session starts wherever the other end puts you, so Tervin does not set a
           directory for it.
         </span>
       )}
 
-      <span className="mono meta truncate" title={`Runs: ${naming.preview}`}>
+      <span className={cn(CLIP, "font-mono text-xs text-muted-foreground")} title={`Runs: ${naming.preview}`}>
         Runs: {naming.preview}
       </span>
     </div>
@@ -1240,51 +1231,45 @@ function HostForwards({
   const state = run?.state;
   return (
     <div
-      className="col"
+      className="flex min-w-0 flex-col items-stretch gap-1 border-b px-4 pt-1 pb-2"
       data-testid={`forwards-${alias}`}
-      style={{
-        alignItems: "stretch",
-        gap: "var(--sp-1)",
-        padding: "var(--sp-2) var(--sp-6) var(--sp-3)",
-        borderBottom: "1px solid var(--tervin-line)",
-      }}
     >
       {forwards.map((forward) => (
-        <span key={`${forward.keyword} ${forward.spec}`} className="mono meta" style={{ textAlign: "left" }}>
+        <span key={`${forward.keyword} ${forward.spec}`} className="text-left font-mono text-xs text-muted-foreground">
           {forward.keyword} {forward.spec}
         </span>
       ))}
       {state?.state === "exited" && (
         // ssh's own words, verbatim: "Permission denied (publickey)." is actionable
         // where a paraphrase chosen here would not be.
-        <span className="meta tone-amber" style={{ textWrap: "pretty" }}>
+        <span className="text-xs text-pretty text-foreground">
           ssh {state.detail}
         </span>
       )}
-      <div className="row">
-        <span className="meta grow" style={{ textAlign: "left", textWrap: "pretty" }}>
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 flex-1 text-left text-xs text-pretty text-muted-foreground">
           {state?.state === "running"
             ? `ssh is running (pid ${state.pid}). Stop kills that process; the forwards go with it.`
             : t("connections.forwards.idle")}
         </span>
         {state?.state === "running" ? (
-          <button
-            className="btn btn-xs"
+          <Button
+            size="xs" variant="outline"
             title={`Stops the ssh process carrying ${alias}'s forwards`}
             onClick={onStop}
             disabled={busy}
           >
             Stop
-          </button>
+          </Button>
         ) : (
-          <button
-            className="btn btn-xs"
+          <Button
+            size="xs" variant="outline"
             title={`Runs: ssh -N -o ExitOnForwardFailure=yes ${alias}`}
             onClick={onStart}
             disabled={busy}
           >
             Start forwards
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -1327,49 +1312,48 @@ function ReachabilityChip({
       // The only state Tervin knows rather than infers: `ssh -O check` asked the running
       // master. So it carries no number — one would imply a measurement that never happened.
       return (
-        <span className="chip tone-green" title={`A multiplexed connection to ${alias} is already open`}>
+        <Badge variant="outline" className="text-success" title={`A multiplexed connection to ${alias} is already open`}>
           connected
-        </span>
+        </Badge>
       );
     case "open":
       return (
-        <span
-          className="chip tone-green tabular"
+        <Badge variant="outline"
+          className="text-success tabular-nums"
           title={t("connections.title.connectTime")}
         >
           {state.connect_ms} ms to connect
-        </span>
+        </Badge>
       );
     case "refused":
       // Meaningfully different from silence: something answered.
       return (
-        <span className="chip tone-amber" title={t("connections.title.refused")}>
+        <Badge variant="outline"  title={t("connections.title.refused")}>
           refused
-        </span>
+        </Badge>
       );
     case "timeout":
       return (
-        <span
-          className="chip tone-amber"
+        <Badge variant="outline"
           title={t("connections.title.noAnswer")}
         >
           no answer
-        </span>
+        </Badge>
       );
     case "unresolved":
       return (
-        <span className="chip tone-red" title={t("connections.title.unresolved")}>
+        <Badge variant="outline" className="text-destructive" title={t("connections.title.unresolved")}>
           unknown name
-        </span>
+        </Badge>
       );
     case "skipped":
       // The honest case, and the one a naive implementation gets wrong: a host behind a
       // jump may only be routable from the jump host, so a failed direct connection would
       // report "unreachable" about a host that works.
       return (
-        <span className="chip" title={state.reason}>
+        <Badge variant="outline"  title={state.reason}>
           not checkable
-        </span>
+        </Badge>
       );
   }
 }
@@ -1391,24 +1375,24 @@ function IntegrationChip({ integration }: { integration: api.ShellIntegration })
       return null;
     case "partial":
       return (
-        <span className="chip" title={integration.note}>
+        <Badge variant="outline"  title={integration.note}>
           some Blocks
-        </span>
+        </Badge>
       );
     // Deliberately not "some Blocks", and deliberately not silence. Tervin does
     // not know whether Blocks form in this shell — nothing has ever started it —
     // and a row that says nothing is a row that says everything is fine.
     case "unverified":
       return (
-        <span className="chip" title={integration.note}>
+        <Badge variant="outline"  title={integration.note}>
           Blocks unverified
-        </span>
+        </Badge>
       );
     case "no_integration":
       return (
-        <span className="chip tone-amber" title={integration.note}>
+        <Badge variant="outline"  title={integration.note}>
           no Blocks
-        </span>
+        </Badge>
       );
   }
 }
@@ -1426,20 +1410,19 @@ function KeyChip({ state }: { state: api.KeyStatus | undefined }) {
     case "not_loaded":
       // The whole point of the feature: this connection is about to stop and ask.
       return (
-        <span
-          className="chip tone-amber"
+        <Badge variant="outline"
           title={`${state.path} is not in the agent, so connecting will ask for its passphrase. Add it with: ssh-add --apple-use-keychain ${state.path}`}
         >
           key not loaded
-        </span>
+        </Badge>
       );
     case "cannot_fingerprint":
       // Deliberately not "not loaded": the key may well be in the agent, and saying it is
       // not would send someone looking for a problem that is not there.
       return (
-        <span className="chip" title={`${state.path}: ${state.reason}`}>
+        <Badge variant="outline"  title={`${state.path}: ${state.reason}`}>
           key not checkable
-        </span>
+        </Badge>
       );
     // A loaded key, a host that names none, and an agent that could not be reached are all
     // states where a chip would add nothing a person can act on.

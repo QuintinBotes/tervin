@@ -11,10 +11,8 @@
  */
 @import "@xterm/xterm/css/xterm.css" layer(legacy);
 @import "./base.css" layer(legacy);
-@import "../components/launch.css" layer(legacy);
 @import "../surfaces/terminal/terminal.css" layer(legacy);
 @import "./glow/glow.css" layer(legacy);
-@import "../surfaces/history/history.css" layer(legacy);
 
 /*
  * The file editor's focus ring, restated outside the layers.
@@ -25,6 +23,6 @@
  * that injects its own CSS; it goes when `base.css` does.
  */
 .cm-editor.cm-focused {
-  outline: 2px solid var(--tervin-accent);
+  outline: 2px solid var(--ring);
   outline-offset: -1px;
 }

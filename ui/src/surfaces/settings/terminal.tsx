@@ -33,9 +33,17 @@ import * as api from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { PALETTES, paletteExists } from "../../design/themes";
-import { Button } from "../../design/glow/Button";
-import { Field } from "../../design/glow/Field";
-import { Select } from "../../design/glow/Select";
+import { Button } from "@/components/ui/button";
+import {
+  CLIP,
+  GroupedSelect,
+  ITEM,
+  LIST,
+  LabelledInput,
+  Mark,
+  NOTE,
+  TEXTAREA,
+} from "./bodyparts";
 import {
   EMPTY_DRAFT,
   describeProfile,
@@ -47,7 +55,6 @@ import {
   BusyButton,
   Group,
   NAME_COLUMN,
-  RADIO_DETAIL_INDENT,
   SHELL_COLUMN,
   SettingRow,
   SwitchRow,
@@ -98,7 +105,7 @@ export function ShellSection() {
   }
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="flex min-w-0 flex-col gap-5">
       <Group
         label={t("settings.label.shellIntegration")}
         // The write claim stays whole (one fenced line, backed up first) because it is
@@ -116,29 +123,20 @@ export function ShellSection() {
             it is a 2px box, which on first paint would be a frame around an absence
             rather than an empty state saying what would go in it. */}
         {env && (
-          <div className="field-list">
+          <div className={LIST}>
             {(env?.integration ?? []).map((status) => (
-              <div
-                key={status.shell}
-                className="row"
-                style={{
-                  padding: "var(--sp-2)",
-                  gap: "var(--sp-2)",
-                }}
-              >
+              <div key={status.shell} className={ITEM}>
                 {/* Whether the hook is in that shell's rc file. The button at the end
                     of the row says Install or Remove and so implies it, but a listener
                     reaching the end of a row to learn what its first column meant is
                     the arrangement this is against, and the path beside the dot is a
                     file either way. */}
-                <span
-                  className={`dot ${status.installed ? "dot-green" : "dot-muted"}`}
-                  role="img"
-                  aria-label={status.installed ? "installed" : "not installed"}
-                />
-                <span style={{ width: SHELL_COLUMN }}>{status.shell}</span>
+                <Mark on={status.installed} yes="installed" no="not installed" />
+                <span style={{ width: SHELL_COLUMN }} className="flex-none">
+                  {status.shell}
+                </span>
                 <code
-                  className="mono meta truncate grow selectable"
+                  className={`${CLIP} min-h-0 flex-1 select-text font-mono text-xs text-muted-foreground`}
                   // For nushell the proposed string is a destination, not a line, so
                   // the tooltip has to say which: a path shown where a line belongs
                   // reads as a line the user is about to have added to a file.
@@ -234,30 +232,21 @@ export function ShellSection() {
             same name column as the shell rows one field up, deliberately, and a frame on
             one of the two would put their columns a pixel and an inset apart. */}
         {env?.supervisor && (
-          <div className="field-list">
-            <div
-              className="row"
-              data-testid="pane-supervisor"
-              style={{ padding: "var(--sp-2)", gap: "var(--sp-2)", alignItems: "baseline" }}
-            >
+          <div className={LIST}>
+            <div data-testid="pane-supervisor" className={`${ITEM} items-baseline`}>
               {/* Three tones and each has its word in the two columns beside it: the
                   name column separates "Daemon" from "This window", and a supervisor
                   that went says `unreachable:` in the line after the socket. The dot is
                   the colour on those rather than the only place they are said. */}
-              <span
-                className={`dot ${
-                  env.supervisor.kind === "daemon" && !env.supervisor.lost
-                    ? "dot-green"
-                    : env.supervisor.lost
-                      ? "dot-amber"
-                      : "dot-muted"
-                }`}
-                aria-hidden="true"
+              <Mark
+                on={env.supervisor.kind === "daemon" && !env.supervisor.lost}
+                yes="a daemon holds these panes"
+                no={env.supervisor.lost ? "the daemon is unreachable" : "this window holds the panes"}
               />
-              <span style={{ width: SHELL_COLUMN, flex: "none" }}>
+              <span style={{ width: SHELL_COLUMN }} className="flex-none">
                 {env.supervisor.kind === "daemon" ? "Daemon" : "This window"}
               </span>
-              <span className="meta grow selectable">
+              <span className={`${NOTE} min-w-0 flex-1 select-text`}>
                 {env.supervisor.kind !== "daemon"
                   ? env.supervisor.reason
                   : env.supervisor.lost
@@ -277,12 +266,12 @@ export function ShellSection() {
         // to stay on screen is the order: expanded first, classified after.
         hint={t("settings.aliases.hint")}
       >
-        <div className="row" style={{ gap: "var(--sp-2)", marginBottom: "var(--sp-2)" }}>
-          <span className="meta tabular">
+        <div className="mb-2 flex min-w-0 items-center gap-2">
+          <span className={`${NOTE} tabular-nums`}>
             {Object.keys(env?.aliases.aliases ?? {}).length} aliases ·{" "}
             {(env?.aliases.functions ?? []).length} functions
           </span>
-          <div className="grow" />
+          <div className="min-h-0 min-w-0 flex-1" />
           <BusyButton
             variant="ghost"
             size="inline"
@@ -305,7 +294,7 @@ export function ShellSection() {
           </BusyButton>
         </div>
         {(env?.aliases.notes ?? []).map((note) => (
-          <div key={note} className="meta tone-amber" style={{ marginBottom: "var(--sp-1)" }}>
+          <div key={note} className="mb-1 text-xs text-foreground">
             {note}
           </div>
         ))}
@@ -313,31 +302,33 @@ export function ShellSection() {
             they are not the same thing, because this is how a second agent account gets
             discovered. */}
         {env?.aliases && !env.aliases.enumerated && (
-          <div className="meta tone-amber" style={{ marginBottom: "var(--sp-1)" }}>
+          <div className="mb-1 text-xs text-foreground">
             Tervin could not read your aliases, so any agent accounts defined by one were
             not offered. This is not the same as having none.
           </div>
         )}
         {env?.aliases?.enumerated &&
           Object.keys(env.aliases.aliases).length === 0 && (
-            <div className="meta" style={{ marginBottom: "var(--sp-1)" }}>
+            <div className={`${NOTE} mb-1`}>
               Your shell reported no aliases.
             </div>
           )}
-        <div className="field-log" style={{ maxHeight: 220 }}>
+        <div className="flex max-h-[220px] flex-col gap-1 overflow-auto">
           {Object.entries(env?.aliases.aliases ?? {}).map(([name, expansion]) => (
-            <div key={name} className="row" style={{ gap: "var(--sp-2)" }}>
+            <div key={name} className="flex min-w-0 items-center gap-2">
               {/* Truncated, because an alias is named by the user: a 40-character name
                   used to draw straight across the expansion beside it, which is the
                   column this table exists to show. */}
               <code
-                className="mono truncate"
+                className={`${CLIP} flex-none font-mono text-xs`}
                 title={name}
-                style={{ width: NAME_COLUMN, flex: "none", fontSize: "var(--text-meta)" }}
+                style={{ width: NAME_COLUMN }}
               >
                 {name}
               </code>
-              <code className="mono meta truncate grow selectable">{expansion}</code>
+              <code className={`${CLIP} min-h-0 flex-1 select-text font-mono text-xs text-muted-foreground`}>
+                {expansion}
+              </code>
             </div>
           ))}
         </div>
@@ -358,7 +349,7 @@ export function ShellSection() {
           onChange={(on) => void setHelpParsingTo(on)}
           label={t("settings.label.runHelp")}
         />
-        <div className="meta" style={{ maxWidth: "68ch", marginTop: "var(--sp-1)" }}>
+        <div className={`${NOTE} mt-1 max-w-[68ch]`}>
           {/* Every clause here is a bound on what turning the switch on lets Tervin run,
               so a trim may take words and never one of the six: the first word only,
               `--help` alone, shell-first, no paths, the timeout and byte cap, and the
@@ -450,7 +441,7 @@ export function TerminalProfilesSection() {
   }
 
   return (
-    <div className="col" style={{ gap: "var(--sp-5)" }}>
+    <div className="flex min-w-0 flex-col gap-5">
       <Group
         label={t("settings.label.terminalProfiles")}
         // The middle sentence, that these are not the agent profiles two sections down,
@@ -461,7 +452,7 @@ export function TerminalProfilesSection() {
         hint={t("settings.terminalProfiles.hint")}
       >
         {config === null && (
-          <div className="meta" style={{ padding: "var(--sp-2)" }}>
+          <div className={`${NOTE} p-2`}>
             {unreadable
               ? t("settings.profile.unreadable")
               : "Reading terminals.toml…"}
@@ -469,11 +460,8 @@ export function TerminalProfilesSection() {
         )}
 
         {config !== null && (
-          <div className="field-list">
-            <label
-              className="row"
-              style={{ gap: "var(--sp-2)", padding: "var(--sp-2)" }}
-            >
+          <div className={LIST}>
+            <label className={ITEM}>
               <input
                 type="radio"
                 name="default-terminal-profile"
@@ -481,18 +469,14 @@ export function TerminalProfilesSection() {
                 checked={!config.default_profile}
                 onChange={() => void write(profiles, null)}
               />
-              <span className="meta">
+              <span className={NOTE}>
                 No default: new panes open your login shell.
               </span>
             </label>
 
             {profiles.map((p) => (
-              <div
-                key={p.id}
-                data-testid={`terminal-profile-${p.id}`}
-                style={{ padding: "var(--sp-2)" }}
-              >
-                <div className="row" style={{ gap: "var(--sp-2)" }}>
+              <div key={p.id} data-testid={`terminal-profile-${p.id}`} className="px-3 py-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <input
                     type="radio"
                     name="default-terminal-profile"
@@ -500,12 +484,16 @@ export function TerminalProfilesSection() {
                     checked={config?.default_profile === p.id}
                     onChange={() => void write(profiles, p.id)}
                   />
-                  <span style={{ width: NAME_COLUMN }} className="truncate">{p.name}</span>
-                  <code className="mono meta truncate grow">{describeProfile(p)}</code>
+                  <span style={{ width: NAME_COLUMN }} className={`${CLIP} flex-none`}>
+                    {p.name}
+                  </span>
+                  <code className={`${CLIP} min-h-0 flex-1 font-mono text-xs text-muted-foreground`}>
+                    {describeProfile(p)}
+                  </code>
                   <Button
                     variant="ghost"
-                    size="band"
-                    testId={`terminal-profile-open-${p.id}`}
+                    size="sm"
+                    data-testid={`terminal-profile-open-${p.id}`}
                     onClick={() => {
                       // The Terminal surface, because the pane this just opened is on it
                       // and Settings is a surface rather than a layer over one.
@@ -515,10 +503,10 @@ export function TerminalProfilesSection() {
                   >
                     Open
                   </Button>
-                  <Button variant="ghost" size="band" onClick={() => setDraft(draftOf(p))}>
+                  <Button variant="ghost" size="sm" onClick={() => setDraft(draftOf(p))}>
                     Edit
                   </Button>
-                  <Button variant="ghost" size="band" onClick={() => void remove(p.id)}>
+                  <Button variant="ghost" size="sm" onClick={() => void remove(p.id)}>
                     Delete
                   </Button>
                 </div>
@@ -528,7 +516,7 @@ export function TerminalProfilesSection() {
                     is used on the two rows led by a `.dot`, where the terms exist. Nobody
                     has measured this one. */}
                 {(p.theme_id || p.font_family || p.font_size) && (
-                  <div className="meta" style={{ paddingLeft: RADIO_DETAIL_INDENT, marginTop: "var(--sp-0)" }}>
+                  <div className={`${NOTE} mt-0.5 pl-6`}>
                     {[
                       p.theme_id ? `theme ${p.theme_id}` : null,
                       p.font_family,
@@ -543,8 +531,8 @@ export function TerminalProfilesSection() {
                     other pane, and without this the profile would appear to be doing
                     something it is not. */}
                 {p.theme_id && !paletteExists(p.theme_id) && (
-                  <div className="meta" style={{ paddingLeft: RADIO_DETAIL_INDENT, marginTop: "var(--sp-0)" }}>
-                    Palette <code className="mono">{p.theme_id}</code> is not installed here,
+                  <div className={`${NOTE} mt-0.5 pl-6`}>
+                    Palette <code className="font-mono">{p.theme_id}</code> is not installed here,
                     so panes from this profile use the workspace palette.
                   </div>
                 )}
@@ -553,11 +541,11 @@ export function TerminalProfilesSection() {
           </div>
         )}
 
-        <div className="row" style={{ gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
           <Button
-            variant="ghost"
-            size="inline"
-            testId="terminal-profile-new"
+            variant="outline"
+            size="sm"
+            data-testid="terminal-profile-new"
             onClick={() => {
               setProblem(null);
               setDraft({ ...EMPTY_DRAFT });
@@ -565,8 +553,8 @@ export function TerminalProfilesSection() {
           >
             New profile
           </Button>
-          <span className="meta">
-            Kept in <code className="mono">{config?.path ?? "terminals.toml"}</code>. Edits to
+          <span className={NOTE}>
+            Kept in <code className="font-mono">{config?.path ?? "terminals.toml"}</code>. Edits to
             that file are picked up while Tervin runs; one that does not parse is reported and
             the profiles already loaded stay in use.
           </span>
@@ -581,55 +569,42 @@ export function TerminalProfilesSection() {
           // The limit is the half worth having on screen.
           hint={t("settings.terminalProfileForm.hint")}
         >
-          <div className="col" style={{ gap: "var(--sp-3)", maxWidth: "68ch" }}>
-            {/* Each field is Glow's, so the name above it is the `<label for>` the
-                component draws rather than a `<span>` a wrapper happened to enclose. What
-                that costs is the mono face on the program, the directory and the font: a
-                `text` field stays in the interface face by the component's own rule, and
-                the argument for it is that an ordinary input set in mono looks like a
-                terminal. What it buys is one name per control, associated. */}
-            <div className="col" style={{ gap: "var(--sp-0)" }}>
-              <Field
-                label="Name"
-                kind="text"
-                testId="terminal-profile-name"
-                value={draft.name}
-                onChange={(name) => setDraft({ ...draft, name })}
-              />
-            </div>
-            <div className="col" style={{ gap: "var(--sp-0)" }}>
-              <Field
-                label="Program"
-                kind="text"
-                testId="terminal-profile-program"
-                value={draft.program}
-                placeholder={t("settings.placeholder.yourLoginShell")}
-                onChange={(program) => setDraft({ ...draft, program })}
-              />
-            </div>
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">Arguments · one per line, so quoting never comes into it</span>
+          <div className="flex min-w-0 max-w-[68ch] flex-col gap-3">
+            <LabelledInput
+              label="Name"
+              testId="terminal-profile-name"
+              value={draft.name}
+              onChange={(name) => setDraft({ ...draft, name })}
+            />
+            <LabelledInput
+              label="Program"
+              testId="terminal-profile-program"
+              value={draft.program}
+              placeholder={t("settings.placeholder.yourLoginShell")}
+              onChange={(program) => setDraft({ ...draft, program })}
+            />
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Arguments · one per line, so quoting never comes into it
+              </span>
               <textarea
                 value={draft.args}
                 data-testid="terminal-profile-args"
                 rows={2}
                 onChange={(e) => setDraft({ ...draft, args: e.target.value })}
                 spellCheck={false}
-                className="mono"
+                className={TEXTAREA}
               />
             </label>
-            <div className="col" style={{ gap: "var(--sp-0)" }}>
-              <Field
-                label="Directory · where the pane starts, unless it was opened from somewhere"
-                kind="text"
-                testId="terminal-profile-cwd"
-                value={draft.cwd}
-                placeholder={t("settings.placeholder.work")}
-                onChange={(cwd) => setDraft({ ...draft, cwd })}
-              />
-            </div>
-            <label className="col" style={{ gap: "var(--sp-0)" }}>
-              <span className="meta">
+            <LabelledInput
+              label="Directory · where the pane starts, unless it was opened from somewhere"
+              testId="terminal-profile-cwd"
+              value={draft.cwd}
+              placeholder={t("settings.placeholder.work")}
+              onChange={(cwd) => setDraft({ ...draft, cwd })}
+            />
+            <label className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">
                 Environment · NAME=value per line, added to what Tervin inherited. Nothing here
                 removes a variable, and an empty value sets an empty one.
               </span>
@@ -639,20 +614,18 @@ export function TerminalProfilesSection() {
                 rows={3}
                 onChange={(e) => setDraft({ ...draft, env: e.target.value })}
                 spellCheck={false}
-                className="mono"
+                className={TEXTAREA}
               />
             </label>
-            <div className="row" style={{ gap: "var(--sp-4)", flexWrap: "wrap", alignItems: "flex-end" }}>
-              <div className="col" style={{ gap: "var(--sp-0)" }} data-testid="terminal-profile-theme">
-                <span className="meta">Terminal palette</span>
-                {/* The tile is each palette's own foreground, which is the nearest thing a
-                    palette has to a brand hue and is what the row is about; the note is the
-                    background it was drawn for, in the row rather than the list being
-                    filtered by it. A palette inked for a light page is a legitimate thing
-                    to want on the well, because quiet output is somebody's preference, and
-                    a filter would make that impossible while a note only makes it
-                    visible. */}
-                <Select
+            <div className="flex min-w-0 flex-wrap items-end gap-4">
+              <div className="flex min-w-0 flex-col gap-1" data-testid="terminal-profile-theme">
+                <span className="text-xs font-medium text-muted-foreground">Terminal palette</span>
+                {/* Each row names the background its palette was drawn for, in the row
+                    rather than by filtering the list: a palette inked for a light page is
+                    a legitimate thing to want on the well, and a filter would make that
+                    impossible while a note only makes it visible. */}
+                <GroupedSelect
+                  label="Terminal palette"
                   placeholder={t("settings.placeholder.workspacePalette")}
                   value={draft.themeId === "" ? WORKSPACE_PALETTE : draft.themeId}
                   onChange={(id) =>
@@ -662,17 +635,10 @@ export function TerminalProfilesSection() {
                     {
                       label: "Palette",
                       rows: [
-                        {
-                          id: WORKSPACE_PALETTE,
-                          label: t("settings.placeholder.workspacePalette"),
-                          initial: "W",
-                          colour: "var(--tervin-line)",
-                        },
+                        { id: WORKSPACE_PALETTE, label: t("settings.placeholder.workspacePalette") },
                         ...choices.map((p) => ({
                           id: p.id,
                           label: p.name,
-                          initial: p.name.slice(0, 1),
-                          colour: p.foreground,
                           note: `drawn for ${p.drawnFor}`,
                         })),
                       ],
@@ -680,49 +646,43 @@ export function TerminalProfilesSection() {
                   ]}
                 />
               </div>
-              <div className="col" style={{ gap: "var(--sp-0)" }}>
-                <Field
-                  label="Font"
-                  kind="text"
-                  testId="terminal-profile-font"
-                  value={draft.fontFamily}
-                  placeholder={t("settings.placeholder.workspaceFont")}
-                  onChange={(fontFamily) => setDraft({ ...draft, fontFamily })}
-                />
-              </div>
-              <label className="col" style={{ gap: "var(--sp-0)" }}>
-                <span className="meta">Size</span>
-                <input
-                  type="number"
-                  min={9}
-                  max={24}
-                  value={draft.fontSize}
-                  data-testid="terminal-profile-size"
-                  placeholder={t("settings.placeholder.workspace")}
-                  style={{ width: 96 }}
-                  onChange={(e) => setDraft({ ...draft, fontSize: e.target.value })}
-                />
-              </label>
+              <LabelledInput
+                label="Font"
+                testId="terminal-profile-font"
+                value={draft.fontFamily}
+                placeholder={t("settings.placeholder.workspaceFont")}
+                onChange={(fontFamily) => setDraft({ ...draft, fontFamily })}
+              />
+              <LabelledInput
+                label="Size"
+                type="number"
+                min={9}
+                max={24}
+                className="w-24"
+                testId="terminal-profile-size"
+                value={draft.fontSize}
+                placeholder={t("settings.placeholder.workspace")}
+                onChange={(fontSize) => setDraft({ ...draft, fontSize })}
+              />
             </div>
             {/* The form's own refusal and the host's arrive in the same place: one is
                 about a line that is not NAME=value, the other about arguments with
                 nothing to pass them to, and a user does not care which side said it. */}
             {problem && (
-              <div className="row" data-testid="terminal-profile-problem" style={{ gap: "var(--sp-2)" }}>
-                <span className="dot dot-amber" aria-hidden="true" />
-                <span className="grow selectable">{problem}</span>
+              <div
+                data-testid="terminal-profile-problem"
+                role="alert"
+                className="flex min-w-0 items-baseline gap-2 text-sm"
+              >
+                <span className="flex-none font-medium">Not saved.</span>
+                <span className="min-w-0 flex-1 select-text">{problem}</span>
               </div>
             )}
-            <div className="row" style={{ gap: "var(--sp-2)" }}>
-              <Button
-                variant="primary"
-                size="form"
-                testId="terminal-profile-save"
-                onClick={() => void save()}
-              >
+            <div className="flex min-w-0 items-center gap-2">
+              <Button data-testid="terminal-profile-save" onClick={() => void save()}>
                 Save profile
               </Button>
-              <Button variant="ghost" size="form" onClick={() => setDraft(null)}>
+              <Button variant="ghost" onClick={() => setDraft(null)}>
                 Cancel
               </Button>
             </div>

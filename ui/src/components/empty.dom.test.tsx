@@ -211,9 +211,14 @@ function emptyBlocks(source: string): FoundSite[] {
   // space: `[^"]*` alone also swallowed `empty-surface`, the layout wrapper spec 39.2
   // added, so the wrapper was enumerated as a site, took its inner block's entry, and
   // left the real empty state reported as unrecorded. A container is not an empty state.
-  const open = /<div\s+className="empty(?:-row)?(?:\s[^"]*)?"/g;
+  // Spec 048 phase 7: a block redrawn on the new system says what it is with
+  // `data-slot="empty"` or `"empty-row"` as its first attribute, in place of the old class.
+  const open = /<div\s+(?:className="empty(?:-row)?(?:\s[^"]*)?"|data-slot="empty(?:-row)?")/g;
   const out: FoundSite[] = [];
   for (let m = open.exec(source); m !== null; m = open.exec(source)) {
+    // A doc comment quoting the markup (`design/tervin/Empty.tsx` does) is not a site.
+    const lineStart = source.lastIndexOf("\n", m.index) + 1;
+    if (/^\s*(?:\*|\/\/)/.test(source.slice(lineStart, m.index))) continue;
     let depth = 0;
     let j = m.index;
     while (j < source.length) {
@@ -1069,6 +1074,15 @@ const SITES: Site[] = [
   },
 
   {
+    file: "design/tervin/Empty.tsx",
+    says: null,
+    kind: "component",
+    because:
+      "The new system's `Empty` (spec 048 phase 7), with the Glow one's three props and its " +
+      "union of routes, so a call site moves to it by its import alone. Not a site, for the " +
+      "Glow one's reason: every word arrives as a prop.",
+  },
+  {
     file: "design/glow/Empty.tsx",
     says: null,
     kind: "component",
@@ -1262,6 +1276,10 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/agents.tsx": { sites: false, because: "Profile controls; its rows are forms, not a list that can be empty." },
   "surfaces/settings/appearance.tsx": { sites: false, because: "Pickers and switches; the palette cards are a fixed set." },
   "surfaces/settings/controls.tsx": { sites: false, because: "The folder's row primitives; it draws no list of its own." },
+  "surfaces/settings/bodyparts.tsx": {
+    sites: false,
+    because: "The framed list, input, mark and picker three section files share; it draws no list of its own.",
+  },
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
@@ -1319,21 +1337,6 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "Find-in-terminal renders no rows: the matches are highlighted in the pane by " +
       "xterm, and the overlay carries a query field and a two-word readout of whether " +
       "the query matched. A sentence in a 62-pixel status column is not an empty state.",
-  },
-  "surfaces/specs/Surface.tsx": {
-    sites: false,
-    because:
-      "What is left of the v2 shared vocabulary: the surface header and the run row, " +
-      "which Specs still reads. Every list either drew is the call site's, passed in as " +
-      "children, and the table that took a call site's rows drew its header and stopped " +
-      "when there were none, because what is missing and what to do about it are facts " +
-      "about the surface rather than about a table. " +
-      "**The empty state is deliberately not here.** It is two class names in " +
-      "`base.css`, `.empty-lead` and `.empty-way`, and the sentences stay literal at " +
-      "their call sites: the scan above finds every empty state by reading " +
-      "`<div className=\"empty\">` out of the sources and matching the prose inside it, " +
-      "so a component taking the sentence as a prop would leave one enumerated site " +
-      "where there are sixty and nothing would fail to say so.",
   },
   "components/Shortcut.tsx": {
     sites: false,
@@ -1454,10 +1457,10 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     useWorkspace.setState({ boardView: "tasks" });
     const { container } = render(<BoardSurface />);
     await waitFor(() =>
-      expect(container.querySelector('[data-testid="board-empty"] .empty')).not.toBeNull(),
+      expect(container.querySelector('[data-testid="board-empty"] .empty, [data-testid="board-empty"] [data-slot=empty]')).not.toBeNull(),
     );
     const site = SITES.find((entry) => entry.testId === "board-empty")!;
-    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty, [data-testid="${site.testId}"] [data-slot=empty]`)!;
     expect(empty.textContent).toContain("Nothing on the board yet");
     const route = site.routes![0]!;
     expect("control" in route, "the board's empty state stopped offering a control").toBe(true);
@@ -1476,11 +1479,11 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     vi.spyOn(api, "specList").mockResolvedValue([]);
     const { container } = render(<BoardSurface />);
     await waitFor(() =>
-      expect(container.querySelector('[data-testid="board-unreadable"] .empty')).not.toBeNull(),
+      expect(container.querySelector('[data-testid="board-unreadable"] .empty, [data-testid="board-unreadable"] [data-slot=empty]')).not.toBeNull(),
     );
     expect(container.querySelector('[data-testid="board-empty"]')).toBeNull();
     const site = SITES.find((entry) => entry.testId === "board-unreadable")!;
-    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty, [data-testid="${site.testId}"] [data-slot=empty]`)!;
     const control = empty.querySelector("button")!;
     const route = site.routes![0]!;
     expect("control" in route, "the board's unreadable state stopped naming a control").toBe(true);
@@ -1492,9 +1495,9 @@ describe("the composed surfaces' Empty sites, mounted", () => {
   it("the_composed_ledger_empty_names_the_shell_chord_that_fills_it", async () => {
     vi.spyOn(api, "ledgerRecent").mockResolvedValue([]);
     const { container } = render(<LedgerSurface />);
-    await waitFor(() => expect(container.querySelector('[data-testid="ledger-empty"] .empty')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('[data-testid="ledger-empty"] .empty, [data-testid="ledger-empty"] [data-slot=empty]')).not.toBeNull());
     const site = SITES.find((entry) => entry.testId === "ledger-empty")!;
-    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty, [data-testid="${site.testId}"] [data-slot=empty]`)!;
     expect(empty.textContent).toContain("Nothing has run yet.");
     expect(empty.textContent).toContain("opens a shell");
     expect(empty.querySelectorAll("kbd")).toHaveLength(1);
@@ -1518,7 +1521,7 @@ describe("the composed surfaces' Empty sites, mounted", () => {
     await waitFor(() => expect(container.querySelectorAll("tbody tr")).toHaveLength(1));
     fireEvent.change(container.querySelector('[data-testid="ledger-search"]')!, { target: { value: "no match" } });
     const site = SITES.find((entry) => entry.testId === "ledger-nomatch")!;
-    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty`)!;
+    const empty = container.querySelector(`[data-testid="${site.testId}"] .empty, [data-testid="${site.testId}"] [data-slot=empty]`)!;
     expect(empty.textContent).toContain("No run matches that.");
     expect(empty.textContent).toContain("one row this window loaded");
     const control = empty.querySelector("button")!;
@@ -1579,8 +1582,10 @@ describe("the two rungs the stylesheet gives an empty state", () => {
     // — `--h-24` sat through four surfaces being built against it. A class is invisible
     // to `tokens.test.ts`, which tracks custom properties, so the check is here.
     const files = shippedSources();
+    // Worn as the old class or, once a site is redrawn (spec 048 phase 7), as the slot that
+    // names the same rung on the new system.
     const wearing = (name: string) =>
-      files.filter((f) => new RegExp(`className="${name}[" ]`).test(read(f)));
+      files.filter((f) => new RegExp(`className="${name}[" ]|data-slot="${name}"`).test(read(f)));
     expect(wearing("empty").length, ".empty is declared and worn by nothing").toBeGreaterThan(10);
     expect(wearing("empty-row").length, ".empty-row is declared and worn by nothing").toBeGreaterThan(
       4,
@@ -1814,7 +1819,7 @@ function planGate(container: HTMLElement): ParentNode {
 }
 
 function routeOf(container: ParentNode): { text: string; caps: string[] } {
-  const nodes = [...container.querySelectorAll(".empty, .empty-row")];
+  const nodes = [...container.querySelectorAll(".empty, .empty-row, [data-slot=empty], [data-slot=empty-row]")];
   expect(nodes.length, "no empty state was drawn").toBeGreaterThan(0);
   const node = nodes[0] as HTMLElement;
   return {
@@ -1893,7 +1898,7 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     // two. This was `AgentDeck.tsx`'s claim until 2c's retirement task deleted it.
     useWorkspace.setState({ threadsLoaded: "loaded" });
     const { container } = render(<AgentsSurface />);
-    const empty = container.querySelector('[data-testid="agents-empty"] .empty')!;
+    const empty = container.querySelector('[data-testid="agents-empty"] [data-slot=empty]')!;
     expect(empty).not.toBeNull();
     expect(empty.textContent).toContain("No agent Threads yet");
     expect([...empty.querySelectorAll("kbd")].map((k) => k.textContent)).toEqual([
@@ -2039,14 +2044,14 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     vi.spyOn(api, "blockTagsAll").mockResolvedValue([]);
     vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
     const { container } = render(<HistorySurface />);
-    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
 
-    const caps = [...container.querySelectorAll(".empty kbd, .empty-row kbd")].map(
+    const caps = [...container.querySelectorAll("[data-slot=empty] kbd, [data-slot=empty-row] kbd")].map(
       (k) => k.textContent,
     );
     expect(caps, "History put more than one way in on one screen").toEqual([chordFor("pane.new")]);
 
-    const list = container.querySelector(".empty") as HTMLElement;
+    const list = container.querySelector("[data-slot=empty]") as HTMLElement;
     expect(list.textContent).toContain("No Blocks yet");
     const summary = container.querySelector('[data-testid="history-summary-empty"]') as HTMLElement;
     expect(summary, "the summary column drew nothing").toBeTruthy();
@@ -2059,18 +2064,18 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
     vi.spyOn(api, "blockHostsAll").mockResolvedValue([]);
     const { container } = render(<HistorySurface />);
     fireEvent.click(screen.getByRole("button", { name: "Noted 0" }));
-    const empty = container.querySelector(".empty")!;
+    const empty = container.querySelector("[data-slot=empty]")!;
     expect(empty.textContent).toContain("No Blocks match this filter.");
     expect(empty.querySelector("kbd")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() => expect(container.querySelector(".empty")?.textContent).toContain("No Blocks yet."));
-    expect(container.querySelectorAll(".empty kbd")).toHaveLength(1);
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")?.textContent).toContain("No Blocks yet."));
+    expect(container.querySelectorAll("[data-slot=empty] kbd")).toHaveLength(1);
   });
 
   it("the_file_explorer_offers_the_chord_that_opens_a_shell", async () => {
     vi.spyOn(api, "fsListDir").mockResolvedValue([]);
     const { container } = render(<FileExplorer />);
-    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     const { text, caps } = routeOf(container);
     expect(text).toContain("Nothing here");
     expect(caps).toEqual([chordFor("pane.new")]);
@@ -2088,8 +2093,10 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
 
   it("the_command_history_offers_the_way_back_to_the_pane", async () => {
     vi.spyOn(api, "commandHistory").mockResolvedValue([]);
-    const { container } = render(<CommandHistory />);
-    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    // The picker is on the stock Dialog, which portals out of the container.
+    render(<CommandHistory />);
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     const { text, caps } = routeOf(container);
     expect(text).toContain("Commands appear here as you run them");
     expect(caps).toEqual([chordFor("overlay.close")]);
@@ -2097,8 +2104,9 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
 
   it("the_directory_picker_offers_the_way_back_to_the_pane", async () => {
     vi.spyOn(api, "recentDirectories").mockResolvedValue([]);
-    const { container } = render(<DirectoryJump />);
-    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    render(<DirectoryJump />);
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     const { text, caps } = routeOf(container);
     expect(text).toContain("Directories appear here as you cd into them");
     expect(caps).toEqual([chordFor("overlay.close")]);
@@ -2106,22 +2114,22 @@ describe("a surface with nothing in it offers the chord that fills it", () => {
 
   it("the_paste_picker_offers_settings_when_it_is_switched_off_and_the_pane_when_it_is_on", () => {
     useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, pasteHistory: false } });
-    const off = render(<PasteHistory />);
-    expect(routeOf(off.container).caps).toEqual([chordFor("settings.open")]);
-    expect(routeOf(off.container).text).toContain("switched off in Settings");
+    render(<PasteHistory />);
+    expect(routeOf(document.body).caps).toEqual([chordFor("settings.open")]);
+    expect(routeOf(document.body).text).toContain("switched off in Settings");
     cleanup();
 
     useWorkspace.setState({ appearance: { ...DEFAULT_APPEARANCE, pasteHistory: true } });
-    const on = render(<PasteHistory />);
-    expect(routeOf(on.container).caps).toEqual([chordFor("overlay.close")]);
-    expect(routeOf(on.container).text).toContain("What you copy or paste inside Tervin");
+    render(<PasteHistory />);
+    expect(routeOf(document.body).caps).toEqual([chordFor("overlay.close")]);
+    expect(routeOf(document.body).text).toContain("What you copy or paste inside Tervin");
   });
 
   it("the_prompt_history_offers_the_chord_that_starts_a_thread", async () => {
     vi.spyOn(api, "promptsSearch").mockResolvedValue([]);
     vi.spyOn(api, "historyRetention").mockRejectedValue(new Error("no host"));
     const { container } = render(<PromptHistory />);
-    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     const { text, caps } = routeOf(container);
     expect(text).toContain("No agent prompts recorded yet");
     expect(caps).toEqual([chordFor("thread.new")]);
@@ -2136,8 +2144,9 @@ describe("a surface with no chord names a control that is on screen", () => {
 
   it("the_saved_commands_picker_names_the_button_that_writes_one", async () => {
     vi.spyOn(api, "savedCommands").mockResolvedValue([]);
-    const { container } = render(<SavedCommands />);
-    await waitFor(() => expect(container.querySelector(".empty")).toBeTruthy());
+    render(<SavedCommands />);
+    const container = document.body;
+    await waitFor(() => expect(container.querySelector("[data-slot=empty]")).toBeTruthy());
     expect(routeOf(container).text).toContain("Save a command");
     expect(buttons(container)).toContain("Save a command");
   });
@@ -2150,7 +2159,9 @@ describe("a surface with no chord names a control that is on screen", () => {
       truncated: false,
       project_root: "/proj",
     } as unknown as api.NotebookList);
-    const { container } = render(<Notebook />);
+    // The panel is a dialog in a portal, so it is read from the body, not the render root.
+    render(<Notebook />);
+    const container = document.body;
     await waitFor(() =>
       expect(container.querySelector('[data-testid="notebooks-empty"]')).toBeTruthy(),
     );
@@ -2217,7 +2228,8 @@ describe("a surface with no chord names a control that is on screen", () => {
     const labels = new Set<string>();
     for (const file of Object.keys(SURFACES)) {
       const source = read(file);
-      for (const tag of ["button", "label"] as const)
+      // `Button` too: the stock component spec 048 phase 7 drew most of these controls on.
+      for (const tag of ["button", "Button", "label"] as const)
       for (let at = source.indexOf(`<${tag}`); at !== -1; at = source.indexOf(`<${tag}`, at + 1)) {
         let depth = 0;
         let j = at;
@@ -2296,7 +2308,7 @@ describe("a workspace with nothing in it lands somewhere legible", () => {
     // surface has three columns now, and a workspace with no panes in it usually has no
     // Threads either, so the column beside the well draws its own empty state first.
     const empty = view.container.querySelector(
-      '[data-testid="terminal-stack"] .empty',
+      '[data-testid="terminal-stack"] [data-slot="empty"]',
     ) as HTMLElement;
     expect(empty, "a workspace with no pane in it drew nothing at all").toBeTruthy();
     expect(empty.textContent).toContain("No panes open");
@@ -2388,7 +2400,7 @@ describe("a surface the v3 build has not written yet", () => {
     for (const entry of UNBUILT) {
       const label = SHELL_SURFACES.find((surface) => surface.id === entry.surface)!.label;
       const { container } = render(<UnbuiltSurface surface={entry.surface} />);
-      const empty = container.querySelector(".empty") as HTMLElement;
+      const empty = container.querySelector("[data-slot=empty]") as HTMLElement;
       expect(empty, `${entry.surface} drew no empty state`).toBeTruthy();
       const text = empty.textContent ?? "";
       expect(text).toContain(`The ${label} surface is not built in this tree yet`);
@@ -2437,8 +2449,9 @@ describe("Review's Glow Empty sites", () => {
     const view = render(<ReviewSurface />);
     await waitFor(() => expect(view.getByTestId("review-empty").textContent).toContain("No uncommitted changes"));
     const empty = view.getByTestId("review-empty");
-    expect(empty.querySelectorAll(".empty")).toHaveLength(1);
-    expect(empty.querySelector(".glow-empty-route")!.textContent).toContain("Your project directory");
+    // The new system's empty state (`design/tervin/Empty.tsx`): its route is its last line.
+    expect(empty.querySelectorAll('[data-slot="empty"]')).toHaveLength(1);
+    expect(empty.querySelector('[data-slot="empty"]')!.lastElementChild!.textContent).toContain("Your project directory");
     expect(empty.textContent).toContain("Tervin never commits on your behalf.");
   });
 });

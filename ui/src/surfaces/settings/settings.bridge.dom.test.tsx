@@ -218,9 +218,9 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /**
- * The control that opens the connection a `.list-row` describes.
+ * The control that opens the connection a `connection-row` describes.
  *
- * Not the row element. `.list-row` is a container and the row's actions are siblings —
+ * Not the row element. `connection-row` is a container and the row's actions are siblings —
  * `rename`, `forget`, `check`, `name` — because a button may not contain a button and a
  * button's descendants are folded into its accessible name. The control that opens the
  * connection is the first of them, and it is the one carrying the title and the preview.
@@ -708,7 +708,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     // Named through the shipped form, not by writing to the store: the claim is about
     // the list both surfaces read, and a state poke would prove nothing about it.
-    const row = [...settings.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...settings.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("prod"),
     )!;
     fireEvent.click([...row.querySelectorAll("button")].find((b) => b.textContent === "name")!);
@@ -756,7 +756,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     const view = await section("hosts");
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
-    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...view.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("/bin/zsh"),
     )!;
 
@@ -775,7 +775,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     const view = render(<ConnectionsPanel />);
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
-    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...view.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("/bin/zsh"),
     )!;
 
@@ -798,7 +798,7 @@ describe("Hosts: the tab is the editor and the overlay is the switcher", () => {
 
     const view = await section("hosts");
     await waitFor(() => expect(view.container.textContent).toContain("zsh"));
-    const row = [...view.container.querySelectorAll(".list-row")].find((r) =>
+    const row = [...view.container.querySelectorAll('[data-testid="connection-row"]')].find((r) =>
       r.textContent?.includes("/bin/zsh"),
     )!;
 

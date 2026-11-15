@@ -307,27 +307,27 @@ describe("the keyboard reference sheet", () => {
 
     // And it is one sentence, not two. A second line here is the surface admitting the
     // first one did not do the job.
-    const line = [...card.querySelectorAll("div")].find(
+    const line = [...card.querySelectorAll("p")].find(
       (d) => d.textContent === "Where nothing answers a keystroke, the row says why.",
     );
     expect(line, "the line is drawn as part of something larger rather than on its own")
       .toBeTruthy();
   });
 
-  it("puts_the_chord_first_and_in_the_accent_so_the_column_can_be_scanned", async () => {
+  it("puts_the_chord_first_and_in_a_key_cap_so_the_column_can_be_scanned", async () => {
     // Somebody arrives holding ⇧⌘I and wanting to know what it does far more often than
     // the other way round, so the chord is what the eye walks down. Right-aligned against
     // fifty labels of different lengths it was ragged and could not be walked at all.
     //
-    // The accent is this design's mark for the thing you came here for; the words are
-    // still the whole of the row's meaning, which is what the two tests above assert.
+    // The chord is drawn as a key cap, the design's mark for a key; the words are still
+    // the whole of the row's meaning, which is what the two tests above assert.
     const view = await sheet();
     const chord = view.getByTestId("key-reference-chord-pane.new");
     expect(chord.textContent).toBe(formatChord("mod+t"));
-    expect(chord.style.color).toBe("var(--tervin-accent)");
+    expect(chord.getAttribute("data-slot")).toBe("kbd");
 
     const row = view.getByTestId("key-reference-row-pane.new");
-    expect(row.firstElementChild, "the chord is no longer the first thing in the row")
-      .toBe(chord);
+    expect(row.firstElementChild?.contains(chord), "the chord is no longer the first thing in the row")
+      .toBe(true);
   });
 });

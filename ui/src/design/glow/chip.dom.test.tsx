@@ -88,12 +88,12 @@ describe("the Glow chip", () => {
     const reported = render(
       <Chip kind="stat" label="Tokens" sparkline={[0.4, 0.62, 0.35, 0.7]} />,
     );
-    expect(reported.container.querySelector("svg.glow-sparkline")).toBeTruthy();
+    expect(reported.container.querySelector('svg[data-slot="sparkline"]')).toBeTruthy();
     cleanup();
 
     // Not a flat line at zero: an absent series and a series of zeroes are different facts.
     const absent = render(<Chip kind="stat" label="Tokens" />);
-    expect(absent.container.querySelector("svg.glow-sparkline")).toBeNull();
+    expect(absent.container.querySelector('svg[data-slot="sparkline"]')).toBeNull();
   });
 
   it("draws_no_badge_element_where_there_is_no_count", () => {

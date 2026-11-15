@@ -4,8 +4,7 @@
  *
  * The groups and rows are drawn by `design/tervin/Agents.tsx`, which Tailwind reads. This
  * file holds the empty states, whose sentences stay literal here because
- * `components/empty.dom.test.tsx` reads them out of this file, and the background work,
- * still drawn in the old interface's classes until that list is redrawn.
+ * `components/empty.dom.test.tsx` reads them out of this file, and the background work.
  *
  * **Waiting on you stays above the timeline.** Opening an agent replaces the groups rather
  * than covering the surface, because a request nobody can see while they read a transcript
@@ -15,10 +14,10 @@
  * how the tests read these rows, and what changed is what draws them.
  */
 
-import { Button as GlowButton } from "../../design/glow/Button";
-import { Empty } from "../../design/glow/Empty";
-import { Panel } from "../../design/glow/Panel";
+import { Check, CircleDashed, LoaderCircle, X, type LucideIcon } from "lucide-react";
+import { Empty } from "../../design/tervin/Empty";
 import { Button } from "../../components/ui/button";
+import { cn } from "../../lib/utils";
 import { ThreadPanel } from "../../components/ThreadPanel";
 import { t } from "../../lib/strings";
 import {
@@ -30,6 +29,18 @@ import {
 import { SurfaceFrame } from "../../design/tervin/Board";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { useAgents } from "./useAgents";
+
+/**
+ * How a background task is going, as a glyph that differs per state in front of the host's
+ * own word. Colour follows the glyph and never carries the state alone; only a running task
+ * turns, and it does so under `data-live`.
+ */
+const TASK_GLYPH: Record<string, { icon: LucideIcon; ink: string }> = {
+  green: { icon: Check, ink: "text-success" },
+  red: { icon: X, ink: "text-destructive" },
+  teal: { icon: LoaderCircle, ink: "text-primary" },
+};
+const TASK_GLYPH_QUIET = { icon: CircleDashed, ink: "text-muted-foreground" };
 
 export function AgentsSurface() {
   const agents = useAgents();
@@ -60,17 +71,17 @@ export function AgentsSurface() {
         </PageHeader>
       }
     >
-      <p className="meta" data-testid="agents-summary" style={{ margin: 0 }}>
+      <p className="m-0 text-xs text-muted-foreground" data-testid="agents-summary">
         {agents.summary}
       </p>
 
       {/* Above everything: the groups list agents, this lists what is asked of you, and the
           two counts come apart. A Thread holding three requests is one agent and three
           questions, and a request with no Thread belongs to no agent. */}
-      <section aria-label={agents.inboxLabel} data-testid="approval-inbox" className="col" style={{ gap: "var(--sp-4)" }}>
+      <section aria-label={agents.inboxLabel} data-testid="approval-inbox" className="flex min-w-0 flex-col gap-3">
         <GroupHeading label={t("agents.group.waiting")} count={agents.waitingCount} waiting />
         {agents.inboxCount && (
-          <span className="meta">
+          <span className="text-xs text-muted-foreground">
             <span data-testid="approval-inbox-count">{agents.inboxCount}</span>
             {agents.inboxOrder && ` · ${agents.inboxOrder}`}
           </span>
@@ -78,7 +89,7 @@ export function AgentsSurface() {
         {agents.inboxEmpty && agents.questions.length === 0 ? (
           <div data-testid="agents-inbox-empty">
             <Empty absent="Nothing is waiting on you." route={agents.inboxRoute}>
-              <p className="meta">{agents.inboxWay}</p>
+              <p className="m-0 text-xs text-muted-foreground">{agents.inboxWay}</p>
             </Empty>
           </div>
         ) : (
@@ -95,9 +106,9 @@ export function AgentsSurface() {
 
       {agents.timeline ? (
         // The timeline in the groups' place. It brings its own composer.
-        <Panel className="col grow">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border bg-card">
           <ThreadPanel />
-        </Panel>
+        </div>
       ) : (
         <>
           {agents.emptyKind === "pending" && (
@@ -140,81 +151,78 @@ export function AgentsSurface() {
                 and no pane, and nothing about it can be waiting on you. */}
             {agents.hasTasks && (
               <section
-                className="col"
+                className="flex min-w-0 flex-none flex-col"
                 aria-label={agents.backgroundLabel}
-                style={{ flex: "none" }}
               >
-                <Panel className="col">
-                  <div
-                    className="row"
-                    style={{
-                      padding: "var(--sp-2) var(--sp-3)",
-                      borderBottom: "1px solid var(--tervin-line)",
-                      flex: "none",
-                      gap: "var(--sp-4)",
-                    }}
-                  >
+                <div className="flex flex-col overflow-hidden rounded-xl border bg-card">
+                  <div className="flex flex-none items-center gap-3 border-b px-3 py-2">
                     <span
-                      className="label tabular"
+                      className="text-xs font-medium text-muted-foreground tabular-nums"
                       data-testid="deck-group-background"
                       role="heading"
                       aria-level={2}
                     >
                       {agents.backgroundHeading}
                     </span>
-                    <span className="meta truncate grow">{agents.backgroundLine}</span>
-                    <GlowButton {...agents.rebuild} />
-                  </div>
-                  {agents.tasks.map((task) => (
-                    // A row and not a button: there is nowhere to go. A task has no
-                    // timeline, no composer and no pane, so a row that looked pressable
-                    // would be a control that does nothing.
-                    <div
-                      key={task.id}
-                      className="row"
-                      data-testid="deck-task"
-                      style={{
-                        padding: "var(--sp-2) var(--sp-3)",
-                        borderBottom: "1px solid var(--tervin-line)",
-                        gap: "var(--sp-2)",
-                      }}
+                    <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground">{agents.backgroundLine}</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      data-testid={agents.rebuild.testId}
+                      title={agents.rebuild.title}
+                      onClick={agents.rebuild.onClick}
                     >
-                      <span className={`dot dot-${task.tone}`} aria-hidden="true" />
-                      <span className="truncate" title={task.title} data-testid="deck-task-title">
-                        {task.title}
-                      </span>
-                      <span
-                        className={`meta tone-${task.tone}`}
-                        data-testid="deck-task-state"
-                        style={{ flex: "none" }}
+                      {agents.rebuild.children}
+                    </Button>
+                  </div>
+                  {agents.tasks.map((task) => {
+                    const { icon: Icon, ink } = TASK_GLYPH[task.tone] ?? TASK_GLYPH_QUIET;
+                    return (
+                      // A row and not a button: there is nowhere to go. A task has no
+                      // timeline, no composer and no pane, so a row that looked pressable
+                      // would be a control that does nothing.
+                      <div
+                        key={task.id}
+                        className="flex items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0"
+                        data-testid="deck-task"
                       >
-                        {task.state}
-                      </span>
-                      {/* Only where the source reported a count, and then it is the
-                          source's own number and its own word for what it counted. Absent
-                          entirely otherwise, because a task that has counted nothing has
-                          said nothing. */}
-                      {task.progress && (
-                        <span className="meta tabular" data-testid="deck-task-progress">
-                          {task.progress}
+                        <Icon
+                          aria-hidden
+                          data-live={task.tone === "teal" ? "" : undefined}
+                          className={cn("size-3.5 flex-none data-[live]:animate-spin", ink)}
+                        />
+                        <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap" title={task.title} data-testid="deck-task-title">
+                          {task.title}
                         </span>
-                      )}
-                      {/* The one number a running task always has. Not shown once it is
-                          over: what a finished walk took is a fact about the past. */}
-                      {task.elapsed && (
-                        <span className="meta tabular" data-testid="deck-task-elapsed">
-                          {task.elapsed}
+                        <span className="flex-none text-xs text-muted-foreground" data-testid="deck-task-state">
+                          {task.state}
                         </span>
-                      )}
-                      {/* Why a failure failed, or the caveat on a success that was not
-                          complete. A walk that hit its size cap indexed the project and is
-                          still missing part of it. */}
-                      <span className="meta truncate grow" title={task.detail ?? undefined}>
-                        {task.detail ?? ""}
-                      </span>
-                    </div>
-                  ))}
-                </Panel>
+                        {/* Only where the source reported a count, and then it is the
+                            source's own number and its own word for what it counted. Absent
+                            entirely otherwise, because a task that has counted nothing has
+                            said nothing. */}
+                        {task.progress && (
+                          <span className="text-xs text-muted-foreground tabular-nums" data-testid="deck-task-progress">
+                            {task.progress}
+                          </span>
+                        )}
+                        {/* The one number a running task always has. Not shown once it is
+                            over: what a finished walk took is a fact about the past. */}
+                        {task.elapsed && (
+                          <span className="text-xs text-muted-foreground tabular-nums" data-testid="deck-task-elapsed">
+                            {task.elapsed}
+                          </span>
+                        )}
+                        {/* Why a failure failed, or the caveat on a success that was not
+                            complete. A walk that hit its size cap indexed the project and is
+                            still missing part of it. */}
+                        <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-xs text-muted-foreground" title={task.detail ?? undefined}>
+                          {task.detail ?? ""}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </section>
             )}
           <ThreadPanel zone="composer" />

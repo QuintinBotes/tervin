@@ -131,14 +131,13 @@ function sendButton(container: HTMLElement): HTMLButtonElement {
 /**
  * One route option, read the way a screen reader reads it.
  *
- * The pair is a Glow `Segmented` now rather than two pressed buttons, so the state is
- * `aria-selected` on a `role="tab"` and the option is found by its visible name. Scoped to
- * the composer's own group: the dock draws a `Segmented` too.
+ * The pair is a toggle group, so the state is `aria-pressed` on a button and the option is
+ * found by its visible name. Scoped to the composer's own group: the dock draws one too.
  */
 function routeButton(container: HTMLElement, route: "agent" | "terminal"): HTMLElement {
   const label = route === "agent" ? "Agent" : "Terminal";
   const button = [
-    ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+    ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] button'),
   ].find((option) => option.textContent === label);
   if (!button) throw new Error(`the composer has no visible ${route} route control`);
   return button;
@@ -146,8 +145,8 @@ function routeButton(container: HTMLElement, route: "agent" | "terminal"): HTMLE
 
 /** Which destination the control claims, which must always be exactly one. */
 function pressedRoute(container: HTMLElement): "agent" | "terminal" {
-  const agent = routeButton(container, "agent").getAttribute("aria-selected") === "true";
-  const terminal = routeButton(container, "terminal").getAttribute("aria-selected") === "true";
+  const agent = routeButton(container, "agent").getAttribute("aria-pressed") === "true";
+  const terminal = routeButton(container, "terminal").getAttribute("aria-pressed") === "true";
   if (agent === terminal) {
     throw new Error(`the route control claims ${agent ? "both destinations" : "neither destination"}`);
   }
@@ -347,7 +346,7 @@ describe("one composer, two explicit routes", () => {
     const { container } = await openComposer();
 
     const both = () => [
-      ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] [role="tab"]'),
+      ...container.querySelectorAll<HTMLElement>('[data-testid="composer-route"] button'),
     ].map((option) => option.textContent);
 
     expect(both()).toEqual(["Agent", "Terminal"]);

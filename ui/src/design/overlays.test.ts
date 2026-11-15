@@ -214,7 +214,9 @@ describe("the one overlay card", () => {
     // Fifteen since spec 048 phase 2: the command palette left this census for the stock
     // Dialog (`components/ui/command.tsx`), whose card is held by the new system's own
     // tests. It is a dialog leaving the old recipe, not a scan that stopped finding it.
-    expect(CARDS.length).toBeGreaterThanOrEqual(15);
+    // Phase 7 moves the rest onto the new system one file at a time (the approval sheet is
+    // held by `tailwind-usage.test.ts` now), so the floor is what still wears the old card.
+    expect(CARDS.length).toBeGreaterThanOrEqual(5);
     expect(CARDS.map((c) => c.file)).not.toContain("components/CommandPalette.tsx");
 
     // Spec 20.10.1's own list, by file, so a failure below has somewhere to start and
@@ -226,10 +228,8 @@ describe("the one overlay card", () => {
     expect([...files].sort()).toEqual(
       expect.arrayContaining([
         "App.tsx",
-        "components/ApprovalSheet.tsx",
-        "components/CommandHistory.tsx",
-        "components/DirectoryJump.tsx",
-        "components/SavedCommands.tsx",
+        // CommandHistory, DirectoryJump and SavedCommands left in phase 7: they are on the
+        // stock Dialog now and `tailwind-usage.test.ts` holds them.
       ]),
     );
   });
@@ -287,18 +287,15 @@ describe("the one overlay card", () => {
     ).toEqual([]);
   });
 
-  it("permits_exactly_one_card_to_recolour_its_edge_and_it_is_the_approval_sheet", () => {
-    // `borderColor` is deliberately not on the list above, and this is the reason it
-    // can be trusted not to spread: the approval sheet outlines itself in the risk
-    // level's colour, because the level is what a reader has to take in before the
-    // command. It moves the *colour* of the pinned 1px edge and nothing else — the
-    // width, the corner and the shadow are still the stylesheet's — and the level is
-    // written in a word beside it either way, per the state-word rule in
-    // docs/COMPONENTS.md. A second card doing this would be decoration.
+  it("permits_no_old_card_to_recolour_its_edge", () => {
+    // `borderColor` is deliberately not on the list above. The one card that recoloured
+    // its edge was the approval sheet, and it left this census in phase 7: its attention
+    // frame is now the new system's, and `tailwind-usage.test.ts` allows `--attention`
+    // only in the waiting components. A card here doing it would be decoration.
     const recoloured = CARDS.filter((c) => declares(c.style).includes("borderColor")).map(
       (c) => c.file,
     );
-    expect(recoloured).toEqual(["components/ApprovalSheet.tsx"]);
+    expect(recoloured).toEqual([]);
   });
 
   it("writes_the_overlay_corner_and_the_one_shadow_in_the_stylesheet_and_nowhere_else", () => {
@@ -409,9 +406,11 @@ describe("a dialog's heading", () => {
     // document's own `**bold**` renders to, which is allowed and is not this defect —
     // it corrects the user agent's 700 down to the one weight of Plex Sans that ships,
     // and it sets no size, because a rendered document keeps its own scale.
+    // Redrawn, `MarkdownView` writes that weight as `font-semibold` on the `<strong>`, so
+    // no source carries an inline `fontWeight` there any more and the list is empty.
     const weighted = SOURCES.filter(({ text }) => /<strong[^>]*\bfontWeight\b/.test(text)).map(
       (s) => s.name,
     );
-    expect(weighted).toEqual(["components/MarkdownView.tsx"]);
+    expect(weighted).toEqual([]);
   });
 });

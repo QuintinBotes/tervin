@@ -3,7 +3,7 @@
  * empty states stay here, where `components/empty.dom.test.tsx` reads them.
  */
 
-import { Empty } from "../../design/glow/Empty";
+import { Empty } from "../../design/tervin/Empty";
 import { RunsView } from "../../design/tervin/Runs";
 import { useRuns } from "./useRuns";
 
@@ -15,7 +15,7 @@ export function RunsSurface() {
       problem={runs.problem && (
         <div data-testid="runs-unreadable">
           <Empty absent="The runs could not be read" route={{ kind: "control", label: "Read runs again", onPress: runs.reload }}>
-            <p className="meta">{runs.problem}</p>
+            <p className="m-0 text-xs text-muted-foreground">{runs.problem}</p>
           </Empty>
         </div>
       )}
@@ -29,7 +29,7 @@ export function RunsSurface() {
       traceProblem={runs.traceProblem && (
         <div data-testid="runs-trace-unreadable">
           <Empty absent="The trace could not be read" route={{ kind: "control", label: "Read trace again", onPress: runs.retryTrace }}>
-            <p className="meta">{runs.traceProblem}</p>
+            <p className="m-0 text-xs text-muted-foreground">{runs.traceProblem}</p>
           </Empty>
         </div>
       )}

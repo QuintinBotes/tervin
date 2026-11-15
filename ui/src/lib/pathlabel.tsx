@@ -5,9 +5,11 @@
 export const MARKER_COLUMN = 11;
 
 const PATH_LABEL_SIZE = {
-  meta: { fontSize: "var(--text-meta)" },
-  control: { fontSize: "var(--text-control)" },
+  meta: "text-xs",
+  control: "text-sm",
 } as const;
+
+const CLIP = "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap";
 
 /** The directory gives way before the filename; the separator stays with its directory. */
 export function PathLabel({
@@ -25,11 +27,10 @@ export function PathLabel({
 
   return (
     <span
-      className={`path-label mono grow${className ? ` ${className}` : ""}`}
-      style={PATH_LABEL_SIZE[size]}
+      className={`flex min-w-0 flex-1 items-center font-mono ${PATH_LABEL_SIZE[size]}${className ? ` ${className}` : ""}`}
     >
-      {dir && <span className="path-dir truncate">{dir}</span>}
-      <span className="path-name truncate">{name}</span>
+      {dir && <span className={`flex-[0_999_auto] text-muted-foreground ${CLIP}`}>{dir}</span>}
+      <span className={`flex-[0_1_auto] ${CLIP}`}>{name}</span>
     </span>
   );
 }

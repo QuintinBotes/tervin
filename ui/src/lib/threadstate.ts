@@ -163,14 +163,19 @@ export function tierLabel(tier: api.Capabilities["tier"]): string {
  * with every adapter: an unrecognised kind takes the neutral line, which is what
  * `runtime.unclassified` looks like and is the honest answer for an event Tervin can
  * record but cannot categorise.
+ *
+ * The redesign's tokens (spec 048): a permission is the foreground ink rather than a
+ * colour of its own, because the attention colour belongs to the waiting components and
+ * the old amber became ink. The kind is also the row's `title`, so the rule is never the
+ * only statement of it.
  */
 export function borderForKind(kind: string): string {
-  if (kind.startsWith("permission")) return "var(--tervin-amber)";
-  if (kind === "thread.failed" || kind.includes("denied")) return "var(--tervin-red)";
-  if (kind === "thread.completed" || kind === "test.completed") return "var(--tervin-green)";
+  if (kind.startsWith("permission")) return "var(--foreground)";
+  if (kind === "thread.failed" || kind.includes("denied")) return "var(--destructive)";
+  if (kind === "thread.completed" || kind === "test.completed") return "var(--success)";
   if (kind.startsWith("command") || kind.startsWith("patch") || kind.startsWith("plan"))
-    return "var(--tervin-accent)";
-  return "var(--tervin-line)";
+    return "var(--primary)";
+  return "var(--border)";
 }
 
 /**

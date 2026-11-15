@@ -26,7 +26,7 @@
  *
  * - **The values are already normalised to 0..1.** Nothing here scales a series; the caller
  *   does, and a value outside that range draws outside the box rather than being clamped.
- *   That is the honest direction: a point off the top of a 26px strip is visible, and a
+ *   That is the honest direction: a point off the top of a 26px strip can be seen, and a
  *   clamped one silently reports a number that was not measured.
  * - **The horizontal step is `w / (n - 1)`**, so the first point sits on the left edge and
  *   the last on the right, whatever the length. A series of one divides by zero, which is

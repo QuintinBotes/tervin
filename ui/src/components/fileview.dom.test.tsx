@@ -45,7 +45,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import {
   chmodSync,
   closeSync,
@@ -372,9 +372,9 @@ describe("a file that is not a document", () => {
   });
 
   it("says it is a File, and names the grammar it is being parsed with", async () => {
-    const { container } = await openReal(copyOfCargoToml("labelled.toml"));
+    await openReal(copyOfCargoToml("labelled.toml"));
 
-    expect(container.querySelector(".panel-header .label")!.textContent).toBe("File");
+    expect(within(screen.getByTestId("markdown-view")).getByText("File")).toBeTruthy();
     // Named rather than left to be inferred from the fact that something on screen is
     // coloured. This assertion used to be the opposite claim — that nothing is coloured,
     // because choosing a language would be a guess from a name — and the editor changed
@@ -413,7 +413,7 @@ describe("a file the host could not open for writing", () => {
     const lines = source.split("\n");
     if (source.endsWith("\n")) lines.pop();
 
-    const rows = [...container.querySelectorAll('[data-testid="file-view"] > .row')];
+    const rows = [...container.querySelectorAll('[data-testid="file-view"] > div:not([data-testid])')];
     expect(rows.length).toBe(lines.length);
     expect(rows.length).toBeGreaterThan(10);
 
@@ -445,7 +445,7 @@ describe("a file the host could not open for writing", () => {
     if (!locksHold(path)) return;
     const { container } = await openReal(path);
 
-    const gutter = container.querySelector('[data-testid="file-view"] > .row > span')!;
+    const gutter = container.querySelector('[data-testid="file-view"] > div:not([data-testid]) > span')!;
     expect((gutter as HTMLElement).style.userSelect).toBe("none");
   });
 
@@ -459,7 +459,7 @@ describe("a file the host could not open for writing", () => {
     if (!locksHold(unterminated)) return;
 
     const { container, unmount } = await openReal(unterminated);
-    expect(container.querySelectorAll('[data-testid="file-view"] > .row').length).toBe(2);
+    expect(container.querySelectorAll('[data-testid="file-view"] > div:not([data-testid])').length).toBe(2);
     // git's own words for it, which is what the row is a rendering of.
     expect(screen.getByTestId("file-view-no-newline").textContent).toContain(
       "No newline at end of file.",
@@ -469,7 +469,7 @@ describe("a file the host could not open for writing", () => {
     const second = await openReal(terminated);
     // Two lines either way — the difference is the note, which is the only thing on
     // screen that can carry it.
-    expect(second.container.querySelectorAll('[data-testid="file-view"] > .row').length).toBe(2);
+    expect(second.container.querySelectorAll('[data-testid="file-view"] > div:not([data-testid])').length).toBe(2);
     expect(second.container.querySelector('[data-testid="file-view-no-newline"]')).toBeNull();
   });
 });
@@ -705,7 +705,7 @@ describe("the explorer's one-click contract, after the second route arrived", ()
       value: { writeText },
       configurable: true,
     });
-    fireEvent.contextMenu(screen.getByText("main.rs").closest(".tree-row")!);
+    fireEvent.contextMenu(screen.getByText("main.rs").closest('[role="treeitem"]')!);
     fireEvent.click(screen.getByTestId("explorer-menu-copy"));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
@@ -730,7 +730,7 @@ describe("the explorer's one-click contract, after the second route arrived", ()
       value: { writeText },
       configurable: true,
     });
-    fireEvent.contextMenu(screen.getByText("main.rs").closest(".tree-row")!);
+    fireEvent.contextMenu(screen.getByText("main.rs").closest('[role="treeitem"]')!);
     fireEvent.click(screen.getByTestId("explorer-menu-copy"));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("/repo/main.rs"));
