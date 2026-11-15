@@ -137,12 +137,16 @@ describe("the e2e app launcher", () => {
 
   it("execs the binary it was given even when its path contains a quote or a space", async () => {
     const dir = scratchDir("quoting");
-    // The binary is copied rather than symlinked: the claim is about the path this
-    // script embeds, and a symlink would be resolved before the quoting mattered.
+    // A file of its own at the awkward path rather than a symlink: the claim is about the
+    // path this script embeds, and a symlink would be resolved before the quoting mattered.
+    // A wrapper that execs the real node rather than a copy of node, because a copy runs
+    // only where its libraries are found: Homebrew's node@22 loads `@rpath/libnode.*.dylib`
+    // relative to its own directory, so a copy of it here printed nothing at all.
     const awkward = path.join(dir, "a dir with 'quotes'");
     fs.mkdirSync(awkward, { recursive: true });
     const binary = path.join(awkward, "node copy");
-    fs.copyFileSync(process.execPath, binary);
+    const quoted = `'${process.execPath.replaceAll("'", `'\\''`)}'`;
+    fs.writeFileSync(binary, `#!/bin/sh\nexec ${quoted} "$@"\n`);
     fs.chmodSync(binary, 0o755);
 
     const spec: AppLauncherSpec = {
