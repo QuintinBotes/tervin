@@ -130,8 +130,9 @@ const GIT_OPTIONS_WITH_VALUE: [&str; 6] = [
 
 /// The git subcommands a rule reads flags or refspecs of, and so the ones a flag Tervin
 /// does not see, or configuration given on the line, can make destructive.
-const GIT_FLAGS_READ: [&str; 8] = [
-    "push", "reset", "clean", "rebase", "checkout", "branch", "switch", "restore",
+const GIT_FLAGS_READ: [&str; 14] = [
+    "push", "reset", "clean", "rebase", "checkout", "branch", "switch", "restore", "rm",
+    "worktree", "stash", "reflog", "gc", "prune",
 ];
 
 /// Whether `arg` is git's long option `long`: whole, with a value after `=`, or cut short,
@@ -195,11 +196,24 @@ fn checkout_is_given_paths(args: &[String]) -> bool {
     operands >= 2 || (sides && operands > 0)
 }
 
-/// Whether `checkout`, `switch` or `restore`, given its own `args`, overwrites uncommitted
-/// changes in the working tree. `restore` writes the working tree unless it is told to
-/// write only the index, which is the one way `--staged` inverts it.
+/// The first of a git subcommand's own `args` that is not an option: `drop` in
+/// `stash drop`, `remove` in `worktree remove`.
+fn first_operand(args: &[String]) -> Option<&str> {
+    args.iter()
+        .find(|a| !a.starts_with('-'))
+        .map(String::as_str)
+}
+
+/// Whether `checkout`, `switch`, `restore`, `rm` or `worktree`, given its own `args`,
+/// overwrites or deletes uncommitted changes in the working tree. `restore` writes the
+/// working tree unless it is told to write only the index, which is the one way
+/// `--staged` inverts it. `rm` and `worktree remove` refuse where there are uncommitted
+/// changes, and a force is what takes those with them.
 fn discards_working_tree(sub: &str, args: &[String]) -> bool {
+    let forced = || short_option(args, 'f', &[]) || long_in(args, "--force");
     match sub {
+        "rm" => forced(),
+        "worktree" => first_operand(args) == Some("remove") && forced(),
         "checkout" => {
             short_option(args, 'f', &['b', 'B'])
                 || long_in(args, "--force")
@@ -224,6 +238,47 @@ fn deletes_an_unmerged_branch(args: &[String]) -> bool {
     let delete = short_option(args, 'd', &['u']) || long_in(args, "--delete");
     let force = short_option(args, 'f', &['u']) || long_in(args, "--force");
     short_option(args, 'D', &['u']) || (delete && force)
+}
+
+/// Whether `branch`, `checkout`, `switch` or `worktree add`, given its own `args`, moves a
+/// branch that may already exist to another commit, or renames or copies one over it:
+/// `branch -f`, `-M`, `-C`, `checkout -B`, `switch -C`, `worktree add -B`. Without the
+/// force each of these refuses a name that is taken.
+fn overwrites_a_branch(sub: &str, args: &[String]) -> bool {
+    match sub {
+        "branch" => {
+            short_option(args, 'f', &['u'])
+                || long_in(args, "--force")
+                || short_option(args, 'M', &['u'])
+                || short_option(args, 'C', &['u'])
+        }
+        "checkout" => short_option(args, 'B', &['b']),
+        "switch" => short_option(args, 'C', &['c']) || long_in(args, "--force-create"),
+        _ => first_operand(args) == Some("add") && short_option(args, 'B', &['b']),
+    }
+}
+
+/// Whether `git reflog`'s own `args` drop entries from the reflog, which is what finds a
+/// commit again after a reset, a rebase or a deleted branch: `delete`, or `expire` given
+/// times of its own. A plain `expire` uses the times `gc` runs it with anyway.
+fn drops_reflog_entries(args: &[String]) -> bool {
+    match first_operand(args) {
+        Some("delete") => true,
+        Some("expire") => long_in(args, "--expire") || long_in(args, "--expire-unreachable"),
+        _ => false,
+    }
+}
+
+/// Whether `gc` or `prune`, given its own `args`, deletes unreachable objects on a time
+/// the line chose: `gc` waits out a grace period unless `--prune=` names another, and
+/// `prune` has none unless given one, so only its dry run deletes nothing.
+fn prunes_now(sub: &str, args: &[String]) -> bool {
+    if sub == "gc" {
+        args.iter()
+            .any(|a| long_option(a, "--prune") && a.contains('='))
+    } else {
+        !short_option(args, 'n', &[]) && !long_in(args, "--dry-run")
+    }
 }
 
 /// What a lifted `$(…)` or backtick substitution leaves in the word it stood in. The
@@ -2007,7 +2062,7 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                 })
             }
             // Review round 5, F3. At `reset --hard`'s level, which is the same loss.
-            Some((at, sub @ ("checkout" | "switch" | "restore")))
+            Some((at, sub @ ("checkout" | "switch" | "restore" | "rm" | "worktree")))
                 if discards_working_tree(sub, &seg.args[at + 1..]) =>
             {
                 out.push(Finding {
@@ -2027,6 +2082,81 @@ fn classify_segment(seg: &Segment, cwd: &str) -> Vec<Finding> {
                     reason: "Deletes a branch whether or not its commits were merged.".to_string(),
                     side_effects: vec![
                         "Commits only that branch held are left on no branch.".to_string()
+                    ],
+                })
+            }
+            // Left after review round 5. Above `reset --soft`, which moves a branch and
+            // keeps what it moved past staged: here what the branch held is kept by its
+            // reflog alone, and `-M` and `-C` delete that reflog with the branch they
+            // replace, which is `branch -D`'s loss. So `branch -D`'s level.
+            Some((at, sub @ ("branch" | "checkout" | "switch" | "worktree")))
+                if overwrites_a_branch(sub, &seg.args[at + 1..]) =>
+            {
+                out.push(Finding {
+                    rule: "git.branch_overwrite",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                    reason: "Moves or replaces a branch whether or not it holds commits no other \
+                             branch has."
+                        .to_string(),
+                    side_effects: vec![
+                        "Commits only that branch held are left on no branch.".to_string()
+                    ],
+                })
+            }
+            // Writes any ref to any value with none of `git branch`'s checks, and has no
+            // form that only reads, so every form asks as `branch -f` and `-D` do.
+            Some((_, "update-ref")) => out.push(Finding {
+                rule: "git.update_ref",
+                level: RiskLevel::High,
+                categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                reason: "Moves or deletes a branch or tag directly, with none of the checks git \
+                         branch makes."
+                    .to_string(),
+                side_effects: vec![
+                    "Commits only that branch or tag held are left on no branch.".to_string(),
+                ],
+            }),
+            // A stash entry is held by the stash's own reflog and nothing else. `pop` drops
+            // one only after it applied: git refuses to pop over a change it would
+            // overwrite, and keeps the entry when the apply conflicts.
+            Some((at, "stash"))
+                if matches!(first_operand(&seg.args[at + 1..]), Some("drop" | "clear")) =>
+            {
+                out.push(Finding {
+                    rule: "git.stash_drop",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::Destructive],
+                    reason: "Deletes stashed changes, which no branch holds.".to_string(),
+                    side_effects: vec![
+                        "Only git fsck can find a dropped stash, and only until git prunes it."
+                            .to_string(),
+                    ],
+                })
+            }
+            Some((at, "reflog")) if drops_reflog_entries(&seg.args[at + 1..]) => {
+                out.push(Finding {
+                    rule: "git.reflog_expire",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::GitHistory, RiskCategory::Destructive],
+                    reason: "Deletes reflog entries, the record git recovers lost commits from."
+                        .to_string(),
+                    side_effects: vec![
+                        "Commits only those entries kept can be pruned by the next garbage \
+                         collection."
+                            .to_string(),
+                    ],
+                })
+            }
+            Some((at, sub @ ("gc" | "prune"))) if prunes_now(sub, &seg.args[at + 1..]) => {
+                out.push(Finding {
+                    rule: "git.prune",
+                    level: RiskLevel::High,
+                    categories: &[RiskCategory::Destructive],
+                    reason: "Deletes commits and files that no branch, tag or reflog holds."
+                        .to_string(),
+                    side_effects: vec![
+                        "A commit dropped earlier can no longer be recovered.".to_string()
                     ],
                 })
             }
@@ -2988,6 +3118,98 @@ mod tests {
             "git push -o ci.skip origin main",
             "git push --dry-run origin main",
             "git push origin \"$branch\"",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn dropping_stashes_reflogs_or_unreachable_commits_forcing_a_removal_or_moving_a_branch_asks() {
+        // Left after review round 5, each Low. All take reset --hard's level, High.
+        for cmd in [
+            // Stash entries are in no branch, and dropping one leaves it in no reflog.
+            "git stash drop",
+            "git stash drop stash@{1}",
+            "git stash drop -q",
+            "git stash clear",
+            // The reflog is how git finds a commit again, and pruning takes what it let go.
+            "git reflog expire --expire-unreachable=now --all",
+            "git reflog expire --expire=now --all",
+            "git reflog delete HEAD@{1}",
+            "git gc --prune=now",
+            "git gc --prune=all",
+            "git prune",
+            "git prune --expire=now",
+            // Removals git refuses where there are uncommitted changes, unless forced.
+            "git rm -f src/lib.rs",
+            "git rm --force src/lib.rs",
+            "git rm -rf src",
+            "git rm --cached -f src/lib.rs",
+            "git worktree remove --force ../wt",
+            "git worktree remove -f ../wt",
+            "git worktree remove -f -f ../wt",
+            // A branch pointed elsewhere, or replaced, whatever only it held.
+            "git branch -f topic main",
+            "git branch --force topic main",
+            "git checkout -B topic main",
+            "git checkout -qB topic",
+            "git switch -C topic main",
+            "git switch --force-create topic main",
+            "git worktree add -B topic ../wt main",
+            "git branch -M main",
+            "git branch -M old new",
+            "git branch -m -f old new",
+            "git branch --move --force old new",
+            "git branch -C old new",
+            "git update-ref -d refs/heads/topic",
+            "git update-ref refs/heads/main HEAD~3",
+            "git update-ref --stdin",
+        ] {
+            assert_eq!(assess(cmd).level, RiskLevel::High, "{cmd}");
+        }
+        for cmd in [
+            "nice git stash clear",
+            "git -C repo reflog expire --expire=now --all",
+            "bash -c 'git rm -f x'",
+            "env FOO=1 git branch -M main",
+            "f=-f; git rm $f x",
+            "git gc ${p:---prune=now}",
+            "git -c gc.pruneExpire=now gc",
+            "git -c gc.reflogExpireUnreachable=now reflog expire --all",
+        ] {
+            at_least_high(cmd);
+        }
+        // What saves, lists, applies, only looks, or refuses where it would lose work.
+        // `stash pop` drops the entry only once it applied: git refuses to pop over a
+        // change it would overwrite, and keeps the entry when the apply conflicts.
+        for cmd in [
+            "git stash",
+            "git stash push -m wip",
+            "git stash list",
+            "git stash show -p",
+            "git stash apply",
+            "git stash pop",
+            "git reflog",
+            "git reflog show main",
+            "git reflog expire --all",
+            "git gc",
+            "git gc --aggressive",
+            "git gc --no-prune",
+            "git prune -n",
+            "git prune --dry-run",
+            "git rm src/lib.rs",
+            "git rm -r --cached src",
+            "git rm -n -r src",
+            "git worktree list",
+            "git worktree add ../wt topic",
+            "git worktree add -b topic ../wt",
+            "git worktree remove ../wt",
+            "git worktree prune",
+            "git branch -m old new",
+            "git branch -c old new",
+            "git checkout -b topic",
+            "git switch -c topic",
+            "git reset --soft HEAD~1",
         ] {
             assert_eq!(assess(cmd).level, RiskLevel::Low, "{cmd}");
         }
