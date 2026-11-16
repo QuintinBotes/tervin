@@ -116,10 +116,10 @@ A person running three agents sees, on the map, that all three are in `rules-eng
 
 ### Key Entities
 
-- **CodeMap** `{ source, root, readAt, origin: { program? | file?, version?, builtAtCommit?, modifiedAt? }, nodes: CodeNode[], edges: CodeEdge[], filePairs?: FilePair[], cannotTell: string, counts: { notDrawn: Record<string, number> }, truncated?: string, outside: string[] }` (no `head`: the window's observed HEAD is drawn beside it)
+- **CodeMap** `{ source, root, read_at, origin: { program?, file?, version?, built_at_commit?, modified_at? }, nodes: CodeNode[], edges: CodeEdge[], file_pairs: FilePair[], cannot_tell: string, not_drawn: Record<string, number>, truncated?: string, outside: string[], notes: string[] }` (no `head`: the window's observed HEAD is drawn beside it; `notes` are the read's own sentences: a file refused by name, a form not read, a cycle stopped; as built in T008 to T016, snake_case as the host serialises it)
 - **CodeNode** `{ id, name, dir (project-relative), kind: crate | package | tsproject | directory, detail }`
 - **CodeEdge** `{ from, to, kind: path-dep | build-dep | declares | references, label }`
-- **FilePair** `{ from, to, relations: Record<relation, count>, extracted, inferred }`
+- **FilePair** `{ from, to, relations: Record<relation, count> }`, `EXTRACTED` links only: every other confidence is counted in `not_drawn` by name and never makes a pair (T015's `an_inferred_link_is_counted_and_never_a_pair`)
 - **CodeTouch** (window only) `{ threadId, path, verb: read | asked | proposed | changed, at, eventId }`
 
 ## Success Criteria
