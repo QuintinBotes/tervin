@@ -831,6 +831,23 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.toggleBroadcast();
       },
     });
+    // The one way into a broadcast after it is switched on (spec 051, US9): offered on a
+    // pane of the broadcast's own tab that is not a member, while that tab is in front, so
+    // the row cannot name a pane the person is not looking at.
+    const addable = focusedPaneOf(s);
+    if (
+      s.broadcast &&
+      s.broadcast.tabId === s.activeTabId &&
+      addable !== null &&
+      !s.broadcast.paneIds.includes(addable)
+    ) {
+      out.push({
+        id: "input.broadcast.add",
+        label: t("palette.broadcast.add"),
+        category: "Workspace",
+        run: () => s.addToBroadcast(addable),
+      });
+    }
     // Labelled for what it does next, like Broadcast above it, and it runs the store's
     // rule rather than flipping the flag here — so the surface where the inspector
     // cannot act says so from this row exactly as it does from the chord.

@@ -143,9 +143,15 @@ of a committed layout's panes, and the shared path it opens through.
    both call it as they do now, with no argument either could leave out. Claim to check: a
    left-out pane is a member after either entry point.
 2. Fewer than two panes left in: broadcast is not switched on, and the notice names each pane
-   left out, why, and that broadcast needs two panes it can reach. The focused pane left out
-   while two others are in: switched on, and the notice says typing in this pane reaches only
-   it. Claim to check: a broadcast is switched on that fans out to nobody.
+   left out, why, and that broadcast needs at least two panes it does not leave out. The
+   focused pane left out while two others are in: switched on, and the notice says typing in
+   this pane reaches only it. Claim to check: a broadcast is switched on with fewer than two
+   eligible members. **Corrected after round 2** ((c)2): the claim was "a broadcast that fans
+   out to nobody", which does not hold as written. A broadcast of eligible A and B, typed into
+   from a left-out C, fans out to nobody on purpose, and two eligible members can both be
+   exited or unreachable. Eligibility is what switching on promises; delivery state is
+   disclosed separately, on each member's mark (`describeBroadcast`), and skipped at delivery
+   (`broadcastTargets`, `TerminalPane.tsx:1833`).
 3. `addToBroadcast(paneId)` acts only while a broadcast is on, only on a pane in the broadcast's
    tab, and changes nothing for a pane already a member. Membership never grows by itself; it
    grows only by that row. `Broadcast`'s comment (`store.ts:624`) and `survivingBroadcast`'s

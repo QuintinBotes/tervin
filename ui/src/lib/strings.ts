@@ -1240,8 +1240,11 @@ export const STRINGS = {
   "palette.workflows": "Workflows: committed sequences of commands",
   "palette.notebooks": "Notebooks: committed prose and commands",
   "palette.pasteHistory": "Paste history: copied and pasted in Tervin",
-  "palette.broadcast.start": "Broadcast input to every pane in this tab",
+  // Not "every pane": a pane running an agent or a full-screen program is left out and
+  // named when it is switched on (spec 051, US9).
+  "palette.broadcast.start": "Broadcast input to this tab's panes",
   "palette.broadcast.stop": "Stop broadcasting input",
+  "palette.broadcast.add": "Add this pane to the broadcast",
   "palette.fill.noPane": "There is no focused pane to put “{text}” in.",
   "palette.fill.noShell":
     "The focused pane has no shell this window can reach, so “{text}” was not sent.",
@@ -2239,7 +2242,7 @@ export const STRINGS = {
   "paneHead.close": "Close pane",
   "paneHead.broadcast": "Broadcast",
   "paneHead.broadcast.why":
-    "Keystrokes typed in any pane of this tab go to all of its panes. Panes in other tabs are unaffected.",
+    "Keystrokes typed in a member pane go to every member. A pane left out when it was switched on, or opened since, is not one. Panes in other tabs are unaffected.",
   "paneHead.keyPrefix": "{chord} pending",
   "paneHead.keyPrefix.why":
     "{chord} starts a two-chord sequence. The next chord completes it; Escape cancels. Any other key goes to the pane.",

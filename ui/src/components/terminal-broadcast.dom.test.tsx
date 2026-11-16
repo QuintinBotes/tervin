@@ -31,6 +31,8 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import * as api from "../lib/api";
 import { DEFAULT_APPEARANCE, useWorkspace, type Pane } from "../lib/store";
 import { leaf, splitPane, type PaneNode } from "../lib/panes";
+import { t } from "../lib/strings";
+import { CommandPalette } from "./CommandPalette";
 import { TerminalPane, paneObservability, serialisePane } from "./TerminalPane";
 
 const TAB = "tab_broadcast";
@@ -554,21 +556,18 @@ describe("What a broadcast is allowed to carry", () => {
  * a Thread, or on the alternate screen, is left out when the mode is switched on, named in
  * the sentence, and joins only from its own row.
  *
- * **Skipped until T036 is built, and T036 waits on T037**, the adversarial review in
- * `specs/051-pane-layouts/review-gate.md`: membership decides what reaches a pane, so it
- * is built only after that review has been run. Round 1 ran twice and split on T036, so it
- * waits on round 2 (T057), which reads the amended design: one exclusion-aware path for the
- * chord and the palette, so these may switch on through either. Run unskipped on 2026-11-16, three failed as
- * written (every pane joined, so the agent's and the full-screen pane were members and the
- * left-out one was already in), and `a_member_that_starts_an_agent_later_stays_a_member`
- * passed, because membership is already fixed at switch-on: it is a guard on T036, not a
- * test that could fail first. Switched on through `runAction`, the route the chord takes,
- * because the alternate screen is known to `TerminalPane` and not to the store.
+ * Built by T036 after review round 2 (`specs/051-pane-layouts/review-round2.md`, GO): one
+ * exclusion-aware `toggleBroadcast()` for the chord and the palette, so these switch on
+ * through either. Written by T035 and committed skipped; run unskipped against the tree
+ * before T036 on 2026-11-16, eight of these nine failed (every pane joined from the chord
+ * and from the palette row, one eligible pane still switched it on, and `addToBroadcast`
+ * did not exist). `a_member_that_starts_an_agent_later_stays_a_member` passed, because
+ * membership was already fixed at switch-on: it is a guard, not a test that could fail
+ * first.
  */
-describe.skip("Broadcast leaves agents and full-screen programs out (T036, after the T037 review)", () => {
-  /** The action T036 adds, reached by a cast so this file compiles before it exists. */
+describe("Broadcast leaves agents and full-screen programs out (T036)", () => {
   function addToBroadcast(paneId: string): void {
-    (useWorkspace.getState() as unknown as { addToBroadcast: (id: string) => void }).addToBroadcast(paneId);
+    useWorkspace.getState().addToBroadcast(paneId);
   }
 
   async function switchOn(): Promise<void> {
@@ -583,6 +582,160 @@ describe.skip("Broadcast leaves agents and full-screen programs out (T036, after
       panes: { ...s.panes, [paneId]: { ...s.panes[paneId]!, threadId: "thr_agent" } },
     }));
   }
+
+  /** Put the keyboard's pane in the tab on `paneId`, as a click on it does. */
+  function focus(paneId: string): void {
+    act(() => useWorkspace.getState().setActivePane(paneId));
+  }
+
+  /** The palette, opened over the panes, and the row labelled `label` pressed. */
+  function pressPaletteRow(label: string): void {
+    act(() => useWorkspace.getState().setPalette(true));
+    const palette = render(<CommandPalette onNewPane={() => {}} />);
+    fireEvent.change(palette.getByTestId("palette-input"), { target: { value: label } });
+    const row = palette
+      .getAllByTestId("palette-result")
+      .find((r) => r.querySelectorAll("span")[1]?.textContent === label);
+    if (!row) throw new Error(`the palette offers no row labelled “${label}”`);
+    fireEvent.click(row);
+    palette.unmount();
+  }
+
+  /** Every notice on the rail, as one string, for a claim about what was said. */
+  function said(): string {
+    return useWorkspace.getState().notices.join("\n");
+  }
+
+  it("the_palette_row_leaves_out_what_the_chord_leaves_out", async () => {
+    // Run B, (c)1: the palette called `toggleBroadcast` itself, so exclusions decided on the
+    // chord's route alone let the agent's pane in from here.
+    const { container } = await openPanes();
+    bindToThread(C);
+
+    pressPaletteRow(t("palette.broadcast.start"));
+
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B].sort());
+    // The writes, not only the set: a `y` typed in a member reaches the members and not the
+    // agent's prompt.
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes().map(([id]) => id).sort()).toEqual(["backend_pane_a", "backend_pane_b"]);
+    // And typing in the agent's pane goes nowhere else.
+    forget();
+    type(surfaces(container)[2]!, "n", 78);
+    await waitFor(() => expect(writes()).toEqual([["backend_pane_c", "n"]]));
+  });
+
+  it("leaving_panes_out_that_leaves_fewer_than_two_does_not_switch_it_on_and_says_why", async () => {
+    // A tab of one shell and one agent: the agent is left out and one pane is not a broadcast.
+    useWorkspace.setState({
+      panes: { [A]: pane(A), [C]: { ...pane(C), title: "claude" } },
+      tabs: [
+        {
+          id: TAB,
+          title: "Shell",
+          titlePinned: false,
+          root: splitPane(leaf(A), A, "row", C),
+          activePaneId: A,
+          zoomedPaneId: null,
+        },
+      ],
+    });
+    const first = await openPanes([A, C]);
+    bindToThread(C);
+
+    await switchOn();
+
+    expect(useWorkspace.getState().broadcast).toBeNull();
+    expect(said()).toContain("needs at least two panes it does not leave out");
+    expect(said()).toContain("1 pane running an agent was left out: “claude”");
+    expect(disclosure()).toBeUndefined();
+    first.unmount();
+
+    // Two agents and one shell: the same answer, naming both.
+    useWorkspace.setState({
+      panes: {
+        [A]: { ...pane(A), title: "claude" },
+        [B]: { ...pane(B), title: "codex" },
+        [C]: pane(C),
+      },
+      tabs: [
+        {
+          id: TAB,
+          title: "Shell",
+          titlePinned: false,
+          root: splitPane(splitPane(leaf(A), A, "row", B), B, "row", C),
+          activePaneId: C,
+          zoomedPaneId: null,
+        },
+      ],
+      notices: [],
+    });
+    feeds.clear();
+    await openPanes();
+    bindToThread(A);
+    bindToThread(B);
+
+    await switchOn();
+
+    expect(useWorkspace.getState().broadcast).toBeNull();
+    expect(said()).toContain("2 panes running an agent were left out: “claude”, “codex”");
+  });
+
+  it("the_focused_pane_left_out_is_told_that_its_typing_reaches_only_it", async () => {
+    // `broadcastTargets` fans out only from a member, so the pane you are typing in can be
+    // the one pane a broadcast does not cover.
+    const { container } = await openPanes();
+    bindToThread(A);
+
+    await switchOn();
+
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([B, C].sort());
+    expect(said()).toContain("What you type in this pane reaches only it.");
+    forget();
+    type(surfaces(container)[0]!, "y", 89);
+    await waitFor(() => expect(writes()).toEqual([["backend_pane_a", "y"]]));
+  });
+
+  it("adding_a_member_again_changes_nothing", async () => {
+    await openPanes();
+    bindToThread(C);
+    await switchOn();
+
+    act(() => addToBroadcast(A));
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B].sort());
+
+    act(() => addToBroadcast(C));
+    act(() => addToBroadcast(C));
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
+  });
+
+  it("a_pane_in_another_tab_cannot_be_added", async () => {
+    await openPanes();
+    useWorkspace.setState((s) => ({
+      panes: { ...s.panes, [D]: pane(D) },
+      tabs: [
+        ...s.tabs,
+        {
+          id: "tab_other",
+          title: "Other",
+          titlePinned: false,
+          root: leaf(D),
+          activePaneId: D,
+          zoomedPaneId: null,
+        },
+      ],
+    }));
+
+    // While it is off, nothing is added to anything.
+    act(() => addToBroadcast(A));
+    expect(useWorkspace.getState().broadcast).toBeNull();
+
+    await switchOn();
+    act(() => addToBroadcast(D));
+    expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
+  });
 
   it("a_pane_running_an_agent_is_left_out_and_named", async () => {
     const { container } = await openPanes();
@@ -620,7 +773,9 @@ describe.skip("Broadcast leaves agents and full-screen programs out (T036, after
     await switchOn();
     expect(useWorkspace.getState().broadcast?.paneIds).not.toContain(C);
 
-    act(() => addToBroadcast(C));
+    // The row is offered on a left-out pane of the broadcast's tab, and on nothing else.
+    focus(C);
+    pressPaletteRow(t("palette.broadcast.add"));
 
     expect(useWorkspace.getState().broadcast?.paneIds.sort()).toEqual([A, B, C].sort());
     await waitFor(() => expect(mark(surfaces(container)[2]!)).toBe("Broadcast · 3 panes"));

@@ -72,6 +72,7 @@
 
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { isOnAltScreen, publishAltScreen, subscribeAltScreen } from "../lib/altscreen";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
@@ -2448,42 +2449,14 @@ export function paneUsesAltScreen(paneId: string): boolean {
 }
 
 /**
- * The panes currently on the alternate screen, and the readers watching that set.
+ * Whether a pane is showing a full-screen program, as a subscription.
  *
  * `paneUsesAltScreen` above answers for one pane at the moment it is asked, which is
  * everything an action handler needs and nothing a rendered sentence can use: the tab
  * strip says whether Tervin is recording, and that sentence has to change when `vim`
- * starts rather than when something else happens to re-render the strip.
- *
- * A module-level set with its own listeners rather than a field in the workspace store,
- * for the reason the store's own pane records give: this is a property of the *terminal*
- * — xterm's buffer type — and the store is the record of what the workspace was asked
- * for. `handlesByPane` is already the registry for that half, and this is one bit of it
- * published so React can subscribe.
- *
- * It is not per-frame state. `onBufferChange` fires when a program claims the grid and
- * again when it gives it back, which is twice per full-screen program — nothing like the
- * per-line events `scheduleBehind` coalesces a frame at a time.
- */
-const altScreenPanes = new Set<string>();
-/** Everything that wants telling when the set above changes. */
-const altScreenListeners = new Set<() => void>();
-
-/** Record the buffer a pane is on, and tell the readers only when it actually moved. */
-function publishAltScreen(paneId: string, alternate: boolean): void {
-  if (altScreenPanes.has(paneId) === alternate) return;
-  if (alternate) altScreenPanes.add(paneId);
-  else altScreenPanes.delete(paneId);
-  for (const listener of altScreenListeners) listener();
-}
-
-function subscribeAltScreen(listener: () => void): () => void {
-  altScreenListeners.add(listener);
-  return () => altScreenListeners.delete(listener);
-}
-
-/**
- * Whether a pane is showing a full-screen program, as a subscription.
+ * starts rather than when something else happens to re-render the strip. The set it
+ * reads is `lib/altscreen.ts`', which this file publishes into, so the store can ask the
+ * same question without importing a component (broadcast's exclusions, spec 051 T036).
  *
  * `null` for "no pane", which is a real answer here rather than a missing one: the tab
  * strip asks about the focused pane and a tab can be between panes.
@@ -2495,7 +2468,7 @@ function subscribeAltScreen(listener: () => void): () => void {
 export function useAltScreen(paneId: string | null): boolean {
   return useSyncExternalStore(
     subscribeAltScreen,
-    () => (paneId !== null && altScreenPanes.has(paneId)),
+    () => (paneId !== null && isOnAltScreen(paneId)),
     // The server snapshot, which this app never renders — it is required by the hook's
     // signature and returning the same constant keeps it from being a second source of
     // truth that could disagree with the one above.

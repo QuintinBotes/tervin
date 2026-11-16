@@ -73,6 +73,9 @@ import {
   type LaunchConfiguration,
   type SavedLayouts,
 } from "./layouts";
+// Broadcast leaves a full-screen pane out, and that is xterm's fact, published there by
+// `TerminalPane`; the set lives in a library module so the store imports no component.
+import { isOnAltScreen } from "./altscreen";
 // The direction is one-way and stays that way: `threadstate` imports `api` and nothing
 // else, so the store may read it and it may never read the store.
 import { deckGroup, threadStatus } from "./threadstate";
@@ -621,11 +624,17 @@ function tabPaneTitles(
 /**
  * The panes one keystroke goes to while broadcast is on.
  *
- * The membership is fixed at the moment it is switched on and only ever shrinks. A pane
- * that closes leaves the set; a pane opened afterwards does **not** join it, because a
+ * The membership is fixed at the moment it is switched on and never grows by itself. A
+ * pane that closes leaves the set; a pane opened afterwards does **not** join it, because a
  * pane joining a broadcast nobody re-confirmed is exactly the surprise this mode has to
  * avoid — you split a shell to watch a log and it starts receiving what you type at a
- * production prompt.
+ * production prompt. It grows only by `addToBroadcast`, the palette's "Add this pane to the
+ * broadcast" row, one pane of this tab at a time (spec 051, US9).
+ *
+ * Switching it on leaves out a pane bound to a Thread and a pane on the alternate screen:
+ * a broadcast `y` and Return answers an agent's own prompt in every member showing one,
+ * and a full-screen program reads keys as commands. A member that starts an agent
+ * afterwards stays a member (Q5's default).
  *
  * Scoped to one tab, which is also what makes the indicator possible: the members are on
  * screen together, so each of them can carry its own mark. A set spanning tabs would be
@@ -644,6 +653,11 @@ export interface Broadcast {
   tabId: string;
   /** Every member, including the pane focus happens to be in. */
   paneIds: string[];
+  /**
+   * The second sentence switching it on said, about the panes it left out or the one a
+   * row added since, kept so it is taken back with {@link BROADCAST_NOTICE} by text.
+   */
+  leftOut?: string;
 }
 
 /**
@@ -722,11 +736,57 @@ export const BROADCAST_SECURE_INPUT_NOTICE =
   "prompt is answered.";
 
 /**
+ * What switching broadcast on says about the panes it left out, or null when it left none.
+ *
+ * Each pane is named, under why: an agent's pane and a full-screen program's are left out
+ * for different reasons, and the person deciding whether to add one back needs to know
+ * which it is. A pane that is both is counted once, as an agent's. A literal at its call
+ * site, as {@link BROADCAST_NOTICE} is.
+ */
+function leftOutSentence(panes: Pane[], agents: string[], fullScreen: string[]): string | null {
+  const named = (ids: string[]) =>
+    ids
+      .map((id) => panes.find((p) => p.id === id))
+      .map((p) => `“${p?.name ?? p?.oscTitle ?? p?.title ?? "a shell"}”`)
+      .join(", ");
+  const parts: string[] = [];
+  if (agents.length > 0) {
+    parts.push(
+      agents.length === 1
+        ? `1 pane running an agent was left out: ${named(agents)}.`
+        : `${agents.length} panes running an agent were left out: ${named(agents)}.`,
+    );
+  }
+  if (fullScreen.length > 0) {
+    parts.push(
+      fullScreen.length === 1
+        ? `1 pane on the alternate screen was left out: ${named(fullScreen)}.`
+        : `${fullScreen.length} panes on the alternate screen were left out: ${named(fullScreen)}.`,
+    );
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+/**
+ * Take back what switching broadcast on said, once `before`, the broadcast that said it,
+ * has ended. Every route that can end one calls this after its `set`.
+ */
+function withdrawBroadcastNotices(
+  state: { broadcast: Broadcast | null; clearNotice: (message: string) => void },
+  before: Broadcast | null,
+): void {
+  if (state.broadcast) return;
+  state.clearNotice(BROADCAST_NOTICE);
+  if (before?.leftOut) state.clearNotice(before.leftOut);
+}
+
+/**
  * The broadcast that survives a change to the pane tree.
  *
- * Only shrinks, never grows: this is what a pane closing does to the set, and the panes
- * it names are filtered against the tree rather than the pane records, so a pane detached
- * into a tab of its own leaves too.
+ * Only shrinks, never grows by itself: this is what a pane closing does to the set, and
+ * the panes it names are filtered against the tree rather than the pane records, so a
+ * pane detached into a tab of its own leaves too. An explicit `addToBroadcast` is the one
+ * way in after it is switched on.
  *
  * Null when one member is left, because a broadcast to one pane is ordinary typing with a
  * mark over it, and a mark that means nothing is worse than no mark.
@@ -3302,16 +3362,23 @@ interface WorkspaceActions {
   /**
    * Switch broadcast on over the active tab's panes, or off.
    *
-   * Switching on takes the tab's panes as they are now; see {@link Broadcast} for why the
-   * set never grows afterwards. Declined when there is only one pane, because a broadcast
-   * to one pane is typing — and it says why on the rail rather than doing nothing, since
-   * the chord and the palette row both promise something happens.
+   * Switching on takes the tab's panes as they are now, less any bound to a Thread or on
+   * the alternate screen, each named on the rail with why; see {@link Broadcast} for why
+   * the set never grows by itself afterwards. Declined when fewer than two are left in,
+   * because a broadcast to one pane is typing — and it says why on the rail rather than
+   * doing nothing, since the chord and the palette row both promise something happens.
    *
    * Both routes to it — the chord and the palette — call this rather than repeating the
-   * sentence, so a mode with this much consequence cannot end up disclosed on one path
-   * and silent on the other.
+   * sentence or the exclusions, so a mode with this much consequence cannot end up
+   * disclosed, or scoped, differently on one path than on the other.
    */
   toggleBroadcast: () => void;
+  /**
+   * Add one pane to the broadcast in force: only while one is on, only a pane in the
+   * broadcast's own tab as it is now, and nothing for a pane already a member. The
+   * palette's "Add this pane to the broadcast" row is its one caller.
+   */
+  addToBroadcast: (paneId: string) => void;
   markPaneExited: (paneId: string, exitCode: number | null) => void;
   /**
    * A spawn for this pane is in flight, or is not any more.
@@ -5586,6 +5653,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   removePane: (paneId) => {
+    const before = get().broadcast;
     // Removing one side of a two-way split collapses it, and the pane that survives ends
     // up one level higher in the tree than it was — a new component, and a dead shell
     // without this. The pane being removed is marked too and is unaffected: its record
@@ -5650,7 +5718,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     });
     // The mode can end here — one pane left is not a broadcast — and the sentence on the
     // rail describes a thing that is now off.
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   setActivePane: (paneId) => {
@@ -5699,6 +5767,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   },
 
   closeTab: (tabId) => {
+    const before = get().broadcast;
     set((s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
       if (!tab) return {};
@@ -5731,7 +5800,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           : (tabs[0]?.id ?? null),
       };
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), before);
   },
 
   moveTab: (tabId, toIndex) =>
@@ -5962,7 +6031,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // The pane leaves the broadcast of the tab it left and joins none in the tab it went
     // to, whose membership was fixed when it was switched on.
     set({ tabs, activeTabId: to.id, broadcast: survivingBroadcast(s.broadcast, tabs) });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), s.broadcast);
     // As `detachPane` does: a tab nothing has drawn yet mounts only on the Terminal surface.
     get().setSurface("terminal");
   },
@@ -6108,7 +6177,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       activeTabId: tabs[index + 1]!.id,
       broadcast: survivingBroadcast(s.broadcast, tabs),
     });
-    if (!get().broadcast) get().clearNotice(BROADCAST_NOTICE);
+    withdrawBroadcastNotices(get(), s.broadcast);
     // Through the action rather than by setting the field, so the markers a hidden
     // pane collected are answered the same way they are on every other route back
     // to the panes.
@@ -6123,13 +6192,13 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       // The sentence on the rail was about a mode that is now off, and a warning about
       // something that has stopped being true is the kind of stale copy that teaches
       // people to ignore the rail.
-      get().clearNotice(BROADCAST_NOTICE);
+      withdrawBroadcastNotices(get(), s.broadcast);
       return;
     }
 
     const tab = s.tabs.find((t) => t.id === s.activeTabId);
-    const paneIds = tab?.root ? listPanes(tab.root) : [];
-    if (!tab || paneIds.length < 2) {
+    const inTab = tab?.root ? listPanes(tab.root) : [];
+    if (!tab || inTab.length < 2) {
       s.pushNotice(
         "Broadcast needs a second pane in this tab: it covers the panes that are open " +
           "when you switch it on, and panes opened afterwards do not join.",
@@ -6137,8 +6206,52 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    set({ broadcast: { tabId: tab.id, paneIds } });
+    // Decided here, the one action the chord and the palette row both call with nothing
+    // to pass, so neither entry point can let in what the other leaves out (spec 051
+    // review round 1, run B).
+    const agents = inTab.filter((id) => s.panes[id]?.threadId);
+    const fullScreen = inTab.filter((id) => !agents.includes(id) && isOnAltScreen(id));
+    const paneIds = inTab.filter((id) => !agents.includes(id) && !fullScreen.includes(id));
+    const named = inTab.flatMap((id) => (s.panes[id] ? [s.panes[id]] : []));
+    const leftOut = leftOutSentence(named, agents, fullScreen);
+    if (paneIds.length < 2) {
+      // A broadcast of one member is ordinary typing with a mark over it, and of none a
+      // mark over nothing. Whether the members it would have can be reached is a separate
+      // fact, which each member's mark discloses (`describeBroadcast`).
+      s.pushNotice(
+        "Broadcast was not switched on: it needs at least two panes it does not leave " +
+          `out, and this tab has ${paneIds.length}. ${leftOut}`,
+      );
+      return;
+    }
+
+    // `broadcastTargets` fans out only from a member, so a focused pane left out is the
+    // one place typing does not go where the marks suggest.
+    const focusedOut = tab.activePaneId !== null && !paneIds.includes(tab.activePaneId);
+    const second =
+      leftOut === null
+        ? undefined
+        : `${leftOut}${focusedOut ? " What you type in this pane reaches only it." : ""} ` +
+          `Focus one and choose “${t("palette.broadcast.add")}” in the palette to add it.`;
+    set({ broadcast: { tabId: tab.id, paneIds, leftOut: second } });
     s.pushNotice(BROADCAST_NOTICE);
+    if (second) s.pushNotice(second);
+  },
+
+  addToBroadcast: (paneId) => {
+    const s = get();
+    const before = s.broadcast;
+    // Only while one is on, only a pane of its own tab as that tab is now, and only once.
+    if (!before || before.paneIds.includes(paneId)) return;
+    const tab = s.tabs.find((t) => t.id === before.tabId);
+    if (!tab?.root || !listPanes(tab.root).includes(paneId)) return;
+    const pane = s.panes[paneId];
+    const name = pane?.name ?? pane?.oscTitle ?? pane?.title ?? "This pane";
+    // Replaces the left-out sentence rather than sitting beside it: that sentence named
+    // this pane as out, and a rail saying both would be saying something no longer true.
+    const sentence = `“${name}” was added to the broadcast: what you type in any member reaches it too.`;
+    set({ broadcast: { ...before, paneIds: [...before.paneIds, paneId], leftOut: sentence } });
+    s.replaceNotice(before.leftOut ?? null, sentence);
   },
 
   toggleZoom: () =>
