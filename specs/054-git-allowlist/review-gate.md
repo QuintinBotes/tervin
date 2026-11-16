@@ -1,135 +1,140 @@
 # Review gate: git as an allowlist
 
-**Status**: brief written 2026-11-16, and amended the same day after the owner decided D4, D5, D9,
-D10 and D14 (through the coordinating session). D4 and D14 changed the design, so the brief now asks
-about the branch lookup and the commit message shapes specifically (questions 12 to 14). **The review
-has not been requested.** The owner runs it, as rounds 1 to 7 were run, with
-`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief.txt`
-on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until the
-"Findings" section at the end of this file holds the answer and a disposition for each finding.
+**Status**: round 1 ran on 2026-11-16 against `8972c0a` and returned **NO-GO** on thirteen findings
+(`docs/superpowers/plans/2026-11-16-054-review-round1.md`, recorded unedited). Revision 2 of the
+documents answers each, in "Round 1 findings and answers" below. After round 1 the owner confirmed
+D18 and decided D19, the promise a Low git line makes (spec.md "What a Low git line promises"); D20
+follows from D19 and awaits the owner. **Round 2 has not been requested.** The owner runs it, as
+round 1 was run, with
+`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round2.txt`
+on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until a round
+returns GO and every finding has a disposition here.
 
 **Why a review before code.** CLAUDE.md asks for a plan and a review before the rules engine
 changes, and the classifier is the part of it every agent command passes through. This is a design
 and correctness review of the specification: nothing it describes is built, so the questions are
-about whether the reading it specifies is complete and whether its tables are right, not about code.
+about whether the reading it specifies keeps its promise and whether its tables are right, not about
+code.
 
 ## What exists, and what does not
 
 Nothing in `crates/` changed on this branch. The documents are [spec.md](spec.md),
 [research.md](research.md), [plan.md](plan.md), [tasks.md](tasks.md) and this file. The classifier
-under them is `origin/v3-p4-models` at `9645c00`, which carries the merged result of rounds 1 to 7.
-Its corpus property passed on 2026-11-16 ("22122 lines (2122 from the tests); the old reading raised
-79; 16634 allow rules that cover their line now", research R11). The evidence for the two decisions
-that changed the design is research R13 to R16: git's own reading of `checkout <name>` and of its ref
-files at `v2.54.0`, observed in scratch repositories, Claude Code 2.1.325's commit forms, and what
-zsh 5.9 and bash 3.2.57 did with each message shape.
+under them is `origin/v3-p4-models` at `9645c00`, which carries the merged result of rounds 1 to 7
+of the earlier review. Its corpus property passed on 2026-11-16 ("22122 lines (2122 from the tests);
+the old reading raised 79; 16634 allow rules that cover their line now", research R11). The evidence
+for D4 and D14 is research R13 to R16; the evidence added after round 1 is research R9 (the null
+object id, observed), R13 (`-` and `@{-1}`, observed; ignored files, read), R14 (git's path-file
+grammar, bare repositories, the physical directory, symbolic refs, read), R16 (comments and earlier
+here-documents under four shell invocations, observed) and R17 (stash, `rm`, `rebase --continue`,
+`fetch --no-show-forced-updates`, message expansions under `set -a`, automatic maintenance; observed
+where marked). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
+3.2.57 on macOS.
 
-## What D4 and D14 add to the protected surface
+## The promise under review (D19)
+
+A Low git line never (1) deletes or rewrites remote history or refs; (2) loses uncommitted changes to
+tracked files; (3) loses commits or refs git cannot recover from its reflog; (4) runs a program that
+is not on the line (hooks configured by the repository's owner excepted, as now). Not protected, and
+said so: ignored or untracked files overwritten or removed by checkout, switch, merge or stash
+cleanup, and git's own automatic maintenance (`gc --auto`, auto-maintenance, worktree pruning, reflog
+expiry by its configured age). spec.md records three readings of it that are the specification's and
+await the owner: configuration, and what configuration runs, are the owner's as hooks are; and
+repository files git did not write are not read.
+
+## What D4, D14 and round 1 add to the protected surface
 
 - **D4 changes the rules engine's inputs.** Today a verdict is a function of the line and the `cwd`
   string, and `classify`'s doc comment says nothing is read from disk. D4 adds `classify_in` and
   `inspect_in`, whose verdict also depends on the repository's ref files and one `lstat` of the work
-  tree at the moment of rating (FR-028 to FR-031). `classify` and `inspect` keep the old contract.
-  The review checks: the lookup starts no process and writes nothing (graphs review round 1, P1, is
-  why: running git runs a repository's `core.fsmonitor` and clean filters); every read is bounded and
-  every failure answers *not confirmed*; the answer is consulted only under FR-029; no rule but the
-  checkout operand reads it; the floor and policy's covering check never see it; each caller that
-  uses the `_in` forms passes the directory its shell is in (FR-028); and whether FR-031's stated
-  residual, an answer that can be stale when the line runs, is acceptable.
-- **D14 and D18 change what the splitter reads and what the floor is given.** The review checks:
-  whether any line FR-032 accepts runs, under a shell an agent or a person on macOS uses, text that
-  FR-033 drops; whether the rewrite changes anything outside the shape; and whether FR-034's
-  exception to the floor is the only one and no wider than the body.
+  tree at the moment of rating, and on two pieces of evidence the caller supplies: the directory, and
+  that the environment sets none of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`
+  (FR-028 to FR-031; round 1 finding 9). `classify` and `inspect` keep the old contract. The Claude
+  Code hook client gains one report, which of those four names are set in its own environment, and
+  only after T027's observations; the strip gets no lookup in 054. The lookup starts no process,
+  writes nothing, opens files non-blocking and refuses anything but a regular file, reads git's
+  path files whole as git does, walks the physical directory, and gives up after 100 ms.
+- **D14 and D18 change what the splitter reads and what the floor is given.** The shapes are
+  recognised only after a context walk refuses comments, earlier here-documents, continuations and
+  quoting the splitter does not follow (round 1 finding 1), and the shells themselves are run over
+  every rewritten line and near-miss in the tests. D18 is confirmed: the rewrite is the floor's only
+  exception.
 - **Unchanged:** policy, approvals, audit, the ledger's seal, the SQLite schema, the IPC command
-  surface (its commands keep their signatures; `command_inspect`'s body chooses `inspect_in` or
-  `inspect`) and the shell-integration hooks.
+  surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
+  shell-integration hooks.
 
-## What the review is asked to decide
+## What decides GO in round 2
 
-Each question names the requirement it is about. A finding needs a git command line and the level
-the specification would give it, against the level it should have.
+A new finding is **P1 or P2 only if it is a git command line the specification rates Low that does
+not keep one of D19's four protected outcomes, given with a concrete input**: the line, the repository or
+environment state it runs on, and what is lost or run. Everything else is P3 and goes to the tasks:
+a reason that could be truer, a table entry stricter than it needs to be, a citation that drifted,
+a test the tasks should add, a consequence of a decision. A round 1 finding reported OPEN is
+classified by the same rule. A finding that depends on one of the specification's three readings of
+D19 (configuration, what configuration runs, repository files git did not write) is reported as a
+finding against that reading, so the owner can decide it, at the level the reviewer thinks the
+reading deserves.
 
-1. **Low only by the table** (FR-001, FR-013, FR-023). Is there any path through the reading order
-   in plan.md "Design 3" by which a git segment is Low without every word having been consumed by a
-   Low table entry or a Low operand shape?
-2. **The fail-closed rules** (FR-002 to FR-012, FR-017). For each: a git command line the rule as
-   written does not catch, which git would run so that it discards uncommitted work, deletes a branch
-   or ref, rewrites or deletes remote history, destroys data git cannot recover, or runs a program
-   Tervin did not read. In particular: redirection forms FR-003 does not list; quoting that FR-005's
-   shapes would misreport; values FR-008 would not consume; an expansion in a position FR-009 reads;
-   an assignment of a variable git reads that FR-010's scan would not count, including through the
-   free-text exemption.
-3. **The Low entries** (FR-019, FR-020, research R8). For each entry marked Low: is any form of it
-   one of the outcomes in question 2? Entries that deserve a second look: `push --all`, `--tags`,
-   `--signed`, `-o`; `fetch` with a `src:dst` refspec into a local branch; `pull --autostash`;
-   `switch --ignore-other-worktrees` and its default overwriting of ignored files; `stash -u`;
-   `reset --soft` and `--mixed`; `merge --squash`; `cherry-pick` and `revert` with `-n`; `branch -m`
-   and `-c`; `clone --mirror`, `--local`, `--reference`; `remote add -f`; `init --shared`; `config`
-   writes of the inert keys; `fsck`; `rev-parse`; `cat-file --batch`.
-4. **Exact matching** (FR-007, D3, research R4). Is there a subcommand on the tables whose options
-   git parses in a way neither R4 mechanism describes, so that an exact match would place an option
-   differently from git?
-5. **The operand rules** (FR-014 to FR-016, research R5, R7, R9). Push and fetch refspecs, remote and
-   URL shapes, and `checkout`'s single operand with no lookup (`-`, `@{-N}`, `<name> --`): a shape the
-   rules accept as Low that git reads as a deletion, a forced update, a path to overwrite, or a
-   transport that runs a program. The single operand with a lookup is question 12.
-6. **The floor and coverage** (FR-021, FR-022, FR-024; `assess`, `covers_everything_that_runs`). Can
-   anything the specification changes rate a line below the reading at `c1a352a`, or let an allow
-   rule cover a line it did not cover at `c1a352a`? Is FR-024's reviewed list enough to hold D6, or
-   does lowering a line below `v3-p4-models` need more than a reviewed list?
-7. **Guided** (FR-025, D15; CLAUDE.md, "Guided's sentence is an `Option`"). Is any new reason false
-   for a line its rule matches? Does any new sentence describe a form that can mean opposite things?
-   Is returning `None` where the floor decided the level the right answer?
-8. **Round 6** (spec.md "Round 6, #165 and #166"). For findings 1 to 10: CLOSED or OPEN by the
-   specification as written, each with a command.
-9. **The decisions** (spec.md, D1 to D18). D4, D5, D9, D10 and D14 are decided; D18 is new and
-   awaits the owner's confirmation; the rest are defaults. For each decided answer and each default:
-   a consequence for correctness or for what a person is asked that the specification does not state.
-10. **The research.** Spot-check the cited lines of git at `v2.54.0` for R4, R5, R7, R9 and R10, and
-    say where a citation does not say what the research says it does.
-11. **Approval fatigue** (spec.md "Approval fatigue"). Is the estimate's reasoning sound? Which forms
-    the specification makes ask could be Low with an argument as strong as the ones it gives, and
-    which Low forms are common enough that a mistake in them matters most?
-12. **The branch lookup** (D4; FR-016, FR-028 to FR-031; research R13, R14). Is there a
-    `git checkout <name>` line and a repository state at the moment of the lookup for which the lookup
-    answers *branch* and git, run in the same directory on the same state, overwrites a path? In
-    particular: the order the lookup reads a ref in, against `refs/files-backend.c` and `setup.c` at
-    `v2.54.0`; linked worktrees, submodules, a `.git` file that points elsewhere, reftable, packed refs,
-    symbolic refs, a name that is a directory under `refs/heads`, a case-insensitive volume; FR-029's
-    conditions, and any way git runs somewhere other than the directory given while every one holds;
-    any step that starts a process, writes, or reads without a bound; any caller FR-028 allows that can
-    pass a directory other than its shell's; a name that is both a branch and a path, a name followed
-    by `--`, a name only a remote-tracking branch holds, and no repository found, each against
-    FR-031; and whether FR-031's stated residual is acceptable for a gate.
-13. **The commit message shapes** (D14; FR-032, FR-033; research R15, R16). Is there a line FR-032
-    accepts that, under zsh 5.9 or bash 3.2.57 (macOS's `/bin/bash` and `/bin/sh`), or under another
-    shell an agent on macOS runs commands in, runs any text FR-033 drops? Is there a form FR-033 says
-    keeps asking that FR-032 as written accepts? Does R15 describe the forms Claude Code emits, and is
-    FR-032's character rule for the substitution's body the narrowest that makes the shells agree?
-14. **The floor's input** (D18; FR-034). Does reading the rewritten line let the floor rate below
-    `c1a352a` any line that holds neither shape, or any part of a line other than a recognised body?
-    Is the rewrite's identity on the existing corpus (SC-002) enough to keep the floor's two existing
-    assertions meaning what they meant?
+## Round 1 findings and answers
 
-## What decides GO
+Each finding of `2026-11-16-054-review-round1.md`, the owner's or the coordinating session's direction
+where there was one, and where revision 2 answers it.
 
-A finding blocks GO if it is: a git command the specification as written would rate Low that has
-one of the outcomes in question 2; a line rated below `c1a352a` or an allow rule wider than at
-`c1a352a`, other than a line FR-034 names and only by its recognised body; a round 6 finding the
-specification claims to close and does not; a citation that does not support the claim built on it;
-a Guided reason that is untrue for a line it matches; a `git checkout <name>` line the lookup would
-rate Low that overwrites a path's changes when run on the state the lookup read; a lookup step that
-starts a process, writes, or reads without a bound; or a line FR-032 accepts whose dropped text runs
-under zsh 5.9 or bash 3.2.57. Anything else is reported at P3 and goes to the tasks.
+| # | Round 1 | Answer under D19 | Where |
+|---|---|---|---|
+| 1 | P1: S2 recognised after a `#` that begins a comment, dropping `rm -rf work` | The recogniser walks the context first and recognises nothing after an unquoted `#`, another `<<`, a backslash-newline, `$'`, a backtick, `$((` or `((`, or an open quote at the introducer; any uncertain context is not recognised. Reproduced with `touch` under four invocations: zsh `-c`, bash and `/bin/sh` ran it, interactive zsh did not, so the reading depends on shell options. Tests run the real shells over every rewritten line and near-miss | spec FR-032, FR-033, SC-008; research R16; plan Design 10; tasks T024, T026 |
+| 2 | P2: a push source of forty `0`s deletes a remote ref | A source of exactly 40 or 64 `0`s, or one holding an expansion whose literal characters are all `0`s, is the deletion finding, Critical. Observed. A ref file holding forty `0`s does the same for any branch source; that is a repository file git did not write, recorded as one of D19's readings, and the lookup refuses such a ref | spec FR-014, D19's readings; research R9; tasks T008 |
+| 3 | P2: assignments inside a commit message's expansions export configuration a later push reads | The free-text exemption covers literal text only. An expansion inside a message is scanned like any other text: assignment targets, command and arithmetic substitutions count, and zsh's `(P)` and arithmetic assignment through an expanded name are indirect. `set -a` export observed in both shells | spec FR-010, US1 scenario 7; plan Design 2; research R17; tasks T007 |
+| 4 | P2: confirmed checkout, `switch` and `merge --ff-only` overwrite ignored files | Not protected under D19, said so in `SECURITY.md` and on screen; the lookup-confirmed forms stay Low. R13's conclusion and FR-031's "two later events" corrected: a confirmed switch overwrites ignored files with no later event | spec FR-020 (switch, checkout, merge), FR-027, FR-031; research R13 |
+| 5 | P2: `git checkout '@{-1}'` restores a file of that name when no earlier branch resolves | `-` and `@{-N}` ask with a not-read reason; observed for both. `<name> --` stays Low | spec FR-016, FR-029; research R13; tasks T008, T023 |
+| 6 | P2: `git stash push` deletes untracked obstructing content | Untracked content is not protected; said so. Checked whether any stash form loses a tracked file's uncommitted change: every saving form whose cleanup is `reset --hard`, or `-k`'s checkout, loses a change hidden by `--assume-unchanged` (observed for five forms; `--skip-worktree` kept by all). Under D20's default those forms ask (`git.stash_reset`); `--staged`, `-p`, and a pathspec without `-k` stay Low | spec FR-020 (stash), D20; research R17; tasks T008 |
+| 7 | P2: `git rm` without `-f` removes an unstaged conflict resolution | Removal from the work tree asks (`git.rm_worktree`); `--cached` and a dry run stay Low. Observed | spec FR-020 (rm); research R17; tasks T008 |
+| 8 | P2: `git rebase --continue` runs `exec` lines from a to-do list the line does not show | Asks, not read. `cherry-pick` and `revert --continue` stay Low: their sequencer refuses any line but their own | spec FR-020 (rebase, cherry-pick); research R17; tasks T008 |
+| 9 | P2: the right directory does not establish the repository git uses (`GIT_DIR` already exported) | The lookup is consulted only with caller evidence that the environment sets none of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`. The strip has no record of a pane's environment, so it gets no lookup in 054; the hook client reports the four names' presence, used only after T027 observes inheritance and that exports do not persist between calls. Without evidence the checkout asks | spec FR-028, FR-029; plan Design 9; tasks T022, T023, T027 |
+| 10 | P2: the lookup read the first line of `.git` and `commondir`; git reads the whole file | Git's grammar: strip trailing CR and LF, take the rest; a CR, LF or NUL left in it, or nothing, is not confirmed. Real-repository tests compare with `git rev-parse --git-dir` | spec FR-030; research R14; tasks T022 |
+| 11 | P2: four Guided reasons describe effects their lines do not have | Reasons derive from the resolved operation and the dry run: fetch and push mirrors are separate rules; a finding under a dry run keeps its level and takes "A dry run, rated as the command it rehearses.", which Guided does not draw; `mv -f` and `tag -f` say "if there is one"; `remote remove` and `worktree prune` get their own reasons. Otherwise `None` | spec FR-020, FR-025; plan Design 3, Design 5; tasks T008, T010 |
+| 12 | P2: implicit maintenance after fetch, commit and other Low writers can prune worktree refs and expire reflogs | Git's own automatic maintenance, not protected under D19, said so. `fetch --auto-maintenance` stays Low: it asks for exactly what a plain fetch already does (on by default, and `maintenance.auto=false` overrides the flag), and the refs it can delete are a pruned worktree's, by worktree pruning, which D19 names | spec FR-020 (fetch), "What this does not read", FR-027; research R17 |
+| 13 | P2: R9 said negative refspecs must be patterns | Corrected: git accepts a plain ref or a pattern, not empty and not an object name (`refspec.c:76-95`; `git-push.adoc:101-104`). All negatives still read as not safe | research R9 |
+| P3 | Literal prefixes, `--` in push, `--repo` | A literal start beginning with `-` is an option; push's operands after `--` are still refspecs; `--repo`'s value is read as a remote | spec FR-008, FR-009, FR-014; tasks T007 |
+| P3 | `rev-parse` and `shortlog` parsers | `rev-parse`'s table hand-captured, `--parseopt` and `--sq-quote` not read as safe; `shortlog`'s options and revision options one table | spec FR-019; research R4; tasks T003 |
+| P3 | `fetch --no-show-forced-updates` | Asks (not read as safe), and for `pull` too | spec FR-020; research R17; tasks T008 |
+| P3 | The corpus drifts as its source files change | Frozen as a committed fixture before any change; new cases beside it | spec SC-002; plan Design 7; research R11; tasks T005 |
+| P3 | `git clean -n -fdx` expected Low against the floor | Expected High, decided by the floor; `clean`'s dry-run mode is on FR-020's table | spec FR-018, FR-020; tasks T006, T008 |
+| P3 | Lookup: bare repositories, physical and logical directory, symbolic refs, FIFOs, remote filesystems, bounds | Bare or inside-`.git` not confirmed; `dir` canonicalised; every symbolic link refused, with R14 distinguishing git's two readings; non-blocking regular-file opens; local filesystems only; a 100 ms limit; EOF and overflow tests | spec FR-030; research R14; plan Design 9; tasks T022 |
+| P3 | Staleness wording | FR-031 describes the interval from the lookup's first read through execution, including changes during the lookup | spec FR-031 |
+| P3 | T027 must drive the real hook, arbiter and policy path | It does, and the strip's directory test moves to the change that records a pane's environment | tasks T027 |
+| P3 | Message grammar, fatigue, floor and coverage | No change asked; D18 confirmed, and the correlated-test risk round 1 named is why the shells are run | spec FR-033, D18 |
 
-## Report format
+**Round 6's findings as round 1 left them.** 1, 3, 4, 5, 6, 7 CLOSED. 2 OPEN through message
+expansions: answered by finding 3. 8 OPEN through `@{-1}` and ignored files: finding 5 asks;
+ignored files are outside D19 (finding 4). 9 OPEN through `fetch --auto-maintenance` pruning
+worktree refs, and 10 OPEN through automatic reflog expiry: both are git's own maintenance, outside
+D19 (finding 12). spec.md "Round 6, #165 and #166" carries each.
 
-Findings P1 to P3, blocking first, each with the requirement or table entry, a git command line, the
-level the specification gives it and the level it should have. Then one line per round 6 finding.
-Then GO or NO-GO for the specification as the basis for [tasks.md](tasks.md), and for each NO-GO what
-must change.
+**Round 1's consequences of the decisions (its question 9), recorded.** D1: options an installed git
+lacks also ask. D2: an `Exact` allow rule still covers its own line (now in D2's row). D3: relief for
+an abbreviation needs a reviewed spelling. D4: the directory alone does not establish the repository
+(finding 9). D5: `git branch -dr origin/old` asks too. D6: a line outside the corpus can become Low
+without appearing on the reviewed list. D7: `GIT_EDITOR=true git commit` takes a prepared message
+without an edit. D8: `-c commit.gpgsign=false` allows an unsigned commit. D9: `--fixup=amend:HEAD`
+makes a new commit and stays Low. D10: `git commit --no-verify --dry-run` asks though no hook would
+run. D11: `git clone origin` can name a local directory. D12: `GIT_CONFIG_COUNT=0` asks though it
+configures nothing. D13: `rev-parse --abbrev-ref HEAD` prints a name, not an id. D14: a body line
+beginning `EOF-related` is refused. D15: a floor-raised row can suppress another true reason. D16:
+tables need state and implicit operations reviewed, not only options (findings 6 to 8, 12). D17: the
+corpus drifts unless frozen (now frozen). D18: one recogniser for the rewrite and its expected output
+correlates the tests (now the shells are run). None changes a decision except where noted.
 
-## Findings
+## Decisions recorded after round 1
 
-None yet. The review has not run. D18's confirmation by the owner is recorded here too when it is
-given, since T026's floor half depends on it.
+- **D18 confirmed** on 2026-11-16 by the owner, through the coordinating session: the floor may read a
+  line with a recognised commit message body replaced, for exactly the recognised shapes; nothing else
+  may rate below `c1a352a`.
+- **D19 decided** on 2026-11-16 by the owner, through the coordinating session: the promise above.
+  The specification's three readings of it await the owner's confirmation.
+- **D20 awaits the owner**: whether a change the index hides with `--assume-unchanged` is protected.
+  The default (protected) makes the plain `git stash` ask.
+
+## Findings, round 2
+
+None yet. Round 2 has not run.
