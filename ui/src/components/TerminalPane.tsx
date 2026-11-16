@@ -1497,36 +1497,10 @@ export function currentLine(paneId: string): string | null {
 }
 
 /** What became of text a picker handed to {@link writeToPane}. */
-export type PaneWrite = "written" | "noShell" | "notOneLine" | "controlCharacter" | "cannotErase";
+export type PaneWrite = "written" | "noShell" | "notOneLine" | "controlCharacter";
 
 /** C0, DEL and C1: the code points a terminal and a line editor act on rather than type. */
 const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
-
-/**
- * Text a line editor erases one character per DEL in every shell and every locale: printable
- * ASCII, where a byte, a code point, a character and a cell are the same thing.
- *
- * Past it there is no count to give. ZLE and readline delete a character per DEL under a
- * UTF-8 locale and a byte under `C`, readline takes a combining mark with its base and zsh
- * does not unless `COMBINING_CHARS` is set, and which of those the pane is running is not
- * something Tervin can see. A count off by one erases the person's own text before the word:
- * `two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh` in
- * `crates/terminal-core/tests/pty_roundtrip.rs`.
- *
- * The word is read off the screen, and printable ASCII on the screen is not always printable
- * ASCII in the line: an editor draws a character it cannot show as itself in several cells
- * of it. ZLE draws a control character typed after Ctrl-V as `^A`, two cells for one
- * character, and two DELs for them erase the space before it
- * (`two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_it_in_a_real_zsh`).
- * So a word holding `^` is not erased, and nor is one holding `<`, `>` or `\`, the other
- * marks such drawings are made with (an angle-bracketed code point, an escaped byte). Only
- * the `^` form was measured here; the other three are refused by class, as the control
- * characters above are, and a word legitimately holding one is refused with them.
- */
-const ERASABLE = /^[\x20-\x7e]*$/;
-
-/** The cells a line editor draws another character with. See {@link ERASABLE}. */
-const DRAWN_FOR_ANOTHER = /[\^<>\\]/;
 
 /**
  * Type text into a pane, and never run it.
@@ -1543,23 +1517,18 @@ const DRAWN_FOR_ANOTHER = /[\^<>\\]/;
  * because a list of named bytes is a list the next keymap falsifies; `tervin ctl
  * send-text` refuses the same class for the same reason.
  *
- * `replacing` is what the one key this writes is for: the text just behind the cursor that
- * `text` takes the place of, erased first with one DEL, the Backspace key, per character.
- * The completion menu replaces the word it completes with it. The caller names the text
- * rather than a count, so the count is decided here, and only for text whose count every
- * line editor agrees on ({@link ERASABLE}); anything else is `cannotErase` and nothing is
- * written. The DELs are made here rather than carried in `text`, so the rule above still
- * holds over every byte a caller hands in.
+ * It writes no key of its own either, DEL included: what a DEL erases is decided by the
+ * receiving editor's binding and mode, which Tervin cannot see, so the completion menu
+ * types only the rest of a word and never replaces one (pane-writes review round 2).
  *
  * The answer says which refusal it was, so a caller's notice can say the right one:
  * `noShell` is a pane with no reachable shell, knowable here and now.
  * {@link paneWriteRefusal} is the sentence for each.
  */
-export function writeToPane(paneId: string, text: string, replacing = ""): PaneWrite {
+export function writeToPane(paneId: string, text: string): PaneWrite {
   const refused = paneTextRefusal(text);
   if (refused !== null) return refused;
-  if (!ERASABLE.test(replacing) || DRAWN_FOR_ANOTHER.test(replacing)) return "cannotErase";
-  return submitToPane(paneId, "\x7f".repeat(replacing.length) + text) ? "written" : "noShell";
+  return submitToPane(paneId, text) ? "written" : "noShell";
 }
 
 /**
@@ -1599,8 +1568,6 @@ export function paneWriteRefusal(
       return notOneLine;
     case "controlCharacter":
       return t("app.notice.controlCharacter");
-    case "cannotErase":
-      return t("app.notice.cannotErase");
   }
 }
 

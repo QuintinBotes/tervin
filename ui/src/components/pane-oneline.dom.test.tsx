@@ -261,26 +261,6 @@ describe("writeToPane types text and no key", () => {
     expect(texts.map((text) => writeToPane(PANE, text))).toEqual(["written", "written", "written"]);
     await waitFor(() => expect(written()).toEqual(texts));
   });
-
-  it("writes_the_erase_it_was_asked_for_ahead_of_the_text_and_nothing_else", async () => {
-    focusOnPane();
-    await mountPane();
-    // The completion menu replacing `chec` with `Checkout`: the DEL is the door's, one per
-    // character of the word it names, not carried in the text, so the text is still held
-    // to the rule above.
-    expect(writeToPane(PANE, "Checkout", "chec")).toBe("written");
-    expect(writeToPane(PANE, "x\x0f", "chec")).toBe("controlCharacter");
-    // A word past printable ASCII has no count every line editor agrees on, so none is
-    // guessed: not two for the two UTF-16 units of one emoji, and not one either.
-    expect(writeToPane(PANE, "X", "\u{1F600}")).toBe("cannotErase");
-    expect(writeToPane(PANE, "X", "caf\u00e9")).toBe("cannotErase");
-    // Printable ASCII on the screen that may be a drawing of one character in the line:
-    // `^A` is two cells and one Ctrl-A, and two DELs reach the space before it.
-    expect(["^A", "<200b>", "\\302", "HEAD^"].map((word) => writeToPane(PANE, "X", word))).toEqual(
-      ["cannotErase", "cannotErase", "cannotErase", "cannotErase"],
-    );
-    await waitFor(() => expect(written()).toEqual(["\x7f\x7f\x7f\x7fCheckout"]));
-  });
 });
 
 /**
@@ -494,13 +474,83 @@ describe("a refused picker stays where it was", () => {
   });
 });
 
+/** A completion menu over the mounted pane for `line`, offering `value`, accepted. */
+async function acceptCompletion(line: string, value: string) {
+  vi.spyOn(api, "shellComplete").mockResolvedValue({
+    candidates: [{ value, description: null }],
+    support: { level: "supported" },
+    help_program: null,
+  });
+  const subject = { paneId: PANE, line, cwd: "/proj" };
+  act(() => useWorkspace.setState({ completionMenu: subject }));
+  const menu = render(<CompletionMenu subject={subject} />);
+  await screen.findByTestId("completion-count");
+  fireEvent.keyDown(screen.getByTestId("completion-menu"), { key: "Enter" });
+  return { subject, menu };
+}
+
+/**
+ * Pane-writes review round 2, finding 1: no count of DELs is safe, because what a DEL
+ * erases is the receiving editor's binding and not the word's.
+ *
+ * Under `bindkey '^?' backward-kill-word` three DELs for `abc` took `echo` with it, and in
+ * zsh's vi command mode a DEL is a cursor move. So the menu writes no DEL at all: a
+ * candidate that extends the word types the rest of it, and one that does not types
+ * nothing and says so. What the rest does in a real zsh with that binding is
+ * `a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh` in
+ * `crates/terminal-core/tests/pty_roundtrip.rs`.
+ */
+describe("a completion never erases", () => {
+  it("no_completion_writes_a_del_whatever_line_and_candidate_it_is_given", async () => {
+    focusOnPane();
+    await mountPane();
+    // Every input the two rounds gave, and the two shapes a candidate comes in.
+    const cases: [string, string][] = [
+      ["echo abc", "X"], // round 2: printable ASCII under a rebound DEL
+      ["echo ab", "X"], // round 2: the same line as vi command mode's cursor leaves it
+      ["echo \u{1F600}", "X"], // round 1: an emoji, two UTF-16 units
+      ["echo ^A", "X"], // round 1: one control character drawn in two cells
+      ["git chec", "Checkout"], // fish's case-insensitive match
+      ["git chec", "checkout"], // the ordinary case, which extends the word
+    ];
+    for (const [line, value] of cases) (await acceptCompletion(line, value)).menu.unmount();
+
+    expect(written().filter((bytes) => bytes.includes("\x7f"))).toEqual([]);
+    expect(written()).toEqual(["kout"]);
+  });
+
+  it("a_completion_that_extends_the_word_types_only_the_rest_of_it", async () => {
+    focusOnPane();
+    await mountPane();
+
+    await acceptCompletion("git chec", "checkout");
+
+    await waitFor(() => expect(written()).toEqual(["kout"]));
+    expect(useWorkspace.getState().completionMenu).toBeNull();
+  });
+
+  it("a_completion_that_does_not_extend_the_word_types_nothing_and_says_so", async () => {
+    // Round 2's input: U+0065 U+0063 U+0068 U+006F U+0020 U+0061 U+0062 U+0063, completed
+    // to U+0058, which a bash completion function may answer with whatever it likes.
+    focusOnPane();
+    await mountPane();
+
+    const { subject } = await acceptCompletion("echo abc", "X");
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.completionDoesNotExtend"));
+    expect(useWorkspace.getState().completionMenu).toEqual(subject);
+  });
+});
+
 /**
  * Pane-writes review round 1, finding 3: the erase reached past the word.
  *
  * The count was UTF-16 units and a line editor deletes a character per DEL, so the two
  * units of one emoji took the space before it too. What that does to a real zsh is
  * `two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh` in
- * `crates/terminal-core/tests/pty_roundtrip.rs`, on this same line.
+ * `crates/terminal-core/tests/pty_roundtrip.rs`, on this same line. Since round 2 neither
+ * line is erased at all; these hold that each still types nothing and says why.
  */
 describe("a completion erases the word it completes and nothing else", () => {
   it("a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why", async () => {
@@ -519,7 +569,7 @@ describe("a completion erases the word it completes and nothing else", () => {
     fireEvent.keyDown(screen.getByTestId("completion-menu"), { key: "Enter" });
 
     expect(written()).toEqual([]);
-    expect(useWorkspace.getState().notices).toContain(t("app.notice.cannotErase"));
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.completionDoesNotExtend"));
     expect(useWorkspace.getState().completionMenu).toEqual(subject);
   });
 
@@ -539,7 +589,7 @@ describe("a completion erases the word it completes and nothing else", () => {
     fireEvent.keyDown(screen.getByTestId("completion-menu"), { key: "Enter" });
 
     expect(written()).toEqual([]);
-    expect(useWorkspace.getState().notices).toContain(t("app.notice.cannotErase"));
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.completionDoesNotExtend"));
     expect(useWorkspace.getState().completionMenu).toEqual(subject);
   });
 });

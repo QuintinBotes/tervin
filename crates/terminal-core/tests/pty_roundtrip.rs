@@ -329,8 +329,9 @@ fn two_erases_for_one_emoji_reach_the_space_before_it_in_a_real_zsh() {
     if !shell_present("zsh") {
         return;
     }
-    // The evidence behind `writeToPane`'s refusal to erase a word that is not printable
-    // ASCII, held in `ui/src/components/pane-oneline.dom.test.tsx` by
+    // One of the three reasons the completion menu writes no DEL at all (the round 2 one is
+    // `a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh`'s binding), held in
+    // `ui/src/components/pane-oneline.dom.test.tsx` by
     // `a_completion_replacing_a_word_after_an_emoji_types_nothing_and_says_why` on the
     // review's line, `echo 😀` completed to `X`. The menu counted the word in UTF-16 units,
     // two for one emoji, and wrote U+007F U+007F U+0058. A line editor erases a character
@@ -351,8 +352,8 @@ fn two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_
     if !shell_present("zsh") {
         return;
     }
-    // Why `writeToPane` does not trust printable ASCII read off the screen to be the line:
-    // Ctrl-V Ctrl-A puts one U+0001 in ZLE's buffer and draws it as `^A`, two cells. A count
+    // Why printable ASCII read off the screen is not the line, and a second reason the
+    // completion menu writes no DEL at all: Ctrl-V Ctrl-A puts one U+0001 in ZLE's buffer and draws it as `^A`, two cells. A count
     // taken from the screen is two, and the second DEL takes the space before it. Held in
     // `ui/src/components/pane-oneline.dom.test.tsx` by
     // `a_completion_replacing_a_word_drawn_for_a_control_character_types_nothing_and_says_why`.
@@ -370,18 +371,36 @@ fn two_erases_for_a_control_character_drawn_in_two_cells_reach_the_space_before_
 }
 
 #[test]
-fn one_erase_per_printable_ascii_character_stays_inside_the_word_in_a_real_zsh() {
+fn a_completion_suffix_lands_after_the_typed_word_in_a_real_zsh() {
     if !shell_present("zsh") {
         return;
     }
-    // The case `writeToPane` still erases: a word of printable ASCII, one DEL per
-    // character. Three for `abc`, and the space before it is still there.
-    let Some(text) = line_after_erases("print -r -- KE''PT abc", "\x7f\x7f\x7fX", "KEPT X") else {
-        return;
-    };
+    // What the completion menu writes since pane-writes review round 2: the rest of a
+    // candidate that extends the typed word, and no DEL, so the line is the typed word with
+    // the rest after it. Held in `ui/src/components/pane-oneline.dom.test.tsx` by
+    // `a_completion_that_extends_the_word_types_only_the_rest_of_it`, on `git chec` and
+    // `checkout`. With the review's binding in place, `bindkey '^?' backward-kill-word`,
+    // under which the three DELs the menu used to write for `abc` took `echo` too: what is
+    // written now does not depend on what DEL is bound to.
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &[
+            "bindkey -e\n",
+            "bindkey '^?' backward-kill-word\n",
+            "print -r -- LAND''ED-chec",
+            "kout",
+            "\r",
+        ],
+        |text| plain(text).contains("LANDED-checkout"),
+    );
+    // The echo of the typed line reads `LAND''ED-checkout`; only running it joins the
+    // halves, so this is the line the shell ran and not the one it drew.
     assert!(
-        text.contains("KEPT X"),
-        "three DELs for a three-letter word did not leave the space before it:\n{text}"
+        collected.plain().contains("LANDED-checkout"),
+        "the rest of the word did not land after what was typed:\n{}",
+        collected.plain()
     );
 }
 

@@ -60,27 +60,26 @@ export function wordBeingCompleted(line: string): string {
 }
 
 /**
- * The keystrokes that turn `line` into `line` with `candidate` in place of its last word.
+ * The keystrokes that turn `line` into `line` with `candidate` in place of its last word,
+ * or null when no keystrokes Tervin can vouch for do that.
  *
- * Usually just the missing tail. Under `zsh -f` it is always the tail, because with no rc
- * files there is no `matcher-list` and compsys matches on prefix alone — but fish and
- * bash both offer candidates that do not extend what was typed (fish matches inside a
- * word, and a bash completion function may return anything at all). Appending a suffix
- * that was never a suffix would produce `git checCheckout`, so the word is deleted first.
+ * The missing tail, when the candidate begins with the word. Under `zsh -f` it always
+ * does, because with no rc files there is no `matcher-list` and compsys matches on prefix
+ * alone — but fish and bash both offer candidates that do not extend what was typed (fish
+ * matches inside a word, and a bash completion function may return anything at all), and
+ * appending a suffix that was never a suffix would produce `git checCheckout`.
  *
- * The deletion is the word rather than bytes or a count, because `writeToPane` refuses
- * text holding a control character and writes the erase itself: as DEL rather than
- * backspace, since `\x7f` is what the terminal sends for the Backspace key and what
- * readline and ZLE both read as "erase the character behind the cursor", where `\b` is
- * cursor-left, which would move over the word and then type on top of it. Not a count,
- * because how many DELs a word takes is a question about the shell's line editor and
- * locale: `word.length` counted UTF-16 units, and the second unit of an emoji erased the
- * space before it. `writeToPane` answers it for the words it can and refuses the rest.
+ * Those are refused rather than typed over the word, because replacing it means erasing it
+ * first, and what an erase does is the receiving editor's to decide, not Tervin's. A count
+ * of DELs was tried and was wrong three ways: in UTF-16 units it took the space before an
+ * emoji, off the screen it counted `^A` as two, and for plain ASCII under a person's own
+ * `bindkey '^?' backward-kill-word` it took the whole command before the word, with vi
+ * command mode reading DEL as a cursor move besides (pane-writes reviews, rounds 1 and 2).
+ * None of that is visible from here, so no DEL is written at all.
  */
-export function insertionFor(line: string, candidate: string): { replacing: string; text: string } {
+export function insertionFor(line: string, candidate: string): string | null {
   const word = wordBeingCompleted(line);
-  if (candidate.startsWith(word)) return { replacing: "", text: candidate.slice(word.length) };
-  return { replacing: word, text: candidate };
+  return candidate.startsWith(word) ? candidate.slice(word.length) : null;
 }
 
 /** What the backend has said so far about the line in front of us. */
@@ -153,12 +152,16 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     // `line` cannot be null here — there are no candidates to accept without one — and
     // the check is what tells the compiler so as well.
     if (line === null) return;
-    // A candidate is a name the shell found or a program's `--help` text, and either can
-    // hold a line break or another byte that would act as a key, and the word it replaces
-    // can be one no count of DELs is known to erase. The menu stays open over a refusal so
-    // it does not look like a completion that landed.
-    const { replacing, text } = insertionFor(line, candidate.value);
-    const wrote = writeToPane(subject.paneId, text, replacing);
+    // A candidate can be one that does not extend the word, which would need the word
+    // erased, and it is a name the shell found or a program's `--help` text, which can hold
+    // a line break or another byte that would act as a key. The menu stays open over either
+    // refusal so it does not look like a completion that landed.
+    const text = insertionFor(line, candidate.value);
+    if (text === null) {
+      useWorkspace.getState().pushNotice(t("app.notice.completionDoesNotExtend"));
+      return;
+    }
+    const wrote = writeToPane(subject.paneId, text);
     if (wrote !== "written") {
       useWorkspace
         .getState()

@@ -2865,11 +2865,14 @@ every line the run will submit, rendered by the host, and `steprunner` appends t
 Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
 holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
 Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
-`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase:
-the caller names the word being replaced, and `writeToPane` puts one DEL per character ahead of the
-text, only for a word of printable ASCII, the one text every line editor in every locale erases a
-character per DEL. Past that it refuses rather than guess a count, because a count taken in UTF-16
-units erased the space before an emoji in a real zsh, measured in the same file. The two writers
+`crates/terminal-core/tests/pty_roundtrip.rs`. It writes no key of its own either, DEL included,
+because what a DEL erases is the receiving editor's binding and mode and Tervin cannot see either:
+the completion menu types only the rest of a candidate that begins with the typed word, and refuses
+one that does not with a notice rather than erase the word first. Every count of DELs it tried was
+wrong somewhere in a real zsh: UTF-16 units took the space before an emoji and the screen counted
+`^A` as two cells for one character, both measured in the same file, and under `bindkey '^?'
+backward-kill-word` the DELs for a word of plain ASCII took the command before it, which the
+pane-writes review's second round measured. The two writers
 that may send a carriage return go through `submitToPane`: this one, and a `terminal.sendText`
 binding whose author wrote the carriage return into it. Paste History recalls through the pane's
 own paste rather than `writeToPane`, and holds an entry to the same test of the text first
