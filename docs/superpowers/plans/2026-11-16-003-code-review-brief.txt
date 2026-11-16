@@ -1,0 +1,40 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its first rule is that it never claims a capability it does not have:
+what it cannot enforce is drawn as observed, a capability is Supported only once observed working, and
+a shape nobody has read is kept as `runtime.unclassified` with its body. Read CLAUDE.md first.
+
+This is a design and correctness review of the code built for specification 003, the Muse Code
+adapter. Its plan was reviewed GO in specs/003-muse-runtime/review-round2.md. The change is
+`git diff origin/v3-p4-models..HEAD`. Read specs/003-muse-runtime/review-gate.md, plan.md, tasks.md
+and research.md R9 and R10. Muse is built but not registered: `MuseRuntime::new()` refuses every launch
+until T002, a live session on the owner's configuration, names the profile that gates.
+
+Three parts of the change touch surfaces this repository protects, and they come first:
+  crates/rules-engine/src/classify.rs, policy.rs, blast.rs   classify_subject, evaluate_subject
+  crates/tervin-app/src/state.rs                              the arbiter's Muse route
+  crates/tervin-app/src/commands.rs, disclosure.rs, lib.rs    thread_answer_question,
+                                                              thread_question_engaged, runtime_read_models
+  crates/tervin-core/src/events.rs                            question.* events
+Then the adapter: crates/agent-runtime/src/muse/{mod,protocol,normalize}.rs and the tests
+crates/agent-runtime/tests/muse_session.rs and muse_echo.rs.
+
+Questions:
+1. Does `evaluate_subject` ever rate a subject lower than `evaluate_with` would rate the same action
+   given as a command or a file write? Does sharing the body change any existing rating?
+2. Can any path send Muse an approving answer that a person did not give: a default, a timeout, an
+   error code, a quit, a malformed decision word, a late press? `decide` should match exact words only.
+3. Can `thread_answer_question` or `thread_question_engaged` act on a question that is settled, belongs
+   to another thread, or was never asked? Is engagement sent on display, or more than once?
+4. Does any capability claim Supported, or any note claim observed, on the strength of the scripted
+   peer or configuration alone?
+5. Does a refused profile argument (sandbox off, no durable session, approvals off, trust) have a route
+   back in through the launch request rather than the profile?
+6. Does any IPC command added here lack a caller in ui/src/lib/api.ts, or take an argument the
+   webview can use to reach outside the thread it names?
+
+Severity: a P1 or P2 needs a concrete input (a JSON-RPC message sequence, an IPC call, or a launch
+configuration) and what Tervin would then do or claim. Anything without one is P3.
+
+Report: each finding with severity, file:line and its input; then GO or NO-GO for merging, and for a
+NO-GO exactly what must change first.
