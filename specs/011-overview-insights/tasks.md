@@ -56,8 +56,9 @@ None stops Phase 3. Each states the default the other tasks build.
 
 - [x] T012 Write `specs/011-overview-insights/review-gate.md` and `docs/superpowers/plans/2026-11-16-011-review-brief.txt`, a design and correctness review of `insights_series`: name, arguments, return shape, the four read-only queries and the index each uses, project scoping (`tasks.project_root`; the events' `project` column and a row with none), the bounds on every read and what the answer says when one is reached, local-day boundaries from the window and why, the delta-and-clamp rule and that it is `withCostPoint`'s, money only from a reported `total_cost_usd`, the request-answer pairing, a failed member answered in place, no payload text returned, not reachable from `ctl`, MCP or disclosure, and owner questions T004 to T006. **Stop here.**
   Written; the review has not been requested. Work stops here until it is recorded (T013).
-- [ ] T013 Record each review round in `review-gate.md` (findings, what changed, what was declined and why) and revise T014 to T021. No `[REVIEW]` task starts while a blocking finding is open.
+- [x] T013 Record each review round in `review-gate.md` (findings, what changed, what was declined and why) and revise T014 to T021. No `[REVIEW]` task starts while a blocking finding is open.
   Round 1 (2026-11-16, NO-GO, five P1 and four P2) is recorded unedited in `review-round1.md` and answered in `review-gate.md`, "Round 1 findings and answers": the command is narrowed to the board, and cost per day and approval wait from events are not computed, each with a follow-up note that is not a task. T014 to T021 are revised below. The round 2 brief is `docs/superpowers/plans/2026-11-16-011-review-brief-round2.txt`. This task closes when a round records GO.
+  Rounds 2 and 3 are recorded and answered. **Round 4 (`8f55604`) records GO for the narrowed command**, and NO-GO for the built surface on three P2s, which are answered in `review-gate.md`, "Round 4 findings and answers" (`d480e63`, `1595b4b`, `a07a3bf`) before T015 starts.
 
 ## Phase 5: `insights_series` (after review)
 
