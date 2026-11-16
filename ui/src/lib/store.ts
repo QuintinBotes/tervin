@@ -2892,6 +2892,13 @@ export interface ThreadView {
    */
   storedOnly?: boolean;
   /**
+   * Set where the stored events read back reached `STORED_EVENTS_LIMIT` (spec 010 T046).
+   *
+   * `thread_events` returns the first that many in insertion order, so the beginning is
+   * here and later events may not be: a reader drawing this Thread's end has to say so.
+   */
+  eventsCut?: boolean;
+  /**
    * Whether this Thread ever proposed a plan, as the event store answered.
    *
    * Only set on a row read back from disk, where the events are not loaded and the
@@ -3995,6 +4002,12 @@ interface WorkspaceActions {
    */
   openStoredThread: (threadId: string) => Promise<void>;
   /**
+   * Read a stored row's events into it without making it the active Thread (spec 010 T046):
+   * what the Graph surface's track draws a relaunched window's Threads from. A row that already
+   * has events is left alone, and it stays a record (`storedOnly`).
+   */
+  loadThreadEvents: (threadId: string) => Promise<void>;
+  /**
    * Re-read one Thread's live facts, and release a held prompt if the turn has ended.
    *
    * The release lives here because this is the only place that learns a turn is over:
@@ -4699,6 +4712,13 @@ function putHeld(
  * The oldest go, because a sparkline is the recent shape by definition.
  */
 const COST_SERIES_POINTS = 60;
+
+/**
+ * How many of a stored Thread's events are read back, which is `thread_events`' own cap in
+ * `crates/tervin-app/src/commands.rs`: asking for more returns no more. A Thread that reaches
+ * it carries `eventsCut`, because its later events are not in memory.
+ */
+const STORED_EVENTS_LIMIT = 5000;
 
 /**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
@@ -7696,6 +7716,21 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     }));
   },
 
+  loadThreadEvents: async (threadId) => {
+    const events = await api.threadEvents(threadId, STORED_EVENTS_LIMIT);
+    set((s) => {
+      const was = s.threads[threadId];
+      // Gone, or loaded by somebody else while this read was out: theirs stands.
+      if (!was || was.events.length > 0) return {};
+      return {
+        threads: {
+          ...s.threads,
+          [threadId]: { ...was, events, eventsCut: events.length >= STORED_EVENTS_LIMIT },
+        },
+      };
+    });
+  },
+
   openStoredThread: async (threadId) => {
     const existing = get().threads[threadId];
     if (existing && existing.events.length > 0) {
@@ -7703,7 +7738,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       return;
     }
 
-    const events = await api.threadEvents(threadId, 5000);
+    const events = await api.threadEvents(threadId, STORED_EVENTS_LIMIT);
     // The title comes from the first thing recorded, which is what the Thread was for.
     // The payload type is `Record<string, unknown>`, so every consumer narrows by hand.
     // Cast rather than assert: a stored event from an older version may not have the
@@ -7731,6 +7766,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
           title: existing?.title ?? title,
           state: lastThreadState(events) ?? "completed",
           events,
+          eventsCut: events.length >= STORED_EVENTS_LIMIT,
           capabilities: existing?.capabilities ?? null,
           permissions: existing?.permissions ?? null,
           info: existing?.info ?? null,

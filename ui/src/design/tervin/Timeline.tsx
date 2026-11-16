@@ -93,6 +93,11 @@ export interface TimelineProps {
   stamp: string;
   /** The six labels under the track: `0m`, `2m`, … */
   ticks: string[];
+  /**
+   * What the right edge cannot claim (spec 010 T046): one sentence per Thread whose later
+   * events were not loaded. Absent or empty, the end of the track is the end of what happened.
+   */
+  ends?: string[];
 }
 
 /**
@@ -125,6 +130,7 @@ export function Timeline({
   onLive,
   stamp,
   ticks,
+  ends = [],
 }: TimelineProps) {
   const track = useRef<HTMLDivElement>(null);
   const grip = useRef<HTMLDivElement>(null);
@@ -190,6 +196,17 @@ export function Timeline({
             }}
           />
         ))}
+        {ends.length > 0 && (
+          // The statement and not the colour on one: nothing else on the track says that its
+          // end is not the end, so the mark carries the sentence itself.
+          <span
+            data-slot="timeline-end"
+            className="absolute right-0 h-3 w-0.5 rounded-sm bg-muted-foreground"
+            role="img"
+            aria-label={ends.join("; ")}
+            title={ends.join("\n")}
+          />
+        )}
         {/* The carriage spans the track so a percentage transform on it is a percentage of
             the run; the 2px rule inside is what a percentage would otherwise be measured
             against, and it is two pixels wide. */}

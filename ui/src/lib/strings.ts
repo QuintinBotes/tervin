@@ -2359,6 +2359,7 @@ export const STRINGS = {
   "graph.inspector.exit": "Exit code",
   "graph.inspector.subagent": "Subagent",
   "graph.inspector.tokens": "Tokens",
+  "graph.track.cut": "{title}: the first 5,000 events were loaded; any after them are not on this track",
   "graph.meter": "{tokens} tok last turn, {ago} ago",
   "graph.meter.undated": "{tokens} tok last turn",
   "graph.meter.none": "no tokens reported",

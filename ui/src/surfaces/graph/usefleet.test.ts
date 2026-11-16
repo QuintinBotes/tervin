@@ -402,6 +402,58 @@ describe("the timeline the graph is replayed against", () => {
 });
 
 describe("what the graph reads besides the Threads", () => {
+  it("a_stored_thread_on_the_graph_gets_its_recorded_events_through_the_existing_command", async () => {
+    // Spec 010 T046. A row read back from the database has no events until it is opened, so
+    // a relaunched window drew it as a node with an empty track. The graph loads them through
+    // `thread_events`, once per Thread, without making it the active one; the preview, which
+    // draws no track, loads none.
+    useWorkspace.setState({
+      activeThreadId: null,
+      threads: { thr_old: thread({ id: "thr_old", state: "completed", events: [], storedOnly: true }) },
+    });
+    const loaded = [event("thread.started", "2026-01-01T00:00:00Z"), event("thread.completed", "2026-01-01T00:01:00Z")];
+    const read = vi.spyOn(api, "threadEvents").mockResolvedValue(loaded);
+
+    const preview = renderHook(() => useFleet("threads"));
+    preview.unmount();
+    expect(read).not.toHaveBeenCalled();
+
+    const { result, rerender } = renderHook(useFleet);
+    await waitFor(() => expect(result.current.events.map((e) => e.kind)).toEqual(["start", "completion"]));
+    rerender();
+    rerender();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith("thr_old", 5000);
+    expect(useWorkspace.getState().activeThreadId).toBeNull();
+    // Still a record and not a Thread this window runs.
+    expect(useWorkspace.getState().threads.thr_old!.storedOnly).toBe(true);
+  });
+
+  it("a_thread_whose_events_hit_the_5000_cap_says_its_later_events_were_not_loaded", async () => {
+    // `thread_events` returns the first 5,000 in insertion order, so the beginning is there and
+    // the end may not be: the mark is at the track's right edge, naming the Thread.
+    //
+    // A stated limit: `thread_events` returns events and not the rows it read, so a capped
+    // answer in which one stored row could not be decoded is one short of the limit and draws
+    // no mark. Carrying the row count to the window changes an IPC payload, which is review.
+    useWorkspace.setState({
+      threads: {
+        thr_old: thread({ id: "thr_old", title: "the long one", state: "completed", events: [], storedOnly: true }),
+        thr_short: thread({ id: "thr_short", title: "the short one", state: "completed", events: [], storedOnly: true }),
+      },
+    });
+    vi.spyOn(api, "threadEvents").mockImplementation(async (id) =>
+      Array.from({ length: id === "thr_old" ? 5000 : 4999 }, (_, i) =>
+        event("agent.message", new Date(Date.parse("2026-01-01T00:00:00Z") + i * 1000).toISOString()),
+      ),
+    );
+    const { result } = renderHook(useFleet);
+    await waitFor(() => expect(useWorkspace.getState().threads.thr_short!.events).toHaveLength(4999));
+    expect(result.current.ends).toEqual([
+      "the long one: the first 5,000 events were loaded; any after them are not on this track",
+    ]);
+  });
+
   it("a_task_box_is_read_through_the_existing_commands_and_a_failed_read_draws_none", async () => {
     // Spec 010 T016. The board's Tasks and the sealed Runs are what a Task box is drawn from,
     // read through commands the window already calls; a read that fails is no box, never an

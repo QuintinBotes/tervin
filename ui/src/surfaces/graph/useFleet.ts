@@ -14,7 +14,7 @@
  * Threads already, and the playhead re-renders the graph as of the moment under it.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../lib/api";
 import { useWorkspace, type FleetView } from "../../lib/store";
 import { t } from "../../lib/strings";
@@ -173,6 +173,23 @@ export function useFleet(fixedView?: FleetView) {
     roles: api.Role[];
     runs: api.SealedRun[];
   }>({ tasks: [], specs: [], roles: [], runs: [] });
+  /**
+   * A stored Thread's events, read through `thread_events` once per Thread (spec 010 T046), so
+   * a window relaunched over finished work draws its track. Only on the Graph surface: the
+   * preview draws no track and loads none. Never per render, and never making it active.
+   */
+  const loadThreadEvents = useWorkspace((s) => s.loadThreadEvents);
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (fixedView) return;
+    for (const thread of rows) {
+      if (!thread.storedOnly || thread.events.length > 0 || asked.current.has(thread.id)) continue;
+      asked.current.add(thread.id);
+      // A read that fails leaves the row as it was: a node with an empty track, as before.
+      loadThreadEvents(thread.id).catch(() => {});
+    }
+  }, [fixedView, rows, loadThreadEvents]);
+
   const states = rows.map((thread) => `${thread.id}:${thread.state}`).sort().join(" ");
   useEffect(() => {
     let gone = false;
@@ -365,6 +382,8 @@ export function useFleet(fixedView?: FleetView) {
     onZoom: setZoom,
     onResetView: () => setResetKey((key) => key + 1),
     events,
+    /** The right edge's marks: each Thread whose loaded events reached the cap, by name. */
+    ends: rows.filter((thread) => thread.eventsCut).map((thread) => t("graph.track.cut", { title: thread.title })),
     ticks,
     stamp,
     position,

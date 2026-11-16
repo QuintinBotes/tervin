@@ -46,6 +46,7 @@ export function GraphSurface() {
             onLive={fleet.onLive}
             stamp={fleet.stamp}
             ticks={fleet.ticks}
+            ends={fleet.ends}
           />
         </div>
       </div>
