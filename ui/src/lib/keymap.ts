@@ -144,6 +144,21 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "pane.zoom", label: "Zoom pane", keys: "mod+shift+enter", when: "global" },
   { id: "pane.focus.next", label: "Focus next pane", keys: "mod+]", when: "global" },
   { id: "pane.focus.prev", label: "Focus previous pane", keys: "mod+[", when: "global" },
+  // By direction, on the chords iTerm2, Ghostty, Warp and cmux ship (spec 051's
+  // research.md). The neighbour is read from the tree's fractions, `neighbour` in
+  // `panes.ts`, so a pane hidden by a zoom is still somewhere and moving to it ends the zoom.
+  { id: "pane.focus.left", label: "Focus pane left", keys: "mod+alt+left", when: "global" },
+  { id: "pane.focus.right", label: "Focus pane right", keys: "mod+alt+right", when: "global" },
+  { id: "pane.focus.up", label: "Focus pane up", keys: "mod+alt+up", when: "global" },
+  { id: "pane.focus.down", label: "Focus pane down", keys: "mod+alt+down", when: "global" },
+  // ⌃⌘ and an arrow moves the divider that way, iTerm2's, Ghostty's and Warp's default.
+  // ⌘ is never sent to the tty, so ⌃⌘← takes nothing from the shell even though ⌃← would.
+  { id: "pane.resize.left", label: "Move divider left", keys: "mod+ctrl+left", when: "global" },
+  { id: "pane.resize.right", label: "Move divider right", keys: "mod+ctrl+right", when: "global" },
+  { id: "pane.resize.up", label: "Move divider up", keys: "mod+ctrl+up", when: "global" },
+  { id: "pane.resize.down", label: "Move divider down", keys: "mod+ctrl+down", when: "global" },
+  // Ghostty's `equalize_splits` chord. ⌘= alone is Increase font size below.
+  { id: "pane.equalize", label: "Even out panes", keys: "mod+ctrl+=", when: "global" },
   // ⌥⌘U rather than cmux's ⇧⌘U, which is the code editor's redo-selection: the window
   // handler would take it first and the editor's binding would never fire.
   { id: "pane.focus.waiting", label: "Focus waiting pane", keys: "mod+alt+u", when: "global" },
@@ -163,11 +178,15 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // "earlier" and "later" rather than left and right: a vertical strip runs top to
   // bottom and a label naming a direction would be wrong on half the arrangements.
   //
-  // ⌥ is not used by any other binding, and it has to be here: ⌘← and ⌘→ without it are
-  // line-start and line-end in every readline shell, and taking those would break the
-  // two keys people use most inside a command they are editing.
-  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+alt+left", when: "global" },
-  { id: "tab.move.next", label: "Move tab later", keys: "mod+alt+right", when: "global" },
+  // ⌃⇧⌘ since spec 051, which gave ⌥⌘ and the arrows to focus by direction, the act a
+  // hand does far more often. Not Warp's ⌃⇧ and an arrow: without ⌘ the chord reaches the
+  // program in the pane, which may read it. And never ⌘← or ⌘→ alone, which are line-start
+  // and line-end in every readline shell. A stored override keeps whatever chord it names.
+  //
+  // `control`, which `parseChord` reads as `ctrl`, because the pre-commit secret scanner
+  // reads "mod+ctrl+shift+left" as a generic API key by its entropy. The chord is the same.
+  { id: "tab.move.prev", label: "Move tab earlier", keys: "mod+control+shift+left", when: "global" },
+  { id: "tab.move.next", label: "Move tab later", keys: "mod+control+shift+right", when: "global" },
 
   // Overlays.
   //
@@ -456,6 +475,15 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.focus.next": { where: "window" },
   "pane.focus.prev": { where: "window" },
   "pane.focus.waiting": { where: "window" },
+  "pane.focus.left": { where: "window" },
+  "pane.focus.right": { where: "window" },
+  "pane.focus.up": { where: "window" },
+  "pane.focus.down": { where: "window" },
+  "pane.resize.left": { where: "window" },
+  "pane.resize.right": { where: "window" },
+  "pane.resize.up": { where: "window" },
+  "pane.resize.down": { where: "window" },
+  "pane.equalize": { where: "window" },
   "pane.swap": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },

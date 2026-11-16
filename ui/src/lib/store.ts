@@ -21,14 +21,19 @@ import type { TerminalPalette } from "../design/themes";
 import {
   closePane as closePaneNode,
   detachPane as detachPaneNode,
+  evenSizes,
   leaf,
   listPanes,
+  neighbour,
   nextPane as nextPaneOf,
+  paneRects,
   prevPane as prevPaneOf,
   resizeSplit,
+  resizeToward,
   setDividerPosition,
   splitPane,
   swapPanes,
+  type PaneDirection,
   type PaneNode,
   type SplitDirection,
 } from "./panes";
@@ -3227,6 +3232,15 @@ interface WorkspaceActions {
    */
   moveFocusedDivider: (splitId: string, dividerIndex: number, position: number) => void;
   focusAdjacentPane: (forward: boolean) => void;
+  /**
+   * Move the keyboard to the pane beside the focused one, by the tab's geometry rather
+   * than by focus order. Nothing moves at the edge of the tab.
+   */
+  focusPaneToward: (dir: PaneDirection) => void;
+  /** Move the divider nearest the focused pane one step the way `dir` points. */
+  resizeFocusedToward: (dir: PaneDirection) => void;
+  /** Give every split in the active tab equal shares. */
+  equalizeTab: () => void;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -5771,6 +5785,33 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     // Through `setActivePane`, so a zoom ends here as it does on every other route.
     if (next) s.setActivePane(next);
   },
+
+  focusPaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    // From the fractions, so a pane behind a zoom has a place, and through
+    // `setActivePane`, so arriving there ends the zoom.
+    const next = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (next) s.setActivePane(next);
+  },
+
+  // Sizes only: every node keeps its id, so no pane is rebuilt and nothing needs marking.
+  resizeFocusedToward: (dir) =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root && tab.activePaneId
+          ? { ...tab, root: resizeToward(tab.root, tab.activePaneId, dir) }
+          : tab,
+      ),
+    })),
+
+  equalizeTab: () =>
+    set((s) => ({
+      tabs: s.tabs.map((tab) =>
+        tab.id === s.activeTabId && tab.root ? { ...tab, root: evenSizes(tab.root) } : tab,
+      ),
+    })),
 
   swapFocusedPane: () => {
     // A swap exchanges two leaves' pane ids, so each of the two components keeps its

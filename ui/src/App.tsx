@@ -61,7 +61,7 @@ import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
 import { lineFromEvent } from "./lib/logfeed";
-import { listPanes, serialise as serialisePaneTree } from "./lib/panes";
+import { listPanes, serialise as serialisePaneTree, type PaneDirection } from "./lib/panes";
 import {
   ACTION_STATUS,
   formatChord,
@@ -3540,6 +3540,25 @@ export function dispatchAction(
       return "done";
     case "pane.focus.prev":
       s.focusAdjacentPane(false);
+      return "done";
+    // By direction. Consumed at the edge of the tab as well, for the reason Move tab is
+    // consumed at the end of the strip: a program has no use for ⌥⌘ and an arrow, and the
+    // focus line staying where it is, is the answer.
+    case "pane.focus.left":
+    case "pane.focus.right":
+    case "pane.focus.up":
+    case "pane.focus.down":
+      s.focusPaneToward(action.slice("pane.focus.".length) as PaneDirection);
+      return "done";
+    // Consumed when no divider runs that way too, and for the same reason.
+    case "pane.resize.left":
+    case "pane.resize.right":
+    case "pane.resize.up":
+    case "pane.resize.down":
+      s.resizeFocusedToward(action.slice("pane.resize.".length) as PaneDirection);
+      return "done";
+    case "pane.equalize":
+      s.equalizeTab();
       return "done";
     case "pane.focus.waiting": {
       const next = nextPaneWantingYou(s);

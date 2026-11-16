@@ -380,14 +380,16 @@ describe("per-binding fall-through", () => {
 
   it("a_stock_no_op_still_consumes_its_chord_rather_than_leaking_it_to_the_pane", async () => {
     // The other half of the flag's meaning: nothing changed for the stock table. One
-    // tab, so moving it later has nothing to do — and ⌥⌘→ stays consumed, because a
+    // tab, so moving it later has nothing to do — and ⌃⇧⌘→ stays consumed, because a
     // bound chord that sometimes reached the shell would send an arrow into whatever
     // is running there.
     const { container } = await mountApp();
     const input = paneInput(container);
 
     expect(useWorkspace.getState().tabs).toHaveLength(1);
-    expect(pressKey(input, "ArrowRight", { meta: true, alt: true }).reachedTarget).toBe(false);
+    expect(
+      pressKey(input, "ArrowRight", { meta: true, ctrl: true, shift: true }).reachedTarget,
+    ).toBe(false);
   });
 });
 

@@ -945,11 +945,11 @@ describe("the bar that names the bindings in force", () => {
     // what makes it work and would go on being drawn after somebody moved it.
     //
     // A wide window, and that is load-bearing rather than incidental: the bar draws as
-    // many hints as it estimates will fit, and Find in terminal is the seventeenth global
-    // in the table, having been the sixteenth until the palette's previous chord took a
-    // row of its own. At the 1400px this file otherwise runs at the bar stops long before it,
-    // and every absence asserted below would hold because the row ran out of room.
-    setWindowWidth(2600);
+    // many hints as it estimates will fit, and Find in terminal comes after every pane and
+    // tab row in the table, which since spec 051's directional rows is near thirty of
+    // them. At the 1400px this file otherwise runs at the bar stops long before it, and
+    // every absence asserted below would hold because the row ran out of room.
+    setWindowWidth(5000);
     withHintBar();
     useWorkspace.setState({ surface: "agents" });
     const { container } = await mountApp();

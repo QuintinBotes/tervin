@@ -352,7 +352,15 @@ Keyboard first:
 | `⇧⌘E` | Toggle file explorer |
 | `⇧⌘P` | Agent profile |
 | `⌘D` | Split right |
+| `⌃⌘=` | Even out panes |
 | `⌘.` | Interrupt the current turn |
+
+**Panes move by direction, on the chords iTerm2, Ghostty and Warp ship.** ⌥⌘← ⌥⌘→ ⌥⌘↑ ⌥⌘↓ focus
+the pane on that side of the focused one, found from the tree's fractions rather than from the
+screen, so a pane hidden by a zoom is still somewhere and moving to it ends the zoom. ⌃⌘← ⌃⌘→ ⌃⌘↑
+⌃⌘↓ move the nearest divider that way by `RESIZE_STEP`, 2% of its split, the step a focused
+divider's own arrow keys take. At the edge of the tab each is consumed and moves nothing. Move tab
+earlier and later are ⌃⇧⌘← and ⌃⇧⌘→: spec 051 gave ⌥⌘ and the arrows to focus, the more frequent act.
 
 `⌘.` interrupts the turn the active Thread is taking; the Thread is still there afterwards with its
 history intact. `⌘K` is the palette everywhere, a pane included. Clear terminal is `⇧⌘K`, and

@@ -11,8 +11,7 @@
  *
  * The whole application is mounted with a real xterm per pane. The PTY boundary is stubbed
  * as `app.attention.dom.test.tsx` stubs it, each spawn answering with a backend id made from
- * the pane's directory, so a host event can name a pane the way the host would. Directional
- * focus (⌥⌘arrows) is one of the routes US4 names and is not here: it is T013, not built.
+ * the pane's directory, so a host event can name a pane the way the host would.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,6 +144,13 @@ const ROUTES: [string, (panes: Three) => Promise<void>][] = [
     "⌘]",
     async () => {
       pressKey(document.body, "]", { meta: true });
+    },
+  ],
+  [
+    // By direction: `third` is to the right of `second`, and a zoom does not move it.
+    "⌥⌘→",
+    async () => {
+      pressKey(document.body, "ArrowRight", { meta: true, alt: true });
     },
   ],
   [

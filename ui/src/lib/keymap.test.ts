@@ -294,23 +294,26 @@ describe("Keymap", () => {
     expect(map.conflicts()).toEqual([]);
   });
 
-  it("moves a tab on the option arrows and leaves the bare ones to the shell", () => {
+  it("moves a tab on the control-shift arrows and leaves the bare ones to the shell", () => {
     // ⌘← and ⌘→ are line-start and line-end in every readline shell, which is why the
-    // move chords carry ⌥: taking the bare pair would break the two keys most used
-    // inside a command being edited, and the resolver would swallow them silently.
+    // move chords carry more than ⌘: taking the bare pair would break the two keys most
+    // used inside a command being edited, and the resolver would swallow them silently.
+    // ⌥⌘ and the arrows were the move until spec 051 gave them to focus by direction.
     onApple();
     const map = new Keymap();
-    expect(map.keysFor("tab.move.prev")).toBe("⌥⌘←");
-    expect(map.keysFor("tab.move.next")).toBe("⌥⌘→");
+    expect(map.keysFor("tab.move.prev")).toBe("⌃⇧⌘←");
+    expect(map.keysFor("tab.move.next")).toBe("⌃⇧⌘→");
 
     const bare = key("ArrowLeft", { meta: true, code: "ArrowLeft" });
     expect(map.resolve(bare, "terminal")).toBeNull();
     expect(map.resolve(bare, "global")).toBeNull();
 
-    expect(
-      map.resolve(key("ArrowRight", { meta: true, alt: true, code: "ArrowRight" }), "terminal"),
-    ).toBe("tab.move.next");
-    // ⌥ is used by nothing else, so this is the claim that adding it took nothing away.
+    const arrow = (mods: { alt?: boolean; ctrl?: boolean; shift?: boolean }) =>
+      map.resolve(key("ArrowRight", { meta: true, code: "ArrowRight", ...mods }), "terminal");
+    expect(arrow({ ctrl: true, shift: true })).toBe("tab.move.next");
+    // The three ⌘-arrow families are three actions, told apart by the second modifier.
+    expect(arrow({ alt: true })).toBe("pane.focus.right");
+    expect(arrow({ ctrl: true })).toBe("pane.resize.right");
     expect(map.conflicts()).toEqual([]);
   });
 
