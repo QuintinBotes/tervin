@@ -884,3 +884,83 @@ async fn reject_stops_a_live_container_session_and_confirms_its_cleanup_before_i
     assert!(record.exists());
     assert!(f.board.verdicts(&other.id).unwrap().is_empty());
 }
+
+// ------------------------- a linked records directory (code review round 2, N2)
+
+/// Round 2's N2 input, after a launch: the records directory moved aside and a link to the
+/// owner's archive put in its place, the archive holding a regular file with the launch's
+/// record name. The file is a copy of the real record, so read through the link it would be
+/// taken for this Thread's. Returns the archived file and what it holds.
+fn link_the_records_directory(f: &Fixture, record: &Path) -> (PathBuf, String) {
+    let archive = f.dir.path().join("owner").join("records-archive");
+    std::fs::create_dir_all(&archive).unwrap();
+    let kept = archive.join(record.file_name().unwrap());
+    let text = std::fs::read_to_string(record).unwrap();
+    std::fs::write(&kept, &text).unwrap();
+    std::fs::rename(f.records(), f.dir.path().join("records-aside")).unwrap();
+    std::os::unix::fs::symlink(&archive, f.records()).unwrap();
+    (kept, text)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_with_a_linked_records_directory_removes_nothing_through_it_and_says_why() {
+    // The review's input: Stop the Thread, docker confirming the container removed.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let Some((session, record, _events)) = container_session(&f, &task).await else {
+        return;
+    };
+    let thread = task.thread_id.clone().unwrap();
+    let (kept, text) = link_the_records_directory(&f, &record);
+    let refused = work::stop_before_retirement(f.host(), &thread)
+        .await
+        .expect_err("a stop that could not remove its record was reported stopped");
+    assert!(!session.is_running());
+    assert!(removal_asked(&f, &task));
+    assert_eq!(
+        std::fs::read_to_string(&kept).ok().as_deref(),
+        Some(text.as_str()),
+        "a file in the owner's archive was removed through the link"
+    );
+    assert!(
+        refused.message.contains("symbolic link"),
+        "{}",
+        refused.message
+    );
+    assert!(f.threads.read().contains_key(&thread));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_stop_with_a_linked_records_directory_reads_no_record_through_it_and_hands_nothing_on(
+) {
+    // The same input with docker's removal failing: the handoff reads the record first.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let Some((_session, record, _events)) = container_session(&f, &task).await else {
+        return;
+    };
+    let thread = task.thread_id.clone().unwrap();
+    let (kept, text) = link_the_records_directory(&f, &record);
+    f.docker_down(true);
+    let refused = work::stop_before_retirement(f.host(), &thread)
+        .await
+        .expect_err("a stop whose removal failed was reported stopped");
+    assert!(
+        refused.message.contains("could not be removed"),
+        "{}",
+        refused.message
+    );
+    // Read through the link, the archived copy names this Thread and a client that is gone,
+    // so it was handed to the reaper and the stop promised a retry the reaper, which lists no
+    // linked directory, never makes.
+    assert!(
+        !refused.message.contains("retries"),
+        "a record was read through the link: {}",
+        refused.message
+    );
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), text);
+    assert!(
+        f.threads.read().contains_key(&thread),
+        "A1: the registration is kept"
+    );
+}

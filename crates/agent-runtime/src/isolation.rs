@@ -1345,8 +1345,12 @@ pub fn record_path(dir: &Path, task: &str, thread: &str) -> PathBuf {
     dir.join(format!("{task}.{thread}.toml"))
 }
 
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::File::open(dir)?.sync_all()
+/// The records directory at `dir`, held open by descriptor below its parent, the
+/// configuration directory, trusted as [`write_record`]'s base is: a link at `dir` is refused
+/// rather than followed, and what is read or removed is in the directory opened (wave 1 code
+/// review round 2, N2).
+fn open_records(dir: &Path) -> std::io::Result<tervin_core::paths::CheckedDir> {
+    tervin_core::paths::CheckedDir::open(dir.parent().unwrap_or(dir), dir)
 }
 
 /// Write `record` whole at `path`, in a directory only its owner can enter, with the
@@ -1368,9 +1372,21 @@ pub fn write_record(path: &Path, record: &ContainerRecord) -> Result<(), String>
 /// Read one record, refusing one larger than [`RECORD_LIMIT`] or whose Task id differs
 /// from its file name's.
 pub fn read_record(path: &Path) -> Result<ContainerRecord, String> {
+    let records = open_records(path.parent().unwrap_or(Path::new(".")))
+        .map_err(|e| format!("it could not be read: {e}"))?;
+    read_record_in(&records, path)
+}
+
+/// [`read_record`] in a records directory already open: `path` names the file, and only its
+/// last component is opened, inside `records`.
+fn read_record_in(
+    records: &tervin_core::paths::CheckedDir,
+    path: &Path,
+) -> Result<ContainerRecord, String> {
     use std::io::Read;
     let mut text = String::new();
-    tervin_core::paths::open_not_following(path)
+    records
+        .open_file(path.file_name().unwrap_or_default())
         .and_then(|file| file.take(RECORD_LIMIT + 1).read_to_string(&mut text))
         .map_err(|e| format!("it could not be read: {e}"))?;
     if text.len() as u64 > RECORD_LIMIT {
@@ -1392,10 +1408,10 @@ pub fn read_record(path: &Path) -> Result<ContainerRecord, String> {
     Ok(record)
 }
 
-/// Remove a record and sync its directory.
+/// Remove a record and sync its directory, inside the records directory opened by descriptor.
 pub fn remove_record(path: &Path) -> Result<(), String> {
-    std::fs::remove_file(path)
-        .and_then(|()| sync_dir(path.parent().unwrap_or(Path::new("."))))
+    open_records(path.parent().unwrap_or(Path::new(".")))
+        .and_then(|records| records.remove(path.file_name().unwrap_or_default()))
         .map_err(|e| {
             format!(
                 "the container record {} could not be removed: {e}",
@@ -1425,27 +1441,20 @@ pub enum RecordEntry {
 /// `Err`, which quarantines every claimed Task. A `write_private` temporary file is not
 /// a record: the launch spawns nothing until the rename has returned.
 pub fn read_records(dir: &Path) -> Result<Vec<RecordEntry>, String> {
-    // A linked records directory is listed nowhere: its files are not ones Tervin wrote.
-    if std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(format!(
-            "{} is a symbolic link, and Tervin does not follow one to its records",
-            dir.display()
-        ));
-    }
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
+    // A linked records directory is listed nowhere: its files are not ones Tervin wrote. The
+    // directory is opened once, and listed and read through that descriptor.
+    let records = match open_records(dir) {
+        Ok(records) => records,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("{} could not be listed: {e}", dir.display())),
     };
+    let names = records
+        .names()
+        .map_err(|e| format!("{} could not be listed: {e}", dir.display()))?;
     let mut found = Vec::new();
-    for entry in entries {
-        let path = entry
-            .map_err(|e| format!("{} could not be listed: {e}", dir.display()))?
-            .path();
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
+    for name in names {
+        let path = dir.join(&name);
+        let name = name.to_str().unwrap_or_default();
         if name.contains(".toml.tmp-") {
             continue;
         }
@@ -1455,7 +1464,7 @@ pub fn read_records(dir: &Path) -> Result<Vec<RecordEntry>, String> {
             continue;
         }
         let task = parts[0].to_string();
-        found.push(match read_record(&path) {
+        found.push(match read_record_in(&records, &path) {
             Ok(record) => RecordEntry::Record {
                 path,
                 record: Box::new(record),
@@ -2807,19 +2816,27 @@ mod tests {
         let theirs = toml::to_string(&record_for("task_1")).unwrap();
         std::fs::write(owner.join("kept.toml"), &theirs).unwrap();
 
-        // The records directory is a link.
+        // The records directory is a link, to a directory holding a valid record by the name
+        // a launch would use (round 2, N2).
         let linked = config.join("containers");
         std::os::unix::fs::symlink(&owner, &linked).unwrap();
-        let refused = write_record(
-            &record_path(&linked, "task_1", "thr_1"),
-            &record_for("task_1"),
-        )
-        .expect_err("a record was written through a linked directory");
+        std::fs::write(owner.join("task_1.thr_1.toml"), &theirs).unwrap();
+        let at = record_path(&linked, "task_1", "thr_1");
+        let refused = write_record(&at, &record_for("task_1"))
+            .expect_err("a record was written through a linked directory");
         assert!(refused.contains("symbolic link"), "{refused}");
-        assert!(
-            read_records(&linked).is_err(),
-            "a linked directory was listed"
+        let refused = read_records(&linked).expect_err("a linked directory was listed");
+        assert!(refused.contains("symbolic link"), "{refused}");
+        let refused = read_record(&at).expect_err("a record was read through a linked directory");
+        assert!(refused.contains("symbolic link"), "{refused}");
+        let refused =
+            remove_record(&at).expect_err("a record was removed through a linked directory");
+        assert!(refused.contains("symbolic link"), "{refused}");
+        assert_eq!(
+            std::fs::read_to_string(owner.join("task_1.thr_1.toml")).unwrap(),
+            theirs
         );
+        std::fs::remove_file(owner.join("task_1.thr_1.toml")).unwrap();
         std::fs::remove_file(&linked).unwrap();
 
         // A record's own name is a link to a valid record elsewhere.

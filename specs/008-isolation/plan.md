@@ -344,6 +344,11 @@ closed round 1's six findings and found two more. The coordinating session decid
    terminals. `fs/read_text_file` and `fs/write_text_file` are refused before Tervin Rules and
    any filesystem call, with the reason, and a session on the host keeps them unchanged. A writer
    confined by descriptor is a new design with its own review (T053, for the owner).
+2. **N2: container records are read, listed and removed inside the records directory opened by
+   descriptor**, `O_NOFOLLOW | O_DIRECTORY` below the configuration directory, then `openat`,
+   `fdopendir` and `unlinkat` relative to it (`paths::CheckedDir`), as they were already
+   written. A linked records directory is refused rather than followed, by Stop's removal and
+   the failed-stop handoff's read as by the listing.
 
 ## Open questions
 

@@ -920,9 +920,13 @@ chosen, and extra mounts) live in `config_dir()/isolation.toml`, read and writte
 `tervin-app/src/isolation_defaults.rs`, and not in the board, so no other build sharing the board
 is made to refuse it. A file that cannot be read is never read as no defaults: with no tier
 chosen in the launch modal the preview refuses and names the file. It and the container records
-are written by `paths::write_private_within` and read by `paths::open_not_following`, which
-refuse a symbolic link at the file or at a directory between the configuration directory and
-it, where `paths::write_private` keeps a dotfile link on purpose. The store keeps what Settings
+are written by `paths::write_private_within`, which refuses a symbolic link at the file or at a
+directory between the configuration directory and it, where `paths::write_private` keeps a
+dotfile link on purpose. The defaults file sits directly in the configuration directory and is
+read by `paths::open_not_following`, which refuses a link at the file's own name and nowhere
+else. The records are read, listed and removed through `paths::CheckedDir`, which holds
+`containers/` open by a descriptor opened without following a link and does each inside it, so a
+linked records directory is refused rather than read or emptied. The store keeps what Settings
 chose; the precedence is the preview's: the modal's choice, otherwise the highest of the Task's
 tier, the saved default and what a `.tervin/Dockerfile` the person consented to proposes, so a
 file that arrived with `git clone` can raise the tier and never lower it. `isolation_probe` is

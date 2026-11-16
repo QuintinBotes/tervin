@@ -640,7 +640,11 @@ never builds or pulls an image. A defaults file that cannot be read is never rea
 Neither it nor a container record under `config_dir()/containers` is followed when it is a
 symbolic link, and neither is that directory: the write is refused and the read says the file
 cannot be used, so a link cannot send Tervin's write into a file it did not create
-(`paths::write_private_within`, `paths::open_not_following`).
+(`paths::write_private_within`, `paths::open_not_following`). A record is also read, listed and
+removed only inside the records directory opened by descriptor without following a link
+(`paths::CheckedDir`), so a linked records directory makes Stop and the verdicts refuse and say
+why rather than read or remove a file in the directory it names. The configuration directory
+itself is trusted, wherever the person keeps it.
 
 ### What the final sweep found
 
