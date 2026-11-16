@@ -1,4 +1,4 @@
-# Contract: IPC `acp_registry_read` (planned, US5; lands with the picker's button, behind review round 2)
+# Contract: IPC `acp_registry_read` (planned, US5; lands with the picker's button in spec 048, with review round 2's corrections)
 
 `#[tauri::command] pub async fn acp_registry_read() -> Result<RegistryRead>` in `crates/tervin-app/src/commands.rs`,
 registered in `generate_handler!` (`crates/tervin-app/src/lib.rs:1137`), with the caller
