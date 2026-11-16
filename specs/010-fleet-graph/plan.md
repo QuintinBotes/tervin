@@ -1,6 +1,6 @@
-# Implementation Plan: The orchestration graph dock
+# Implementation Plan: The agent graph
 
-**Branch**: `spec-053-graphs` (made from `redesign-shadcn`) | **Date**: 2026-11-16 | **Spec**: [spec.md](spec.md)
+**Branch**: `spec-053-graphs` (made from `redesign-shadcn`) | **Date**: 2026-11-16, amended the same day for the owner's placement decision | **Spec**: [spec.md](spec.md)
 
 **Input**: `spec.md`, read against this branch at `7f9e887`, after spec 048 replaced the Glow design
 system with shadcn/ui on Base UI and deleted Glow in its phase 8. This plan replaces the one written
@@ -9,17 +9,22 @@ several of its tasks and every design figure that came from the Glow file do not
 
 ## Summary
 
-The dock stops being a two-view panel with an empty edge layer and becomes a three-view aside
-(Trace, Threads, Roles) with an inspector that opens in place, flags for a stall, a bottleneck and
-a deadline, honest token meters, and a timeline whose Live and Scrubbed states follow the spec.
+The graph leaves the Terminal's 360px column for a surface of its own, **Graph**, under More and
+full width, where it is the **Agents** view beside spec 053's **Code** view. There it stops being a
+two-view panel with an empty edge layer and becomes a three-view picture (Trace, Threads, Roles)
+with an inspector that opens in place, flags for a stall, a bottleneck and a deadline, honest token
+meters, and a timeline whose Live and Scrubbed states follow the spec. The Terminal's column stays,
+closed by default and opened from the palette, as a compact live preview of the Threads view whose
+one control opens the Graph surface.
 
 What changed since the last plan is where it is drawn and what it is drawn with:
 
-1. **The dock is on the Terminal only, closed by default, and opened from the palette.** The
-   redesign's pack draws no graph anywhere, and the owner decided on 2026-11-15 that the features
-   the design does not draw are kept and opened from the palette
-   (`docs/superpowers/plans/2026-11-14-road-to-standard.md`, "Decided by the owner on
-   2026-11-15"). Spec 048 T054 built that. The Board mount the spec asked for is obsolete.
+1. **The graph has its own surface, and the dock is its preview** (decided by the owner on
+   2026-11-16, through the coordinating session). The redesign's pack draws no graph anywhere, the
+   owner decided on 2026-11-15 that the features the design does not draw are kept and opened from
+   the palette (`docs/superpowers/plans/2026-11-14-road-to-standard.md`, "Decided by the owner on
+   2026-11-15"), and spec 048 T054 built the dock that way. On 2026-11-16 the owner gave both graphs
+   a surface: "Where the graph lives" below. The Board mount the spec asked for stays obsolete.
 2. **Every colour, material and size the spec took from the Glow file is replaced by the theme's
    tokens and the stock components.** No glass, no gradient, no role hues, one radius, a 12px
    floor. Each replacement is named below with the test that holds it.
@@ -48,31 +53,78 @@ Stage B (review first) is still the recorded source of a handoff. The host feed
 | Still as the spec describes it: no edges and "No handoffs recorded" (`useFleet.ts:253-256`), no clusters, a failed Thread drawn idle (`:69-78`), `tool.requested` drawn as an approval (`:88-94`), a node click that leaves for Agents (`:235-241`), `TRACE_PER_SECOND = 1/20` (`:42`), Reset that also resets the view, the playhead and Live (`:274-278`), no pan or zoom and a fit with no ceiling (`Graph.tsx:136`) | | |
 
 So US1 to US6 are all still open, but the part of US1 that moved the flag into the store and gave
-the palette a route is done, by spec 048.
+the palette a route is done, by spec 048. Under the placement decision that flag, its palette row,
+its chevron and the 360px column are the preview's, and the head, the canvas, the timeline and every
+claim on them move to the Graph surface (T069, T070).
 
-## Where the graph lives in the redesigned shell
+## Where the graph lives: the Graph surface, and a preview on the Terminal
 
-**The design pack shows none.** None of the twelve mockups under
-`specs/048-redesign-shadcn/design/screens/` mentions a graph, an orchestration view or a dock
-(`grep -l "graph\|Graph"` over the HTML is empty), and `design/PROMPT.md` lists the screens without
-one. Spec 048's decision 3 defaulted every feature with no place in the design to "opens from the
-palette; nothing is deleted", and the owner confirmed it on 2026-11-15 for the graph dock by name.
+**Decided by the owner on 2026-11-16, through the coordinating session: the graphs get their own
+surface.** The design pack draws no graph (none of the twelve mockups under
+`specs/048-redesign-shadcn/design/screens/` mentions a graph, an orchestration view or a dock, and
+`design/PROMPT.md` lists the screens without one), so the 2026-11-15 rule put the dock behind the
+palette on the Terminal, and this plan's previous revision kept it there. The owner has now given
+both pictures, this spec's and spec 053's, one surface with room for them, and kept the Terminal's
+column as a preview. That also answers spec 053's D1, which was asked once for both specs.
 
-**So it stays where it is, which is the least surprising place:** the right-hand column of the
-Terminal surface, closed when the Terminal opens, opened by the palette row, closed by the chevron
-that is drawn while it is open. Nothing in this plan adds a route to it. Three consequences:
+**The surface.** On this branch `SURFACES` (`ui/src/App.tsx:321`) holds eight: Terminal, Board,
+Agents and Review are `primary`; History, Usage (`hidden`, not built), Diagnostics and Settings are
+not, so seven are reachable and More holds three. Graph makes nine, eight reachable, and More four.
 
-- **The Board mount is obsolete** (US1.1, FR-001's Board half, old T017). The redesign's Board
-  (`Board.html`) has no "Show orchestration graph" button and the owner's decision put undrawn
-  features behind the palette. The Board's absence row for the graph is already gone: nothing in
-  `ui/src/surfaces/board/` mentions the graph.
-- **The toast's "Graph" action returns to the Terminal with the dock open**, not to the Board
-  (US1.3). It calls `setSurface("terminal")` and opens the dock through `toggleTerminalColumn`
-  only if it is closed.
-- **Spec 053's code map is a fourth view in this same dock** ("Code", beside Trace, Threads and
-  Roles), opened by its own palette row. Both specs then share one canvas, one timeline and one
-  open flag. Whether either picture should leave the 360px column for a surface of its own is
-  053's owner question Q1, asked once for both.
+- Id **`graph`**, label "Graph", one row in `SURFACES`, `primary: false`, placed after History. The
+  More menu reads every member that is neither `primary` nor `hidden`
+  (`ui/src/shell/MoreMenu.tsx:43`), so it holds History, Graph, Diagnostics and Settings, and the
+  sidebar's four places and ⌘1 to ⌘4 do not move.
+- **Lazy, inside the one `Suspense` boundary**, a conditional child like Review and History:
+  `GraphSurface` in a new `ui/src/surfaces/graph/GraphSurface.tsx`, fetched when it is opened. The
+  Terminal stays the only static sibling of the boundary.
+- **An action and a status in `lib/keymap.ts`**: `surface.graph` in the action table with
+  `keys: ""`, and `{ where: "window" }` in the status table. **No default chord**, as History,
+  Diagnostics and Settings have none: spec 048 handed ⌘5 to ⌘0 back to the program in the pane,
+  and a default here would take one back. Settings binds it for whoever wants one.
+- **A glyph** in `shell/nav-icons.ts`: `Network` from `lucide-react` (present in the installed
+  1.66.0). The table is a `Record<Surface, LucideIcon>`, so the union gaining `"graph"` without it
+  does not compile.
+- **Not in `UNBUILT`.** It lands built: on the day it lands its Agents view draws what the dock drew.
+- **A `PageHeader` named Graph**, whose action is the view switch, Agents and Code, drawn only while
+  there are two views; until spec 053 lands there is one, and no switch. The view is
+  `graphView: "agents" | "code"` in the store, not persisted, set by `showGraph(view)`, the way
+  `boardView` and `historyView` are (`store.ts:1937,1946,5010-5025`).
+- **One timeline at the surface's foot, under both views.** The playhead is the surface's, so spec
+  053's overlay reads the same `cut` and switching views keeps the position. Leaving the surface
+  and coming back opens Live.
+
+**The Agents view** is everything this plan builds that the dock drew or was to draw, at full width:
+the head (Trace, Threads, Roles, the live dot, Reset), the alert row, the legend row, the canvas with
+pan and zoom, and the inspector in place. It has no Close: a surface is left from the sidebar.
+
+**The preview** is the Terminal's right-hand column as spec 048 T054 built it: 360px (`DOCK_WIDTH`,
+`useTerminalSurface.ts:34`), the store's `graphDockOpen` persisted as `terminalDockOpen`, closed by
+default, opened by the palette's "Show the agent graph dock", closed by the chevron drawn while it is
+open. What it draws changes: the Threads view, Live, fitted under the 1.35 ceiling, with no view
+switch, no timeline, no alert row, no legend, no inspector, no pan or zoom, and nodes that are a
+picture rather than controls; and one control, "Open the graph", which calls `showGraph("agents")`.
+It is fed by the same `useFleet`, so a state or a flag the Threads view draws on a Thread, the preview
+draws too. It derives nothing and runs no clock while the Terminal is not the surface on screen
+(`TerminalSurface`'s `visible`): the Terminal is never unmounted, so without that a second
+derivation would run behind the Graph surface. The width stays 360, because nothing has measured a
+narrower one and `specs/048-redesign-shadcn/seen.md` measured this one.
+
+Consequences:
+
+- **The Board mount stays obsolete** (US1.1, FR-001's Board half, old T017). The redesign's Board
+  (`Board.html`) has no "Show orchestration graph" button, and nothing in `ui/src/surfaces/board/`
+  mentions the graph.
+- **The toast's "Graph" action opens the Graph surface** on the Agents view's Threads view with that
+  Thread selected (US1.3). In the Threads view the selection is `activeThread` (FR-008), so the action
+  is `showGraph("agents")` plus the Agents view's own view, which T023 moves into the store.
+- **Spec 053's code map is the surface's Code view**, not a fourth view of the dock. Its palette row
+  "Show the code map" calls `showGraph("code")`.
+- **What loads at launch.** The preview is drawn by the static Terminal, so `Graph.tsx`,
+  `graph-layout.ts`, `dagre` and `useFleet.ts` stay in the entry chunk, where the dock already has
+  them. What the surface adds, `GraphSurface.tsx`, the Agents view's head, alert row, legend and
+  inspector, and all of spec 053's window code, is in the lazy chunk. `app.codesplit.test.ts` holds
+  that with a marker on `GraphSurface`'s root, never on `Graph.tsx`, which the entry chunk carries.
 
 ## What the redesign changed, and what replaces each Glow figure
 
@@ -92,14 +144,14 @@ replacement.
 | `Chip` gains an amber tone for Flagged only (FR-010) | A stock `Toggle` with `aria-pressed` and a label that says on or off | the dom test in T037 |
 | The node spring-in in `glow.css` | Already gone with `glow.css`; nothing replaces it | `nothing_of_the_old_system_remains` |
 | Pulse and dash under selectors listed in `design/live.ts` | `live.ts` is deleted; a loop is allowed only under `data-[live]` or a `[data-live]` selector, 1 to 2 seconds, with a reduced-motion stop | `a_class_starts_a_loop_only_on_something_live`, `every_infinite_keyframe_runs_between_one_and_two_seconds` (`motion.test.ts`) |
-| Quiet chrome (`appearance.quietChrome`) | Gone; the four Readouts switches. The dock is not a readout, and a flag is never one | CLAUDE.md, "Readouts are off by default" |
+| Quiet chrome (`appearance.quietChrome`) | Gone; the four Readouts switches. Neither the graph nor its preview is a readout, and a flag is never one | CLAUDE.md, "Readouts are off by default" |
 | Photograph under Glow and Paper (old T052) | Under the light and the dark theme | T052 |
 
 What the redesign did **not** change: every behavioural claim. An edge only from an event that
 named both ends, "observed" where Tervin cannot intercept, tokens per turn and never a rate, a
 stall measured as an absence, the gap mark on a track that was not recorded from its start.
 
-## What the dock can draw today with no new command
+## What the graph can draw today with no new command
 
 Unchanged from the last plan, re-checked on this branch:
 
@@ -135,7 +187,8 @@ Threads (no field records a parent Thread); an edge from a tool node to its gate
 the existing events table and takes no `SCHEMA_VERSION`.
 
 **Testing**: `pnpm exec vitest run --maxWorkers=4` (pure tests for `fleet.ts` and `graph-layout.ts`;
-dom tests for `Graph`, `Timeline`, `Dock`, the Terminal surface); one real-window measurement under
+dom tests for `Graph`, `Timeline`, the Graph surface and its Agents view, the preview, the Terminal
+surface); one real-window measurement under
 `tests/e2e`; `cargo test --workspace --no-fail-fast` for Stage B against a real `Store` in a
 temporary directory.
 
@@ -157,12 +210,18 @@ written to `docs/PERFORMANCE.md` (T051).
 - *A count has no denominator.* "3m 12s of 12m 48s" is a position on a recorded span the reader
   set; "live, 12m 48s so far" is an elapsed time. No bar is added.
 - *No rate without its interval.* R8 stands.
-- *One navigation.* The palette row and the chevron already exist. "Open in Terminal" and the
-  toast's "Graph" action use ids from `SURFACES`.
+- *One navigation, one list.* The Graph surface is one row in `SURFACES`; the sidebar's More menu,
+  the palette's place rows and the keymap's dispatch read it. The preview's palette row and chevron
+  already exist. "Open in Terminal", "Open the graph" and the toast's "Graph" action use ids from
+  `SURFACES`.
+- *The Terminal is the only static sibling of the `Suspense` boundary.* The Graph surface is lazy
+  and conditional inside it, like Review and History.
 
-**Scale/Scope**: one new UI module (`fleet.ts`), about 10 edited UI files, 7 edited or new test
-files, one new e2e file, 3 documents. Stage B: one event field or variant, one write in
-`send_handoff`, one match arm in `disclosure.rs`.
+**Scale/Scope**: one new surface folder, `ui/src/surfaces/graph/` (the surface, its Agents view,
+`fleet.ts`, and `useFleet.ts` moved from `surfaces/terminal/`); about 16 edited UI files, counting the
+six that write a surface id or a surface count; about 9 edited or new test files; one new e2e file;
+CLAUDE.md, the README and 5 documents under `docs/`, most of them for one count in T069's commit.
+Stage B: one event field or variant, one write in `send_handoff`, one match arm in `disclosure.rs`.
 
 ## Constitution Check
 
@@ -174,8 +233,8 @@ files, one new e2e file, 3 documents. Stage B: one event field or variant, one w
 | IV Gate integrity | Pass with required review | Stage B's event change has its plan in `review-gate.md` section A and an adversarial review before code. Stage A touches no rules, approvals, audit, seal, schema, command or hook. |
 | V Out-of-process | Pass | No runtime linked in. |
 | VI Host neutrality | Pass | `fleet.ts` reads the provider-neutral vocabulary; a `spawn` edge appears wherever `subagent.progress` does, whatever the runtime. |
-| VII One list | Pass | Node, edge and flag kinds are one exported table each in `fleet.ts`; the view list is one table that 053's Code view joins. |
-| VIII Smallest change | Pass | No dependency added or removed, no crate, no surface, no command. |
+| VII One list | Pass | Node, edge and flag kinds are one exported table each in `fleet.ts`; the Graph surface is one row in `SURFACES`, and its views are one list (`GRAPH_VIEWS`) that 053's Code view joins. The preview and the Agents view read one `useFleet`, so they cannot disagree. |
+| VIII Smallest change | Pass | No dependency added or removed, no crate, no command. One surface, by the owner's decision of 2026-11-16, which is a row in the one list and not a second navigation. |
 
 ## Spec claims checked against this branch
 
@@ -222,11 +281,23 @@ Each is a task in `tasks.md` Phase 0 with the default this plan builds on.
   changes the design pack's `tervin-theme.css`, which `every_token_holds_the_value_the_design_pack_gives_it`
   holds), and kinds and flags are told apart by dash, glyph and word, with `destructive` only for a
   deadline that fails open.
+- **Q11** decided 2026-11-16 by the owner, through the coordinating session: the graphs get their own
+  surface, Graph, under More, with Agents and Code as its views; the Terminal column stays as a live
+  preview of the agent graph (`tasks.md` T068).
 
 ## Review gates
 
 Stage A changes no rules, approvals, audit, seal, schema, command or hook. Calling a command that is
 already registered from a second place is not a change to the surface.
+
+**The placement adds no gated change.** A surface is a row in `SURFACES`, a lazy import and a branch
+in `App.tsx`, a member of the `Surface` union and a view field in `store.ts`, an action and a status
+in `lib/keymap.ts`, and a glyph: window code. It adds no Tauri command, event, SQLite schema or
+shell hook, and touches neither the rules engine nor the ledger. The host keeps no list of surfaces
+(nothing under `crates/tervin-app/src` names a window surface; checked 2026-11-16), and a keymap
+action is not an IPC command. `review-gate.md`
+is amended only where it said "the dock" inside a claim (sections A.5 and B); no proposal in it
+changes, and section A's question is the same.
 
 | Change | Why it is gated | Where planned | Gated tasks |
 |---|---|---|---|
@@ -252,14 +323,25 @@ specs/010-fleet-graph/
 ### Source Code (repository root)
 
 ```text
+ui/src/surfaces/graph/                 # NEW folder (T069); joins REDRAWN_FOLDERS whole
+├── GraphSurface.tsx                   # NEW: PageHeader, the view switch, the view, the timeline
+├── graphsurface.dom.test.tsx          # NEW
+├── AgentGraph.tsx                     # moved from terminal/Dock.tsx by T069: the head, alert row, legend row, canvas, inspector
+├── agentgraph.dom.test.tsx            # the graph's claims, moved from terminal/dock.dom.test.tsx by T069
+├── fleet.ts                           # NEW: pure derivation (nodes, edges, clusters, flags, rows, meters)
+├── fleet.test.ts                      # NEW
+├── fleet.fixture.ts                   # NEW: builders shared by the tests
+├── useFleet.ts                        # moved from terminal/ by T069; playhead, selection, filter, clock; calls fleet.ts
+└── usefleet.test.ts                   # moved with it
 ui/src/surfaces/terminal/
-├── fleet.ts                 # NEW: pure derivation (nodes, edges, clusters, flags, rows, meters)
-├── fleet.test.ts            # NEW
-├── fleet.fixture.ts         # NEW: builders shared by the tests
-├── useFleet.ts              # edit: playhead, selection, filter, clock; calls fleet.ts
-├── usefleet.test.ts         # edit
-├── Dock.tsx                 # edit: the head, alert row, legend row, inspector
-└── dock.dom.test.tsx        # edit
+├── Dock.tsx                           # edit (T070): the preview
+├── dock.dom.test.tsx                  # edit (T070): the preview's claims
+└── TerminalSurface.tsx                # edit (T070): hands the preview its `visible`
+ui/src/App.tsx                         # T069: the SURFACES row, the lazy import, the branch
+ui/src/lib/store.ts                    # T069: `graph` in Surface, graphView, showGraph; T023: the Agents view's view
+ui/src/lib/keymap.ts                   # T069: surface.graph, no default chord, and its status
+ui/src/shell/nav-icons.ts              # T069: the glyph
+ui/src/design/redrawn.ts, design/tailwind.css   # T069: surfaces/graph in, terminal/useFleet.ts out
 ui/src/design/tervin/
 ├── graph-layout.ts          # edit: "trace" view and its lanes beside dagre; fit with a ceiling
 ├── graph-layout.test.ts     # edit
@@ -268,10 +350,11 @@ ui/src/design/tervin/
 ├── Timeline.tsx             # edit: readout slot, gap mark, titles
 └── timeline.dom.test.tsx    # edit
 ui/src/surfaces/agents/      # edit: useAgents.ts role filter and its test (T041)
-ui/src/lib/strings.ts        # edit: every dock sentence
+ui/src/lib/strings.ts        # edit: every sentence of the graph and the preview
 ui/src/design/type-floor.test.ts   # edit only if a site is kept below 12px, with its reason
 tests/e2e/fleet-scale.e2e.ts # NEW
 docs/COMPONENTS.md, docs/PERFORMANCE.md, docs/superpowers/TODO.md   # edit
+CLAUDE.md, README.md, docs/ARCHITECTURE.md, docs/ACCESSIBILITY.md   # T069: the surface count and More's members
 
 Stage B only:
 crates/tervin-core/src/events.rs        # the handoff source
@@ -280,27 +363,35 @@ crates/tervin-app/src/disclosure.rs     # the match arm
 ui/src/lib/api.ts                       # the type
 ```
 
-`Dock.tsx` and `useFleet.ts` are in `REDRAWN_FILES` (`ui/src/design/redrawn.ts`); `fleet.ts` joins
-that list in the commit that creates it if it writes a class string, which it should not.
+`Dock.tsx` and `useFleet.ts` are in `REDRAWN_FILES` (`ui/src/design/redrawn.ts`) today. `Dock.tsx`
+stays there; `useFleet.ts` leaves with its `@source` line when T069 moves it, because
+`surfaces/graph` joins `REDRAWN_FOLDERS` whole: it is a new folder with no old class name in it,
+which is the condition `redrawn.ts` sets for a folder.
 
-**Structure Decision**: the dock stays in `ui/src/surfaces/terminal/`, where its only mount is.
-Derivation lives in `fleet.ts` and not in `ui/src/lib`, so `exports.reachable.test.ts` is not
-engaged.
+**Structure Decision**: the graph moves to `ui/src/surfaces/graph/`, the folder of the surface it is
+drawn on. The preview stays in `ui/src/surfaces/terminal/` as `Dock.tsx`, keeping the file, the flag,
+the palette row and the chevron spec 048 built, and imports `useFleet` across the folder. Derivation
+lives in `fleet.ts` and not in `ui/src/lib`, so `exports.reachable.test.ts` is not engaged.
 
 ## Consistency tests this plan engages
 
 | Test | What moves with what | Task |
 |---|---|---|
-| `design/tailwind-usage.test.ts` (no colour, no blur, no gradient, attention readers, Tailwind's folders) | every new class in `Graph.tsx`, `Dock.tsx`, `Timeline.tsx` | T018, T027, T030, T036, T037 |
+| `design/tailwind-usage.test.ts` (no colour, no blur, no gradient, attention readers, Tailwind's folders) | every new class in `Graph.tsx`, `AgentGraph.tsx`, `GraphSurface.tsx`, `Dock.tsx`, `Timeline.tsx` | T018, T027, T030, T036, T037, T069, T070 |
 | `design/motion.test.ts` | the live dot's pulse and the edge dash under `data-live`; one-shots under 400ms | T018, T027 |
 | `design/dots.test.ts` | the alert dot, legend dots, gap mark and live dot each declare their kind | T018, T036, T037, T044 |
 | `design/type-floor.test.ts` | any label under 12px | T018 |
 | `design/theme.test.ts` | not engaged unless Q10 is answered "add a token" | none by default |
-| `components/empty.dom.test.tsx` | the dock's "No agents running" and any new empty sentence are registered sites | T018, T031 |
-| `lib/docs.evidence.test.ts`, `design/test-counts.test.ts` | any document citing a test this plan renames or deletes | T010, T053 |
+| `components/empty.dom.test.tsx` | the graph's and the preview's "No agents running" and any new empty sentence are registered sites; the census gains every new file under `surfaces/graph/`; `UnbuiltSurface.tsx`'s "One of the eight surfaces is not built" and the pattern `counts_the_surfaces_it_draws_an_absence_for` reads it with both say nine | T018, T031, T069, T070 |
+| `lib/docs.evidence.test.ts`, `design/test-counts.test.ts` | any document citing a test this plan renames, moves or deletes | T010, T053, T069 |
 | `design/design-doc.test.ts`, `docs/COMPONENTS.md` | the Graph and Timeline rows (`COMPONENTS.md:147-148`) | T053 |
 | `lib/severity.test.ts` | a new event name, Stage B only | T055 |
-| `docs.claudemd.test.ts`, `docs.readme.test.ts` | not engaged: the surface count stays eight | none |
+| `lib/docs.claudemd.test.ts` | CLAUDE.md's "There are nine surfaces and exactly one list of them", against `SURFACES` | T069 |
+| `lib/docs.readme.test.ts` | the README's "## Nine surfaces", and "Graph" in that section | T069 |
+| `app.codesplit.test.ts` | `./surfaces/graph/GraphSurface` in `LAZY`, and in `LAZY_MARKERS` as `graph-surface` | T069 |
+| `app.keybindings.dom.test.tsx` | `surface.graph` in the action and status tables (`every_surface_in_the_one_list_has_an_action_and_a_status_and_no_other_id_does`) and in `NO_DEFAULT_CHORD` | T069 |
+| `design/tailwind-usage.test.ts` (the `@source` lines held equal to `redrawn.ts`) | `surfaces/graph` in `REDRAWN_FOLDERS`; `surfaces/terminal/useFleet.ts` out of `REDRAWN_FILES` | T069 |
+| `components/accessibility.dom.test.tsx`, `shell/shell.dom.test.tsx` | read `SURFACES`, so the new surface is swept for unnamed controls and walked for the current-place mark with no edit; they must pass | T069 |
 
 ## Complexity Tracking
 
@@ -308,3 +399,4 @@ engaged.
 |---|---|---|
 | Two layout functions in `graph-layout.ts` | Trace is a column per Thread in time order, which a layered layout does not produce; Threads, Roles and 053's code map are graphs `dagre` lays out | Removing `dagre` (the last plan) would leave 053 hand-rolling a Sugiyama layout, which the module's own header refuses |
 | Pan and zoom bypass React state | Per-frame state does not live in React | A `useState` transform re-renders every node per pointer move |
+| The graph is drawn in two places, the surface and the preview | The owner's decision: the surface has the room, and the Terminal keeps sight of its agents | A second, lighter derivation for the preview would be two answers to "what state is this Thread in" that could disagree; one `useFleet` feeds both |

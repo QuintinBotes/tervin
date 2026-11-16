@@ -11,6 +11,12 @@ a contingency.
 files it cites (allowed for this project on 2026-11-14). Its findings and their resolution are
 written under each section before T055 or T056 starts.
 
+**Amended 2026-11-16 for the owner's placement decision** (the graph has its own surface, Graph,
+and the Terminal's column is its preview; `plan.md`, "Where the graph lives"). Only the words that
+named the dock inside a claim changed, in A.5 and B. No proposal changed, and the placement adds
+nothing to review: a surface is a row in `SURFACES` and window code, with no command, event, schema
+or hook.
+
 ---
 
 ## A. The source Thread of a handoff (T055, T056)
@@ -59,8 +65,8 @@ one record that names both ends, which the receipt already is once it carries th
    reader can already see, not new content. The reviewer is asked whether a relation between two Threads
    is itself something a reader outside should not learn, and if so, the arm omits the field and the
    edge is the window's alone.
-5. **A forgotten source Thread.** The edge is drawn only when both Threads are on the dock
-   (`a_handoff_whose_source_thread_is_not_on_the_dock_draws_no_edge_and_keeps_its_receipt_row`). The id
+5. **A forgotten source Thread.** The edge is drawn only when both Threads are on the graph
+   (`a_handoff_whose_source_thread_is_not_on_the_graph_draws_no_edge_and_keeps_its_receipt_row`). The id
    is kept even if the source row is later deleted; nothing dereferences it on the host.
 6. **The command does not change.** `thread_handoff_send`'s arguments and return type are untouched; if
    the review finds they must change, that is a second IPC change and this section is rewritten first.
@@ -78,11 +84,13 @@ None yet.
 
 What serves it: `thread_events(thread_id, limit)` (`commands.rs:5161`, capped at 5000) returns a stored
 Thread's events, and `threads_recent` (`:4512`) lists stored Threads. T046 loads a stored Thread's track
-through `thread_events` once per Thread, while the dock is open, and a Thread whose events reach the cap
+through `thread_events` once per Thread, while the Graph surface is open, and a Thread whose events
+reach the cap
 keeps the gap mark that says the track does not begin at its start.
 
 What the command would have added: one ordered cursor across Threads, and no 5000 cap. **What would
-reopen this:** a measured case where the per-Thread reads are the bottleneck of opening the dock, or a
+reopen this:** a measured case where the per-Thread reads are the bottleneck of opening the Graph
+surface, or a
 Thread whose recorded track is cut by the cap often enough that the gap mark is the common case. Either
 reopening starts with a plan in this section and its review, and asks first whether a cursor needs a
 column or an index in `block-engine`'s schema, which is a second gated change.

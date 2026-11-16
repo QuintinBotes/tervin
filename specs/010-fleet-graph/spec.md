@@ -1,6 +1,6 @@
 # Feature Specification: The orchestration graph dock
 
-**Feature Branch**: `010-fleet-graph` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`; corrected 2026-11-16 against spec 048's redesign on `spec-053-graphs` at `7f9e887`)
+**Feature Branch**: `010-fleet-graph` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`; corrected 2026-11-16 against spec 048's redesign on `spec-053-graphs` at `7f9e887`; placement amended the same day by the owner's decision: the Graph surface)
 **Input**: v3 spec phase 5 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:205,279,397`); `docs/superpowers/TODO.md:157-158,258,318-319`; R8 (`.superpowers/sdd/2026-09-19-design-fidelity/rulings.md:121-150`); the design `docs/superpowers/specs/assets/claude-design/Tervin.dc.html` at `7525980` (1566 lines), cited below as D:line. Controller rulings 2, 3, 5 and 6 bind this spec.
 
 ## What the redesign made false (2026-11-16)
@@ -16,6 +16,13 @@ holds it):
   T054; the owner's decision of 2026-11-15 that the features the design does not draw are kept and
   opened from the palette). The redesign's pack draws no graph anywhere. The Board mount (US1.1,
   FR-001, D:105) and decision 5 no longer apply.
+- **Where the graph is (decided by the owner on 2026-11-16, through the coordinating session).**
+  The graphs get their own surface: **Graph** (`graph`), under More in the sidebar, full width, with
+  **Agents** (this spec) and **Code** (spec 053) as its two views and one timeline under both. The
+  Terminal's column stays, closed by default and opened from the palette, as a compact live preview
+  of the Threads view whose one control opens the Graph surface. Below, "the dock" in a sentence
+  about the head, the canvas, the inspector, the flags or the timeline means the Agents view;
+  `plan.md`, "Where the graph lives", has the rest, and decision 8 records it.
 - **Colours.** No redrawn file writes a colour. Every hex in this spec (role tints, `#F5B860`,
   `#F0716B`, `#8B5CF6`, `#B8BAC6`, `#F2F3F7`, cyan, `rgba(...)` grounds) is replaced by a theme
   token. The theme has **no role hues**: a role is told apart by its glyph and its name
@@ -71,16 +78,16 @@ Heights 22, 26, 30, 34 and radius 7 are off the rung and corner scales; see deci
 
 ## User Scenarios & Testing
 
-### User Story 1 - The dock's head, and an inspector in place (Priority: P1)
+### User Story 1 - The Agents view's head, and an inspector in place (Priority: P1)
 
-A reader who opened the dock from the palette sees the design's head, and a node click opens the inspector in place instead of changing surface. (Was "The dock is the design's, on Board and Terminal"; the Board half is obsolete under spec 048.)
+A reader who opened the Graph surface sees the design's head on its Agents view, and a node click opens the inspector in place instead of changing surface. (Was "The dock is the design's, on Board and Terminal"; the Board half is obsolete under spec 048, and the dock is the preview since 2026-11-16.)
 
-**Independent Test**: `dock.dom.test.tsx` mounts `Dock` under a store holding two Threads and asserts the head's controls, the absence of a heading and of Auto-follow, the sheet opening on a click, and the surface not changing; `terminal.dom.test.tsx` already asserts the palette route and the closed default.
+**Independent Test**: `agentgraph.dom.test.tsx` mounts the Agents view under a store holding two Threads and asserts the head's controls, the absence of a heading, of Auto-follow and of a Close, the sheet opening on a click, and the surface not changing; `dock.dom.test.tsx` asserts the preview; `terminal.dom.test.tsx` already asserts the palette route and the closed default.
 
 **Acceptance Scenarios**:
-1. ~~**Given** the Board with the dock closed, **Then** the header's right end is "Show orchestration graph" (D:105)~~. Obsolete: spec 048 T054 built the route that replaces it. **Given** the Terminal with the dock closed, **When** the palette's "Show the agent graph dock" is chosen, **Then** the dock is mounted, and the chevron that closes it is drawn while it is open.
+1. ~~**Given** the Board with the dock closed, **Then** the header's right end is "Show orchestration graph" (D:105)~~. Obsolete: spec 048 T054 built the route that replaces it. **Given** the Terminal with the dock closed, **When** the palette's "Show the agent graph dock" is chosen, **Then** the preview is mounted, and the chevron that closes it is drawn while it is open; **When** its "Open the graph" is pressed, **Then** the Graph surface opens on the Agents view.
 2. **Given** two Threads, **Then** the head reads Trace, Threads, Roles with the D:839-841 tips, Trace pressed, no word "Orchestration graph" and no Auto-follow; the live dot is present only while a Thread is in flight and the playhead is live.
-3. **Given** a node, **When** clicked, **Then** the sheet opens inside the dock on that node, the surface is unchanged, and the node is ringed and `aria-pressed`; **When** "Open <name>" is pressed, **Then** the Thread becomes active, the surface is Terminal, and a toast says "Following <name> across every pane" with a "Graph" action that returns to the Terminal with the dock open, the Threads view and that node selected (D:614-617 returned to the Board, which no longer has the dock).
+3. **Given** a node, **When** clicked, **Then** the sheet opens inside the dock on that node, the surface is unchanged, and the node is ringed and `aria-pressed`; **When** "Open <name>" is pressed, **Then** the Thread becomes active, the surface is Terminal, and a toast says "Following <name> across every pane" with a "Graph" action that opens the Graph surface on the Agents view's Threads view with that node selected (D:614-617 returned to the Board, which no longer has the dock; amended 2026-11-16 from "the Terminal with the dock open").
 4. **Given** no Thread, **Then** the canvas reads "No agents running" and nothing pulses (`dock.dom.test.tsx:67,76` kept).
 
 ### User Story 2 - The Trace view draws the recorded events, and only those (Priority: P1)
@@ -141,7 +148,7 @@ A reader who opened the dock from the palette sees the design's head, and a node
 
 ## Requirements
 
-- **FR-001** (corrected 2026-11-16; built by spec 048 T054) The dock mounts on the Terminal from one `graphDockOpen` flag in `ui/src/lib/store.ts`, persisted under the existing `terminalDockOpen` key, closed by default, opened by the palette row and closed by the chevron drawn while it is open. It is not mounted on the Board, has no Board button, and is `bg-card` with no blur.
+- **FR-001** (corrected 2026-11-16, then amended the same day for the owner's placement decision) The graph is drawn on the **Graph** surface (`graph`), one row of `SURFACES` under More, lazy and inside the one `Suspense` boundary, with an action `surface.graph` and no default chord; its views are Agents (this spec) and Code (spec 053), with one timeline under both. The Terminal's column, from one `graphDockOpen` flag in `ui/src/lib/store.ts` persisted under the existing `terminalDockOpen` key, closed by default, opened by the palette row and closed by the chevron drawn while it is open (built by spec 048 T054), is a live preview of the Threads view with one control that opens the surface. Neither is on the Board, and neither blurs.
 - **FR-002** `GraphView` gains `"trace"` and is the default (D:533); the switch clears selection (D:842); `useFleet` exposes `viewOptions` with `tip`; `Graph` drops the heading, the Live pill and `controls`, and `Dock` draws the D:311-315 head.
 - **FR-003** Trace nodes are derived in `useFleet` from the window's events by the table in US2: agent from `thread.started`, tool from `tool.requested` (closed by `tool.completed` with `is_error`, `duration_ms`; the tag is the first word of `input_summary` and the role word its first two, D:919-920; Command row = `input_summary`; Exit code row "not reported by this runtime" until an event joins an observed exit status to the `tool_use_id`; caption "succeeded, <duration>" / "failed, <duration>" / "still open"), gate from `permission.requested` (closed by `granted`/`denied` with `authority`, answered-in from the two `ts`, Ledger hash from the row with that `thread_id`), You while open, subagent from `subagent.progress` (Claude Code only). Agent caption = the newest event's `summary`, 18 characters (D:906); rows Runtime = `agent.display_name` and `agent.version`, Tokens from the latest `CostSnapshot`, Finish reason = "still running" while in flight, `thread.failed.reason` on failure, else "not reported by this runtime" (no event carries a finish reason), Elapsed, Cost, Isolation as in US4.1. `GraphNodeInput` gains `kind`, `flag`, `rows`, `selected`; `GraphNodeState` gains `failed` and `stalled`.
 - **FR-004** Edges are observed kinds only: `calls`, `gate`, `blocked`, `spawn`; `handoff` and `join` are defined and emitted only from spec 028's `handoff.sent` (028 FR-006, FR-010). No edge is inferred from list order (D:945-950 is a fixture rule). Edge labels are `<title>` only.
@@ -188,3 +195,4 @@ The owner's Claude Design file: bind `legend`, `viewNote`, `tlReadout`, `problem
 5. ~~**Re-opening the dock on Terminal.**~~ Decided by the owner on 2026-11-15 and built by spec 048 T054: the palette opens it, and the chevron is drawn only while it is open, to close it.
 6. **(new, 2026-11-16) A node waiting on you and the attention colour.** Default: the graph does not read `--attention`; the node says "Waiting" with its dashed ring. `tasks.md` T066.
 7. **(new, 2026-11-16) Colours the theme does not have.** Default: no amber, cyan or violet token is added; kinds and flags are told apart by dash, glyph and word. `tasks.md` T067.
+8. **(decided 2026-11-16 by the owner, through the coordinating session) Where the graph is drawn.** Its own surface, Graph, under More, full width, with Agents and Code as its views; the Terminal column stays as a small live preview of the agent graph. `tasks.md` T068, built by T069 and T070.
