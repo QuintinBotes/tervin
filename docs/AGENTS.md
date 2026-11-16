@@ -543,8 +543,8 @@ lets the retry through without asking again.
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
-`"onFailure": "block"` on its hook, so a hook that cannot reach Tervin, cannot start or
-times out is a denial rather than a pass. The version is read from the binary the launch is
+`"onFailure": "block"` on its `PreToolUse` hook, so a hook that cannot reach Tervin, cannot
+start or times out is a denial rather than a pass. The version is read from the binary the launch is
 about to start, not the one discovery found, because a profile can pin another install.
 Observed on 2.1.318: with the socket removed, `touch` did not run and the runtime said it was
 "blocking because onFailure is \"block\"".
@@ -559,6 +559,19 @@ Tervin also never answers `allow` through a hook. It answers `deny`, or it says 
 which the runtime reads as no opinion; it does not print `defer` either, which on a `-p` run
 parks the call and ends the agent's turn. Turning the gate on can only add refusals; it can
 never turn something the runtime would have asked about into something it does silently.
+
+On **Claude Code 2.1.325 or later** the same settings file also registers the hook on
+`PermissionRequest`, `SubagentStart`, `SubagentStop`, `Stop` and `TaskCompleted`. None of them
+is asked anything: only `PreToolUse` reaches Tervin Rules, and the other five are answered
+with nothing. That includes `PermissionRequest`, because the `can_use_tool` bridge answers the
+same question and the two run side by side (observed on 2.1.325), so a refusal sent from the
+hook could race an approval the bridge is still holding. The subagent events let the Thread
+say a subagent started as soon as either the hook or the stream does, and only once. Fail-closed
+is claimed for `PreToolUse` alone: the runtime ignores `onFailure` on `Stop`, `SubagentStop`
+and `TaskCompleted`. The Thread panel draws each registered event as "registered, not
+consulted yet" until a call for it reaches Tervin, and "fired" after. An older release gets the
+`PreToolUse` hook alone, because a settings file the runtime rejects is discarded without a
+word, and it would take the gate with it.
 
 The `can_use_tool` bridge does answer `allow`, and the two are different acts. A hook runs
 before anything else, so a hook's `allow` would skip the prompt the runtime would otherwise
@@ -577,7 +590,10 @@ It also passes `--include-hook-events`, so your hooks become visible. A hook tha
 fails is named in the Thread panel with its exit code and stderr: hooks otherwise run
 silently, and a broken one degrades every session with no message anywhere. A hook that
 *blocks* something appears in the timeline as a denial attributed to the runtime, not
-to Tervin.
+to Tervin. So does one that timed out under your own `"onFailure": "block"`, which blocks
+the prompt it guarded; the failure is still named beside the refusal. The count of hook
+runs that completed does not say whose they were: a Tervin hook that answered with
+silence looks the same in the stream as one of yours.
 
 ## The instruction files a project already has
 
