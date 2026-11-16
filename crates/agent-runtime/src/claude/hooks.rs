@@ -25,10 +25,11 @@
 //! an action the runtime would have asked about into one it performs silently. A
 //! safety feature that quietly disables another safety feature is not one.
 //!
-//! Saying "no opinion" out loud is not equivalent to staying quiet. The runtime
-//! accepts `allow`, `deny` and `ask` and nothing else; anything else ends the turn
-//! immediately and reports success. Since this gate sees every tool call, that
-//! landed on the first one and killed every Thread at its first action.
+//! Saying "no opinion" out loud is not equivalent to staying quiet. Tervin's own word for
+//! it was `defer`, and to the runtime `defer` is a different answer: in a `-p` run it parks
+//! the call and ends the turn (`stop_reason: "tool_deferred"`) to be resumed later. Since
+//! this gate sees every tool call, printing it ended every Thread at its first action.
+//! Silence is the only "no opinion" the protocol has.
 //!
 //! ## What this gate cannot do
 //!
@@ -48,21 +49,24 @@ use std::sync::Arc;
 use tervin_core::ThreadId;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// How long the agent waits for Tervin before treating the hook as failed.
+/// The hook's timeout on a runtime older than [`FAIL_CLOSED_SINCE`].
 ///
-/// Short on purpose. A decision is a lock acquisition and a pattern match; if it
-/// has not happened in a second something is wrong, and blocking the agent for
-/// longer trades a real stall against a gate that has already failed.
+/// There a hook that runs out is a non-blocking error and the tool call proceeds, so the
+/// timeout is the point past which holding stops nothing. Short on purpose: a decision is
+/// a lock acquisition and a pattern match, and blocking the agent longer would trade a real
+/// stall against a gate that has already failed. [`HELD_HOOK_TIMEOUT_SECS`] is the newer
+/// runtime's, where running out is a denial.
 pub const HOOK_TIMEOUT_SECS: u64 = 5;
 
-/// How long Tervin may hold a tool call here while it asks a person.
+/// How long Tervin may hold a tool call here while it asks a person, on a runtime older
+/// than [`FAIL_CLOSED_SINCE`].
 ///
 /// Derived from [`HOOK_TIMEOUT_SECS`] rather than written beside it, because the two
-/// numbers are one fact: the client above gives up after five seconds and a hook that has
-/// not answered by then is a non-blocking error, which means **the tool call proceeds**.
-/// Holding for the full five would be holding past the point where holding still stops
-/// anything — the agent would be gone, and Tervin would be waiting to affect an attempt
-/// that had already happened.
+/// numbers are one fact: the runtime gives up on the hook after five seconds, and there a
+/// hook that has not answered is a non-blocking error, which means **the tool call
+/// proceeds**. Holding for the full five would be holding past the point where holding
+/// still stops anything — the agent would be gone, and Tervin would be waiting to affect an
+/// attempt that had already happened.
 ///
 /// A second and a half of margin, which has to cover the socket round trip in both
 /// directions and the client's own read. Generous against a local Unix socket on purpose:
@@ -72,7 +76,8 @@ pub const HOOK_TIMEOUT_SECS: u64 = 5;
 /// **Three and a half seconds is not long enough to read a diff, and it is not meant to
 /// be.** It is long enough for a person already looking at the approval sheet to press a
 /// key. Where a real pause is wanted, the ACP gate and the `can_use_tool` bridge both
-/// wait indefinitely, and `Capabilities` is where that difference is stated to the user.
+/// wait indefinitely, a runtime that blocks a failed hook is held for a minute
+/// ([`hold_budget`]), and `Capabilities` is where that difference is stated to the user.
 pub const HOLD_BUDGET: std::time::Duration =
     std::time::Duration::from_millis(HOOK_TIMEOUT_SECS * 1_000 - 1_500);
 
@@ -164,8 +169,8 @@ pub enum HookDecision {
 impl HookDecision {
     /// The decision as it travels from Tervin to its own hook client.
     ///
-    /// Not what the client prints. `defer` is Tervin's word for "no objection" and
-    /// is meaningless to the runtime, which would end the turn on being handed it —
+    /// Not what the client prints. `defer` here is Tervin's word for "no objection" and
+    /// not the runtime's `defer`, which parks the call and ends the turn in a `-p` run —
     /// so only a denial reaches the runtime, as a reason on stderr with exit 2.
     pub fn to_json(&self) -> Value {
         let (decision, reason) = match self {
@@ -586,8 +591,9 @@ pub fn run_hook_client(socket: &Path) -> i32 {
 
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
-        // Nothing to decide about. Exiting 1 is a non-blocking error, which leaves
-        // the runtime's own flow intact rather than blocking a call Tervin never saw.
+        // Nothing to decide about. Exit 1 is a hook failure: a runtime older than
+        // `FAIL_CLOSED_SINCE` carries on through its own flow, and one given
+        // `onFailure: "block"` blocks, which is how a gate that saw nothing should fail.
         eprintln!("{HOOK_STDERR_PREFIX}could not read the tool call from stdin.");
         return 1;
     }
@@ -651,12 +657,12 @@ pub fn run_hook_client(socket: &Path) -> i32 {
     // Silence is how this protocol spells "no opinion", and saying anything else
     // here is not the harmless no-op it looks like.
     //
-    // The runtime accepts `allow`, `deny` and `ask`. It does not accept `defer`, and
-    // on receiving one it **ends the turn on the spot** and reports success: no tool
-    // result, no continuation, the agent simply stops mid-task. Because Tervin gates
-    // every tool call, that fired on the *first* one, so every Thread died at its
-    // first action while the gate panel said it was protecting the session. Printing
-    // a decision that meant "carry on" was the thing stopping everything.
+    // The runtime's `defer` means "park this call": in a `-p` run it **ends the turn
+    // on the spot** with `stop_reason: "tool_deferred"` and reports success, leaving the
+    // call to be resumed later. Tervin printed `defer` to mean "carry on", and because
+    // it gates every tool call that fired on the *first* one, so every Thread died at
+    // its first action while the gate panel said it was protecting the session.
+    // Printing a decision that meant "carry on" was the thing stopping everything.
     //
     // Tervin only ever tightens. When Rules do not object there is nothing to say,
     // and the exit code alone says it.
@@ -703,46 +709,61 @@ mod tests {
     /// A separate module so `cargo test -- hold_budget` reaches it by name, the way this
     /// file's own header explains for `notification_policy`.
     mod hold_budget {
-        use super::super::{HOLD_BUDGET, HOOK_TIMEOUT_SECS};
+        use super::super::{hold_budget, hook_timeout_secs, HOLD_BUDGET};
+        use std::time::Duration;
+
+        /// Both runtimes: one that blocks a failed hook, and one that lets the call through.
+        const RUNTIMES: [bool; 2] = [true, false];
 
         #[test]
         fn tervin_lets_go_of_a_tool_call_before_the_agent_stops_waiting_for_it() {
-            // The whole invariant. The hook *client* gives up after `HOOK_TIMEOUT_SECS`
-            // and treats a hook that has not answered as a non-blocking error — which
-            // means the tool call proceeds. So a budget at or past that line is Tervin
-            // holding an action it can no longer affect, and then denying an attempt
-            // that already happened.
-            let client_gives_up = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS);
-            assert!(
-                HOLD_BUDGET < client_gives_up,
-                "Tervin would hold a tool call for {HOLD_BUDGET:?} while the agent stops \
-                 waiting after {client_gives_up:?}, so the tool would run and the gate \
-                 would still think it was deciding"
-            );
+            // The whole invariant, for a different reason on each runtime. The runtime
+            // gives up on the hook at its timeout. On an older one a hook that has not
+            // answered then is a non-blocking error and the tool runs, so a hold at or past
+            // that line is Tervin deciding about an attempt that already happened. On one
+            // that blocks, the call is refused either way, and holding past the line means
+            // the agent reads the runtime's "timed out" instead of Tervin's reason.
+            for fails_closed in RUNTIMES {
+                let runtime_gives_up = Duration::from_secs(hook_timeout_secs(fails_closed));
+                let hold = hold_budget(fails_closed);
+                assert!(
+                    hold < runtime_gives_up,
+                    "fails_closed={fails_closed}: Tervin would hold a tool call for {hold:?} \
+                     while the runtime stops waiting after {runtime_gives_up:?}"
+                );
+            }
         }
 
         #[test]
         fn the_margin_is_wide_enough_to_be_a_margin() {
-            // A budget one millisecond under the timeout satisfies the test above and is
+            // A hold one millisecond under the timeout satisfies the test above and is
             // still wrong: what has to fit in the difference is a socket round trip in
             // both directions and the client's own read. Half a second is the floor
             // below which this stops being a margin and becomes a coincidence.
-            let margin = std::time::Duration::from_secs(HOOK_TIMEOUT_SECS) - HOLD_BUDGET;
-            assert!(
-                margin >= std::time::Duration::from_millis(500),
-                "only {margin:?} is left for the round trip the answer still has to make"
-            );
+            for fails_closed in RUNTIMES {
+                let margin = Duration::from_secs(hook_timeout_secs(fails_closed))
+                    - hold_budget(fails_closed);
+                assert!(
+                    margin >= Duration::from_millis(500),
+                    "fails_closed={fails_closed}: only {margin:?} is left for the round trip"
+                );
+            }
         }
 
         #[test]
         fn a_person_already_looking_at_the_sheet_has_time_to_press_a_key() {
-            // The other direction. A budget of a few milliseconds would satisfy both
-            // tests above and hold nothing: the point of holding at all is that somebody
+            // The other direction. A hold of a few milliseconds would satisfy both tests
+            // above and hold nothing: the point of holding at all is that somebody
             // watching the approval sheet can answer and have it count.
-            assert!(
-                HOLD_BUDGET >= std::time::Duration::from_secs(2),
-                "{HOLD_BUDGET:?} is not long enough for anyone to answer in"
-            );
+            for fails_closed in RUNTIMES {
+                let hold = hold_budget(fails_closed);
+                assert!(
+                    hold >= Duration::from_secs(2),
+                    "fails_closed={fails_closed}: {hold:?} is not long enough to answer in"
+                );
+            }
+            // And the older runtime's hold is still the constant every other reader names.
+            assert_eq!(hold_budget(false), HOLD_BUDGET);
         }
     }
 
@@ -1343,6 +1364,100 @@ mod tests {
         // The denial is recorded, because a refusal that is not inspectable
         // afterwards is not an audit trail.
         assert_eq!(gate.denials().len(), 1, "the deny should be recorded once");
+    }
+
+    /// Holds every call for a person and nobody answers, recording the hold it was given.
+    struct NobodyAnswers {
+        waited: parking_lot::Mutex<Vec<Option<std::time::Duration>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl PermissionArbiter for NobodyAnswers {
+        async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+            self.waited.lock().push(request.wait);
+            ArbiterDecision::Unanswered {
+                reason: "this needs a person.".into(),
+            }
+        }
+    }
+
+    /// The shipping handler, held for a person who never answers, over the real socket
+    /// and the real client.
+    ///
+    /// An expired hold is a refusal the agent can read and never a pass: the agent is
+    /// told nobody answered and that the request is still waiting, and it hears that from
+    /// Tervin before the runtime's own timeout speaks.
+    #[tokio::test]
+    async fn a_hold_that_expires_is_a_denial_the_agent_can_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let thread_id = ThreadId::new();
+        let arbiter = Arc::new(NobodyAnswers {
+            waited: parking_lot::Mutex::new(Vec::new()),
+        });
+        let handler = Arc::new(
+            ArbiterHandler::new(arbiter.clone(), thread_id.clone()).holding(hold_budget(true)),
+        );
+        let gate = start_gate(
+            dir.path(),
+            &thread_id,
+            Path::new("/Apps/Tervin"),
+            handler,
+            true,
+        )
+        .await
+        .unwrap();
+
+        let payload = r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push --force"},"cwd":"/tmp"}"#;
+        let (code, out, err) = run_client_capturing(gate.socket_path(), payload).await;
+
+        assert_eq!(code, 2, "an expired hold must block the call: {err}");
+        assert!(
+            err.contains("not answered in time") && err.contains("still waiting"),
+            "the agent must be told nobody answered and that the request waits: {err}"
+        );
+        assert!(out.trim().is_empty(), "nothing but the refusal: {out:?}");
+        // The arbiter was asked to hold for the runtime's own hold, which is what puts
+        // the reason in front of the agent before the runtime's timeout does.
+        assert_eq!(*arbiter.waited.lock(), vec![Some(hold_budget(true))]);
+        assert_eq!(gate.denials(), vec!["git push --force"]);
+    }
+
+    /// Hook stdin recorded from Claude Code 2.1.325, read the way the gate reads it.
+    ///
+    /// Recorded without a model turn (research R13), so only the events that fire before
+    /// one are here. `cwd` is the field this matters for: the gate hands it to the
+    /// arbiter as the directory a command runs in, and a payload whose `cwd` parsed as ""
+    /// would be classified against the wrong place without any error.
+    #[test]
+    fn every_hook_payload_recorded_from_claude_code_reads_its_event_session_and_directory() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-hooks");
+        let mut read = Vec::new();
+        for entry in std::fs::read_dir(&dir).expect("the recorded payloads") {
+            let path = entry.unwrap().path();
+            let event = path.file_stem().unwrap().to_string_lossy().to_string();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let request: HookRequest = serde_json::from_str(&text)
+                .unwrap_or_else(|e| panic!("{event} did not parse: {e}"));
+            assert_eq!(request.hook_event_name, event, "{}", path.display());
+            assert!(!request.session_id.is_empty(), "{event}: no session id");
+            assert!(
+                request.cwd.starts_with("<probe>/"),
+                "{event}: the directory was not read: {:?}",
+                request.cwd
+            );
+            read.push(event);
+        }
+        read.sort();
+        assert_eq!(
+            read,
+            [
+                "SessionEnd",
+                "SessionStart",
+                "UserPromptSubmit",
+                "WorktreeCreate"
+            ],
+            "a recording was added or lost without this list saying so"
+        );
     }
 
     /// Several calls at once, because an agent does not wait its turn.
