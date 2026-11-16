@@ -1423,7 +1423,11 @@ pub async fn give_verdict(
         .is_some_and(|(session, _)| session_can_continue(session.as_ref()));
     // A closed protocol stream can make an adapter unable to continue before its
     // process exits. Ready for agent must not release that process's launch claim.
-    if verdict == Verdict::Approve || (verdict == Verdict::SendBack && !thread_live) {
+    // Reject stops here too, so its cleanup is confirmed before the check below and
+    // before anything is recorded; one that cannot be confirmed records nothing.
+    if matches!(verdict, Verdict::Approve | Verdict::Reject)
+        || (verdict == Verdict::SendBack && !thread_live)
+    {
         if let (Some((session, _)), Some(thread)) = (&live, &task.thread_id) {
             // Stopped with its cleanup confirmed, so its record, if a container launch
             // left one, goes before the check below reads the records.
@@ -1513,12 +1517,9 @@ pub async fn give_verdict(
                     return Err(CommandError::new("verdict_prompt", format!("Send back is recorded and the Task is in progress, but the Thread did not accept the note as its next prompt: {error}. Open the Thread to send it explicitly; do not repeat the verdict.")));
                 }
             }
-            Verdict::SendBack => {}
-            Verdict::Reject => {
-                session.shutdown_and_wait().await.map_err(|e| CommandError::new("verdict_stop", format!("Reject is recorded and the worktree is kept, but the Thread could not be stopped: {e}")))?;
-                remove_verdict_thread(&host, &task, &session);
-            }
-            Verdict::Approve => {}
+            // Each stopped before the decision; a Send back without a live Thread delivers
+            // nothing.
+            Verdict::SendBack | Verdict::Reject | Verdict::Approve => {}
         }
     }
     Ok(decided)

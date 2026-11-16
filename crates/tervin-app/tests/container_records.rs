@@ -853,3 +853,34 @@ async fn a_removal_that_fails_once_is_retried_by_the_reaper_and_recovered_withou
         .expect("approved");
     assert_eq!(approved.status, TaskStatus::Done);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reject_stops_a_live_container_session_and_confirms_its_cleanup_before_it_is_recorded() {
+    // The review's input: a container Task in Review with its session live, then Reject.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let Some((session, record, _events)) = container_session(&f, &task).await else {
+        return;
+    };
+    let rejected = verdict(&f, &task, Verdict::Reject).await.expect("rejected");
+    assert_eq!(rejected.status, TaskStatus::Cancelled);
+    assert!(!session.is_running());
+    assert!(removal_asked(&f, &task));
+    assert!(!record.exists());
+    assert!(!f
+        .threads
+        .read()
+        .contains_key(task.thread_id.as_ref().unwrap()));
+
+    // When the cleanup cannot be confirmed, Reject keeps its refusal and records nothing.
+    let other = f.launched();
+    let (_session, record, _events) = container_session(&f, &other).await.expect("python");
+    f.docker_down(true);
+    let refused = verdict(&f, &other, Verdict::Reject)
+        .await
+        .expect_err("a Reject was recorded over an unconfirmed container");
+    assert!(refused.contains("no verdict was recorded"), "{refused}");
+    assert_eq!(f.now(&other).status, TaskStatus::InReview);
+    assert!(record.exists());
+    assert!(f.board.verdicts(&other.id).unwrap().is_empty());
+}
