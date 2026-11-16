@@ -479,8 +479,8 @@ process, opens no pipe and alters no file, and `no_route_here_writes_or_runs_any
 on every build, scanning the shipped half of `workspace_dir.rs`, `workflow.rs` and `notebook.rs`
 for a write route or a process route. Nothing writes *to* `.tervin/` on its own either: a product
 that edited a committed file behind you would turn a reviewable artefact into one with two authors.
-The one write is a notebook you save, described under [the files Tervin writes for
-you](#the-files-tervin-writes-for-you).
+The two writes are a notebook you save and a Spec you save, both described under [the files
+Tervin writes for you](#the-files-tervin-writes-for-you).
 
 **Consent is recorded over a digest of the bytes you were shown, not as a flag on the
 directory.** `Workspace::digest` is a SHA-256 over each member's name and its own content, or for
@@ -518,56 +518,60 @@ gaps below.
 
 ### The files Tervin writes for you
 
-Three commands replace a file somebody is editing: a project file from the file panel, an agent's
-plan file, and a notebook under `.tervin/notebooks/`. Each resolves the destination before
-deciding, writes a new file beside it and renames that into place, and does both relative to a
-directory it holds open and has asked the kernel the location of, in `replace_beside` in
-`crates/tervin-app/src/commands.rs`. A plan is read and saved only inside the place its recorded
-path names, which is the open project, that Thread's own worktree or the plans directory of the
-agent that wrote it, so one agent's record cannot reach into another's plans directory: the one
-directory the path names is the one it must resolve inside, and no broader one is tried instead.
-A plan is read the way it is written, through its directory held open and asked where it is, and
-a file that has become a link is not followed. A notebook's missing directories, `.tervin`
-itself included, are made one name at a time below the held project directory, never by path.
-Each one is recorded with its device and inode as soon as it is made, and is opened to go on
-only while it still has them; one whose device and inode cannot be read is not opened, and the
-walk is refused there. If the walk is refused at any point, the notebook's own name being a link
-included, or any directory it holds, not only the last, is found outside the project's `.tervin/`
-when its location is sampled at the end, the save is refused and the directories that walk made
-are removed, deepest first, by name while empty and only where the name still has the recorded
-identity.
+Four commands replace a file somebody is editing: a project file from the file panel, an agent's
+plan file, a notebook under `.tervin/notebooks/`, and a Spec under `.tervin/specs/`. Each resolves
+the destination before deciding, writes a new file beside it and renames that into place, and does
+both relative to a directory it holds open and has asked the kernel the location of, in
+`replace_beside` in `crates/tervin-app/src/commands.rs`. These are the saves of text somebody edited
+in Tervin, and not every write of project text: an agent's file write over ACP does not go through
+this. A plan is read and saved only inside the place its recorded path names, which is the open
+project, that Thread's own worktree or the plans directory of the agent that wrote it, so one
+agent's record cannot reach into another's plans directory: the one directory the path names is the
+one it must resolve inside, and no broader one is tried instead. A plan is read the way it is
+written, through its directory held open and asked where it is, and a file that has become a link is
+not followed. A Spec is written only into this project's own `.tervin/specs`, and may be written
+where no file is, which restores a Spec whose file was deleted; its approval is taken off before the
+write, and a write refused after that leaves the Spec unapproved rather than restoring the approval.
+A notebook's or a Spec's missing directories, `.tervin` itself included, are made one name at a time
+below the held project directory, never by path, by the same walk. Each one is recorded with its
+device and inode as soon as it is made, and is opened to go on only while it still has them; one
+whose device and inode cannot be read is not opened, and the walk is refused there. If the walk is
+refused at any point, the file's own name being a link included, or any directory it holds, not only
+the last, is found outside the project's `.tervin/` when its location is sampled at the end, the
+save is refused and the directories that walk made are removed, deepest first, by name while empty
+and only where the name still has the recorded identity.
 
-**A refused notebook save can still leave a directory behind, and says so.** One that cannot be
-removed, one whose identity could not be read, and one renamed away so that its name holds
+**A refused notebook or Spec save can still leave a directory behind, and says so.** One that cannot
+be removed, one whose identity could not be read, and one renamed away so that its name holds
 something else are each left in place and named in the refusal, at the name it was checked under,
 with the reason; a directory renamed away is not searched for. The identity check and the removal
 are two calls, because no call removes a directory by inode, so a process that swaps another empty
 directory in between them gets that one removed instead, and a swap between making a directory and
-recording its identity has the same effect. Only an empty directory can be removed that way, one
-for each removal attempted, and the directory Tervin made then survives wherever it was moved. So
-a removal is reported as the empty directory removed at a name, with the warning that the
-directory Tervin made there may still exist elsewhere, and never as proof that it is gone. A save
-whose directories were made inside `.tervin/` and whose file then fails to write keeps those
-directories, empty and inside `.tervin/`.
+recording its identity has the same effect. Only an empty directory can be removed that way, one for
+each removal attempted, and the directory Tervin made then survives wherever it was moved. So a
+removal is reported as the empty directory removed at a name, with the warning that the directory
+Tervin made there may still exist elsewhere, and never as proof that it is gone. A save whose
+directories were made inside `.tervin/` and whose file then fails to write keeps those directories,
+empty and inside `.tervin/`.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
 swapped in for a directory between the check and the write. It does not hold against a process
-running as you that renames the held directory itself out of the project while a save is in
-flight. Tervin samples the directory's location once more after the rename, and a directory moved
-out and back between the two samples is not detected: that save reports success. If the second
-sample finds it outside, Tervin attempts to unlink the destination name there and refuses, saying
-so, reporting any error from the unlink, and saying whether a file already had the name, since by
-then the rename has replaced it. The unlink is by name, so a process that renamed the new file
-first keeps it. That is detection after the fact, and such a process could already write to both
-places. The notebook walk's check before that write has a gap of its own: the locations of the
-directories it holds are sampled separately, one after another, so an ancestor such as `.tervin`
-can be moved out of the project for good after its final sample, with no move back, while a
-directory below it is moved into a replacement before its own sample. Every sample then passes and
-the save reports success. So a successful notebook save does not establish that every directory it
-held was inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included,
-can be left outside the project by a save that reports success and names nothing it left. The
-confined write is built for macOS and Linux; on any other platform the save is refused rather than
-made by path, and Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
+running as you that renames the held directory itself out of the project while a save is in flight.
+Tervin samples the directory's location once more after the rename, and a directory moved out and
+back between the two samples is not detected: that save reports success. If the second sample finds
+it outside, Tervin attempts to unlink the destination name there and refuses, saying so, reporting
+any error from the unlink, and saying whether a file already had the name, since by then the rename
+has replaced it. The unlink is by name, so a process that renamed the new file first keeps it. That
+is detection after the fact, and such a process could already write to both places. The walk's check
+before a notebook's or a Spec's write has a gap of its own: the locations of the directories it
+holds are sampled separately, one after another, so an ancestor such as `.tervin` can be moved out
+of the project for good after its final sample, with no move back, while a directory below it is
+moved into a replacement before its own sample. Every sample then passes and the save reports
+success. So a successful notebook or Spec save does not establish that every directory it held was
+inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included, can be left
+outside the project by a save that reports success and names nothing it left. The confined write is
+built for macOS and Linux; on any other platform the save is refused rather than made by path, and
+Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 

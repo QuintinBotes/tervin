@@ -7192,10 +7192,14 @@ pub fn write_project_text(
 ///
 /// Beside it, so the rename cannot cross a filesystem and quietly become a copy. The
 /// temporary name is [`crate::work::temp_path`]'s and the open is exclusive, for the
-/// reason [`crate::work::replace_file`] gives: a name derived from the target's was one
-/// a repository could commit a symlink at, and writing through it put the user's save
-/// into whatever file the link chose. `permissions` are set on the open handle, so they
-/// reach the file this call created and nothing a path could be swapped for.
+/// reason that function gives: a name derived from the target's was one a repository
+/// could commit a symlink at, and writing through it put the user's save into whatever
+/// file the link chose. `permissions` are set on the open handle, so they reach the file
+/// this call created and nothing a path could be swapped for.
+///
+/// Four saves of project text come here: a project file, a plan, a notebook and a Spec.
+/// The destination need not exist, since a Spec save restores a deleted file: nothing
+/// here opens or reads it, and the rename makes it.
 ///
 /// **The directory is held, and asked where it is.** An exclusive create protects the
 /// last name in a path and none of the ones before it: between the caller's check and
@@ -9921,6 +9925,13 @@ pub(crate) struct Saving {
 pub(crate) const NOTEBOOK_SAVE: Saving = Saving {
     code: "notebook_not_written",
     what: "a notebook",
+};
+
+/// A Spec's file under `.tervin/specs/`, saved by `crate::work::save_spec_text`, whose
+/// other refusals to write already carry `write_failed`.
+pub(crate) const SPEC_SAVE: Saving = Saving {
+    code: "write_failed",
+    what: "a Spec",
 };
 
 /// Make the directory `target` goes in, under the project's `.tervin/`, refusing a link

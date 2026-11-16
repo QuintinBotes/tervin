@@ -1453,21 +1453,29 @@ confinement the slug allowlist was there to provide. And the listing declined to
 file, correctly, while the read path parsed the same file in full on selection with no size check
 and no regular-file check at all.
 
-So the checks are by path rather than by command. `specs_dir` walks `.tervin` and then
-`.tervin/specs` and requires each to be a real directory, with `create_dir` rather than
-`create_dir_all` so no level is made without being checked; missing is not a failure, because most
-repositories have no `.tervin/specs`. `read_snapshot` is ruling R19 and is the only reader:
-`symlink_metadata`, a regular-file check, `MAX_MEMBER_BYTES` read from the entry rather than from
-the bytes, and then exactly one read, from which the parsed sections, the editor's text and the
-digest are all derived, because two reads of a file somebody is editing are two documents. The
-temporary file has two defences and they are separate functions so that each can be exercised:
-`temp_path` mints a name carrying a fresh uuid, so a planted link is never the path a save
-touches and two windows never race on one name, and `replace_file` opens it with `create_new`,
-which is `O_CREAT | O_EXCL` and refuses an existing path, a symlink included, whatever chose that
-path. The second is the guarantee; the first is a convenience, because a property of a name holds
-only while the name stays unguessable. They were one function until a review measured what that
-cost: `create_new` could be deleted and the whole crate stayed green, since the only test aimed at
-the hole aims at a name the uuid means the save never touches.
+So the checks are by path rather than by command. On the routes that read, `specs_dir` walks
+`.tervin` and then `.tervin/specs` and requires each to be a real directory; missing is not a
+failure, because most repositories have no `.tervin/specs`, and nothing is made there. The save
+does not look by path and then write by path, which is what it did until spec 037's T034: a
+directory checked by name can be renamed away and a link left in its place before the `mkdir` or
+the rename that follows the check. It reaches `.tervin/specs` through the notebook's walk,
+`tervin_directory_inside_after` in `commands.rs`, one name at a time below the held project
+directory and made there if missing, and writes through `replace_beside`, which holds the
+directory, asks the kernel where it is and accepts only this project's `.tervin/specs`. It is the
+fourth save of project text through that helper, beside the project file, the plan and the
+notebook. `read_snapshot` is ruling R19 and is the only reader: `symlink_metadata`, a regular-file
+check, `MAX_MEMBER_BYTES` read from the entry rather than from the bytes, and then exactly one read,
+from which the parsed sections, the editor's text and the digest are all derived, because two reads
+of a file somebody is editing are two documents. The temporary file has two defences and they are
+separate so that each can be exercised: `temp_path` mints a name carrying a fresh uuid, so a
+planted link is never the path a save touches and two windows never race on one name, and
+`replace_beside` creates it with `O_CREAT | O_EXCL | O_NOFOLLOW` relative to the held directory,
+refusing an existing name, a symlink included, whatever chose it. The second is the guarantee; the
+first is a convenience, because a property of a name holds only while the name stays unguessable.
+They were one function until a review measured what that cost: the exclusive create could be
+deleted and the whole crate stayed green, since the only test aimed at the hole aimed at a name the
+uuid means the save never touches. `replace_beside`'s test seam is handed the temporary name for
+that reason, and the test plants its link there.
 
 **A Spec is identified by its project root and its slug, never by the id in its frontmatter**,
 which is ruling R16. `paths::board_db()` is one file for the whole machine, so a row found by slug
