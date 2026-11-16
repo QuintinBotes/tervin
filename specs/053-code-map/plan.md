@@ -197,8 +197,13 @@ project, and says "HEAD not observed in this window" when there is none. A `grap
   placement is the launch directory, possibly a subdirectory, and adds nothing: its paths are already
   under the map root or under neither. A Thread launched after the map was read places its paths as soon
   as it is on the window (round 1, finding 7); a Thread with no recorded placement (an observed session,
-  one from before a restart) has no alias and the inspector says so. Paths are compared as recorded,
-  without resolving symlinks, which can only leave a path outside (T012 states the limit). HEAD for a graph
+  one from before a restart) has no alias and the inspector says so. **Placement is by the path the
+  agent used, as recorded** (review round 3, finding 1): the window resolves no symlink, so a link inside
+  the project credits the node the link sits under (`crates/rules-engine/core-src` linking to
+  `../tervin-core/src` puts a read of `…/core-src/ids.rs` on `rules-engine`), a link to a target outside
+  the project is placed by its inside-looking path, and a project root opened through a symlink does not
+  match git's resolved `worktree.repo`, which leaves those worktree paths outside. None is detected; the
+  inspector says "placed by the path the agent used" wherever it draws an overlay entry (T012). HEAD for a graph
   file is the store's `gitStatus.head_sha` when `gitStatus.root` is the project root. It calls neither
   `threadWorktrees` nor `gitBranches` nor `gitStatus`. Dropped when `environment.project_root` changes.
 - `ui/src/design/tervin/CodeMap.tsx`: the offer, the header, the breadcrumb and the inspector, from stock

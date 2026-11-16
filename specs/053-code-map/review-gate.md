@@ -5,8 +5,10 @@ command to the IPC surface in `tervin-app`, which CLAUDE.md gates behind a writt
 Codex review. The command also starts a process and reads files a cloned repository supplies, so the
 review is asked to check those as well as the surface.
 
-**Status: reviewed twice; GO for T007, T008, T010, T013 to T016, T023 and T024; T012 and T026 amended
-and sent to round 3.** Round 1 (T003) ran on 2026-11-16 against `5f4d4e1` and is recorded unedited in
+**Status: reviewed three times; GO for T007, T008, T010, T013 to T016, T023 and T024; T012 and T026
+amended again after round 3 and sent to round 4 (T028, with
+`docs/superpowers/plans/2026-11-16-graphs-review-brief-round4.txt`).** Round 3's verdicts and answers are
+under "Round 3" and "Round 3 findings and answers" at the end of this file. Round 1 (T003) ran on 2026-11-16 against `5f4d4e1` and is recorded unedited in
 `docs/superpowers/plans/2026-11-16-graphs-review-round1.md`: the Cargo invocation holds within the stated
 trust boundary, and eight findings stand against the rest of the path. This file was amended the same day
 to answer each of them ("Round 1 findings and answers"). Round 2 (T022) ran against `58504f3` and is
@@ -54,7 +56,10 @@ scanning one file (T010, T026): a planted `git` and `$SHELL` that write a mark, 
 `core.fsmonitor` and a clean filter that write a mark, every arm read, and afterwards no mark and
 `binaries::login_path_is_resolved()` still false in that test's own process. That test finds cargo and
 git without any lookup that probes, builds its git fixture before the marks are armed, and asserts the
-cache cold and the marks absent immediately before the readers (round 2, finding 2; T026).
+cache cold and the marks absent immediately before the readers (round 2, finding 2; T026). Its git runs
+by an absolute path in a cleared environment that admits none of the person's git configuration, and the
+marking `git` forwards to it, so the repository's fsmonitor and filter can mark at all (round 3,
+findings 2 and 4).
 
 ## The cargo arm: what runs
 
@@ -219,11 +224,37 @@ clear the whole design, which waits on round 3 for the two tasks below.
 
 | # | Finding (round 2, 2026-11-16) | Answer | Where it is held |
 |---|---|---|---|
-| 1 (P2) | Placement directories are not interchangeable project roots. A `shared` placement records the launch directory, which may be a subdirectory (`place_thread`, `commands.rs:3926`; `useComposer.ts:782`), so the deepest-root rule placed `/repo/crates/rules-engine/src/policy.rs` at `src/policy.rs` and missed its crate; and a Thread of project A kept in the window after a switch to B placed `/A/src/main.ts` at B's `src/main.ts` | One root, the map's own. A `shared` placement adds nothing: its paths are under the map root or under neither, so a subdirectory launch keeps its offset and another project falls outside. An `isolated` placement adds one alias from its recorded provenance: a path under `worktree.path` is translated to the same position under `worktree.repo` and then placed against the map root, so a project opened below its repository root keeps its offset, and a worktree of another repository places nothing. No git call; paths compared as recorded, which can only leave a path outside | T012, rewritten, with `a_shared_thread_launched_in_a_subdirectory_keeps_its_place_under_the_map_root`, `a_thread_from_another_project_kept_in_the_window_places_nothing_on_this_map`, `a_project_opened_below_its_repository_root_places_worktree_paths_by_the_same_offset`, `a_worktree_alias_is_admitted_only_from_a_recorded_isolated_placement`; plan, "The window"; FR-011 |
+| 1 (P2) | Placement directories are not interchangeable project roots. A `shared` placement records the launch directory, which may be a subdirectory (`place_thread`, `commands.rs:3926`; `useComposer.ts:782`), so the deepest-root rule placed `/repo/crates/rules-engine/src/policy.rs` at `src/policy.rs` and missed its crate; and a Thread of project A kept in the window after a switch to B placed `/A/src/main.ts` at B's `src/main.ts` | One root, the map's own. A `shared` placement adds nothing: its paths are under the map root or under neither, so a subdirectory launch keeps its offset and another project falls outside. An `isolated` placement adds one alias from its recorded provenance: a path under `worktree.path` is translated to the same position under `worktree.repo` and then placed against the map root, so a project opened below its repository root keeps its offset, and a worktree of another repository places nothing. No git call; paths compared as recorded, which can only leave a path outside [withdrawn in round 3, finding 1: a symlink can also place a path on the wrong node; the limit as it now stands is in "Round 3 findings and answers"] | T012, rewritten, with `a_shared_thread_launched_in_a_subdirectory_keeps_its_place_under_the_map_root`, `a_thread_from_another_project_kept_in_the_window_places_nothing_on_this_map`, `a_project_opened_below_its_repository_root_places_worktree_paths_by_the_same_offset`, `a_worktree_alias_is_admitted_only_from_a_recorded_isolated_placement`; plan, "The window"; FR-011 |
 | 2 (P2) | T026's bootstrap warms the cache it asserts is cold: the general rule had it find cargo with `binaries::locate`, which runs `login_search_path()` before the inherited PATH and stores the answer, so a correct implementation would fail `login_path_is_resolved() == false` | T026 is exempt from the general rule and never calls `locate`, `which`, `spawn_name` or `search_dirs`. Cargo's path is the `CARGO` variable `cargo test` sets, git's is `resolve_in` over the inherited PATH (pure, no cache); the git fixture is built with that git, with no configuration of the person's, before the marks are armed; the marks directory empty and the cache cold are asserted immediately before the readers, so a setup that marked or warmed it fails as a precondition rather than as the path; the deliberate bad-helper variant stays as the negative control, failing on both marks and the cache | T026, rewritten; the exemption at the top of `tasks.md` |
 
 ## Round 3
 
 T027: a design and correctness review of T012's roots and T026's proof alone, with
-`docs/superpowers/plans/2026-11-16-graphs-review-brief-round3.txt`. Not yet run. T012 and T026 are not
+`docs/superpowers/plans/2026-11-16-graphs-review-brief-round3.txt`. Run on 2026-11-16 against `bf19385`
+and recorded unedited in `docs/superpowers/plans/2026-11-16-graphs-review-round3.md` (9077ecb).
+**NO-GO for T012 and for T026, each on narrow points.** For T012 the reviewer found that the shared
+subdirectory launch, Threads of another project, the repository offset and the admission of aliases
+from recorded `isolated` placements alone all hold, and that the first three named tests distinguish
+the round-2 design; the stated symlink limit does not hold, and the fourth test does not exercise the
+admission it is named for. For T026 the bootstrap reaches no probe, the before-and-after assertions are
+coherent within one process, the negative control fails both conditions, and the `CARGO` bootstrap still
+exercises the production lookup; the fixture's git is not isolated from the person's configuration, a
+relative git path is possible, and the marking `git` has to forward for the fsmonitor and filter marks
+to be exercised. The reviewer found no architectural change needed. T012 and T026 are not built before
+round 4's answer is written here.
+
+## Round 3 findings and answers
+
+| # | Finding (round 3, 2026-11-16) | Answer | Where it is held |
+|---|---|---|---|
+| 1 (P2) | The stated limit, "paths compared as recorded can only leave a path outside", is false: with `/repo/crates/rules-engine/core-src` a symlink to `../tervin-core/src`, a recorded read of `/repo/crates/rules-engine/core-src/ids.rs` lands on `rules-engine`; a link to a target outside the repository keeps an inside-looking path | The guarantee is withdrawn rather than strengthened, because the stronger one needs filesystem evidence a pure function in the window does not have. **The limit as it now stands: placement is by the path the agent used, as the event recorded it.** A symlink inside the project credits the node the link sits under; a link to a target outside is placed by its inside-looking path; a project root opened through a symlink does not match git's resolved `worktree.repo` and leaves that Thread's worktree paths outside. None is detected. The inspector says "placed by the path the agent used" wherever it draws an overlay entry, and the comment in `codemap.ts` states the limit in these terms | T012's stated limit, rewritten, and its new test `the_inspector_says_each_file_is_placed_by_the_path_the_agent_used`; `plan.md`, "The window"; the round-2 row above, marked withdrawn |
+| 2 (P2) | T026's fixture git leaves the person's configuration active: an inherited `XDG_CONFIG_HOME` whose `git/config` sets `core.fsmonitor` can mark during `git add`, before the test configures its own monitor, and inherited `GIT_CONFIG_COUNT` entries can disable the planted monitor and filter | Every fixture git `Command` calls `env_clear()` and sets exactly `PATH`, `HOME` and `XDG_CONFIG_HOME` (the temporary directory), `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and the four author and committer variables; no `GIT_CONFIG_*`, `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_TEMPLATE_DIR` or `GIT_CEILING_DIRECTORIES` is inherited, and `git init --template=` copies no template. The marking `git` forwards under the same list, so the negative control's real git is isolated too. The precondition assertions stay | T026, step 2 and step 3 |
+| 3 (P3) | T012's fourth test does not test the changed admission: an unrecorded `/wt/unrecorded/...` path is outside under both designs, and `placePath` handed an alias list built by hand cannot show that shared placements were excluded when the list was built | The test goes through the derivation from Threads: a recorded `shared` placement at `/wt/t1` does not translate (the round-2 design places its read at `src/x.rs` and fails), a recorded `isolated` placement translates through `repo`, an absent placement does not translate, and the unrecorded directory is kept | T012, `a_worktree_alias_is_admitted_only_from_a_recorded_isolated_placement` |
+| 4 (P3) | `resolve_in` can answer a relative path: an inherited PATH `tools:/usr/bin` with `tools/git` answers `tools/git`, which a child started in the temporary project would look for in the wrong place | The test reads its original cwd first, never calls `set_current_dir`, joins a relative answer to the original cwd at once and requires the join to name an executable file, and returns early, saying why, when it cannot | T026, step 1 |
+| Item d | The negative control's fsmonitor mark needs the marking `git` to forward to the real one | The marking `git` writes its mark and then `exec`s the real git by its absolute path, under step 2's environment | T026, step 3, and its negative control |
+
+## Round 4
+
+T028: a design and correctness review of T012 and T026 as amended above, alone, with
+`docs/superpowers/plans/2026-11-16-graphs-review-brief-round4.txt`. Not yet run. T012 and T026 are not
 built before its answer is written here.

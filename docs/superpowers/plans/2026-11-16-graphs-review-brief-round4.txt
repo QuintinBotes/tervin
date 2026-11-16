@@ -1,0 +1,51 @@
+You are reviewing, read-only, two amended tasks of a design in the repository in the current directory.
+Change no file. Tervin is a terminal workspace for the owner's own machine. Spec 053 draws a map of how a
+project's code fits together, read from sources that already know its structure, with an overlay of which
+files this window's agents read or changed. Nothing may leave the machine, nothing may run when a view
+opens, and a file in the repository is data that never chooses what runs. This is round 4 of a design and
+correctness review written by the project's owner. Read CLAUDE.md first.
+
+Round 3 is recorded in docs/superpowers/plans/2026-11-16-graphs-review-round3.md. It returned NO-GO for
+T012 and T026 on narrow points and named exactly what had to change. This round checks those changes and
+nothing else. Every other task, spec 010, and the parts of T012 and T026 round 3 found to hold are not
+under review, unless a change made for this round undoes one of them.
+
+Read specs/053-code-map/review-gate.md, "Round 3" and "Round 3 findings and answers", then T012 and T026
+in specs/053-code-map/tasks.md as they now stand (and the exemption paragraph at the top of that file),
+and the paragraph on `useCodeMap.ts` under "The window" in specs/053-code-map/plan.md. The code they rest
+on: ui/src/surfaces/graph/codemap.ts (`placePath`, `overlayFor`), `ThreadPlacement` and `ThreadWorktree`
+in ui/src/lib/api.ts, `place_thread` in crates/tervin-app/src/commands.rs, and
+crates/tervin-core/src/binaries.rs (`resolve_in`, `login_search_path`, `login_path_is_resolved`). The
+branch is spec-053-graphs.
+
+1. T012, the overlay's placement.
+   a. The stated limit now reads: placement is by the path the agent used, as recorded; a symlink inside
+      the project can credit the node the link sits under, a link to a target outside the project is
+      placed by its inside-looking path, and a project root opened through a symlink leaves that
+      Thread's worktree paths outside. Is that statement accurate and complete for a placement made from
+      recorded paths with no filesystem access? Is there an input it misdescribes?
+   b. The inspector says "placed by the path the agent used" wherever it draws an overlay entry. Is that
+      enough to keep the overlay from claiming more than it knows, given the limit in (a)?
+   c. The fourth placement test, `a_worktree_alias_is_admitted_only_from_a_recorded_isolated_placement`,
+      now goes through the derivation from Threads: a recorded shared `/wt/t1` does not translate, a
+      recorded isolated placement translates through `repo`, an absent placement does not translate,
+      and the unrecorded `/wt/unrecorded` case is kept. Would it fail against the round-2 design (the
+      deepest of the project root and every placement path) and pass against the amended one?
+
+2. T026, the execution test.
+   a. The fixture git runs with `env_clear()` and an explicit list: PATH, HOME and XDG_CONFIG_HOME at
+      the temporary directory, GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=/dev/null, author and committer
+      identity, and `git init --template=`. Can any configuration, hook, template or monitor of the
+      person's still reach a fixture git command, or disable the planted monitor and filter?
+   b. The git path: the original cwd is read first, `set_current_dir` is never called, a relative
+      `resolve_in` answer is joined to the original cwd and must name an executable file, and the test
+      returns early otherwise. Does this close the relative-path case?
+   c. The marking `git` writes its mark and then `exec`s the real git by its absolute path under the
+      same environment list. Does that make the negative control's fsmonitor and clean-filter marks
+      reachable, and does it keep the person's configuration out of the negative control's git?
+   d. Does any of these changes reach `login_search_path`, warm `binaries`' cache, or write a mark
+      before the precondition assertions, so that a correct implementation would fail them?
+
+For each item: HOLDS (with the line that shows it) or DOES NOT HOLD (with a concrete input). Then any new
+findings, ranked. A new P1 or P2 needs a concrete input that shows it, as round 3's did; anything without
+one is P3. Then GO or NO-GO for T012 and for T026, and for each NO-GO exactly what must change.
