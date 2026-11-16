@@ -32,6 +32,7 @@
 @source "../surfaces/history/PromptsAbout.tsx";
 @source "../surfaces/history/HistorySurface.tsx";
 @source "../surfaces/diagnostics/DebugSurface.tsx";
+@source "../surfaces/usage/UsageSurface.tsx";
 @source "../surfaces/board/BoardSurface.tsx";
 @source "../surfaces/agents/AgentsSurface.tsx";
 @source "../main.tsx";

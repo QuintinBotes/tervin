@@ -2329,6 +2329,46 @@ export const STRINGS = {
   "diagnostics.tasks": "Background work",
   "diagnostics.tasks.running": "{n} running",
   "diagnostics.tasks.none": "Nothing has run in the background this session.",
+  // Usage (spec 011): what was recorded or reported, and never a rate, a share of nothing
+  // or a projection. Tokens are per turn, which is what a runtime reports.
+  "usage.note": "Recorded and reported figures only. Nothing here is estimated.",
+  "usage.agents": "Agents in this window",
+  "usage.agents.about":
+    "Tokens and money as each runtime reported them, for the Threads this window holds. A Thread from an earlier launch is counted once its timeline is opened.",
+  "usage.column.agent": "Agent",
+  "usage.column.tokens": "Tokens reported",
+  "usage.column.turns": "Turns",
+  "usage.column.lastTurn": "Last turn",
+  "usage.column.cost": "Cost",
+  "usage.cell.noTokens": "no tokens reported",
+  "usage.cell.noCost": "no cost reported",
+  "usage.turns": "{n, plural, one {# turn} other {# turns}} seen in this window",
+  "usage.turns.kept": "the last {n} turns this window saw; older ones are not kept",
+  "usage.turns.none": "no turn seen in this window",
+  "usage.lastTurn": "{n, plural, one {# token} other {# tokens}} at {time}",
+  "usage.lastTurn.untimed": "{n, plural, one {# token} other {# tokens}}, at a time that did not parse",
+  "usage.cost.none": "No agent in this window has reported a cost. Most runtimes report tokens and no price.",
+  "usage.cost.some":
+    "{usd} reported by {priced} of {agents, plural, one {# agent} other {# agents}} in this window. The rest reported tokens and no price.",
+  "usage.cost.all": "{usd} reported by {agents, plural, one {the one agent} other {all # agents}} in this window.",
+  "usage.gates": "Gate results",
+  "usage.gates.all":
+    "{n, plural, one {The one run} other {All # runs}} in this machine's ledger, by what stood between each and running.",
+  "usage.gates.newest":
+    "The newest {n} runs in this machine's ledger, by what stood between each and running. Older runs are in History.",
+  "usage.gates.count": "{count} of {n}",
+  "usage.gates.reading": "Reading the ledger…",
+  "usage.notDrawn": "Not drawn yet",
+  "usage.notDrawn.days": "Cost and tokens per day, and anything from an earlier launch",
+  "usage.notDrawn.days.why":
+    "This window keeps only the turns it saw arrive, and no command reads the stored usage reports back by day.",
+  "usage.notDrawn.verdicts": "Verdict outcomes",
+  "usage.notDrawn.verdicts.why":
+    "Verdicts are stored on the board one Task at a time, and no command reads them across Tasks.",
+  "usage.notDrawn.waits": "How long approvals waited",
+  "usage.notDrawn.waits.why":
+    "Requests and their answers are stored as Thread events, and no command pairs them.",
+  "usage.notDrawn.where": "What would draw these is planned in specs/011-overview-insights/plan.md.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

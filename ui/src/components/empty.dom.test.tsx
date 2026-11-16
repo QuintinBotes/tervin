@@ -558,6 +558,23 @@ const SITES: Site[] = [
     routes: [{ control: "Read trace again" }],
     because: "A failed trace read leaves the selection named and offers a new read.",
   },
+  // Usage's three (spec 011). No agent in this window has reported anything, which only
+  // a Thread can change; the ledger read failed, which a read can; and the ledger is empty,
+  // which a command run in a pane changes, because a finished command is a run.
+  {
+    file: "surfaces/usage/UsageSurface.tsx", says: "No agent in this window has reported tokens or a cost",
+    testId: "usage-agents-empty", kind: "list", routes: [{ chord: "thread.new" }],
+  },
+  {
+    file: "surfaces/usage/UsageSurface.tsx", says: "The ledger could not be read",
+    testId: "usage-gates-unreadable", kind: "unavailable",
+    routes: [{ control: "Read the ledger again" }],
+    because: "A failed ledger read is not an empty ledger, so it is read again on request and the host's words are drawn under it.",
+  },
+  {
+    file: "surfaces/usage/UsageSurface.tsx", says: "Nothing has run on this machine yet",
+    testId: "usage-gates-empty", kind: "list", routes: [{ chord: "pane.new" }],
+  },
   // Overview's two sites stood here until spec 048 phase 2 removed the surface.
   // The one surface not written, Usage. `UNBUILT` in the component is the
   // table and `every_surface_the_build_has_not_written_yet_says_so_and_names_the`
@@ -1178,6 +1195,7 @@ const SITES: Site[] = [
  */
 const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/diagnostics/DebugSurface.tsx": { sites: true },
+  "surfaces/usage/UsageSurface.tsx": { sites: true },
   "App.tsx": {
     sites: false,
     because:

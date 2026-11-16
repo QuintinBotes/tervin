@@ -4674,7 +4674,7 @@ function putHeld(
  *
  * The oldest go, because a sparkline is the recent shape by definition.
  */
-const COST_SERIES_POINTS = 60;
+export const COST_SERIES_POINTS = 60;
 
 /**
  * Every token field a `cost.updated` snapshot carried, added up, or null where it carried
