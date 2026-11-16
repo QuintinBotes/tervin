@@ -110,7 +110,7 @@ import { t } from "../lib/strings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 
 interface Node {
@@ -1033,7 +1033,11 @@ function RowMenu({
         }
         // No carriage return, and nothing runs. The picker rule: a path arrives at the
         // prompt where it can be read before it is submitted.
-        writeToPane(pane, quoteForShell(state.path));
+        const wrote = writeToPane(pane, quoteForShell(state.path));
+        if (wrote !== "written") {
+          s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+          return;
+        }
         if (where === "agents") s.setSurface("terminal");
       },
     },

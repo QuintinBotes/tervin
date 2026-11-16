@@ -2,7 +2,7 @@
 
 Written 2026-11-14 on `v3-p4-models` at `c1a352a` plus 77 uncommitted paths. Owner's ask: know what
 is still unbuilt, research what the leading tools ship, make Tervin extensible enough to carry
-Forge and the claude-stack tools, and turn the whole into specs, issues, a goal and a loop.
+SCF and the claude-stack tools, and turn the whole into specs, issues, a goal and a loop.
 
 Three surveys feed this, each run on 2026-11-14 and each with its own "not read" list:
 
@@ -64,7 +64,7 @@ written; **new** means no spec covered it before today.
 | 24 | Linux and Windows | Warp, Wave, Zed, Cursor, Codex | none | XL |
 | 25 | A signed build that updates itself, on a data format that holds | everyone | **046** | M |
 | 26 | Sidecar processes and panels Tervin draws from their data | Antigravity sidecars, Amp plugins, cmux sidebar | **041** | M |
-| 27 | Forge connected: its board, runs and approvals read and drawn as Forge's | Forge's own bridge design | 023 (stale), **042** | M |
+| 27 | SCF connected: its board, runs and approvals read and drawn as SCF's | SCF's own bridge design | 023 (stale), **042** | M |
 | 28 | The owner's own tools: Orbit, Warden, Review Voice, Unknot, Circuit Breaker, Utopia, Stint, stack | n/a | 018 to 026 | L in total |
 
 Left out on purpose: desktop computer use and voice. Both ship elsewhere, both are far from a
@@ -97,15 +97,17 @@ contribution or a review that comes from an MCP server arrives through an agent'
 window it breaks "Tervin draws every pixel"; the only form consistent with the rule is to show it in
 the separate preview process, labelled as the server's, or to decline and say so.
 
-### Forge and claude-stack through those ways in
+### SCF and claude-stack through those ways in
 
-Forge calls itself the system of record and names Tervin its desktop face, by protocol only
+**Forge is now Swarm Code Factory (SCF).** The owner renamed it on 2026-11-15: `swarm-code-factory` for the repository, chart and images, `scf_*` Python packages, `@scf/web`, and `scf-cli` with the old command names still working. This plan says SCF. Paths under `../forge`, `forge-cli`, `forge.cli/v1` and the `FORGE_*` variables are left as they were read on 2026-11-14, because the sibling folder had not moved and the owner's table does not say what the wire names become.
+
+SCF calls itself the system of record and names Tervin its desktop face, by protocol only
 (`../forge/docs/architecture/adr/0002`, `0015`). Three of its six seams are on its main branch (`e6d8f22` and `491e4c1`, checked 2026-11-14): an
 MCP server at `POST /mcp`, `forge-cli board|specs|approvals|runs --json` (envelope `forge.cli/v1`,
 `enforceable: false`), and run events as server-sent events whose names were taken from Tervin's
 own vocabulary. Approval push exists only on two unmerged branches; the runner protocol and the
-ACP shim are drafts. Tervin's spec 023 predated all of it and said Forge has no event stream; it was revised on
-2026-11-14 against Forge `b178e7d` and now covers Tervin with Forge absent, with 042 for Forge
+ACP shim are drafts. Tervin's spec 023 predated all of it and said SCF has no event stream; it was revised on
+2026-11-14 against SCF `b178e7d` and now covers Tervin with SCF absent, with 042 for SCF
 connected.
 
 claude-stack is one Claude Code plugin (`stack` 0.5.0) and five scripts, with no daemon and no
@@ -117,10 +119,10 @@ are its stories 5 to 8. One thing it found blocks them: `STACK_PARTNERS` lives i
 
 | Seam | What Tervin adds | Spec |
 |---|---|---|
-| Forge reads | Spawn `forge-cli … --json`, draw rows as Forge's and observed | 042 |
-| A Forge run as a Thread | Follow the event stream; `gated` is drawn "gated by Forge", never by Tervin. A new outbound row in `nothing_leaves_this_machine.rs` | 042 |
-| Forge's MCP server for agents | Not free, though Forge's bridge design says it is: `mcp.json` entries are stdio only and carry values, not variable names (`crates/agent-runtime/src/mcp.rs`), and Forge serves HTTP | 042 |
-| Forge approvals | Deferred: needs Forge's branch merged, and forwarding a decision is a gated action with its own argument | 042, later |
+| SCF reads | Spawn `forge-cli … --json`, draw rows as SCF's and observed | 042 |
+| A SCF run as a Thread | Follow the event stream; `gated` is drawn "gated by SCF", never by Tervin. A new outbound row in `nothing_leaves_this_machine.rs` | 042 |
+| SCF's MCP server for agents | Not free, though SCF's bridge design says it is: `mcp.json` entries are stdio only and carry values, not variable names (`crates/agent-runtime/src/mcp.rs`), and SCF serves HTTP | 042 |
+| SCF approvals | Deferred: needs SCF's branch merged, and forwarding a decision is a gated action with its own argument | 042, later |
 | Orbit runs | As 018 says; started by the person | 018 |
 | Partner runs | `stack-partner` as a gated process, its worktree a Task branch, `last.json` as self-reported findings | 026 |
 | Stack health | `stack-doctor` output and `graphify-out/` state in Settings | 026 |
@@ -139,7 +141,7 @@ of one another unless a line says otherwise.
 | 3 | The gate's reach: finish the Codex app-server, host hooks, protocol currency, Muse, program status, the rest of the audit | 027, 029, 033, 003, 039, 037 | The gate is the product and is only as wide as the hosts it covers |
 | 4 | The factory loop: coordinator and dispatch, steer, routines, remote answers, arena, decisions, checkpoints, the pipeline | 012, 030, 031, 032, 017, 001, 002, 005, 006 | Work that starts and finishes without a person at the desk |
 | 5 | Review in full, and the loop to a merged pull request | 013, 043, 020 | Review is the scarce resource once agents write the code |
-| 6 | Ways in: skills, a control surface that acts, sidecars and drawn contributions, plugin bundles, Forge, Orbit and the other neighbours | 038, 040, 041, 004, 042, 018, 019, 021, 022, 024, 025, 026 | Needs wave 3's gate and wave 5's findings shape |
+| 6 | Ways in: skills, a control surface that acts, sidecars and drawn contributions, plugin bundles, SCF, Orbit and the other neighbours | 038, 040, 041, 004, 042, 018, 019, 021, 022, 024, 025, 026 | Needs wave 3's gate and wave 5's findings shape |
 | 7 | The browser an agent drives | 034 US3, 044 | Needs wave 6's control surface |
 | 8 | Knowledge and memory, connectors, identity, a Task on another host, distribution, design parity | 014, 015, 045, 046, 016, 023 | Each needs an owner decision recorded below |
 
@@ -151,7 +153,7 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
 7 (a loopback listener, blocks 015), 9, 10, 11, 12, 13. New today:
 
 1. MCP Apps: in the preview process, or declined.
-2. Whether Tervin may hold a Forge token and make the outbound calls of spec 042, or only read
+2. Whether Tervin may hold a SCF token and make the outbound calls of spec 042, or only read
    through `forge-cli`.
 3. Whether an agent may drive the browser at all (044), given cmux's own issue rates a cookie
    import an agent can consent to as high risk. This plan says yes for loopback pages, each action
@@ -170,10 +172,10 @@ Carried from `2026-11-03-v3-factory-plan.md`, still open: 6 (consent for file co
 | How adversarial reviews run | Read-only Codex is allowed for this project (`codex exec --sandbox read-only`), so a review no longer waits on the owner |
 | Pushing and pull requests | Each wave's branch is pushed and opened as one pull request, merged when its checks are green and no review is owed. Needs `gh auth login` |
 | A public design system | Wait: the owner takes a brief to Claude design first and decides the component system from what comes back. No migration is planned until then |
-| Container isolation (008) | The owner will install Docker. Also asked: Kubernetes, agents in pods, as part of the Forge work. Written as its own spec, 047, since it needs a cluster to observe and a different launch path |
+| Container isolation (008) | The owner will install Docker. Also asked: Kubernetes, agents in pods, as part of the SCF work. Written as its own spec, 047, since it needs a cluster to observe and a different launch path |
 | Where a plan may be saved | Inside the project, or under the one plans directory the plan was recorded under. Not every configured profile's directory |
 | The handoff edge | Spec 010 owns it |
-| Forge access (new decision 2) | `forge-cli` for reads and Forge's event stream for a run, the token named by an environment variable and never stored. One new outbound row |
+| SCF access (new decision 2) | `forge-cli` for reads and SCF's event stream for a run, the token named by an environment variable and never stored. One new outbound row |
 | A browser agents drive (new decision 3) | Yes, loopback only, every action through Rules and the ledger, no import, no typing into a password field |
 | MCP Apps (new decision 1) | Shown in the separate preview process only, labelled as the server's content and never as Tervin's. Spec 041 carries it |
 | A signed build (new decision 4) | Not yet. Spec 046 keeps only its two stories that stand without publishing: the statement of stable formats with a migration test per older schema, and an older build refusing a newer database |
@@ -240,4 +242,4 @@ the owner has said so for that wave.
 
 Specs 001 to 026 were read by title, status and story headings only. The market survey could not
 fetch the Codex app-server, browser and computer-use pages, Conductor's API page or the MCP Registry
-docs. Forge's package sources, its worker and its web app were not read. Sizes are estimates.
+docs. SCF's package sources, its worker and its web app were not read. Sizes are estimates.

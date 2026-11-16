@@ -1,22 +1,28 @@
 //! Launching Codex, and being honest about the shape of it.
 //!
+//! A Thread, new or resumed, is opened over `codex app-server` ([`super::app_server`]),
+//! which asks before acting outside its sandbox and so can be gated. This module chooses
+//! the transport and is the other one: `codex exec`, taken when `permission_mode` is
+//! `exec` or when the binary does not answer as an app-server, and observed only.
+//!
 //! `codex exec` is a **one-shot invocation**, not a long-lived session. That single fact
-//! decides almost everything here:
+//! decides almost everything on this path:
 //!
 //! - A turn is a process. It starts, streams JSONL, and exits.
 //! - A follow-up is a *new* process — `codex exec resume <thread_id> <prompt>` — which is
 //!   why multi-turn works at all, and why it is Partial rather than Supported: the model
 //!   keeps its context, but nothing is held open in between.
 //! - There is no approval channel. `codex exec` has no `--ask-for-approval`, only
-//!   `--dangerously-bypass-approvals-and-sandbox`. So Tervin cannot gate Codex, and it
-//!   says so rather than showing a control that would never fire.
+//!   `--dangerously-bypass-approvals-and-sandbox`. So Tervin cannot gate Codex on this
+//!   path, and it says so rather than showing a control that would never fire.
 //!
 //! ## What Tervin deliberately does not pass
 //!
 //! Not `--dangerously-bypass-approvals-and-sandbox`, and not `--dangerously-bypass-hook-trust`.
-//! Codex's own sandbox is the only thing standing between an agent and the filesystem here,
-//! since Tervin has no gate of its own to substitute. Turning it off to make Tervin's
-//! integration look smoother would be trading the user's safety for our convenience.
+//! On `exec` Codex's own sandbox is the only thing standing between an agent and the
+//! filesystem, and over the app-server it is what makes Codex ask at all: the gate sees
+//! only what the sandbox would block. Turning it off to make Tervin's integration look
+//! smoother would be trading the user's safety for our convenience.
 //!
 //! ## stdin is closed on purpose
 //!
@@ -325,10 +331,7 @@ impl AgentRuntime for CodexRuntime {
         if !available {
             notes.push("Install it with `npm i -g @openai/codex`.".to_string());
         } else {
-            notes.push(
-                "Tervin reads Codex but cannot gate it: `codex exec` has no approval request to answer. Codex's own sandbox decides what runs."
-                    .to_string(),
-            );
+            notes.push(discovery_note(self.arbiter.is_some()).to_string());
         }
 
         Discovery {
@@ -365,11 +368,17 @@ impl AgentRuntime for CodexRuntime {
             // different sets — so there is no one list for the runtime. Each model row
             // carries its own, and `LaunchChoice::efforts` is where they are read.
             efforts: Vec::new(),
-            // `codex exec` has no plan-mode flag and no permission mode to choose before
-            // a session. Its sandbox is decided by its own config, which
-            // `native_permission_bridge` already states rather than a control implying
-            // Tervin picks it.
-            modes: Vec::new(),
+            // The two sandboxes a Thread can start in, which are the two in which Codex
+            // still asks before acting outside it. `danger-full-access` is absent because
+            // it is refused, and `exec` because it is a headless choice, not a picker row.
+            modes: vec![
+                crate::runtime::LaunchChoice::new("workspace-write", "Workspace write").with_note(
+                    "Codex may read anywhere and write inside the Thread's directory. It asks before a command that would go further.",
+                ),
+                crate::runtime::LaunchChoice::new("read-only", "Read only").with_note(
+                    "Codex may read and may not write. It asks before any command that would.",
+                ),
+            ],
         }
     }
 
@@ -379,6 +388,16 @@ impl AgentRuntime for CodexRuntime {
 
     async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
         start(config, Some(resume_id.to_string()), self.arbiter.clone()).await
+    }
+}
+
+/// What discovery says about the gate, before any Thread runs. Both transports are
+/// named, because which one a launch gets is decided by the binary and not by the reader.
+fn discovery_note(arbiter: bool) -> &'static str {
+    if arbiter {
+        "A Codex Thread runs over `codex app-server`: each command Codex asks to run outside its sandbox is put to you, to allow once or deny, and what the sandbox allows is observed. A `codex exec` one-shot, and a codex that does not run as an app-server, is observed only: `exec` has no approval request to answer."
+    } else {
+        "A Codex Thread runs over `codex app-server` with no Tervin Rules arbiter installed, so Tervin declines every approval Codex asks for and observes what its sandbox allows. A `codex exec` one-shot is observed only."
     }
 }
 
@@ -1322,9 +1341,9 @@ mod tests {
 
     #[test]
     fn the_permission_capability_says_tervin_cannot_gate_codex() {
-        // The single most important thing this adapter must not overstate. `codex exec`
-        // has no approval request, so a Supported here would be a lie that shows the user
-        // a gate that never fires.
+        // Pins the `exec` path, which is the one-shot and the fallback. `codex exec` has
+        // no approval request, so a Supported here would be a lie that shows the user a
+        // gate that never fires. The app-server's set is `app_server::gate_capabilities`.
         let caps = codex_capabilities();
         match caps.native_permission_bridge {
             CapabilityLevel::Unsupported { ref reason } => {
@@ -1335,6 +1354,33 @@ mod tests {
                 );
             }
             ref other => panic!("Tervin must not claim it can gate Codex: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn discovery_names_the_gate_for_threads_and_observation_for_one_shots() {
+        let gated = discovery_note(true);
+        assert!(gated.contains("codex app-server"), "{gated}");
+        assert!(gated.contains("allow once or deny"), "{gated}");
+        assert!(gated.contains("observed only"), "{gated}");
+        // With no arbiter nothing is put to anyone, and the note must not say it is.
+        let ungated = discovery_note(false);
+        assert!(ungated.contains("declines every approval"), "{ungated}");
+        assert!(!ungated.contains("allow once"), "{ungated}");
+    }
+
+    #[test]
+    fn launch_options_offer_workspace_write_and_read_only_and_nothing_wider() {
+        let modes: Vec<String> = CodexRuntime::new()
+            .launch_options()
+            .modes
+            .into_iter()
+            .map(|m| m.value)
+            .collect();
+        assert_eq!(modes, ["workspace-write", "read-only"]);
+        // Every row offered is one a launch accepts.
+        for mode in &modes {
+            assert!(super::super::app_server::SandboxMode::from_mode(Some(mode)).is_ok());
         }
     }
 
@@ -1773,9 +1819,10 @@ mod tests {
                 found.notes
             );
         } else {
-            // When it is installed, the note that matters is the one about gating.
+            // When it is installed, the note that matters is the one about gating: what
+            // is put to a person, and what is only observed.
             assert!(
-                found.notes.iter().any(|n| n.contains("cannot gate")),
+                found.notes.iter().any(|n| n.contains("observed only")),
                 "an available runtime should still state its limit: {:?}",
                 found.notes
             );

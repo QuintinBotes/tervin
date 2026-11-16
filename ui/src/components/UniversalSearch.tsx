@@ -113,6 +113,7 @@ import {
   revealPaneLine,
   searchScrollback,
   searchablePanes,
+  paneWriteRefusal,
   writeToPane,
   type ScrollbackHit,
 } from "./TerminalPane";
@@ -658,7 +659,8 @@ export function UniversalSearch() {
         return;
       }
       s.setSurface("terminal");
-      if (writeToPane(pane, command) === "notOneLine") s.pushNotice(t("app.notice.notOneLine"));
+      const wrote = writeToPane(pane, command);
+      if (wrote !== "written") s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
     };
 
     // The one group this process answers itself rather than asking the host for. Written

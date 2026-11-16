@@ -36,8 +36,24 @@ declined with the reason, because Tervin can check a path only before Codex writ
 confine where Codex then does. What the sandbox allows runs without asking, and Tervin observes
 it. Observed on codex-cli 0.163.0: asked to escalate `printf 'hi' > file` out of a read-only
 sandbox, the request reached the sheet, was denied, and Codex stopped without writing the file.
-The gate reads as unproven in each session until Codex confirms a request you answered. A second
-prompt while a turn runs is refused until steering is wired.
+The gate reads as unproven in each session until Codex confirms a request you answered, and until
+then the session's own permission line says the gate is installed and not yet confirmed.
+
+Three more things Codex can ask are refused rather than left holding the turn, because Tervin has
+no form to put them to you on yet: a request for wider permissions is answered with none granted
+and the timeline says so, an MCP server's question is declined, and a question from a tool is
+refused with the reason. The last two are kept on the timeline whole, as unclassified.
+
+A prompt sent while a turn runs is steered into that turn with `turn/steer`. When Codex cannot
+steer it, the composer shows Codex's own refusal and nothing is queued. Stop cancels any question
+still open, then asks Codex to end the turn; if the turn is still running five seconds later
+Tervin ends Codex's process and the Thread says so, to be resumed. A Thread starts in
+`workspace-write` or `read-only`, the two sandboxes in which Codex still asks, and
+`danger-full-access` is refused by name. Codex's own hooks are listed with the session as Codex
+reports them, and one that blocks is a refusal credited to that hook, never to Tervin. All of
+this paragraph is exercised against a test peer speaking the protocol over a real pipe
+(`crates/agent-runtime/tests/codex_app_server.rs`); none of it has been observed on a real Codex
+turn yet, and the capability strip says partial for each.
 
 A resumed Thread is held open the same way, with `thread/resume` and the same policy, so it is
 gated as a new one is. When the binary does not answer as an app-server it runs on
@@ -45,7 +61,7 @@ gated as a new one is. When the binary does not answer as an app-server it runs 
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.
 
-It is not steerable. `codex exec` is one non-interactive turn: there is no channel to send
+`codex exec` is not steerable. It is one non-interactive turn: there is no channel to send
 a follow-up down, and no permission request to answer, because the sandbox and approval
 policy are fixed by the flags it launched with. So **Tervin Rules cannot gate Codex on
 `exec`**, and the capability strip says so rather than showing an approval control that would
@@ -63,8 +79,9 @@ button is disabled and shows the runtime's own reason for refusing, so the one-t
 is read before it is met rather than met as a protocol error.
 
 **Tervin never passes `--dangerously-bypass-approvals-and-sandbox`.** Codex's own sandbox
-is the only thing between an agent and your filesystem here, since Tervin has no gate of
-its own to put in its place. Disabling it to make the integration look smoother would be
+is the only thing between an agent and your filesystem here. Over the app-server it stays on
+for a second reason: the gate only sees what the sandbox would block, so a Thread with no
+sandbox would ask about nothing. Disabling it to make the integration look smoother would be
 trading your safety for our convenience.
 
 Three things the adapter is deliberately careful about:
@@ -414,13 +431,17 @@ second turn while the first is still running. It is not the question of running 
 Threads at once: Threads are separate processes or connections that share nothing, three
 of them on three runtimes are driven simultaneously in the tests, and the worktrees above
 are what keep their files apart. This is the smaller limit inside one of them, and every
-runtime Tervin adapts reports it as unsupported for a reason of its own.
+runtime Tervin adapts but one reports it as unsupported for a reason of its own.
 
 Under ACP a prompt sent mid-turn is refused rather than queued, because queuing would
 reorder the conversation. A local endpoint refuses because the conversation Tervin would
-send is missing the reply that has not finished arriving. Codex refuses because each turn
-is a fresh `codex exec resume` of the same thread, so two at once would be two processes
-resuming one conversation.
+send is missing the reply that has not finished arriving. Codex on `exec` refuses because
+each turn is a fresh `codex exec resume` of the same thread, so two at once would be two
+processes resuming one conversation.
+
+Codex over its app-server is the one that reports partial: a prompt sent mid-turn is steered
+into the running turn, which is one turn taking more input and not two turns at once, and
+Codex may refuse it.
 
 Claude Code reports it unsupported as well and its reason is not a refusal: a prompt sent
 while it is working is written onto the same input stream and joins the conversation.
@@ -500,6 +521,11 @@ An **ACP agent** is blocked inside `session/request_permission`, which the proto
 no timeout on, and Claude Code's **`can_use_tool` bridge** is a control request the
 runtime waits on over stdio. Both wait for as long as you take: go and read the diff, and
 the answer you give is the one the agent gets.
+
+A **Codex** command request over its app-server waits the same way. Tervin sets no timer on
+it, and whether Codex gives up on a request by itself has not been observed. Stop, or closing
+the Thread, answers an open request `cancel`: an answer nobody gave is never sent as an
+allowance.
 
 The **hook** cannot wait that long, and how long it can depends on the release. On Claude Code
 2.1.295 or later its timeout is sixty seconds and a hook that runs out blocks the call, so Tervin

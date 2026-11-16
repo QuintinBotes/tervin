@@ -1925,3 +1925,70 @@ async fn a_refused_send_emits_no_prompt_and_says_not_sent() {
         .collect();
     assert!(late.is_empty(), "a refused send must not record a prompt");
 }
+
+// ------------------------------------------------- the known agents and the registry
+
+/// Spec 033 FR-007. The two known agents Tervin starts by itself, held against the ACP
+/// registry's own entries for them, copied on 2026-11-15
+/// (`specs/033-protocol-currency/research.md` R14). When the registry moves, a fresh copy
+/// of the fixture is what makes this fail, and that is the moment to look.
+#[test]
+fn the_known_agents_match_the_registry_fixture() {
+    use agent_runtime::acp::registry::{parse_index, Distribution};
+
+    let index = parse_index(include_str!("fixtures/acp_registry_2026-11-15.json")).unwrap();
+    let listed = |id: &str| {
+        index
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap_or_else(|| panic!("the registry has no {id}"))
+    };
+    let known = agent_runtime::acp::known_acp_agents();
+    let ours = |id: &str| known.iter().find(|a| a.runtime_id == id).unwrap().clone();
+
+    let npx = |id: &str| {
+        listed(id)
+            .distributions
+            .iter()
+            .find_map(|d| match d {
+                Distribution::Npx(p) => Some(p.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{id} has no npx distribution"))
+    };
+    // A package name without the `@<version>` the registry pins.
+    let unpinned = |package: &str| {
+        package
+            .rsplit_once('@')
+            .map_or(package, |(p, _)| p)
+            .to_string()
+    };
+
+    let gemini = ours("gemini-acp");
+    assert_eq!(
+        gemini.args,
+        npx("gemini").args,
+        "Gemini is started with another flag"
+    );
+
+    let bridge = ours("claude-code-acp");
+    let package = unpinned(&npx("claude-acp").package);
+    assert!(
+        bridge.install_hint.contains(&package),
+        "the hint names another package than {package}: {}",
+        bridge.install_hint
+    );
+    let Some(Distribution::Binary(targets)) = listed("claude-acp")
+        .distributions
+        .iter()
+        .find(|d| matches!(d, Distribution::Binary(_)))
+    else {
+        panic!("claude-acp ships no binary");
+    };
+    // The binary the hint installs is the one Tervin looks for.
+    assert_eq!(
+        targets["darwin-aarch64"].cmd.trim_start_matches("./"),
+        bridge.binary
+    );
+}

@@ -34,6 +34,8 @@ const METHODS: &[&str] = &[
     "item/completed",
     "item/commandExecution/outputDelta",
     "thread/tokenUsage/updated",
+    "hook/started",
+    "hook/completed",
 ];
 
 /// Field names and enum values the adapter writes or compares against.
@@ -50,6 +52,15 @@ const STRINGS: &[&str] = &[
     "approvalPolicy",
     "approvalsReviewer",
     "expectedTurnId",
+    "waitingOnUserInput",
+    "activeFlags",
+    "eventName",
+    "statusMessage",
+    "sourcePath",
+    "sandboxPolicy",
+    "readOnly",
+    "workspaceWrite",
+    "collabAgentToolCall",
 ];
 
 fn schema_text(dir: &Path) -> String {
@@ -104,7 +115,7 @@ fn the_codex_app_server_contract_tervin_depends_on_still_exists() {
 /// of what Tervin sent. Invoked as `exec ...` it is a one-turn `codex exec --json`, so
 /// the fallback has something to fall back to.
 const FAKE_PEER: &str = r#"
-import json, os, sys
+import json, os, sys, time
 scenario = os.environ.get("PEER_SCENARIO", "basic")
 log_path = os.environ["PEER_LOG"]
 
@@ -135,9 +146,40 @@ def note(method, params):
 
 def turn():
     note("turn/started", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "inProgress", "items": []}})
-    if scenario == "hold":
+    if scenario in ("hold", "slow-turn", "deaf-interrupt", "steer-refused"):
+        return
+    hook = {"id": "h1", "eventName": "PreToolUse", "status": "running", "sourcePath": "/home/u/.codex/hooks.json"}
+    if scenario == "hook-hold":
+        note("hook/started", {"threadId": "thr_1", "turnId": "turn_1", "run": dict(hook, eventName="PermissionRequest")})
         return
     note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "m1", "type": "agentMessage", "text": "Looking at the parser."}})
+    if scenario == "hook-block":
+        note("hook/started", {"threadId": "thr_1", "turnId": "turn_1", "run": hook})
+        note("hook/completed", {"threadId": "thr_1", "turnId": "turn_1", "run": dict(hook, status="blocked", statusMessage="no rm here")})
+    if scenario == "status-wait":
+        note("thread/status/changed", {"threadId": "thr_1", "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}})
+        note("serverRequest/resolved", {"threadId": "thr_1", "requestId": 77})
+    if scenario == "native-decline":
+        note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {
+            "id": "c7", "type": "commandExecution", "command": "rm -rf build",
+            "cwd": "/", "status": "declined"}})
+    if scenario == "collab":
+        note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "a1", "type": "collabAgentToolCall", "tool": "spawnAgent"}})
+    ask = {
+        "ask-permissions": (700, "item/permissions/requestApproval", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "p1", "cwd": "/",
+                            "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
+        "ask-elicitation": (701, "mcpServer/elicitation/request", {"threadId": "thr_1", "serverName": "docs", "mode": "form",
+                            "message": "Which branch?", "requestedSchema": {}}),
+        "ask-input": (702, "item/tool/requestUserInput", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "q1",
+                      "questions": [{"id": "a", "question": "Which?"}]}),
+    }
+    if scenario in ask:
+        rid, method, params = ask[scenario]
+        send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        while True:
+            msg = read()
+            if msg is None or msg.get("id") == rid:
+                break
     if scenario == "approval":
         send({"jsonrpc": "2.0", "id": 500, "method": "item/commandExecution/requestApproval",
               "params": {"threadId": "thr_1", "turnId": "turn_1", "itemId": "c1", "startedAtMs": 0,
@@ -161,6 +203,11 @@ def turn():
         "gate-deaf": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
         "gate-hold": ("item/commandExecution/requestApproval", {"command": "rm -rf build", "kind": "command"}),
         "gate-file": ("item/fileChange/requestApproval", {"reason": "write outside"}),
+        "gate-run": ("item/commandExecution/requestApproval", {"command": "touch side-effect", "kind": "command",
+                     "reason": "needs to write here",
+                     "availableDecisions": ["accept", "acceptForSession",
+                                            {"acceptWithExecpolicyAmendment": {"execpolicy_amendment": ["touch"]}},
+                                            "decline", "cancel"]}),
         "gate-net": ("item/commandExecution/requestApproval", {"command": "curl x", "kind": "command",
                                                                "networkApprovalContext": {"host": "x"}}),
     }
@@ -180,6 +227,9 @@ def turn():
             if msg is None:
                 sys.exit(0)
             if msg.get("id") == 600 and "method" not in msg:
+                # The command runs only when Tervin said it may, as Codex's would.
+                if scenario == "gate-run" and msg.get("result", {}).get("decision") == "accept":
+                    open("side-effect", "w").close()
                 break
             if "method" in msg and msg.get("id") is not None:
                 # An interrupt or anything else asked meanwhile: acknowledged.
@@ -220,10 +270,19 @@ while True:
         send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_1"}}})
     elif method == "turn/interrupt":
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        if scenario == "hold":
+            note("turn/completed", {"threadId": "thr_1", "turn": {"id": "turn_1", "status": "interrupted", "items": []}})
+    elif method == "turn/steer":
+        if scenario == "steer-refused":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "cannot steer a review turn (activeTurnNotSteerable)"}})
+        else:
+            send({"jsonrpc": "2.0", "id": mid, "result": {"turnId": "turn_1"}})
     elif method == "turn/start":
         log("PID %d" % os.getpid())
         if scenario == "mute-turn":
             continue
+        if scenario == "slow-turn":
+            time.sleep(0.2)
         send({"jsonrpc": "2.0", "id": mid, "result": {"turn": {"id": "turn_1", "status": "inProgress", "items": []}}})
         turn()
     elif mid is not None:
@@ -489,6 +548,9 @@ async fn a_thread_takes_its_second_prompt_in_the_same_child() {
     let Some(peer) = Peer::new() else { return };
     let mut launched = launch(&peer, "basic").await.expect("launch failed");
     drain(&mut launched).await;
+    // Between turns, which only a session held open can say.
+    assert!(launched.session.is_running());
+    assert!(!launched.session.turn_active());
     launched
         .session
         .send_input("and now the tests".into(), Vec::new())
@@ -515,10 +577,11 @@ async fn two_prompts_at_once_start_one_turn_and_the_other_is_not_sent() {
     // byte is written, which is the only refusal that lets a handoff keep its packet.
     let Some(peer) = Peer::new() else { return };
     for round in 0..30 {
-        // "hold": the first turn stays open, so a second prompt cannot succeed merely by
-        // arriving after the first one finished.
+        // "slow-turn": `turn/start` is answered late and the turn then stays open, so the
+        // second prompt meets a turn that is claimed and has no id yet. It can neither start
+        // one nor be steered into one, and is refused before anything is written.
         let _ = std::fs::remove_file(&peer.log);
-        let mut config = peer.config("hold");
+        let mut config = peer.config("slow-turn");
         config.prompt = None;
         let launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
             .await
@@ -668,6 +731,8 @@ use std::sync::{Arc, Mutex};
 struct TestArbiter {
     answer: Option<ArbiterDecision>,
     asked: Mutex<Vec<(String, tervin_core::Answering, String)>>,
+    /// The runtime id and the whole input of each request, for the tests that read them.
+    seen: Mutex<Vec<(String, serde_json::Value)>>,
 }
 
 impl TestArbiter {
@@ -675,6 +740,7 @@ impl TestArbiter {
         Arc::new(Self {
             answer,
             asked: Mutex::new(Vec::new()),
+            seen: Mutex::new(Vec::new()),
         })
     }
     fn asked(&self) -> Vec<(String, tervin_core::Answering, String)> {
@@ -685,6 +751,10 @@ impl TestArbiter {
 #[async_trait::async_trait]
 impl PermissionArbiter for TestArbiter {
     async fn decide(&self, request: ArbiterRequest<'_>) -> ArbiterDecision {
+        self.seen
+            .lock()
+            .unwrap()
+            .push((request.runtime_id.to_string(), request.input.clone()));
         self.asked.lock().unwrap().push((
             request.tool_name.to_string(),
             request.answering,
@@ -818,10 +888,25 @@ async fn shutting_down_with_a_question_open_answers_it_cancel_exactly_once() {
 async fn the_gate_is_claimed_only_after_codex_confirms_an_answered_request() {
     let Some(peer) = Peer::new() else { return };
     let arbiter = TestArbiter::answering(Some(ArbiterDecision::Allow));
+    // Held, so the first reading is taken before anything was asked.
+    let held = gated(&peer, "hold", arbiter.clone()).await.expect("launch");
+    let before = held.session.permissions();
+    assert!(
+        !before.tervin_can_intercept,
+        "an arbiter that was installed and never consulted is not a gate observed working"
+    );
+    assert!(
+        before.explanation.contains("not confirmed"),
+        "{}",
+        before.explanation
+    );
+    let _ = held.session.shutdown_and_wait().await;
+
+    let Some(peer) = Peer::new() else { return };
     let mut launched = gated(&peer, "gate", arbiter).await.expect("launch");
-    assert!(launched.session.permissions().tervin_can_intercept);
     drain(&mut launched).await;
     // The peer sent `serverRequest/resolved` for the request Tervin answered.
+    assert!(launched.session.permissions().tervin_can_intercept);
     assert!(
         launched
             .session
@@ -1098,5 +1183,616 @@ async fn an_app_server_prompt_names_the_one_event_it_produced() {
         .collect();
     assert_eq!(prompted.len(), 1);
     assert_eq!(prompted[0].id, sent.prompt_event);
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+// ------------------------------------------- spec 027, the tasks after the first gate
+
+/// Events until one satisfies `done`, or the bound runs out.
+async fn drain_until(
+    launched: &mut LaunchedSession,
+    done: impl Fn(&TervinEvent) -> bool,
+) -> Vec<TervinEvent> {
+    let mut events = Vec::new();
+    let _ = tokio::time::timeout(TIMEOUT, async {
+        while let Some(event) = launched.events.recv().await {
+            let stop = done(&event);
+            events.push(event);
+            if stop {
+                break;
+            }
+        }
+    })
+    .await;
+    events
+}
+
+/// Whether an unclassified event points at a kept body containing `needle`: the row
+/// shows an excerpt, and the pointer has to lead to everything Codex sent.
+fn kept_whole(
+    events: &[TervinEvent],
+    raws: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+    needle: &str,
+) -> bool {
+    let mut bodies = std::collections::HashMap::new();
+    while let Ok((pointer, body)) = raws.try_recv() {
+        bodies.insert(pointer, body);
+    }
+    events.iter().any(|e| {
+        matches!(e.payload, EventPayload::RuntimeUnclassified { .. })
+            && e.raw
+                .as_ref()
+                .and_then(|r| bodies.get(&r.pointer))
+                .is_some_and(|body| body.contains(needle))
+    })
+}
+
+#[tokio::test]
+async fn an_unknown_notification_is_kept_as_unclassified_with_its_payload() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "basic").await.expect("launch failed");
+    let mut raws = launched
+        .session
+        .take_raw_stream()
+        .expect("the app-server session keeps what it could not classify");
+    let events = drain(&mut launched).await;
+    // `account/somethingNew {"x": 1}`: a method this build has never heard of.
+    assert!(
+        kept_whole(&events, &mut raws, r#"{"x":1}"#),
+        "{:?}",
+        kinds(&events)
+    );
+    assert!(launched
+        .session
+        .diagnostics()
+        .iter()
+        .any(|d| d.message.contains("not recognised")));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+fn states(events: &[TervinEvent]) -> Vec<tervin_core::ThreadState> {
+    events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::ThreadState { state } => Some(*state),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_declined_command_does_not_run_and_codex_is_told() {
+    let Some(peer) = Peer::new() else { return };
+    let arbiter = TestArbiter::answering(Some(ArbiterDecision::Deny {
+        reason: "not in this repository".into(),
+    }));
+    let mut launched = gated(&peer, "gate-run", arbiter.clone())
+        .await
+        .expect("launch");
+    let events = drain(&mut launched).await;
+
+    let replies = replies_to(&peer, 600);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"],
+        serde_json::json!({ "decision": "decline" })
+    );
+    assert!(
+        !peer.dir.path().join("side-effect").exists(),
+        "the command ran after Tervin refused it"
+    );
+
+    let seen = arbiter.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0].0, "codex");
+    // One string, whole: it is what a person reads on the sheet and what is judged.
+    assert_eq!(seen[0].1["command"], "touch side-effect");
+    assert_eq!(seen[0].1["reason"], "needs to write here");
+    assert_eq!(arbiter.asked()[0].0, "shell");
+
+    let requested = events.iter().position(|e| {
+        matches!(
+            e.payload,
+            EventPayload::PermissionRequested {
+                interceptable: true,
+                ..
+            }
+        )
+    });
+    let denied = events.iter().position(|e| {
+        matches!(
+            e.payload,
+            EventPayload::PermissionDenied {
+                authority: tervin_core::events::DecisionAuthority::Tervin,
+                ..
+            }
+        )
+    });
+    assert!(
+        requested.is_some() && requested < denied,
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn an_allowed_command_is_accepted_once_and_never_for_the_session() {
+    // The request offers the wider answers; Tervin's is `accept` and nothing beside it.
+    let Some(peer) = Peer::new() else { return };
+    let arbiter = TestArbiter::answering(Some(ArbiterDecision::Allow));
+    let mut launched = gated(&peer, "gate-run", arbiter).await.expect("launch");
+    let events = drain(&mut launched).await;
+
+    let replies = replies_to(&peer, 600);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"],
+        serde_json::json!({ "decision": "accept" })
+    );
+    assert!(events.iter().any(|e| matches!(
+        &e.payload,
+        EventPayload::PermissionGranted { authority: tervin_core::events::DecisionAuthority::Tervin, scope, .. }
+            if scope == "once"
+    )));
+    // The peer runs the command only on `accept`, so the refusal test's absent file
+    // is an absence of something that does happen.
+    assert!(peer.dir.path().join("side-effect").exists());
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn stop_during_a_request_answers_cancel_and_interrupts_the_turn() {
+    let Some(peer) = Peer::new() else { return };
+    let arbiter = TestArbiter::answering(None);
+    let launched = gated(&peer, "gate-hold", arbiter.clone())
+        .await
+        .expect("launch");
+    for _ in 0..100 {
+        if !arbiter.asked().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    launched.session.interrupt().await.expect("interrupt");
+    let got = peer.received();
+    let cancelled = got
+        .iter()
+        .position(|m| m["id"] == 600 && m["result"]["decision"] == "cancel");
+    let interrupted = got.iter().position(|m| m["method"] == "turn/interrupt");
+    assert!(
+        cancelled.is_some() && cancelled < interrupted,
+        "the open question is closed before the turn is stopped: {got:?}"
+    );
+    assert_eq!(got[interrupted.unwrap()]["params"]["turnId"], "turn_1");
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_decline_codex_made_alone_is_credited_to_codex() {
+    let Some(peer) = Peer::new() else { return };
+    let arbiter = TestArbiter::answering(Some(ArbiterDecision::Allow));
+    let mut launched = gated(&peer, "native-decline", arbiter.clone())
+        .await
+        .expect("launch");
+    let events = drain(&mut launched).await;
+    let denials: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionDenied { authority, .. } => Some(*authority),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        denials,
+        vec![tervin_core::events::DecisionAuthority::ProviderNative],
+        "Tervin was never asked, so the refusal is not Tervin's"
+    );
+    assert!(arbiter.asked().is_empty());
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_blocking_user_hook_is_a_denial_credited_to_the_hook() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "hook-block").await.expect("launch failed");
+    let events = drain(&mut launched).await;
+    let reason = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::PermissionDenied {
+                authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                reason,
+                ..
+            } => reason.clone(),
+            _ => None,
+        })
+        .expect("a blocked hook is a refusal by Codex's side");
+    assert!(reason.contains("PreToolUse"), "{reason}");
+    assert!(reason.contains("/home/u/.codex/hooks.json"), "{reason}");
+
+    let runs = launched.session.session_metadata().hook_runs;
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].outcome, "blocked");
+    assert!(!runs[0].is_tervin);
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_hook_holding_a_turn_is_named_as_codexs_hook() {
+    let Some(peer) = Peer::new() else { return };
+    let launched = launch(&peer, "hook-hold").await.expect("launch failed");
+    let mut runs = Vec::new();
+    for _ in 0..100 {
+        runs = launched.session.session_metadata().hook_runs;
+        if !runs.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0].event, "PermissionRequest");
+    assert_eq!(runs[0].outcome, "running");
+    assert!(
+        !runs[0].is_tervin,
+        "a turn held by the user's Codex hook is not held by Tervin"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn waiting_on_approval_lasts_until_codex_says_the_request_resolved() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "status-wait").await.expect("launch failed");
+    let events = drain(&mut launched).await;
+    let states = states(&events);
+    let waiting = states
+        .iter()
+        .position(|s| *s == tervin_core::ThreadState::WaitingForPermission);
+    let working = states
+        .iter()
+        .rposition(|s| *s == tervin_core::ThreadState::Executing);
+    assert!(
+        waiting.is_some() && waiting < working,
+        "waiting, then working again once Codex resolved the request: {states:?}"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_permissions_request_grants_nothing_until_someone_answers() {
+    let Some(peer) = Peer::new() else { return };
+    let arbiter = TestArbiter::answering(Some(ArbiterDecision::Allow));
+    let mut launched = gated(&peer, "ask-permissions", arbiter.clone())
+        .await
+        .expect("launch");
+    let events = drain(&mut launched).await;
+    let replies = replies_to(&peer, 700);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"],
+        serde_json::json!({ "permissions": {}, "scope": "turn" })
+    );
+    assert!(arbiter.asked().is_empty());
+    // Said on the timeline: a refusal nobody can see is a turn that stalled for no reason.
+    assert!(
+        events.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::PermissionDenied { authority: tervin_core::events::DecisionAuthority::Tervin, reason: Some(r), .. }
+                if r.contains("no form")
+        )),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn an_elicitation_tervin_cannot_draw_is_declined() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "ask-elicitation")
+        .await
+        .expect("launch failed");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+    let replies = replies_to(&peer, 701);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"],
+        serde_json::json!({ "action": "decline" })
+    );
+    // The question is kept whole, since Tervin has no row of its own for it yet.
+    assert!(kept_whole(&events, &mut raws, "Which branch?"));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_user_input_request_is_refused_with_a_reason_rather_than_left_hanging() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "ask-input").await.expect("launch failed");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+    let replies = replies_to(&peer, 702);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(replies[0]["error"]["code"], -32601);
+    assert!(replies[0]["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("no form for this question"));
+    assert!(kept_whole(&events, &mut raws, "Which?"));
+    // Refused, so the turn went on to its end rather than waiting on an answer.
+    assert!(kinds(&events).contains(&"thread.completed"));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_collaborating_agent_call_is_what_moves_subagents_off_unknown() {
+    let Some(peer) = Peer::new() else { return };
+    let quiet = launch(&peer, "hold").await.expect("launch failed");
+    assert!(matches!(
+        quiet.session.capabilities().subagents,
+        tervin_core::CapabilityLevel::Unknown
+    ));
+    let _ = quiet.session.shutdown_and_wait().await;
+
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "collab").await.expect("launch failed");
+    let events = drain(&mut launched).await;
+    match launched.session.capabilities().subagents {
+        tervin_core::CapabilityLevel::Partial { note } => {
+            assert!(note.contains("collabAgentToolCall"), "{note}")
+        }
+        other => panic!("one was observed in this session: {other:?}"),
+    }
+    // Observed and not modelled: the item itself stays on the timeline, whole.
+    assert!(kinds(&events).contains(&"runtime.unclassified"));
+    assert!(matches!(
+        launched.session.capabilities().remote_execution,
+        tervin_core::CapabilityLevel::Unknown
+    ));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_prompt_during_a_turn_is_steered_with_the_active_turn_id() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "hold").await.expect("launch failed");
+    let sent = launched
+        .session
+        .send_input("and the tests too".into(), Vec::new())
+        .await
+        .expect("a prompt during a turn is steered into it");
+    let got = peer.received();
+    let steer = got
+        .iter()
+        .find(|m| m["method"] == "turn/steer")
+        .expect("no turn/steer was sent");
+    assert_eq!(steer["params"]["threadId"], "thr_1");
+    assert_eq!(steer["params"]["expectedTurnId"], "turn_1");
+    assert_eq!(steer["params"]["input"][0]["text"], "and the tests too");
+    assert_eq!(
+        got.iter().filter(|m| m["method"] == "turn/start").count(),
+        1,
+        "a steer is not a second turn"
+    );
+    let events = drain_until(&mut launched, |e| e.id == sent.prompt_event).await;
+    assert!(events.iter().any(|e| matches!(
+        &e.payload,
+        EventPayload::UserPrompted { text } if text == "and the tests too"
+    )));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_turn_codex_cannot_steer_says_so_on_the_composer_rather_than_queueing() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "steer-refused").await.expect("launch failed");
+    let refused = launched
+        .session
+        .send_input("and the tests too".into(), Vec::new())
+        .await
+        .expect_err("Codex refused the steer");
+    assert!(
+        refused
+            .to_string()
+            .contains("cannot steer a review turn (activeTurnNotSteerable)"),
+        "{refused}"
+    );
+    launched
+        .session
+        .shutdown_and_wait()
+        .await
+        .expect("shutdown");
+    // Nothing was put on the timeline as a prompt Codex took, and nothing was held to
+    // send later: the one `user.prompted` is the launch's.
+    let mut prompts = 0;
+    while let Ok(event) = launched.events.try_recv() {
+        if matches!(event.payload, EventPayload::UserPrompted { .. }) {
+            prompts += 1;
+        }
+    }
+    assert_eq!(prompts, 1);
+    assert_eq!(
+        peer.received()
+            .iter()
+            .filter(|m| m["method"] == "turn/start")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn interrupt_asks_codex_first_and_kills_only_a_turn_that_keeps_running() {
+    // Longer than the adapter's grace, so a session still running after it was spared.
+    const PAST_THE_GRACE: Duration = Duration::from_secs(7);
+
+    // Codex stops the turn when asked: the process is left alone.
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "hold").await.expect("launch failed");
+    launched.session.interrupt().await.expect("interrupt");
+    let events = drain(&mut launched).await;
+    assert!(peer
+        .received()
+        .iter()
+        .any(|m| m["method"] == "turn/interrupt" && m["params"]["turnId"] == "turn_1"));
+    assert!(kinds(&events).contains(&"thread.completed"), "{events:?}");
+    tokio::time::sleep(PAST_THE_GRACE).await;
+    assert!(
+        launched.session.is_running(),
+        "a turn that stopped when asked must not cost the Thread its process"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+
+    // Codex acknowledges and keeps going: the process is ended, and the Thread says why.
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "deaf-interrupt")
+        .await
+        .expect("launch failed");
+    launched.session.interrupt().await.expect("interrupt");
+    let events = drain(&mut launched).await;
+    let reason = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::ThreadFailed { reason, .. } => Some(reason.clone()),
+            _ => None,
+        })
+        .expect("a turn that would not stop ends the session");
+    assert!(reason.contains("did not stop"), "{reason}");
+    for _ in 0..200 {
+        if !launched.session.is_running() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!launched.session.is_running());
+}
+
+#[tokio::test]
+async fn permission_mode_exec_runs_the_one_shot_and_never_starts_an_app_server() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.permission_mode = Some("exec".into());
+    let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    drain(&mut launched).await;
+    let lines = peer.log_lines();
+    assert!(lines.iter().any(|l| l.starts_with("EXEC")), "{lines:?}");
+    assert!(
+        !lines.iter().any(|l| l.contains("initialize")),
+        "an app-server was started for a Thread that asked for exec: {lines:?}"
+    );
+    assert!(!launched.session.permissions().tervin_can_intercept);
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn danger_full_access_is_refused_by_name_before_anything_starts() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.permission_mode = Some("danger-full-access".into());
+    let error = match CodexRuntime::new().launch(config).await {
+        Ok(_) => panic!("a Thread started with Codex's sandbox off"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("danger-full-access"), "{error}");
+    assert!(
+        peer.log_lines().is_empty(),
+        "the process was started before the mode was refused"
+    );
+}
+
+#[tokio::test]
+async fn a_bypass_named_mode_is_refused() {
+    let Some(peer) = Peer::new() else { return };
+    for mode in ["bypassPermissions", "bypass-all"] {
+        assert!(agent_runtime::runtime::SessionMode::names_a_bypass(mode));
+        let mut config = peer.config("basic");
+        config.permission_mode = Some(mode.into());
+        let error = match CodexRuntime::new().launch(config).await {
+            Ok(_) => panic!("{mode} started a Thread"),
+            Err(e) => e.to_string(),
+        };
+        assert!(error.contains(mode), "{error}");
+    }
+    assert!(peer.log_lines().is_empty());
+}
+
+#[tokio::test]
+async fn read_only_is_sent_as_the_sandbox() {
+    let Some(peer) = Peer::new() else { return };
+    let mut config = peer.config("basic");
+    config.permission_mode = Some("read-only".into());
+    let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("launch failed");
+    drain(&mut launched).await;
+    let got = peer.received();
+    let start = got.iter().find(|m| m["method"] == "thread/start").unwrap();
+    assert_eq!(start["params"]["sandbox"], "read-only");
+    assert_eq!(
+        launched
+            .session
+            .session_metadata()
+            .permission_mode
+            .as_deref(),
+        Some("read-only")
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_mode_change_mid_session_takes_effect_on_the_next_turn_and_is_reported_after_it_starts() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "basic").await.expect("launch failed");
+    drain(&mut launched).await;
+    let mode = |l: &LaunchedSession| l.session.session_metadata().permission_mode;
+
+    for refused in ["danger-full-access", "bypassPermissions", ""] {
+        assert!(
+            launched.session.set_permission_mode(refused).await.is_err(),
+            "{refused:?}"
+        );
+    }
+    launched
+        .session
+        .set_permission_mode("read-only")
+        .await
+        .expect("read-only is one of the two");
+    assert_eq!(
+        mode(&launched).as_deref(),
+        Some("workspace-write"),
+        "asked for is not in force: no turn has carried it yet"
+    );
+
+    launched
+        .session
+        .send_input("second".into(), Vec::new())
+        .await
+        .expect("second prompt");
+    drain(&mut launched).await;
+    assert_eq!(mode(&launched).as_deref(), Some("read-only"));
+    assert_eq!(launched.session.permissions().mode, "read-only");
+
+    launched
+        .session
+        .send_input("third".into(), Vec::new())
+        .await
+        .expect("third prompt");
+    drain(&mut launched).await;
+    let got = peer.received();
+    let turns: Vec<_> = got.iter().filter(|m| m["method"] == "turn/start").collect();
+    assert_eq!(turns.len(), 3);
+    assert!(turns[0]["params"].get("sandboxPolicy").is_none());
+    assert_eq!(
+        turns[1]["params"]["sandboxPolicy"],
+        serde_json::json!({ "type": "readOnly" })
+    );
+    assert!(
+        turns[2]["params"].get("sandboxPolicy").is_none(),
+        "sent once, on the turn that changes it"
+    );
     let _ = launched.session.shutdown_and_wait().await;
 }

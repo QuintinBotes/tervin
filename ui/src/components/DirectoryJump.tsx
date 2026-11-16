@@ -24,11 +24,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useKeymap, useWorkspace } from "../lib/store";
+import { t } from "../lib/strings";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CommandDialog, CommandItem, CommandList } from "./ui/command";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /** Shell-quote a path, for the same reason the file explorer does. */
 function quoteForShell(path: string): string {
@@ -101,8 +102,13 @@ export function DirectoryJump() {
       s.pushNotice("There is no pane to change the directory of.");
       return;
     }
-    // Typed, not run. The newline is the user's to send.
-    writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
+    // Typed, not run. The newline is the user's to send. Open over a refusal, so the
+    // picker never closes as though it had typed a `cd` it did not.
+    const wrote = writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
+    if (wrote !== "written") {
+      s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+      return;
+    }
     close();
   }
 

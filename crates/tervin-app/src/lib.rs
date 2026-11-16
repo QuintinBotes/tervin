@@ -172,6 +172,10 @@ fn install_approval_banner(app: &tauri::AppHandle, state: &Arc<state::AppState>)
 /// is a failing test rather than a menu bar extra that quietly stops keeping up.
 const THREAD_STATE_EVENT: &str = "thread://state";
 
+/// The event `commands` emits for a program's notification; the same arrangement, and
+/// the same test, as [`THREAD_STATE_EVENT`].
+const PANE_NOTIFICATION_EVENT: &str = "pane://notification";
+
 /// The status item's id. One per application, and this is Tervin's.
 const MENU_BAR_EXTRA: &str = "tervin.menu-bar-extra";
 
@@ -201,7 +205,7 @@ fn menu_bar_items(
     entries: &[macos::menu_bar::Entry],
 ) -> tauri::Result<Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>>> {
     use macos::menu_bar::Entry;
-    use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+    use tauri::menu::{CheckMenuItem, IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
 
     let mut built: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
     for entry in entries {
@@ -229,6 +233,19 @@ fn menu_bar_items(
                     None::<&str>,
                 )?))
             }
+            Entry::Toggle { id, label, on } => built.push(Box::new(CheckMenuItem::with_id(
+                app,
+                id.clone(),
+                menu_label(label),
+                true,
+                *on,
+                None::<&str>,
+            )?)),
+            // AppKit's own Quit, which is the path ⌘Q takes.
+            Entry::Quit => built.push(Box::new(PredefinedMenuItem::quit(
+                app,
+                Some("Quit Tervin"),
+            )?)),
             Entry::Item(item) => {
                 let children = menu_bar_items(app, &item.children)?;
                 let refs: Vec<&dyn IsMenuItem<tauri::Wry>> =
@@ -353,6 +370,28 @@ fn handle_menu_bar_item(
                 hotkey::summon(&app);
                 return;
             }
+            // Spec 050. Where the window has work to do, it is told through an event it
+            // already listens for, or one with a single listener in `App.tsx`.
+            MenuAnswer::FocusPane(pane_id) => {
+                hotkey::summon(&app);
+                let _ = app.emit(
+                    commands::PANE_FOCUS_REQUEST_EVENT,
+                    serde_json::json!({ "paneId": pane_id }),
+                );
+            }
+            MenuAnswer::MarkedRead => {
+                let _ = app.emit(macos::menu_bar::ATTENTION_CLEARED_EVENT, ());
+            }
+            MenuAnswer::Window(action) => {
+                hotkey::summon(&app);
+                let _ = app.emit(
+                    macos::menu_bar::MENU_ACTION_EVENT,
+                    serde_json::json!({ "action": action }),
+                );
+                return;
+            }
+            MenuAnswer::KeepAwake(Ok(())) => {}
+            MenuAnswer::KeepAwake(Err(why)) => state.notice(why),
             MenuAnswer::Decided { request, answer } => {
                 let _ = app.emit(
                     commands::APPROVAL_RESOLVED_EVENT,
@@ -512,7 +551,12 @@ fn install_menu_bar_extra(app: &tauri::AppHandle, state: &Arc<state::AppState>) 
         }
     });
 
-    for signal in [THREAD_STATE_EVENT, commands::APPROVAL_RESOLVED_EVENT] {
+    // `pane://notification` since spec 050: a program's notification is a row here now.
+    for signal in [
+        THREAD_STATE_EVENT,
+        commands::APPROVAL_RESOLVED_EVENT,
+        PANE_NOTIFICATION_EVENT,
+    ] {
         let tray = tray.clone();
         let state = Arc::clone(state);
         let last = Arc::clone(&last);
@@ -990,6 +1034,10 @@ pub fn run() -> anyhow::Result<()> {
             // can ask for permission before the webview has finished mounting.
             install_approval_banner(&handle, &banner_state);
 
+            // Keep Mac Awake is taken again before the menu is built, so the menu's first
+            // checkmark is already the assertion actually held (spec 050).
+            macos::keep_awake::restore(&menu_bar_state);
+
             // And beside that: the menu bar extra is the surface that answers a
             // permission when the window is not on screen, so it has to be there before
             // the window has been anywhere.
@@ -1310,6 +1358,9 @@ pub fn run() -> anyhow::Result<()> {
             if ended > 0 {
                 tracing::info!("stopped {ended} ssh forward connection(s) on the way out");
             }
+            // macOS drops a process's assertions when it exits; released here rather than
+            // left to that.
+            drop(link_state.keep_awake.lock().take());
         }
     });
 

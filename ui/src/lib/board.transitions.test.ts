@@ -297,7 +297,7 @@ describe("the board's transition table, read from both sides", () => {
   it("every_status_rust_knows_is_a_status_the_interface_knows", () => {
     const words = [...wireWords(source()).values()];
     expect([...TASK_STATUSES].sort()).toEqual([...words].sort());
-    // And in the same order, because both sides call it "the order Forge writes them" and
+    // And in the same order, because both sides call it "the order SCF writes them" and
     // a column reads its statuses in it.
     expect([...TASK_STATUSES]).toEqual(words);
   });

@@ -95,7 +95,7 @@ import {
 import { chooseProject, formatTokens, formatUsd, railCost, requestReplaceTab, runAction, SURFACES } from "../App";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
  * The four groups the design draws, in the order it draws them.
@@ -510,9 +510,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
         s.pushNotice(
           wrote === null
             ? t("palette.fill.noPane", { text: command })
-            : wrote === "notOneLine"
-              ? t("app.notice.notOneLine")
-              : t("palette.fill.noShell", { text: command }),
+            : paneWriteRefusal(wrote, t("palette.fill.noShell", { text: command })),
         );
         return;
       }
@@ -1548,9 +1546,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
           s.pushNotice(
             wrote === null
               ? t("palette.fill.noPane", { text })
-              : wrote === "notOneLine"
-                ? t("app.notice.notOneLine")
-                : t("palette.fill.noShell", { text }),
+              : paneWriteRefusal(wrote, t("palette.fill.noShell", { text })),
           );
           return;
         }
@@ -1653,12 +1649,18 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
    *
    * Silent with no pane, because the empty state does not make the offer then. The
    * check is here as well because the two are read at different moments — the sentence
-   * when the list emptied, this when Return was pressed.
+   * when the list emptied, this when Return was pressed. A refusal is said and the
+   * palette stays where it was: switching to a pane the text never reached would show
+   * an empty prompt as the place it landed.
    */
   function offerQueryToPane() {
     if (focusedPaneId === null) return;
+    const wrote = writeToPane(focusedPaneId, query);
+    if (wrote !== "written") {
+      s.pushNotice(paneWriteRefusal(wrote, t("palette.fill.noShell", { text: query })));
+      return;
+    }
     s.setSurface("terminal");
-    writeToPane(focusedPaneId, query);
     s.setPalette(false);
   }
 

@@ -28,7 +28,7 @@ clone and `gh api` only; nothing in it was run. Stint paths below are relative t
   `title`, `goal`, `acceptance[1..12]`, `status` in ten words (`:7-19`: planned, building,
   verifying, reviewing, in_review, awaiting_approval, approved, rejected, done, abandoned), an
   optional `assignee {adapter, model?, role, run}`, `pendingAsk`, `source {kind, ref, url}`,
-  `proofs`. Tervin's `TaskStatus` is Forge's eight (`crates/tervin-work/src/status.rs:34-53`),
+  `proofs`. Tervin's `TaskStatus` is SCF's eight (`crates/tervin-work/src/status.rs:34-53`),
   drawn in three columns (`ui/src/lib/board.ts:130-149`): no `verifying`, no `reviewing`, and Stint
   has no `blocked`. Stint's `approved` precedes the merge; Tervin's `done` is the merge.
 - The packet `stint.handoff/1` (`docs/packet.md`, `packages/core/schemas/handoff.schema.json`) is

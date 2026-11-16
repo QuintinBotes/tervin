@@ -1326,3 +1326,115 @@ The window was not opened and `pnpm e2e` was not run: the screens are the harnes
 render, not WKWebView. `tests/e2e/appearance.e2e.ts` presses chrome buttons Settings stopped
 drawing in phase 6 and is dead until rewritten for the two themes (T112). Nobody looked at the
 Settings palette cards after their background changed.
+
+## Merged with v3-p4-models on 2026-11-16
+
+`origin/v3-p4-models` at `0c4f52c` was merged into this branch as a merge commit, `675bc84`
+(parents `dc1ce7d` and `0c4f52c`), because `tervin-layouts` and `tervin-graphs` are built on this
+branch. The merge base is `2abbbe6`, the redesign's first commit after the new mark.
+
+### What arrived
+
+Sixty-six commits: the merges of #173 to #186 and #192. What the window can show of them:
+
+- **#192, issue #190: `writeToPane` refuses every control character**, not only a line break,
+  because zsh's Ctrl-O runs a line without a Return. A refusal is the new sentence "The text
+  holds a control character, which a shell reads as a key press and some of which run the line,
+  so nothing was typed and nothing ran." Every caller says it through `paneWriteRefusal`, which
+  also brought two sentences for a pane with no shell, `app.notice.dropNoShell` (a file drop)
+  and `app.notice.storedCommandNoShell` (a command restored into a pane). The completion menu
+  now hands its erase over as a count, which `writeToPane` writes as DEL.
+- **037 US3: five pickers that ignored `writeToPane`'s answer now say why**: the palette's
+  "type this into the pane", the completion menu, the directory jump, the file explorer's
+  Insert path and a file drop on a pane. The first three stay open over a refusal instead of
+  closing as if they had typed it.
+- **050: the menu bar extra.** A macOS status item, drawn by the host, outside the window.
+- **039, 027, 017, 033, 037's daemon and preview fixes, the classifier and the notebook walk**,
+  and the plans for 001 to 047: backend and documents. No UI file in them draws anything.
+
+Quick terminal (035) and pane attention (036), `5a8bd6d`, and program status (039), `c474b93`,
+were already in this branch's history before the merge; phases 2 and 3 placed them. The merges
+of #173 and #174 bring their pull-request commits, not new code for the window.
+
+### How each conflict was resolved
+
+Five files conflicted, each in its imports alone: `CommandHistory.tsx`, `CompletionMenu.tsx`,
+`DirectoryJump.tsx`, `SavedCommands.tsx` and `surfaces/ledger/useLedger.ts`. Each keeps this
+branch's `components/ui` imports and takes v3's `paneWriteRefusal` import; `CommandHistory`
+drops `t`, which v3's change left with no reader. The bodies merged on their own, so every
+picker takes v3's handling and keeps the redesign's markup.
+
+One conflict git could not see. The menu bar extra sends `surface.debug`, and phase 2 renamed
+that action `surface.diagnostics`. Left alone, the menu's Debug item reached nothing (`runAction`
+answers the surface moves from `SURFACES`, which has no `debug`), and
+`the_window_actions_are_the_keymaps_own_ids_and_nothing_else_is_sent` failed because
+`keymap.ts` no longer defines the id. `menu_bar::WINDOW_ACTIONS` in `macos.rs` now offers
+"Diagnostics…" on `surface.diagnostics`; the test's footer, `app.attention.dom.test.tsx`'s
+`opens_the_surface_it_names` and spec 050's two sentences say the same. The claims did not
+change. No command, event name or payload shape changed.
+
+### Where each new visible feature lives in the redesigned shell
+
+| Feature | Where it is now |
+| --- | --- |
+| A picker's refusal (control character, no shell, several lines) | One toast in `shell/ToastHost.tsx`, bottom centre, inside its live region |
+| Palette, completion menu, directory jump staying open over a refusal | The palette's `CommandDialog` and the two pickers' `components/ui` dialogs, unchanged in look |
+| Menu bar extra: Go to the Pane Waiting on You | ⌥⌘U's own action; the pane is the one the sidebar's waiting slot and the pane ring name |
+| Menu bar extra: Search Everywhere…, Show Agents, Diagnostics…, Settings… | The universal search overlay; Agents in the sidebar; Diagnostics and Settings under More |
+| Menu bar extra: Mark Program Notifications Read | Clears the pane ring and the tab strip's bell marker; a waiting Thread or a blocked program stays |
+
+Nothing was redrawn. v3 added no markup, no class and no token in these commits, so nothing of
+Glow, `base.css` or `--tervin-*` came back: `nothing_of_the_old_system_remains` passes, and the
+only `design/glow` left in `ui/src` is a comment in `shell/nav-icons.ts` from phase 2.
+
+### Invariants after the merge
+
+- One list of surfaces: `SURFACES` unchanged, eight entries; the count tests
+  (`docs.claudemd`, `docs.readme`, `app.keybindings`) pass.
+- The picker rule: fifteen `writeToPane` callers, each answering a refusal through
+  `paneWriteRefusal`, none comparing against `"notOneLine"` itself. `submitToPane` has its two
+  consented callers, `terminal.sendText` in `App.tsx` and `lib/steprunner.ts` (through
+  `TerminalPane`'s `submit`), beside `writeToPane`'s own call.
+- The Terminal is static and outside `Suspense` in `App.tsx`; the codesplit tests pass.
+- No Glow import and no old token: `nothing_of_the_old_system_remains`.
+
+### Gates
+
+On the merge commit, Node 22, Rust 1.97.1, a load average between 10 and 53 from other sessions:
+
+- `pnpm install --frozen-lockfile`: up to date.
+- `pnpm exec vitest run --maxWorkers=4`: 360 files, 4937 passed. The launcher quoting test that
+  failed in phase 8 passes; both sides had the same fix for it.
+- `pnpm typecheck`: clean. `pnpm exec eslint ui/src tests/e2e --max-warnings 4`: no problems.
+- `cargo test --workspace --no-fail-fast`: 2726 passed, 0 failed, over 95 result lines. The first
+  run, taken before the merge was committed, failed three `shell_completion` tests:
+  `git_commit_dash_returns_the_flags_the_users_own_compsys_knows` and two beside it ask zsh to
+  complete `git commit -` in this repository, and zsh's `_git` leaves out `--amend` and the
+  message options while `MERGE_HEAD` exists. Neither side touched `shell-integration`. They
+  passed once the merge was committed.
+- `cargo +1.97.1 fmt --check`: clean.
+- The NUL-byte sweep, with `bash`: only `ui/src/lib/markdown.test.ts`.
+- `pnpm e2e:build`, then `pnpm e2e` with `TAURI_WEBDRIVER_PORT=4465` in the real window: 14 of
+  14 spec files, 66 scenarios, every one of the twelve `dark/` and `light/` baselines at 0
+  differing pixels. No `wdio` of another worktree was running and nothing listened on 4465
+  before the run.
+
+### The screens
+
+`pnpm screens` on the merged tree, read against the committed `screens-now/` pixel for pixel
+(threshold 0). Approval, ApprovalLight, Narrow, Palette, Review and Settings are identical.
+Agents (2482 pixels), Board (2950), Main (2621), Nested (1449), TerminalSplit (3776) and Wide
+(7367) differ only inside the Running spinners, each diff opened and read: Agents' two running
+rows, Board's two cards, Main's header and its running card, Nested's header, the split's
+header and two running cards, Wide's header and the pinned panel's three rows. No scenario
+draws a refusal or the menu bar extra, so the screens were not expected to move and did not;
+the PNGs were left as committed.
+
+### Not seen in the real window
+
+- The menu bar extra's items, "Diagnostics…" above all, were not clicked in a running Tervin.
+  What holds them is `menu_bar_extra.rs` against the real keymap file and
+  `app.attention.dom.test.tsx` against the real `App` in jsdom.
+- No control-character refusal toast was looked at in the window; `pane-oneline.dom.test.tsx`
+  holds each picker's refusal and the bytes that reach the pane.
+- Codex app-server (027) and the ACP registry (033) were not run against a real agent here.

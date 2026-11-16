@@ -129,6 +129,21 @@ const OUTBOUND_CONSTRUCTS: &[(&str, &str)] = &[
          `Command::new` on this answer, so the resolution is the scannable shape the \
          spawn itself does not have.",
     ),
+    (
+        "\"fetch\"",
+        "git's verb for reading from a remote, as the argv literal a `git` spawn is built \
+         from. `GitService::run` takes its program from one place and its verb from the \
+         caller, so the verb is the only scannable shape a network git call has. Quoted, \
+         because the bare word is ordinary English; a file that only matches on the word \
+         is listed and says so.",
+    ),
+    ("\"push\"", "git's verb for writing to a remote"),
+    ("\"pull\"", "a fetch and a merge in one verb"),
+    ("\"clone\"", "a fetch into a new directory"),
+    (
+        "\"ls-remote\"",
+        "asks a remote for its refs, which is a connection though it stores nothing",
+    ),
 ];
 
 /// One module that reaches the network, what it reaches, and what it carries.
@@ -148,7 +163,7 @@ struct Site {
 
 /// Every outbound call site in `crates/*/src`, as of this slice.
 ///
-/// Six, and the shortness is the point. Two of them are the ones spec 19.5's survey
+/// Nine rows, seven of which reach something, and the shortness is the point. Two of them are the ones spec 19.5's survey
 /// named; a pane resolved to run `ssh` is the same reachability the probe has, at the
 /// moment somebody actually connects, and leaving it out would have made the
 /// enumeration's name untrue. The fourth is identification, which spec 27.2 added: it
@@ -165,6 +180,12 @@ struct Site {
 /// dev-dependencies enables. It is declared rather than exempted because this sweep
 /// reads source text, not feature graphs, and an exemption clever enough to verify
 /// "dev-only" would be more machinery than one honest row.
+///
+/// The seventh is spec 037's: `git fetch --all`, which a launch runs and a preview used
+/// to. The eighth and ninth reach nothing. They are the two files that hold one of git's
+/// network verbs as a word to *recognise*, and they are rows for the reason the fixture
+/// is: the sweep reads text, and a verb that starts being run in either file is the edit
+/// this list is for.
 const OUTBOUND: &[Site] = &[
     Site {
         path: "crates/agent-runtime/src/local/mod.rs",
@@ -248,6 +269,34 @@ const OUTBOUND: &[Site] = &[
         carries: "nothing. The connections through it are the test suite's own ssh \
                   sessions, made and torn down inside one test run, authenticated by a \
                   key that exists for minutes inside a TempDir.",
+    },
+    Site {
+        path: "crates/git-service/src/lib.rs",
+        constructs: &["\"fetch\""],
+        reaches: "every remote the repository's own git configuration names, with `git \
+                  fetch --all`, when the user launches a Task. `fetch_if_remote` has one \
+                  caller, `attempt_launch` in `tervin-app/src/work.rs`; the launch preview \
+                  does not call it, and `a_launch_preview_runs_no_fetch` holds that. A \
+                  repository with no remote is asked nothing.",
+        carries: "what git's fetch protocol sends: the refs and object names this clone \
+                  already has, to the remotes it was cloned from or the user added, with \
+                  whatever credentials git's own helpers supply. Nothing is pushed, and \
+                  nothing of Tervin's is added: no scrollback, no file contents, no \
+                  environment beyond what the `git` process inherits.",
+    },
+    Site {
+        path: "crates/rules-engine/src/classify.rs",
+        constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
+        reaches: "nowhere. The classifier reads a command somebody else is about to run \
+                  and matches these words in it to rate the risk. It spawns nothing.",
+        carries: "nothing.",
+    },
+    Site {
+        path: "crates/agent-runtime/src/acp/normalize.rs",
+        constructs: &["\"fetch\""],
+        reaches: "nowhere. `fetch` here is an ACP tool kind an agent reported, matched to \
+                  decide which state the Thread is drawn in.",
+        carries: "nothing.",
     },
 ];
 
@@ -593,6 +642,19 @@ fn every_outbound_network_call_site_is_named_and_justified() {
     }
 }
 
+/// Spec 037, US6.1: a launch preview ran `git fetch --all` for a release and this file
+/// said nothing, because nothing it scanned for was a git verb.
+#[test]
+fn the_outbound_constructs_name_gits_network_verbs() {
+    for verb in ["fetch", "push", "pull", "clone", "ls-remote"] {
+        let literal = format!("\"{verb}\"");
+        assert!(
+            OUTBOUND_CONSTRUCTS.iter().any(|(n, _)| *n == literal),
+            "nothing scans for git {verb} as an argv literal"
+        );
+    }
+}
+
 /// The document says what this list says, and the count in it is this list's length.
 ///
 /// `SECURITY.md`'s enumeration was the half of this claim nothing read. The Rust list
@@ -624,8 +686,8 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 8] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven",
+    const NUMERAL: [&str; 10] = [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(

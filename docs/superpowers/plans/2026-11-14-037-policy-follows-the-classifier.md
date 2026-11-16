@@ -94,6 +94,12 @@ in principle and the plan NO-GO as written, on one P1 and four corrections of fa
 The same rule applies to the two others: `Force` on `push` and `Hard` on `reset` each match every
 line their regex matches today, and that is a test, not an argument.
 
+## Revision 4, after review round 3 (2026-11-15)
+
+Round 3 (`2026-11-14-r1-review-round3.md`) showed that no set of parsed marks can match every line the three old regexes match: `git push --force-with-lease=refs/heads/main:deadbeef`, `git reset --harder`, `git clean --dry-run`, and even `echo 'git push --force'`, because the regexes read unanchored raw text. Preserving every old match is this plan's own requirement, so revision 4 takes the reviewer's first option:
+
+**The three regex rules stay exactly as they are.** Three `Git` rules are added beside them, each asking for what its regex misses (`git -C x push --force`, `-uf`, `+refspec`, `git -C repo reset --hard`, `git -C repo clean -fdx`). A line asks if either matches. Nothing that asks today stops asking, by construction, and the old false positives stay false positives. `rules_list` returns six default ask rules, each drawn as what it is.
+
 ## Tests, each failing before the change
 
 - `no_git_rule_matches_less_than_the_regex_it_replaces`: a table of every form the three old

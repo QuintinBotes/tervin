@@ -94,13 +94,15 @@ const KEYBINDINGS_KEY = "keybindings";
 /**
  * The action moved before the restart, and the chord it is moved to.
  *
- * ⌘⇧K is bound to nothing in `DEFAULT_BINDINGS`, and the palette's own ⌘K resolves to
- * `terminal.clear` while a pane has the keyboard — so on a build where the stored
- * override never reached the new process, this chord has no route to the palette at
- * all and the scenario fails rather than passing on the default binding.
+ * ⌘⇧J is bound to nothing in `DEFAULT_BINDINGS`, so on a build where the stored override
+ * never reached the new process this chord has no route to the palette at all and the
+ * scenario fails rather than passing on the default binding. It was ⌘⇧K until spec 048
+ * phase 2 gave that chord to `terminal.clear` in a pane, so ⌘K could open the palette
+ * everywhere: pressed in a pane, ⌘⇧K cleared the terminal and the scenario went red for a
+ * chord taken rather than an override lost.
  */
 const REBOUND_ACTION = "palette.open";
-const REBOUND_CHORD = "mod+shift+k";
+const REBOUND_CHORD = "mod+shift+j";
 
 interface SavedPane {
   id: string;
@@ -312,13 +314,13 @@ describe("A restart", () => {
     await openTerminalSurface();
     await focusedPane();
 
-    await browser.keys([Key.Command, Key.Shift, "k"]);
+    await browser.keys([Key.Command, Key.Shift, "j"]);
 
     const input = $('[data-testid="palette-input"]');
     await input.waitForDisplayed({
       timeout: 20_000,
       timeoutMsg:
-        `⌘⇧K did not open the palette, so the stored ${REBOUND_ACTION} override was ` +
+        `⌘⇧J did not open the palette, so the stored ${REBOUND_ACTION} override was ` +
         `not in force in the process that started after the restart`,
     });
 

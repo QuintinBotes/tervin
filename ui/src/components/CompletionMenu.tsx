@@ -41,7 +41,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
-import { writeToPane } from "./TerminalPane";
+import { t } from "../lib/strings";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 
@@ -69,14 +70,16 @@ export function wordBeingCompleted(line: string): string {
  * word, and a bash completion function may return anything at all). Appending a suffix
  * that was never a suffix would produce `git checCheckout`, so the word is deleted first.
  *
- * DEL rather than backspace: `\x7f` is what the terminal sends for the Backspace key and
- * what readline and ZLE both read as "erase the character behind the cursor". `\b` is
- * cursor-left, which would move over the word and then type on top of it.
+ * The deletion is a count rather than bytes, because `writeToPane` refuses text holding a
+ * control character and writes the erase itself: as DEL rather than backspace, since
+ * `\x7f` is what the terminal sends for the Backspace key and what readline and ZLE both
+ * read as "erase the character behind the cursor", where `\b` is cursor-left, which would
+ * move over the word and then type on top of it.
  */
-export function insertionFor(line: string, candidate: string): string {
+export function insertionFor(line: string, candidate: string): { erase: number; text: string } {
   const word = wordBeingCompleted(line);
-  if (candidate.startsWith(word)) return candidate.slice(word.length);
-  return "\x7f".repeat(word.length) + candidate;
+  if (candidate.startsWith(word)) return { erase: 0, text: candidate.slice(word.length) };
+  return { erase: word.length, text: candidate };
 }
 
 /** What the backend has said so far about the line in front of us. */
@@ -149,7 +152,17 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     // `line` cannot be null here — there are no candidates to accept without one — and
     // the check is what tells the compiler so as well.
     if (line === null) return;
-    writeToPane(subject.paneId, insertionFor(line, candidate.value));
+    // A candidate is a name the shell found or a program's `--help` text, and either can
+    // hold a line break or another byte that would act as a key. The menu stays open over
+    // a refusal so it does not look like a completion that landed.
+    const { erase, text } = insertionFor(line, candidate.value);
+    const wrote = writeToPane(subject.paneId, text, erase);
+    if (wrote !== "written") {
+      useWorkspace
+        .getState()
+        .pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+      return;
+    }
     close();
   }
 

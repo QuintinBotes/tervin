@@ -43,6 +43,10 @@ use tervin_core::{AgentIdentity, EventPayload, TervinEvent, ThreadState};
 /// Longest text kept on a single event.
 const MAX_TEXT: usize = 16 * 1024;
 
+/// Hook runs kept for the session's metadata. A hook can fire on every tool call, so the
+/// list is bounded, and the newest are the ones a reader is looking at.
+const MAX_HOOK_RUNS: usize = 100;
+
 /// State carried across lines, since an event alone does not say what turn it belongs to.
 pub struct CodexNormalizer {
     agent: AgentIdentity,
@@ -59,6 +63,14 @@ pub struct CodexNormalizer {
     codex_session: Option<String>,
     /// Lines that were not JSON, or were JSON of a shape this build cannot use.
     unrecognised: usize,
+    /// Codex's own hook runs, by the id Codex gave each, so `hook/completed` replaces
+    /// the `hook/started` row rather than adding a second one.
+    hook_runs: Vec<(Option<String>, crate::runtime::HookRun)>,
+    /// The whole body of each message kept as unclassified, by the pointer its event
+    /// carries, until the session takes them. `None` when nobody drains them: a list
+    /// nothing empties would grow for the life of the Thread.
+    raws: Option<Vec<(String, String)>>,
+    raw_seq: u64,
 }
 
 impl CodexNormalizer {
@@ -75,7 +87,28 @@ impl CodexNormalizer {
             project,
             codex_session: None,
             unrecognised: 0,
+            hook_runs: Vec::new(),
+            raws: None,
+            raw_seq: 0,
         }
+    }
+
+    /// Keep the whole body of every unclassified message for [`Self::take_raws`]. The
+    /// caller undertakes to drain it.
+    pub fn keeping_raw(mut self) -> Self {
+        self.raws = Some(Vec::new());
+        self
+    }
+
+    /// The bodies kept since the last call, each with the pointer its event carries.
+    pub fn take_raws(&mut self) -> Vec<(String, String)> {
+        self.raws.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// The hooks Codex said it ran, oldest first. None of them is Tervin's: Tervin
+    /// installs no hook on Codex.
+    pub fn hook_runs(&self) -> Vec<crate::runtime::HookRun> {
+        self.hook_runs.iter().map(|(_, run)| run.clone()).collect()
     }
 
     /// Codex's own session id, once it has reported one. This is what `codex exec resume`
@@ -361,9 +394,36 @@ impl CodexNormalizer {
                     },
                 )]
             }
-            // Reported from the `thread/start` answer instead, which every launch waits on;
-            // the status and resolution notices change nothing a reader sees yet.
-            "thread/started" | "thread/status/changed" | "serverRequest/resolved" => Vec::new(),
+            // Reported from the `thread/start` answer instead, which every launch waits on.
+            // The session reads the resolution notice itself: it knows which requests are open.
+            "thread/started" | "serverRequest/resolved" => Vec::new(),
+            "thread/status/changed" => {
+                // Read from Codex's source and not yet from a live turn, so the flags are
+                // taken from either nesting the `active` variant could serialise as.
+                let waiting = params
+                    .get("status")
+                    .and_then(|s| {
+                        s.get("activeFlags")
+                            .or_else(|| s.pointer("/active/activeFlags"))
+                    })
+                    .and_then(|f| f.as_array())
+                    .is_some_and(|flags| {
+                        flags.iter().any(|f| {
+                            matches!(f.as_str(), Some("waitingOnApproval" | "waitingOnUserInput"))
+                        })
+                    });
+                if !waiting {
+                    // Idle and plain active are what the turn notices already say.
+                    return Vec::new();
+                }
+                vec![self.event(
+                    "Codex is waiting for an answer".to_string(),
+                    EventPayload::ThreadState {
+                        state: ThreadState::WaitingForPermission,
+                    },
+                )]
+            }
+            "hook/started" | "hook/completed" => self.hook(method, params),
             // Known and not drawn, each for a reason: a delta is the text the completed item
             // carries whole; the account, rate-limit, remote-control and MCP start-up notices
             // are about the user's Codex installation, not about this Thread's work. Observed
@@ -466,6 +526,70 @@ impl CodexNormalizer {
                 vec![self.unclassified(method, &raw())]
             }
         }
+    }
+
+    /// One of Codex's own hook runs, kept for the session's metadata.
+    ///
+    /// A blocked run is a refusal, and it is credited to Codex: the hook came from the
+    /// user's Codex configuration and Tervin neither installed nor ran it.
+    fn hook(&mut self, method: &str, params: &serde_json::Value) -> Vec<TervinEvent> {
+        let run = params.get("run");
+        let text = |key: &str| {
+            run.and_then(|r| r.get(key))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(String::from)
+        };
+        let Some(event) = text("eventName") else {
+            self.unrecognised += 1;
+            return vec![self.unclassified(method, &params.to_string())];
+        };
+        let outcome = text("status").unwrap_or_else(|| "not reported".to_string());
+        let message = text("statusMessage");
+        let record = crate::runtime::HookRun {
+            name: event.clone(),
+            event: event.clone(),
+            // Codex reports a status and no exit code. These are the codes a hook
+            // conventionally exits with for that status; `outcome` is what Codex said.
+            exit_code: match outcome.as_str() {
+                "blocked" => 2,
+                "failed" => 1,
+                _ => 0,
+            },
+            outcome: outcome.clone(),
+            message: message.clone(),
+            is_tervin: false,
+        };
+        let id = text("id");
+        match self
+            .hook_runs
+            .iter_mut()
+            .find(|(known, _)| id.is_some() && *known == id)
+        {
+            Some((_, known)) => *known = record,
+            None => self.hook_runs.push((id, record)),
+        }
+        let excess = self.hook_runs.len().saturating_sub(MAX_HOOK_RUNS);
+        self.hook_runs.drain(..excess);
+
+        if outcome != "blocked" {
+            return Vec::new();
+        }
+        let from = text("sourcePath")
+            .map(|p| format!(" from {p}"))
+            .unwrap_or_default();
+        let said = message.map(|m| format!(": {m}")).unwrap_or_default();
+        vec![self.event(
+            format!("Blocked by Codex hook {event}"),
+            EventPayload::PermissionDenied {
+                request_id: None,
+                action: format!("Codex hook {event}"),
+                authority: tervin_core::events::DecisionAuthority::ProviderNative,
+                reason: Some(format!(
+                    "Blocked by the hook Codex ran for {event}{from}{said}. It is a hook in Codex's own configuration, not Tervin's."
+                )),
+            },
+        )]
     }
 
     /// One thread item.
@@ -727,13 +851,28 @@ impl CodexNormalizer {
     }
 
     /// Kept rather than dropped, and shown as unrecognised rather than guessed at.
-    fn unclassified(&self, kind: &str, raw: &str) -> TervinEvent {
-        self.event(
+    fn unclassified(&mut self, kind: &str, raw: &str) -> TervinEvent {
+        let event = self.event(
             format!("Unrecognised from codex: {kind}"),
             EventPayload::RuntimeUnclassified {
                 source_type: format!("codex/{kind} · {}", first_line(raw, 200)),
             },
-        )
+        );
+        // The row shows an excerpt; the pointer is to all of it, so what Codex actually
+        // sent can still be read when the excerpt is not enough to say what it was.
+        let Some(raws) = self.raws.as_mut() else {
+            return event;
+        };
+        self.raw_seq += 1;
+        let pointer = format!("{}#codex-{}", self.tervin_thread, self.raw_seq);
+        raws.push((pointer.clone(), raw.to_string()));
+        event.with_raw(tervin_core::events::RawRef {
+            kind: "codex/app-server".to_string(),
+            pointer,
+            byte_len: raw.len(),
+            // Stored as Codex sent it; redaction is the export's job.
+            redacted: false,
+        })
     }
 }
 
@@ -1301,6 +1440,89 @@ mod tests {
             assert_eq!(kinds(&via_exec), kinds(&via_app), "{item}");
             assert!(!via_app.is_empty());
         }
+    }
+
+    #[test]
+    fn codex_waiting_on_an_answer_is_waiting_and_any_other_status_is_not_a_row() {
+        let mut n = normalizer();
+        for status in [
+            serde_json::json!({"type": "active", "activeFlags": ["waitingOnApproval"]}),
+            serde_json::json!({"active": {"activeFlags": ["waitingOnUserInput"]}}),
+        ] {
+            let events = n.app_server_notification(
+                "thread/status/changed",
+                &serde_json::json!({"threadId": "t", "status": status}),
+            );
+            assert!(
+                matches!(
+                    events.as_slice(),
+                    [TervinEvent {
+                        payload: EventPayload::ThreadState {
+                            state: ThreadState::WaitingForPermission
+                        },
+                        ..
+                    }]
+                ),
+                "{status}"
+            );
+        }
+        for status in [
+            serde_json::json!({"type": "idle"}),
+            serde_json::json!({"type": "active", "activeFlags": []}),
+        ] {
+            let events = n.app_server_notification(
+                "thread/status/changed",
+                &serde_json::json!({"threadId": "t", "status": status}),
+            );
+            assert!(events.is_empty(), "{status}");
+        }
+        assert_eq!(n.unrecognised(), 0);
+    }
+
+    #[test]
+    fn a_codex_hook_run_is_one_row_that_its_completion_replaces() {
+        let mut n = normalizer();
+        let run = |status: &str| {
+            serde_json::json!({"threadId": "t", "run": {
+                "id": "h1", "eventName": "PreToolUse", "status": status,
+                "sourcePath": "/home/u/.codex/hooks.json", "statusMessage": "no rm here"}})
+        };
+        assert!(n
+            .app_server_notification("hook/started", &run("running"))
+            .is_empty());
+        assert_eq!(n.hook_runs()[0].outcome, "running");
+
+        let events = n.app_server_notification("hook/completed", &run("blocked"));
+        let runs = n.hook_runs();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!(runs[0].event, "PreToolUse");
+        assert_eq!(runs[0].outcome, "blocked");
+        assert!(!runs[0].is_tervin, "Tervin installs no hook on Codex");
+        match &events[0].payload {
+            EventPayload::PermissionDenied {
+                authority, reason, ..
+            } => {
+                assert_eq!(
+                    *authority,
+                    tervin_core::events::DecisionAuthority::ProviderNative
+                );
+                let reason = reason.as_deref().unwrap();
+                assert!(reason.contains("PreToolUse"), "{reason}");
+                assert!(reason.contains("/home/u/.codex/hooks.json"), "{reason}");
+                assert!(reason.contains("no rm here"), "{reason}");
+            }
+            other => panic!("a blocking hook is a refusal: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_hook_notice_that_names_no_event_is_kept_rather_than_guessed_at() {
+        let mut n = normalizer();
+        let events =
+            n.app_server_notification("hook/completed", &serde_json::json!({"run": {"id": "h"}}));
+        assert_eq!(kinds(&events), vec!["runtime.unclassified"]);
+        assert!(n.hook_runs().is_empty());
+        assert_eq!(n.unrecognised(), 1);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 # Feature Specification: Coordinator and dispatch
 
 **Feature Branch**: `012-coordinator` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
-**Input**: v3 spec section 7 (Plan gate, Dispatch; `docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:230-235`), phase 6 (`docs/superpowers/TODO.md:326-332`), decision 12 (`2026-09-01-tervin-v3-glow-design.md:55`) and the automation sentence (`:95-96` of the same file); Forge's coordinator read at `~/Projects/forge` and reimplemented from its design, not its code (Apache-2.0 against Tervin's MIT; spec 023 row "coordinator"). The premises report found four claims of the previous draft false or stale (plan gate unbuilt, ports unbuilt, `plan_gate_approve` missing, a Muse echo provider in the tree); each is corrected below.
+**Input**: v3 spec section 7 (Plan gate, Dispatch; `docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:230-235`), phase 6 (`docs/superpowers/TODO.md:326-332`), decision 12 (`2026-09-01-tervin-v3-glow-design.md:55`) and the automation sentence (`:95-96` of the same file); SCF's coordinator read at `~/Projects/forge` and reimplemented from its design, not its code (Apache-2.0 against Tervin's MIT; spec 023 row "coordinator"). The premises report found four claims of the previous draft false or stale (plan gate unbuilt, ports unbuilt, `plan_gate_approve` missing, a Muse echo provider in the tree); each is corrected below.
 
 ## Context
 
@@ -15,7 +15,7 @@ Every sentence is true of the tree at `4a5c3a9`; `D:n` is a line of `docs/superp
 - **Where a step is recorded.** The Ledger writes at two moments (`crates/tervin-app/src/ledger.rs:12`); a launch is a sealed `Run` whose `intent` is one JSON string (`work.rs:3950`; `api.ts:1569`), so a key inside it is not a seal change (spec 008 Context); `Gate` is `EnforcedAllow | EnforcedDeny | EnforcedUnanswered | Observed | Ungated` (`crates/block-engine/src/run.rs:134-151`). Every launch requires a verdict: `approval_note` "Merge requires a separate approval" (`work.rs:3764`; `TODO.md:194`).
 - **Merge and overlap.** `merge_squash` is "two commands, not a transaction: a conflict stays unresolved" (`crates/git-service/src/lib.rs:666-701`); `add_worktree_from(root, path, branch, base)` cuts a branch from a named base (`:628-646`). No merge queue exists (grep `merge_queue|MergeQueue` over `crates/*/src ui/src` is empty); spec 013 US2 owns it, with the fan-out set's trial merge in a scratch worktree, and 013 US1 owns resolving a conflict. `review_attribution(root)` answers per path the authoring Thread and `also`, file-level from `patch.applied` (`commands.rs:2245-2361`; `api.ts:2036-2047`); the card's overlap badge is an absence row (`useBoard.ts:283-288`); Review draws one file's overlap at a time (`ui/src/surfaces/review/useChanges.ts:134-136`).
 - **Automation and dispatch.** Nothing automates the board (grep `automation` over `crates/tervin-work/src ui/src/surfaces/board` is empty). Output triggers exist: `TriggerAction { Highlight, Notify, Capture, Run { command }, StartThread { prompt, attach_output } }`, `MAX_TRIGGERS 50`, `TriggerProblem::sentence` (`crates/block-engine/src/trigger.rs:60, 136-160, 275-297`); `ui/src/lib/triggers.ts:733` starts a Thread with the Block's output attached, capped by `MAX_ATTACHED_OUTPUT_CHARS` (`:638`); no rate guard exists. The New task sheet is spec 001 US6, the Launchpad issue row is 001 US3; the filing pair is `task_create` then `task_criteria_set` (`lib.rs:1175, 1180`). No Block control makes a Task (grep over `ui/src/terminal/blockcards.ts`, `BlockHeader.tsx`, `ui/src/components/TerminalPane.tsx` is empty). `ExecutionMode { SingleAgent, SupervisedMultiAgent }` (`tervin-core/src/work.rs:145-152`) sits on Spec and Task (`model.rs:84, 154`); `Spec.skill_profile` is a bare string (`:86`). `TaskStatus::Blocked` (`crates/tervin-work/src/status.rs:48`).
-- **Forge, read not copied.** `selector.py:1-26`: a pure function, precedence explicit hint, then maker-checker when review is required and both roles are allowed, then sequential pipeline, then fan-out when decomposable and `max_parallel >= 2`, else orchestrator-worker; `resolve_allowed_actions` is `ROLE_TOOLS[role] ∩ task ∩ skill`, "never widened" (`:78-94`; `packages/contracts/forge_contracts/coordinator.py:66-79`, the adversary never edits product code); `merger.py:1-7` all-or-nothing with conflicts to a person; `red_team.py:75-76` `HomogeneousAdversaryError`. Tervin has no fixed role table (Roles are the user's, spec 005) and no skill allowlist, so the intersection here is Role ∩ Rules ∩ what the host enforces.
+- **SCF, read not copied.** `selector.py:1-26`: a pure function, precedence explicit hint, then maker-checker when review is required and both roles are allowed, then sequential pipeline, then fan-out when decomposable and `max_parallel >= 2`, else orchestrator-worker; `resolve_allowed_actions` is `ROLE_TOOLS[role] ∩ task ∩ skill`, "never widened" (`:78-94`; `packages/contracts/forge_contracts/coordinator.py:66-79`, the adversary never edits product code); `merger.py:1-7` all-or-nothing with conflicts to a person; `red_team.py:75-76` `HomogeneousAdversaryError`. Tervin has no fixed role table (Roles are the user's, spec 005) and no skill allowlist, so the intersection here is Role ∩ Rules ∩ what the host enforces.
 
 ## Design authority
 
@@ -127,13 +127,13 @@ The card draws "Port N" from `Task.port` (D:147). The overlap box (D:146) reads 
 ## Assumptions
 
 - Spec 028 fixes the bundle's format, ceiling and hash; this spec sends what 028 builds. Spec 002 routes each worker; 005 draws the Role everywhere; 027 and 003 declare the Codex and Muse gates; 029 registers Claude's hook events; 010 draws the edge; 013 merges; 001 owns the sheet and the Launchpad; 030 owns scheduled and webhook rows; 031 owns arena launches, which route and record each candidate separately.
-- The pipeline pattern Forge names is the plan gate followed by the Tasks it files; it is not a sixth kind.
-- Forge's skill allowlist has no counterpart: `Spec.skill_profile` is a name, not a tool list, and is not a factor.
+- The pipeline pattern SCF names is the plan gate followed by the Tasks it files; it is not a sixth kind.
+- SCF's skill allowlist has no counterpart: `Spec.skill_profile` is a name, not a tool list, and is not a factor.
 - `claude --help` (2.1.318, read 2026-11-04) documents `--allowed-tools`, `--disallowed-tools` and `--tools` and names only `Bash`, `Edit` and `Read`, as examples; the other names in US3 are those the Claude normaliser already classifies (`claude/normalize.rs:935-939, 1023, 1649-1661`), and a renamed tool is caught by the hook's kind classification, which is the second wall.
 
 ## Changes outside this repository
 
-None. Forge is read, not modified, and none of its files are copied.
+None. SCF is read, not modified, and none of its files are copied.
 
 ## Decisions for the owner
 

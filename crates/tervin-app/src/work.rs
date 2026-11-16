@@ -1594,6 +1594,29 @@ fn squash_for_verdict(
     }))
 }
 
+/// The one way a Thread's worktree is removed: `git worktree remove` without
+/// `--force`, then the Thread's checkpoint refs, so they leave with the checkout and
+/// stay with a kept one. Callers delete the branch afterwards, if they do.
+///
+/// The Thread is the directory's name: `place_thread` and a Task launch both cut the
+/// checkout as `<worktrees_dir>/<thread-id>`, and `delete_checkpoints` refuses a name
+/// that is not one ref component, so a directory named otherwise deletes nothing.
+pub(crate) fn remove_thread_worktree(
+    git: &git_service::GitService,
+    repo: &Path,
+    path: &Path,
+) -> std::result::Result<(), git_service::GitError> {
+    git.remove_worktree(repo, path, false)?;
+    if let Some(thread) = path.file_name().and_then(|name| name.to_str()) {
+        // The checkout is gone either way; a ref left behind is a listing nobody
+        // reads, so it is logged rather than reported as a failed removal.
+        if let Err(e) = git.delete_checkpoints(repo, thread) {
+            tracing::warn!(thread, error = %e, "checkpoint refs outlived their worktree");
+        }
+    }
+    Ok(())
+}
+
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
@@ -1613,14 +1636,13 @@ fn cleanup_approved(
     unchanged()?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    git.remove_worktree(&merged.repo, &merged.path, false)
-        .map_err(|e| {
-            format!(
-                "Worktree {} and branch {} were kept: {e}",
-                merged.path.display(),
-                merged.branch
-            )
-        })?;
+    remove_thread_worktree(git, &merged.repo, &merged.path).map_err(|e| {
+        format!(
+            "Worktree {} and branch {} were kept: {e}",
+            merged.path.display(),
+            merged.branch
+        )
+    })?;
     unchanged()?;
     git.delete_branch_force(&merged.repo, &merged.branch)
         .map_err(|e| e.to_string())
@@ -3452,6 +3474,8 @@ pub struct PreparedLaunch {
     notes_path: String,
     review_note: Option<String>,
     repo: PathBuf,
+    /// The ref `view.base_sha` was read from, so the launch can read it again.
+    base_ref: String,
     project_subdir: PathBuf,
     thread_id: ThreadId,
     env: Vec<(String, String)>,
@@ -3496,8 +3520,11 @@ impl Launches {
     }
 }
 
-/// Fetch first, then name the exact commit that the launch will check out. The
-/// tracking ref is named explicitly: fetch does not advance the local branch.
+/// Name the exact commit the launch will check out, from what is already on disk. A
+/// preview reaches no remote: it runs on every change to the form, and a fetch is an
+/// outbound call nobody pressed a button for. `attempt_launch` fetches, and refuses a
+/// base that is no longer this commit. The tracking ref is named explicitly: a fetch
+/// does not advance the local branch.
 /// Nothing here reads Spec contents; the approval's snapshot digest is the cause.
 #[allow(
     clippy::too_many_arguments,
@@ -3542,7 +3569,6 @@ pub fn preview_launch(
             )
         })?
         .to_path_buf();
-    let fetched = git.fetch_if_remote(root)?;
     let branches = git.branches(root)?;
     let chosen_base = draft
         .base_branch
@@ -3569,10 +3595,7 @@ pub fn preview_launch(
         .upstream_ref(root, &base.name)?
         .unwrap_or_else(|| format!("refs/heads/{}", base.name));
     let base_sha = git.resolve_commit(root, &reference)?;
-    let fetch_note = match fetched {
-        git_service::Fetched::Fetched => format!("Fetch completed using Git's remote configuration. Using {reference}; remotes configured to skip fetching may not have refreshed."),
-        git_service::Fetched::Skipped {reason} => format!("{reason} Using {reference}."),
-    };
+    let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
     let profile = profiles
         .iter()
         .find(|p| draft.profile_id.as_ref().is_some_and(|id| id == &p.id))
@@ -3765,7 +3788,7 @@ pub fn preview_launch(
         }, worktree,
         cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_SEGMENT_UNMET.into()) }).collect(),
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
 }
 
 fn launch_prompt(
@@ -3824,6 +3847,20 @@ pub fn attempt_launch<T>(
     if view.isolation != Isolation::Worktree {
         return Err(CommandError::new("launch_unmet", ISOLATION_UNMET));
     }
+    // Before the claim and before the Ledger row: a base that moved is a preview to
+    // redo, not a launch that was attempted. The person was shown `base_sha`, so a
+    // newer tip is never checked out in its place and an older one is never started on
+    // knowingly.
+    git.fetch_if_remote(&prepared.repo)?;
+    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != view.base_sha {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!(
+                "{} is no longer the commit this preview showed. Preview again.",
+                prepared.base_ref
+            ),
+        ));
+    }
     let now = chrono::Utc::now();
     let intent = |error: Option<&str>| {
         serde_json::json!({"kind":"task_launch", "prompt":view.prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error}).to_string()
@@ -3875,7 +3912,7 @@ pub fn attempt_launch<T>(
             std::fs::create_dir_all(parent)?;
         }
         // No shared fallback: the preview promised an isolated checkout. The SHA is
-        // immutable even if a ref moves or another fetch finishes after the preview.
+        // the one shown, and a ref that moves after the check above does not change it.
         let checkout = git.add_worktree_from(&prepared.repo, path, &view.branch, &view.base_sha)?;
         let mut worktree = crate::state::ThreadWorktree {
             path: PathBuf::from(&checkout.path),
@@ -3987,7 +4024,7 @@ pub fn attempt_launch<T>(
             if let Some(worktree) = created {
                 // Git owns the dirty-work refusal. A failed runtime may have written
                 // before refusing, so never force-delete this checkout or its branch.
-                if let Err(e) = git.remove_worktree(&worktree.repo, &worktree.path, false) {
+                if let Err(e) = remove_thread_worktree(git, &worktree.repo, &worktree.path) {
                     message.push_str(&format!(
                         " Worktree kept at {}: {e}",
                         worktree.path.display()
@@ -4316,6 +4353,39 @@ with open(sys.argv[1], 'a') as lock:
         assert!(
             blocked,
             "a different host's Spec lock was bypassed through a database alias"
+        );
+    }
+
+    #[test]
+    fn no_thread_worktree_is_removed_except_through_the_function_that_deletes_its_checkpoints() {
+        // Split so this test's own text is not a call it finds.
+        let needle = concat!(".remove_", "worktree(");
+        fn walk(dir: &Path, found: &mut Vec<(PathBuf, usize)>, needle: &str) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, found, needle);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let calls = text.matches(needle).count();
+                    if calls > 0 {
+                        found.push((path, calls));
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+            needle,
+        );
+        let work = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/work.rs");
+        assert_eq!(
+            found,
+            [(work, 1)],
+            "a Thread worktree removed anywhere but `remove_thread_worktree` leaves its \
+             checkpoint refs behind; call that function instead"
         );
     }
 

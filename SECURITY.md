@@ -137,7 +137,9 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Six, as of this writing, and the test above fails when a seventh appears.
+Nine, as of this writing, and the test above fails when a tenth appears. Seven reach something;
+the last two rows are files that hold one of git's network verbs as a word to recognise, listed
+because the scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
@@ -147,6 +149,9 @@ Six, as of this writing, and the test above fails when a seventh appears.
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
 | `tervin-app/src/connection_profiles.rs` | The host behind one of your `~/.ssh/config` stanzas, when you press Start on that stanza's declared forwards in Connections. This is your own `ssh`, running `ssh -N -o ExitOnForwardFailure=yes <alias>`, the command the control previews. | Nothing of Tervin's. `-N` runs no remote command, and unlike a pane this spawn adds no `SendEnv`, so not even `LC_TERVIN` crosses. What moves through afterwards is the traffic your own programs put through the forwarded ports. |
 | `session-manager/src/sshd_fixture.rs` | Nowhere off this machine, and nothing in a build you can download: the throwaway `sshd` the test suite stands up, compiled only behind the `sshd-fixture` cargo feature, which only dev-dependencies enable. The listener binds `127.0.0.1`. | Nothing. The connections through it are the suite's own ssh sessions, torn down inside one test run, authenticated by a key that exists for minutes in a temporary directory. Both halves are observed: `the_sshd_fixture_is_switched_on_only_from_a_dev_dependency` reads every manifest in the workspace, and `a_dropped_sshd_fixture_leaves_no_listener_and_no_key_behind` stands one up, drops it, and requires the port to refuse and every key to be gone. |
+| `git-service/src/lib.rs` | Every remote your repository's own git configuration names, with `git fetch --all`, when you launch a Task from the board. Not when you preview one: the preview names its base from what is already on disk and says so, and `a_launch_preview_runs_no_fetch` holds that. A repository with no remote is asked nothing. | What git's fetch protocol sends: the refs and object names your clone already has, to the remotes you cloned from or added, with whatever credentials git's own helpers supply. Nothing is pushed, and nothing of Tervin's is added. If the fetch moves the base the preview showed, the launch stops and asks you to preview again (`a_launch_fetches_before_it_branches_and_refuses_a_base_that_moved`). |
+| `rules-engine/src/classify.rs` | Nowhere. The classifier reads a command somebody else is about to run and matches `clone`, `fetch` and `push` in it to rate the risk. It spawns nothing. | Nothing. |
+| `agent-runtime/src/acp/normalize.rs` | Nowhere. `fetch` here is a tool kind an ACP agent reported, matched to decide which state the Thread is drawn in. | Nothing. |
 
 Two things that enumeration does not cover. **An agent is a separate program**: Tervin spawns
 Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program opens its own
@@ -526,18 +531,50 @@ deciding, writes a new file beside it and renames that into place, and does both
 directory it holds open and has asked the kernel the location of, in `replace_beside` in
 `crates/tervin-app/src/commands.rs`. A plan is read and saved only inside the place its recorded
 path names, which is the open project, that Thread's own worktree or the plans directory of the
-agent that wrote it, so one agent's record cannot reach into another's plans directory. A
-notebook's missing directories are made one name at a time below a held `.tervin/`, never by path.
+agent that wrote it, so one agent's record cannot reach into another's plans directory: the one
+directory the path names is the one it must resolve inside, and no broader one is tried instead.
+A plan is read the way it is written, through its directory held open and asked where it is, and
+a file that has become a link is not followed. A notebook's missing directories, `.tervin`
+itself included, are made one name at a time below the held project directory, never by path.
+Each one is recorded with its device and inode as soon as it is made, and is opened to go on
+only while it still has them; one whose device and inode cannot be read is not opened, and the
+walk is refused there. If the walk is refused at any point, the notebook's own name being a link
+included, or any directory it holds, not only the last, is found outside the project's `.tervin/`
+when its location is sampled at the end, the save is refused and the directories that walk made
+are removed, deepest first, by name while empty and only where the name still has the recorded
+identity.
+
+**A refused notebook save can still leave a directory behind, and says so.** One that cannot be
+removed, one whose identity could not be read, and one renamed away so that its name holds
+something else are each left in place and named in the refusal, at the name it was checked under,
+with the reason; a directory renamed away is not searched for. The identity check and the removal
+are two calls, because no call removes a directory by inode, so a process that swaps another empty
+directory in between them gets that one removed instead, and a swap between making a directory and
+recording its identity has the same effect. Only an empty directory can be removed that way, one
+for each removal attempted, and the directory Tervin made then survives wherever it was moved. So
+a removal is reported as the empty directory removed at a name, with the warning that the
+directory Tervin made there may still exist elsewhere, and never as proof that it is gone. A save
+whose directories were made inside `.tervin/` and whose file then fails to write keeps those
+directories, empty and inside `.tervin/`.
 
 **The boundary holds against what a repository can contain**: a symbolic link, a `..`, a link
 swapped in for a directory between the check and the write. It does not hold against a process
 running as you that renames the held directory itself out of the project while a save is in
-flight. Tervin asks the kernel again after the write, and if the directory has left it removes what
-it wrote there and refuses, saying so and saying whether a file that already had the name was
-replaced, which by then it has been. That is detection after the fact, and such a process could
-already write to both places. The confined write is built for macOS and Linux; on any other
-platform the save is refused rather than made by path, and Linux is as unexercised here as
-[Known gaps](#known-gaps) says it is everywhere.
+flight. Tervin samples the directory's location once more after the rename, and a directory moved
+out and back between the two samples is not detected: that save reports success. If the second
+sample finds it outside, Tervin attempts to unlink the destination name there and refuses, saying
+so, reporting any error from the unlink, and saying whether a file already had the name, since by
+then the rename has replaced it. The unlink is by name, so a process that renamed the new file
+first keeps it. That is detection after the fact, and such a process could already write to both
+places. The notebook walk's check before that write has a gap of its own: the locations of the
+directories it holds are sampled separately, one after another, so an ancestor such as `.tervin`
+can be moved out of the project for good after its final sample, with no move back, while a
+directory below it is moved into a replacement before its own sample. Every sample then passes and
+the save reports success. So a successful notebook save does not establish that every directory it
+held was inside `.tervin/` at the same moment, and a directory the walk made, `.tervin` included,
+can be left outside the project by a save that reports success and names nothing it left. The
+confined write is built for macOS and Linux; on any other platform the save is refused rather than
+made by path, and Linux is as unexercised here as [Known gaps](#known-gaps) says it is everywhere.
 
 ### Triggers, which act with nobody at the keyboard
 

@@ -2214,6 +2214,16 @@ export const APPROVAL_RESOLVED_EVENT = "rules://resolved";
  */
 export const PANE_FOCUS_REQUEST_EVENT = "pane://focus-request";
 
+/**
+ * Spec 050: the menu bar extra asks the window to run a keymap action, `{ action }`. The
+ * host sends only ids from its own `menu_bar::WINDOW_ACTIONS`, and the window runs them
+ * through `runAction`, so this reaches nothing a keystroke cannot.
+ */
+export const MENU_ACTION_EVENT = "menu://action";
+
+/** Spec 050: the menu bar extra marked the program notifications read. No payload. */
+export const ATTENTION_CLEARED_EVENT = "pane://attention-cleared";
+
 export const auditRecent = (limit: number) =>
   invoke<AuditRecord[]>("audit_recent", { limit });
 
@@ -4556,7 +4566,7 @@ export const toolchain = () => invoke<Toolchain>("toolchain");
 /**
  * Where a Spec is in its own lifecycle. `tervin_core::work::SpecStatus`, five arms.
  *
- * Five and not Forge's eight, and the reason is that crate's: Forge's three extra arms
+ * Five and not SCF's eight, and the reason is that crate's: SCF's three extra arms
  * are review decisions a Tervin Spec does not route through. A word arriving here that
  * this union does not name means the host is newer than the interface.
  */

@@ -49,8 +49,15 @@ const configDir = path.dirname(fileURLToPath(import.meta.url));
 // Computed once and written back to the environment because the launcher forks a
 // worker per capability: without this the worker would mkdtemp a second directory
 // and assert against a profile the app never wrote to.
+//
+// Resolved, because macOS's temporary directory is under `/var`, a link to `/private/var`,
+// and a shell started there reports the resolved path. With HOME left unresolved no
+// directory a shell reported was under it, so the pane header drew this run's whole
+// temporary path where a person's home draws `~`: a picture of it is a different picture
+// every run, and holds a path off this machine (spec 048, T112).
 const profileHome =
-  process.env.TERVIN_E2E_HOME ?? fs.mkdtempSync(path.join(os.tmpdir(), "tervin-e2e-"));
+  process.env.TERVIN_E2E_HOME ??
+  fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tervin-e2e-")));
 process.env.TERVIN_E2E_HOME = profileHome;
 
 /**

@@ -7,7 +7,7 @@
 //! stores rows shaped by these ids and this `SpecStatus`; `tervin-app`'s launch
 //! flow (task 12) reads `Isolation`; the Review surface (task 13) reads
 //! `Verdict`. Nothing that models the board's own transition table lives here.
-//! `TaskStatus`, Forge's eight verbatim per spec section 8.4, belongs to
+//! `TaskStatus`, SCF's eight verbatim per spec section 8.4, belongs to
 //! `tervin-work`, because it has a legal-move table and a persistence layer
 //! neither of which `tervin-core` may depend on anything to provide.
 
@@ -98,16 +98,16 @@ define_id!(
 
 /// Where a Spec is in its own lifecycle: a file under review, not yet a board.
 ///
-/// **Five, and they are Tervin's own.** Forge is checked out on this machine at
+/// **Five, and they are Tervin's own.** SCF is checked out on this machine at
 /// `~/Projects/forge`, and its `SpecStatus` carries eight: draft, clarifying,
 /// changes_requested, rejected, approved, implementing, validated, closed. Spec
-/// section 8.1 asks for `TaskStatus` "with Forge's eight" and says nothing of
+/// section 8.1 asks for `TaskStatus` "with SCF's eight" and says nothing of
 /// the kind about `SpecStatus`. The two nouns are not held to the same rule,
-/// and copying Forge's enum here because it sits one directory below would be
+/// and copying SCF's enum here because it sits one directory below would be
 /// the trap this comment exists to name.
 ///
 /// The three states Tervin does not carry are folded rather than dropped.
-/// `changes_requested` and `rejected` are review decisions Forge routes a Spec
+/// `changes_requested` and `rejected` are review decisions SCF routes a Spec
 /// through on its way back to `clarifying`; here that trip is the same edit in
 /// place, because nothing downstream needs to know a Spec was once refused
 /// rather than never finished, so `spec_approve` is the only door out of
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn spec_status_names_none_of_forges_review_decision_states() {
-        // Forge's eight include changes_requested and rejected between clarifying
+        // SCF's eight include changes_requested and rejected between clarifying
         // and approved; neither is a wire value SpecStatus can produce, because
         // Tervin folds that trip back into an edit rather than a status of its own.
         for forbidden in [

@@ -43,14 +43,15 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use agent_runtime::runtime::RuntimeDiagnostic;
 use agent_runtime::{AgentSession, Attachment, PermissionState, RuntimeError, SessionMetadata};
 use block_engine::AuditRecord;
+use block_engine::BlockBuilder;
 use rules_engine::{
     ActionContext, ActionKind, ApprovalOutcome, ApprovalRequest, ApprovalScope, Decision,
 };
-use tervin_app::macos::menu_bar::{self, DeckMenu, MenuAnswer};
-use tervin_app::macos::touch_id;
-use tervin_app::state::{AppState, ThreadRuntime};
+use tervin_app::macos::menu_bar::{self, DeckMenu, Entry, MenuAnswer};
+use tervin_app::macos::{keep_awake, touch_id};
+use tervin_app::state::{AppState, PaneState, ThreadRuntime};
 use tervin_core::thread::{AgentIdentity, Thread};
-use tervin_core::{Capabilities, RiskLevel, ThreadId, Tier};
+use tervin_core::{Capabilities, PaneId, RiskLevel, SessionId, ThreadId, Tier};
 
 /// One test at a time.
 ///
@@ -217,6 +218,33 @@ impl Workspace {
         thread.id
     }
 
+    /// A pane the host holds, working in `folder` under the temporary home.
+    ///
+    /// The record `pty_spawn` makes, with no process behind it: the menu reads the pane's
+    /// working directory and whether the pane is still open, and nothing else.
+    fn open_pane(&self, folder: &str) -> PaneId {
+        let pane_id = PaneId::new();
+        let cwd = format!("{}/{folder}", self.cwd);
+        let builder = BlockBuilder::new(
+            pane_id.clone(),
+            SessionId::new(),
+            cwd,
+            self.state.spill_dir.clone(),
+        );
+        self.state.panes.write().insert(
+            pane_id.clone(),
+            PaneState {
+                builder,
+                thread_id: None,
+                title: None,
+                exited: false,
+                supervisor_lost: None,
+                window: "main".to_string(),
+            },
+        );
+        pane_id
+    }
+
     /// Every decision row the audit table holds for one action, newest first.
     fn decisions(&self, action: &str) -> Vec<AuditRecord> {
         self.state
@@ -267,6 +295,26 @@ mod menu_bar_extra {
         menu.ids().into_iter().map(str::to_string).collect()
     }
 
+    /// A window action's item id.
+    fn window(action: &str) -> String {
+        format!("{}{action}", menu_bar::WINDOW)
+    }
+
+    /// Every item the menu offers whatever is waiting, in the order it draws them, when no
+    /// program has notified. Spec 050: the window's own actions, Keep Mac Awake, the way
+    /// back, Settings. Quit is macOS's own item and has no id.
+    fn footer() -> Vec<String> {
+        vec![
+            window("pane.focus.waiting"),
+            window("search.everywhere"),
+            window("surface.agents"),
+            window("surface.diagnostics"),
+            menu_bar::KEEP_AWAKE.to_string(),
+            menu_bar::OPEN.to_string(),
+            window("settings.open"),
+        ]
+    }
+
     /// The claim the exit criterion makes: what is waiting, what is running, and nothing
     /// else at all.
     ///
@@ -296,8 +344,10 @@ mod menu_bar_extra {
                 format!("{}{}", menu_bar::DENY, observed.id.as_str()),
                 format!("{}{}", menu_bar::THREAD, thread.as_str()),
                 format!("{}{}", menu_bar::STOP, thread.as_str()),
-                menu_bar::OPEN.to_string(),
-            ],
+            ]
+            .into_iter()
+            .chain(footer())
+            .collect::<Vec<_>>(),
             "the menu is not the two waiting requests, the one running Thread, and the way \
              back to the workspace"
         );
@@ -362,7 +412,7 @@ mod menu_bar_extra {
         let menu = menu_bar::deck_menu_for(&ws.state);
         assert_eq!(
             ids(&menu),
-            vec![menu_bar::OPEN.to_string()],
+            footer(),
             "a Thread Tervin holds no session for reached the menu"
         );
 
@@ -859,7 +909,7 @@ mod menu_bar_extra {
         let menu = menu_bar::deck_menu_for(&ws.state);
         assert_eq!(
             ids(&menu),
-            vec![menu_bar::OPEN.to_string()],
+            footer(),
             "an idle workspace offered something to decide"
         );
         assert!(
@@ -886,10 +936,10 @@ mod menu_bar_extra {
             .collect();
         let menu = menu_bar::deck_menu_for(&ws.state);
 
-        // One submenu and two answers each, for the first eight, plus the way back.
+        // One submenu and two answers each, for the first eight, plus the fixed part.
         assert_eq!(
             menu.ids().len(),
-            menu_bar::MOST_SHOWN * 3 + 1,
+            menu_bar::MOST_SHOWN * 3 + footer().len(),
             "the menu drew {} items for {} requests",
             menu.ids().len(),
             held.len()
@@ -1076,11 +1126,356 @@ mod menu_bar_extra {
             listened.contains("const THREAD_STATE_EVENT: &str = \"thread://state\""),
             "`lib.rs` no longer listens for `thread://state`"
         );
+        // Spec 050's third signal, the same arrangement.
+        assert!(
+            emitted.contains("\"pane://notification\""),
+            "`commands.rs` no longer emits `pane://notification`"
+        );
+        assert!(
+            listened.contains("const PANE_NOTIFICATION_EVENT: &str = \"pane://notification\""),
+            "`lib.rs` no longer listens for `pane://notification`"
+        );
         // The other half of the same claim, and the one that does not need a grep: the
         // banner's event is a constant, and this is it.
         assert_eq!(
             tervin_app::commands::APPROVAL_RESOLVED_EVENT,
             "rules://resolved"
         );
+    }
+
+    /// Spec 050 US1: a program's notification is listed, under a heading that says whose
+    /// words they are, with the folder its pane is working in.
+    #[test]
+    fn a_program_notification_is_listed_under_its_own_heading_with_its_folder() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let pane = ws.open_pane("parser");
+
+        menu_bar::note_program_notification(
+            &ws.state,
+            &pane,
+            "Claude Code",
+            "Claude needs your permission",
+        );
+        let menu = menu_bar::deck_menu_for(&ws.state);
+
+        let row = format!("{}{}", menu_bar::NOTIFICATION, pane.as_str());
+        assert_eq!(
+            ids(&menu),
+            [
+                row.clone(),
+                window("pane.focus.waiting"),
+                menu_bar::MARK_READ.to_string()
+            ]
+            .into_iter()
+            .chain(footer().into_iter().skip(1))
+            .collect::<Vec<_>>(),
+            "the menu is not the one notification, the way to it, marking it read, and the \
+             fixed part"
+        );
+        let label = menu.label(&row).expect("the row has a label");
+        assert!(
+            label.starts_with("Claude Code: Claude needs your permission · parser · "),
+            "the row does not say what the program said and where: {label}"
+        );
+        assert!(
+            menu.statements().contains(&"From programs in your panes"),
+            "a program's words are listed under no heading naming them as a program's: {:?}",
+            menu.statements()
+        );
+        // The program's row only goes to its pane. It is not a request and offers no
+        // answer, so nothing a program prints can look like a permission here.
+        assert!(
+            !ids(&menu)
+                .iter()
+                .any(|id| id.starts_with(menu_bar::APPROVE) || id.starts_with(menu_bar::DENY)),
+            "a program's notification was offered an answer"
+        );
+    }
+
+    /// One row per pane, the latest; the pane that notified last is first.
+    #[test]
+    fn one_pane_is_one_row_and_the_newest_pane_is_first() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let older = ws.open_pane("older");
+        let newer = ws.open_pane("newer");
+
+        menu_bar::note_program_notification(&ws.state, &older, "", "first");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        menu_bar::note_program_notification(&ws.state, &newer, "", "second");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        menu_bar::note_program_notification(&ws.state, &older, "", "third");
+
+        let menu = menu_bar::deck_menu_for(&ws.state);
+        let rows: Vec<String> = ids(&menu)
+            .into_iter()
+            .filter(|id| id.starts_with(menu_bar::NOTIFICATION))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                format!("{}{}", menu_bar::NOTIFICATION, older.as_str()),
+                format!("{}{}", menu_bar::NOTIFICATION, newer.as_str()),
+            ],
+            "the rows are not one per pane, newest first"
+        );
+        let label = menu.label(&rows[0]).expect("the row has a label");
+        assert!(
+            label.starts_with("third · older · "),
+            "the pane's row is not its latest notification: {label}"
+        );
+    }
+
+    /// What a program wrote is cleaned the way its banner is before the menu shows it.
+    #[test]
+    fn a_programs_text_reaches_the_menu_cleaned_and_capped() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let pane = ws.open_pane("work");
+
+        let long = "x".repeat(200);
+        menu_bar::note_program_notification(&ws.state, &pane, "Bu\u{202E}ild\u{7}", &long);
+        let menu = menu_bar::deck_menu_for(&ws.state);
+        let label = menu
+            .label(&format!("{}{}", menu_bar::NOTIFICATION, pane.as_str()))
+            .expect("the row has a label");
+
+        assert!(
+            label.starts_with("Build: xxx"),
+            "a control or text-direction character reached the menu: {label:?}"
+        );
+        assert!(
+            label.chars().count() < 120,
+            "a program's text was not capped: {} characters",
+            label.chars().count()
+        );
+    }
+
+    /// Pressing a row goes to its pane, through the event a banner click already uses,
+    /// and the row is gone.
+    #[test]
+    fn pressing_a_notification_goes_to_its_pane_and_marks_it_read() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let pane = ws.open_pane("work");
+        menu_bar::note_program_notification(&ws.state, &pane, "Build", "done");
+        let row = format!("{}{}", menu_bar::NOTIFICATION, pane.as_str());
+
+        let answered = menu_bar::answer(&ws.state, &row);
+
+        let MenuAnswer::FocusPane(focused) = answered else {
+            panic!("pressing a notification did not go to its pane: {answered:?}");
+        };
+        assert_eq!(focused, pane.as_str());
+        assert!(
+            !ids(&menu_bar::deck_menu_for(&ws.state)).contains(&row),
+            "a notification that was opened is still listed"
+        );
+    }
+
+    /// A closed pane takes its row with it.
+    #[test]
+    fn closing_a_pane_drops_its_notification() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let pane = ws.open_pane("work");
+        menu_bar::note_program_notification(&ws.state, &pane, "Build", "done");
+
+        // What `pty_close` does to the registry.
+        ws.state.panes.write().remove(&pane);
+
+        assert_eq!(
+            ids(&menu_bar::deck_menu_for(&ws.state)),
+            footer(),
+            "a notification from a closed pane is still listed"
+        );
+    }
+
+    /// Mark read empties the list, and is offered only when there is a list.
+    #[test]
+    fn marking_read_empties_the_list_and_is_offered_only_when_there_is_something_to_mark() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let idle = menu_bar::deck_menu_for(&ws.state);
+        assert!(
+            !ids(&idle).contains(&menu_bar::MARK_READ.to_string()),
+            "mark read is offered with nothing to mark"
+        );
+        assert!(
+            idle.statements().contains(&"No program has notified you."),
+            "an empty list says nothing about being empty: {:?}",
+            idle.statements()
+        );
+
+        for folder in ["a", "b"] {
+            let pane = ws.open_pane(folder);
+            menu_bar::note_program_notification(&ws.state, &pane, "Build", "done");
+        }
+        let answered = menu_bar::answer(&ws.state, menu_bar::MARK_READ);
+
+        assert!(
+            matches!(answered, MenuAnswer::MarkedRead),
+            "mark read did not report marking: {answered:?}"
+        );
+        assert_eq!(
+            ids(&menu_bar::deck_menu_for(&ws.state)),
+            footer(),
+            "notifications marked read are still listed"
+        );
+    }
+
+    /// The window actions are keymap ids the window already runs, and the menu sends no
+    /// other.
+    ///
+    /// `menu://action` reaches `runAction`, the function a keystroke reaches, so what it
+    /// can do is bounded by what the host lets through. An id outside the list is not one
+    /// of this menu's items at all.
+    #[test]
+    fn the_window_actions_are_the_keymaps_own_ids_and_nothing_else_is_sent() {
+        let keymap = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../ui/src/lib/keymap.ts"
+        ))
+        .expect("the window has a keymap");
+
+        for (action, _label) in menu_bar::WINDOW_ACTIONS {
+            assert!(
+                keymap.contains(&format!("id: \"{action}\"")),
+                "`{action}` is not an action the window's keymap defines"
+            );
+            let menu_bar::MenuAction::Window(sent) = menu_bar::action_for(&window(action)) else {
+                panic!("`{action}` is not read as a window action");
+            };
+            assert_eq!(sent, *action);
+        }
+        for refused in ["terminal.sendText", "pane.close", "agent.approve", ""] {
+            assert!(
+                matches!(
+                    menu_bar::action_for(&window(refused)),
+                    menu_bar::MenuAction::Elsewhere
+                ),
+                "`{refused}` would be sent to the window"
+            );
+        }
+    }
+
+    /// The two events the menu emits are ones the window listens for.
+    #[test]
+    fn the_window_listens_for_the_events_the_menu_emits() {
+        let ui = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/");
+        let api = std::fs::read_to_string(format!("{ui}lib/api.ts")).expect("api.ts");
+        let app = std::fs::read_to_string(format!("{ui}App.tsx")).expect("App.tsx");
+        for (event, name) in [
+            (menu_bar::MENU_ACTION_EVENT, "MENU_ACTION_EVENT"),
+            (menu_bar::ATTENTION_CLEARED_EVENT, "ATTENTION_CLEARED_EVENT"),
+        ] {
+            assert!(
+                api.contains(&format!("export const {name} = \"{event}\"")),
+                "`api.ts` does not name `{event}` as `{name}`"
+            );
+            assert!(
+                app.contains(&format!("api.{name}")),
+                "`App.tsx` does not listen for `{event}`"
+            );
+        }
+    }
+
+    /// Settings, then macOS's own Quit, are the last two lines.
+    #[test]
+    fn the_menu_ends_with_settings_and_quit() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let menu = menu_bar::deck_menu_for(&ws.state);
+
+        let tail = &menu.entries[menu.entries.len() - 2..];
+        let [Entry::Item(settings), Entry::Quit] = tail else {
+            panic!("the menu does not end with Settings and Quit: {tail:?}");
+        };
+        assert_eq!(settings.id, window("settings.open"));
+        assert_eq!(settings.label, "Settings…");
+    }
+
+    /// The line under the checkmark says what an idle-sleep assertion does not hold.
+    #[test]
+    fn keep_awake_says_what_it_does_not_hold() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let menu = menu_bar::deck_menu_for(&ws.state);
+
+        assert_eq!(menu.label(menu_bar::KEEP_AWAKE), Some("Keep Mac Awake"));
+        assert!(
+            menu.statements()
+                .iter()
+                .any(|s| s.contains("display can still sleep") && s.contains("lid")),
+            "nothing says the display and the lid are outside it: {:?}",
+            menu.statements()
+        );
+    }
+
+    /// The checkmark is whether Tervin holds the assertion, and the choice survives a
+    /// relaunch.
+    #[test]
+    fn keep_awake_is_remembered_and_the_checkmark_reads_what_is_held() {
+        let _guard = one_at_a_time();
+        let ws = Workspace::open();
+        let checked = || menu_bar::deck_menu_for(&ws.state).toggled(menu_bar::KEEP_AWAKE);
+        assert_eq!(checked(), Some(false));
+
+        let answered = menu_bar::answer(&ws.state, menu_bar::KEEP_AWAKE);
+        assert!(
+            matches!(answered, MenuAnswer::KeepAwake(Ok(()))),
+            "switching it on did not take the assertion: {answered:?}"
+        );
+        assert_eq!(checked(), Some(true));
+
+        // What quitting does: the assertion goes with the process. The checkmark follows
+        // what is held, not what was chosen.
+        drop(ws.state.keep_awake.lock().take());
+        assert_eq!(
+            checked(),
+            Some(false),
+            "the checkmark says the Mac is held awake when nothing holds it"
+        );
+        // And the next launch takes it again.
+        keep_awake::restore(&ws.state);
+        assert_eq!(checked(), Some(true), "the choice was not remembered");
+
+        menu_bar::answer(&ws.state, menu_bar::KEEP_AWAKE);
+        keep_awake::restore(&ws.state);
+        assert_eq!(
+            checked(),
+            Some(false),
+            "switched off, it came back at the next launch"
+        );
+    }
+
+    /// Against the real power manager: while held, `pmset` lists Tervin's assertion from
+    /// this process; released, it is gone.
+    #[test]
+    fn keep_awake_holds_a_real_assertion_and_releasing_it_removes_it() {
+        let _guard = one_at_a_time();
+        fn listed() -> Option<bool> {
+            let out = std::process::Command::new("/usr/bin/pmset")
+                .args(["-g", "assertions"])
+                .output()
+                .ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            let pid = format!("pid {}(", std::process::id());
+            Some(text.lines().any(|line| {
+                line.contains(&pid)
+                    && line.contains("PreventUserIdleSystemSleep")
+                    && line.contains(keep_awake::NAME)
+            }))
+        }
+        // No `pmset` means no power manager to ask, which is not a failure of this code.
+        let Some(before) = listed() else { return };
+        assert!(!before, "an assertion was held before one was taken");
+
+        let held = keep_awake::Assertion::take().expect("macOS refused the assertion");
+        assert_eq!(listed(), Some(true), "pmset does not list the assertion");
+
+        drop(held);
+        assert_eq!(listed(), Some(false), "the assertion outlived its release");
     }
 }

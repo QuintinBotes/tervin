@@ -1,7 +1,7 @@
 # Feature Specification: Container and gVisor isolation
 
 **Feature Branch**: `008-isolation` | **Created**: 2026-11-03 | **Status**: Draft (rewritten 2026-11-03 against `4a5c3a9`)
-**Input**: v3 spec section 9 Isolation and decision 30 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:73,93,292-298,396`); `docs/superpowers/TODO.md:269-271,274`; the Forge sandbox research report of 2026-11-03 (reused as recipe, reimplemented); spec 023 row "Sandbox Dockerfiles, squid egress, hardening, strengthen-only tiers" (`specs/023-forge/spec.md:18`).
+**Input**: v3 spec section 9 Isolation and decision 30 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:73,93,292-298,396`); `docs/superpowers/TODO.md:269-271,274`; the SCF sandbox research report of 2026-11-03 (reused as recipe, reimplemented); spec 023 row "Sandbox Dockerfiles, squid egress, hardening, strengthen-only tiers" (`specs/023-forge/spec.md:18`).
 
 ## Context
 
@@ -15,7 +15,7 @@
 - The image is decision 30: `.tervin/Dockerfile`, read under the no-write guard, a "Build image" button that fills a pane with the `docker build` line and never runs it, one example Dockerfile under `docs/` (`glow-design.md:73`). None ships today (`docs/` has no Dockerfile) and `workspace_dir::Member` has no arm for it (`crates/block-engine/src/workspace_dir.rs:128-134`). "Docker present with no image set says 'No image set in Settings'" (`glow-design.md:93`) is the sentence `Segmented.tsx:31` already uses as its example.
 - Docker is a CLI, never a crate (`glow-design.md:396`). On this machine `docker --version` answers 29.8.2 at `/usr/local/bin/docker` and `docker info --format json` exists; whether a `runsc` runtime is registered was not probed.
 - The tier word has two readers and neither can say Container. `ThreadPlacement` is `Isolated { worktree } | Shared { path, reason }` (`crates/tervin-app/src/commands.rs:3724-3729`; `api.ts:2337-2339`); the status band reads "Worktree" or "Project directory" from it (`ui/src/shell/StatusBar.tsx:212-226`); the Agents column reads "Worktree", "Shared" or "not recorded" (`ui/src/surfaces/agents/useAgents.ts:563-569`, `strings.ts:786-794`).
-- Forge (`~/Projects/forge`, Apache-2.0; Tervin is MIT, `Cargo.toml:21`): `deploy/sandbox/{base,go,node,python}.Dockerfile` and `squid.conf`; hardening at create is non-root uid/gid, read-only rootfs with tmpfs scratch, `cap_drop ALL`, `no-new-privileges`, CPU/memory/PID limits, `network=none` (`packages/agent-runtime/forge_agent/sandbox/container.py:1-13,78-90`); the tier lattice is strengthen-only, `worktree < container < gvisor < microvm` (`sandbox/selection.py:1-7`). Forge runs its own tool loop outside and only commands inside, which is why `network=none` works there; Tervin runs the agent itself inside, and an agent needs its provider. No Forge CI workflow names runsc, gVisor or Firecracker (`grep -ril` over `~/Projects/forge/.github/workflows/` finds nothing), so neither tier is claimed on Forge's word.
+- SCF (`~/Projects/forge`, Apache-2.0; Tervin is MIT, `Cargo.toml:21`): `deploy/sandbox/{base,go,node,python}.Dockerfile` and `squid.conf`; hardening at create is non-root uid/gid, read-only rootfs with tmpfs scratch, `cap_drop ALL`, `no-new-privileges`, CPU/memory/PID limits, `network=none` (`packages/agent-runtime/forge_agent/sandbox/container.py:1-13,78-90`); the tier lattice is strengthen-only, `worktree < container < gvisor < microvm` (`sandbox/selection.py:1-7`). SCF runs its own tool loop outside and only commands inside, which is why `network=none` works there; Tervin runs the agent itself inside, and an agent needs its provider. No SCF CI workflow names runsc, gVisor or Firecracker (`grep -ril` over `~/Projects/forge/.github/workflows/` finds nothing), so neither tier is claimed on SCF's word.
 - Muse: `muse sandbox --help` lists only `windows check|setup`; `muse serve --help` says the sandbox posture is "neither … negotiable over the wire"; spec 003 says `--disable-sandbox` is never passed, hands `sandboxAvailability` and `sandboxUnavailableReason` to this spec's Isolation panel, and says the tiers wrap Muse's own sandbox and never replace it (`specs/003-muse-runtime/spec.md:217-218,302`).
 - `every_capability_a_runtime_declares_absent_says_why` walks every declaration (`crates/tervin-app/tests/capability_surface.rs:689`); `Located::Unproven { reason }` is "could not check" and is never collapsed into `NotInstalled` (`crates/tervin-core/src/binaries.rs:87-98`).
 
@@ -62,7 +62,7 @@ The gVisor segment is enabled only after `docker info --format '{{json .Runtimes
 
 ### User Story 4 - Defaults per project, strengthen-only (Priority: P2)
 
-Settings draws the four designed rows; the default tier, image source and extra mounts are stored per project root. A choice arriving with the repository (`.tervin/Dockerfile`, a future `.tervin/` policy) may propose an image and a higher tier; either takes effect only after the user consented to the file's bytes (digest recorded), and neither can lower the tier the user set (Constitution III; Forge's lattice reimplemented).
+Settings draws the four designed rows; the default tier, image source and extra mounts are stored per project root. A choice arriving with the repository (`.tervin/Dockerfile`, a future `.tervin/` policy) may propose an image and a higher tier; either takes effect only after the user consented to the file's bytes (digest recorded), and neither can lower the tier the user set (Constitution III; SCF's lattice reimplemented).
 
 **Independent Test** (`crates/tervin-app/tests/isolation_defaults.rs`): save Container as a project's default, read it back, open a launch preview and assert the preselected tier; set a lower tier from a `.tervin/` fixture and assert the preview kept Container and said why; name an image from an unconsented `.tervin/` fixture and assert the preview did not use it.
 
@@ -100,8 +100,8 @@ The status band, the Agents column, the dock inspector (spec 010) and the Ledger
 - **FR-008** Tests drive real docker and return early naming the absent thing; the live Muse and Claude runs sit behind `TERVIN_LIVE_MUSE=1` and `TERVIN_LIVE_CLAUDE=1`.
 - **FR-009** `Member::Dockerfile` in `workspace_dir.rs`; the Build image action goes through `writeToPane` with no carriage return.
 - **FR-010** Capability rows for Container and gVisor are `Partial` with the probe's note until the "one turn in the image" test observed them on this machine; `every_capability_a_runtime_declares_absent_says_why` covers the new declarations.
-- **FR-011** Network posture ships as docker's default `bridge`, named "network: bridge, egress open" in the preview, the Settings Mounts sub and the Ledger. Forge's squid allow-list is reimplemented only if the owner decides below; nothing claims egress is limited until it is observed.
-- **FR-012** Forge's files are recipe, not code: the four Dockerfiles become one example under `docs/isolation/Dockerfile.example` written from scratch; the hardening list in FR-001 is the reimplementation.
+- **FR-011** Network posture ships as docker's default `bridge`, named "network: bridge, egress open" in the preview, the Settings Mounts sub and the Ledger. SCF's squid allow-list is reimplemented only if the owner decides below; nothing claims egress is limited until it is observed.
+- **FR-012** SCF's files are recipe, not code: the four Dockerfiles become one example under `docs/isolation/Dockerfile.example` written from scratch; the hardening list in FR-001 is the reimplementation.
 
 **Key Entities**: `Isolation` (exists); `Plan { tier, image, digest, mounts: Vec<Mount{host, guest, mode}>, network, agent }`; `IsolationProbe { docker: Located, daemon: Option<DaemonInfo>, runtimes: Vec<String>, image: Option<ImageInfo>, agent_in_image: Option<String>, checked_at }`; `ProjectIsolation { project_root, default_tier, image_source, extra_mounts }`.
 
@@ -124,7 +124,7 @@ The status band, the Agents column, the dock inspector (spec 010) and the Ledger
 
 ## Changes outside this repository
 
-None. Forge is read, not modified; its Apache-2.0 files are not copied.
+None. SCF is read, not modified; its Apache-2.0 files are not copied.
 
 ## Decisions for the owner
 
