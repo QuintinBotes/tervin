@@ -1,10 +1,10 @@
 //! A project's isolation defaults as the window's own state carries them (wave 1 code
-//! review, round 1, finding 1): an `AppState` on a home directory of the test's own, a real
-//! Git repository opened as its project, `isolation.toml` written by the save the Settings
-//! command runs, the probe read as `isolation_probe` reads it into `AppState`, and every
-//! launch assembled by `launch_isolation`, the one function the preview and submit commands
-//! call. No `LaunchIsolation` is written by hand here: a fixture that supplies the defaults
-//! itself is what hid the finding.
+//! review, round 1, findings 1 and 4): an `AppState` on a home directory of the test's own, a
+//! real Git repository opened as its project, `isolation.toml` written by the save the
+//! Settings command runs, the probe read as `isolation_probe` reads it into `AppState`, and
+//! every launch assembled by `launch_isolation`, the one function the preview and submit
+//! commands call. No `LaunchIsolation` is written by hand here: a fixture that supplies the
+//! defaults itself is what hid finding 1.
 //!
 //! Docker is a stand-in script that answers as one through a real socket, because no test
 //! here may depend on a daemon answering. Nothing it prints is read as an observation of a
@@ -24,7 +24,8 @@ use tervin_app::isolation_defaults::{self, ImageSource};
 use tervin_app::state::AppState;
 use tervin_app::work::{
     attempt_launch, create_task, launch_isolation, preview_launch, read_docker, save_defaults,
-    IsolationDefaultsDraft, LaunchDraft, PreparedLaunch, ProbeAction, TaskDraft,
+    save_project_defaults, IsolationDefaultsDraft, LaunchDraft, PreparedLaunch, ProbeAction,
+    TaskDraft,
 };
 use tervin_core::{binaries::Located, Isolation};
 
@@ -318,4 +319,62 @@ fn another_projects_cached_image_is_never_the_one_this_project_launches() {
         "B has no image of its own"
     );
     assert!(prepared.plan.is_none(), "A's image is not B's");
+}
+
+#[test]
+fn a_save_read_for_another_project_is_refused_and_written_nowhere() {
+    let _serial = one_at_a_time();
+    let (state, home) = app_state();
+    let scratch = tempfile::tempdir().unwrap();
+    let (_socket, docker) = stand_in(scratch.path());
+    let a = repo(home.path(), "a");
+    let b = repo(home.path(), "b");
+    let elsewhere = home.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let draft = IsolationDefaultsDraft {
+        default_tier: Isolation::Gvisor,
+        image: None,
+        image_source: None,
+        extra_mounts: vec![Mount {
+            host: home.path().join("data"),
+            guest: "/data".into(),
+            mode: Mode::Ro,
+        }],
+        consented_digest: None,
+    };
+    let saved_for = |root: &Path| isolation_defaults::read(&isolation_defaults::path(), root);
+
+    // The review's input: Settings read A's fields, the window moved to B, then Save.
+    open_project(&state, &a);
+    read_probe(&state, &docker);
+    open_project(&state, &b);
+    for expected in [a.clone(), elsewhere.clone()] {
+        let refused = save_project_defaults(&state, expected.to_str().unwrap(), &draft)
+            .expect_err("a save for a project that is not open was written");
+        assert_eq!(refused.code, "project_moved", "{}", refused.message);
+        assert!(
+            refused.message.contains(&b.display().to_string()),
+            "{}",
+            refused.message
+        );
+    }
+    assert_eq!(saved_for(&a), isolation_defaults::Saved::Absent);
+    assert_eq!(
+        saved_for(&b),
+        isolation_defaults::Saved::Absent,
+        "B was overwritten"
+    );
+    assert_eq!(
+        std::fs::read_dir(&elsewhere).unwrap().count(),
+        0,
+        "the expected value was used as a place to write"
+    );
+
+    // Read for the open project, the same save is B's.
+    save_project_defaults(&state, b.to_str().unwrap(), &draft).expect("saved");
+    assert_eq!(
+        saved_for(&b).defaults().map(|d| d.default_tier),
+        Some(Isolation::Gvisor)
+    );
+    assert_eq!(saved_for(&a), isolation_defaults::Saved::Absent);
 }

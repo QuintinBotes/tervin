@@ -9,11 +9,15 @@
  * design's four rows (D:1432-1437), the mounts row, extra mounts, Dockerfile consent and the
  * Build image line arrive with the redesign; a saved row's extra mounts and consent are kept
  * as they are by a save from here.
+ *
+ * Every field belongs to the project it was read for. A project switch empties the section and
+ * reads again, a reply that arrives for an earlier project is dropped, and a save names the
+ * project its fields were read for, which the host refuses when it is no longer the open one.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../../lib/api";
-import { describeError } from "../../lib/store";
+import { describeError, useWorkspace } from "../../lib/store";
 import { Button } from "../../design/glow/Button";
 import { Field } from "../../design/glow/Field";
 import { Segmented } from "../../design/glow/Segmented";
@@ -28,6 +32,10 @@ const TIERS = [
 ];
 
 export function IsolationSection() {
+  const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  const switches = useWorkspace((s) => s.projectSwitches);
+  const scope = `${switches}\u0000${project ?? ""}`;
+  const [shownFor, setShownFor] = useState(scope);
   const [status, setStatus] = useState<api.IsolationStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [tier, setTier] = useState<api.Isolation>("worktree");
@@ -35,6 +43,18 @@ export function IsolationSection() {
   const [profiles, setProfiles] = useState<api.AgentProfile[]>([]);
   const [profileId, setProfileId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // The scope as of the latest render, so an answer can tell whether it is still this one's.
+  const current = useRef(scope);
+  current.current = scope;
+  // Reset while rendering, so another project's fields are never painted, even for a frame.
+  if (scope !== shownFor) {
+    setShownFor(scope);
+    setStatus(null);
+    setProblem(null);
+    setTier("worktree");
+    setImage("");
+    setBusy(null);
+  }
 
   const saved = status?.defaults.state === "read" ? status.defaults.defaults : null;
   const fill = (answer: api.IsolationStatus) => {
@@ -57,37 +77,42 @@ export function IsolationSection() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [scope]);
 
-  const run = async (what: string, act: () => Promise<void>) => {
+  // Everything an action changes is dropped once the project it was started in is gone.
+  const run = async (what: string, act: (mine: () => boolean) => Promise<void>) => {
+    const started = scope;
+    const mine = () => current.current === started;
     setBusy(what);
     setProblem(null);
     try {
-      await act();
+      await act(mine);
     } catch (error: unknown) {
-      setProblem(describeError(error));
+      if (mine()) setProblem(describeError(error));
     } finally {
-      setBusy(null);
+      if (mine()) setBusy(null);
     }
   };
 
-  const save = () =>
-    run("Saving: the image's id is read from docker.", async () => {
+  const save = (expectedProject: string) =>
+    run("Saving: the image's id is read from docker.", async (mine) => {
       const tag = image.trim() || null;
       const same = tag !== null && tag === saved?.image;
-      await api.isolationDefaultsSave({
+      await api.isolationDefaultsSave(expectedProject, {
         defaultTier: tier,
         image: tag,
         imageSource: tag ? (same ? saved!.image_source : "settings") : null,
         extraMounts: saved?.extra_mounts ?? [],
         consentedDigest: same ? (saved?.consented_digest ?? null) : null,
       });
-      fill(await api.isolationProbe({ kind: "read" }));
+      const answer = await api.isolationProbe({ kind: "read" });
+      if (mine()) fill(answer);
     });
 
   const check = () =>
-    run("Checking: short containers start and are removed, within 75 seconds.", async () => {
-      setStatus(await api.isolationProbe({ kind: "check_image", profile_id: profileId }));
+    run("Checking: short containers start and are removed, within 75 seconds.", async (mine) => {
+      const answer = await api.isolationProbe({ kind: "check_image", profile_id: profileId });
+      if (mine()) setStatus(answer);
     });
 
   return (
@@ -125,12 +150,21 @@ export function IsolationSection() {
             />
           </SettingRow>
           <SettingRow label="Save" why="Saved for this project in isolation.toml." testId="isolation-save">
-            {busy ? (
-              <Button variant="ghost" onClick={() => {}} disabled disabledReason={busy}>
+            {busy || project === null ? (
+              <Button
+                variant="ghost"
+                onClick={() => {}}
+                disabled
+                disabledReason={busy ?? "The open project is not known yet, so there is nowhere to save."}
+              >
                 Save
               </Button>
             ) : (
-              <Button variant="ghost" testId="isolation-save-button" onClick={() => void save()}>
+              <Button
+                variant="ghost"
+                testId="isolation-save-button"
+                onClick={() => void save(project)}
+              >
                 Save
               </Button>
             )}

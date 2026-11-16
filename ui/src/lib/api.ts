@@ -5589,11 +5589,18 @@ export const isolationProbe = (
   action: { kind: "read" } | { kind: "check_image"; profile_id: string },
 ) => invoke<IsolationStatus>("isolation_probe", { action });
 
-/** Mirrors `IsolationDefaultsDraft`. The image is pinned by the host, never by the window. */
-export const isolationDefaultsSave = (draft: {
-  defaultTier: Isolation;
-  image: string | null;
-  imageSource: ProjectIsolation["image_source"];
-  extraMounts: IsolationMount[];
-  consentedDigest: string | null;
-}) => invoke<ProjectIsolation>("isolation_defaults_save", { draft });
+/**
+ * Mirrors `IsolationDefaultsDraft`. The image is pinned by the host, never by the window.
+ * `expectedProject` is the root the draft's fields were read for: the host saves only while
+ * it is still the open project, and always into its own root, never into this value.
+ */
+export const isolationDefaultsSave = (
+  expectedProject: string,
+  draft: {
+    defaultTier: Isolation;
+    image: string | null;
+    imageSource: ProjectIsolation["image_source"];
+    extraMounts: IsolationMount[];
+    consentedDigest: string | null;
+  },
+) => invoke<ProjectIsolation>("isolation_defaults_save", { expectedProject, draft });

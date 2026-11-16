@@ -4975,18 +4975,37 @@ pub fn save_defaults(
     Ok(defaults)
 }
 
+/// Save `draft` as the open project's defaults, only while the open project is still
+/// `expected_project`, the root Settings read the draft's fields for. The value is compared
+/// and never written to: the destination is the host's own root.
+pub fn save_project_defaults(
+    state: &AppState,
+    expected_project: &str,
+    draft: &IsolationDefaultsDraft,
+) -> Result<crate::isolation_defaults::ProjectIsolation> {
+    let root = state.project_root();
+    if Path::new(expected_project) != root {
+        return Err(CommandError::new(
+            "project_moved",
+            format!(
+                "These defaults were read for {expected_project}, and the open project is now \
+                 {}. Nothing was saved.",
+                root.display()
+            ),
+        ));
+    }
+    let probe = state.isolation.read().probe.clone();
+    save_defaults(&crate::isolation_defaults::path(), &root, draft, &probe)
+}
+
 #[tauri::command]
 pub async fn isolation_defaults_save(
     state: State<'_, Arc<AppState>>,
+    expected_project: String,
     draft: IsolationDefaultsDraft,
 ) -> Result<crate::isolation_defaults::ProjectIsolation> {
     let state = state.inner().clone();
-    let root = state.project_root();
-    blocking(move || {
-        let probe = state.isolation.read().probe.clone();
-        save_defaults(&crate::isolation_defaults::path(), &root, &draft, &probe)
-    })
-    .await
+    blocking(move || save_project_defaults(&state, &expected_project, &draft)).await
 }
 
 #[tauri::command]
