@@ -44,11 +44,16 @@ its own `tasks.md`:
 - [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
   `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
   registry copy. Neither agent was run.
-- [ ] 033's other 44 tasks, sorted on 2026-11-15 in `specs/033-protocol-currency/tasks.md`. Blocked,
-  review owed (the owner runs Codex): US2 (T016 to T028, T030 to T035, T037), US3's record, lift and
-  switch (T003, T008, T013, T039, T041 to T043, T045), the registry fetch and IPC (T053, T058, T060,
-  brief written). Blocked elsewhere: T029 (a live Gemini), T038 (spec 030), T046 (specs 003 and
-  027), T049 to T052 (spec 014). Interface, waiting for spec 048: T036, T040, T044, T057, T061.
+- [ ] 033's other 44 tasks, sorted on 2026-11-15 in `specs/033-protocol-currency/tasks.md` and re-read on
+  2026-11-16 against 027, 003 and 029 as merged (its `plan.md` "Re-read, 2026-11-16"). Blocked on three
+  design reviews the coordinating session runs, each with a written plan and a brief:
+  ACP 2 under the gate (T003, T016 to T028, T030 to T035, T037;
+  `plans/2026-11-16-033-review-brief-acp-v2-gate.txt`), the protocol record and the switch (T008,
+  T013, T039, T041 to T043, T045; `plans/2026-11-16-033-review-brief-protocol-record.txt`) and the
+  registry read (T053, T058, T060; `plans/2026-11-16-033-review-brief-registry.txt`). Blocked
+  elsewhere: T029 (a live Gemini), T038 (spec 030), T046 (Muse unregistered, no recorded Codex
+  version, spec 048), T049 to T052 (spec 014). Interface, waiting for spec 048: T036, T040, T044,
+  T057, T061.
   Counts on 2026-11-15 after these commits: `cargo test --workspace --no-fail-fast` 2,682 passed
   and 1 failed in 95 binaries. The failure is `a_nested_sh_still_reports_and_a_nested_zsh_does_not`
   (`shell-integration`), which passed when run alone. Vitest 5,479 passed and 1 failed in 383 files.
