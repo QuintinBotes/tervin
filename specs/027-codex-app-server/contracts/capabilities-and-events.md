@@ -72,5 +72,8 @@ only")]`, each with a note naming what Codex's sandbox allows. `exec` is not off
   Tervin's test peer and not observed on a real Codex turn. `interrupt` is not `Supported` for that reason.
 - `image_input` is `Unsupported` on this path: `send_input` refuses every attachment.
 - `subagents` becomes `Partial` on a `collabAgentToolCall` item; `remote_execution` stays `Unknown`.
-- Not built, and so `runtime.unclassified` with the body kept: `item/autoApprovalReview/*` and
-  `model/rerouted`. A hook that holds a turn is named in `hook_runs`, not as a Thread state.
+- `item/autoApprovalReview/completed` is drawn as the table says for `approved` and `denied` only
+  (built 2026-11-16 from codex-cli 0.169.0's schema); `timedOut`, `aborted`, an action type the
+  schema does not list, and `item/autoApprovalReview/started` stay `runtime.unclassified` with the
+  body kept. `model/rerouted`'s diagnostic is a `diagnostic.detected` warning on the timeline.
+  A hook that holds a turn is named in `hook_runs`, not as a Thread state.
