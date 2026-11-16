@@ -383,7 +383,7 @@ export function Graph({
                 {...(!preview && {
                   role: "button",
                   tabIndex: 0,
-                  "aria-label": node.role ? `${node.role}: ${node.caption}` : node.caption,
+                  "aria-label": node.role ? `${node.role}: ${node.name ?? node.caption}` : (node.name ?? node.caption),
                   // A toggle: pressing it opens the inspector on it, pressing again shuts it.
                   "aria-pressed": node.selected === true,
                   onClick: () => onNodeClick?.(node.id),

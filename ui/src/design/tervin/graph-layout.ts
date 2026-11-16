@@ -66,8 +66,14 @@ export interface GraphNodeInput {
   role?: string;
   /** The stored Role's glyph, which is how a role is told apart: the theme has no role hues. */
   glyph?: RoleGlyph;
-  /** The task title in Threads view, the task count in Roles view. */
+  /** The task title in Trace, elapsed and state in Threads view, the task count in Roles view. */
   caption: string;
+  /**
+   * What a reader calls it, where the caption is not that: the Thread's title in the Threads
+   * view, whose caption is how long it has run. The node's accessible name; the caption is
+   * used where this is absent.
+   */
+  name?: string;
   state: GraphNodeState;
   /** The cluster this node belongs to, by id. Absent means it stands on its own. */
   cluster?: string;

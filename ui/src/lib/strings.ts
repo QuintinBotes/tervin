@@ -2339,6 +2339,8 @@ export const STRINGS = {
   "graph.inspector.label": "Inspector",
   "graph.inspector.close": "Close the inspector",
   "graph.inspector.open": "Open",
+  "graph.inspector.terminal": "Open in Terminal",
+  "graph.inspector.trail": "Full trail",
   "graph.follow": "Following {name} across every pane",
   "graph.follow.back": "Graph",
   "graph.inspector.runtime": "Runtime",

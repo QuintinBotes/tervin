@@ -310,6 +310,36 @@ describe("the inspector", () => {
     expect(inspector(back)?.textContent).toContain("fix the flaky auth test");
   });
 
+  it("a_click_in_the_threads_view_also_makes_that_thread_active", () => {
+    // Spec 010 T038 (D:1092). In Trace a click only opens the inspector; in Threads, where a
+    // node is a Thread, it also makes it the window's active one. Shutting the inspector
+    // does not undo that.
+    useWorkspace.setState({
+      fleetView: "threads",
+      threads: { thr_one: thread(), thr_two: thread({ id: "thr_two", title: "second" }) },
+    });
+    const view = render(<GraphSurface />);
+    fireEvent.click(node(view, "second"));
+    expect(useWorkspace.getState().activeThreadId).toBe("thr_two");
+    expect(useWorkspace.getState().surface).toBe("graph");
+    expect(inspector(view)).toBeTruthy();
+    fireEvent.click(node(view, "second"));
+    expect(inspector(view)).toBeNull();
+    expect(useWorkspace.getState().activeThreadId).toBe("thr_two");
+
+    // The Threads inspector's two ways off the picture.
+    fireEvent.click(node(view, "second"));
+    expect(view.getByRole("button", { name: t("graph.inspector.trail") })).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: t("graph.inspector.terminal") }));
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    cleanup();
+
+    useWorkspace.setState({ fleetView: "trace", activeThreadId: null, surface: "graph" });
+    const trace = render(<GraphSurface />);
+    fireEvent.click(node(trace, "fix the flaky auth test"));
+    expect(useWorkspace.getState().activeThreadId).toBeNull();
+  });
+
   it("an_absence_in_the_inspector_is_said_in_the_muted_ink", () => {
     useWorkspace.setState({ threads: { thr_one: thread() } });
     const view = render(<GraphSurface />);

@@ -16,7 +16,7 @@ import type * as api from "../../lib/api";
 import type { ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { deckGroup, inFlight } from "../../lib/threadstate";
-import { formatDuration } from "../../lib/time";
+import { formatDuration, formatElapsed } from "../../lib/time";
 import type {
   GraphClusterInput,
   GraphEdgeInput,
@@ -28,9 +28,12 @@ import type {
 export interface FleetInput {
   threads: ThreadView[];
   tasks: api.Task[];
+  specs: api.SpecSummary[];
   roles: api.Role[];
   runs: api.SealedRun[];
   view: GraphView;
+  /** The present, in ms since the epoch: how long a Thread in flight has run is measured to it. */
+  now: number;
   /** The playhead, in ms since the epoch, or null while it is on the present. */
   cut: number | null;
 }
@@ -169,8 +172,24 @@ function toolCalls(
   return { nodes, edges };
 }
 
-export function deriveFleet({ threads, tasks, roles, runs, view, cut }: FleetInput): Fleet {
+/**
+ * How long a Thread has run, from its first recorded event: to the present (or the playhead)
+ * while it is in flight, and to its last event once it has stopped, because a finished run does
+ * not go on getting longer. Undefined where no stamp parses.
+ */
+function elapsed(thread: ThreadView, now: number, cut: number | null): string | undefined {
+  const stamps = thread.events
+    .map((event) => Date.parse(event.ts))
+    .filter((at) => Number.isFinite(at) && (cut === null || at <= cut));
+  if (stamps.length === 0) return undefined;
+  const first = Math.min(...stamps);
+  if (inFlight(thread.state)) return formatElapsed((cut ?? now) - first);
+  return formatDuration(Math.max(...stamps) - first);
+}
+
+export function deriveFleet({ threads, tasks, specs, roles, runs, view, now, cut }: FleetInput): Fleet {
   const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const specById = new Map(specs.map((s) => [s.id, s]));
   const roleById = new Map(roles.map((r) => [r.id, r]));
 
   // Thread to Task, from the sealed Runs that name both and whose Task is on the board.
@@ -188,6 +207,15 @@ export function deriveFleet({ threads, tasks, roles, runs, view, cut }: FleetInp
     return first === undefined || first <= cut;
   });
 
+  // A box is a Task in Trace and a Spec in Threads (FR-006), each read through the sealed Run
+  // that names the Thread; Roles draws none, since a role is under no Spec.
+  const clusterOf = (thread: ThreadView): string | undefined => {
+    if (view === "trace") return taskOf.get(thread.id)?.id;
+    if (view !== "threads") return undefined;
+    const specId = taskOf.get(thread.id)?.spec_id;
+    return specId != null && specById.has(specId) ? specId : undefined;
+  };
+
   const nodes: GraphNodeInput[] = shown.map((thread) => ({
     id: thread.id,
     thread: thread.id,
@@ -198,9 +226,16 @@ export function deriveFleet({ threads, tasks, roles, runs, view, cut }: FleetInp
     // Role the board no longer holds keeps its name and borrows no glyph.
     role: thread.role?.name,
     glyph: thread.role ? (roleById.get(thread.role.id)?.glyph ?? undefined) : undefined,
-    caption: thread.title,
+    // The Threads view captions a Thread with how long it has run and in what state (D:1090),
+    // and names it by its title; Trace's column head is its title.
+    ...(view === "threads"
+      ? {
+          name: thread.title,
+          caption: [elapsed(thread, now, cut), nodeState(thread)].filter(Boolean).join(" · "),
+        }
+      : { caption: thread.title }),
     state: nodeState(thread),
-    cluster: taskOf.get(thread.id)?.id,
+    cluster: clusterOf(thread),
     // The head of its lane in Trace.
     at: firstAt(thread),
   }));
@@ -209,7 +244,7 @@ export function deriveFleet({ threads, tasks, roles, runs, view, cut }: FleetInp
   const edges: GraphEdgeInput[] = [];
   if (view === "trace") {
     for (const thread of shown) {
-      const calls = toolCalls(thread, taskOf.get(thread.id)?.id, cut);
+      const calls = toolCalls(thread, clusterOf(thread), cut);
       nodes.push(...calls.nodes);
       edges.push(...calls.edges);
     }
@@ -218,7 +253,7 @@ export function deriveFleet({ threads, tasks, roles, runs, view, cut }: FleetInp
   const used = new Set(nodes.flatMap((node) => (node.cluster ? [node.cluster] : [])));
   const clusters: GraphClusterInput[] = [...used]
     .sort()
-    .map((id) => ({ id, label: taskById.get(id)!.key }));
+    .map((id) => ({ id, label: view === "trace" ? taskById.get(id)!.key : `SPEC ${specById.get(id)!.slug}` }));
 
   return { nodes, edges, clusters };
 }
@@ -238,13 +273,13 @@ function unreported(label: string): InspectorRow {
 
 /**
  * What the inspector says about a node (spec 010 T022, T029), from its Thread, the node
- * `deriveFleet` drew for it and the sealed Runs, and nothing else. Every absence is a
+ * `deriveFleet` drew for it, the board's Tasks and the sealed Runs, and nothing else. Every absence is a
  * sentence in the muted ink, never a blank. A gate's rows come with T025.
  */
 export function inspectorRows(
   thread: ThreadView,
   node: GraphNodeInput,
-  clusters: GraphClusterInput[],
+  tasks: api.Task[],
   runs: api.SealedRun[],
 ): InspectorRow[] {
   if (node.kind === "tool") {
@@ -265,7 +300,12 @@ export function inspectorRows(
     // A subagent: what its runtime called it is all its own events say of it.
     return [{ label: t("graph.inspector.subagent"), value: node.caption }];
   }
-  const task = clusters.find((cluster) => cluster.id === node.cluster)?.label;
+  // The Task a sealed Run names, read as `deriveFleet` reads it rather than from the node's box,
+  // which is a Spec in the Threads view.
+  const task = [...runs]
+    .reverse()
+    .map((run) => (run.thread_id === thread.id ? tasks.find((one) => one.id === run.task_id) : undefined))
+    .find(Boolean)?.key;
   const failure = [...thread.events].reverse().find((event) => event.payload.type === "thread.failed");
   const reason = failure && text(failure.payload, "reason");
   const sealed = runs.find((run) => run.thread_id === thread.id && run.hash !== "");

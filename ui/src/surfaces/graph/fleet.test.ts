@@ -8,11 +8,20 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { formatDuration } from "../../lib/time";
+import { formatDuration, formatElapsed } from "../../lib/time";
 import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
-import { event, role, sealedRun, task, thread } from "./fleet.fixture";
+import { event, role, sealedRun, spec, task, thread } from "./fleet.fixture";
 
-const NONE: FleetInput = { threads: [], tasks: [], roles: [], runs: [], view: "threads", cut: null };
+const NONE: FleetInput = {
+  threads: [],
+  tasks: [],
+  specs: [],
+  roles: [],
+  runs: [],
+  view: "threads",
+  now: Date.parse("2026-01-01T00:00:00Z"),
+  cut: null,
+};
 
 /** A tool call as both adapters write it: `tool.requested`, and `tool.completed` when it ends. */
 function requested(id: string, summary: string, ts = "2026-01-01T00:00:01Z", parent: string | null = null) {
@@ -50,7 +59,7 @@ describe("what the inspector says (spec 010 T029)", () => {
     const fleet = deriveFleet({ ...NONE, view: "trace", threads, runs });
     const node = fleet.nodes.find((n) => n.id === id)!;
     const owner = threads.find((t) => t.id === node.thread)!;
-    return inspectorRows(owner, node, fleet.clusters, runs);
+    return inspectorRows(owner, node, [], runs);
   };
   const value = (rows: ReturnType<typeof inspectorRows>, label: string) => rows.find((row) => row.label === label);
 
@@ -242,7 +251,11 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
         runs,
       });
       expect(fleet.edges, view).toEqual([]);
-      expect(fleet.nodes.map((node) => node.cluster), view).toEqual(["task_one", "task_one"]);
+      // Boxed together in Trace, where a box is a Task; the Threads view's is a Spec, which
+      // this Task has none of, and Roles draws none.
+      expect(fleet.nodes.map((node) => node.cluster), view).toEqual(
+        view === "trace" ? ["task_one", "task_one"] : [undefined, undefined],
+      );
     }
   });
 
@@ -272,7 +285,7 @@ describe("where a Thread began (spec 010 T031)", () => {
   const handoffs = (threads: FleetInput["threads"], id: string) => {
     const fleet = deriveFleet({ ...NONE, view: "trace", threads });
     const node = fleet.nodes.find((n) => n.id === id)!;
-    return inspectorRows(threads.find((t) => t.id === id)!, node, fleet.clusters, []).find(
+    return inspectorRows(threads.find((t) => t.id === id)!, node, [], []).find(
       (row) => row.label === "Handoffs",
     );
   };
@@ -313,6 +326,7 @@ describe("which Task a Thread is under", () => {
   it("a_thread_is_under_a_task_only_where_a_sealed_run_names_both", () => {
     const fleet = deriveFleet({
       ...NONE,
+      view: "trace",
       threads: [thread(), thread({ id: "thr_two" }), thread({ id: "thr_three" })],
       // `Task.thread_id` names thr_two, and it is not a record of a launch: a relaunch
       // overwrites it and a Send back clears it. Only a sealed Run keeps both ids.
@@ -350,6 +364,7 @@ describe("which Task a Thread is under", () => {
   it("a_thread_started_from_the_composer_has_no_task_and_no_cluster", () => {
     const fleet = deriveFleet({
       ...NONE,
+      view: "trace",
       threads: [thread()],
       tasks: [task()],
       // A Run of this Thread that no Task launched: a command it ran, sealed on its own.
@@ -386,5 +401,77 @@ describe("what a node says about its Thread", () => {
     // Idle is a claim too: that the agent is there and could go on. A failed one cannot.
     const fleet = deriveFleet({ ...NONE, threads: [thread({ state: "failed" })] });
     expect(fleet.nodes[0]!.state).toBe("failed");
+  });
+});
+
+describe("the Threads view (spec 010 T038)", () => {
+  const threadsView = (over: Partial<FleetInput>) => deriveFleet({ ...NONE, view: "threads", ...over });
+
+  it("the_threads_view_is_one_circle_per_thread_captioned_with_its_elapsed_time_and_state", () => {
+    // Elapsed from the first recorded event: to now while it is in flight, and to its last
+    // event once it has stopped, because a finished run does not go on getting longer.
+    const fleet = threadsView({
+      now: Date.parse("2026-01-01T00:12:48Z"),
+      threads: [
+        thread({ events: [event("thread.started"), requested("t1", "cargo test")] }),
+        thread({
+          id: "thr_two",
+          title: "update the changelog",
+          state: "completed",
+          events: [event("thread.started"), event("thread.completed", "2026-01-01T00:00:42Z")],
+        }),
+      ],
+    });
+    expect(fleet.nodes.map((node) => [node.kind, node.name, node.caption])).toEqual([
+      ["agent", "fix the flaky auth test", `${formatElapsed(768_000)} · running`],
+      ["agent", "update the changelog", `${formatDuration(42_000)} · done`],
+    ]);
+    // Scrubbed, the clock is the playhead's.
+    const scrubbed = threadsView({
+      now: Date.parse("2026-01-01T00:12:48Z"),
+      cut: Date.parse("2026-01-01T00:00:30Z"),
+      threads: [thread({ events: [event("thread.started")] })],
+    });
+    expect(scrubbed.nodes[0]!.caption).toBe(`${formatElapsed(30_000)} · running`);
+  });
+
+  it("threads_are_boxed_by_the_spec_their_task_belongs_to", () => {
+    const input = {
+      threads: [thread(), thread({ id: "thr_two" }), thread({ id: "thr_three" })],
+      tasks: [task({ spec_id: "spec_one" }), task({ id: "task_two", key: "T-15", spec_id: null })],
+      specs: [spec()],
+      runs: [
+        sealedRun({ thread_id: "thr_one", task_id: "task_one" }),
+        sealedRun({ id: "run_two", thread_id: "thr_two", task_id: "task_two" }),
+      ],
+    };
+    const fleet = threadsView(input);
+    expect(fleet.clusters).toEqual([{ id: "spec_one", label: "SPEC auth" }]);
+    expect(fleet.nodes.map((node) => node.cluster)).toEqual(["spec_one", undefined, undefined]);
+    // Trace is still boxed by Task.
+    expect(deriveFleet({ ...NONE, ...input, view: "trace" }).clusters).toEqual([
+      { id: "task_one", label: "T-14" },
+      { id: "task_two", label: "T-15" },
+    ]);
+  });
+
+  it("the_designs_results_artifacts_and_task_edges_are_not_drawn_because_nothing_reports_them", () => {
+    // D:1103 joins Threads of one Spec with "results", "artifacts" and "task 2/5". No event
+    // reports any of the three, so none is drawn, however busy the Threads were.
+    const fleet = threadsView({
+      threads: [
+        thread({ events: [requested("t1", "cargo test"), completed("t1", false, 10)] }),
+        thread({ id: "thr_two", events: [requested("t2", "pnpm build")] }),
+      ],
+      tasks: [task({ spec_id: "spec_one" })],
+      specs: [spec()],
+      runs: [
+        sealedRun({ thread_id: "thr_one", task_id: "task_one" }),
+        sealedRun({ id: "run_two", thread_id: "thr_two", task_id: "task_one" }),
+      ],
+    });
+    expect(fleet.edges).toEqual([]);
+    expect(fleet.nodes).toHaveLength(2);
+    expect(JSON.stringify(fleet)).not.toMatch(/results|artifacts|task \d+\/\d+/);
   });
 });

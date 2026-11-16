@@ -63,6 +63,15 @@ const PLAY_TICK_MS = 50;
 const RUN_LIST_LIMIT = 200;
 
 /**
+ * How often the Threads view's elapsed captions are redrawn, in milliseconds (spec 010 T038).
+ *
+ * One second, the resolution they are shown at, as the Agents surface's own clock. It runs only
+ * while some Thread is in flight and this hook is mounted, so a graph of finished Threads, or no
+ * graph on screen, has no timer at all. A clock and not an animation.
+ */
+const TICK_MS = 1000;
+
+/**
  * Which of the Timeline's five kinds an event is, or null where it is none of them.
  *
  * Nothing is mapped by resemblance. `plan.proposed` is not an approval, because nothing
@@ -148,18 +157,19 @@ export function useFleet(fixedView?: FleetView) {
   const rows = useMemo(() => Object.values(threads), [threads]);
 
   /**
-   * The board's Tasks, the stored Roles and the sealed Runs: what a Task box and a role's
-   * glyph are drawn from.
+   * The board's Tasks and Specs, the stored Roles and the sealed Runs: what a Task or Spec box
+   * and a role's glyph are drawn from.
    *
    * Read when the graph mounts and again when any Thread's state changes, which is when a
    * launch or a run can have been recorded; no timer. Each read stands alone, so one that
    * fails leaves the last answer it gave, and the graph draws no box rather than an error.
    */
-  const [work, setWork] = useState<{ tasks: api.Task[]; roles: api.Role[]; runs: api.SealedRun[] }>({
-    tasks: [],
-    roles: [],
-    runs: [],
-  });
+  const [work, setWork] = useState<{
+    tasks: api.Task[];
+    specs: api.SpecSummary[];
+    roles: api.Role[];
+    runs: api.SealedRun[];
+  }>({ tasks: [], specs: [], roles: [], runs: [] });
   const states = rows.map((thread) => `${thread.id}:${thread.state}`).sort().join(" ");
   useEffect(() => {
     let gone = false;
@@ -168,6 +178,7 @@ export function useFleet(fixedView?: FleetView) {
     };
     api.taskList().then((cards) => keep({ tasks: cards.map((card) => card.task) }), () => {});
     api.roleList().then((views) => keep({ roles: views.map((view) => view.role) }), () => {});
+    api.specList().then((specs) => keep({ specs }), () => {});
     api.runList({ limit: RUN_LIST_LIMIT }).then((runs) => keep({ runs }), () => {});
     return () => {
       gone = true;
@@ -242,7 +253,16 @@ export function useFleet(fixedView?: FleetView) {
    * is on it.
    */
   const cut = live || !trace.recorded ? null : trace.first + trace.span * position;
-  const derived = deriveFleet({ threads: rows, ...work, view, cut });
+  const activity = rows.some((thread) => inFlight(thread.state));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!activity) return;
+    // Read again as the clock starts, rather than left at whatever it was when the graph mounted.
+    setNow(Date.now());
+    const handle = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(handle);
+  }, [activity]);
+  const derived = deriveFleet({ threads: rows, ...work, view, now, cut });
 
   /**
    * The node the inspector is open on (spec 010 T022). A click opens it in place, where it used
@@ -258,11 +278,16 @@ export function useFleet(fixedView?: FleetView) {
       ? {
           // A tool by what it ran, a subagent by what its runtime called it, an agent by its Thread.
           title: picked.kind === "tool" ? picked.tag : picked.id === pickedThread.id ? pickedThread.title : picked.caption,
-          rows: inspectorRows(pickedThread, picked, derived.clusters, work.runs) }
+          rows: inspectorRows(pickedThread, picked, work.tasks, work.runs) }
       : null;
+  // In the Threads view a node is a Thread, and choosing it also makes it the window's active
+  // one (D:1092); shutting the inspector does not undo that (T023).
   const onNodeClick = useCallback(
-    (id: string) => setFleetSelection(selected === id ? null : id),
-    [selected, setFleetSelection],
+    (id: string) => {
+      if (view === "threads" && selected !== id) setActiveThread(id);
+      setFleetSelection(selected === id ? null : id);
+    },
+    [view, selected, setActiveThread, setFleetSelection],
   );
 
   /**
@@ -270,11 +295,11 @@ export function useFleet(fixedView?: FleetView) {
    * window goes to Agents, and the toast says where it went and offers the way back, to the
    * Threads view with this node chosen. Surface ids are `SURFACES`' own.
    */
-  const onOpen = () => {
+  const follow = (surface: "agents" | "terminal") => {
     if (!pickedThread) return;
     const id = pickedThread.id;
     setActiveThread(id);
-    setSurface("agents");
+    setSurface(surface);
     pushToast({
       text: t("graph.follow", { name: pickedThread.title }),
       tone: "info",
@@ -288,6 +313,16 @@ export function useFleet(fixedView?: FleetView) {
       },
     });
   };
+  const onOpen = () => follow("agents");
+  // Trace offers Open; the Threads view offers the Thread in the Terminal, or its full trail on
+  // Agents (D:1124-1127). Each makes it active and says so in the same toast.
+  const actions =
+    view === "threads"
+      ? [
+          { label: t("graph.inspector.terminal"), onSelect: () => follow("terminal") },
+          { label: t("graph.inspector.trail"), onSelect: onOpen },
+        ]
+      : [{ label: t("graph.inspector.open"), onSelect: onOpen }];
 
   return {
     view,
@@ -295,8 +330,7 @@ export function useFleet(fixedView?: FleetView) {
     inspector,
     inspectorLabel: t("graph.inspector.label"),
     closeLabel: t("graph.inspector.close"),
-    openLabel: t("graph.inspector.open"),
-    onOpen,
+    actions,
     onCloseInspector: () => setFleetSelection(null),
     viewLabel: t("graph.view.label"),
     viewOptions: (["trace", "threads", "roles"] as const).map((id) => ({
@@ -320,7 +354,7 @@ export function useFleet(fixedView?: FleetView) {
      * `inFlight` rather than a predicate of this hook's own, because `useThreads` asks the
      * same question of the same Threads to decide whether its ages clock runs.
      */
-    activity: rows.some((thread) => inFlight(thread.state)),
+    activity,
     onLive: () => setLive(true),
     resetLabel: t("graph.reset"),
     resetTitle: zoom === null ? t("graph.reset") : t("graph.reset.from", { zoom }),

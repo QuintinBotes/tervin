@@ -117,9 +117,13 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
                 </div>
               ))}
             </dl>
-            <Button variant="outline" size="sm" className="mt-3" onClick={fleet.onOpen}>
-              {fleet.openLabel}
-            </Button>
+            <div className="mt-3 flex gap-2">
+              {fleet.actions.map((action) => (
+                <Button key={action.label} variant="outline" size="sm" onClick={action.onSelect}>
+                  {action.label}
+                </Button>
+              ))}
+            </div>
           </CardContent>
         </Card>
       )}

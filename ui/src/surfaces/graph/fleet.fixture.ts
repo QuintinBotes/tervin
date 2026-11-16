@@ -113,3 +113,29 @@ export function sealedRun(over: Partial<api.SealedRun> = {}): api.SealedRun {
     ...over,
   };
 }
+
+export function spec(over: Partial<api.SpecSummary> = {}): api.SpecSummary {
+  return {
+    id: "spec_one",
+    project_root: "/proj",
+    slug: "auth",
+    declared_id: null,
+    title: "Authentication",
+    status: "draft",
+    path: "/proj/.tervin/specs/auth.md",
+    repos: [],
+    execution_mode: "single_agent",
+    skill_profile: null,
+    open_questions: 0,
+    criteria_total: 0,
+    criteria_met: 0,
+    unparsed_lines: 0,
+    problem: null,
+    listing_truncated: false,
+    hash: null,
+    approved_hash: null,
+    updated_at: AT,
+    approved_at: null,
+    ...over,
+  };
+}
