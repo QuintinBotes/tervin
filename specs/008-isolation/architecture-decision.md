@@ -1,8 +1,8 @@
 # Architecture decision: a container's life, its docker, and where the defaults live
 
 **Feature**: [spec.md](spec.md) | **Gate**: [review-gate.md](review-gate.md) | **Written**:
-2026-11-15, after round 1 of the wave 1 review | **Status**: open; three questions for the owner,
-none answered
+2026-11-15, after round 1 of the wave 1 review | **Status**: decided by the owner on 2026-11-16;
+the designs go to round 2 of the review
 
 **Tree read**: `5fc74f1` on `wave-1-review-gates`. Every `file:line` below was read there.
 
@@ -25,7 +25,23 @@ designs with their costs, a recommendation, and the question only the owner can 
 carries a third owner question round 1 asked to be resolved explicitly: whether the per-project
 defaults go into the board database at a new schema step or into a separate configuration file.
 
-Nothing here is decided. The part of the destination finding that stays inside the existing
+## Decided by the owner on 2026-11-16
+
+Answered through the coordinating session's question prompt, each the recommendation below:
+
+- **A1: Option 1, the session owns a container's life.** Each adapter's stop, reap and
+  failed-launch paths remove the container they started; a startup sweep removes containers whose
+  Tervin process is gone, and leaves any it cannot attribute and says so.
+- **A2: Option 1, this Mac only.** Every docker call is pinned to the local socket; a profile cannot
+  move it with `DOCKER_HOST` or a context, so a key forwarded into a container never leaves this
+  machine. A remote daemon is not offered.
+- **A3: Option 2, a configuration file.** The per-project defaults live in
+  `config_dir()/isolation.toml`; the board database keeps schema 5, so no other build on this
+  machine is made to refuse the board.
+
+The blocked tasks below now wait on round 2 of the review of these designs, not on the owner.
+
+The questions as they were put, and the options weighed, follow unchanged. The part of the destination finding that stays inside the existing
 architecture (keeping docker's own variables out of a profile's environment) is answered in
 `review-gate.md` and is not repeated as a question here.
 

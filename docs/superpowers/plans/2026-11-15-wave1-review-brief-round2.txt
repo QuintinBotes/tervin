@@ -96,12 +96,19 @@ What is asked, for each gate:
      reach something", and the three hosts, in one commit.
    - The memory wording (009-15) and the wire spelling (009-4, built in 4e91de2).
 
-3. Spec 008 (specs/008-isolation/review-gate.md). Give GO or NO-GO on the parts outside
-   architecture-decision.md only. That file holds three questions for the owner (A1 who owns a
-   container's life, A2 which docker every call talks to, A3 the board or a configuration file);
-   do not decide them. If a fact stated there is wrong, or an option's cost is misdescribed, say
-   so as a finding with the line, and say whether any task the gate leaves unblocked actually
-   depends on A1, A2 or A3.
+3. Spec 008 (specs/008-isolation/review-gate.md and architecture-decision.md). The owner decided
+   the three architectural questions on 2026-11-16, each as the file recommends: A1 Option 1 (the
+   agent session removes the container it started on every stop, reap and failed-launch path,
+   plus a startup sweep of containers whose Tervin process is gone); A2 Option 1 (every docker
+   call pinned to the local socket, no remote daemon); A3 Option 2 (per-project defaults in
+   config_dir()/isolation.toml, the board stays at schema 5). Review the chosen designs as written
+   in architecture-decision.md, as well as the gate. For A1: find an exit path of any of the four
+   adapters (ACP, Claude, Codex exec, Codex app-server) that leaves a container running, a sweep
+   that could remove a container another running build started (process ids are reused), and
+   what Stop reports when removal fails. For A2: find a docker call (probe, inspect, observe,
+   launch, cleanup, the sweep) that is not pinned to the socket, or a way the agent's environment
+   reaches the docker client. For A3: the file's format, where it is read, what an unreadable or
+   older file does, and that nothing in .tervin/ can lower a setting the person saved there.
    - The retained Plan (008-13, 008-14, 008-29): composed at preview and stored in PreparedLaunch;
      preview, argv, Task tier, placement and Ledger detail derived from it; a submit-time check
      that refuses and never replaces (item 3). The worktree does not exist at preview, so uid:gid
@@ -143,7 +150,7 @@ What is asked, for each gate:
 
 Report, per gate: one line per numbered round 1 row, CLOSED (with the line that resolves it) or
 OPEN (with the input that shows it is not); new findings, P1 to P3, each with file:line and a
-concrete input; then GO or NO-GO, for 008 on the parts outside architecture-decision.md. For each
+concrete input; then GO or NO-GO per gate, for 008 including the three decided designs. For each
 NO-GO, say exactly what must change in the gate or its plan before the [REVIEW] tasks may start,
 and whether any finding needs an architectural change. Then one line for the cross-gate
 questions.
