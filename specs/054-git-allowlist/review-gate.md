@@ -418,11 +418,29 @@ After round 4 (by the coordinating session, which holds the architecture and sec
   T027 passes and widens FR-029. FR-027's wording is not committed until one is chosen.
 - (f) *Revision 5's reading of D29*: the `=` of an assignment the shell reads and of `-c`'s value
   stay allowed, each after an unquoted name that begins the word, because D31 keeps both inert
-  tables; `env NAME=value` asks.
+  tables; `env NAME=value` asks. **Confirmed after revision 5.**
 - (g) *Revision 5's removals beyond D31's words, in its direction*: `column.ui`, `core.autocrlf`, and
-  the families `color.*` (but `color.ui`) and `advice.*`.
-- Still unanswered from round 3: (a) FR-009's reach, on which D34's reason rests, and (c) the
-  narrowings of FR-004 and FR-011 and `help` asking, which round 4 found sound.
+  the families `color.*` (but `color.ui`) and `advice.*`. **Confirmed after revision 5.**
+- Still unanswered from round 3: (a) FR-009's reach, on which D34's reason rests (**confirmed after
+  revision 5**), and (c) the narrowings of FR-004 and FR-011 and `help` asking, which round 4 found
+  sound.
+
+After revision 5 (by the coordinating session, which holds the architecture and security decisions,
+`CLAUDE.md`; none put to the owner):
+
+- **D29's reading confirmed** (question (f)): an unquoted `=` is plain after an option name, after a
+  shell identifier in an assignment the shell reads or in `export`'s operand, and after a
+  configuration key in `-c`'s value; `env NAME=value` is an argument and asks. Reason: both inert
+  tables (FR-011, FR-012) need the second and third places, and each was observed reaching the
+  program unchanged under the three shells (R20).
+- **The removals beyond D31's list confirmed** (question (g)): `column.ui`, `core.autocrlf`, and the
+  `color.*` and `advice.*` families stay off FR-012's table. Reason: each is in D31's direction, a
+  key that starts a program or changes the comparison outcome 2 rests on, or a family no reviewer
+  can check entry by entry, and none is needed by an everyday line.
+- **FR-009's whole-line reach confirmed** (round 3's question (a)): D24 reaches every word and
+  segment on a line that runs git, not only the git command's. Reason: without it round 3 finding
+  2's second input moved off the git segment (`set -a; let n; git push origin`) is Low, and D34's
+  recorded reason rests on it; round 4 found it "appropriate and necessary".
 
 - **D20 awaits the owner**: whether a change the index hides with `--assume-unchanged` is protected.
   It decides no row in revision 5, because every saving stash asks under D27.

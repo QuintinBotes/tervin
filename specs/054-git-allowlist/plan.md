@@ -60,8 +60,8 @@ of per-word shapes and counts; Design 2 is a short list of what may stand beside
 enumeration of expansions; Design 3's tables shrink, `git.stash_reset` and `git.fetch_destination`
 are not built, and the saving stash forms and fetch destinations are not read; Design 9's disk-call
 counter is per call rather than shared (round 3 P3 8). Reaching every word and segment on the line,
-not only the git command's, is revision 4's reading of D24, and the coordinating session is asked to
-confirm it.
+not only the git command's, is revision 4's reading of D24, which the coordinating session confirmed
+after revision 5.
 
 ## Technical Context
 
@@ -551,10 +551,6 @@ that assert a git line's level are found and listed by T004 before anything chan
   itself a form: a quoted piece there left `=` at the word's start after quote removal. Revision 5
   names the three places an `=` may stand instead (D29), and takes `printf` off the builtins beside
   git (D28), for the same reason.
-- **The coordinating session does not confirm FR-009's reach.** If D24 is kept to the git command's
-  words only, `set -a; let n; git push origin` and `set -a; : "$[n]"; git push origin` are Low again
-  (round 3 finding 2's second input, moved off the git segment), and FR-010 needs its revision 3 scan
-  back. The plan builds FR-009 as written until told otherwise.
 - **The fourth reading of D19 is confirmed (D34), and its recorded reason reaches only part of a
   line with no git.** The reason holds exactly where FR-009 applies; on a line that runs no git,
   `setopt globsubst` and `typeset -i GIT_AUTHOR_DATE` are Low today (R20), so state before a Low git

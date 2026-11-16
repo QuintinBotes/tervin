@@ -58,7 +58,8 @@ THE LOW SURFACE UNDER REVIEW, as revision 5 writes it:
     and - _ . / : @ % + ,. An unquoted = only in three places, each directly after an unquoted run
     that begins the word: an option's name (-- or - then letters, digits, -), a shell identifier in
     an assignment the shell reads (before a command, alone, or export's operand), or a
-    configuration key in the value of git's -c (D29, and revision 5's reading of it). Claude Code's
+    configuration key in the value of git's -c (D29, and revision 5's reading of it, which the
+    coordinating session confirmed after revision 5). Claude Code's
     two commit message shapes (FR-032 to FR-034) are the one exception, unchanged since round 1.
   - The rest of the line (FR-009). Every segment beside a git command is a program that is not a
     builtin or reserved word of zsh 5.9 or bash 3.2.57, or cd with at most one operand, echo, pwd,

@@ -60,8 +60,8 @@ protects.
     and security decisions (`CLAUDE.md`), not put to the owner: D24 plain literal words only
     (FR-005); D25 everyday options only (FR-004, FR-019, FR-020); D26 every `git config` write asks;
     D27 every saving `git stash` asks. **Asked of the coordinating session after round 3:** whether
-    D24 reaches every word and segment on the line, as FR-009 reads it; not answered in so many
-    words, and D34's recorded reason rests on it. The tasks build it as written.
+    D24 reaches every word and segment on the line, as FR-009 reads it; confirmed after revision 5,
+    and D34's recorded reason rests on it.
   - **Decided 2026-11-16 by the coordinating session after round 4**, not put to the owner: D28
     `printf` leaves FR-009's list (T007, T012); D29 an unquoted `=` only directly after an option's
     name, and, as revision 5 reads it, in an assignment and in `-c`'s value (T007, T011); D30
@@ -72,6 +72,11 @@ protects.
     fourth reading confirmed (T017). **Put back to the coordinating session by revision 5:** how
     far D34's reason reaches on a line with no git, D33's residual, and revision 5's reading of D29
     (spec.md, review-gate.md "Decisions recorded").
+  - **Confirmed 2026-11-16 by the coordinating session after revision 5**, not put to the owner:
+    revision 5's reading of D29 (the `=` of an assignment the shell reads and of `-c`'s value stay
+    plain; `env NAME=value` asks; T007, T011); revision 5's removals beyond D31's list (`column.ui`,
+    `core.autocrlf`, the `color.*` and `advice.*` families; T007); and revision 4's reading that
+    FR-009 reaches every word and segment on the line (T007, T012).
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
