@@ -468,3 +468,41 @@ file R5 read. Read as data; nothing else was run.
 - **`userInput/engaged`** (`UserInputEngagedParams`): "a fire-and-forget engagement note — the
   user started interacting with a timed prompt, so the host disarms that prompt's
   auto-resolution countdown. No result, no errors, no `commandId`, no ledger row."
+
+## R9. An echo session on an empty configuration
+
+**Read**: 2026-11-16, during the build, by running the installed binary. `muse serve --provider
+echo` ran under the same network-denying seatbelt profile as R6, with `MUSE_NO_AUTO_UPDATE=1`,
+in an empty temporary workspace, and with `XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointed at empty
+temporary directories. The binary reads both (its strings name them), and `initialize` answered
+with `museHome` inside the temporary data directory, so **none of the person's Muse configuration,
+saved rules, sessions or credentials was read or written**. This is not T002: no model ran, and
+the configuration was Muse's built-in one, not the person's.
+
+Sent: `initialize` (with `requestedCapabilities: ["userShell"]`), `initialized`, `session/start
+{commandId, workspaceRoot, approvalMode: "promptUnmatched"}`, `turn/start` with one text part,
+then `skill/list`, `hook/list`, `plugin/list` and `approval/listPending`, then stdin closed.
+Received: 28 lines, recorded byte for byte in
+`crates/agent-runtime/tests/fixtures/muse_1.4.20/echo_turn.recv.jsonl`. Exit 0, stderr
+`muse serve: exit reason recorded: stdin_closed`.
+
+What it settles:
+
+- **An echo turn runs with no model and no network**: `turn/started`, an `agentMessage` item
+  opened with empty text, one `item/delta` (`field: "text"`, `"echo: hello from the probe"`),
+  `session/tokenUsage` with every counter `0` and `modelId: null`, the item completed with the
+  whole text, `turn/completed {terminal: "completed"}`. The echo provider called no tool.
+- Each turn also opened three `reminderChild` items (Muse's own skill, goal and verify reminders,
+  each a child session) and a `turn/foregroundCompleted` naming the two that held the turn open.
+- `session/start` answered `approvalMode: {mode: "promptUnmatched", source: "startup"}`, and a
+  `session/approvalModeChanged` notification preceded the answer.
+- `skill/list` answered bundled and plugin skills (`selector`, `displayName`, `description`,
+  `source`); `hook/list`, `plugin/list` and `approval/listPending` answered empty.
+- **Permission profiles on an empty configuration**: `session/start` with `permissionProfile`
+  `:unrestricted`, `:read-only`, `:ask-me` and `:auto-review` was admitted; `:ask`, `:default`,
+  `read-only` and `ask-me` were refused `-32030` (`permission_profile_unknown`), with a message
+  that lists nothing. **Which of the four asks the client about an unmatched stage is not
+  known**: that needs a tool call, which only a real model makes (T002).
+- `PatchSummary.files` is a count of files, not a list of paths (schema, R5); the paths are behind
+  `patchRef`, fetched with `item/readOutput`. A per-file `patch.applied` therefore cannot be drawn
+  from the summary without inventing paths.

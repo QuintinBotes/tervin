@@ -12,6 +12,7 @@
 //! (`specs/003-muse-runtime/research.md` R1). [`NO_AUTO_UPDATE`] is set on every spawn
 //! here, so nothing Tervin starts reaches the network on the launcher's account.
 
+pub mod normalize;
 pub mod protocol;
 
 use crate::path::Located;
