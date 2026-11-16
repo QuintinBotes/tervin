@@ -333,6 +333,7 @@ impl MuseRuntime {
         let (raws_tx, raws_rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             thread: config.thread_id.clone(),
+            cwd: config.cwd.clone(),
             events: events_tx,
             raws: raws_tx,
             normalizer: Mutex::new(MuseNormalizer::new(
@@ -353,6 +354,11 @@ impl MuseRuntime {
             turn_active: AtomicBool::new(false),
             arbiter: self.arbiter.clone(),
             stop: Mutex::new(None),
+            waiting: Mutex::new(HashMap::new()),
+            asked: Mutex::new(std::collections::HashSet::new()),
+            decided: Mutex::new(std::collections::HashSet::new()),
+            bridge_confirmed: AtomicBool::new(false),
+            drift: Mutex::new(None),
         });
         tokio::spawn(read_stdout(stdout, shared.clone()));
         {
@@ -468,6 +474,7 @@ type Answer = std::result::Result<Value, (i64, String)>;
 
 struct Shared {
     thread: tervin_core::ThreadId,
+    cwd: String,
     events: mpsc::UnboundedSender<TervinEvent>,
     raws: mpsc::UnboundedSender<(String, String)>,
     normalizer: Mutex<MuseNormalizer>,
@@ -486,6 +493,17 @@ struct Shared {
     turn_active: AtomicBool,
     arbiter: Option<Arc<dyn PermissionArbiter>>,
     stop: Mutex<Option<oneshot::Sender<()>>>,
+    /// Approvals put to the gate and not yet settled, by id, with what each asks for.
+    waiting: Mutex<HashMap<String, String>>,
+    /// Requirements already put to the gate, so one re-sent while open is not asked twice.
+    asked: Mutex<std::collections::HashSet<String>>,
+    /// The `commandId` of every decision Tervin sent and Muse accepted.
+    decided: Mutex<std::collections::HashSet<String>>,
+    /// Set when Muse reports a person's decision that was Tervin's own command: the
+    /// evidence the gate is on this session's path, which configuration is not.
+    bridge_confirmed: AtomicBool,
+    /// The schema drift line, when the host is not the one these parsers were read on.
+    drift: Mutex<Option<String>>,
 }
 
 impl Shared {
@@ -569,6 +587,20 @@ impl Shared {
         }
     }
 
+    async fn reply(&self, id: &Value, result: Value) -> bool {
+        self.write(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
+            .await
+            .is_ok()
+    }
+
+    async fn reply_error(&self, id: &Value, code: i64, message: &str) {
+        let _ = self
+            .write(
+                &json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+            )
+            .await;
+    }
+
     /// [`Self::call`] where an error answer is a failure of the call.
     async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
         self.call(method, params, timeout)
@@ -625,6 +657,17 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
             (Some(method), None) => {
                 match method.as_str() {
                     "turn/completed" => shared.turn_active.store(false, Ordering::SeqCst),
+                    "approval/resolved" => {
+                        let ours = params["decidedByCommandId"]
+                            .as_str()
+                            .is_some_and(|id| shared.decided.lock().contains(id));
+                        if params["resolvedBy"] == "user" && ours {
+                            shared.bridge_confirmed.store(true, Ordering::SeqCst);
+                        }
+                        if let Some(id) = params["approvalId"].as_str() {
+                            shared.waiting.lock().remove(id);
+                        }
+                    }
                     "session/modelChanged" => {
                         shared.metadata.lock().model = params["modelId"].as_str().map(String::from);
                     }
@@ -649,7 +692,7 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     shared.pending.lock().clear();
 }
 
-/// A request from Muse. Every one is answered, in time, by the request's own rules.
+/// A request from Muse. Every one is answered by the request's own rules.
 async fn server_request(
     shared: &Arc<Shared>,
     id: Value,
@@ -657,13 +700,202 @@ async fn server_request(
     params: Value,
     message: &Value,
 ) {
-    let _ = (&params, message);
-    // Not yet answered: the approval path is spec 003 T016, questions T033.
-    shared.note(
-        Severity::Warning,
-        format!("Muse asked `{method}`, which this build does not answer yet."),
-    );
-    let _ = id;
+    match method {
+        // The receipt acknowledges presentation only (`RequestReceipt`, research R5); the
+        // decision travels later as `approval/decide`, off the reader, because a person
+        // may take as long as they need.
+        "approval/request" => {
+            shared.reply(&id, json!({})).await;
+            let shared = shared.clone();
+            tokio::spawn(async move { approval(shared, params).await });
+        }
+        _ => {
+            let event = shared.normalizer.lock().unclassified(method, message);
+            shared.emit(vec![event]);
+            shared
+                .reply_error(&id, -32601, "Tervin does not answer this request.")
+                .await;
+        }
+    }
+}
+
+/// Why every request is refused when no gate is installed.
+const NO_GATE: &str = "Tervin has no Rules gate installed for this session, so it refuses \
+    what Muse asks rather than allow it unread.";
+
+/// One approval requirement, from its arrival to the one decision Tervin sends, if any.
+async fn approval(shared: Arc<Shared>, params: Value) {
+    let Ok(request) = serde_json::from_value::<protocol::ApprovalRequest>(params.clone()) else {
+        let event = shared
+            .normalizer
+            .lock()
+            .unclassified("approval/request", &params);
+        shared.emit(vec![event]);
+        return;
+    };
+    let key = format!("{}#{}", request.approval_id, request.current_requirement_id);
+    if !shared.asked.lock().insert(key) {
+        return;
+    }
+    let kind = request.subject["kind"]
+        .as_str()
+        .unwrap_or("unknown")
+        .to_string();
+    let action = normalize::subject_action(&request.subject);
+    let mut input = request.subject.clone();
+    if request.protected_write {
+        input["protectedWrite"] = json!(true);
+    }
+    // The timeline's copy of the rating. The gate rates again with the whole ground; this
+    // one knows only the directory, so a path it cannot place counts as outside, which
+    // errs towards showing more.
+    let ground = rules_engine::Ground {
+        cwd: shared.cwd.clone(),
+        ..rules_engine::Ground::default()
+    };
+    let risk = match protocol::rated_subject(&kind, &request.subject) {
+        Some(subject) => rules_engine::classify_subject(&subject, &ground),
+        None => rules_engine::classify(&action, &shared.cwd),
+    };
+    shared
+        .waiting
+        .lock()
+        .insert(request.approval_id.clone(), action.clone());
+    let events = {
+        let n = shared.normalizer.lock();
+        vec![
+            n.event(
+                format!("Asks: {action}"),
+                EventPayload::PermissionRequested {
+                    request_id: tervin_core::RequestId::new(),
+                    action: action.clone(),
+                    risk,
+                    interceptable: shared.arbiter.is_some(),
+                },
+            ),
+            n.event(
+                "Waiting for your answer",
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::WaitingForPermission,
+                },
+            ),
+        ]
+    };
+    shared.emit(events);
+
+    let decision = match &shared.arbiter {
+        Some(arbiter) => {
+            arbiter
+                .decide(crate::runtime::ArbiterRequest {
+                    thread_id: &shared.thread,
+                    runtime_id: RUNTIME_ID,
+                    tool_name: &kind,
+                    input: &input,
+                    cwd: &shared.cwd,
+                    // Muse holds an approval with no timer (research R5), so a person may
+                    // read whatever they need first.
+                    wait: None,
+                    // Tervin's answer is Muse's decision for every stage its own rules did
+                    // not pass, so nothing answers on a person's behalf (T038's default).
+                    answering: tervin_core::Answering::HumanOnce,
+                })
+                .await
+        }
+        None => crate::runtime::ArbiterDecision::Deny {
+            reason: NO_GATE.into(),
+        },
+    };
+    let (allow, reason) = match decision {
+        crate::runtime::ArbiterDecision::Allow => (true, None),
+        crate::runtime::ArbiterDecision::Deny { reason } => (false, Some(reason)),
+        // Nothing is sent, and the stage stays parked in Muse.
+        crate::runtime::ArbiterDecision::Unanswered { .. } => return,
+    };
+    // A session that is closing decides nothing: what is open stays parked (US2.6).
+    if shared.stopped.load(Ordering::SeqCst) {
+        return;
+    }
+    let command_id = uuid7();
+    let params = match request.decide(allow, reason.as_deref(), &command_id) {
+        Ok(params) => params,
+        Err(why) => {
+            let verb = if allow { "allowed" } else { "refused" };
+            let said = format!("{action}: Tervin {verb} it, and {why}, so nothing was sent; the request stays unanswered");
+            shared.note(Severity::Warning, said.clone());
+            let event = shared.normalizer.lock().event(
+                said,
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::WaitingForPermission,
+                },
+            );
+            shared.emit(vec![event]);
+            return;
+        }
+    };
+    // Recorded before the write, so a fast `approval/resolved` finds it.
+    shared.decided.lock().insert(command_id.clone());
+    let answered = shared
+        .call("approval/decide", params, REQUEST_TIMEOUT)
+        .await;
+    let event = match answered {
+        Ok(Ok(_)) => {
+            let n = shared.normalizer.lock();
+            if allow {
+                n.event(
+                    format!("Allowed once: {action}"),
+                    EventPayload::PermissionGranted {
+                        request_id: None,
+                        action,
+                        authority: tervin_core::events::DecisionAuthority::Tervin,
+                        scope: "once".to_string(),
+                    },
+                )
+            } else {
+                n.event(
+                    format!("Refused: {action}"),
+                    EventPayload::PermissionDenied {
+                        request_id: None,
+                        action,
+                        authority: tervin_core::events::DecisionAuthority::Tervin,
+                        reason,
+                    },
+                )
+            }
+        }
+        // Muse refused the answer. It is recorded under its own name and never retried,
+        // nor read as anything having been allowed: a stale requirement is followed by a
+        // new request, and a broker that is unavailable leaves the stage parked.
+        Ok(Err((code, message))) => {
+            shared.decided.lock().remove(&command_id);
+            if matches!(code, -32050 | -32051) {
+                shared.waiting.lock().remove(&request.approval_id);
+            }
+            let name = protocol::error_name(code);
+            shared.note(
+                Severity::Warning,
+                format!("approval/decide: {message} ({code})"),
+            );
+            shared.normalizer.lock().event(
+                format!(
+                    "{action}: Muse refused Tervin's answer ({code} {name}); nothing was allowed"
+                ),
+                EventPayload::RuntimeUnclassified {
+                    source_type: format!("muse/approval/decide {code} {name}"),
+                },
+            )
+        }
+        Err(e) => {
+            shared.decided.lock().remove(&command_id);
+            shared.note(Severity::Error, format!("approval/decide: {e}"));
+            shared.normalizer.lock().event(
+                format!("{action}: Tervin's answer may not have reached Muse ({e})"),
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::WaitingForPermission,
+                },
+            )
+        }
+    };
+    shared.emit(vec![event]);
 }
 
 /// One Muse Thread held open over `muse serve`.
@@ -697,7 +929,8 @@ impl MuseSession {
             RuntimeError::Protocol(format!("initialize answered an unexpected shape: {e}"))
         })?;
         if let Some(drift) = init.schema_drift() {
-            shared.note(Severity::Warning, drift);
+            shared.note(Severity::Warning, drift.clone());
+            *shared.drift.lock() = Some(drift);
         }
         // For spec 008's Isolation row, verbatim; a missing reason stays missing.
         shared.note(
@@ -808,7 +1041,25 @@ impl MuseSession {
     }
 
     async fn close(&self) {
-        self.shared.stopped.store(true, Ordering::SeqCst);
+        if self.shared.stopped.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // Nothing is decided at quit: each open request stays parked in Muse's durable
+        // session (spec US2.6), and the row says so without promising it comes back.
+        let session = self.shared.session_id.lock().clone().unwrap_or_default();
+        let parked: Vec<String> = self.shared.waiting.lock().drain().map(|(_, a)| a).collect();
+        let events: Vec<TervinEvent> = parked
+            .into_iter()
+            .map(|action| {
+                self.shared.normalizer.lock().event(
+                    format!("{action}: unanswered; parked in Muse session {session}"),
+                    EventPayload::ThreadState {
+                        state: tervin_core::ThreadState::WaitingForPermission,
+                    },
+                )
+            })
+            .collect();
+        self.shared.emit(events);
         drop(self.shared.stdin.lock().await.take());
         if let Some(stop) = self.shared.stop.lock().take() {
             let _ = stop.send(());
@@ -875,7 +1126,20 @@ impl AgentSession for MuseSession {
     }
 
     fn capabilities(&self) -> Capabilities {
-        capabilities()
+        let mut declared = capabilities();
+        // Raised per session, as the Claude hook's is, and only on the evidence: a person's
+        // decision Muse attributes to Tervin's own command, on the schema these parsers
+        // were read on.
+        if self.shared.bridge_confirmed.load(Ordering::SeqCst) {
+            declared.native_permission_bridge = match self.shared.drift.lock().clone() {
+                None => CapabilityLevel::Supported,
+                Some(drift) => CapabilityLevel::partial(format!(
+                    "Muse confirmed a decision Tervin sent, but the installed {drift}, so the \
+                     bridge is not taken as proven on it."
+                )),
+            };
+        }
+        declared
     }
 
     fn is_running(&self) -> bool {

@@ -2348,31 +2348,6 @@ fn shell_command<'a>(tool_name: &str, input: &'a serde_json::Value) -> Option<&'
         .flatten()
 }
 
-/// What a Muse request asks for when it is not a command line, for the rules engine to
-/// rate from its kind (spec 003 FR-012), or `None` for a `shell` subject with a command,
-/// which keeps the command route.
-///
-/// The adapter passes the subject's `kind` as the tool name and the subject as the input.
-/// A `shell` subject without a `command` (the schema does not require one, research R8)
-/// is opaque and never its JSON read as a shell line.
-fn muse_subject<'a>(tool_name: &'a str, input: &'a serde_json::Value) -> Option<Subject<'a>> {
-    let field = |key: &str| input.get(key).and_then(|v| v.as_str());
-    Some(match tool_name {
-        "shell" if shell_command(tool_name, input).is_some() => return None,
-        "fileAccess" => Subject::File {
-            kind: tool_name,
-            access: field("access"),
-            path: field("path"),
-        },
-        "network" => Subject::Network {
-            kind: tool_name,
-            host: field("host"),
-        },
-        "computerUseTakeover" => Subject::ScreenControl { kind: tool_name },
-        kind => Subject::Opaque { kind },
-    })
-}
-
 /// How a held request was answered.
 ///
 /// Deliberately smaller than `ResolveResult`: what a blocked agent needs to be told is
@@ -2616,8 +2591,8 @@ impl PermissionArbiter for TervinArbiter {
 
         // Muse's subjects are rated from their kind; every other runtime's request is
         // rated as it was, which spec 003 does not touch.
-        let subject = (runtime_id == "muse")
-            .then(|| muse_subject(tool_name, input))
+        let subject = (runtime_id == agent_runtime::muse::RUNTIME_ID)
+            .then(|| agent_runtime::muse::protocol::rated_subject(tool_name, input))
             .flatten();
         let kind = match &subject {
             Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,

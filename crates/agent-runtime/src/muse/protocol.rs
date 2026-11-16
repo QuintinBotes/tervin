@@ -248,6 +248,49 @@ impl ApprovalRequest {
     }
 }
 
+/// What a Muse subject asks for when it is not a command line, for the rules engine to
+/// rate from its kind (spec 003 FR-012), or `None` for a `shell` subject with a command,
+/// which is rated as the command it is.
+///
+/// One constructor, read by the adapter for the timeline and by the arbiter for the gate.
+/// A `shell` subject without a `command` (the schema does not require one, research R8)
+/// is opaque, and its JSON is never read as a shell line.
+pub fn rated_subject<'a>(kind: &'a str, subject: &'a Value) -> Option<rules_engine::Subject<'a>> {
+    use rules_engine::Subject;
+    let field = |key: &str| subject.get(key).and_then(Value::as_str);
+    Some(match kind {
+        "shell" if field("command").is_some() => return None,
+        "fileAccess" => Subject::File {
+            kind,
+            access: field("access"),
+            path: field("path"),
+        },
+        "network" => Subject::Network {
+            kind,
+            host: field("host"),
+        },
+        "computerUseTakeover" => Subject::ScreenControl { kind },
+        kind => Subject::Opaque { kind },
+    })
+}
+
+/// The schema's name for an approval or question error, for the row that records it.
+pub fn error_name(code: i64) -> &'static str {
+    match code {
+        -32050 => "approvalNotFound",
+        -32051 => "approvalAlreadyResolved",
+        -32052 => "approvalChoiceInvalid",
+        -32053 => "approvalRequirementStale",
+        -32054 => "approvalReviewerUnavailable",
+        -32055 => "userInputNotFound",
+        -32056 => "userInputAlreadySettled",
+        -32057 => "userInputAnswerInvalid",
+        -32058 => "approvalBrokerUnavailable",
+        -32059 => "approvalResolving",
+        _ => "an error Tervin does not know",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

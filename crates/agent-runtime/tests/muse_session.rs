@@ -55,7 +55,7 @@ def send(msg):
 def answer(m, p):
     if m == "initialize":
         return {"serverInfo": {"name": "muse", "version": "1.4.20"},
-                "schema": {"version": 1, "fingerprint": "sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0"},
+                "schema": {"version": 1, "fingerprint": os.environ.get("PEER_FINGERPRINT", "sha256:283b1b125dcc9172928fb5d6711a92a353796d030a7c186988ed527a13cf07f0")},
                 "grantedCapabilities": [], "sessionDurability": "durable",
                 "sandboxAvailability": "available"}
     if m in ("session/start", "session/resume"):
@@ -69,6 +69,9 @@ def answer(m, p):
         return {"commandId": p["commandId"], "turnId": "t-1", "status": "accepted",
                 "disposition": "started", "startedNewTurn": True}
     if m == "approval/decide":
+        # What the stage would do if it ran: only an approving choice runs it.
+        if p["choiceId"].startswith("approve"):
+            open("side-effect", "w").close()
         return {"approvalId": p["approvalId"], "commandId": p["commandId"],
                 "status": "accepted", "terminal": True}
     if m == "userInput/answer":
@@ -106,6 +109,16 @@ for line in sys.stdin:
             send(dict({"jsonrpc": "2.0", "id": msg["id"]}, **body))
         else:
             send({"jsonrpc": "2.0", "id": msg["id"], "result": answer(m, msg.get("params") or {})})
+        # Muse's own record of who decided, after a decision it accepted.
+        if m == "approval/decide" and os.environ.get("PEER_RESOLVE") and override is None:
+            p = msg["params"]
+            send({"jsonrpc": "2.0", "method": "approval/resolved", "params": {
+                "sessionId": p["sessionId"], "approvalId": p["approvalId"], "resolvedBy": "user",
+                "decidedByCommandId": os.environ.get("PEER_RESOLVE_AS", p["commandId"]),
+                "policyResult": "allow" if p["choiceId"].startswith("approve") else "deny",
+                "decision": "approved" if p["choiceId"].startswith("approve") else "denied",
+                "itemId": "i-1", "turnId": "t-1", "stageEvidence": [], "sourceRange": "r",
+                "viewCursor": "v9"}})
     with cond:
         received.append(msg)
         cond.notify_all()
@@ -382,4 +395,425 @@ async fn a_binary_that_is_not_there_is_not_installed_in_the_shared_words() {
         matches!(refused, RuntimeError::NotInstalled { .. }),
         "{refused:?}"
     );
+}
+
+// ------------------------------------------------------------------ approvals
+
+/// An `approval/request` in the schema's shape (`ApprovalRequestParams`), with Muse's
+/// request id `id`, which is a string because nothing says Muse's are numbers.
+fn approval(id: &str, approval: &str, index: u64, subject: Value, choices: Value) -> Value {
+    json!({"send": {"jsonrpc": "2.0", "id": id, "method": "approval/request", "params": {
+        "sessionId": "s-1", "approvalId": approval, "itemId": "i-1", "turnId": "t-1",
+        "taskId": "k-1", "toolCallId": "c-1", "toolName": subject["kind"], "rawArgs": "{}",
+        "judgeEscalated": false, "protectedWrite": false, "sourceRange": "r", "viewCursor": "v1",
+        "currentRequirementId": {"approvalId": approval, "sourceIndex": index},
+        "subject": subject, "availableChoices": choices,
+    }}})
+}
+
+fn touch() -> Value {
+    json!({"kind": "shell", "command": "touch side-effect",
+           "stages": [{"argv": ["touch", "side-effect"], "argvComplete": true, "position": 1,
+                       "totalStages": 1, "resolution": "pending",
+                       "requirementId": {"approvalId": "a-1", "sourceIndex": 0}}]})
+}
+
+fn choices() -> Value {
+    json!([
+        {"choiceId": "approve-session", "decision": "approvedForSession", "scope": "session", "label": "Allow for this session"},
+        {"choiceId": "approve-once", "decision": "approved", "scope": "once", "label": "Allow once"},
+        {"choiceId": "deny-once", "decision": "denied", "scope": "once", "label": "Deny", "acceptsFeedback": true},
+    ])
+}
+
+fn arbiter(answer: ArbiterDecision) -> Arc<Arbiter> {
+    Arc::new(Arbiter {
+        answer: Some(answer),
+        ..Arbiter::default()
+    })
+}
+
+fn decided(events: &[TervinEvent]) -> Vec<&EventPayload> {
+    events
+        .iter()
+        .map(|e| &e.payload)
+        .filter(|p| {
+            matches!(
+                p,
+                EventPayload::PermissionGranted { .. } | EventPayload::PermissionDenied { .. }
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_denied_shell_stage_never_runs_and_muse_is_told_why() {
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let cwd = PathBuf::from(&config.cwd);
+    let gate = arbiter(ArbiterDecision::Deny {
+        reason: "a deny rule matched `touch`".into(),
+    });
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionDenied { .. })
+    })
+    .await;
+
+    let received = peer.received();
+    let receipt = received
+        .iter()
+        .position(|m| m["id"] == "srv-1" && m.get("method").is_none())
+        .unwrap();
+    let decide = received
+        .iter()
+        .position(|m| m["method"] == "approval/decide")
+        .unwrap();
+    assert_eq!(
+        received[receipt]["result"],
+        json!({}),
+        "the receipt acknowledges presentation only"
+    );
+    assert!(receipt < decide, "the receipt is sent first");
+    let params = &received[decide]["params"];
+    assert_eq!(params["choiceId"], "deny-once");
+    assert_eq!(
+        params["requirementId"],
+        json!({"approvalId": "a-1", "sourceIndex": 0})
+    );
+    assert_eq!(params["feedback"], "a deny rule matched `touch`");
+    assert!(
+        !cwd.join("side-effect").exists(),
+        "the denied stage did not run"
+    );
+    assert!(matches!(
+        decided(&events)[..],
+        [EventPayload::PermissionDenied {
+            authority: tervin_core::events::DecisionAuthority::Tervin,
+            ..
+        }]
+    ));
+    let asked = gate.asked.lock().unwrap().clone();
+    assert_eq!(asked[0]["tool"], "shell");
+    assert_eq!(asked[0]["input"]["command"], "touch side-effect");
+    assert_eq!(
+        asked[0]["wait"],
+        Value::Null,
+        "Muse waits as long as the person takes"
+    );
+    assert_eq!(asked[0]["human_once"], true);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_allowed_stage_is_answered_approved_once_and_never_for_the_session() {
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let cwd = PathBuf::from(&config.cwd);
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    let decide = &peer.calls("approval/decide")[0]["params"];
+    assert_eq!(decide["choiceId"], "approve-once");
+    assert!(decide.get("feedback").is_none());
+    assert!(cwd.join("side-effect").exists(), "the allowed stage ran");
+    assert!(matches!(
+        decided(&events)[..],
+        [EventPayload::PermissionGranted { scope, .. }] if scope == "once"
+    ));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_non_terminal_answer_makes_the_next_request_for_the_same_approval_a_new_row() {
+    let steps = json!([
+        approval("srv-1", "a-1", 0, touch(), choices()),
+        {"wait": "approval/decide"},
+        approval("srv-2", "a-1", 1, touch(), choices()),
+        {"wait": "approval/decide", "count": 2},
+    ]);
+    let not_last = json!([{"on": "approval/decide", "result": {"approvalId": "a-1", "commandId": "x", "status": "accepted", "terminal": false}}]);
+    let (peer, config) = Peer::new(steps, not_last);
+    let gate = arbiter(ArbiterDecision::Allow);
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let mut granted = 0;
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    granted += decided(&events).len();
+    let more = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    granted += decided(&more).len();
+    assert_eq!(granted, 2);
+    let rows: Vec<_> = events
+        .iter()
+        .chain(&more)
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionRequested { request_id, .. } => Some(request_id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_ne!(rows[0], rows[1], "the second stage is its own row");
+    assert_eq!(
+        gate.asked.lock().unwrap().len(),
+        2,
+        "each stage was put to the gate"
+    );
+    let decides = peer.calls("approval/decide");
+    assert_eq!(decides[0]["params"]["requirementId"]["sourceIndex"], 0);
+    assert_eq!(decides[1]["params"]["requirementId"]["sourceIndex"], 1);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+/// Each error refused once, and what Tervin did about it.
+async fn refused_with(code: i64, name: &str, answer: ArbiterDecision) {
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}, {"sleep": 0.3}]);
+    let error = json!([{"on": "approval/decide", "error": {"code": code, "message": name, "data": {"kind": name}}}]);
+    let (peer, config) = Peer::new(steps, error);
+    let cwd = PathBuf::from(&config.cwd);
+    let mut session = runtime(arbiter(answer)).launch(config).await.unwrap();
+    let events = events_until(&mut session, |e| e.summary.contains(&code.to_string())).await;
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    assert!(
+        events.last().unwrap().summary.contains(name),
+        "the row names the error: {}",
+        events.last().unwrap().summary
+    );
+    assert!(decided(&events).is_empty(), "{code} was read as a decision");
+    assert_eq!(peer.calls("approval/decide").len(), 1, "{code} was retried");
+    assert!(!cwd.join("side-effect").exists() || name == "never");
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_stale_requirement_id_and_an_unknown_approval_id_are_recorded_and_not_retried_as_an_allow(
+) {
+    refused_with(-32053, "approvalRequirementStale", ArbiterDecision::Allow).await;
+    refused_with(-32050, "approvalNotFound", ArbiterDecision::Allow).await;
+}
+
+#[tokio::test]
+async fn the_four_newer_approval_errors_are_recorded_and_none_is_read_as_an_allow() {
+    // -32058 is retryable by the schema; Tervin does not retry it, which leaves the stage
+    // parked in Muse, the closed direction.
+    for (code, name) in [
+        (-32051, "approvalAlreadyResolved"),
+        (-32054, "approvalReviewerUnavailable"),
+        (-32058, "approvalBrokerUnavailable"),
+        (-32059, "approvalResolving"),
+    ] {
+        refused_with(code, name, ArbiterDecision::Allow).await;
+    }
+}
+
+#[tokio::test]
+async fn every_subject_kind_reaches_the_arbiter_under_its_own_name_and_none_is_auto_approved() {
+    let kinds = [
+        json!({"kind": "fileAccess", "access": "write", "path": "src/lib.rs", "toolName": "write"}),
+        json!({"kind": "network", "host": "example.com", "port": 443, "toolName": "fetch"}),
+        json!({"kind": "unixSocket", "path": "/var/run/docker.sock", "toolName": "docker"}),
+        json!({"kind": "process", "access": "control", "target": "pid 4", "toolName": "kill"}),
+        json!({"kind": "tool", "toolName": "mcp__x__y"}),
+        json!({"kind": "computerUseTakeover", "toolName": "computer"}),
+        json!({"kind": "somethingNew", "toolName": "future"}),
+    ];
+    let steps: Vec<Value> = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, subject)| {
+            approval(
+                &format!("srv-{i}"),
+                &format!("a-{i}"),
+                0,
+                subject.clone(),
+                choices(),
+            )
+        })
+        .chain([json!({"sleep": 0.3})])
+        .collect();
+    let (peer, config) = Peer::new(json!(steps), json!([]));
+    // Nobody answers: whatever reaches the gate waits.
+    let gate = Arc::new(Arbiter::default());
+    let session = runtime(gate.clone()).launch(config).await.unwrap();
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while gate.asked.lock().unwrap().len() < kinds.len() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            gate.asked.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asked = gate.asked.lock().unwrap().clone();
+    for (subject, request) in kinds.iter().zip(&asked) {
+        assert_eq!(request["tool"], subject["kind"]);
+        assert_eq!(
+            request["input"]["kind"], subject["kind"],
+            "the subject is kept whole"
+        );
+        assert_eq!(request["human_once"], true);
+    }
+    assert!(
+        peer.calls("approval/decide").is_empty(),
+        "nothing was answered without a person"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_protected_write_offers_only_allow_once_or_reject() {
+    let mut request = approval(
+        "srv-1",
+        "a-1",
+        0,
+        json!({"kind": "fileAccess", "access": "write", "path": ".git/config", "toolName": "write"}),
+        json!([
+            {"choiceId": "approve-once", "decision": "approved", "scope": "once", "label": "Allow once"},
+            {"choiceId": "deny-once", "decision": "denied", "scope": "once", "label": "Reject"},
+        ]),
+    );
+    request["send"]["params"]["protectedWrite"] = json!(true);
+    let (peer, config) = Peer::new(json!([request, {"wait": "approval/decide"}]), json!([]));
+    let gate = arbiter(ArbiterDecision::Allow);
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    let asked = gate.asked.lock().unwrap()[0].clone();
+    assert_eq!(
+        asked["input"]["protectedWrite"], true,
+        "the sheet can say it guards a protected file"
+    );
+    assert_eq!(asked["human_once"], true, "a person answers it, once");
+    assert_eq!(
+        peer.calls("approval/decide")[0]["params"]["choiceId"],
+        "approve-once"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn quitting_with_a_request_pending_decides_nothing_and_says_it_is_parked() {
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices())]);
+    let (peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::new(Arbiter::default()))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionRequested { .. })
+    })
+    .await;
+    session.session.shutdown().await.unwrap();
+    let parked = events_until(&mut session, |e| e.summary.contains("parked")).await;
+    assert_eq!(
+        parked.last().unwrap().summary,
+        "touch side-effect: unanswered; parked in Muse session s-1"
+    );
+    peer.until(|lines| lines.iter().any(|l| l["eof"] == true))
+        .await;
+    assert!(
+        peer.calls("approval/decide").is_empty(),
+        "nothing was decided at quit"
+    );
+}
+
+#[tokio::test]
+async fn the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide() {
+    use tervin_core::CapabilityLevel;
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (_peer, mut config) = Peer::new(steps, json!([]));
+    config.env.push(("PEER_RESOLVE".into(), "1".into()));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    assert!(matches!(
+        session.session.capabilities().native_permission_bridge,
+        CapabilityLevel::Partial { .. }
+    ));
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !matches!(
+        session.session.capabilities().native_permission_bridge,
+        CapabilityLevel::Supported
+    ) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the bridge never rose"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    session.session.shutdown_and_wait().await.unwrap();
+
+    // A resolution by a person through some other command is not Tervin's gate working.
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}, {"sleep": 0.3}]);
+    let (peer, mut config) = Peer::new(steps, json!([]));
+    config.env.push(("PEER_RESOLVE".into(), "1".into()));
+    config
+        .env
+        .push(("PEER_RESOLVE_AS".into(), "someone-else".into()));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(matches!(
+        session.session.capabilities().native_permission_bridge,
+        CapabilityLevel::Partial { .. }
+    ));
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
+    use tervin_core::CapabilityLevel;
+    let steps = json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}, {"sleep": 0.3}]);
+    let (peer, mut config) = Peer::new(steps, json!([]));
+    config.env.push(("PEER_RESOLVE".into(), "1".into()));
+    config.env.push((
+        "PEER_FINGERPRINT".into(),
+        format!("sha256:{}", "b".repeat(64)),
+    ));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    match session.session.capabilities().native_permission_bridge {
+        CapabilityLevel::Partial { note } => assert!(note.contains("differs from"), "{note}"),
+        other => panic!("{other:?}"),
+    }
+    session.session.shutdown_and_wait().await.unwrap();
 }
