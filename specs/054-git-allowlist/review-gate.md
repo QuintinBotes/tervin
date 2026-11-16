@@ -1,12 +1,13 @@
 # Review gate: git as an allowlist
 
 **Status**: round 1 ran on 2026-11-16 against `8972c0a` and returned **NO-GO** on thirteen findings
-(`docs/superpowers/plans/2026-11-16-054-review-round1.md`, recorded unedited). Revision 2 of the
-documents answers each, in "Round 1 findings and answers" below. After round 1 the owner confirmed
-D18 and decided D19, the promise a Low git line makes (spec.md "What a Low git line promises"); D20
-follows from D19 and awaits the owner. **Round 2 has not been requested.** The owner runs it, as
-round 1 was run, with
-`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round2.txt`
+(`docs/superpowers/plans/2026-11-16-054-review-round1.md`), which revision 2 answered. Round 2 ran
+the same day against `650a457` and returned **NO-GO** on six P2 findings and six P3 notes
+(`docs/superpowers/plans/2026-11-16-054-review-round2.md`), which revision 3 answers in "Round 2
+findings and answers" below. Both are recorded unedited. After round 2 the owner decided D21 and
+D22, and the coordinating session confirmed D19's three readings; D20 still awaits the owner.
+**Round 3 has not been requested.** The owner runs it, as rounds 1 and 2 were run, with
+`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round3.txt`
 on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until a round
 returns GO and every finding has a disposition here.
 
@@ -28,19 +29,35 @@ object id, observed), R13 (`-` and `@{-1}`, observed; ignored files, read), R14 
 grammar, bare repositories, the physical directory, symbolic refs, read), R16 (comments and earlier
 here-documents under four shell invocations, observed) and R17 (stash, `rm`, `rebase --continue`,
 `fetch --no-show-forced-updates`, message expansions under `set -a`, automatic maintenance; observed
-where marked). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
-3.2.57 on macOS.
+where marked). The evidence added after round 2 is R17 again (a cherry-pick continuing into a saved
+strategy, observed; a fetch replacing a ref with a tag that names a blob, and which reflogs kept the
+old commit, observed; stash's cleanup order, `pop` and `drop`, commit's dry run, `merge --continue`,
+read) and R18 (quoted words that supply several arguments, zsh's flags, glob qualifiers, `=(…)` and
+`$[…]` under zsh 5.9, bash 3.2.57 and `/bin/sh`, observed). Every observation was made in a scratch
+directory with git 2.54.0, zsh 5.9 and bash 3.2.57 on macOS.
 
-## The promise under review (D19)
+## The promise under review (D19, with D21, D22 and the confirmed readings)
 
-A Low git line never (1) deletes or rewrites remote history or refs; (2) loses uncommitted changes to
-tracked files; (3) loses commits or refs git cannot recover from its reflog; (4) runs a program that
-is not on the line (hooks configured by the repository's owner excepted, as now). Not protected, and
-said so: ignored or untracked files overwritten or removed by checkout, switch, merge or stash
-cleanup, and git's own automatic maintenance (`gc --auto`, auto-maintenance, worktree pruning, reflog
-expiry by its configured age). spec.md records three readings of it that are the specification's and
-await the owner: configuration, and what configuration runs, are the owner's as hooks are; and
-repository files git did not write are not read.
+A Low git line never
+
+1. deletes or rewrites remote history or refs;
+2. loses uncommitted changes to the contents of tracked files in the work tree (D22: a version
+   staged in the index that differs from both `HEAD` and the work tree is not protected);
+3. loses commits or refs git cannot recover from its reflog, except a stash entry removed by a
+   successful `git stash pop`, or by `git stash drop` of an entry that has been applied (D21);
+4. runs a program that is not on the line (hooks, and the other programs the owner's configuration
+   names, excepted).
+
+Outcomes 1 to 3 hold under the configuration the person and the repository's owner set, and only
+under it: with `remote.origin.mirror=true`, `git push origin` deletes remote branches the local
+repository lacks and stays Low, and a bare repository's configuration keeps no reflog. Not
+protected, and said so: ignored or untracked files overwritten or removed by checkout, switch, merge
+or stash cleanup; a staged-only version (D22); a stash entry removed after it was applied (D21); and
+git's own automatic maintenance (`gc --auto`, auto-maintenance, worktree pruning, reflog expiry by
+its configured age). Repository files git did not write are outside the promise, an assumption
+nothing verifies. D19 was decided by the owner on 2026-11-16, D21 and D22 by the owner the same day
+after round 2, each through the coordinating session; the readings were confirmed by the
+coordinating session after round 2.
 
 ## What D4, D14 and round 1 add to the protected surface
 
@@ -51,9 +68,12 @@ repository files git did not write are not read.
   that the environment sets none of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`
   (FR-028 to FR-031; round 1 finding 9). `classify` and `inspect` keep the old contract. The Claude
   Code hook client gains one report, which of those four names are set in its own environment, and
-  only after T027's observations; the strip gets no lookup in 054. The lookup starts no process,
-  writes nothing, opens files non-blocking and refuses anything but a regular file, reads git's
-  path files whole as git does, walks the physical directory, and gives up after 100 ms.
+  only after T027's observations, which bind the CLI version, shell and configuration they were made
+  under; a missing report is `Unknown`. The strip gets no lookup in 054. The lookup starts no
+  process, writes nothing, opens files non-blocking and refuses anything but a regular file, reads
+  git's path files whole as git does, walks the physical directory, holds each directory it reads
+  to a local filesystem, makes every disk call through four counted helpers, and gives up after
+  100 ms.
 - **D14 and D18 change what the splitter reads and what the floor is given.** The shapes are
   recognised only after a context walk refuses comments, earlier here-documents, continuations and
   quoting the splitter does not follow (round 1 finding 1), and the shells themselves are run over
@@ -63,36 +83,37 @@ repository files git did not write are not read.
   surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
   shell-integration hooks.
 
-## What decides GO in round 2
+## What decides GO in round 3
 
-A new finding is **P1 or P2 only if it is a git command line the specification rates Low that does
-not keep one of D19's four protected outcomes, given with a concrete input**: the line, the repository or
-environment state it runs on, and what is lost or run. Everything else is P3 and goes to the tasks:
-a reason that could be truer, a table entry stricter than it needs to be, a citation that drifted,
-a test the tasks should add, a consequence of a decision. A round 1 finding reported OPEN is
-classified by the same rule. A finding that depends on one of the specification's three readings of
-D19 (configuration, what configuration runs, repository files git did not write) is reported as a
-finding against that reading, so the owner can decide it, at the level the reviewer thinks the
-reading deserves.
+A new finding blocks (P1 or P2) **only if it is a git command line the specification rates Low that
+breaks the promise above, given with a concrete input**: the line, the repository and environment
+state it runs on, and what is lost or what runs. Everything else is P3 and goes to the tasks: a
+reason that could be truer, a table entry stricter than it needs to be, a citation that drifted, a
+test the tasks should add, a consequence of a decision, a property of the lookup or the floor that no
+Low line shows. A round 1 or round 2 finding reported OPEN is classified by the same rule. What the
+promise excepts or states as unprotected is not a finding unless the specification claims it; a
+view that an exception or a reading leaves too little of the promise is P3, addressed to the owner.
 
 ## Round 1 findings and answers
 
 Each finding of `2026-11-16-054-review-round1.md`, the owner's or the coordinating session's direction
-where there was one, and where revision 2 answers it.
+where there was one, and where revision 2 answers it. Round 2 reported 1, 2, 4 to 7 and 9 to 13
+CLOSED (9 conditionally, 13 semantically), 3 and 8 OPEN, and 11 OPEN as P3; "Round 2 findings and
+answers" carries those three.
 
 | # | Round 1 | Answer under D19 | Where |
 |---|---|---|---|
 | 1 | P1: S2 recognised after a `#` that begins a comment, dropping `rm -rf work` | The recogniser walks the context first and recognises nothing after an unquoted `#`, another `<<`, a backslash-newline, `$'`, a backtick, `$((` or `((`, or an open quote at the introducer; any uncertain context is not recognised. Reproduced with `touch` under four invocations: zsh `-c`, bash and `/bin/sh` ran it, interactive zsh did not, so the reading depends on shell options. Tests run the real shells over every rewritten line and near-miss | spec FR-032, FR-033, SC-008; research R16; plan Design 10; tasks T024, T026 |
 | 2 | P2: a push source of forty `0`s deletes a remote ref | A source of exactly 40 or 64 `0`s, or one holding an expansion whose literal characters are all `0`s, is the deletion finding, Critical. Observed. A ref file holding forty `0`s does the same for any branch source; that is a repository file git did not write, recorded as one of D19's readings, and the lookup refuses such a ref | spec FR-014, D19's readings; research R9; tasks T008 |
-| 3 | P2: assignments inside a commit message's expansions export configuration a later push reads | The free-text exemption covers literal text only. An expansion inside a message is scanned like any other text: assignment targets, command and arithmetic substitutions count, and zsh's `(P)` and arithmetic assignment through an expanded name are indirect. `set -a` export observed in both shells | spec FR-010, US1 scenario 7; plan Design 2; research R17; tasks T007 |
+| 3 | P2: assignments inside a commit message's expansions export configuration a later push reads | The free-text exemption covers literal text only. An expansion inside a message is scanned like any other text: assignment targets, command and arithmetic substitutions count, and zsh's `(P)` and arithmetic assignment through an expanded name are indirect. `set -a` export observed in both shells. Round 2 found it OPEN through `(e)`: round 2 finding 2 | spec FR-010, US1 scenario 7; plan Design 2; research R17; tasks T007 |
 | 4 | P2: confirmed checkout, `switch` and `merge --ff-only` overwrite ignored files | Not protected under D19, said so in `SECURITY.md` and on screen; the lookup-confirmed forms stay Low. R13's conclusion and FR-031's "two later events" corrected: a confirmed switch overwrites ignored files with no later event | spec FR-020 (switch, checkout, merge), FR-027, FR-031; research R13 |
 | 5 | P2: `git checkout '@{-1}'` restores a file of that name when no earlier branch resolves | `-` and `@{-N}` ask with a not-read reason; observed for both. `<name> --` stays Low | spec FR-016, FR-029; research R13; tasks T008, T023 |
 | 6 | P2: `git stash push` deletes untracked obstructing content | Untracked content is not protected; said so. Checked whether any stash form loses a tracked file's uncommitted change: every saving form whose cleanup is `reset --hard`, or `-k`'s checkout, loses a change hidden by `--assume-unchanged` (observed for five forms; `--skip-worktree` kept by all). Under D20's default those forms ask (`git.stash_reset`); `--staged`, `-p`, and a pathspec without `-k` stay Low | spec FR-020 (stash), D20; research R17; tasks T008 |
 | 7 | P2: `git rm` without `-f` removes an unstaged conflict resolution | Removal from the work tree asks (`git.rm_worktree`); `--cached` and a dry run stay Low. Observed | spec FR-020 (rm); research R17; tasks T008 |
-| 8 | P2: `git rebase --continue` runs `exec` lines from a to-do list the line does not show | Asks, not read. `cherry-pick` and `revert --continue` stay Low: their sequencer refuses any line but their own | spec FR-020 (rebase, cherry-pick); research R17; tasks T008 |
-| 9 | P2: the right directory does not establish the repository git uses (`GIT_DIR` already exported) | The lookup is consulted only with caller evidence that the environment sets none of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`. The strip has no record of a pane's environment, so it gets no lookup in 054; the hook client reports the four names' presence, used only after T027 observes inheritance and that exports do not persist between calls. Without evidence the checkout asks | spec FR-028, FR-029; plan Design 9; tasks T022, T023, T027 |
+| 8 | P2: `git rebase --continue` runs `exec` lines from a to-do list the line does not show | Asks, not read. Revision 2 kept `cherry-pick` and `revert --continue` Low because their sequencer refuses any line but their own; round 2 finding 3 overturned that, and both ask now | spec FR-020 (rebase, cherry-pick); research R17; tasks T008 |
+| 9 | P2: the right directory does not establish the repository git uses (`GIT_DIR` already exported) | The lookup is consulted only with caller evidence that the environment sets none of `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`. The strip has no record of a pane's environment, so it gets no lookup in 054; the hook client reports the four names' presence, used only after T027 observes inheritance and that exports do not persist between calls. Without evidence the checkout asks. Round 2 narrowed the evidence claim further (its P3 9) | spec FR-028, FR-029; plan Design 9; tasks T022, T023, T027 |
 | 10 | P2: the lookup read the first line of `.git` and `commondir`; git reads the whole file | Git's grammar: strip trailing CR and LF, take the rest; a CR, LF or NUL left in it, or nothing, is not confirmed. Real-repository tests compare with `git rev-parse --git-dir` | spec FR-030; research R14; tasks T022 |
-| 11 | P2: four Guided reasons describe effects their lines do not have | Reasons derive from the resolved operation and the dry run: fetch and push mirrors are separate rules; a finding under a dry run keeps its level and takes "A dry run, rated as the command it rehearses.", which Guided does not draw; `mv -f` and `tag -f` say "if there is one"; `remote remove` and `worktree prune` get their own reasons. Otherwise `None` | spec FR-020, FR-025; plan Design 3, Design 5; tasks T008, T010 |
+| 11 | P2: four Guided reasons describe effects their lines do not have | Reasons derive from the resolved operation and the dry run: fetch and push mirrors are separate rules; a finding under a dry run keeps its level and takes "A dry run, rated as the command it rehearses.", which Guided does not draw; `mv -f` and `tag -f` say "if there is one"; `remote remove` and `worktree prune` get their own reasons. Otherwise `None`. Round 2 found commit's implicit dry runs missing: its P3 7 | spec FR-020, FR-025; plan Design 3, Design 5; tasks T008, T010 |
 | 12 | P2: implicit maintenance after fetch, commit and other Low writers can prune worktree refs and expire reflogs | Git's own automatic maintenance, not protected under D19, said so. `fetch --auto-maintenance` stays Low: it asks for exactly what a plain fetch already does (on by default, and `maintenance.auto=false` overrides the flag), and the refs it can delete are a pruned worktree's, by worktree pruning, which D19 names | spec FR-020 (fetch), "What this does not read", FR-027; research R17 |
 | 13 | P2: R9 said negative refspecs must be patterns | Corrected: git accepts a plain ref or a pattern, not empty and not an object name (`refspec.c:76-95`; `git-push.adoc:101-104`). All negatives still read as not safe | research R9 |
 | P3 | Literal prefixes, `--` in push, `--repo` | A literal start beginning with `-` is an option; push's operands after `--` are still refspecs; `--repo`'s value is read as a remote | spec FR-008, FR-009, FR-014; tasks T007 |
@@ -125,16 +146,68 @@ tables need state and implicit operations reviewed, not only options (findings 6
 corpus drifts unless frozen (now frozen). D18: one recogniser for the rewrite and its expected output
 correlates the tests (now the shells are run). None changes a decision except where noted.
 
-## Decisions recorded after round 1
+## Round 2 findings and answers
+
+Each finding of `2026-11-16-054-review-round2.md`, the owner's decision or the coordinating
+session's direction where there was one, and where revision 3 answers it.
+
+| # | Round 2 | Answer | Where |
+|---|---|---|---|
+| 1 | P2: a quoted expansion can supply several arguments: `git switch -c "$@"` with `new`, `--discard-changes`, `other` discards tracked work; `git push origin "refs/heads/$@"` with `main`, `:victim` deletes a remote branch | Direction: keep quoting and argument count apart; refuse a word that can supply any number wherever its number can matter. FR-005 now gives each word two properties, its quoting and its count; a quoted array or positional expansion (`$@`, `${@…}`, `$*`, `${*…}`, `[@]` and `[*]` with or without braces, any zsh flag group or flag character) counts as any number. FR-009 refuses such a word in a value position, before `--`, in a refspec, remote or repository position of `push`, `fetch`, `pull` and `ls-remote`, and anywhere in `push`, `switch`, `checkout`, `reset`, `clean`, `branch`, `tag`, `rm`, `stash` and `restore`; a literal start helps only a word whose count is one. Both inputs reproduced under zsh, bash and `/bin/sh` with `printf`. Found while answering: an unquoted expansion globs, and under zsh's `globsubst` its value can carry a glob qualifier that runs code (observed), so FR-009 no longer reads an unquoted expansion anywhere, which withdraws revision 2's `git add $file` Low | spec FR-005, FR-009, US1 scenario 8, edge cases, "Approval fatigue"; plan Design 1, Design 3; research R18; tasks T007 (`a_quoted_word_that_can_supply_several_arguments_asks_where_their_number_matters`, `quoted_positional_and_array_words_supply_several_arguments_in_every_shell`, `an_unquoted_expansion_asks_wherever_it_stands_in_a_git_command`) |
+| 2 | P2: zsh's `(e)` flag evaluates a message's expansion: `git commit -m "${(e)msg}"` runs what `msg` holds, and under `set -a` exports `remote.origin.mirror` before `git push origin` | Direction: any `${(…)…}` with flags is not read anywhere on the line, naming `(e)` and `(P)`. FR-010 now refuses the form rather than the flag: any zsh flag group, zsh's flag characters `=`, `~` and `^` with or without braces, and bash's `${name@…}` transformations (`@P` runs command substitutions in bash 4.4 and later; read from the manual, bash 3.2.57 refuses it), anywhere on the line outside single quotes, make every git segment not read. `$[…]` is scanned as arithmetic (it assigns in all three shells, observed). Both of round 2's inputs observed under zsh 5.9: `(e)` ran `touch e1`, and the mirror-assignment string left all three `GIT_CONFIG_*` values in the next command's environment. Found while answering, same family: zsh's glob qualifiers `*(e:…:)` and `*(+…)` and its `=(…)` run code inside a word the splitter keeps whole (observed), so FR-003 refuses an unquoted `(` or `)` in a git word | spec FR-003, FR-010, US1 scenarios 9 and 10; plan Design 2; research R18; tasks T007 (`an_expansion_whose_effect_the_line_does_not_show_makes_every_git_segment_ask`, `a_zsh_expansion_flag_runs_what_the_value_holds`, `a_word_holding_an_unquoted_parenthesis_asks`) |
+| 3 | P2: `git cherry-pick --continue` reloads a saved `--strategy` from `sequencer/opts` and runs `git-merge-<strategy>` | Direction: ask, and say why. `cherry-pick --continue` and `revert --continue` are not read, "Tervin did not read the options the sequencer saved when this cherry-pick or revert began." Observed for cherry-pick: a saved `strategy = review` ran `git-merge-review` again on `--continue`. `sequencer/opts` is a file git wrote, so D19's third reading does not excuse it, and spec.md says so. For revert, round 2's point that its merge ignores a saved strategy holds (`do_pick_commit`), and spec.md states that the ask there protects nothing round 2 named; both ask because they share one saved file Tervin does not read. `merge --continue` stays Low: it runs `git commit` and reloads nothing | spec FR-020 (cherry-pick, revert, merge), "How D19 is read", "What this does not read", US2 scenario 6, "Approval fatigue"; research R17; plan Design 3; tasks T008 (`continuing_a_cherry_pick_or_revert_asks_because_its_saved_options_were_not_read`, `a_saved_strategy_runs_again_when_a_cherry_pick_continues`) |
+| 4 | P2: `git fetch origin refs/tags/payload:refs/archive/only`, with the tag naming a blob, replaces the only ref holding a commit, with no reflog | Direction: Low only where every destination is under `refs/remotes/` or `refs/tags/` (or no destination, the configured refspecs deciding); elsewhere, `refs/heads/` included unless a fast-forward-checked form exists, ask. FR-014 resolves each destination as `get_local_ref` does and takes `git.fetch_destination`, High, outside those two. `refs/tags/` because fetch never replaces an existing tag without a force; `refs/remotes/` because the old value stays in that ref's reflog where configuration keeps one. Observed: round 2's input lost C in `refs/archive/only` in both a repository with a work tree and a bare one; in `refs/remotes/origin/only`, C stayed reachable as `@{1}` in the repository with a work tree and was lost in the bare one, whose configuration keeps no reflog, which FR-027 now states under D19's first reading. No fast-forward-checked `refs/heads/` form exists, because fetch checks ancestry only between two commits and the remote decides what arrives, so every explicit `refs/heads/` destination asks (`git fetch origin pull/1/head:pr-1` included). `pull`'s refspecs are read the same way | spec FR-014, FR-020 (fetch, pull), US2 scenario 7, "Approval fatigue"; research R17; plan Design 3; tasks T008 (`a_fetch_destination_outside_remote_tracking_branches_and_tags_asks`, `a_fetch_that_replaces_a_ref_keeps_the_old_commit_only_where_a_reflog_does`), T010 |
+| 5 | P2: a successful `git stash pop` deletes the entry's reflog entry and, for the last one, `refs/stash` | **D21, decided by the owner on 2026-11-16, through the coordinating session**: a stash entry removed by a successful `pop`, or by `drop` of an entry that has been applied, is a stated exception to outcome 3, and `pop` stays Low. The classifier cannot see whether an entry has been applied (nothing records it), so every `git stash drop` asks, and `git stash clear` asks, as today. `pop` drops only after its apply succeeded (`pop_stash`) | spec D19's text, D21, FR-020 (stash), FR-027, US2 scenario 8; research R17; tasks T001, T008 (`popping_a_stash_is_low_and_dropping_or_clearing_one_asks`) |
+| 6 | P2: `git restore --staged -- f`, `git reset -- f` and `git add f` can replace a staged version held nowhere else | **D22, decided by the owner on 2026-11-16, through the coordinating session**: outcome 2 protects the contents of tracked files in the work tree; a staged version that differs from both `HEAD` and the work tree is not protected, and that is said. `git add`, `git restore --staged` and `git reset <path>` stay Low, and so do `git rm --cached`, a pathless `git reset` and a stash's index reset | spec D19's text, D22, FR-020 (add, restore, reset, rm, stash), FR-027; tasks T001, T008 (`writing_the_index_alone_is_low`) |
+| 7 | P3: `git commit --amend --short` simulates and is told it rewrites history | `--short`, `--porcelain`, `--long` and `-z` are dry runs, as git derives them (`parse_and_validate_options` sets `dry_run` for any status format; `-z` selects porcelain in `finalize_deferred_config`), alone and with `--amend`: High, the dry run's reason, no Guided sentence. `--short --no-short` is not a dry run | spec FR-020 (commit), FR-025, US2 scenario 9; research R17; plan Design 3; tasks T003, T008, T010 |
+| 8 | P3: stash cleanup precedence with `--staged -k` and `-p -k`, and `--pathspec-from-file=<empty>` | Precedence is git's (`do_push_stash`): `-p` or `--staged` take the patch cleanup whatever `-k` says, and are Low; then a pathspec operand on the line; then `--pathspec-from-file` alone, which is not read, because an empty file gives the unrestricted cleanup; then none. A real-repository test pins `--staged -k` keeping a hidden change and an empty path file losing it | spec FR-020 (stash), US2 scenario 6; research R17; plan Design 3; tasks T008 (`the_stash_cleanup_is_chosen_in_git_s_order`, `the_stash_cleanup_follows_git_s_order_in_a_real_repository`) |
+| 9 | P3: T027's evidence claim is wider than its observations; a missing report must be `Unknown` | A missing or malformed report is `Unknown`, held by a test with no CLI. The hook client's environment is evidence only where nothing between the CLI and the command changes the four names, so T027 now also observes the shell's startup processing (with a temporary `HOME` and `ZDOTDIR`) and which shell the CLI selects, and every observation binds the CLI version, shell and configuration it was made under; anything else is `Unknown` | spec FR-028; plan Design 9; tasks T027 |
+| 10 | P3: T022's FIFO-and-timeout test cannot observe that nothing was opened | The lookup makes every disk call through four helpers that share a test-only counter, a source test fails on a disk call outside them, and the no-read test asserts the counter is zero under `Unknown` and above zero under `Observed` | plan Design 9; tasks T022 (`without_evidence_of_the_environment_the_repository_is_not_read`, `the_lookup_reads_the_disk_only_through_its_counted_helpers`) |
+| 11 | P3: FR-027 discloses configuration only for programs; outcomes 1 to 3 are conditional too, and the repository-file reading is an unverified assumption | FR-027's wording now says outcomes 1 to 3 hold only under the owner's configuration, with `remote.origin.mirror=true` making `git push origin` delete remote branches at Low, and a bare repository keeping no reflog; and that Tervin assumes `.git`'s files were written by git, which nothing checks. The same is in spec.md "What a Low git line promises" and "How D19 is read" | spec D19's text, "How D19 is read", FR-027; plan Design 8; tasks T017 |
+| 12 | P3: research anchors substantially wrong | Re-read against the tag fetched again from `raw.githubusercontent.com/git/git/v2.54.0` on 2026-11-16. The anchors recorded hold their symbols in that copy, and the lines round 2 proposed (`setup.c:894`, `:304`, `refs/files-backend.c:483`, `builtin/rev-parse.c:687-690`, `git-checkout.adoc:273`, `remote.c:1045`, `:1576`, `git-push.adoc:94`) hold other text there, so the disagreement is recorded rather than resolved by moving anchors, and every citation leads with its symbol. Corrected: R4's `shortlog` (unknown options go to `parse_revision_opt`, then `setup_revisions` reads the rest) and R17's anchor for `pick_commits`' `exec` branch | research header, R4, R17; spec FR-019 |
+
+**Round 2's other conclusions.** It found no accepted message shape whose dropped text runs, and no
+same-state false branch confirmation where FR-028's evidence holds. It noted that the `MNT_LOCAL`
+check covered `dir` but not the git or common directory a path file names: FR-030 now holds each to
+the same check. It noted that the lookup's worker can stay blocked past the caller's 100 ms: T018
+keeps that measurement and the question whether the gate's path can start a second lookup while a
+first is blocked. It accepted keeping `fetch --auto-maintenance` Low, the floor and coverage
+properties, and D20's default as closing the unrestricted stash's hidden-change loss.
+
+**Round 1's findings as round 2 left them.** 3 OPEN through `(e)`: round 2 finding 2. 8 OPEN through
+`cherry-pick --continue`: round 2 finding 3. 11 OPEN as P3 through commit's implicit dry runs:
+round 2 P3 7. The rest CLOSED.
+
+**Round 6's findings as round 2 left them.** 1, 3, 5, 6, 7, 10 CLOSED. 2 OPEN through `(e)`: round 2
+finding 2. 4 OPEN through `"refs/heads/$@"`, and 8 OPEN through `git switch -c "$@"`: round 2
+finding 1. 9 OPEN through `git stash pop` (D21) and the fetch destination (round 2 finding 4).
+spec.md "Round 6, #165 and #166" carries each.
+
+## Decisions recorded
+
+After round 1:
 
 - **D18 confirmed** on 2026-11-16 by the owner, through the coordinating session: the floor may read a
   line with a recognised commit message body replaced, for exactly the recognised shapes; nothing else
   may rate below `c1a352a`.
-- **D19 decided** on 2026-11-16 by the owner, through the coordinating session: the promise above.
-  The specification's three readings of it await the owner's confirmation.
+- **D19 decided** on 2026-11-16 by the owner, through the coordinating session: the promise above,
+  before D21 and D22 narrowed it.
+
+After round 2:
+
+- **D21 decided** on 2026-11-16 by the owner, through the coordinating session: a stash entry removed
+  by a successful `git stash pop`, or by `git stash drop` of an entry that has been applied, is a
+  stated exception to outcome 3; `pop` stays Low; `drop` and `clear` ask.
+- **D22 decided** on 2026-11-16 by the owner, through the coordinating session: outcome 2 protects
+  the contents of tracked files in the work tree; a staged-only version is not protected and that is
+  said; `git add`, `git restore --staged` and `git reset <path>` stay Low.
+- **D19's three readings confirmed** on 2026-11-16 by the coordinating session, not by the owner
+  directly: configuration is the owner's, as hooks are; outcome 4 excepts what that configuration
+  runs; repository files git did not write are outside the promise. FR-027 discloses what the first
+  makes conditional.
 - **D20 awaits the owner**: whether a change the index hides with `--assume-unchanged` is protected.
   The default (protected) makes the plain `git stash` ask.
 
-## Findings, round 2
+## Findings, round 3
 
-None yet. Round 2 has not run.
+None yet. Round 3 has not run.
