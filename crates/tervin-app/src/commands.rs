@@ -3375,6 +3375,19 @@ pub struct AgentsDiscovery {
     pub import_candidates: Vec<ImportCandidate>,
 }
 
+/// Whether each runtime can be told a model, keyed by runtime id.
+///
+/// A copy of each adapter's own declaration and never an observation: nothing is
+/// spawned, and no level here may differ from `capabilities().model_selection`.
+pub fn model_selection_by_runtime(
+    adapters: &[Arc<dyn agent_runtime::AgentRuntime>],
+) -> std::collections::BTreeMap<String, tervin_core::CapabilityLevel> {
+    adapters
+        .iter()
+        .map(|a| (a.runtime_id().to_string(), a.capabilities().model_selection))
+        .collect()
+}
+
 /// The user's own configuration. Cheap, local, and cannot fail on a missing binary.
 #[tauri::command]
 pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOverview> {

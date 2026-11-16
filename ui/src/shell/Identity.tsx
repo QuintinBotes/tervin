@@ -28,9 +28,8 @@
  *
  * The build's version is the menu's footer, with the mark beside it. A tree built from
  * source has no installer receipt and no About box on the platform to read it out of, so
- * this and Settings are the two places the answer is written down, and this is the one
- * place in the product the mark is drawn: the top bar's lockup is the design's wordmark
- * image, which already has the T in it.
+ * this and Settings are the two places the answer is written down. The mark is drawn
+ * here and in the top bar's lockup, and nowhere else in the window.
  *
  * The three outward rows are disabled together when the build has no opener, with the
  * reason at the foot of the sheet rather than only in a `title`: a browser dispatches no
@@ -185,13 +184,11 @@ export function Identity({ keymap }: { keymap: Keymap }) {
         // Absent until the environment has arrived, rather than drawn as a blank version.
         s.environment?.version ? (
           <span className="row" style={{ gap: "var(--sp-2)" }}>
-            {/* The one place the mark is drawn in the product, and it is here rather than
-                beside the wordmark because the wordmark image already contains it. This
-                footer is where a person building from source reads which build they are
-                running, so the mark and the version are one line: the glyph says which
-                application, the number says which of it. 16px is the size section 15 of
-                the specification says the mark has to survive, and a footer of metadata is
-                where that claim is actually tested. `aria-hidden`, because the sentence
+            {/* This footer is where a person building from source reads which build they
+                are running, so the mark and the version are one line: the glyph says which
+                application, the number says which of it. 16px is the smallest the mark is
+                drawn at anywhere, which is the size of a line of metadata, and the logo's
+                own sheet draws it that small. `aria-hidden`, because the sentence
                 beside it already says the product's name and a screen reader announcing a
                 logo before a version number reads a picture as a fact. */}
             <Mark size={16} />

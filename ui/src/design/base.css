@@ -124,8 +124,8 @@
    * in this sheet is set at, and the size is what separates them. Weight 500 keeps its
    * bundled face either way: the Glow library's control labels are set at it and so is the
    * keyboard reference's own heading, so this costs no font file and drops none.
-   * `.wordmark` was the third reader and left when the wordmark became the design's own
-   * image. `fonts.test.ts` is what compares the bundled weights with the rendered ones,
+   * `.wordmark` was the third reader, left when the wordmark became an image, and came
+   * back at 600 when it became text again. `fonts.test.ts` is what compares the bundled weights with the rendered ones,
    * which is why no count of the readers is written down anywhere.
    */
   --text-surface: 22px;
@@ -243,21 +243,6 @@
    * terminal underneath every time you switch.
    */
   --topbar-h: var(--h-56);
-  /*
-   * The wordmark's height, which is the design's own 34 and is deliberately not a rung.
-   *
-   * The control scale is six heights with roles (a chip, a filter chip, an inline button,
-   * a form control, the primary action, the bar) and this is none of them: it is the
-   * height an image is drawn at, taken from `Tervin.dc.html`'s header, and a seventh rung
-   * carrying it would put a logotype's dimension in the set every button chooses from. It
-   * is a token rather than a literal at `.wordmark` for the reason `--topbar-h` is one: a
-   * chrome measurement is read, not repeated, and this is where the number is argued.
-   *
-   * It is two pixels taller than the lockup around it, which is the design's arrangement
-   * and not an oversight: `.lockup` is `--h-32` because it is a button in a 56px band, and
-   * the wordmark overhangs it by a pixel at each edge inside a band with 12 to spare.
-   */
-  --wordmark-h: 34px;
   /*
    * Zone 2's inset, and the gutter between the zones sitting inside it.
    *
@@ -1434,75 +1419,53 @@ select:focus {
 }
 
 /*
- * The identity lockup: the wordmark, as one press.
+ * The identity lockup: the mark and the product's name, as one press.
  *
  * Not a `.ctl`, and the difference is deliberate. Every other control in the bar is a
- * bordered box because it holds a fact that can change — which branch, which agent, what
+ * bordered box because it holds a fact that can change: which branch, which agent, what
  * is waiting. This one holds the application's own name, which cannot, so it is drawn as
  * a mark rather than as a control with a mark in it. It is still a button: it opens the
  * palette, which is where *Open a different project* lives.
  *
- * **It holds one child and declares neither a gap nor a `color`, and it used to have
- * both.** The gap was 9px between the mark and the word, tighter than the bar's own 11px
- * on purpose so that a lockup did not breathe like a row of controls; the colour was the
- * accent, because the word `tervin` was set in it. The design's header draws the wordmark
- * image alone, which already has the T in it, so there is no second half to space and no
- * text to colour. Both declarations were removed rather than left as rules that paint
- * nothing. Where the accent still appears in the product's identity is the far stop of the
- * mark's gradient, which is the entry `docs/DESIGN.md`'s accent discipline names.
+ * 9px between the two halves is the design's, and it is tighter than the bar's own 11px
+ * gap on purpose: a lockup that breathed like the row would read as two controls. The gap
+ * left while the lockup was one image and came back with the mark on 2026-11-15.
+ *
+ * **No accent on the word.** It was set in the accent once, as the one place the colour was
+ * an identity. The logo's own lockup sets the name in the ink beside a mark that carries
+ * the colour, so the identity reading stays where `accent.test.ts` holds it, in the mark's
+ * gradient, and the word is the chrome's ordinary ink under all three.
  */
 .lockup {
   display: inline-flex;
   align-items: center;
+  gap: var(--dc-3);
   height: var(--h-32);
   padding: 0;
   border: 0;
   background: transparent;
+  color: var(--tervin-ink);
   cursor: pointer;
   flex: 0 0 auto;
 }
 
 /*
- * The wordmark: the design's own image, not text set to look like one.
+ * The product's name beside the mark, as text.
  *
- * `--wordmark-h` is what `Tervin.dc.html`'s header draws it at, and the width follows the
- * file's own 430 by 160 rather than being stated here, so a re-exported logo at a different
- * aspect is not silently squashed.
+ * It was an image between two marks: the design's export of the tilted T with the word
+ * in it, keyed out of its near-black ground and pale under Paper because the art was
+ * light-on-dark. Text has neither problem, since it takes the chrome's ink, and it cannot
+ * go on drawing an old mark the way that file did.
  *
- * **There is no blend mode here and there was.** The design's export is opaque on its own
- * near-black ground and the design's header hides that ground with
- * `mix-blend-mode: lighten`, which works because it keeps whichever of the page and the
- * image is brighter: on a near-black page that is the art. On Paper's off-white page it is
- * the page, every pixel of it, so the whole wordmark went missing under one of the three
- * chromes. What ships instead is the asset with the ground keyed out: alpha is the
- * brightest of the three channels above a floor of 24/255, and the colour is
- * un-premultiplied against black so anti-aliased edges keep their hue rather than going
- * grey. That reproduces on any page exactly what `lighten` showed on a dark one, so the
- * wordmark now draws under every chrome and this rule has one thing less in it.
- *
- * **Under Paper it draws pale**, because the art is light-on-dark: cyan through violet
- * chosen to sit on near-black, on an off-white page. It is legible and it is not what a
- * Paper export from the design source would look like, which is the fix and is a file this
- * tree does not have. `docs/DESIGN.md`'s mark section carries the keying rule.
- *
- * This was six letters at 17px until the asset arrived, and that was the sans face's 500
- * weight's one call site in this sheet. The weight is still bundled and still rendered;
- * `fonts.test.ts` derives both sets from the sources and compares them, which is the only
- * place a count of readers cannot go stale.
+ * `--text-section` is above every other rung in the bar and is the one place there where
+ * that is right: this is the only text in the band that is a name rather than
+ * information, and it is read once. 600 is what the logo's lockup sets it at and what
+ * every heading role in this sheet is set at.
  */
 .wordmark {
-  /*
-   * The design's own asset is dark art on a near-black rectangle with no true alpha. Two
-   * keyed versions were tried and both lost: toward white it ships pale, unpremultiplied
-   * it ships too bright. The chrome says how to sit on its own ground instead, which is
-   * the rule that a component never asks which chrome is on and a token always may.
-   */
-  mix-blend-mode: var(--tervin-mark-blend, normal);
-  height: var(--wordmark-h);
-  width: auto;
-  display: block;
-  object-fit: contain;
-  object-position: left center;
+  font-size: var(--text-section);
+  font-weight: 600;
+  line-height: 1;
 }
 
 /*

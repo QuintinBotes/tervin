@@ -315,13 +315,27 @@ in them, which is the same refusal Tervin relies on.
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and
 every option in them comes from the adapter rather than from a list written in the
-interface. A runtime that declares none shows no picker at all, which is why these are
-Claude Code's today: ACP has no model selector in the protocol, so the capability strip
-states the absence rather than a control being drawn that could not work, and Codex and
-the local endpoints take a model at launch without publishing a list to choose it from —
-a Thread on one of those runs on whatever that runtime would pick for itself. Switching
-profile clears whatever was selected, because an alias one runtime understands means
-nothing to another.
+interface. A runtime that offers none shows no picker at all. Where each list comes from
+differs by runtime:
+
+- **Claude Code's are written in its adapter**: model aliases, and one list of efforts
+  that applies to every model.
+- **Codex's are read from the installed CLI.** Discovery runs
+  `codex debug models --bundled`, which renders the catalogue the binary ships and
+  contacts no provider. Each model carries its own efforts, because `gpt-5.6-luna` takes
+  `max` and `gpt-5.5` does not
+  (`a_codex_model_carries_the_efforts_the_catalogue_lists_for_it`). When the read fails
+  the list is cleared instead of kept, and the reason is a note on the runtime in
+  Settings (`a_failed_catalogue_refresh_explains_itself_and_removes_stale_choices`).
+- **A local endpoint offers the models its `/v1/models` probe observed, and no efforts**
+  (`discovery_reports_the_models_the_server_actually_has`).
+- **ACP has no model selector in the protocol**, so the capability strip states the
+  absence rather than a control being drawn that could not work.
+
+Codex and a local endpoint have no list until discovery has read one. A Thread started
+before that, or after a failed read, runs on the profile's model, or on whatever the
+runtime picks for itself when the profile names none. Switching profile clears whatever
+was selected, because an alias one runtime understands means nothing to another.
 
 **They are launch flags, so they apply to the next Thread rather than the one running.**
 The pickers stay visible while a Thread works, with *next Thread* beside them. They were

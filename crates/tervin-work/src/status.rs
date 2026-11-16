@@ -18,7 +18,7 @@ use tervin_core::SpecStatus;
 
 /// Where a Task is.
 ///
-/// **Forge's eight, verbatim**, per spec section 8.1. Forge is checked out on this
+/// **SCF's eight, verbatim**, per spec section 8.1. SCF is checked out on this
 /// machine at `~/Projects/forge` and this enum is `forge_contracts.enums.TaskStatus`
 /// read there rather than recalled, down to the wire words: a status crosses IPC, is
 /// stored as text, and is matched in TypeScript, so `ready_for_agent` spelled any other
@@ -54,7 +54,7 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
-    /// Every arm, in the order Forge writes them.
+    /// Every arm, in the order SCF writes them.
     ///
     /// The tests below and the totality check read this rather than each writing a list
     /// of their own, which is the same reason `SURFACES` is exported from one module in
@@ -95,7 +95,7 @@ impl TaskStatus {
 
     /// Whether a Task in this status is finished or abandoned.
     ///
-    /// Forge's `TERMINAL_STATUSES`, and the same consequence: a terminal status is left
+    /// SCF's `TERMINAL_STATUSES`, and the same consequence: a terminal status is left
     /// only by reopening, which is why `done` has exactly one outgoing edge and
     /// `cancelled` has exactly one.
     pub const fn is_terminal(self) -> bool {
@@ -105,10 +105,10 @@ impl TaskStatus {
 
 /// Which statuses a Task may move to from each status.
 ///
-/// **Seeded from Forge's `TASK_STATUS_TRANSITIONS`, not copied from it**, which is
-/// ruling R3 of the phase 3 plan. Spec section 8.4 asks for Forge's table verbatim, and
+/// **Seeded from SCF's `TASK_STATUS_TRANSITIONS`, not copied from it**, which is
+/// ruling R3 of the phase 3 plan. Spec section 8.4 asks for SCF's table verbatim, and
 /// verbatim refuses two moves the specification's own flows require, so the table below
-/// is Forge's plus exactly two edges, each written with the flow that demands it beside
+/// is SCF's plus exactly two edges, each written with the flow that demands it beside
 /// it and marked so a reader can tell which is which.
 ///
 /// Exactly three. A fourth edge somebody wants later is a decision somebody should have
@@ -132,7 +132,7 @@ pub const TASK_STATUS_TRANSITIONS: &[(TaskStatus, &[TaskStatus])] = &[
             TaskStatus::ReadyForAgent,
             TaskStatus::Blocked,
             TaskStatus::Cancelled,
-            // R3, added to Forge's row. Decision 25 files every Task under an
+            // R3, added to SCF's row. Decision 25 files every Task under an
             // unapproved Spec in `backlog`, and the board lets a card be dragged
             // straight into In progress, which opens the launch modal. Without this
             // edge that drag is refused for every Task whose Spec nobody has approved,
@@ -167,11 +167,11 @@ pub const TASK_STATUS_TRANSITIONS: &[(TaskStatus, &[TaskStatus])] = &[
             TaskStatus::Ready,
             TaskStatus::Done,
             TaskStatus::Cancelled,
-            // R3, added to Forge's row. The board's leftward drag out of In progress,
+            // R3, added to SCF's row. The board's leftward drag out of In progress,
             // which is the gesture Backlog's `drop_status` is chosen for: a card dragged
             // back to Backlog is one somebody is handing to an agent again, so the drop
             // lands in `ready_for_agent` and the table has to allow the move it names.
-            // Forge sends a card leaving `IN_PROGRESS` to `READY` instead, and that is
+            // SCF sends a card leaving `IN_PROGRESS` to `READY` instead, and that is
             // the alternative this edge was chosen over: `ready` is drawn as "Held" and
             // is reachable only by hand on purpose, so a drop that parked the card where
             // no agent collects it would be a control that looks like it worked.
@@ -185,10 +185,10 @@ pub const TASK_STATUS_TRANSITIONS: &[(TaskStatus, &[TaskStatus])] = &[
             TaskStatus::InProgress,
             TaskStatus::Blocked,
             TaskStatus::Cancelled,
-            // R3, added to Forge's row. Decision 28's Send back reopens a Task as
+            // R3, added to SCF's row. Decision 28's Send back reopens a Task as
             // `in_progress` with the note as the next prompt when the Thread is still
             // alive, and as `ready_for_agent` with the note attached when it is not.
-            // Forge's row carries the first of those and not the second, so the
+            // SCF's row carries the first of those and not the second, so the
             // fallback, which is the case where nobody is listening, was the one the
             // table refused.
             TaskStatus::ReadyForAgent,
@@ -204,7 +204,7 @@ pub const TASK_STATUS_TRANSITIONS: &[(TaskStatus, &[TaskStatus])] = &[
             TaskStatus::Cancelled,
         ],
     ),
-    // Terminal statuses may only be reopened, which is Forge's own comment on these two
+    // Terminal statuses may only be reopened, which is SCF's own comment on these two
     // rows and is the reason they are one edge each rather than a row like the others.
     (TaskStatus::Done, &[TaskStatus::InProgress]),
     (TaskStatus::Cancelled, &[TaskStatus::Backlog]),
@@ -228,7 +228,7 @@ pub fn legal_targets(src: TaskStatus) -> &'static [TaskStatus] {
 
 /// Whether moving a Task from `src` to `dst` is legal.
 ///
-/// Same status is a legal no-op, which is Forge's rule and is what keeps a card dropped
+/// Same status is a legal no-op, which is SCF's rule and is what keeps a card dropped
 /// back into the column it came from from being an error the user has to read.
 pub fn can_transition(src: TaskStatus, dst: TaskStatus) -> bool {
     src == dst || legal_targets(src).contains(&dst)
@@ -405,11 +405,11 @@ pub fn column_for(status: TaskStatus) -> Option<&'static Column> {
 mod tests {
     use super::*;
 
-    /// Forge's `TASK_STATUS_TRANSITIONS`, transcribed from
+    /// SCF's `TASK_STATUS_TRANSITIONS`, transcribed from
     /// `~/Projects/forge/packages/board-core/forge_board/workflow.py`.
     ///
     /// Written out here rather than derived from the table under test, which is the
-    /// whole point: the claim is that Tervin's table is a superset of Forge's, and a
+    /// whole point: the claim is that Tervin's table is a superset of SCF's, and a
     /// fixture built out of the thing it is checking could not fail. It is transcribed
     /// from the file on disk rather than from memory, per the phase 3 plan.
     const FORGE: &[(TaskStatus, &[TaskStatus])] = &[
@@ -500,8 +500,8 @@ mod tests {
             for dst in *targets {
                 assert!(
                     can_transition(*src, *dst),
-                    "Forge allows {} to {} and this table refuses it. Section 8.4 seeds \
-                     this table from Forge's, so an edge dropped from it is a narrowing \
+                    "SCF allows {} to {} and this table refuses it. Section 8.4 seeds \
+                     this table from SCF's, so an edge dropped from it is a narrowing \
                      nobody argued for.",
                     src.as_str(),
                     dst.as_str()
@@ -525,7 +525,7 @@ mod tests {
         // The other half of R3, and the half a test is actually needed for: an edge can
         // be added to this table in a later commit and nothing would notice, because
         // every check above is satisfied by a superset. This one fails on any edge that
-        // is neither Forge's nor one of the two, so a third addition has to be argued
+        // is neither SCF's nor one of the two, so a third addition has to be argued
         // here rather than slipped in.
         let mut unexplained = Vec::new();
         for (src, targets) in TASK_STATUS_TRANSITIONS {
@@ -544,7 +544,7 @@ mod tests {
         }
         assert!(
             unexplained.is_empty(),
-            "This table carries an edge that is neither Forge's nor one of R3's three: \
+            "This table carries an edge that is neither SCF's nor one of R3's three: \
              {unexplained:?}. Adding one is a decision about the product's flows, so it \
              belongs in the plan's rulings and in ADDED_BY_R3 with the flow that \
              demands it."

@@ -341,9 +341,10 @@ describe("the accent, enumerated", () => {
     // **The shape this bounds has changed twice and the claim has not.** The first mark
     // was two tapered halves around a 6-unit seam and this asserted the seam was a line;
     // the second was a prompt chevron with a block caret after it and the assertion became
-    // a bound on the caret's area. The third is the design's own italic T, filled edge to
-    // edge with a blend, so there is no small element to bound any more, and a bound on
-    // area would fail a mark that is drawn exactly right.
+    // a bound on the caret's area. The third was the design's italic T and the fourth is
+    // the same two bars upright on a tile, both filled edge to edge with a blend, so there
+    // is no small element to bound any more, and a bound on area would fail a mark that
+    // is drawn exactly right.
     //
     // What is defended is what was always being defended: that the accent's appearance in
     // the mark is the *identity* the discipline's last entry names, and never a licence to
@@ -351,8 +352,8 @@ describe("the accent, enumerated", () => {
     // stops, both chrome tokens, in the order the design's gradient runs. The scan
     // above is what says nothing else in the product paints with the accent at all.
     const mark = SOURCES.find((s) => s.name === "components/Mark.tsx")!.text;
-    expect(mark, "the mark is no longer drawn in the asset's own 64-unit box").toMatch(
-      /viewBox="0 0 64 64"/,
+    expect(mark, "the mark is no longer drawn in the asset's own 512-unit box").toMatch(
+      /viewBox="0 0 512 512"/,
     );
     const stops = [...mark.matchAll(/<stop offset="(\d)" stopColor="var\((--[\w-]+)\)" \/>/g)].map(
       (m) => [m[1], m[2]],
@@ -368,10 +369,16 @@ describe("the accent, enumerated", () => {
       ["0", "--tervin-role-coder"],
       ["1", "--tervin-accent"],
     ]);
+    // **Two literals, and they are the tile's.** The logo of 2026-11-15 is the T on its
+    // own near-black tile, and the tile is the same under every chrome by the design's
+    // own drawing: its light lockup sets the dark tile on a white page. So the ground the
+    // bars sit on is the logo's and not the chrome's, and it is written once as a fill
+    // and a hairline. The bars still take the chrome, which is what the stops above pin,
+    // and a third literal here is one chrome's mark becoming every chrome's.
     expect(
       [...mark.matchAll(/#[0-9A-Fa-f]{3,8}\b/g)].map(([hex]) => hex),
-      "the mark writes a colour literal, so one chrome's mark is every chrome's",
-    ).toEqual([]);
+      "the mark writes a colour literal that is not its tile's fill or its tile's edge",
+    ).toEqual(["#060911", "#1c2740"]);
 
     // And the glow, which is the other half of what the mark reads from the chrome. The
     // group is in the SVG under every chrome, because a component never asks which one is

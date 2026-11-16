@@ -143,7 +143,6 @@ same function, and `chrome.test.ts` skips each by name rather than by pattern.
 | `--tervin-glow-cyan` | `0 0 24px rgba(34,211,238,0.35)` | `none` | `none` | What a running element casts |
 | `--tervin-glow-violet` | `0 0 24px rgba(139,92,246,0.35)` | `none` | `none` | What a selected or focused element casts |
 | `--tervin-glow-amber` | `0 0 18px rgba(245,184,96,0.30)` | `none` | `none` | What a waiting or pending chip casts |
-| `--tervin-mark-blend` | `screen` | `screen` | `normal` | How the wordmark image sits on the chrome's own ground |
 | `--tervin-mark-glow` | `0.9` | `0` | `0` | How much of the mark's blurred copy of itself shows at rest |
 | `--tervin-mark-glow-hover` | `1` | `0` | `0` | The same while the pointer is on the mark |
 | `--tervin-elevation-1` | `0 1px 2px rgba(0,0,0,0.4)` | `none` | `none` | A card at rest |
@@ -329,37 +328,48 @@ window server for nothing.
 
 ## The mark
 
-The mark is an italic **T** of two rounded bars, filled with the accent blend and drawn with a
-blurred copy of itself underneath. It is the third mark this product has had. The first was two
-tapered halves around a seam, drawn in a teal the product no longer has; the second was a prompt
-chevron with a block caret after it, which said the same word as the interface and could not say
-which product it was, because a chevron is on every terminal ever shipped. This one is an identity,
-and section 15 of the v3 specification is where it was chosen.
+The mark is an upright **T** of two rounded bars that do not touch, on a rounded near-black tile,
+the bars filled with the accent blend and drawn over a blurred copy of themselves. It is the fourth
+mark this product has had. The first was two tapered halves around a seam, drawn in a teal the
+product no longer has; the second was a prompt chevron with a block caret after it, which said the
+same word as the interface and could not say which product it was, because a chevron is on every
+terminal ever shipped; the third was an italic T, the same two bars tilted and crossing. The logo of
+2026-11-15 stands them upright on a tile, which is what the app icon is.
 
-The drawing is `ui/src/components/Mark.tsx`, inline SVG in a **64-unit** box, from the brand asset
-at `docs/superpowers/specs/assets/tervin-mark.svg`. Two rectangles, and the numbers are the asset's,
-which `mark.dom.test.tsx` reads out of that file and compares with what the component renders, so
-the asset is the authority for the drawing and for this table alike:
+The drawing is `ui/src/components/Mark.tsx`, inline SVG in a **512-unit** box, from the brand asset
+at `docs/superpowers/specs/assets/tervin-mark.svg`, which is the logo file itself. Three rectangles,
+and the numbers are the asset's, which `mark.dom.test.tsx` reads out of that file and compares with
+what the component renders, so the asset is the authority for the drawing and for this table alike:
 
-| Bar | `x` | `y` | `width` | `height` | `rx` | `transform` |
-|---|---|---|---|---|---|---|
-| The stem, drawn first | `27` | `19` | `11` | `36` | `5.5` | `rotate(19 32.5 37)` |
-| The crossing bar, over it | `12` | `12` | `42` | `11` | `5.5` | `rotate(-7 33 17.5)` |
+| Rectangle | `x` | `y` | `width` | `height` | `rx` |
+|---|---|---|---|---|---|
+| The crossbar | `136` | `150` | `240` | `44` | `22` |
+| The stem, under it and clear of it | `220` | `222` | `72` | `150` | `16` |
+| The tile, behind both | `51` | `51` | `410` | `410` | `93` |
 
-**The stem is drawn before the bar**, which is the asset's own order and is what makes two rounded
-rectangles read as one letter: the bar is the crossing stroke and has to be on top where they meet.
-`design-doc.test.ts` reads all twelve numbers and the box back out of `Mark.tsx` and compares them
-with the table above, so the document and the drawing cannot part.
+No rectangle carries a rotation, which is the difference from the mark before it and is asserted on
+the drawing. `design-doc.test.ts` reads all fifteen numbers and the box back out of `Mark.tsx` and
+compares them with the table above, so the document and the drawing cannot part. The tile is one
+rectangle where the asset draws two: the asset's 2-unit hairline is inset by one so its outer edge is
+the fill's, and the component draws that rectangle with both paints.
 
-**The fill is a two-stop `<linearGradient>` of two chrome tokens rather than `--tervin-gradient`.**
-An SVG fill takes a paint server and not a CSS gradient string, so the blend is declared in the mark
-itself; the two stops are the colours the chrome's own gradient runs between,
-`--tervin-role-coder` at offset 0 and `--tervin-accent` at offset 1. Cyan is read through the Coder
-role because no chrome token carries that hue alone, which is the same indirection every rule in
-`glow.css` that needs the running hue makes;
+**The tile is the logo's own ground and the one colour literal in the mark.** `#060911` with a
+`#1c2740` hairline under every chrome, because the design's light lockup sets the same near-black
+tile on a white page: a chrome token there would turn the logo's ground into whatever that chrome
+calls dark. `accent.test.ts` pins the two values and fails on a third.
+
+**The bars' fill is a two-stop `<linearGradient>` of two chrome tokens rather than
+`--tervin-gradient`, and rather than the logo's own three stops.** An SVG fill takes a paint server
+and not a CSS gradient string, so the blend is declared in the mark itself; the two stops are the
+colours the chrome's own gradient runs between, `--tervin-role-coder` at offset 0 and
+`--tervin-accent` at offset 1, along the asset's own line from the crossbar's top left to the stem's
+foot. Cyan is read through the Coder role because no chrome token carries that hue alone, which is
+the same indirection every rule in `glow.css` that needs the running hue makes;
 `reads_cyan_through_the_coder_role_because_no_chrome_token_carries_it_alone` enumerates them, so
-the set is a list somebody maintains rather than a number in a sentence. No colour literal is written in `Mark.tsx`, and that is what lets one drawing take
-all three chromes: under Glow the blend ends on the design's violet, under Graphite and Paper on
+the set is a list somebody maintains rather than a number in a sentence. **The colours are therefore
+the chrome's and not the logo file's**: the file runs `#62d6ff` through `#45a6ff` to `#8a7bff`, and
+no chrome token carries those, so the window's bars are the logo's shape in this design system's
+cyan and accent. Under Glow the blend ends on the design's violet, under Graphite and Paper on
 those chromes' own accent.
 
 **The glow is always in the SVG and the chrome decides whether it shows.** A component may not ask
@@ -368,41 +378,32 @@ which chrome is on, so the blurred copy is drawn under all three and `.tervin-ma
 chrome never glows. The pointer raises it to `--tervin-mark-glow-hover`, which is `1` under Glow and
 `0` under the other two: a literal `1` there would light a glow under a chrome that has none, which
 is a chrome branch written as a stylesheet rule. Both are in the non-colour token table above. The
-mark is one of the three elements `design/live.ts` allows to carry the accent at rest, beside the
-primary button and the criteria bar, because the mark is an identity rather than a state.
+blurred copy is held at the asset's own 0.6 inside that group, so the token scales the logo's glow
+and never exceeds it. The mark is one of the three elements `design/live.ts` allows to carry the
+accent at rest, beside the primary button and the criteria bar, because the mark is an identity
+rather than a state.
 
-**The mark is drawn in exactly one place, and it is not the top bar.** The lockup at the left of the
-bar is the wordmark image alone, which is what `Tervin.dc.html`'s header draws: the `<svg>` beside
-it in that file holds only `<defs>` and paints nothing, because the wordmark already has the T in
-it. Where the component is drawn is the identity menu's footer, at **16**, beside the version
-readout, so a person building from source finds the glyph and the number on one line. 16 is the size
-section 15 says the mark has to survive.
+**The mark is drawn in two places in the window.** The lockup at the left of the top bar, at **32**,
+which is the lockup's own `--h-32`, with the product's name beside it; and the identity menu's
+footer, at **16**, beside the version readout, so a person building from source finds the glyph and
+the number on one line. Outside the window the same two bars are the menu bar's template image,
+`menu_bar::mark_rgba` in `crates/tervin-app/src/macos.rs`, alpha only and without the tile, because
+macOS paints a template image in the menu bar's own colour.
 
-**The wordmark is an image and not text.** `ui/src/assets/tervin-logo.png`, the design's own 430 by
-160 export, drawn at `--wordmark-h` with the width following the file's aspect, and it replaced the
-word `tervin` set at 17px.
+**The wordmark is text and not an image.** The word `Tervin` at `--text-section` and weight 600 in
+the chrome's ink, with the design's 9px between it and the mark. It was an image from the third mark
+until 2026-11-15, a 430 by 160 export holding the tilted T and the word together, keyed out of its
+near-black ground and pale under Paper because the art was light-on-dark. That file is why the
+window went on drawing the old mark after the app icon was regenerated, and text has none of its
+three problems: it takes the chrome's ink, it needs no keying, and it holds no picture of a mark.
 
-**It ships with a transparent ground, keyed out of the design's export, and that is a change from
-what the design does.** The file `Tervin.dc.html` draws is opaque on a near-black ground and the
-header hides that ground with `mix-blend-mode: lighten`, which keeps whichever of the page and the
-image is brighter: on a near-black page that is the art, and on Paper's off-white page it is the
-page, so under the light chrome the whole wordmark went missing. The asset in this tree is keyed
-instead. **The rule, so it can be repeated:** alpha is the brightest of the three channels above a
-floor of 24/255, which turns the ground's compression noise into clear pixels rather than a grey
-haze; the colour is un-premultiplied against black, so anti-aliased edges keep their hue instead of
-going grey. That reproduces on any page what `lighten` showed on a dark one, and the wordmark now
-draws under every chrome with no blend mode at all.
-
-**Under Paper it draws pale**, because the art is light-on-dark: a cyan-to-violet logotype chosen to
-sit on near-black, on an off-white page. It is legible and it is not right. What would fix it is a
-Paper export from the design source, which this tree does not have, and no amount of CSS substitutes
-for one.
-
-**The app icons are rendered from the same geometry, by hand, on this machine's tooling.** There is
+**The app icons are rendered from the same logo, by hand, on this machine's tooling.** There is
 no icon script: `crates/tervin-app/icons/` is regenerated from a 1024px PNG whenever the mark
-changes, and the two commands are recorded here so the next person can repeat them rather than
-guess. The wrapper SVG is the two bars over a `#0A0B0F` rect, which is `--tervin-bg` under Glow,
-because a macOS icon is composited on whatever is behind it and the mark needs its own ground:
+changes, and the commands are recorded here so the next person can repeat them rather than
+guess. The set in the tree was regenerated on 2026-11-15 with step 3 alone, from the design pack's
+own export at `specs/048-redesign-shadcn/design/tervin-icon-1024.png`; steps 1 and 2 are what
+producing that PNG from an SVG took for the mark before it, when no export was supplied, and are
+kept for the next time one is not. The plate colour in step 2 is that earlier wrapper's `#0A0B0F`:
 
 ```sh
 # 1. Render. `qlmanage` is macOS' Quick Look and is the only rasteriser assumed present:
@@ -678,7 +679,7 @@ named.
 and Mono at 400, one face per weight something in `ui/src` renders. 500 is the Glow library's
 control-label weight, read by the rules of `glow.css` that draw one and by the keyboard reference's
 own heading; it had two more readers and lost both, `.surface-title` when the Glow scale took it to
-600 and `.wordmark` when the wordmark stopped being text. No count of them is printed here, on
+600 and `.wordmark` when the wordmark became an image, from which it came back as text at 600. No count of them is printed here, on
 purpose: `ui/src/design/fonts.test.ts` derives the rendered set from the sources and the bundled
 set from `fonts.css` and compares them in both directions, which is the only form of this claim that
 cannot go stale. 700 is in no brief and is the user

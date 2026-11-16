@@ -153,6 +153,38 @@ pub struct Discovery {
     pub capabilities: Capabilities,
 }
 
+/// Which of three answers a probe gave: it is there, it is not, or Tervin could not check.
+///
+/// Not `tervin_core::binaries::Located`, which this otherwise is: `Located` holds a
+/// path, and a model endpoint has none. The two found arms collapse because each
+/// resolves to an absolute path a spawn uses; which PATH reached it is `Located`'s
+/// business and no reader of a discovery needs it.
+///
+/// `Unproven` carries its reason so that no reader has to recover the distinction from
+/// a note. Nothing may match on a note's text to tell "absent" from "could not check"
+/// (`tervin_core::binaries::ABSENCE_NOT_ESTABLISHED` says why): this type is where that
+/// distinction travels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Presence {
+    Observed,
+    Absent,
+    Unproven { reason: String },
+}
+
+impl From<&tervin_core::binaries::Located> for Presence {
+    fn from(located: &tervin_core::binaries::Located) -> Self {
+        use tervin_core::binaries::Located;
+        match located {
+            Located::OnPath(_) | Located::OnLoginPath(_) => Presence::Observed,
+            Located::NotInstalled => Presence::Absent,
+            Located::Unproven { reason } => Presence::Unproven {
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
 /// Something attached to a prompt as explicit context.
 ///
 /// Attachments are always explicit. Tervin never quietly ships scrollback, files,
@@ -264,6 +296,12 @@ pub struct LaunchConfig {
     /// is an empty path, the other is absence. Use [`apply_env`] rather than
     /// `Command::envs`.
     pub env: Vec<(String, String)>,
+    /// What the child runs inside. `isolation::wrap` sets it when it puts the docker
+    /// client in front of the agent, and an adapter whose gate depends on host paths
+    /// reads it. Defaulted so a config written before the field existed reads as the
+    /// bare launch it was.
+    #[serde(default)]
+    pub isolation: tervin_core::Isolation,
 }
 
 /// Apply a launch environment to a command, honouring removals.
@@ -298,6 +336,7 @@ impl LaunchConfig {
             disallowed_tools: Vec::new(),
             task_title: None,
             env: Vec::new(),
+            isolation: tervin_core::Isolation::Worktree,
         }
     }
 
@@ -815,6 +854,19 @@ pub trait AgentSession: Send + Sync {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_launch_config_written_before_isolation_existed_reads_as_a_worktree_launch() {
+        let mut written = serde_json::to_value(LaunchConfig::new(ThreadId::new(), "/tmp"))
+            .expect("a launch config serialises");
+        written
+            .as_object_mut()
+            .expect("a launch config is an object")
+            .remove("isolation");
+        let read: LaunchConfig =
+            serde_json::from_value(written).expect("a config with no isolation key still reads");
+        assert_eq!(read.isolation, tervin_core::Isolation::Worktree);
+    }
+
     #[tokio::test]
     async fn an_allocated_port_overrides_both_profile_names_in_the_child() {
         let mut config = LaunchConfig::new(ThreadId::new(), "/tmp");
@@ -944,5 +996,46 @@ mod tests {
             assert!(!SessionMode::new(kept, kept).is_bypass(), "{kept}");
         }
         assert!(!SessionMode::new("hooks", "Skip the bypass warning").is_bypass());
+    }
+
+    #[test]
+    fn a_binary_found_on_either_path_is_observed_and_could_not_check_keeps_its_reason() {
+        use tervin_core::binaries::Located;
+        let reason = "the login shell did not answer within 2s".to_string();
+        assert_eq!(
+            Presence::from(&Located::OnPath("/usr/bin/agent".into())),
+            Presence::Observed
+        );
+        assert_eq!(
+            Presence::from(&Located::OnLoginPath("/opt/bin/agent".into())),
+            Presence::Observed,
+            "a binary only the login shell reaches is still a binary a spawn uses"
+        );
+        assert_eq!(Presence::from(&Located::NotInstalled), Presence::Absent);
+        assert_eq!(
+            Presence::from(&Located::Unproven {
+                reason: reason.clone()
+            }),
+            Presence::Unproven { reason },
+            "could not check must never arrive as absent"
+        );
+    }
+
+    #[test]
+    fn could_not_check_and_absent_are_different_values_on_the_wire() {
+        let reason = "the login shell did not answer".to_string();
+        for (presence, wire) in [
+            (Presence::Observed, serde_json::json!({"kind": "observed"})),
+            (Presence::Absent, serde_json::json!({"kind": "absent"})),
+            (
+                Presence::Unproven {
+                    reason: reason.clone(),
+                },
+                serde_json::json!({"kind": "unproven", "reason": reason}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&presence).unwrap(), wire);
+            assert_eq!(serde_json::from_value::<Presence>(wire).unwrap(), presence);
+        }
     }
 }

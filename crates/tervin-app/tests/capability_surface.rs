@@ -865,6 +865,39 @@ fn every_capability_a_runtime_declares_absent_says_why() {
 }
 
 #[test]
+fn the_overview_carries_each_runtimes_own_model_selection_and_nothing_it_did_not_declare() {
+    // The same registry `AppState` builds, which already registers an ACP agent
+    // (`FAMILIES` holds that it does). The map is a copy of a declaration: nothing is
+    // probed to build it and no level in it may differ from the adapter's own.
+    let registry = agent_runtime::RuntimeRegistry::new(None);
+    let adapters = registry.snapshot();
+    let map = tervin_app::commands::model_selection_by_runtime(&adapters);
+
+    assert_eq!(
+        map.len(),
+        adapters.len(),
+        "a runtime id the registry does not hold, or two adapters under one id"
+    );
+    for adapter in &adapters {
+        let id = adapter.runtime_id();
+        assert_eq!(
+            map.get(id),
+            Some(&adapter.capabilities().model_selection),
+            "{id}: the overview's copy is not what the adapter declares"
+        );
+    }
+
+    // The entry the top bar reads to leave a model out: ACP has no model selector.
+    match map.get("gemini-acp") {
+        Some(CapabilityLevel::Unsupported { reason }) => assert!(
+            !reason.trim().is_empty(),
+            "the chip's title would end in nothing"
+        ),
+        other => panic!("an ACP agent must refuse a model with a reason, got {other:?}"),
+    }
+}
+
+#[test]
 fn the_pane_agent_path_declares_no_capabilities_of_its_own() {
     // The one route that produces a Thread without producing a capability set. An agent
     // running in a pane is observed through its own hooks: Tervin records what happened

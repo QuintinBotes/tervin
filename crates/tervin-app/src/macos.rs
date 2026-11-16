@@ -1254,177 +1254,57 @@ pub mod menu_bar {
     /// Retina display and blurs, and a 72-pixel one is reduced, which AppKit does with
     /// filtering. The width follows the mark's own proportions.
     pub const MARK_HEIGHT: u32 = 72;
-    /// 69, not 48, because the mark changed shape. The seam mark was tall and narrow —
-    /// 50 units by 84 — and the chevron with its caret is nearly square at 67 by 70, so a
-    /// bitmap sized for the old proportions would have squeezed the new one.
-    pub const MARK_WIDTH: u32 = 69;
+    /// 77, which is the mark's own proportions at that height and not a choice: the T is
+    /// 240 units by 222 in the logo's box, and with the clear space [`VIEW_TOP`] leaves
+    /// around it that is 260 by 242. It has been 48 for the seam mark, which was tall and
+    /// narrow, and 69 for the chevron and for the tilted T after it; a bitmap sized for
+    /// either would squeeze this one.
+    pub const MARK_WIDTH: u32 = 77;
 
-    /// The Tervin mark, on the 128-unit grid the brand geometry is drawn on.
+    /// One bar of the mark in the logo's 512-unit box: x, y, width, height, corner radius.
+    type Bar = (f32, f32, f32, f32, f32);
+
+    /// The Tervin mark: the logo's two bars, upright, and nothing else of it.
     ///
-    /// **Derived from `docs/superpowers/specs/assets/tervin-mark.svg` rather than drawn
-    /// again**, which is the whole point of this rewrite. The two rounded bars are that
-    /// file's own two rects, on its 64-unit grid, scaled by two and rotated about its own
-    /// centres: the crossbar by -7 degrees and the stem by 19.
+    /// **These are the two `<rect>`s of `docs/superpowers/specs/assets/tervin-mark.svg`,
+    /// number for number**, in that file's own box. The logo's tile, gradient and glow are
+    /// left out because a template image is alpha only: macOS paints the shape in whatever
+    /// colour the menu bar is using, which is what keeps it legible in a light bar, a dark
+    /// one and under a desktop tint, and a tile would be painted as a solid square.
     ///
-    /// **This is the third mark this constant has held and the second time it drifted.**
-    /// The comment it replaces said so about the first: the mark was "copied rather than
-    /// derived, which is what let them drift", and then the accent went violet, `Mark.tsx`
-    /// became the two-bar T, and this rasteriser went on drawing a prompt chevron and a
-    /// block caret for two phases while the application used the T everywhere else. The
-    /// menu bar was the one place the old brand survived, which is exactly the failure the
-    /// previous comment predicted and did not prevent.
+    /// **This is the fourth mark this constant has held and the third time it was found
+    /// behind the brand.** The first comment here said the mark was "copied rather than
+    /// derived, which is what let them drift". Then the accent went violet, `Mark.tsx`
+    /// became a tilted two-bar T, and this rasteriser went on drawing a prompt chevron for
+    /// two phases. The rewrite that fixed that derived two sixty-point polygons from the
+    /// asset by hand, said so, and was left behind again on 2026-11-15 when the logo became
+    /// an upright T on a tile: the app icon was regenerated and the menu bar still drew
+    /// the tilted one, which its owner saw before any test did.
     ///
     /// Nothing compares these numbers with the SVG, and that is still true. What changed
-    /// is only that they now come from it, and the arcs are written out because this fills
-    /// polygons: a rounded rect is its four corner arcs at fourteen segments each, which
-    /// is past the point where more segments change a pixel at eighteen points.
+    /// is that there is no longer a derivation to get wrong: an upright rounded rectangle
+    /// needs no polygon, so the ten numbers below can be read against the file's by eye.
+    /// `the_menu_bar_mark_is_an_upright_t_of_two_bars_that_do_not_touch` holds the shape.
+    const CROSSBAR: Bar = (136.0, 150.0, 240.0, 44.0, 22.0);
+    const STEM: Bar = (220.0, 222.0, 72.0, 150.0, 16.0);
+
+    /// The horizontal centre of the mark, which is the centre of the logo's box.
     ///
-    /// Flat black, because a template image is alpha only: macOS paints the shape in
-    /// whatever colour the menu bar is using, which is what keeps it legible in a light
-    /// bar, a dark one and under a desktop tint.
-    const BAR: &[(f32, f32)] = &[
-        (107.7, 29.9),
-        (107.8, 31.1),
-        (107.7, 32.3),
-        (107.5, 33.6),
-        (107.2, 34.8),
-        (106.7, 35.9),
-        (106.1, 37.0),
-        (105.4, 38.0),
-        (104.6, 38.9),
-        (103.7, 39.8),
-        (102.7, 40.5),
-        (101.6, 41.1),
-        (100.5, 41.6),
-        (99.3, 41.9),
-        (98.1, 42.1),
-        (36.6, 49.7),
-        (35.3, 49.8),
-        (34.1, 49.7),
-        (32.9, 49.5),
-        (31.7, 49.2),
-        (30.6, 48.7),
-        (29.5, 48.1),
-        (28.5, 47.4),
-        (27.5, 46.6),
-        (26.7, 45.7),
-        (26.0, 44.7),
-        (25.4, 43.6),
-        (24.9, 42.5),
-        (24.5, 41.3),
-        (24.3, 40.1),
-        (24.3, 40.1),
-        (24.2, 38.9),
-        (24.3, 37.7),
-        (24.5, 36.4),
-        (24.8, 35.2),
-        (25.3, 34.1),
-        (25.9, 33.0),
-        (26.6, 32.0),
-        (27.4, 31.1),
-        (28.3, 30.2),
-        (29.3, 29.5),
-        (30.4, 28.9),
-        (31.5, 28.4),
-        (32.7, 28.1),
-        (33.9, 27.9),
-        (95.4, 20.3),
-        (96.7, 20.2),
-        (97.9, 20.3),
-        (99.1, 20.5),
-        (100.3, 20.8),
-        (101.4, 21.3),
-        (102.5, 21.9),
-        (103.5, 22.6),
-        (104.5, 23.4),
-        (105.3, 24.3),
-        (106.0, 25.3),
-        (106.6, 26.4),
-        (107.1, 27.5),
-        (107.5, 28.7),
-        (107.7, 29.9),
-    ];
+    /// Stated rather than assumed, because it was not always the middle: the chevron's
+    /// caret hung off its right and the window had to follow it.
+    const MARK_CENTRE_X: f32 = 256.0;
 
-    const STEM: &[(f32, f32)] = &[
-        (67.3, 101.2),
-        (66.8, 102.4),
-        (66.2, 103.4),
-        (65.5, 104.5),
-        (64.7, 105.4),
-        (63.8, 106.2),
-        (62.8, 106.9),
-        (61.7, 107.5),
-        (60.5, 108.0),
-        (59.4, 108.3),
-        (58.1, 108.6),
-        (56.9, 108.6),
-        (55.7, 108.6),
-        (54.5, 108.4),
-        (53.3, 108.0),
-        (53.3, 108.0),
-        (52.1, 107.6),
-        (51.1, 107.0),
-        (50.0, 106.3),
-        (49.1, 105.5),
-        (48.3, 104.5),
-        (47.6, 103.5),
-        (47.0, 102.5),
-        (46.5, 101.3),
-        (46.1, 100.1),
-        (45.9, 98.9),
-        (45.9, 97.7),
-        (45.9, 96.5),
-        (46.1, 95.2),
-        (46.5, 94.1),
-        (62.7, 46.8),
-        (63.2, 45.6),
-        (63.8, 44.6),
-        (64.5, 43.5),
-        (65.3, 42.6),
-        (66.2, 41.8),
-        (67.2, 41.1),
-        (68.3, 40.5),
-        (69.5, 40.0),
-        (70.6, 39.7),
-        (71.9, 39.4),
-        (73.1, 39.4),
-        (74.3, 39.4),
-        (75.5, 39.6),
-        (76.7, 40.0),
-        (76.7, 40.0),
-        (77.9, 40.4),
-        (78.9, 41.0),
-        (80.0, 41.7),
-        (80.9, 42.5),
-        (81.7, 43.5),
-        (82.4, 44.5),
-        (83.0, 45.5),
-        (83.5, 46.7),
-        (83.9, 47.9),
-        (84.1, 49.1),
-        (84.1, 50.3),
-        (84.1, 51.5),
-        (83.9, 52.8),
-        (83.5, 53.9),
-    ];
-
-    /// The horizontal centre of the mark on the grid.
-    ///
-    /// Stated rather than assumed to be 64. The seam mark was symmetric about the grid's
-    /// middle and this one is not — the caret hangs off the chevron's right — so a window
-    /// centred on 64 would have clipped the chevron's left cap.
-    const MARK_CENTRE_X: f32 = 66.0;
-
-    /// The vertical slice of the grid the bitmap shows: the mark, plus four units of
-    /// clear space above and below it. Any less and the mark touches the menu bar's
-    /// edges; any more and it shrinks inside a status item that is already small.
-    const VIEW_TOP: f32 = 16.2;
-    const VIEW_HEIGHT: f32 = 96.4;
+    /// The vertical slice of the box the bitmap shows: the mark, which runs from 150 to
+    /// 372, plus ten units of clear space above and below it. Any less and the mark
+    /// touches the menu bar's edges; any more and it shrinks inside a status item that is
+    /// already small.
+    const VIEW_TOP: f32 = 140.0;
+    const VIEW_HEIGHT: f32 = 242.0;
 
     /// Samples per pixel edge, so sixteen per pixel.
     ///
-    /// The mark's inner edges are diagonals, and a diagonal drawn without anti-aliasing
-    /// at this size is a staircase the eye reads as a different shape. Sixteen levels of
+    /// The bars' corners are arcs, and an arc drawn without anti-aliasing at this size is
+    /// a staircase the eye reads as a different shape. Sixteen levels of
     /// coverage is enough that the step is invisible at 18 points; sixty-four would cost
     /// four times as much for a difference nothing can see.
     const SAMPLES: u32 = 4;
@@ -1449,7 +1329,7 @@ pub mod menu_bar {
                             view_left + view_width * (px as f32 + subpixel(sx)) / MARK_WIDTH as f32;
                         let y = VIEW_TOP
                             + VIEW_HEIGHT * (py as f32 + subpixel(sy)) / MARK_HEIGHT as f32;
-                        if inside(BAR, x, y) || inside(STEM, x, y) {
+                        if inside(CROSSBAR, x, y) || inside(STEM, x, y) {
                             covered += 1;
                         }
                     }
@@ -1469,25 +1349,17 @@ pub mod menu_bar {
         (step as f32 + 0.5) / SAMPLES as f32
     }
 
-    /// Even-odd point-in-polygon: a ray cast to the right, counting crossings.
+    /// Whether a point is inside a rounded rectangle.
     ///
     /// Written out rather than pulled in, because the alternative is a 2-D graphics
-    /// crate in a terminal's dependency graph to fill three convex-ish polygons once at
-    /// startup.
-    fn inside(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
-        let mut crossings = false;
-        let mut previous = polygon.len() - 1;
-        for current in 0..polygon.len() {
-            let (cx, cy) = polygon[current];
-            let (px, py) = polygon[previous];
-            // Half-open on `y` so a vertex exactly on the ray is counted once rather
-            // than twice, which is what stops a horizontal seam from being drawn hollow.
-            if (cy > y) != (py > y) && x < (px - cx) * (y - cy) / (py - cy) + cx {
-                crossings = !crossings;
-            }
-            previous = current;
-        }
-        crossings
+    /// crate in a terminal's dependency graph to fill two rectangles once at startup.
+    fn inside((left, top, width, height, radius): Bar, x: f32, y: f32) -> bool {
+        // How far the point is outside the rectangle the corner centres make. Zero on
+        // both axes is the body; anything else is in a corner or past an edge, and is
+        // inside exactly when it is within one radius of that inner rectangle.
+        let dx = ((x - (left + width / 2.0)).abs() - (width / 2.0 - radius)).max(0.0);
+        let dy = ((y - (top + height / 2.0)).abs() - (height / 2.0 - radius)).max(0.0);
+        dx.hypot(dy) <= radius
     }
 }
 

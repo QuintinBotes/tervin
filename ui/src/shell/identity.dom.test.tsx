@@ -191,16 +191,14 @@ describe("where the rest of the menu goes", () => {
     const view = mount();
     await open(view);
 
-    // **This is the product's only drawing of the mark, so it is asserted where it is.**
-    // The top bar's lockup is the design's wordmark image, which already has the T in it,
-    // and the component would otherwise be a shipped file with no shipping reader. The
-    // footer is where it belongs rather than where it was left: which application and
-    // which build of it are one answer, and a person building from source has nowhere else
-    // to read either.
+    // **One of the mark's two drawings, asserted where it is.** The other is the top
+    // bar's lockup, which `topbar.dom.test.tsx` holds. The footer is where it belongs
+    // rather than where it was left: which application and which build of it are one
+    // answer, and a person building from source has nowhere else to read either.
     const footer = view.container.querySelector(".glow-kebab-footer")!;
     const mark = footer.querySelector("svg.tervin-mark");
     expect(mark, "the identity's footer no longer draws the mark").toBeTruthy();
-    expect(mark!.getAttribute("width"), "the mark is not at the size 16 that section 15 pins").toBe(
+    expect(mark!.getAttribute("width"), "the mark is not at the 16 the footer draws it at").toBe(
       "16",
     );
 

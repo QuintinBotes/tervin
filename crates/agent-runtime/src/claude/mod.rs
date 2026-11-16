@@ -137,6 +137,19 @@ pub fn effort_choices() -> Vec<crate::runtime::LaunchChoice> {
     ]
 }
 
+/// What a Claude session inside a container says about its gate until the runtime
+/// asks over stdio.
+///
+/// The hook is three host paths: a settings file, a socket and Tervin's own
+/// executable. None of them exists inside a Linux image, so a containerised launch
+/// carries no hook and nothing gates a tool call unless a `can_use_tool` arrives.
+/// The advice names ACP alone because that is the one gate observed crossing a
+/// container, in `tests/isolation_gate.rs`.
+pub const CONTAINER_GATE_NOTE: &str =
+    "Tervin's hook runs on the host and does not reach inside the container, and no \
+     permission request has arrived over stdio; actions are observed, not gated. Use an \
+     ACP profile for a gated container run.";
+
 /// Shared state between the session handle and its reader task.
 struct Shared {
     normalizer: Mutex<Normalizer>,
@@ -148,6 +161,9 @@ struct Shared {
     running: AtomicBool,
     /// Pending control requests, keyed by request id.
     control_waiters: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    /// Whether the child is a docker client with the agent behind it, which is a
+    /// session the hook was never installed for. See [`CONTAINER_GATE_NOTE`].
+    contained: bool,
     /// The `PreToolUse` gate for this session, if one could be installed.
     ///
     /// Owned here so it lives exactly as long as the session: dropping it removes
@@ -474,12 +490,24 @@ impl ClaudeCodeRuntime {
         // Then the gate, because its settings path has to be in the arguments. Whether
         // it can fail closed is a fact about the binary about to run, not about the one
         // discovery found: a profile can pin another install.
-        let version =
-            launched_version(&program, &config.extra_args, &config.env, &config.cwd).await;
+        //
+        // Neither happens in a container. The program is then the docker client, so
+        // reading a version would start a container to learn what the probe already
+        // read, and the hook is host paths the image does not hold: registering it
+        // would hand Claude a gate that can only fail.
+        let contained = config.isolation != tervin_core::Isolation::Worktree;
+        let version = if contained {
+            None
+        } else {
+            launched_version(&program, &config.extra_args, &config.env, &config.cwd).await
+        };
         let fails_closed = version.as_deref().is_some_and(hooks::fails_closed);
-        let (gate, mut gate_notes) = self
-            .start_gate(&config, events_tx.clone(), fails_closed)
-            .await;
+        let (gate, mut gate_notes) = if contained {
+            (None, Vec::new())
+        } else {
+            self.start_gate(&config, events_tx.clone(), fails_closed)
+                .await
+        };
         if gate.is_some() && !fails_closed {
             gate_notes.push(match &version {
                 Some(v) => format!(
@@ -564,6 +592,7 @@ impl ClaudeCodeRuntime {
             running: AtomicBool::new(true),
             control_waiters: Mutex::new(HashMap::new()),
             gate,
+            contained,
             events: events_tx,
             raw_out: raw_tx,
         });
@@ -952,6 +981,8 @@ impl AgentSession for ClaudeSession {
                  approvals as the runtime\'s own."
                     .to_string(),
             )
+        } else if self.shared.contained {
+            (false, CONTAINER_GATE_NOTE.to_string())
         } else {
             (
                 false,
@@ -990,6 +1021,8 @@ impl AgentSession for ClaudeSession {
                 "Tervin Rules are installed as a PreToolUse gate but have not been \
                  consulted yet, so the gate is unproven for this session.",
             );
+        } else if self.shared.contained {
+            caps.native_permission_bridge = CapabilityLevel::partial(CONTAINER_GATE_NOTE);
         }
         caps
     }
@@ -1386,6 +1419,128 @@ mod tests {
 
     fn config() -> LaunchConfig {
         LaunchConfig::new(ThreadId::new(), "/tmp")
+    }
+
+    /// A stand-in for the docker client in front of `claude`: it logs the arguments
+    /// of every invocation, answers the handshake, optionally asks permission once
+    /// the way the runtime does, and stays up until its stdin closes. No docker: what
+    /// is under test is what the adapter does with a config that says "container".
+    fn wrapped_launch(dir: &std::path::Path, asks: bool) -> (LaunchConfig, std::path::PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("docker");
+        let log = dir.join("invocations.log");
+        std::fs::write(
+            &program,
+            r#"#!/bin/sh
+echo "$*" >> "$FAKE_LOG"
+case "$*" in *--version*) echo '2.1.318 (Claude Code)'; exit 0 ;; esac
+read line
+id=$(printf '%s' "$line" | sed 's/.*"request_id":"\([^"]*\)".*/\1/')
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s"}}\n' "$id"
+if [ -n "$FAKE_ASKS" ]; then
+  printf '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}\n'
+fi
+cat > /dev/null
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut config = LaunchConfig::new(ThreadId::new(), dir.to_string_lossy());
+        config.binary = Some(program.to_string_lossy().into_owned());
+        config.env = vec![("FAKE_LOG".into(), log.to_string_lossy().into_owned())];
+        if asks {
+            config.env.push(("FAKE_ASKS".into(), "1".into()));
+        }
+        config.isolation = tervin_core::Isolation::Container;
+        (config, log)
+    }
+
+    /// A runtime that would install the hook gate on a bare launch: it has an arbiter
+    /// and knows its own executable.
+    fn gating_runtime() -> ClaudeCodeRuntime {
+        struct Yes;
+        #[async_trait]
+        impl PermissionArbiter for Yes {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Allow
+            }
+        }
+        let rt = ClaudeCodeRuntime::new().with_arbiter(Arc::new(Yes));
+        assert!(rt.executable.is_some());
+        rt
+    }
+
+    #[tokio::test]
+    async fn a_containerised_claude_launch_carries_no_hook_settings_argument() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, log) = wrapped_launch(dir.path(), false);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let invocations = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            invocations.contains("--output-format stream-json"),
+            "{invocations}"
+        );
+        assert!(!invocations.contains("--settings"), "{invocations}");
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_containerised_claude_session_is_partial_and_says_the_hook_does_not_reach_inside() {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _log) = wrapped_launch(dir.path(), false);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        assert_eq!(
+            launched.session.capabilities().native_permission_bridge,
+            CapabilityLevel::partial(CONTAINER_GATE_NOTE)
+        );
+        let permissions = launched.session.permissions();
+        assert!(!permissions.tervin_can_intercept);
+        assert_eq!(permissions.explanation, CONTAINER_GATE_NOTE);
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_permission_request_over_stdio_upgrades_a_containerised_session_as_it_does_a_bare_one(
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _log) = wrapped_launch(dir.path(), true);
+        let launched = gating_runtime().launch(config).await.unwrap();
+        let asked = async {
+            while launched.session.capabilities().native_permission_bridge
+                != CapabilityLevel::Supported
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(10), asked)
+            .await
+            .expect("the request over stdio never upgraded the bridge");
+        assert!(launched.session.permissions().tervin_can_intercept);
+        let _ = launched.session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_containerised_launch_does_not_start_a_container_to_read_a_version() {
+        let invocations = |contained: bool| async move {
+            let dir = tempfile::tempdir().unwrap();
+            let (mut config, log) = wrapped_launch(dir.path(), false);
+            if !contained {
+                config.isolation = tervin_core::Isolation::Worktree;
+            }
+            // No arbiter, so the bare half installs no hook and touches nothing shared.
+            let launched = ClaudeCodeRuntime::new().launch(config).await.unwrap();
+            let _ = launched.session.shutdown().await;
+            std::fs::read_to_string(&log).unwrap()
+        };
+        let bare = invocations(false).await;
+        assert_eq!(
+            bare.lines().count(),
+            2,
+            "a bare launch reads a version first: {bare}"
+        );
+        let contained = invocations(true).await;
+        assert_eq!(contained.lines().count(), 1, "{contained}");
+        assert!(!contained.contains("--version"));
     }
 
     #[test]

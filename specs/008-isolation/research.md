@@ -120,3 +120,62 @@ can run on this machine and T006 ("which machine runs them") is answered: this o
 lists `runc`; whether `runsc` can be registered under OrbStack is still unobserved, so the gVisor
 tier stays as T007 leaves it. A Kubernetes context named `orbstack` exists (spec 047); whether a
 cluster answers behind it was not checked.
+
+## Observed on 2026-11-15
+
+Machine: macOS, OrbStack, `docker` client and server 29.8.2, server linux/arm64 (the fixture's
+`OperatingSystem` is `OrbStack`). Images, each pulled by hand and never by a test:
+`docker pull alpine:3.20.3`, `docker pull python:3.12-alpine`, `docker pull hello-world:linux`.
+Every container below carried a `tervin-test-` name and `--rm`; `docker ps -a --filter
+name=tervin-test-` printed nothing afterwards.
+
+**What docker reported.** `docker info --format '{{json .Runtimes}}'` lists two keys,
+`io.containerd.runc.v2` and `runc`. No `runsc`. `crates/agent-runtime/tests/fixtures/docker_info.json`
+is the full `docker info --format json` reply, re-indented, with the daemon's `ID` replaced by
+`redacted` and the two `/Users/<name>` paths under `ClientInfo.Plugins` rewritten. No second
+fixture exists: no machine that registered `runsc` has produced a reply.
+
+**Containment under `wrap`'s flags (SC-001).** `cargo test -p agent-runtime --test
+isolation_container -- --nocapture` printed no `skipped` line and passed both tests. The first
+runs `/bin/sh -c 'echo a > inside && echo b > /outside; echo c > <parent>/sibling; grep CapEff
+/proc/1/status; echo "author=$GIT_AUTHOR_NAME"; exit 7'` through `isolation::wrap`, with the
+worktree mounted at its own path, and saw: `inside` on the host holding `a`; stderr naming
+`/outside`; no `sibling` beside the mount on the host; `CapEff` all zeros; exit status 7; and
+`author=Ada Lovelace`, a value that was in the client's environment and in no argument. That last
+line is the first observation here that `docker run -e NAME` forwards from the client (R5).
+
+**The control.** The same script with none of the hardening,
+`docker run --rm --name tervin-test-control-… --pull never -v <dir>:<dir> -w <dir> alpine:3.20.3 sh -c '…'`,
+printed `outside=written` and `CapEff: 00000000a80425fb` and exited 7. So the checks tell a
+hardened container from a bare one.
+
+**The scratch mounts.** `docker run --rm --user 501:20 --cap-drop ALL --security-opt
+no-new-privileges --read-only --tmpfs /tmp:size=256m --tmpfs /home/agent:size=256m --pids-limit
+1024 --network bridge -e HOME=/home/agent alpine:3.20.3 sh -c 'id -u; echo x > $HOME/f && echo
+home=ok; echo x > /tmp/f && echo tmp=ok; grep NoNewPrivs /proc/1/status'` printed `501`,
+`home=ok`, `tmp=ok`, `NoNewPrivs: 1`.
+
+**`observe`.** `Supported` for `alpine:3.20.3`. `Partial`, with a note naming `hello-world:linux`,
+for an image that holds no `sh`.
+
+**The version read.** `docker run --rm --pull never --network none python:3.12-alpine python3
+--version` printed `Python 3.12.16` and exited 0. That is the line `probe` composes. `probe`'s own
+call of it has no automated test, because the container it starts is unnamed.
+
+**A gate on stdio crosses (SC-003, R3).** `cargo test -p agent-runtime --test isolation_gate --
+--nocapture` printed no `skipped` line and passed both tests. A Python ACP peer inside
+`python:3.12-alpine`, launched by `AcpRuntime` through `wrap`, sent `session/request_permission`
+for `touch side-effect`. Answered with a deny: Tervin emitted `permission.denied`, the peer's own
+log in the worktree read `OPTION=no`, and `side-effect` did not exist. Answered with an allow: the
+log read `OPTION=once` and `side-effect` existed.
+
+**A killed client does not always take its container with it.** `docker run --rm -i … alpine:3.20.3
+cat`, client killed with SIGKILL: the container was gone three seconds later. The same with
+`sleep 120` in place of `cat`: `docker ps` showed it `Up 5 seconds`, and it had to be removed by
+name. A process that reads stdin ends when the client goes; one that does not, stays. Threat 6 in
+[review-gate.md](review-gate.md).
+
+**Not observed.** Anything under `runsc`. A real agent binary inside an image, so no sign-in by a
+named variable or a mounted config directory. Codex app-server or Claude Code in a container. A
+host Unix socket bind-mounted into a container. A Linux host, where the uid a container writes as
+maps differently. The network: nothing checked what the bridge reaches.

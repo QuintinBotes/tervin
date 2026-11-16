@@ -824,31 +824,36 @@ describe("the mark docs/DESIGN.md publishes", () => {
     });
   }
 
-  /** The geometry table's rows: the label, then x, y, width, height, rx and the rotation. */
+  /**
+   * The geometry table's rows: the label, then x, y, width, height and rx.
+   *
+   * There was a sixth column, the rotation, until the T stood upright on 2026-11-15. No
+   * rectangle in the mark carries a transform now, which the claim below asserts on the
+   * drawing rather than leaving to the column's absence.
+   */
   function tableRows(): Array<Record<string, string>> {
     return [
       ...MARK_MD.matchAll(
-        /^\| ([^|]+?) \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(rotate\([^`]+\))` \|$/gm,
+        /^\| ([^|]+?) \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \| `(-?[\d.]+)` \|$/gm,
       ),
-    ].map(([, , x, y, width, height, rx, transform]) => ({
+    ].map(([, , x, y, width, height, rx]) => ({
       x: x!,
       y: y!,
       width: width!,
       height: height!,
       rx: rx!,
-      transform: transform!,
     }));
   }
 
-  it("prints_the_two_bars_at_the_numbers_the_mark_is_actually_drawn_from", () => {
+  it("prints_the_tile_and_the_two_bars_at_the_numbers_the_mark_is_actually_drawn_from", () => {
     const drawn = bars();
     const printed = tableRows();
 
     // Non-vacuity in both directions: a JSX reflow that broke the attribute scan and a
     // reworded table both leave two empty lists agreeing with each other, and the mark
     // would then be free to move with the specification saying otherwise.
-    expect(drawn.length, "the mark's rectangles are unreadable in Mark.tsx").toBe(2);
-    expect(printed.length, "the mark's geometry table in docs/DESIGN.md is unreadable").toBe(2);
+    expect(drawn.length, "the mark's rectangles are unreadable in Mark.tsx").toBe(3);
+    expect(printed.length, "the mark's geometry table in docs/DESIGN.md is unreadable").toBe(3);
 
     expect(
       drawn.map((bar) => ({
@@ -857,17 +862,19 @@ describe("the mark docs/DESIGN.md publishes", () => {
         width: bar.width,
         height: bar.height,
         rx: bar.rx,
-        transform: bar.transform,
       })),
       `The mark's geometry and docs/DESIGN.md's table for it have parted. The numbers are ` +
-        `the brand asset's, at docs/superpowers/specs/assets/tervin-mark.svg, and the ` +
-        `order matters: the stem is drawn first because the crossing bar has to be on top ` +
-        `where they meet, which is what makes two rectangles read as one letter.`,
+        `the brand asset's, at docs/superpowers/specs/assets/tervin-mark.svg, in the order ` +
+        `the component declares them: the two bars, then the tile they are drawn on.`,
     ).toEqual(printed);
+    expect(
+      drawn.filter((bar) => bar.transform !== undefined),
+      "a rectangle of the mark is rotated, and the logo's T stands upright",
+    ).toEqual([]);
   });
 
   it("draws_the_mark_in_the_box_the_document_says_the_geometry_is_in", () => {
-    // The box is what makes the twelve numbers above mean anything: the same rectangles in
+    // The box is what makes the fifteen numbers above mean anything: the same rectangles in
     // a 128-unit box are a mark half the size in the corner of an empty square.
     const units = claim(/inline SVG in a \*\*(\d+)-unit\*\* box/, "the mark's viewBox", MARK_MD);
     expect(MARK_TSX).toContain(`viewBox="0 0 ${units[1]} ${units[1]}"`);

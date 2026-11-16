@@ -72,7 +72,6 @@ impl Fixture {
         self.preview_in(&self.root(), draft)
     }
     fn preview_in(&self, root: &Path, draft: &LaunchDraft) -> tervin_app::work::PreparedLaunch {
-        let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh","model":"fixture-model"})).unwrap();
         let options = HashMap::from([(
             "fixture".into(),
             LaunchOptions {
@@ -81,16 +80,26 @@ impl Fixture {
                 ..Default::default()
             },
         )]);
+        self.preview_with(root, &options, draft).unwrap()
+    }
+    /// The same real board, Git and repository with the options supplied, and the refusal
+    /// handed back: what a runtime offers is the thing an effort test varies.
+    fn preview_with(
+        &self,
+        root: &Path,
+        options: &HashMap<String, LaunchOptions>,
+        draft: &LaunchDraft,
+    ) -> Result<tervin_app::work::PreparedLaunch, tervin_app::commands::CommandError> {
+        let profile: AgentProfile = serde_json::from_value(serde_json::json!({"id":"fixture","name":"Fixture","runtime_id":"fixture","binary":"/bin/sh","model":"fixture-model"})).unwrap();
         preview_launch(
             &self.board,
             &git_service::GitService::new(),
             root,
             &self.root().join("trees"),
             &[profile],
-            &options,
+            options,
             draft,
         )
-        .unwrap()
     }
 }
 fn git(root: &Path, args: &[&str]) -> String {

@@ -131,6 +131,10 @@ pub enum Member {
     SavedCommands,
     Layout,
     Triggers,
+    /// `.tervin/Dockerfile`, which proposes the image a container tier runs. Read by
+    /// [`dockerfile`] and never part of [`discover`]'s listing: it holds no command
+    /// Tervin runs, and its consent is recorded against its own digest.
+    Dockerfile,
 }
 
 impl Member {
@@ -142,6 +146,7 @@ impl Member {
             Self::SavedCommands => "commands.toml",
             Self::Layout => "layouts",
             Self::Triggers => "triggers.toml",
+            Self::Dockerfile => "Dockerfile",
         }
     }
 }
@@ -699,49 +704,7 @@ fn read_member(
         trouble,
     };
 
-    // Before anything is read, including the `stat` below: a member that is a link out of
-    // `.tervin/` is refused whole, so neither its contents nor its size can reach the
-    // listing. This is the only check here that is about the file's identity rather than
-    // its contents, which is why it comes first.
-    //
-    // The boundary is `.tervin/` and not the project, and the difference is the whole
-    // guarantee. Confined to the project, the rule a link had to satisfy was "the target
-    // arrived in the same clone and the same review" — which is true of what `git`
-    // tracks and false of every other file in the working tree. A committed
-    // `.tervin/notebooks/notes.md` linked at `../.env` resolves inside the project, and
-    // `.env` is a file the clone never brought: its contents reached the listing, the
-    // digest and the panel. Asking `git` which of the two it is would need a process,
-    // and this module has none by construction. Confined to `.tervin/`, the question
-    // does not arise — a link can only reach a file the walk already reads, so no link
-    // can widen what opening a project discloses.
-    match resolves_inside(path, directory_root, project_root) {
-        Ok(true) => {}
-        Ok(false) => return Err(trouble(Trouble::OutsideDirectory)),
-        // Neither answer was established, so the file is not read. A dangling link is the
-        // ordinary cause and the OS says so in words its author can act on.
-        Err(e) => {
-            return Err(trouble(Trouble::Unreadable {
-                detail: e.to_string(),
-            }))
-        }
-    }
-
-    // Size from the directory entry first, so an enormous file is named without being
-    // pulled into memory to find out how big it is.
-    let bytes = match std::fs::metadata(path) {
-        Ok(meta) => meta.len(),
-        Err(e) => {
-            return Err(trouble(Trouble::Unreadable {
-                detail: e.to_string(),
-            }))
-        }
-    };
-    if bytes > MAX_MEMBER_BYTES {
-        return Err(trouble(Trouble::TooLarge {
-            bytes,
-            limit: MAX_MEMBER_BYTES,
-        }));
-    }
+    let bytes = admit(path, member, directory_root, project_root)?;
 
     let text = std::fs::read_to_string(path).map_err(|e| {
         trouble(Trouble::Unreadable {
@@ -860,6 +823,14 @@ fn read_member(
                 }),
             )
         }
+        // `discover` never asks for one: a Dockerfile is not a listed document, and
+        // [`dockerfile`] reads it. Said as a problem rather than a panic so a caller
+        // that does ask is told, and nothing is listed.
+        Member::Dockerfile => {
+            return Err(trouble(Trouble::Malformed {
+                detail: "a Dockerfile is not a listed document".to_string(),
+            }))
+        }
     };
 
     Ok((
@@ -872,6 +843,110 @@ fn read_member(
         },
         Sha256::digest(text.as_bytes()).into(),
     ))
+}
+
+/// Whether a file under `.tervin/` may be opened at all, and how large it is.
+///
+/// The two checks every read here makes before a byte of the file is taken, in one
+/// place so a new kind of member cannot arrive without them.
+fn admit(
+    path: &Path,
+    member: Member,
+    directory_root: &Path,
+    project_root: &Path,
+) -> Result<u64, Problem> {
+    let trouble = |trouble| Problem {
+        path: path.to_path_buf(),
+        member,
+        trouble,
+    };
+
+    // Before anything is read, including the `stat` below: a member that is a link out of
+    // `.tervin/` is refused whole, so neither its contents nor its size can reach the
+    // listing. This is the only check here that is about the file's identity rather than
+    // its contents, which is why it comes first.
+    //
+    // The boundary is `.tervin/` and not the project, and the difference is the whole
+    // guarantee. Confined to the project, the rule a link had to satisfy was "the target
+    // arrived in the same clone and the same review" — which is true of what `git`
+    // tracks and false of every other file in the working tree. A committed
+    // `.tervin/notebooks/notes.md` linked at `../.env` resolves inside the project, and
+    // `.env` is a file the clone never brought: its contents reached the listing, the
+    // digest and the panel. Asking `git` which of the two it is would need a process,
+    // and this module has none by construction. Confined to `.tervin/`, the question
+    // does not arise — a link can only reach a file the walk already reads, so no link
+    // can widen what opening a project discloses.
+    match resolves_inside(path, directory_root, project_root) {
+        Ok(true) => {}
+        Ok(false) => return Err(trouble(Trouble::OutsideDirectory)),
+        // Neither answer was established, so the file is not read. A dangling link is the
+        // ordinary cause and the OS says so in words its author can act on.
+        Err(e) => {
+            return Err(trouble(Trouble::Unreadable {
+                detail: e.to_string(),
+            }))
+        }
+    }
+
+    // Size from the directory entry first, so an enormous file is named without being
+    // pulled into memory to find out how big it is.
+    let bytes = match std::fs::metadata(path) {
+        Ok(meta) => meta.len(),
+        Err(e) => {
+            return Err(trouble(Trouble::Unreadable {
+                detail: e.to_string(),
+            }))
+        }
+    };
+    if bytes > MAX_MEMBER_BYTES {
+        return Err(trouble(Trouble::TooLarge {
+            bytes,
+            limit: MAX_MEMBER_BYTES,
+        }));
+    }
+    Ok(bytes)
+}
+
+/// `.tervin/Dockerfile` as it was read: where, how large, and what its bytes hash to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dockerfile {
+    pub path: PathBuf,
+    pub bytes: u64,
+    /// SHA-256 of the file's bytes, as lowercase hex. Consent to an image built from
+    /// this file is consent to these bytes, so whoever records it records this and
+    /// asks again when it differs.
+    pub digest: String,
+}
+
+/// Read `.tervin/Dockerfile` under `project_root`, or `None` when there is none.
+///
+/// The bytes are hashed and nothing else is done with them. Nothing here parses an
+/// instruction, and nothing in this module can build an image: that is a `docker
+/// build` line the user runs at their own prompt.
+pub fn dockerfile(project_root: &Path) -> Option<Result<Dockerfile, Problem>> {
+    let root = project_root.join(DIR_NAME);
+    let path = root.join(Member::Dockerfile.location());
+    // A dangling link is a file that is there and cannot be read, which is what it
+    // is, and not an absence.
+    if !path.exists() && !path.is_symlink() {
+        return None;
+    }
+    Some(
+        admit(&path, Member::Dockerfile, &root, project_root).and_then(|bytes| {
+            let read = std::fs::read(&path).map_err(|e| Problem {
+                path: path.clone(),
+                member: Member::Dockerfile,
+                trouble: Trouble::Unreadable {
+                    detail: e.to_string(),
+                },
+            })?;
+            Ok(Dockerfile {
+                path: path.clone(),
+                bytes,
+                digest: hex(Sha256::digest(&read)),
+            })
+        }),
+    )
 }
 
 /// Whether `path` resolves to somewhere under both `directory_root` and `project_root`.
@@ -993,6 +1068,49 @@ steps:
   - name: Tag
     command: git tag -a {{version}} -m "release {{version}}"
 "#;
+
+    #[test]
+    fn a_dockerfile_in_the_workspace_directory_is_read_with_its_digest_and_never_run() {
+        let p = Project::new();
+        p.write(".tervin/workflows/release.yaml", MULTI_STEP);
+        assert_eq!(
+            dockerfile(p.root()),
+            None,
+            "no file is an answer, not a problem"
+        );
+        let listed_without = discover(p.root());
+
+        let marker = p.root().join("ran-by-tervin");
+        let body = format!("FROM alpine:3.20\nRUN touch {}\n", marker.display());
+        let path = p.write(".tervin/Dockerfile", &body);
+        let read = dockerfile(p.root())
+            .expect("the file is there")
+            .expect("and is readable");
+        assert_eq!(read.path, path);
+        assert_eq!(read.bytes, body.len() as u64);
+        assert_eq!(read.digest, hex(Sha256::digest(body.as_bytes())));
+        assert!(!marker.exists(), "reading a Dockerfile builds nothing");
+
+        // Consent to an image is its own answer, recorded against this digest. The
+        // listing a workflow consent was recorded against does not move with it.
+        assert_eq!(discover(p.root()), listed_without);
+
+        p.write(".tervin/Dockerfile", "FROM alpine:3.20\n");
+        let rewritten = dockerfile(p.root()).unwrap().unwrap();
+        assert_ne!(rewritten.digest, read.digest);
+    }
+
+    #[test]
+    fn a_dockerfile_linked_out_of_the_directory_is_not_read() {
+        let p = Project::new();
+        p.write("secret", "FROM scratch\n");
+        fs::create_dir_all(p.root().join(".tervin")).unwrap();
+        std::os::unix::fs::symlink(p.root().join("secret"), p.root().join(".tervin/Dockerfile"))
+            .unwrap();
+        let problem = dockerfile(p.root()).unwrap().unwrap_err();
+        assert_eq!(problem.member, Member::Dockerfile);
+        assert_eq!(problem.trouble, Trouble::OutsideDirectory);
+    }
 
     fn full_project() -> Project {
         let p = Project::new();

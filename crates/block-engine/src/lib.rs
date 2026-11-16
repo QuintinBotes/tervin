@@ -68,7 +68,8 @@ pub use trigger::{
 };
 pub use workflow::{Step, Workflow, WorkflowError, WorkflowParameter};
 pub use workspace_dir::{
-    Document, FileCommand, FileThreadStart, FileTrigger, Found, Member, Problem, Trouble, Workspace,
+    Dockerfile, Document, FileCommand, FileThreadStart, FileTrigger, Found, Member, Problem,
+    Trouble, Workspace,
 };
 
 #[cfg(test)]

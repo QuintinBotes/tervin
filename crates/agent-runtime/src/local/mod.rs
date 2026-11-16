@@ -531,6 +531,20 @@ pub enum ProbeOutcome {
     Undecided(String),
 }
 
+impl From<&ProbeOutcome> for crate::runtime::Presence {
+    fn from(outcome: &ProbeOutcome) -> Self {
+        use crate::runtime::Presence;
+        match outcome {
+            // Whatever the list holds: `available` is what says whether a model is loaded.
+            ProbeOutcome::Answered(_) => Presence::Observed,
+            ProbeOutcome::Refused => Presence::Absent,
+            ProbeOutcome::Undecided(reason) => Presence::Unproven {
+                reason: reason.clone(),
+            },
+        }
+    }
+}
+
 /// Whether a transport failure established that nothing is listening.
 ///
 /// Only a refusal does. The host's network stack answered, and its answer was that no
@@ -1724,6 +1738,23 @@ mod tests {
             started.elapsed() < std::time::Duration::from_secs(5),
             "probing a dead endpoint took {:?}",
             started.elapsed()
+        );
+    }
+
+    #[test]
+    fn an_endpoint_that_answered_is_observed_a_refusal_is_absent_and_an_undecided_one_says_why() {
+        use crate::runtime::Presence;
+        assert_eq!(
+            Presence::from(&ProbeOutcome::Answered(vec![])),
+            Presence::Observed,
+            "a server with no model loaded still answered"
+        );
+        assert_eq!(Presence::from(&ProbeOutcome::Refused), Presence::Absent);
+        assert_eq!(
+            Presence::from(&ProbeOutcome::Undecided("timed out after 2s".into())),
+            Presence::Unproven {
+                reason: "timed out after 2s".into()
+            }
         );
     }
 }

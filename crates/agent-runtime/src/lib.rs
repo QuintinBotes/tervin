@@ -47,6 +47,7 @@ pub mod claude;
 pub mod codex;
 pub mod handoff;
 pub mod instructions;
+pub mod isolation;
 pub mod local;
 pub mod mcp;
 pub mod path;
@@ -72,5 +73,5 @@ pub use registry::{RuntimeRegistry, GENERIC_AGENTS};
 pub use runtime::{
     AgentRuntime, AgentSession, ArbiterDecision, ArbiterRequest, Attachment, Discovery,
     LaunchChoice, LaunchConfig, LaunchOptions, LaunchedSession, PermissionArbiter, PermissionState,
-    ProtocolFamily, ProtocolSeen, Reached, RuntimeError, Sent, SessionMetadata,
+    Presence, ProtocolFamily, ProtocolSeen, Reached, RuntimeError, Sent, SessionMetadata,
 };

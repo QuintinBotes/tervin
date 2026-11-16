@@ -7,7 +7,7 @@
 //! stores rows shaped by these ids and this `SpecStatus`; `tervin-app`'s launch
 //! flow (task 12) reads `Isolation`; the Review surface (task 13) reads
 //! `Verdict`. Nothing that models the board's own transition table lives here.
-//! `TaskStatus`, Forge's eight verbatim per spec section 8.4, belongs to
+//! `TaskStatus`, SCF's eight verbatim per spec section 8.4, belongs to
 //! `tervin-work`, because it has a legal-move table and a persistence layer
 //! neither of which `tervin-core` may depend on anything to provide.
 
@@ -98,16 +98,16 @@ define_id!(
 
 /// Where a Spec is in its own lifecycle: a file under review, not yet a board.
 ///
-/// **Five, and they are Tervin's own.** Forge is checked out on this machine at
+/// **Five, and they are Tervin's own.** SCF is checked out on this machine at
 /// `~/Projects/forge`, and its `SpecStatus` carries eight: draft, clarifying,
 /// changes_requested, rejected, approved, implementing, validated, closed. Spec
-/// section 8.1 asks for `TaskStatus` "with Forge's eight" and says nothing of
+/// section 8.1 asks for `TaskStatus` "with SCF's eight" and says nothing of
 /// the kind about `SpecStatus`. The two nouns are not held to the same rule,
-/// and copying Forge's enum here because it sits one directory below would be
+/// and copying SCF's enum here because it sits one directory below would be
 /// the trap this comment exists to name.
 ///
 /// The three states Tervin does not carry are folded rather than dropped.
-/// `changes_requested` and `rejected` are review decisions Forge routes a Spec
+/// `changes_requested` and `rejected` are review decisions SCF routes a Spec
 /// through on its way back to `clarifying`; here that trip is the same edit in
 /// place, because nothing downstream needs to know a Spec was once refused
 /// rather than never finished, so `spec_approve` is the only door out of
@@ -153,23 +153,24 @@ pub enum ExecutionMode {
 
 /// What a launched Task's worktree runs inside.
 ///
-/// `Container` and `Gvisor` are defined here and refused at the point of
-/// launch in phase 3, each with a sentence naming phase 4 rather than being
-/// omitted or silently accepted: section 0 of the spec forbids a control that
-/// looks live and does nothing, and an isolation tier that does not appear in
-/// this enum at all would be the same defect wearing a different shape,
-/// because nothing could even describe the gap in the launch preview. The
-/// refusal itself is written once, at the launch task (phase 3, task 12); this
-/// module only names the arms.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// This module only names the arms, so a launch preview can describe a tier
+/// this machine cannot offer instead of omitting it. Whether `Container` or
+/// `Gvisor` is offered is not decided here: `agent_runtime::isolation` asks
+/// docker what it has, and a tier is `Supported` only after that module
+/// observed a container holding its hardening on this machine. Until then the
+/// tier is `Partial` with the probe's own sentence. The launch path in
+/// `tervin-app` does not read that module yet and still refuses both arms.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Isolation {
-    /// A `git worktree` cut from the Task's base branch. The only tier phase 3
-    /// launches into.
+    /// A `git worktree` cut from the Task's base branch, run directly on the
+    /// host. The default, because it is what a launch that names no tier has
+    /// always been.
+    #[default]
     Worktree,
-    /// A Docker container around the worktree. Refused at launch until phase 4.
+    /// A Docker container around the worktree.
     Container,
-    /// A gVisor sandbox around the worktree. Refused at launch until phase 4.
+    /// A Docker container under the `runsc` (gVisor) runtime.
     Gvisor,
 }
 
@@ -309,7 +310,7 @@ mod tests {
 
     #[test]
     fn spec_status_names_none_of_forges_review_decision_states() {
-        // Forge's eight include changes_requested and rejected between clarifying
+        // SCF's eight include changes_requested and rejected between clarifying
         // and approved; neither is a wire value SpecStatus can produce, because
         // Tervin folds that trip back into an edit rather than a status of its own.
         for forbidden in [
@@ -345,9 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn isolation_names_container_and_gvisor_without_a_launch_route() {
-        // This module only names the arms; there is no refusal to test here, and
-        // there should not be, per the doc comment on Isolation.
+    fn isolation_serialises_as_the_three_words_the_board_stores() {
         for (isolation, wire) in [
             (Isolation::Worktree, "worktree"),
             (Isolation::Container, "container"),

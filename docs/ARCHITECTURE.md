@@ -180,12 +180,12 @@ different thing before it is a different word, durable and moved through a legal
 table against a row the window draws and forgets when it closes.
 
 `SpecStatus` carries five arms, `Draft`, `Clarifying`, `Approved`, `Executing`, `Done`, and not
-Forge's eight. Forge is the second self-hosted repository the board and spec model is drawn
+SCF's eight. SCF is the second self-hosted repository the board and spec model is drawn
 from, checked out on the machines that build Tervin at `~/Projects/forge`, and its own
 `SpecStatus` enum sits one directory away from an implementer's own working tree, which is
 exactly how a state meant for a different product's review flow gets copied in by reflex. Its
 three extra arms are review decisions and a finer split between validated and closed that
-nothing downstream of a Tervin Spec asks for. The spec does ask for Forge's eight verbatim, in
+nothing downstream of a Tervin Spec asks for. The spec does ask for SCF's eight verbatim, in
 section 8.4, but that instruction is about `TaskStatus`, which belongs to the board and lives in
 `tervin-work`, not `SpecStatus`, which belongs here and answers a narrower question: whether a
 file is still being written, still being reviewed, approved, has work running under it, or is
@@ -197,7 +197,7 @@ sentence naming phase 4, rather than left out of the enum: a tier a launch previ
 describe is the same silent gap the honesty rule forbids everywhere else, worn as an omission
 instead of a disabled control.
 
-## The board's table is Forge's plus three edges, and a column drops into one status
+## The board's table is SCF's plus three edges, and a column drops into one status
 
 `tervin-work` is the eleventh crate and the board's own: `status.rs` is where a Task may go
 next, `model.rs` is the rows, `store.rs` is the SQLite file with its migration and every query,
@@ -208,18 +208,18 @@ breaks a seal. A verdict writes a `verdicts` row with its human actor and note. 
 overrules decision 28's Ledger sentence: a decision about work is not a command outcome,
 so this flow adds nothing to the sealed chain.
 
-`TaskStatus` is Forge's eight verbatim, which is what spec section 8.4 asks for, and
-`TASK_STATUS_TRANSITIONS` is **not** Forge's table verbatim, which is what the same sentence
+`TaskStatus` is SCF's eight verbatim, which is what spec section 8.4 asks for, and
+`TASK_STATUS_TRANSITIONS` is **not** SCF's table verbatim, which is what the same sentence
 asks for and cannot have. Verbatim refuses three moves the specification's own flows require.
 Decision 28's Send back reopens a Task as `in_progress` when its Thread is still alive and as
-`ready_for_agent` when it is not, and Forge's `in_review` row carries the first and not the
+`ready_for_agent` when it is not, and SCF's `in_review` row carries the first and not the
 second, so the case where nobody is listening was the one the table would have refused.
 Decision 25 files every Task under an unapproved Spec in `backlog`, and the board lets a card be
 dragged straight into In progress, so without a `backlog` to `in_progress` edge that drag is
 refused for most cards on a new board. The third is the board's leftward drag, `in_progress` to
 `ready_for_agent`, and it is the one that had to be found rather than read: Backlog's drop status
 is `ready_for_agent` precisely so that a card dragged back out of In progress is handed to an
-agent again, and the table forbade the single gesture that choice exists for. Forge sends a card
+agent again, and the table forbade the single gesture that choice exists for. SCF sends a card
 leaving `IN_PROGRESS` to `READY` instead, which would also make the drag legal and was rejected,
 because `ready` is drawn as "Held" and reachable only by hand on purpose: a drop that parked the
 card where no agent collects it is a control that looks like it worked. Those three edges are
@@ -837,6 +837,37 @@ Passing those pairs to `Command::envs` sets them to empty strings, and `CLAUDE_C
 empty *path*, not absence, which silently selected the wrong account. `apply_env` calls `env_remove`
 for empty values and exists so no adapter can reintroduce the bug.
 
+### A container is one more process in front of the agent, and three claims about it
+
+`agent-runtime/src/isolation.rs` is where docker is known about, and nothing above it knows a
+flag. Docker is its CLI and that CLI's JSON here, never a client crate: the CLI is what the user
+has, `-e NAME` with no value is what keeps a credential out of argv, and a crate would be a second
+thing that has to agree with the installed daemon.
+
+The module keeps three claims apart because each is weaker than the next. `probe` reads what
+docker says it has, a server version, a runtime list and whether an image is in the local store.
+That is configuration, so the level it returns for a tier is never `Supported`. `wrap` rewrites a
+`LaunchConfig` so the docker client is the program and the agent is its last argument before the
+profile's own; it is argv and runs nothing. `observe` starts one container under the same flags
+and returns `Supported` only when a write inside the mount reached the host, a write outside was
+refused, the process held no capabilities and the exit status was the script's own.
+`a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` in
+`agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
+without one.
+
+The wrapper works with no adapter change because every adapter spawns `binary extra_args... <its
+own>` with `env` applied to the child. The adapter's arguments land after the agent's name, the
+environment is applied to the client which forwards each name, and the worktree is mounted at its
+own path so a path the protocol carries means the same thing on both sides. A gate that travels
+on stdio therefore crosses unchanged, which
+`a_denial_answered_to_an_agent_inside_a_container_stopped_the_command` observed for ACP. Claude's
+hook is the exception: it is a settings file, a socket and Tervin's own executable, all host
+paths. `LaunchConfig.isolation` says which tier a launch is, and the Claude adapter reads it to
+leave the hook out and say so on the session until a `can_use_tool` arrives.
+
+A container limits what a process can reach. It is not a gate, and nothing draws it as one. The
+launch path in `tervin-app` does not call any of this yet and still refuses both tiers.
+
 ### A Task's port is a recorded number, and archive keeps it
 
 `tervin-app/src/ports.rs` exists to give each Task's server a different number without
@@ -1228,6 +1259,14 @@ info string carries the token `tervin`, because a repository's markdown is full 
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
 one appears.
+
+`.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
+the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
+and size checks as every other member and returns its bytes' SHA-256 and nothing else: no
+instruction is parsed, and the same guard is why nothing here can build it. It stays out of the
+listing so the listing's digest, which a workflow consent is recorded against, does not move
+when an image is proposed. Consent to an image is its own answer against the file's own digest.
+`a_dockerfile_in_the_workspace_directory_is_read_with_its_digest_and_never_run` holds both.
 
 Bounds exist because the input is somebody else's: 512 members, 256 KiB per member checked from the
 directory entry so an enormous file is *named* without being read, and four levels of nesting.

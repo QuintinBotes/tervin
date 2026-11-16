@@ -376,25 +376,6 @@ function constant(file: string, name: string): number {
   return Number(found[1]);
 }
 
-/**
- * A PNG's own pixel dimensions, out of its header.
- *
- * The one image this file has to measure is the wordmark, and what decides how much of the
- * top bar it takes is the file's aspect rather than anything written in the stylesheet:
- * `.wordmark` pins a height and leaves the width to `auto` precisely so that a re-export at
- * a different aspect is not squashed. So the aspect is read from the file.
- *
- * IHDR is required to be a PNG's first chunk, and its width and height are the two
- * big-endian 32-bit integers at byte 16. The signature is checked because a file that is
- * not a PNG would otherwise be read as two enormous numbers and produce a bar the
- * assertions below could never satisfy, with no clue why.
- */
-function pngSize(path: string): { width: number; height: number } {
-  const bytes = readFileSync(path);
-  if (bytes.subarray(1, 4).toString("latin1") !== "PNG") throw new Error(`${path} is not a PNG`);
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-}
-
 /** The `--text-meta` rung, read off the stylesheet rather than written twice. */
 function rung(name: string): number {
   const found = new RegExp(`^\\s*${name}:\\s*([\\d.]+)px;`, "m").exec(
@@ -1572,21 +1553,6 @@ function topBarAtLabelFloors(): number {
   const slotGap = glowGap(".glow-topbar");
   const clusterGap = glowGap(".glow-topbar-left");
 
-  // The lockup, which is one image and nothing else. No border and no padding, it is a mark
-  // rather than a control, which is `.lockup`'s whole argument.
-  //
-  // **It was three terms and it is one, and both losses are the same decision.** The mark
-  // was 20px and the design's own 9px gap sat between it and the word; the wordmark image
-  // already contains the T, which is why the design's header draws the image alone, so
-  // there is no glyph beside it and nothing to space. The word itself was `tervin` at 17px
-  // and this line used to advance it through the sans face; what is left is the image,
-  // drawn at `--wordmark-h` with `width: auto`, so what it takes across is the file's own
-  // aspect times that height. Both numbers come from the file rather than from a literal
-  // here: a logo re-exported at a different aspect changes the bar's rigid content, and a
-  // number written down would go on agreeing with the old one.
-  const logo = pngSize(join(SRC, "assets", "tervin-logo.png"));
-  const lockup = (logo.width / logo.height) * rung("--wordmark-h");
-
   // A Glow band control's own box. The padding is on `.glow-button.is-band` and the 1px
   // border is on `.glow-button`, which `glowBoxOf` does not reach, so it is added here.
   const bandBox = glowBoxOf(".glow-button.is-band") + 2;
@@ -1619,6 +1585,19 @@ function topBarAtLabelFloors(): number {
     if (!found) throw new Error(`${icon} is not drawn at a size this file can read`);
     return Number(found[1]);
   };
+
+  // The lockup: the mark, the design's own 9px gap, and the product's name. No border and
+  // no padding, it is a mark rather than a control, which is `.lockup`'s whole argument.
+  //
+  // **Three terms, as it was before the lockup was one image.** That image was the old
+  // tilted T with the word beside it in one 430 by 160 file, and this line was the file's
+  // aspect times the height it was drawn at. The logo of 2026-11-15 is drawn by `Mark`
+  // and the word is text again, so the mark's side is read from the call site like every
+  // other glyph in this bar and the word is advanced through the face it is set in.
+  const lockup =
+    glyphIn(SHELL_TOPBAR, "Mark") +
+    rung("--dc-3") +
+    width(SANS, "Tervin", rung("--text-section"));
 
   // The default agent and model chip: the box, the sensitive marker, two hairlines between
   // its three facts, and the gaps. The display name keeps its cap even at this floor.

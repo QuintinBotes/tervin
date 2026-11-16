@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/tervin-mark-dark.svg" alt="Tervin" width="72">
+<img src="docs/superpowers/specs/assets/tervin-mark.svg" alt="Tervin" width="72">
 
 # Tervin
 

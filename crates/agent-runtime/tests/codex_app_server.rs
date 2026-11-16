@@ -349,6 +349,48 @@ async fn the_handshake_sends_the_policy_triple_and_the_first_prompt() {
 }
 
 #[tokio::test]
+async fn an_effort_reaches_the_app_server_on_thread_start_as_codexs_own_config_key() {
+    // A fresh peer per launch, so each log holds exactly one handshake.
+    for (effort, expected) in [
+        (Some("high"), Some("high")),
+        (None, None),
+        // "Model default" is the empty row, and it must not arrive as an effort named "".
+        (Some(""), None),
+    ] {
+        let Some(peer) = Peer::new() else { return };
+        let mut config = peer.config("basic");
+        config.effort = effort.map(String::from);
+        let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+            .await
+            .expect("launch timed out")
+            .expect("launch failed");
+        drain(&mut launched).await;
+
+        let got = peer.received();
+        let starts: Vec<_> = got
+            .iter()
+            .filter(|m| m["method"] == "thread/start")
+            .collect();
+        assert_eq!(starts.len(), 1, "effort {effort:?}: {got:?}");
+        let params = &starts[0]["params"];
+        match expected {
+            Some(level) => assert_eq!(
+                params["config"]["model_reasoning_effort"], level,
+                "effort {effort:?}"
+            ),
+            None => assert!(
+                params.get("config").is_none(),
+                "effort {effort:?} sent a config Codex would read as an override: {params}"
+            ),
+        }
+        // Once, on the thread: a turn that carried it too would be a second authority.
+        let turn = got.iter().find(|m| m["method"] == "turn/start").unwrap();
+        assert!(turn["params"].get("effort").is_none(), "{turn}");
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+}
+
+#[tokio::test]
 async fn items_from_the_app_server_reach_the_timeline() {
     let Some(peer) = Peer::new() else { return };
     let mut launched = launch(&peer, "basic").await.expect("launch failed");
