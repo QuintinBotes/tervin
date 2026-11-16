@@ -202,9 +202,11 @@ describe("the ledger's gate results", () => {
     expect(gateResults([run("ungated"), run("observed")]).which).toBe(
       "All 2 runs in this machine's ledger, by what stood between each and running.",
     );
+    // Review round 4 of 011: a full page is also what a ledger of exactly 200 returns, so it
+    // may have nothing older and does not say that it has.
     const full = Array.from({ length: LEDGER_PAGE }, () => run("ungated"));
     expect(gateResults(full).which).toBe(
-      `The newest ${LEDGER_PAGE} runs in this machine's ledger, by what stood between each and running. Older runs are in History.`,
+      `The newest ${LEDGER_PAGE} runs in this machine's ledger, by what stood between each and running. Any older runs are in History.`,
     );
   });
 });

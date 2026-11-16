@@ -116,7 +116,17 @@ describe("Usage", () => {
     expect(sent).toEqual(["ledger_recent", "ledger_recent"]);
   });
 
-  it("an_empty_ledger_says_nothing_has_run", async () => {
+  it("says_a_gate_word_this_build_does_not_know_is_counted_as_observed", async () => {
+    // Review round 4 of 011: the ledger's decoder reads a stored gate word it does not know as
+    // Observed (issue #195), so "Observed, not gated, 1 of 1" can be a word nobody observed.
+    render(<UsageSurface />);
+    await waitFor(() => expect(screen.getByTestId("usage-gates").textContent).toContain("of 3"));
+    expect(screen.getByTestId("usage-gates").textContent).toContain(
+      "A gate word this build does not know is read as Observed (issue #195)",
+    );
+  });
+
+  it("an_empty_ledger_says_no_runs_are_recorded_in_it", async () => {
     ledger = () => Promise.resolve([]);
     render(<UsageSurface />);
     const empty = await screen.findByTestId("usage-gates-empty");

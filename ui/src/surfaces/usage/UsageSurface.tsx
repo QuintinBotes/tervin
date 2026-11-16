@@ -112,6 +112,7 @@ export function UsageSurface() {
                   </div>
                 ))}
               </dl>
+              <p className={SENTENCE}>{t("usage.gates.unknown")}</p>
             </>
           )}
         </Section>

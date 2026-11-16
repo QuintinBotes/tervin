@@ -2357,8 +2357,10 @@ export const STRINGS = {
   "usage.gates.all":
     "{n, plural, one {The one run} other {All # runs}} in this machine's ledger, by what stood between each and running.",
   "usage.gates.newest":
-    "The newest {n} runs in this machine's ledger, by what stood between each and running. Older runs are in History.",
+    "The newest {n} runs in this machine's ledger, by what stood between each and running. Any older runs are in History.",
   "usage.gates.count": "{count} of {n}",
+  "usage.gates.unknown":
+    "A gate word this build does not know is read as Observed (issue #195), so that count can hold runs nobody observed.",
   "usage.gates.reading": "Reading the ledger…",
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
