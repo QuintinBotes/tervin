@@ -493,7 +493,9 @@ after it was measured is refused rather than read to its end. Every member gets 
 regular-file check and the bound; only a layout loses the link admission. The directories a layout
 names are answered by a second route, `workspace_layout_dirs`, against the repository on disk: a
 directory is accepted only when it resolves inside the repository, and that is a statement about
-**the last check before the shell starts** and no more. The shell is then started by path, so a
+**the last check before the shell starts**, which is the window asking that route again when Open
+is pressed and not a check the spawn makes, and no more. A directory refused there is replaced by
+the repository root, which is a path too. The shell is then started by path, so a
 directory replaced by a link after that check is followed, and one removed after it starts the
 shell in your home directory without saying so. Closing that needs the spawn itself to take the
 checked directory, through the daemon too, and is a separate piece of work; the committed-layout

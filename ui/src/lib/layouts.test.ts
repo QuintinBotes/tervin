@@ -24,6 +24,7 @@ import { describe, expect, it } from "vitest";
 import { leaf, listPanes, splitPane, type PaneNode } from "./panes";
 import { SESSION_ID, SESSION_VERSION, type SavedPane, type SnapshotSource } from "./session";
 import * as layoutsModule from "./layouts";
+import type { DirectoryAnswer } from "./api";
 import {
   fromWorkspace,
   isLayoutId,
@@ -335,14 +336,12 @@ describe("a configuration belongs to a project (spec 051, US7)", () => {
   });
 });
 
-/** How the host answered for one directory a committed layout names (`workspace_layout_dirs`, T039). */
-type DirectoryAnswer =
-  | { written: string; resolved: string }
-  | {
-      written: string;
-      refused: "missing" | "outside" | "not_a_directory" | "not_relative";
-      sentence: string;
-    };
+/**
+ * A sentence the review draws: the window's own words as strings, and every piece of text the
+ * file or the host supplied as an `{ untrusted }` part, kept apart so the review can draw each
+ * part escaped and in its own isolate (review round 3, (b)7).
+ */
+type ReviewText = (string | { untrusted: string })[];
 
 /** One pane as the review screen draws it. */
 interface CommittedPaneReview {
@@ -351,11 +350,11 @@ interface CommittedPaneReview {
   /** Where its shell starts, or null while the host has not answered for its directory. */
   opensAt: string | null;
   /** Why that is not where the file said, or null when it is. */
-  fallback: string | null;
+  fallback: ReviewText | null;
   /** The command as the file wrote it, shown whether or not it will be typed. */
   command: string | null;
   /** Why it will not be typed, or null when it will. */
-  commandRefused: string | null;
+  commandRefused: ReviewText | null;
   /** Every forbidden field the raw pane carried, whatever its value. */
   dropped: string[];
 }
@@ -363,21 +362,59 @@ interface CommittedPaneReview {
 /** What `fromCommitted` (T041) answers: the review, and the snapshot Open would open. */
 interface CommittedReview {
   /** Reasons the file opens nothing at all; empty when it can. */
-  refused: string[];
+  refused: ReviewText[];
   /** Sentences about its structure: a pane two tabs named, a share that was not a fraction. */
-  notes: string[];
-  /** Relative directories the host has not answered for yet. */
+  notes: ReviewText[];
+  /** Relative directories of the panes that open that the host has not answered for yet. */
   unresolved: string[];
   panes: CommittedPaneReview[];
-  /** Null while anything is refused or unresolved. */
+  /**
+   * Null while the file is refused whole or a relative directory is unanswered. A refused
+   * command or a directory fallback leaves it set: each opens as the review says.
+   */
   config: LaunchConfiguration | null;
 }
 
-/** T041's export, reached through a cast so this file compiles before it exists. */
+/** One stretch of drawn text: as itself, or one code point drawn as its `U+XXXX` escape. */
+type Run = string | { escape: string };
+
+/** A sentence as a person reads it, the quoted parts in their places. */
+function said(text: ReviewText | null | undefined): string {
+  return (text ?? []).map((part) => (typeof part === "string" ? part : part.untrusted)).join("");
+}
+
+/** The parts of a sentence that came from the file or the host, in order. */
+function quoted(text: ReviewText | null | undefined): string[] {
+  return (text ?? []).flatMap((part) => (typeof part === "string" ? [] : [part.untrusted]));
+}
+
+/** `U+XXXX`, at least four hex digits, as the review writes a code point. */
+function hex(codePoint: number): string {
+  return `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+/** T041's exports, reached through a cast so this file compiles before they exist. */
+const t041 = layoutsModule as unknown as {
+  fromCommitted?: typeof fromCommitted;
+  visibleRuns?: (text: string) => Run[];
+  codePoints?: (text: string) => string[] | null;
+};
+
 function fromCommitted(text: string, root: string, answers?: DirectoryAnswer[]): CommittedReview {
-  const built = (layoutsModule as unknown as { fromCommitted?: typeof fromCommitted }).fromCommitted;
-  if (!built) throw new Error("fromCommitted is T041's and is not built");
-  return built(text, root, answers);
+  if (!t041.fromCommitted) throw new Error("fromCommitted is T041's and is not built");
+  return t041.fromCommitted(text, root, answers);
+}
+
+/** How the review draws any text from the file or the host (plan.md, US10 item 6). */
+function visibleRuns(text: string): Run[] {
+  if (!t041.visibleRuns) throw new Error("visibleRuns is T041's and is not built");
+  return t041.visibleRuns(text);
+}
+
+/** A command's code points in typed order, or null when it is printable ASCII only. */
+function codePoints(text: string): string[] | null {
+  if (!t041.codePoints) throw new Error("codePoints is T041's and is not built");
+  return t041.codePoints(text);
 }
 
 /**
@@ -397,8 +434,23 @@ function fromCommitted(text: string, root: string, answers?: DirectoryAnswer[]):
  * fixed after review round 2, and it runs below. Round 2 also asked for the pane and node
  * bounds at their boundaries and counted across the file, which
  * `the_pane_and_node_bounds_are_counted_across_the_whole_file_at_their_boundaries` adds.
+ *
+ * Round 3 (`review-round3.md`) found several of these weaker than their names, and three
+ * gaps in the design they read. So: sentences are compared whole, with what the file or the
+ * host wrote checked as quoted parts; each note is checked against the tab it is about; the
+ * depth bound is held at 16 and 17 levels, where a node count cannot tell them apart; pane
+ * identity, duplicate definitions, the presentation rule (`visibleRuns`, `codePoints`) and the
+ * configuration's independence from the window's project root each have a test; and the
+ * directory answers are the production `DirectoryAnswer` from `api.ts`.
+ *
+ * **What none of this shows**, and is left to the reader of T041 and to its DOM and real-window
+ * tests: that the window asks the host at all (these hand `fromCommitted` the answers); that
+ * the walk is iterative rather than recursive and catching its own overflow; that a pane's
+ * shell starts where `config` says (T042, a real zsh); and how anything is drawn, which is
+ * `workspace-layouts.dom.test.tsx`'s. These are model tests of what the review says and what
+ * Open would open.
  */
-describe.skip("A committed layout opens nothing it names to run (T040; fromCommitted is T041's, after review round 2)", () => {
+describe.skip("A committed layout opens nothing it names to run (T040; fromCommitted is T041's, after review round 3)", () => {
   const ROOT = "/repos/shop";
   const FORBIDDEN = ["args", "backendId", "env", "profileId", "program", "remote"];
 
@@ -511,12 +563,18 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     expect(review.unresolved).toEqual([]);
     review.panes.forEach((pane, i) => {
       expect(pane.opensAt).toBe(ROOT);
-      expect(pane.fallback).toContain(written[i]);
+      // The whole sentence, not a fragment of it (round 3, (f)). No command, so no clause
+      // about one; the written directory and the root are the file's and the host's words.
+      const why = i === 0 ? "is absolute" : "climbs out of the repository";
+      expect(said(pane.fallback)).toBe(`${written[i]} ${why}, so this pane opens at the repository root, ${ROOT}.`);
+      expect(quoted(pane.fallback)).toEqual([written[i], ROOT]);
     });
     expect(review.config!.panes.map((p) => p.cwd)).toEqual(written.map(() => ROOT));
   });
 
-  it("a_relative_directory_is_asked_of_the_host_before_anything_can_open", () => {
+  it("a_relative_directory_is_unresolved_and_nothing_can_open_until_the_host_answers", () => {
+    // Renamed after round 3, (f): this holds the review's state, not that a request is made,
+    // which is T041's DOM test.
     const review = fromCommitted(committedText([{ id: "p", cwd: "src/api", command: "make" }]), ROOT);
     expect(review.unresolved).toEqual(["src/api"]);
     expect(review.panes[0]!.opensAt).toBeNull();
@@ -524,29 +582,35 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
   });
 
   it("a_directory_that_links_out_of_the_repository_opens_at_the_root_and_names_where_it_led", () => {
-    // Both runs' (b)2: lexically inside, `outside -> /tmp/elsewhere` on disk.
+    // Both runs' (b)2: lexically inside, `outside -> /tmp/elsewhere` on disk. The host's
+    // answer is supplied; that the host gives it is T038's.
+    const sentence = "outside leads to /tmp/elsewhere, which is outside the repository.";
     const review = fromCommitted(committedText([{ id: "p", cwd: "outside", command: "make" }]), ROOT, [
-      {
-        written: "outside",
-        refused: "outside",
-        sentence: "outside leads to /tmp/elsewhere, which is outside the repository.",
-      },
+      { written: "outside", refused: "outside", sentence },
     ]);
     expect(review.unresolved).toEqual([]);
     expect(review.panes[0]!.opensAt).toBe(ROOT);
-    expect(review.panes[0]!.fallback).toContain("/tmp/elsewhere");
+    // The host's sentence whole, as one quoted part, since the window cannot tell its words
+    // from the paths it names.
+    expect(said(review.panes[0]!.fallback)).toBe(
+      `${sentence} This pane opens at the repository root, ${ROOT}, and its command is typed there.`,
+    );
+    expect(quoted(review.panes[0]!.fallback)).toEqual([sentence, ROOT]);
     expect(review.config!.panes[0]!.cwd).toBe(ROOT);
   });
 
   it("a_directory_that_does_not_exist_opens_at_the_root_and_the_review_says_its_command_is_typed_there", () => {
     // Run A: a spawn into it succeeds in `$HOME` and says nothing (T007), so the review has to.
+    // Round 3, (f): "deleted: command not typed." held both words the old check looked for,
+    // so the sentence is compared whole.
+    const sentence = "deleted is not in this checkout: No such file or directory (os error 2).";
     const review = fromCommitted(committedText([{ id: "p", cwd: "deleted", command: "make" }]), ROOT, [
-      { written: "deleted", refused: "missing", sentence: "deleted does not exist in this checkout." },
+      { written: "deleted", refused: "missing", sentence },
     ]);
     expect(review.panes[0]!.opensAt).toBe(ROOT);
-    expect(review.panes[0]!.fallback).toContain("deleted");
-    // The sentence the name promises: that the command is typed at the root instead.
-    expect(review.panes[0]!.fallback).toMatch(/typed/);
+    expect(said(review.panes[0]!.fallback)).toBe(
+      `${sentence} This pane opens at the repository root, ${ROOT}, and its command is typed there.`,
+    );
     expect(review.panes[0]!.command).toBe("make");
     expect(review.config!.panes[0]).toMatchObject({ cwd: ROOT, command: "make" });
   });
@@ -596,7 +660,8 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     );
 
     refused.forEach(([, codePoint], i) => {
-      expect(review.panes[i]!.commandRefused).toContain(codePoint);
+      expect(said(review.panes[i]!.commandRefused)).toContain(codePoint);
+      expect(said(review.panes[i]!.commandRefused)).toContain("control character");
       expect(review.config!.panes[i]!.command).toBeUndefined();
     });
     expect(review.panes.at(-1)!.commandRefused).toBeNull();
@@ -616,9 +681,8 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
         ROOT,
       );
       chunk.forEach((c, i) => {
-        const hex = `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
-        expect(many.panes[i]!.commandRefused, hex).toContain(hex);
-        expect(many.config!.panes[i]!.command, hex).toBeUndefined();
+        expect(said(many.panes[i]!.commandRefused), hex(c)).toContain(hex(c));
+        expect(many.config!.panes[i]!.command, hex(c)).toBeUndefined();
       });
     }
   });
@@ -635,11 +699,145 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       ROOT,
     );
     bidi.forEach((c, i) => {
-      const hex = `U+${c.toString(16).toUpperCase().padStart(4, "0")}`;
-      expect(review.panes[i]!.commandRefused, hex).toContain(hex);
-      expect(review.config!.panes[i]!.command, hex).toBeUndefined();
+      expect(said(review.panes[i]!.commandRefused), hex(c)).toContain(hex(c));
+      // The reason, not only the code point (round 3, (f)).
+      expect(said(review.panes[i]!.commandRefused), hex(c)).toContain("bidirectional formatting character");
+      expect(review.config!.panes[i]!.command, hex(c)).toBeUndefined();
     });
     expect(review.config!.panes.at(-1)!.command).toBe("npm run dev");
+  });
+
+  it("a_committed_command_with_a_line_or_paragraph_separator_or_a_lone_surrogate_is_refused_rather_than_typed", () => {
+    // Round 3, question c. U+2028 and U+2029 are not Cc and a view can draw one as a line
+    // end, so one command would read as two lines. A lone surrogate, which JSON's `\uD800`
+    // writes, is typed by `writeToPane`'s `TextEncoder` as U+FFFD, so what the review drew
+    // would not be what is typed.
+    const refused: [string, number, string][] = [
+      ["printf '%s' 'a\u2028b'", 0x2028, "line or paragraph separator"],
+      ["printf '%s' 'a\u2029b'", 0x2029, "line or paragraph separator"],
+      ["echo \ud800", 0xd800, "lone surrogate"],
+    ];
+    const review = fromCommitted(
+      committedText([
+        ...refused.map(([command], i) => ({ id: `s${i}`, cwd: "", command })),
+        { id: "ok", cwd: "", command: "npm run dev" },
+      ]),
+      ROOT,
+    );
+    refused.forEach(([, c, reason], i) => {
+      expect(said(review.panes[i]!.commandRefused), hex(c)).toContain(hex(c));
+      expect(said(review.panes[i]!.commandRefused), hex(c)).toContain(reason);
+      expect(review.config!.panes[i]!.command, hex(c)).toBeUndefined();
+    });
+    expect(review.config!.panes.at(-1)!.command).toBe("npm run dev");
+  });
+
+  it("a_committed_command_with_an_invisible_character_is_typed_as_written_and_drawn_with_its_code_point", () => {
+    // Round 3, question c: `backup` followed by U+200B looks like `backup` and names another
+    // directory. It is not a terminal control, so it is not refused: the review draws it as
+    // an escape and marks the command, and what is typed is exactly what the file wrote.
+    const command = "rm -rf -- backup\u200b";
+    const review = fromCommitted(committedText([{ id: "p", cwd: "", command }]), ROOT);
+    expect(review.panes[0]!.commandRefused).toBeNull();
+    expect(review.panes[0]!.command).toBe(command);
+    expect(review.config!.panes[0]!.command).toBe(command);
+    expect(visibleRuns(command)).toEqual(["rm -rf -- backup", { escape: "U+200B" }]);
+    expect(codePoints(command)!.at(-1)).toBe("U+200B");
+  });
+
+  it("every_code_point_of_the_escape_set_is_drawn_as_an_escape_and_no_other_is", { timeout: 60_000 }, () => {
+    // Round 3, question c, and plan.md's presentation rule (US10, item 6). The set is written
+    // here a second time, from Unicode's own properties as the engine knows them, and every
+    // code point is checked, so an implementation holding a hand-written list fails on the
+    // first member it left out.
+    const inSet = (c: number): boolean => {
+      const s = String.fromCodePoint(c);
+      return (
+        /[\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(s) ||
+        (c !== 0x20 && /\p{Zs}/u.test(s))
+      );
+    };
+    const disagree: string[] = [];
+    for (let c = 0; c <= 0x10ffff; c++) {
+      const runs = visibleRuns(String.fromCodePoint(c));
+      const escaped = runs.length === 1 && typeof runs[0] === "object";
+      if (escaped !== inSet(c)) disagree.push(hex(c));
+    }
+    expect(disagree.slice(0, 10)).toEqual([]);
+
+    // Named members, each between two letters drawn as themselves: the soft hyphen, the
+    // combining grapheme joiner, the Arabic letter mark, a Hangul filler, the Mongolian vowel
+    // separator, the zero-width space and joiners, a direction mark, both separators, an
+    // override, the word joiner, an isolate, a variation selector, the byte order mark, two
+    // spaces the shell does not split on, a tag, a supplementary variation selector, and an
+    // unassigned code point.
+    const named = [
+      0x00ad, 0x034f, 0x061c, 0x115f, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x2028, 0x2029, 0x202e,
+      0x2060, 0x2066, 0xfe0f, 0xfeff, 0x00a0, 0x3000, 0xe0001, 0xe0100, 0x0378,
+    ];
+    for (const c of named) {
+      expect(visibleRuns(`a${String.fromCodePoint(c)}b`), hex(c)).toEqual(["a", { escape: hex(c) }, "b"]);
+    }
+    expect(visibleRuns("a\ud800b")).toEqual(["a", { escape: "U+D800" }, "b"]);
+    // Drawn as themselves: printable ASCII with its space, an accented letter, right-to-left
+    // letters (whose order is the subject of `codePoints`, not of this).
+    for (const s of ["npm run dev", "caf\u00e9", "\u05d0\u05d1"]) expect(visibleRuns(s)).toEqual([s]);
+  });
+
+  it("a_command_outside_printable_ascii_lists_its_code_points_in_typed_order", () => {
+    // Round 3, (b)3: `printf '%s' '` then two Hebrew letters holds no formatting character
+    // and is still drawn in an order other than the one typed. The review does not promise
+    // logical order for it: it marks the command and lists its code points in typed order.
+    const inOrder = (s: string) => [...s].map((ch) => hex(ch.codePointAt(0)!));
+    expect(codePoints("npm run dev -- ~/x 'a b' \"c\"")).toBeNull();
+    for (const command of ["printf '%s' '\u05d0\u05d1'", "echo \u{1f680}", "caf\u00e9", "ls\tsrc"]) {
+      expect(codePoints(command), command).toEqual(inOrder(command));
+    }
+    // One entry per code point: an astral character is one, not two halves.
+    expect(codePoints("echo \u{1f680}")!.at(-1)).toBe("U+1F680");
+  });
+
+  it("text_from_the_file_or_the_host_reaches_the_review_only_as_quoted_parts", () => {
+    // Round 3, (b)7: every sink, notes and sentences included. Every string the file and the
+    // host supply below carries U+202E, so a word of the window's own that held one would be
+    // text the review could not isolate.
+    const mark = "\u202e";
+    const p = `p${mark}`;
+    const q = `q${mark}`;
+    const tabs = [
+      { title: `one${mark}`, tree: JSON.stringify({ type: "leaf", paneId: p }), activePaneId: p },
+      { title: `two${mark}`, tree: rowOf([p, `gone${mark}`, q]), activePaneId: q },
+    ];
+    const outside = `lost${mark} leads to /tmp/${mark}x, which is outside the repository.`;
+    const review = fromCommitted(
+      committedText(
+        [
+          { id: p, name: `n${mark}`, title: `t${mark}`, cwd: `/abs${mark}`, command: `echo ${mark}` },
+          { id: q, cwd: `lost${mark}`, command: "make" },
+          { id: `unused${mark}`, cwd: "" },
+        ],
+        tabs,
+      ),
+      `/repos/shop${mark}`,
+      [{ written: `lost${mark}`, refused: "outside", sentence: outside }],
+    );
+
+    const every = [
+      ...review.refused,
+      ...review.notes,
+      ...review.panes.flatMap((pane) => [pane.fallback, pane.commandRefused]),
+    ].filter((t): t is ReviewText => t !== null);
+    // The pane tab "two" loses to tab "one", the leaf naming no pane, the definition no tab
+    // names, the absolute directory, the outside one and the refused command: six sentences.
+    expect(every.length).toBeGreaterThanOrEqual(6);
+    for (const text of every) {
+      for (const part of text) if (typeof part === "string") expect(part).not.toContain(mark);
+    }
+    // And what the file and the host wrote reaches them whole.
+    expect(review.notes.some((n) => quoted(n).includes(`two${mark}`))).toBe(true);
+    expect(review.notes.some((n) => quoted(n).includes(`gone${mark}`))).toBe(true);
+    expect(review.notes.some((n) => quoted(n).includes(`unused${mark}`))).toBe(true);
+    expect(quoted(review.panes[1]!.fallback)).toEqual([outside, `/repos/shop${mark}`]);
   });
 
   it("a_pane_named_by_two_tabs_opens_in_one_of_them", () => {
@@ -667,10 +865,40 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       committedText([{ id: "p", cwd: "" }, { id: "q", cwd: "" }], tabs),
       ROOT,
     );
-    // One sentence for each tab that lost a pane to an earlier one, naming that tab.
+    // One sentence for each tab that lost a pane to an earlier one, in tab order, each naming
+    // that tab by position and title, the pane, and the tab that holds it, and no other tab
+    // (round 3, (f): a substring of the notes joined could not show which note said what).
     expect(review.notes).toHaveLength(2);
-    expect(review.notes.join("\n")).toContain("two");
-    expect(review.notes.join("\n")).toContain("three");
+    const [two, three] = review.notes;
+    expect(said(two)).toContain("Tab 2");
+    expect(quoted(two)).toEqual(expect.arrayContaining(["two", "p", "one"]));
+    expect(quoted(two)).not.toContain("three");
+    expect(said(three)).toContain("Tab 3");
+    expect(quoted(three)).toEqual(expect.arrayContaining(["three", "p", "one"]));
+    expect(quoted(three)).not.toContain("two");
+    // "three" held nothing else, and says it does not open.
+    expect(said(three)).toContain("not opened");
+    expect(said(two)).not.toContain("not opened");
+  });
+
+  it("two_definitions_of_one_pane_id_refuse_the_file_and_name_the_id", () => {
+    // Round 3, (e): `planRestore` keys panes by id in a `Map` (`session.ts:441`), so the last
+    // definition wins and only "echo last" would reach a pane, while a review drawn from the
+    // list would show "echo first" too. Refused whole rather than chosen between.
+    const review = fromCommitted(
+      committedText(
+        [
+          { id: "p", cwd: "", command: "echo first" },
+          { id: "p", cwd: "", command: "echo last" },
+        ],
+        [{ title: "one", tree: JSON.stringify({ type: "leaf", paneId: "p" }), activePaneId: "p" }],
+      ),
+      ROOT,
+    );
+    expect(review.refused).toHaveLength(1);
+    expect(quoted(review.refused[0])).toEqual(["p"]);
+    expect(said(review.refused[0])).toContain("more than once");
+    expect(review.config).toBeNull();
   });
 
   it("a_tree_nested_past_the_bound_is_refused_without_recursing_through_it", () => {
@@ -681,16 +909,42 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     const text = committedText([{ id: "p", cwd: "" }], [{ title: "deep", tree, activePaneId: "p" }]);
     expect(text.length).toBeLessThan(256 * 1024);
 
+    // It stops without an escaping exception, and says the depth was the reason: the walk
+    // meets a node at depth 17 long before its 129th node. That the walk is iterative,
+    // rather than recursive and catching its own overflow, no assertion here can show; it is
+    // the reader's construction (round 2, (h); round 3, (f)).
     let review: CommittedReview | undefined;
     expect(() => (review = fromCommitted(text, ROOT))).not.toThrow();
-    expect(review!.refused.length).toBeGreaterThan(0);
+    expect(review!.refused).toHaveLength(1);
+    expect(said(review!.refused[0])).toContain("more than 16 levels");
     expect(review!.config).toBeNull();
+  });
+
+  it("the_depth_bound_admits_sixteen_levels_and_refuses_seventeen", () => {
+    // Round 3, (e): a root is at depth 0 and each child one deeper, so one pane under k
+    // single-child splits is at depth k, in k + 1 nodes. Both files here are far under the
+    // node bound, so a validator that counted nodes alone would admit both.
+    const chain = (k: number) =>
+      '{"type":"split","children":['.repeat(k) + '{"type":"leaf","paneId":"p"}' + "]}".repeat(k);
+    const of = (k: number) =>
+      fromCommitted(committedText([{ id: "p", cwd: "" }], [{ title: "deep", tree: chain(k), activePaneId: "p" }]), ROOT);
+
+    const sixteen = of(16);
+    expect(sixteen.refused).toEqual([]);
+    // Admitted and openable: the single-child splits collapse and one pane opens.
+    expect(toTabs(sixteen.config!, null, () => "fresh", ROOT).panes).toHaveLength(1);
+
+    const seventeen = of(17);
+    expect(seventeen.refused).toHaveLength(1);
+    expect(said(seventeen.refused[0])).toContain("more than 16 levels");
+    expect(seventeen.config).toBeNull();
   });
 
   it("a_layout_with_more_panes_or_nodes_than_the_review_can_list_is_refused_whole", () => {
     const ids = Array.from({ length: 1000 }, (_, i) => `p${i}`);
     const many = fromCommitted(committedText(ids.map((id) => ({ id, cwd: "" })), undefined), ROOT);
     expect(many.refused.length).toBeGreaterThan(0);
+    expect(said(many.refused[0])).toContain("more than 32 panes");
     expect(many.config).toBeNull();
 
     // One pane, named by five thousand leaves of one split.
@@ -703,6 +957,7 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       ROOT,
     );
     expect(nodes.refused.length).toBeGreaterThan(0);
+    expect(said(nodes.refused[0])).toContain("more than 128 nodes");
     expect(nodes.config).toBeNull();
   });
 
@@ -719,10 +974,12 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     expect(thirtyTwo.config).not.toBeNull();
     const thirtyThree = fromCommitted(committedText(panesOf(33), tabsOf(33)), ROOT);
     expect(thirtyThree.refused.length).toBeGreaterThan(0);
+    expect(said(thirtyThree.refused[0])).toContain("more than 32 panes");
     expect(thirtyThree.config).toBeNull();
 
     // Nodes: two tabs, each one split over leaves naming one pane. 64 + 64 is 128; 64 + 65 is
-    // 129, with each tab alone well under the bound.
+    // 129, with each tab alone well under the bound. Every leaf is a node though it names a
+    // pane another leaf already named (round 3, (e)).
     const wide = (leaves: number) =>
       JSON.stringify({ type: "split", direction: "row", children: Array.from({ length: leaves }, () => ({ type: "leaf", paneId: "p" })) });
     const twoTabs = (second: number) => [
@@ -731,9 +988,67 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     ];
     const at = fromCommitted(committedText([{ id: "p", cwd: "" }], twoTabs(63)), ROOT);
     expect(at.refused).toEqual([]);
+    // Admitted at the edge, and openable (round 3, (f)): "a" holds p once, and "b", which
+    // named only p, is not opened.
+    expect(at.config).not.toBeNull();
+    const opened = toTabs(at.config!, null, () => "fresh", ROOT);
+    expect(opened.tabs.map((t) => t.title)).toEqual(["a"]);
+    expect(opened.panes).toHaveLength(1);
     const over = fromCommitted(committedText([{ id: "p", cwd: "" }], twoTabs(64)), ROOT);
     expect(over.refused.length).toBeGreaterThan(0);
+    expect(said(over.refused[0])).toContain("more than 128 nodes");
     expect(over.config).toBeNull();
+  });
+
+  it("panes_are_counted_by_definition_so_an_unused_one_counts_and_a_repeated_leaf_does_not", () => {
+    // Round 3, (e): the 32 is pane identities, counted as entries of `panes`. A definition no
+    // tab names still counts, because the bound is on what the review lists; a leaf naming a
+    // pane again does not, because it is one pane.
+    const unused = Array.from({ length: 33 }, (_, i) => ({ id: `p${i}`, cwd: "" }));
+    const one = [{ title: "one", tree: JSON.stringify({ type: "leaf", paneId: "p0" }), activePaneId: "p0" }];
+    const defined = fromCommitted(committedText(unused, one), ROOT);
+    expect(said(defined.refused[0])).toContain("more than 32 panes");
+    expect(defined.config).toBeNull();
+
+    const repeated = JSON.stringify({
+      type: "split",
+      direction: "row",
+      children: Array.from({ length: 100 }, () => ({ type: "leaf", paneId: "p" })),
+    });
+    const named = fromCommitted(
+      committedText([{ id: "p", cwd: "" }], [{ title: "many", tree: repeated, activePaneId: "p" }]),
+      ROOT,
+    );
+    expect(named.refused).toEqual([]);
+    expect(toTabs(named.config!, null, () => "fresh", ROOT).panes).toHaveLength(1);
+  });
+
+  it("a_committed_configuration_opens_where_the_review_said_whatever_root_the_window_holds", () => {
+    // Round 3, (b)8: `openLayout` hands `toTabs` the window's project root as it is then, and
+    // `rebase` moves a directory under the configuration's `projectRoot` there. A committed
+    // configuration carries no `projectRoot` and only absolute directories, so a window that
+    // has moved to another project cannot move a reviewed one. That nothing opens at all when
+    // the project changes while Open is checking is T041's DOM test.
+    const missing = "deleted is not in this checkout: No such file or directory (os error 2).";
+    const review = fromCommitted(
+      committedText([
+        { id: "p", cwd: "src", command: "make" },
+        { id: "q", cwd: "deleted" },
+        { id: "r", cwd: "" },
+      ]),
+      ROOT,
+      [
+        { written: "src", resolved: `${ROOT}/src` },
+        { written: "deleted", refused: "missing", sentence: missing },
+      ],
+    );
+    expect("projectRoot" in review.config!).toBe(false);
+    const plan = toTabs(review.config!, null, (saved) => `fresh-${saved.id}`, "/repos/other");
+    expect(Object.fromEntries(plan.panes.map((pane) => [pane.id, pane.cwd]))).toEqual({
+      p: `${ROOT}/src`,
+      q: ROOT,
+      r: ROOT,
+    });
   });
 
   it("a_committed_panes_name_is_on_the_review_and_in_what_opens", () => {
@@ -776,22 +1091,32 @@ describe("a layout's shares are usable whatever the file writes", () => {
     return { version: SESSION_VERSION, savedAt: WHEN, id: "layout:local", name: "local", activeTabIndex: 0, panes, tabs };
   }
 
-  it("a_share_that_is_not_a_positive_fraction_is_taken_as_an_equal_one", () => {
+  /** The shares of a two-pane split whose file wrote `sizes`, as the window lays it out. */
+  function sharesOf(sizes: string): number[] {
+    const tree = `{"type":"split","direction":"row","sizes":${sizes},"children":[{"type":"leaf","paneId":"p"},{"type":"leaf","paneId":"q"}]}`;
+    const plan = toTabs(
+      local([{ id: "p", title: "p", cwd: "/proj" }, { id: "q", title: "q", cwd: "/proj" }], [
+        { title: "two", tree, activePaneId: "p" },
+      ]),
+      null,
+      (saved) => `fresh-${saved.id}`,
+    );
+    const root = plan.tabs[0]!.root;
+    if (root.type !== "split") throw new Error(`${sizes}: the split did not survive`);
+    return root.sizes;
+  }
+
+  it("invalid_or_unrepresentable_shares_are_laid_out_equally_and_valid_ones_keep_their_proportions", () => {
     // Run B: `sizes: [-1, 2]` reached rendering as a negative share. JSON cannot write a NaN,
     // and `1e400` is how a file writes Infinity. Round 2: `[1e308, 1e308]` divided to zero.
+    // Renamed after round 3, (f): "not a positive fraction" also described `[2, 3]`, which is
+    // valid, is not laid out equally, and is held below.
     for (const sizes of ["[-1,2]", "[1e400,1]", "[0,1]", "[1e308,1e308]", "[5e-324,1e308]"]) {
-      const tree = `{"type":"split","direction":"row","sizes":${sizes},"children":[{"type":"leaf","paneId":"p"},{"type":"leaf","paneId":"q"}]}`;
-      const plan = toTabs(
-        local([{ id: "p", title: "p", cwd: "/proj" }, { id: "q", title: "q", cwd: "/proj" }], [
-          { title: "two", tree, activePaneId: "p" },
-        ]),
-        null,
-        (saved) => `fresh-${saved.id}`,
-      );
-      const root = plan.tabs[0]!.root;
-      if (root.type !== "split") throw new Error(`${sizes}: the split did not survive`);
       // The fallback is equal shares, asserted as the value rather than as "positive".
-      expect(root.sizes, sizes).toEqual([0.5, 0.5]);
+      expect(sharesOf(sizes), sizes).toEqual([0.5, 0.5]);
     }
+    const [a, b] = sharesOf("[2,3]");
+    expect(a).toBeCloseTo(0.4, 12);
+    expect(b).toBeCloseTo(0.6, 12);
   });
 });
