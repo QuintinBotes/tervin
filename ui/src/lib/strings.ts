@@ -335,7 +335,8 @@ export const STRINGS = {
   "workspace.reach.savedCommands":
     "Listed here, and not adopted: Saved commands offers the ones you saved on this machine. Enabling does not add these to it.",
   "workspace.reach.layout":
-    "Listed here, and not adopted: Connections → Launch configurations offers the ones stored on this machine. Enabling does not add this one to it.",
+    "Opened from here only, by Review: it lists every pane's directory and command, and drops anything the file names to run, before anything opens, and nothing opens until you press Open there. Reading it needs this directory enabled. Connections → Launch configurations offers only the ones stored on this machine.",
+  "workspace.layout.review": "Review",
   "workspace.reach.triggers":
     "These are matching this project's output now. Enabling covers only the two actions that leave the pane: running a command, and starting a Thread with the matched command's output attached. A command a trigger runs still goes to Tervin Rules, like one you typed.",
 
