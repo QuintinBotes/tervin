@@ -1968,6 +1968,44 @@ manager that switches per directory answers for the asking process's directory, 
 Tervin was launched rather than wherever a pane has `cd`'d to, so the tooltip names the absolute
 path the answer came from and the interface claims nothing about what a pane would run.
 
+## The code map starts cargo and nothing else
+
+`tervin-app/src/code_map.rs` is spec 053's reader: one command, `code_map_read(source)`, that draws how a
+project's code fits together from a source that already knows it, read when the person presses that
+source and never when the view opens. Tervin parses no source code. The command takes no path; the
+project root is the host's, as `role_list` takes it, and the answer names the root it read so the
+window can drop an answer for a project it has left. The design was reviewed before it was built
+(`specs/053-code-map/review-gate.md`, rounds 1 and 2).
+
+**The one process is `cargo metadata`, and how it is started is the whole argument.** `--no-deps`
+keeps cargo out of the resolver, which is what runs `rustc` (and a `.cargo/config.toml`'s
+`rustc-wrapper`) and writes `Cargo.lock`. It is started from the person's home directory with
+`--manifest-path`, because cargo discovers configuration and rustup discovers `rust-toolchain.toml`
+by walking up from the working directory, and from inside the checkout a toolchain file's `path`
+ran the repository's own `cargo`; this is `toolchain.rs`'s argument for asking `node --version` from
+home, applied to a second tool. `RUSTUP_AUTO_INSTALL=0`, `--offline` and `CARGO_NET_OFFLINE=true`
+keep it from fetching. Each was measured with a planted program that writes a mark
+(`research.md` R1), and `tests/code_map.rs` keeps those traps planted.
+
+**That is a trust in the person's environment, not a sandbox.** The environment is inherited,
+because `HOME`, `PATH`, `CARGO_HOME` and `RUSTUP_HOME` are what make the cargo theirs. An inherited
+`RUSTUP_TOOLCHAIN` naming a toolchain inside a checkout, or a home toolchain file that delegates to
+one, makes the rustup proxy run that checkout's cargo even from home; both are personal configuration
+that delegates trust to a repository, which an ordinary clone cannot establish, and the view says it
+runs "the cargo your environment selects", which is the claim and no more.
+
+**Nothing on the path starts git or a login shell.** Cargo is found with
+`binaries::locate_cached`, which reads the inherited PATH and then the login PATH only if the
+probe has already answered, and never starts the probe: a cold `binaries::locate` runs an
+interactive login shell whose rc files can reach the network. No answer is `Unproven`, "could not
+check", never "not installed". The window places an agent's paths from what it already holds rather
+than asking git for worktrees, and a graph file's HEAD is the one the window last observed. Its
+output is read through `binaries::run_bounded`, which stops reading one byte past the bound and
+kills the child, because cargo prints a member's `[package.metadata]` whole and a check after
+collecting bounds nothing. `only_the_cargo_arm_starts_a_process_and_nothing_here_writes` holds the
+module's text to one process and no write; it reads one file, so it is a tripwire rather than a proof
+that no helper starts anything.
+
 ## macOS integration is a table of levels, not a panel of switches
 
 The mockup's Settings has a macOS tab with four groups and nineteen switches; this build has two

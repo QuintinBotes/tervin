@@ -2346,6 +2346,25 @@ pub async fn review_attribution(
     .await
 }
 
+/// The code map, one source on a press (spec 053; `crate::code_map` says what each arm
+/// reads and runs). It takes no path: the project is the host's, as [`crate::work`]'s
+/// `role_list` takes it, so the webview cannot point it at another tree, and the answer
+/// names the root it read so the window can drop one for a project it has since left.
+/// Defined here rather than in `code_map.rs` because `generate_handler!` registers this
+/// module's and `work.rs`'s commands, and a third module of commands is a decision
+/// `ipc.registered.test.ts` asks to be made out loud; this one needed none.
+#[tauri::command]
+pub async fn code_map_read(
+    state: State<'_, Arc<AppState>>,
+    source: crate::code_map::CodeMapSource,
+) -> Result<crate::code_map::CodeMap> {
+    let root = state.project_root();
+    blocking(move || {
+        crate::code_map::read(source, &root).map_err(|e| CommandError::new("code_map", e))
+    })
+    .await
+}
+
 /// Runtime id → the name that runtime calls itself.
 pub fn runtime_display_names(
     registry: &agent_runtime::RuntimeRegistry,
