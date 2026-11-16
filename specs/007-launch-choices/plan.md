@@ -23,7 +23,8 @@ additive fields on values that cross IPC, and the interface that reads them.
    counts the three arms.
 5. (Round 1, 2026-11-15) The host checks a model and an effort against the runtime's current
    list at every launch door: the Board's preview and its submit, the composer's `thread_start`
-   and the handoff's launch. See "Round 1 amendments" under the review gate.
+   and the handoff's launch; a model the profile names passes without being listed (round 2).
+   See "Round 1 amendments" and "Round 2 amendments" under the review gate.
 
 No new crate, module, dependency, Tauri command, SQLite column or capability row. Every wire
 change is an added field on an existing command's payload, which is why one written review gate
@@ -198,6 +199,29 @@ them.
    reason and model-row note names a configured endpoint by `identify::origin_of`
    (`scheme://host[:port]`); reqwest's errors are rendered `without_url()`; the HTTP-status
    reason names the origin. What may be configured does not change.
+
+### Round 2 amendments (2026-11-16)
+
+Round 2 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round2.md`) on two
+points and ruled that neither needs an architectural change. `review-gate.md`'s "Round 2 findings
+and answers" maps each to one of these:
+
+1. **The display origin is the request parser's.** Amendment 6's `origin_of` split the string on
+   `/`, `?` and `#`, so `https://host\key\<secret>/v1` kept its path in the "origin" while the
+   request parser read the backslashes as path separators. `identify::display_origin` parses with
+   `reqwest::Url` (the `url` crate reqwest already uses; no dependency added) and prints the tuple
+   origin, `scheme://host[:port]`, or the constant "the configured address" when it cannot.
+   `origin_of`, `authority_of` (which names an unidentified endpoint's row) and `port_of` are
+   rebuilt on the same parse.
+2. **The withdrawal rule, stated exactly.** Revalidation refuses a model that has neither current
+   catalogue membership nor the retained profile's authorisation, and an effort the current
+   options do not give that model. A model the profile names survives its withdrawal from the
+   catalogue, and a test says so with a configured model.
+3. **The quoting comment is corrected, not only recorded.** T030 rewrites the comment at
+   `codex/runtime.rs:587-590` from Codex's upstream parser as read (not executed).
+4. **Both submit-time checks are held together.** 007's catalogue check and 008's retained-Plan
+   check both stay in `attempt_launch`, in that order; whichever of T009 and 008's T019 lands
+   second writes the test that drives both.
 
 What the reviewer was asked to attack in round 1:
 
