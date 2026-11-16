@@ -83,7 +83,33 @@ pub struct Normalizer {
     /// The type is carried because the completion does not repeat it, and an entry
     /// is removed when the finish is reported, so a repeat cannot report it twice.
     detached_subagents: HashMap<String, String>,
+    /// One record per subagent, keyed by the id the hook calls `agent_id` and the stream
+    /// calls `task_id`: the one key both carry (research R14). It is what lets the hook
+    /// and the stream describe one subagent without either saying it twice.
+    subagents: HashMap<String, SubagentRecord>,
+    /// The last time the agent tried to stop, and the transcript it named. An attempt and
+    /// not the end of a turn: another hook can keep the model working past it, so the
+    /// boundary is the `result` line.
+    pub stop_attempt: Option<(tervin_core::Timestamp, String)>,
     seq: u64,
+}
+
+/// One subagent as the hook and the stream together describe it (review-gate D5).
+///
+/// `started` is the record existing; `finished` is terminal, and nothing about a finished
+/// subagent is reported again.
+#[derive(Debug, Clone)]
+struct SubagentRecord {
+    /// The id the timeline already knows it by: the stream's `tool_use_id` when the stream
+    /// announced it, the hook's `agent_id` when the hook did. Every later event about it
+    /// carries this one, because the Thread panel draws a live subagent per id.
+    timeline_id: String,
+    /// The `Agent` call that launched it, once a stream line has said.
+    tool_use_id: Option<String>,
+    /// The `SubagentStop` hook's input. An attempt to stop that another hook can refuse,
+    /// kept for the finish's raw because it names the subagent's own transcript.
+    stop: Option<Value>,
+    finished: bool,
 }
 
 /// What is known about a running subagent, carried so its end can be reported.
@@ -136,6 +162,8 @@ impl Normalizer {
             hook_runs: Vec::new(),
             subagent: None,
             detached_subagents: HashMap::new(),
+            subagents: HashMap::new(),
+            stop_attempt: None,
             seq: 0,
         }
     }
@@ -189,6 +217,85 @@ impl Normalizer {
             self.state = next;
             out.push(self.event(next.label(), EventPayload::ThreadState { state: next }));
         }
+    }
+
+    /// Consume one hook input Tervin's server observed and did not answer: a subagent
+    /// starting or stopping, the agent stopping, or an event Tervin did not register.
+    ///
+    /// The same state machine as [`Normalizer::ingest`], because the hook and the stream
+    /// describe the same subagents and only one place may decide what has been said about
+    /// each (review-gate D5).
+    pub fn hook_event(&mut self, payload: &Value) -> Vec<TervinEvent> {
+        let mut out = Vec::new();
+        let text = |key: &str| {
+            payload
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let event = text("hook_event_name");
+        let agent_id = text("agent_id");
+        match event.as_str() {
+            // Started once, by whichever of the hook and `task_started` arrives first;
+            // the other only fills in the record.
+            "SubagentStart" if !agent_id.is_empty() => {
+                if self.subagents.contains_key(&agent_id) {
+                    return out;
+                }
+                self.subagents.insert(
+                    agent_id.clone(),
+                    SubagentRecord {
+                        timeline_id: agent_id.clone(),
+                        tool_use_id: None,
+                        stop: None,
+                        finished: false,
+                    },
+                );
+                let subagent_type = Some(text("agent_type"))
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| "subagent".to_string());
+                let raw = self.stash_raw(payload);
+                out.push(
+                    self.event(
+                        format!("{subagent_type} started"),
+                        EventPayload::SubagentProgress {
+                            tool_use_id: agent_id,
+                            subagent_type,
+                            description: String::new(),
+                            tool_uses: 0,
+                            total_tokens: 0,
+                            elapsed_ms: 0,
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+            // An attempt, never a finish: kept on the record and nothing said.
+            "SubagentStop" if self.subagents.contains_key(&agent_id) => {
+                if let Some(record) = self.subagents.get_mut(&agent_id) {
+                    record.stop = Some(payload.clone());
+                }
+            }
+            "Stop" => {
+                self.stop_attempt = Some((tervin_core::now(), text("transcript_path")));
+            }
+            // A stop for a subagent nothing started, a start with no key, or an event
+            // Tervin did not register: kept whole, and not guessed at.
+            _ => {
+                let raw = self.stash_raw(payload);
+                out.push(
+                    self.event(
+                        format!("Hook: {event}"),
+                        EventPayload::RuntimeUnclassified {
+                            source_type: format!("hook/{event}"),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+        }
+        out
     }
 
     /// Consume one parsed JSON line.
@@ -380,6 +487,7 @@ impl Normalizer {
                 };
 
                 let tool_use_id = text("tool_use_id");
+                let task_id = text("task_id");
                 let subagent_type = {
                     let t = text("subagent_type");
                     if t.is_empty() {
@@ -389,6 +497,25 @@ impl Normalizer {
                     }
                 };
                 let description = text("description");
+
+                // The hook announced it first: the stream fills in the launching call and
+                // says nothing a second time.
+                if let Some(record) = self.subagents.get_mut(&task_id) {
+                    record.tool_use_id = Some(tool_use_id.clone());
+                    self.detached_subagents.insert(tool_use_id, subagent_type);
+                    return;
+                }
+                if !task_id.is_empty() {
+                    self.subagents.insert(
+                        task_id,
+                        SubagentRecord {
+                            timeline_id: tool_use_id.clone(),
+                            tool_use_id: Some(tool_use_id.clone()),
+                            stop: None,
+                            finished: false,
+                        },
+                    );
+                }
 
                 // Recorded as detached rather than seeded into `self.subagent`, and
                 // the difference is a false claim. `self.subagent` is what the parent
@@ -427,6 +554,27 @@ impl Normalizer {
             // here — what it is, what it is doing, how much it has done — and all of
             // it used to be discarded as unclassified, which is why a Thread running
             // a subagent looked like a Thread that had stopped.
+            // A report about a subagent that has finished would put it back on the Thread
+            // panel as working. Kept, and not reported.
+            "task_progress"
+                if value
+                    .get("task_id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| self.subagents.get(id))
+                    .is_some_and(|r| r.finished) =>
+            {
+                let raw = self.stash_raw(value);
+                out.push(
+                    self.event(
+                        format!("Runtime: {subtype}"),
+                        EventPayload::RuntimeUnclassified {
+                            source_type: format!("system/{subtype}"),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
+
             "task_progress" => {
                 let raw = self.stash_raw(value);
                 let text = |key: &str| {
@@ -457,6 +605,15 @@ impl Normalizer {
                 let tool_uses = num("tool_uses");
                 let total_tokens = num("total_tokens");
                 let elapsed_ms = num("duration_ms");
+                let timeline_id = match self.subagents.get_mut(&text("task_id")) {
+                    Some(record) => {
+                        record
+                            .tool_use_id
+                            .get_or_insert_with(|| tool_use_id.clone());
+                        record.timeline_id.clone()
+                    }
+                    None => tool_use_id.clone(),
+                };
 
                 self.subagent = Some(SubagentRun {
                     tool_use_id: tool_use_id.clone(),
@@ -475,7 +632,7 @@ impl Normalizer {
                     self.event(
                         summary,
                         EventPayload::SubagentProgress {
-                            tool_use_id,
+                            tool_use_id: timeline_id,
                             subagent_type,
                             description,
                             tool_uses,
@@ -509,7 +666,25 @@ impl Normalizer {
                         .and_then(Value::as_str)
                         .is_some_and(|id| self.detached_subagents.contains_key(id)) =>
             {
-                let raw = self.stash_raw(value);
+                let record = value
+                    .get("task_id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| self.subagents.get_mut(id));
+                let (timeline_id, stop) = match record {
+                    Some(record) => {
+                        record.finished = true;
+                        (Some(record.timeline_id.clone()), record.stop.take())
+                    }
+                    None => (None, None),
+                };
+                // The stream's line, and beside it the subagent's own stop, which names its
+                // transcript. Both verbatim.
+                let raw = match stop {
+                    Some(stop) => {
+                        self.stash_raw(&serde_json::json!({ "line": value, "subagent_stop": stop }))
+                    }
+                    None => self.stash_raw(value),
+                };
                 #[allow(
                     clippy::expect_used,
                     reason = "both lookups are the match guard immediately above"
@@ -559,7 +734,7 @@ impl Normalizer {
                             "{subagent_type} finished · {tool_uses} tools · {total_tokens} tokens"
                         ),
                         EventPayload::SubagentFinished {
-                            tool_use_id,
+                            tool_use_id: timeline_id.unwrap_or(tool_use_id),
                             subagent_type,
                             tool_uses,
                             total_tokens,
@@ -1126,19 +1301,32 @@ impl Normalizer {
                 // same id cannot report the subagent finishing twice.
                 #[allow(clippy::expect_used, reason = "the `is_some_and` guard is one line up")]
                 let run = self.subagent.take().expect("checked just above");
-                out.push(self.event(
-                    format!(
-                        "{} finished · {} tools · {} tokens",
-                        run.subagent_type, run.tool_uses, run.total_tokens
+                let record = self
+                    .subagents
+                    .values_mut()
+                    .find(|r| r.tool_use_id.as_deref() == Some(id.as_str()));
+                let (timeline_id, already) = match record {
+                    Some(record) => (
+                        record.timeline_id.clone(),
+                        std::mem::replace(&mut record.finished, true),
                     ),
-                    EventPayload::SubagentFinished {
-                        tool_use_id: run.tool_use_id,
-                        subagent_type: run.subagent_type,
-                        tool_uses: run.tool_uses,
-                        total_tokens: run.total_tokens,
-                        elapsed_ms: run.elapsed_ms,
-                    },
-                ));
+                    None => (run.tool_use_id.clone(), false),
+                };
+                if !already {
+                    out.push(self.event(
+                        format!(
+                            "{} finished · {} tools · {} tokens",
+                            run.subagent_type, run.tool_uses, run.total_tokens
+                        ),
+                        EventPayload::SubagentFinished {
+                            tool_use_id: timeline_id,
+                            subagent_type: run.subagent_type,
+                            tool_uses: run.tool_uses,
+                            total_tokens: run.total_tokens,
+                            elapsed_ms: run.elapsed_ms,
+                        },
+                    ));
+                }
             }
 
             match name.as_str() {
@@ -2954,6 +3142,201 @@ mod tests {
             "and it is still kept rather than dropped: {:?}",
             kinds(&again)
         );
+    }
+
+    /// One line of the session T001b recorded with Tervin's hooks beside the stream:
+    /// a worktree-isolated subagent launched, reporting once, stopping and completing
+    /// (research R14). The hook stdin for the same subagent is in `claude-hooks/`.
+    fn recorded_line(subtype: &str) -> serde_json::Value {
+        include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v["subtype"] == subtype)
+            .unwrap_or_else(|| panic!("no recorded {subtype}"))
+    }
+
+    fn recorded_hook(event: &str) -> serde_json::Value {
+        let text = match event {
+            "SubagentStart" => include_str!("../../tests/fixtures/claude-hooks/SubagentStart.json"),
+            "SubagentStop" => include_str!("../../tests/fixtures/claude-hooks/SubagentStop.json"),
+            "Stop" => include_str!("../../tests/fixtures/claude-hooks/Stop.json"),
+            "SessionStart" => include_str!("../../tests/fixtures/claude-hooks/SessionStart.json"),
+            other => panic!("no recorded {other}"),
+        };
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// The `tool_use_id` of every subagent event, in order: the key the Thread panel
+    /// draws a live subagent by, so one subagent has to be one id.
+    fn subagent_ids(events: &[TervinEvent]) -> Vec<(&'static str, String)> {
+        events
+            .iter()
+            .filter_map(|e| match &e.payload {
+                EventPayload::SubagentProgress { tool_use_id, .. } => {
+                    Some(("subagent.progress", tool_use_id.clone()))
+                }
+                EventPayload::SubagentFinished { tool_use_id, .. } => {
+                    Some(("subagent.finished", tool_use_id.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_subagent_is_started_once_whichever_source_arrives_first() {
+        // The hook's `agent_id` is the stream's `task_id` (research R14), which is the one
+        // key both carry; the two arrive on different channels and either can be first.
+        let tool_use_id = recorded_line("task_started")["tool_use_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let agent_id = recorded_hook("SubagentStart")["agent_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(recorded_line("task_started")["task_id"], agent_id.as_str());
+        assert_ne!(
+            tool_use_id, agent_id,
+            "the key is not the launching call's id"
+        );
+
+        for hook_first in [false, true] {
+            let mut n = normalizer();
+            let mut all = Vec::new();
+            if hook_first {
+                all.extend(n.hook_event(&recorded_hook("SubagentStart")));
+                all.extend(n.ingest(&recorded_line("task_started")));
+            } else {
+                all.extend(n.ingest(&recorded_line("task_started")));
+                all.extend(n.hook_event(&recorded_hook("SubagentStart")));
+            }
+            all.extend(n.ingest(&recorded_line("task_progress")));
+            all.extend(n.ingest(&recorded_line("task_notification")));
+
+            let first = if hook_first { &agent_id } else { &tool_use_id };
+            assert_eq!(
+                subagent_ids(&all),
+                [
+                    ("subagent.progress", first.clone()),
+                    ("subagent.progress", first.clone()),
+                    ("subagent.finished", first.clone()),
+                ],
+                "hook first: {hook_first}; one start, one report, one finish, one id"
+            );
+        }
+    }
+
+    #[test]
+    fn a_subagent_stop_is_not_a_finish() {
+        // `SubagentStop` fires when a subagent tries to stop, and another hook can send it
+        // back to work (research R13), so it is an attempt and never the end.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("task_started"));
+        let stopped = n.hook_event(&recorded_hook("SubagentStop"));
+        assert!(stopped.is_empty(), "{:?}", kinds(&stopped));
+    }
+
+    #[test]
+    fn a_subagent_finishes_once_from_its_completion_with_the_transcript_in_raw() {
+        let mut n = normalizer();
+        n.ingest(&recorded_line("task_started"));
+        n.hook_event(&recorded_hook("SubagentStop"));
+        let finished = n.ingest(&recorded_line("task_notification"));
+        let finish = finished
+            .iter()
+            .find(|e| e.kind() == "subagent.finished")
+            .expect("the completion is the finish");
+        let pointer = &finish.raw.as_ref().expect("a finish keeps its raw").pointer;
+        let body = &n
+            .raw_sink
+            .iter()
+            .find(|(p, _)| p == pointer)
+            .expect("the raw was stashed")
+            .1;
+        let transcript = recorded_hook("SubagentStop")["agent_transcript_path"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(body.contains(&transcript), "{body}");
+        assert!(
+            body.contains("\"task_notification\""),
+            "the stream's own line is kept: {body}"
+        );
+
+        let again = n.ingest(&recorded_line("task_notification"));
+        assert!(!again.iter().any(|e| e.kind() == "subagent.finished"));
+    }
+
+    #[test]
+    fn counts_arriving_after_the_start_update_it_and_nothing_after_the_finish_does() {
+        let agent_id = recorded_hook("SubagentStart")["agent_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mut n = normalizer();
+        n.hook_event(&recorded_hook("SubagentStart"));
+        let report = n.ingest(&recorded_line("task_progress"));
+        match &report
+            .iter()
+            .find(|e| e.kind() == "subagent.progress")
+            .expect("a report after the start is still news")
+            .payload
+        {
+            EventPayload::SubagentProgress {
+                tool_use_id,
+                tool_uses,
+                ..
+            } => {
+                assert_eq!(tool_use_id, &agent_id, "the id the timeline already knows");
+                assert_eq!(*tool_uses, 1);
+            }
+            other => panic!("got {other:?}"),
+        }
+        n.ingest(&recorded_line("task_started"));
+        n.ingest(&recorded_line("task_notification"));
+
+        // A report after the finish would put a finished subagent back on the panel.
+        let late = n.ingest(&recorded_line("task_progress"));
+        assert!(subagent_ids(&late).is_empty(), "{:?}", kinds(&late));
+        assert!(
+            late.iter().any(|e| e.kind() == "runtime.unclassified"),
+            "kept rather than dropped: {:?}",
+            kinds(&late)
+        );
+    }
+
+    #[test]
+    fn a_stop_for_an_unknown_subagent_stays_unclassified() {
+        let mut n = normalizer();
+        let events = n.hook_event(&recorded_hook("SubagentStop"));
+        assert_eq!(kinds(&events), ["runtime.unclassified"]);
+        assert!(events[0].raw.is_some(), "the payload is kept");
+    }
+
+    #[test]
+    fn a_stop_is_an_attempt_and_the_turn_ends_at_the_result_line() {
+        // Another hook can keep the model working past its own stop (research R13), so
+        // the boundary a reader can rely on is the `result` line, never this.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("init"));
+        let state = n.state();
+        let events = n.hook_event(&recorded_hook("Stop"));
+        assert!(events.is_empty(), "{:?}", kinds(&events));
+        assert_eq!(n.state(), state);
+        let (_, transcript) = n.stop_attempt.clone().expect("the attempt is recorded");
+        assert_eq!(
+            transcript,
+            recorded_hook("Stop")["transcript_path"].as_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn a_hook_event_tervin_did_not_register_is_kept_unclassified() {
+        let mut n = normalizer();
+        let events = n.hook_event(&recorded_hook("SessionStart"));
+        assert_eq!(kinds(&events), ["runtime.unclassified"]);
+        assert!(events[0].raw.is_some());
     }
 
     #[test]

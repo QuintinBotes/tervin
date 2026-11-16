@@ -152,7 +152,9 @@ pub const CONTAINER_GATE_NOTE: &str =
 
 /// Shared state between the session handle and its reader task.
 struct Shared {
-    normalizer: Mutex<Normalizer>,
+    /// Shared with the hook gate's observer, because the hook and the stream describe the
+    /// same subagents and one state machine decides what has been said about each.
+    normalizer: Arc<Mutex<Normalizer>>,
     metadata: Mutex<SessionMetadata>,
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
     /// Set once an inbound `can_use_tool` request is genuinely observed.
@@ -356,6 +358,7 @@ impl ClaudeCodeRuntime {
         &self,
         config: &LaunchConfig,
         events: mpsc::UnboundedSender<TervinEvent>,
+        observe: hooks::EventObserver,
         fails_closed: bool,
         registered: &'static [&'static str],
     ) -> (Option<hooks::HookGate>, Vec<String>) {
@@ -393,7 +396,8 @@ impl ClaudeCodeRuntime {
                     {
                         let _ = events.send(event);
                     }
-                })),
+                }))
+                .observing_events(observe),
         );
         let dir = tervin_core::paths::runtime_dir();
 
@@ -489,6 +493,44 @@ impl ClaudeCodeRuntime {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
         let (raw_tx, raw_rx) = mpsc::unbounded_channel();
 
+        // The normalizer comes before the gate too, because the gate hands it what the
+        // hook observes: a subagent the hook announces and the one the stream announces
+        // are one record, and only one place may say it started.
+        let identity = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
+        let mut normalizer = Normalizer::new(
+            config.thread_id.clone(),
+            identity,
+            config.cwd.clone(),
+            config.project_name(),
+        );
+        // So a sign-in message can name which account failed. Taken from the launch
+        // environment, which is what actually decides, rather than from the profile
+        // name, which is only a label.
+        normalizer.set_account_hint(account_hint(&config));
+        // Same source and the same reason: the profile's environment decides which
+        // config directory this launch uses, and the plans directory hangs off it.
+        normalizer.set_plans_dir(plans_dir(&config));
+        let normalizer = Arc::new(Mutex::new(normalizer));
+        let observe: hooks::EventObserver = {
+            let normalizer = normalizer.clone();
+            let events = events_tx.clone();
+            let raws = raw_tx.clone();
+            Box::new(move |payload| {
+                let (out, stashed) = {
+                    let mut n = normalizer.lock();
+                    let out = n.hook_event(payload);
+                    (out, std::mem::take(&mut n.raw_sink))
+                };
+                // Raw first, so nothing reads an event whose payload has not been handed on.
+                for raw in stashed {
+                    let _ = raws.send(raw);
+                }
+                for event in out {
+                    let _ = events.send(event);
+                }
+            })
+        };
+
         let binary = self.binary_for(&config);
         // Spawn the resolved absolute path. A `.app` launched from Finder has
         // launchd's PATH, which contains no Homebrew, npm-global or Nix directory,
@@ -518,6 +560,7 @@ impl ClaudeCodeRuntime {
             self.start_gate(
                 &config,
                 events_tx.clone(),
+                observe,
                 fails_closed,
                 hooks::registered_events(version.as_deref()),
             )
@@ -578,23 +621,8 @@ impl ClaudeCodeRuntime {
             .take()
             .ok_or_else(|| RuntimeError::Protocol("child stderr was not piped".to_string()))?;
 
-        let identity = AgentIdentity::new("claude-code", "Claude Code", Tier::Structured);
-        let mut normalizer = Normalizer::new(
-            config.thread_id.clone(),
-            identity,
-            config.cwd.clone(),
-            config.project_name(),
-        );
-        // So a sign-in message can name which account failed. Taken from the launch
-        // environment, which is what actually decides, rather than from the profile
-        // name, which is only a label.
-        normalizer.set_account_hint(account_hint(&config));
-        // Same source and the same reason: the profile's environment decides which
-        // config directory this launch uses, and the plans directory hangs off it.
-        normalizer.set_plans_dir(plans_dir(&config));
-
         let shared = Arc::new(Shared {
-            normalizer: Mutex::new(normalizer),
+            normalizer,
             metadata: Mutex::new(SessionMetadata::default()),
             diagnostics: Mutex::new(Vec::new()),
             bridge_confirmed: AtomicBool::new(false),
@@ -1741,7 +1769,13 @@ cat > /dev/null
         let rt = ClaudeCodeRuntime::new();
         let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
-            .start_gate(&config(), tx, false, hooks::REGISTERED_EVENTS)
+            .start_gate(
+                &config(),
+                tx,
+                Box::new(|_| {}),
+                false,
+                hooks::REGISTERED_EVENTS,
+            )
             .await;
         assert!(gate.is_none());
         assert!(
@@ -1767,7 +1801,13 @@ cat > /dev/null
         };
         let (tx, _rx) = mpsc::unbounded_channel();
         let (gate, notes) = rt
-            .start_gate(&config(), tx, false, hooks::REGISTERED_EVENTS)
+            .start_gate(
+                &config(),
+                tx,
+                Box::new(|_| {}),
+                false,
+                hooks::REGISTERED_EVENTS,
+            )
             .await;
         assert!(gate.is_none());
         assert!(

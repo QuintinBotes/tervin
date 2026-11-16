@@ -1557,6 +1557,110 @@ mod tests {
         }
     }
 
+    /// One subagent through the real adapter, with Tervin's hooks registered.
+    ///
+    /// The hook and the stream both announce it, on two channels and in either order, so
+    /// what is under test is the one record between them: one start, one finish, one id
+    /// the Thread panel can draw it by. Costs a short turn: `TERVIN_LIVE_CLAUDE=1 cargo
+    /// test -p agent-runtime --lib -- --nocapture a_subagent_is_started_once_and_finished_once`.
+    #[tokio::test]
+    async fn a_subagent_is_started_once_and_finished_once() {
+        use crate::runtime::AgentRuntime;
+        if std::env::var("TERVIN_LIVE_CLAUDE").is_err() {
+            return;
+        }
+        struct Allows;
+        #[async_trait::async_trait]
+        impl PermissionArbiter for Allows {
+            async fn decide(&self, _: ArbiterRequest<'_>) -> ArbiterDecision {
+                ArbiterDecision::Allow
+            }
+        }
+        let project = tempfile::tempdir().unwrap();
+        let runtime = super::super::ClaudeCodeRuntime::new()
+            .with_arbiter(Arc::new(Allows))
+            .with_executable(std::env::current_exe().expect("no test binary"));
+        let mut config =
+            crate::runtime::LaunchConfig::new(ThreadId::new(), project.path().to_string_lossy());
+        config.model = Some("haiku".into());
+        // So nothing but Tervin's file registers a hook in this run.
+        config.extra_args = ["--setting-sources", "project", "--strict-mcp-config"]
+            .map(String::from)
+            .to_vec();
+        let mut launched = runtime
+            .launch(config)
+            .await
+            .expect("could not launch claude");
+        launched
+            .session
+            .send_input(
+                "Use the Agent tool once, with subagent_type general-purpose and the prompt \
+                 'Reply with the single word done.', wait for it to finish, then reply with \
+                 the single word: finished."
+                    .into(),
+                Vec::new(),
+            )
+            .await
+            .expect("could not send the prompt");
+
+        // Until a turn completes after the subagent has: the parent's first turn can end
+        // while a backgrounded subagent is still running (research R14).
+        let mut events: Vec<tervin_core::TervinEvent> = Vec::new();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+        while let Ok(Some(event)) = tokio::time::timeout_at(deadline, launched.events.recv()).await
+        {
+            let done = event.kind() == "thread.completed"
+                && events.iter().any(|e| e.kind() == "subagent.finished");
+            events.push(event);
+            if done {
+                break;
+            }
+        }
+        let meta = launched.session.session_metadata();
+        let _ = launched.session.shutdown().await;
+        for event in &events {
+            eprintln!("{} · {}", event.kind(), event.summary);
+        }
+        if events.iter().any(|e| e.summary.contains("OAuth")) {
+            panic!("this account is not signed in; the subagent could not be run");
+        }
+
+        let mut ids = BTreeSet::new();
+        let (mut starts, mut finishes) = (0, 0);
+        for event in &events {
+            match &event.payload {
+                tervin_core::EventPayload::SubagentProgress {
+                    tool_use_id,
+                    tool_uses: 0,
+                    total_tokens: 0,
+                    ..
+                } => {
+                    starts += 1;
+                    ids.insert(tool_use_id.clone());
+                }
+                tervin_core::EventPayload::SubagentProgress { tool_use_id, .. } => {
+                    ids.insert(tool_use_id.clone());
+                }
+                tervin_core::EventPayload::SubagentFinished { tool_use_id, .. } => {
+                    finishes += 1;
+                    ids.insert(tool_use_id.clone());
+                }
+                _ => {}
+            }
+        }
+        assert_eq!((starts, finishes), (1, 1), "one subagent: {ids:?}");
+        assert_eq!(ids.len(), 1, "one subagent is one id: {ids:?}");
+        let start_fired = meta
+            .tervin_hook_events
+            .iter()
+            .any(|e| e.event == "SubagentStart" && e.fired);
+        assert!(
+            start_fired,
+            "the hook route was not in play: {:?}",
+            meta.tervin_hook_events
+        );
+    }
+
     /// An arbiter that answers across an await point.
     ///
     /// The await matters. `ArbiterHandler` used to bridge async to sync with
