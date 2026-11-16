@@ -725,6 +725,27 @@ an edit replaces the profile list while Tervin runs. A file that does not parse 
 and the profiles already loaded stay in use — a half-typed line never costs you your
 configuration.
 
+### `tervin mcp`, the other direction
+
+An agent that has `tervin mcp` configured as an MCP server can read what has run on this
+machine and check that the Ledger's seals still agree. It is off until you switch it on in
+Settings › Bridge, by its own switch and not external control's.
+
+The switch is read for every request, not once when the client starts the process, and a
+switch that cannot be read counts as off. While it is off, a request Tervin answers when it
+is on (`initialize`, `ping`, `tools/list`, `server/discover`, `tools/call`) gets Tervin's
+switched-off error, code 1001 with `"switchedOff": true` in its data; a notification gets no
+reply; and a request at a protocol revision Tervin does not speak, or for a method it does
+not implement, gets the same error it gets when the switch is on. None of them reaches a
+tool, and none is recorded: no Ledger row, and not the client's version. A client may keep
+a tool list it already holds, because nothing in Tervin can erase another program's copy,
+but every call it makes with that list is refused. A call already admitted when you switch
+off is not cancelled.
+
+A request line longer than 1 MiB is answered once, as an invalid request, and ends the
+session, because the rest of that line was never read. A line that is not UTF-8 is answered
+as a parse error, and the session carries on.
+
 ## Handing work between agents
 
 **Hand off** on a Thread turns its recorded work into a briefing another agent can
