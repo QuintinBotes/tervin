@@ -462,7 +462,7 @@ export const STRINGS = {
   "ledger.seal.why.unsealable":
     "One row holds the byte the seal separates fields with, so nothing can say whether it was changed.",
 
-  "ledger.intact.empty": "Nothing has run yet. An empty ledger is intact.",
+  "ledger.intact.empty": "No rows are present. An empty ledger is intact.",
   "ledger.intact.walked":
     "{n, plural, one {Walked # run. Its seal matches.} other {Walked all # runs. Every seal matches the row before it.}}",
   "ledger.broken":
@@ -1847,7 +1847,7 @@ export const STRINGS = {
   "settings.retention.route":
     "Closes Settings and opens History, where the window is set beside the transcripts it prunes.",
   "settings.seal.hint":
-    "Walks every row from the first and names the first that does not agree. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
+    "Names the first row that disagrees with the one before it. Rows removed from the end are not detected. Tamper-evident, not signed: anything that can write this database can also reseal every row in it.",
   "settings.seal.unread": "The walk did not finish: {reason}. Nothing about the seal changed.",
   "settings.export.hint":
     "No route exports the ledger as a whole; one trace can be copied as Markdown in Runs. The seal is tamper-evident, and proof is the one word it may not be described with.",

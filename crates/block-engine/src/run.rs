@@ -33,10 +33,11 @@
 //! names the first row that does not agree.
 //!
 //! **What this is not.** It is *tamper-evident*, not tamper-proof, and it is not signed.
-//! Anyone who can write the database can also recompute the whole chain — the seal proves
-//! that the file has not been edited by something that did not know how, which is the
-//! realistic threat for a local file, and it proves nothing against a determined local
-//! attacker. Signing would need somewhere to keep a key, and there is nowhere honest to
+//! Anyone who can write the database can also recompute the whole chain. An intact result
+//! means every row present agrees with the one before it, so an edit inside the chain by
+//! something that did not recompute it is named; rows removed from the end are not
+//! detected, since a ledger cut at its tail is a shorter chain that agrees with itself; and
+//! it proves nothing against a determined local attacker. Signing would need somewhere to keep a key, and there is nowhere honest to
 //! put one in an application that is deliberately unsigned. Nothing in Tervin may
 //! describe an export from here as signed until that changes.
 

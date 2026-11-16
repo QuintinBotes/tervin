@@ -1742,9 +1742,12 @@ records its own completed attempt, as described above. A refusal is
 `runs`, defending the chain against Tervin's own future code. They are not a security boundary and
 must never be described as one: anything that can write the file can drop them.
 
-**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means the file has
-not been edited by something that did not know how, and proves nothing against a determined local
-attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
+**Tamper-evident, not signed, and the distinction is load-bearing.** An intact result means every row
+present agrees with the one before it, so an edit inside the chain by something that did not
+recompute it is named. Verification walks the rows that are present: rows removed from the end are
+not detected, and a ledger cut at its tail verifies as a shorter, intact one
+(`a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one`). It proves nothing against a determined
+local attacker who can recompute the whole chain. Signing needs somewhere to keep a key, and there is
 nowhere honest to put one in an application that ships unsigned, which `SECURITY.md` explains.
 
 ### A trace joins only identities the Run records

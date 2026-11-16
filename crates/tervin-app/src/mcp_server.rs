@@ -209,10 +209,12 @@ pub fn tools() -> Value {
         {
             "name": "tervin_verify_ledger",
             "description":
-                "Check that the ledger's seals still agree. Tamper-evident, not signed: \
-                 anything that can write Tervin's database can also recompute the chain, \
-                 so an intact result means the file has not been edited by something that \
-                 did not know how. It is not proof against a determined local attacker.",
+                "Check that the ledger's seals still agree. It walks the rows present and \
+                 checks each against the one before it. Rows removed from the end are not \
+                 detected: a ledger cut at its tail verifies as a shorter, intact one. \
+                 Tamper-evident, not signed: anything that can write Tervin's database can \
+                 also recompute the chain. It is not proof against a determined local \
+                 attacker.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }
     ])
@@ -290,8 +292,9 @@ pub fn call_tool(store: &Store, name: &str, arguments: &Value) -> Answer {
             let said = match store.verify_ledger() {
                 Ok(block_engine::run::Verification::Intact { checked }) => format!(
                     "Intact. {checked} row(s) checked; every seal agrees with the row \
-                     before it. Tamper-evident, not signed: anything that can write \
-                     Tervin's database can also recompute the chain."
+                     before it. Rows removed from the end are not detected: a ledger cut at \
+                     its tail verifies as a shorter, intact one. Tamper-evident, not signed: \
+                     anything that can write Tervin's database can also recompute the chain."
                 ),
                 Ok(block_engine::run::Verification::Broken {
                     checked,
@@ -946,6 +949,38 @@ mod tests {
             !body.to_lowercase().contains("proof against a determined") || body.contains("not")
         );
         assert!(!body.contains("guarantee"));
+    }
+
+    #[test]
+    fn verifying_the_ledger_over_the_protocol_says_rows_removed_from_the_end_are_not_detected() {
+        // An agent repeats "Intact." as "complete". Verification walks the rows present, so
+        // a ledger cut at its tail answers intact too, and both the answer and the tool's
+        // own description have to say so rather than imply the opposite.
+        let (store, _dir) = store();
+        ran(&store, "ls", Outcome::Ok, Gate::Ungated);
+        let answer = call_tool(&store, "tervin_verify_ledger", &json!({}));
+        let body = answer.result["content"][0]["text"].as_str().unwrap();
+        assert!(
+            body.contains("Rows removed from the end are not detected"),
+            "{body}"
+        );
+
+        let listed = tools();
+        let described = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "tervin_verify_ledger")
+            .and_then(|tool| tool["description"].as_str())
+            .unwrap();
+        assert!(
+            described.contains("Rows removed from the end are not detected"),
+            "{described}"
+        );
+        assert!(
+            !described.contains("did not know how"),
+            "the description still says an intact result rules out an edit: {described}"
+        );
     }
 
     #[test]

@@ -3151,6 +3151,29 @@ mod ledger_tests {
     }
 
     #[test]
+    fn a_ledger_cut_at_its_tail_verifies_as_a_shorter_intact_one() {
+        // What verification cannot detect, pinned so every sentence that says so cites
+        // this rather than reasoning: it walks the rows present, and a chain cut at its
+        // tail is a shorter chain that still agrees with itself. Removing rows needs no
+        // knowledge of the seal, only the trigger dropped, which anything that can write
+        // the file can do — here a second connection, as something other than Tervin would.
+        let (store, dir) = store();
+        for i in 0..50 {
+            store.append_run(&run(&format!("echo {i}"))).unwrap();
+        }
+        let other = Connection::open(dir.path().join("workspace.sqlite3")).unwrap();
+        other
+            .execute_batch("DROP TRIGGER runs_refuse_delete; DELETE FROM runs WHERE seq > 40;")
+            .unwrap();
+        drop(other);
+
+        assert_eq!(
+            store.verify_ledger().unwrap(),
+            Verification::Intact { checked: 40 }
+        );
+    }
+
+    #[test]
     fn a_row_edited_behind_the_stores_back_is_named_when_the_ledger_is_checked() {
         // The threat the seal is actually for: something that is not Tervin editing the
         // file. The triggers are dropped first, because an attacker with write access can

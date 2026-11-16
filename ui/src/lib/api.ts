@@ -1744,8 +1744,9 @@ export const ledgerRecent = (limit?: number) =>
  * **Tamper-evident, not signed.** Nothing built on this may call the result a signature
  * or describe the ledger as proof against a determined local attacker: anything that can
  * write the database can recompute the whole chain. What an intact result means is that
- * the file has not been edited by something that did not know how — the realistic threat
- * to a local file, and a real thing to be able to say.
+ * every row present agrees with the one before it, so an edit inside the chain by something
+ * that did not recompute it is named. Rows removed from the end are not detected: a ledger
+ * cut at its tail verifies as a shorter, intact one.
  */
 export const ledgerVerify = () => invoke<LedgerVerification>("ledger_verify");
 
