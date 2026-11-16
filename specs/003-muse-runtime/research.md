@@ -438,3 +438,33 @@ What it does not settle:
 | The modes `muse acp` offers, the one a session starts in, and whether it asks through `session/request_permission` | ACP `session/new` and a real model turn | Q5 |
 | `sandboxAvailability` outside a wrapper | a host run with the network reachable | spec 008 |
 | The exit-code table | Muse's own documentation, or a host made to fail each way | T005 |
+| Whether `muse serve --provider echo`, run without the network denied, attempts a connection or starts anything from the person's Muse configuration | a host run with the network reachable and its connections and children watched | T023 (review round 1) |
+| What happens to a timed question's countdown when `userInput/engaged` arrives after the prompt was drawn but before the person acted | a timed `userInput/request` from a real turn | T032 |
+
+## R8. Three schema reads for the round 1 amendments
+
+**Read**: 2026-11-16, after review round 1. The schema was exported again as in R5, under the
+same network-denying seatbelt profile as R6, into an empty scratch directory; the SHA-256 of
+`msp.schema.json` was `70c917598a6df13762572ad15ab15d3380b11de93432ea16bcdcb6019dcaa110`, the same
+file R5 read. Read as data; nothing else was run.
+
+- **`ApprovalSubject`** (`$defs.ApprovalSubject`): `access` is "`read` or `write` for
+  `fileAccess`, `control` for `process`. Absent for other kinds." There is no delete access.
+  `path` is, "for `fileAccess`, the path the tool asked to access, normalized by the host
+  (workspace-relative inside the workspace)", and for `unixSocket` "the exact resolved socket
+  path". `host`, `port` and `protocol` are `network`'s; `target` is `process`'s; `holder` (the
+  session holding the Computer Use lock) is `computerUseTakeover`'s; `toolName` is present for
+  every kind except `shell`; `command` is "Present when `kind` is `shell`" and is not in
+  `required`, which holds `kind` alone.
+- **A timed question**: `UserInputRequestParams.autoResolutionMs` is "the auto-resolution time
+  per question ... a prompt nobody engages with settles as `timedOut` after this value times the
+  number of questions." The settlement is the notification `userInput/settled`
+  (`UserInputSettledParams`): `outcome`, `answers` ("empty for every other outcome" than
+  `answered` and `interrupted`), and `decidedByCommandId`, "`null` when no command did, for
+  example after a timeout". `UserInputOutcome` is open: `answered`, `cancelled`, `interrupted`,
+  `clarified`, `timedOut`, `aborted`, "More values may be added". A late answer is refused `-32056
+  userInputAlreadySettled`, and `UserInputSettlementSummary` is the "Winning terminal returned to
+  a late user-input command".
+- **`userInput/engaged`** (`UserInputEngagedParams`): "a fire-and-forget engagement note — the
+  user started interacting with a timed prompt, so the host disarms that prompt's
+  auto-resolution countdown. No result, no errors, no `commandId`, no ledger row."
