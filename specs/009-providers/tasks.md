@@ -544,7 +544,7 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
 
 ## Phase 6: Documents and gates
 
-- [ ] T020 Documents. `SECURITY.md:600-609`: the no-Keychain paragraph gains what is now true,
+- [x] T020 Documents. `SECURITY.md:600-609`: the no-Keychain paragraph gains what is now true,
   that a provider variable Tervin's environment lacks is read through the login shell for one
   request, running the user's login files to do so, and is not written to a file, logged, sent
   across IPC or cached (round 1: not "held nowhere"; memory is not scrubbed and the paragraph
@@ -553,6 +553,9 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
   `docs/superpowers/TODO.md:333-334`: both items done, with the date, the commits, and what was
   observed live and what was not. `specs/009-providers/spec.md` is left as written; plan.md
   records where it was stale.
+  - Built 2026-11-16. The SECURITY.md paragraph is the no-Keychain one (now about `:663`);
+    `docs/AGENTS.md` gains a Model providers section after the profile-key paragraph;
+    `TODO.md`'s two items (now about `:356-357`) are done; plan.md gains "As built".
 - [ ] T021 Gates, from the repository root: `cargo fmt && cargo clippy`;
   `cargo test --workspace --no-fail-fast`; `pnpm exec vitest run --maxWorkers=4`; `pnpm lint`;
   `pnpm typecheck`; the NUL sweep from CLAUDE.md, run with `bash`. Report totals from the

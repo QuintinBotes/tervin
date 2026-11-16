@@ -353,8 +353,15 @@ token moved. `Tervin.dc.html` was identical again.
 - [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. open.
 - [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
 - [ ] Mounts recorded in the Ledger row. open.
-- [ ] `models.rs` provider to runtime table and its test. open.
-- [ ] Provider keys, Test connection, the Local row listing discovered endpoints. open.
+- [x] `models.rs` provider to runtime table and its test. done 2026-11-16 (spec 009 T001,
+      `4e91de2`; the request in T010, `7c6dd17`).
+- [x] Provider keys, Test connection, the Local row listing discovered endpoints. done
+      2026-11-16 (spec 009, `36a3f5a` to the T020 commit). Observed: the installed `claude` and
+      `codex` answering their status verbs as signed in, and `muse usage --json` taking 1.4 to
+      1.6 s against a 1500 ms bound (research.md R4.2). Not observed: any request to a real
+      provider host (the `TERVIN_LIVE_PROVIDERS=1` request test was not run), Google's route,
+      fish and nushell, and whether the three CLI verbs reach the network. The Meta row lists no
+      runtime until spec 003 registers `muse`.
 - [ ] Real-docker tests with return-early skips. open.
 
 **Choosing a CLI and a model**, researched 2026-09-14 across four fronts and written up in

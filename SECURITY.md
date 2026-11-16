@@ -666,7 +666,12 @@ either re-prompts on every launch or becomes unreadable. Tervin holds no secret 
 writes nothing to the Keychain: each agent authenticates through its own CLI, and a profile that
 needs a credential records the **variable's name** and reads its value from the environment at
 launch. A value you put into a profile's `env` yourself is kept as you left it, which is an entry
-in [Known gaps](#known-gaps) below. SSH passphrases stay refused for a different reason:
+in [Known gaps](#known-gaps) below. Settings, Model providers is the one place Tervin reads a key
+for itself: when you press a provider's Test, the variable the button names is read from Tervin's
+environment and, where that lacks it, from your login shell, which runs your login files to answer,
+for that one request. The value is not written to a file, logged, sent to the window or kept between
+presses; it does pass through ordinary memory (the shell's, a pipe, the HTTP client's buffers),
+which is not scrubbed afterwards, and nothing here says it is. SSH passphrases stay refused for a different reason:
 `ssh-agent` with `--apple-use-keychain` already owns them, and a second copy would only be a
 second thing worth stealing. A signed release removes the first objection and nothing else, and
 this document will not describe a Keychain Tervin does not write to.

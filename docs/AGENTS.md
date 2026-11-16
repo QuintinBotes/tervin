@@ -234,6 +234,35 @@ would look complete and then fail to authenticate. There is no vault and no Keyc
 behind this: `SECURITY.md` explains why an unsigned application storing Keychain items is
 a worse answer than the environment.
 
+## Model providers
+
+Settings, Model providers draws one row per provider in `agent-runtime/src/models.rs`:
+Anthropic, OpenAI, Google, Meta and Local, each naming the runtimes that reach it. Aider,
+OpenCode, Cursor Agent and Copilot choose a provider in their own configuration, which
+Tervin does not read, so they are named once beneath the rows and inside none. A row says
+whether its key variable is set in Tervin's environment (by name; never its value), which
+profiles name it, and whether its CLI was found. Opening the panel sends nothing and starts
+no process: the Local row is drawn from the discovery the window already ran, dated by it,
+and Look again and Add a model endpoint are under that row.
+
+**Test sends what its button says, and only when you press it.** "Test: GET
+api.anthropic.com/v1/models with ANTHROPIC_API_KEY" sends one bodiless request to that host
+with that variable's value in the provider's own header, read from Tervin's environment or,
+where that lacks it, from your login shell for that one request. No redirect is followed and
+no proxy is used. "Test: claude auth status --json" runs the CLI's own status verb instead,
+with nothing sent by Tervin. What each button may do is decided by the host from the table,
+and the window cannot name a host, header, variable or command.
+
+**Connected and Signed in are different claims.** *Connected* means the provider's host
+answered Tervin's request in this window, and the row says when and how many models the
+reply listed. *Signed in* means the CLI said so in this window; Tervin reached nothing
+itself. Neither survives the window, and a set variable or an installed CLI earns neither:
+until a press, every row reads *Not tested*. A 401, a timeout and a login shell that did not
+answer each read *could not establish* or *could not check* with the reason, never *No
+key*, which is said only when the variable was unset where Tervin looked and the CLI is on
+neither PATH. Not verified from this machine: a request to any real provider host, and
+Gemini CLI's and fish's and nushell's halves (research.md R4 in `specs/009-providers/`).
+
 ## Finding the agent at all
 
 An application opened from Finder, the Dock or Spotlight inherits launchd's PATH —

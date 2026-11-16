@@ -305,6 +305,27 @@ answers" maps each to one of these:
 2. **The cached address waits on 007's round 3 helper**, which prints an origin only for `http`
    and `https`; a `blob:` URL is "the configured address".
 
+### As built (2026-11-16)
+
+Where the build departed from the text above, each inside the gate's architecture:
+
+1. `providers::status` also takes the registered runtimes, because a row's runtimes are the
+   registry's and have to be listed before the first discovery returns.
+2. `test_with` takes the CLI lookup as well and hands the `cli_status` action to `cli_status`, so
+   one production body (`providers::test`) serves both actions and is what the own-binary
+   no-spawn test drives. `provider_test` takes no `State`, since it reads nothing on `AppState`.
+3. The CLI verdicts are those research.md R4.1 recorded: Codex and Muse exit 1 for "not signed in"
+   and for any other failure alike, with the words on stderr, so their exit 1 is "could not check".
+4. `CLI_DEADLINE` (1500 ms) is not enough for `muse usage --json` on this machine (R4.2). It is
+   the gate's figure and was not changed.
+5. A refused endpoint carries no address on the wire, so the Local sentence names it by its label
+   ("Not answering: Ollama."), not the design's "Ollama not answering on 11434"; a Local row
+   where none answered and one could not be read is `Not reached`, not `Nothing answering`.
+6. The Local row is dated by `ProvidersStatus.discovered_at`, because spec 007 FR-004 landed
+   before T019; no arrival time is kept in the window.
+7. The panel is drawn with this branch's setting-row geometry, not the design's section box,
+   because the redesign (PR #193) is not on this branch.
+
 ## Consistency tests this feature moves
 
 | Test | What must move in the same commit |
