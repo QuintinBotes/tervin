@@ -54,7 +54,13 @@ function thread(over: Partial<ThreadView> = {}): ThreadView {
 }
 
 beforeEach(() => {
-  useWorkspace.setState({ surface: "graph", threads: {}, activeThreadId: null });
+  useWorkspace.setState({
+    surface: "graph",
+    threads: {},
+    activeThreadId: null,
+    fleetView: "trace",
+    fleetSelection: null,
+  });
 });
 afterEach(() => {
   cleanup();
@@ -271,6 +277,32 @@ describe("the inspector", () => {
 
     fireEvent.keyDown(view.getByRole("button", { name: t("graph.inspector.close") }), { key: "Escape" });
     expect(inspector(view)).toBeNull();
+  });
+
+  it("open_makes_the_thread_active_and_the_toast_offers_the_way_back_to_the_graph", () => {
+    // Spec 010 T023. Open is the one way off the picture, and it says how to get back.
+    useWorkspace.setState({ threads: { thr_one: thread() }, toasts: [] });
+    const view = render(<GraphSurface />);
+    fireEvent.click(node(view, "fix the flaky auth test"));
+    fireEvent.click(view.getByRole("button", { name: t("graph.inspector.open") }));
+
+    const state = useWorkspace.getState();
+    expect(state.activeThreadId).toBe("thr_one");
+    expect(state.surface).toBe("agents");
+    const toast = state.toasts.at(-1)!;
+    expect(toast.text).toBe("Following fix the flaky auth test across every pane");
+    expect(toast.action?.label).toBe("Graph");
+    cleanup();
+
+    toast.action!.onSelect();
+    expect(useWorkspace.getState().surface).toBe("graph");
+    expect(useWorkspace.getState().graphView).toBe("agents");
+    const back = render(<GraphSurface />);
+    // The Threads view, with that node chosen and its inspector open.
+    const options = [...back.getByTestId("dock-view").querySelectorAll<HTMLElement>("button")];
+    expect(options[1]!.getAttribute("aria-pressed")).toBe("true");
+    expect(node(back, "fix the flaky auth test").getAttribute("aria-pressed")).toBe("true");
+    expect(inspector(back)?.textContent).toContain("fix the flaky auth test");
   });
 
   it("an_absence_in_the_inspector_is_said_in_the_muted_ink", () => {

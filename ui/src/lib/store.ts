@@ -133,6 +133,12 @@ export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
 export type GraphSurfaceView = "agents";
 
 /**
+ * Which picture the Agents view draws. `graph-layout.ts`'s `GraphView` is the same three, and
+ * is not imported here because `lib` does not reach into `design`.
+ */
+export type FleetView = "trace" | "threads" | "roles";
+
+/**
  * A layout mode: a surface, and what zone 4 does on it.
  *
  * Spec 15.7's point is that a mode is an *arrangement of the five zones* rather than a
@@ -1951,6 +1957,14 @@ interface WorkspaceState {
   /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
   graphView: GraphSurfaceView;
   /**
+   * The Agents view's own view, and the node its inspector is open on (spec 010 T022, T023).
+   * In the store rather than the view because the toast that follows an Open brings the reader
+   * back to one from another surface, and the view is unmounted while they are away. Not
+   * persisted: a launch opens on Trace with nothing chosen.
+   */
+  fleetView: FleetView;
+  fleetSelection: string | null;
+  /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
    * A second field rather than a mutation of the first, and that is the whole of what
@@ -3040,6 +3054,10 @@ interface WorkspaceActions {
    * agents rather than wherever it was left.
    */
   showGraph: (view: GraphSurfaceView) => void;
+  /** Change the Agents view's view, which shuts its inspector. */
+  setFleetView: (view: FleetView) => void;
+  /** Open the inspector on a node, or shut it with null. */
+  setFleetSelection: (id: string | null) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -4864,6 +4882,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   wantedSpec: null,
   historyView: "commands",
   graphView: "agents",
+  fleetView: "trace",
+  fleetSelection: null,
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -5040,6 +5060,9 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     get().setSurface("graph");
     set({ graphView });
   },
+
+  setFleetView: (fleetView) => set({ fleetView, fleetSelection: null }),
+  setFleetSelection: (fleetSelection) => set({ fleetSelection }),
 
   toggleInspector: () => {
     const state = get();

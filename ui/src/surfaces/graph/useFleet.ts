@@ -23,7 +23,6 @@ import { useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
-import type { GraphView } from "../../design/tervin/graph-layout";
 import type { TimelineEvent, TimelineEventKind, TimelineSpeed } from "../../design/tervin/Timeline";
 import { deriveFleet, inspectorRows } from "./fleet";
 
@@ -84,10 +83,18 @@ function kindOf(type: string): TimelineEventKind | null {
 
 export function useFleet() {
   const threads = useWorkspace((s) => s.threads);
-
   // Trace is where the view opens (spec 010 T018): the order things happened is the first
-  // question a person brings to a picture of agents.
-  const [view, setView] = useState<GraphView>("trace");
+  // question a person brings to a picture of agents. The store's since T023, with the node
+  // chosen on it, because Open's toast brings the reader back to both from another surface.
+  const view = useWorkspace((s) => s.fleetView);
+  const selected = useWorkspace((s) => s.fleetSelection);
+  const setFleetView = useWorkspace((s) => s.setFleetView);
+  const setFleetSelection = useWorkspace((s) => s.setFleetSelection);
+  const setActiveThread = useWorkspace((s) => s.setActiveThread);
+  const setSurface = useWorkspace((s) => s.setSurface);
+  const showGraph = useWorkspace((s) => s.showGraph);
+  const pushToast = useWorkspace((s) => s.pushToast);
+
   /**
    * Whether the playhead follows the present. One control: Live on the track. Auto-follow
    * above the graph was the same boolean twice and left with the dock's band (T018).
@@ -241,7 +248,6 @@ export function useFleet() {
    * shuts it. A node the playhead has taken off the graph has no inspector either, so the
    * sheet never describes something the picture does not show.
    */
-  const [selected, setSelected] = useState<string | null>(null);
   const nodes = derived.nodes.map((node) => (node.id === selected ? { ...node, selected: true } : node));
   const picked = nodes.find((node) => node.selected);
   const pickedThread = picked && rows.find((thread) => thread.id === picked.thread);
@@ -249,18 +255,44 @@ export function useFleet() {
     picked && pickedThread
       ? { title: pickedThread.title, rows: inspectorRows(pickedThread, picked, derived.clusters) }
       : null;
-  const onNodeClick = useCallback((id: string) => setSelected((was) => (was === id ? null : id)), []);
+  const onNodeClick = useCallback(
+    (id: string) => setFleetSelection(selected === id ? null : id),
+    [selected, setFleetSelection],
+  );
+
+  /**
+   * Open (spec 010 T023): the one way off the picture. The Thread becomes active and the
+   * window goes to Agents, and the toast says where it went and offers the way back, to the
+   * Threads view with this node chosen. Surface ids are `SURFACES`' own.
+   */
+  const onOpen = () => {
+    if (!pickedThread) return;
+    const id = pickedThread.id;
+    setActiveThread(id);
+    setSurface("agents");
+    pushToast({
+      text: t("graph.follow", { name: pickedThread.title }),
+      tone: "info",
+      action: {
+        label: t("graph.follow.back"),
+        onSelect: () => {
+          setFleetView("threads");
+          setFleetSelection(id);
+          showGraph("agents");
+        },
+      },
+    });
+  };
 
   return {
     view,
-    onView: (id: string) => {
-      setView(id === "roles" || id === "threads" ? id : "trace");
-      setSelected(null);
-    },
+    onView: (id: string) => setFleetView(id === "roles" || id === "threads" ? id : "trace"),
     inspector,
     inspectorLabel: t("graph.inspector.label"),
     closeLabel: t("graph.inspector.close"),
-    onCloseInspector: () => setSelected(null),
+    openLabel: t("graph.inspector.open"),
+    onOpen,
+    onCloseInspector: () => setFleetSelection(null),
     viewLabel: t("graph.view.label"),
     viewOptions: (["trace", "threads", "roles"] as const).map((id) => ({
       id,

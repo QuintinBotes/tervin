@@ -330,7 +330,7 @@ export function Graph({
               >
                 {/* The node the inspector is open on: a ring of its own outside the body, so
                     the choice is a shape as well as a colour, beside `aria-pressed`. */}
-                {node.selected && (
+                {node.selected && !preview && (
                   <circle
                     data-slot="graph-node-selected"
                     className="fill-none stroke-foreground [stroke-width:1.5]"

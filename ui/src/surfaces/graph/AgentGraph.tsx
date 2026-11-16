@@ -116,6 +116,9 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
                 </div>
               ))}
             </dl>
+            <Button variant="outline" size="sm" className="mt-3" onClick={fleet.onOpen}>
+              {fleet.openLabel}
+            </Button>
           </CardContent>
         </Card>
       )}
