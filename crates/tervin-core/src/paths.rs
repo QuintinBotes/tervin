@@ -576,7 +576,7 @@ mod tests {
         let path = dir.join("isolation.toml");
         write_private(&path, vec![b'a'; SIZE]).expect("write failed");
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let writers: Vec<_> = [b'a', b'b']
+        let writers: Vec<_> = (*b"ab")
             .into_iter()
             .map(|byte| {
                 let path = path.clone();
