@@ -1,0 +1,23 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+ --global --system --local --worktree --file= --blob= --all --value= --fixed-value --no-global -- --no-system --no-local --no-worktree --no-file --no-blob --no-all --no-value --no-fixed-value
+## usage
+usage: git config unset [<file-option>] [--all] [--value=<pattern>] [--fixed-value] <name>
+
+Config file location
+    --[no-]global         use global config file
+    --[no-]system         use system config file
+    --[no-]local          use repository config file
+    --[no-]worktree       use per-worktree config file
+    -f, --[no-]file <file>
+                          use given config file
+    --[no-]blob <blob-id> read config from given blob object
+
+Filter
+    --[no-]all            unset all multi-valued config options
+    --[no-]value <pattern>
+                          unset multi-valued config options with matching values
+    --[no-]fixed-value    use string equality when comparing values to value pattern
+
+## dry-run
+(none)

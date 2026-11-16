@@ -1,0 +1,92 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+(none: git printed --git-completion-helper-all back and exited 0)
+## usage
+usage: git rev-parse --parseopt [<options>] -- [<args>...]
+   or: git rev-parse --sq-quote [<arg>...]
+   or: git rev-parse [<options>] [<arg>...]
+
+Run "git rev-parse --parseopt -h" for more information on the first usage.
+## dry-run
+(none)
+## options
+# Read by hand from cmd_rev_parse (builtin/rev-parse.c:704-1189) at the tag on 2026-11-16,
+# since rev-parse compares its words by hand and has no parse_options table for the
+# completion helper to print. scripts/git-option-tables.sh rewrites the three sections above
+# from git, keeps this one as it is, and fails unless each cited line names the option.
+# One spelling per line, <spelling>\t<file>:<line>, in revision-options.txt's notation; a
+# third field, first-word-mode, marks a word read only as the first word after rev-parse,
+# which then reads every later word as data (:724-728).
+#
+# Not refused: any other word that begins with a dash before --end-of-options reaches
+# show_flag (:1142, defined at :193-202), which prints it back where the filters that
+# --flags, --no-flags, --revs-only, --no-revs and --verify set let it through, and otherwise
+# drops it without an error. A word
+# that does not begin with a dash is a revision (try_difference, try_parent_shorthands,
+# repo_get_oid_with_flags, :1148-1168) or, failing that, a file (:1173-1176).
+# --parseopt and --sq-quote after the first word are such words. --local-env-vars and
+# --resolve-git-dir are read before git looks for a repository (:756-773).
+--parseopt	builtin/rev-parse.c:724	first-word-mode
+--sq-quote	builtin/rev-parse.c:727	first-word-mode
+# -h as the only word (show_usage_if_asked, :722, usage.c:196-198) or as the first word (:730).
+-h	builtin/rev-parse.c:730
+--help-all	usage.c:197
+--	builtin/rev-parse.c:786
+--local-env-vars	builtin/rev-parse.c:757
+--resolve-git-dir <path>	builtin/rev-parse.c:763
+--git-path <path>	builtin/rev-parse.c:795
+-n <number>	builtin/rev-parse.c:805
+-n<number>	builtin/rev-parse.c:814
+# opt_with_value (:599-612) takes --x and --x=<value>; --path-format and
+# --output-object-format die without a value (:820-821, :872-873).
+--path-format=<absolute|relative>	builtin/rev-parse.c:819
+--default <revision>	builtin/rev-parse.c:831
+--prefix <path>	builtin/rev-parse.c:837
+--revs-only	builtin/rev-parse.c:845
+--no-revs	builtin/rev-parse.c:849
+--flags	builtin/rev-parse.c:853
+--no-flags	builtin/rev-parse.c:857
+--verify	builtin/rev-parse.c:861
+--quiet	builtin/rev-parse.c:866
+-q	builtin/rev-parse.c:866
+--output-object-format=<format>	builtin/rev-parse.c:871
+--short	builtin/rev-parse.c:887
+--short=<n>	builtin/rev-parse.c:887
+--sq	builtin/rev-parse.c:900
+--not	builtin/rev-parse.c:904
+--symbolic	builtin/rev-parse.c:908
+--symbolic-full-name	builtin/rev-parse.c:912
+--abbrev-ref	builtin/rev-parse.c:916
+--abbrev-ref=<strict|loose>	builtin/rev-parse.c:916
+--all	builtin/rev-parse.c:931
+--disambiguate=<prefix>	builtin/rev-parse.c:937
+--bisect	builtin/rev-parse.c:942
+--branches	builtin/rev-parse.c:952
+--branches=<pattern>	builtin/rev-parse.c:952
+--tags	builtin/rev-parse.c:959
+--tags=<pattern>	builtin/rev-parse.c:959
+--glob=<pattern>	builtin/rev-parse.c:966
+--remotes	builtin/rev-parse.c:970
+--remotes=<pattern>	builtin/rev-parse.c:970
+--exclude=<pattern>	builtin/rev-parse.c:977
+--exclude-hidden=<section>	builtin/rev-parse.c:981
+--show-toplevel	builtin/rev-parse.c:985
+--show-superproject-working-tree	builtin/rev-parse.c:993
+--show-prefix	builtin/rev-parse.c:1000
+--show-cdup	builtin/rev-parse.c:1007
+--git-dir	builtin/rev-parse.c:1026
+--absolute-git-dir	builtin/rev-parse.c:1027
+--git-common-dir	builtin/rev-parse.c:1061
+--is-inside-git-dir	builtin/rev-parse.c:1065
+--is-inside-work-tree	builtin/rev-parse.c:1070
+--is-bare-repository	builtin/rev-parse.c:1075
+--is-shallow-repository	builtin/rev-parse.c:1080
+--shared-index-path	builtin/rev-parse.c:1086
+--since=<date>	builtin/rev-parse.c:1096
+--after=<date>	builtin/rev-parse.c:1100
+--before=<date>	builtin/rev-parse.c:1104
+--until=<date>	builtin/rev-parse.c:1108
+--show-object-format	builtin/rev-parse.c:1112
+--show-object-format=<storage|input|output|compat>	builtin/rev-parse.c:1112
+--show-ref-format	builtin/rev-parse.c:1132
+--end-of-options	builtin/rev-parse.c:1136

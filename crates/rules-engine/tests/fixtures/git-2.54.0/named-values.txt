@@ -1,0 +1,99 @@
+# git 2.54.0 (tag v2.54.0, commit 94f057755b7941b321fd11fec1b2e3ca5313a4e0): the names git
+# defines for --pretty/--format, --date and ref-filter's atoms, read by hand from the source at
+# the tag on 2026-11-16. scripts/git-option-tables.sh leaves this file as it is and fails
+# unless each cited line names the value.
+# One name per line: <kind>\t<name>\t<on|off>\t<file>:<line>. on marks a name on D30's lists
+# (spec.md FR-019); every other name git defines is off.
+#
+# pretty: builtin_formats (pretty.c:122-137). get_commit_format (:190-222) takes format:
+# (:199), tformat:, an empty value or any value holding % (:204) as a user format before it
+# looks a name up; the lookup (:160-171) matches case-insensitively by prefix (istarts_with,
+# :163) and takes the shortest name that matches, so git reads --pretty=o as oneline and
+# --pretty=FULL as full. A configured pretty.<name> joins the same lookup, except one whose
+# name is exactly a built-in one, which is ignored (:74-77; Documentation/config/pretty.adoc).
+pretty	raw	on	pretty.c:123
+pretty	medium	on	pretty.c:124
+pretty	short	on	pretty.c:125
+pretty	email	off	pretty.c:126
+pretty	mboxrd	off	pretty.c:127
+pretty	fuller	on	pretty.c:128
+pretty	full	on	pretty.c:129
+pretty	oneline	on	pretty.c:130
+pretty	reference	off	pretty.c:131
+
+# date: parse_date_format (date.c:1022-1050) and parse_date_type (:989-1020). A name may be
+# followed by -local (:1041-1042); format must be followed by : and a strftime string
+# (:1044-1047), and nothing else may follow any other name (:1048-1049). auto:<name> is the
+# name where the output is a terminal or a pager and default otherwise (:1027-1032).
+date	relative	on	date.c:991
+date	iso8601-strict	off	date.c:993
+date	iso-strict	off	date.c:994
+date	iso8601	off	date.c:996
+date	iso	on	date.c:997
+date	rfc2822	off	date.c:999
+date	rfc	off	date.c:1000
+date	short	on	date.c:1002
+date	default	off	date.c:1004
+date	human	off	date.c:1006
+date	raw	off	date.c:1008
+date	unix	off	date.c:1010
+date	format:	off	date.c:1012
+date	local	off	date.c:1035
+date	auto:	off	date.c:1027
+
+# atom: valid_atom (ref-filter.c:946-998), compared exactly and case-sensitively against the
+# name before any : (parse_ref_filter_atom, :1054-1069), after an optional * that dereferences
+# a tag (:1042-1043). on marks the six sort keys D30 lists.
+atom	refname	on	ref-filter.c:947
+atom	objecttype	off	ref-filter.c:948
+atom	objectsize	off	ref-filter.c:949
+atom	objectname	on	ref-filter.c:950
+atom	deltabase	off	ref-filter.c:951
+atom	tree	off	ref-filter.c:952
+atom	parent	off	ref-filter.c:953
+atom	numparent	off	ref-filter.c:954
+atom	object	off	ref-filter.c:955
+atom	type	off	ref-filter.c:956
+atom	tag	off	ref-filter.c:957
+atom	author	off	ref-filter.c:958
+atom	authorname	off	ref-filter.c:959
+atom	authoremail	off	ref-filter.c:960
+atom	authordate	on	ref-filter.c:961
+atom	committer	off	ref-filter.c:962
+atom	committername	off	ref-filter.c:963
+atom	committeremail	off	ref-filter.c:964
+atom	committerdate	on	ref-filter.c:965
+atom	tagger	off	ref-filter.c:966
+atom	taggername	off	ref-filter.c:967
+atom	taggeremail	off	ref-filter.c:968
+atom	taggerdate	on	ref-filter.c:969
+atom	creator	off	ref-filter.c:970
+atom	creatordate	on	ref-filter.c:971
+atom	describe	off	ref-filter.c:972
+atom	subject	off	ref-filter.c:973
+atom	body	off	ref-filter.c:974
+atom	trailers	off	ref-filter.c:975
+atom	contents	off	ref-filter.c:976
+atom	signature	off	ref-filter.c:977
+atom	raw	off	ref-filter.c:978
+atom	upstream	off	ref-filter.c:979
+atom	push	off	ref-filter.c:980
+atom	symref	off	ref-filter.c:981
+atom	flag	off	ref-filter.c:982
+atom	HEAD	off	ref-filter.c:983
+atom	color	off	ref-filter.c:984
+atom	worktreepath	off	ref-filter.c:985
+atom	align	off	ref-filter.c:986
+atom	end	off	ref-filter.c:987
+atom	if	off	ref-filter.c:988
+atom	then	off	ref-filter.c:989
+atom	else	off	ref-filter.c:990
+atom	rest	off	ref-filter.c:991
+atom	ahead-behind	off	ref-filter.c:992
+atom	is-base	off	ref-filter.c:993
+
+# sort: --sort keys git parses before the atom (parse_ref_sorting, ref-filter.c:3689-3705).
+# A leading - reverses the order (:3697-3700); version: or v: then sorts the atom after it as
+# a version (:3701-3703), and the rest is parsed as an atom (:3704).
+sort	version:refname	on	ref-filter.c:3701
+sort	v:refname	on	ref-filter.c:3702

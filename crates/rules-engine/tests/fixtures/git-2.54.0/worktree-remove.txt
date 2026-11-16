@@ -1,0 +1,10 @@
+# git 2.54.0, captured by scripts/git-option-tables.sh on 2026-11-16
+## completion
+--force --no-force
+## usage
+usage: git worktree remove [-f] <worktree>
+
+    -f, --[no-]force      force removal even if worktree is dirty or locked
+
+## dry-run
+(none)
