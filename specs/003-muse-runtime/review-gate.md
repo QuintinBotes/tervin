@@ -2,8 +2,9 @@
 
 **Written**: 2026-11-16 (T004). **Status**: round 1 has run (`review-round1.md`): the built code is
 GO, and the design is NO-GO as written on three P2s, each answered below in the documents. Round 2
-has **not run**. No `[REVIEW]` task is built, and none may be until this file records a GO for its
-item.
+ran (`review-round2.md`) and is **GO for every area**, read with the coordinating session's
+normative correction on `userInput/engaged` below. A `[REVIEW]` task may now be built; one that
+also waits on T002 or on the owner still waits.
 
 **Briefs**, each for a read-only Codex run (`codex exec --sandbox read-only`, allowed by the owner
 on 2026-11-14) over this branch: round 1 `docs/superpowers/plans/2026-11-16-003-review-brief.txt`;
@@ -107,7 +108,34 @@ no review.
 
 ## Round 2
 
-Not run. Record its answer here: each P2 CLOSED or OPEN, any new finding, and GO or NO-GO per area.
+Run on 2026-11-16 by the coordinating session; the answer is in `review-round2.md`, unedited. P2 1,
+P2 2 and P2 3 **CLOSED**; no new P1 or P2.
+
+| Area | Round 2 |
+|---|---|
+| Approval design (items a, b, c, j) | **GO** |
+| IPC and question design (items g, h, m) | **GO**, with the engagement correction below applied |
+| Discovery spawn (item i) | **GO** |
+| Mode and route decisions (items d, k) | **GO** |
+
+Round 2's P3s and their answers, carried into the build:
+
+- Today's credential search is ASCII case-insensitive; the subject rater keeps that, so `.ENV`
+  stays High, and a test says so (T017).
+- `File { reads, path }` lost the access value the reason quotes. `Subject::File` carries the
+  access as sent (`None` when absent), and `reads` is derived from it (T017).
+- The late-press sentence names a known timeout only for `timedOut`; any other known settlement
+  is named by its outcome, and a `-32056` whose outcome is not yet seen says the question already
+  settled (T032, T033).
+- The display-based engagement wording elsewhere is superseded by the correction below; the
+  built names are `thread_question_engaged` and `AgentSession::question_engaged`.
+- Catalogue status: this build adds no field to `LaunchOptions` or `agents_overview`. Until the
+  models are read, Muse's `launch_options()` is empty. How the modal tells "not read" from
+  "reported none" is T026's (048 T067); a field added for it is an IPC-surface change under
+  item m.
+
+Not settled by round 2 and still unobserved: the gating profile, a live denial, resume, and what
+an unrestricted host does on the network.
 
 ## Coordinating session's correction to the round 1 answer on questions (normative)
 
