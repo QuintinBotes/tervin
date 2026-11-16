@@ -371,7 +371,7 @@ fn path_shaped(arg: &str) -> Option<&str> {
 /// guessing — a process with no `HOME` genuinely does not know where that points, and a
 /// path that stays unresolved is placed as [`Reach::Elsewhere`], which shows the reader
 /// more rather than less.
-fn fold(cwd: &str, home: Option<&str>, path: &str) -> String {
+pub(crate) fn fold(cwd: &str, home: Option<&str>, path: &str) -> String {
     // `~` on its own and `~/…`, but never `~other`: that is another user's home, and
     // resolving it would mean asking the system who they are.
     let joined = if path == "~" || path.starts_with("~/") {
@@ -409,7 +409,7 @@ fn fold(cwd: &str, home: Option<&str>, path: &str) -> String {
 /// Order matters and is not alphabetical: worktree before project before home, because
 /// each is normally inside the next and the first match is the most specific true thing
 /// to say.
-fn place(resolved: &str, ground: &Ground) -> Reach {
+pub(crate) fn place(resolved: &str, ground: &Ground) -> Reach {
     if let Some(worktree) = &ground.worktree_root {
         if under(resolved, worktree) {
             return Reach::InsideWorktree;

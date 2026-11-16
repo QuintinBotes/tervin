@@ -70,7 +70,7 @@ tervin-core        ids, the event vocabulary, capabilities, risk, paths, binarie
               └── ui/     React workspace
 ```
 
-`tervin-core` has no dependencies on the others by design. Everything shared, the 33 event names,
+`tervin-core` has no dependencies on the others by design. Everything shared, the 36 event names,
 `Tier`, `CapabilityLevel`, `RiskAssessment`, lives there so a change to the vocabulary is a compile
 error everywhere it matters rather than a runtime mismatch.
 
@@ -846,6 +846,48 @@ a message the adapter does not know is `runtime.unclassified` with its whole bod
 event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
+
+### Muse Code has a runtime, and nothing registers it
+
+`agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
+declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
+events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
+The parsers and the normaliser are tested against bytes Muse Code 1.4.20 wrote to a real pipe, and
+`muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
+registers it, and a launch is refused** until the gating permission profile is known: which of the
+host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
+on the person's own configuration (spec 003 T002), and a session started on the host's default can
+start on `:unrestricted`. Every session is started in `promptUnmatched`; a profile or launch naming
+another approval mode is refused with a sentence true of that mode, and so is a profile argument
+that removes the sandbox, the durable session or the single stdio client. `~/.local/bin/muse` is a
+launcher that runs an update check with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so
+that variable is on every spawn, `--version` included. A binary is taken for Muse Code only when
+`--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
+`--version` through answers the same. The tests never start an unrestricted host: each runs inside
+a seatbelt profile that denies the network, on an empty temporary configuration.
+
+Its approvals take the arbiter the way Codex's do: `wait: None`, because Muse holds a request
+with no timer, and `Answering::HumanOnce`, because Tervin's answer is Muse's decision for every
+stage Muse's own rules did not pass. The answer is one of Muse's own `availableChoices`,
+matched on the exact words `approved` and `once`, or `denied`; no code path sends a session or
+policy grant, and with neither on offer nothing is sent. A request that is not a shell command
+with a command line is rated from its kind by `classify_subject`, never by reading its JSON as
+a shell line (`RulesEngine::evaluate_subject`). **At quit nothing is decided**: an open request
+stays parked in Muse's durable session, and its row says so without promising it comes back,
+because no session has shown the re-issue the schema describes. Muse is not beside Codex in
+`RuntimeRegistry::new` yet, for the profile reason above, and the trust consent over `.agents/`,
+`.muse/hooks.json` and `AGENTS.md` is not built, because only a launch passes the flag it gates.
+
+A question Muse asks (`userInput/request`) is three events, the first of the vocabulary's that
+belong to no one runtime: `question.asked`, one per question; `question.answered`, only when Muse
+records the prompt settled by Tervin's own `userInput/answer`; and `question.closed`, for every
+other ending, a timeout first among them, kept under Muse's own word even when Tervin has none for
+it. A timed-out question is never an answer and never consent, whether the window was closed, the
+card not yet drawn, or drawn and untouched. Engagement (`userInput/engaged`, which stops Muse's
+countdown) is sent on the person's first interaction with the card and never on its display,
+because Muse's schema defines it as "the user started interacting"; `thread_question_engaged` is
+the window's report of that, and `thread_answer_question` is a press. Both refuse for a runtime
+that asks nothing.
 
 ### The ACP registry is read, never installed
 

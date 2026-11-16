@@ -234,8 +234,9 @@ impl AgentProfile {
     /// where a profile becomes a running process, which is why it is also the only
     /// place [`Self::missing_secrets`] has to be consulted.
     ///
-    /// **Applied** by [`crate::claude::ClaudeCodeRuntime`], [`crate::codex::CodexRuntime`]
-    /// and [`crate::acp::AcpRuntime`], each through [`crate::runtime::apply_env`] —
+    /// **Applied** by [`crate::claude::ClaudeCodeRuntime`], [`crate::codex::CodexRuntime`],
+    /// [`crate::acp::AcpRuntime`] and [`crate::muse::MuseRuntime`], each through
+    /// [`crate::runtime::apply_env`] —
     /// the only thing that spells an empty value as a removal rather than as an empty
     /// string. Codex clones the list onto its session and re-applies it per turn,
     /// because every `codex exec` is a fresh process.
@@ -1898,6 +1899,14 @@ mod tests {
             "AcpRuntime",
             "acp/mod.rs",
             Reaches::Spawns("one agent process per session, spoken to over its pipes"),
+        ),
+        (
+            "MuseRuntime",
+            "muse/mod.rs",
+            Reaches::Spawns(
+                "one `muse serve` per Thread; the person's model read starts another, which no \
+                 profile reaches because it belongs to no Thread",
+            ),
         ),
         (
             "LocalModelRuntime",
