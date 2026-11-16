@@ -1,0 +1,79 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. Its shell hooks report the
+working directory, prompt marks and each finished command's exit status to the terminal as OSC
+sequences, and Tervin builds its Blocks from them. CLAUDE.md lists the shell-integration hooks as a
+surface that needs a plan and a review before code. Read CLAUDE.md first, then
+specs/037-boundary-hardening/spec.md (User Story 8) and specs/037-boundary-hardening/plan.md,
+section "The open protected work, grouped for review", part 4. This is a design and correctness
+review before any code is written. The code is at e5e12e4 on branch wave-3-boundary-hardening.
+
+What is true today, read from the code:
+
+- Each hook writes an OSC as ESC ] payload BEL: `__tervin_osc` in
+  crates/shell-integration/assets/tervin.zsh:18 and tervin.bash:26 (`printf '\033]%s\007'`),
+  tervin.fish:14-16, and `__Tervin-Osc` in tervin.ps1:16-20.
+- Each puts the working directory into OSC 7 as it is, with no encoding:
+  tervin.zsh:24 `__tervin_osc "7;file://${HOST:-localhost}${PWD}"`,
+  tervin.bash:30 `"7;file://${HOSTNAME:-localhost}${PWD}"`,
+  tervin.fish:23 `"7;file://"(hostname)"$PWD"`,
+  tervin.ps1:31-33 (`ProviderPath` with backslashes turned to slashes).
+- A directory name may hold any byte but `/` and NUL. A name holding BEL ends the OSC 7 early,
+  and the bytes after it in the name reach the terminal as output: a name holding
+  ESC ] 133;D;0 BEL is read by the OSC scanner as a command-finished mark with exit status 0.
+  So `cd` into a directory a repository committed can close a Block with a status the shell
+  never reported, and open a prompt the shell never drew.
+- The reader already percent-decodes: `parse_osc7` in crates/terminal-core/src/signals.rs:311-326
+  calls `percent_decode` on the path, so an encoded path needs no parser change.
+- The other values a hook writes: the command line and the git branch go base64-encoded
+  (`__tervin_b64`, tervin.zsh:21 and the others), `$exit_code` / `$status` are numbers the shell
+  produces, and the host name is `$HOST`, `$HOSTNAME`, `hostname` or `GetHostName()`.
+- There is a fifth hook, crates/shell-integration/assets/tervin.nu. It writes no OSC 7: nushell
+  does, with `shell_integration.osc7 = true`, so its encoding is nushell's.
+
+The proposed change (tasks T072 to T076 in specs/037-boundary-hardening/tasks.md):
+
+1. Each of tervin.zsh, tervin.bash, tervin.fish and tervin.ps1 percent-encodes every byte of the
+   directory outside `A-Za-z0-9/._~-` before it reaches OSC 7, using the shell's own builtins,
+   with no subprocess per prompt. Bytes, not characters: under zsh and bash with `LC_ALL=C`
+   scoped to the encoding function so a multi-byte character is encoded byte by byte; in fish
+   and PowerShell by the shell's own byte encoding (UTF-8).
+2. tervin.nu is not changed. Its header comment says the working directory is nushell's own
+   OSC 7 and Tervin does not encode it, and SECURITY.md says the same, with what nushell was
+   observed to do.
+3. Tests first: in crates/shell-integration/tests/real_shells.rs, real shells on a real PTY, one
+   per shell and returning early where the shell is absent:
+   a_directory_named_with_a_bel_and_a_prompt_mark_forges_no_block (make a directory whose name
+   holds BEL, ESC ] 133;D;0 BEL and ESC ] 133;A BEL; cd into it; the signals observed hold
+   exactly one Cwd whose path is that directory byte for byte, and no CommandFinished or
+   PromptStart beyond the shell's own), and
+   a_directory_with_a_space_a_percent_and_a_non_ascii_name_round_trips_through_the_hook; the
+   PowerShell pair behind pwsh. A static test in the crate that embeds the assets,
+   no_hook_writes_the_working_directory_without_encoding_it. In signals.rs,
+   a_percent_encoded_bel_in_a_working_directory_is_decoded_as_a_byte_of_the_path. Every existing
+   test in real_shells.rs stays green, including
+   a_login_bash_pane_reports_all_four_prompt_marks_and_a_whole_command.
+4. SECURITY.md already says (task T071, landed with this brief) that a Block's exit status is
+   the shell's report read from the pane's own stream, and that a program writing to that stream
+   can write the same marks; this change closes the directory-name route only.
+
+Questions:
+
+1. Encoding bytes rather than characters in each shell: does `LC_ALL=C` scoped to a function do
+   that in zsh 5.9 and in bash 3.2.57 (the bash macOS ships), and what is the fish and
+   PowerShell equivalent? Give an input on which a character-wise encoder would differ.
+2. The cost per prompt in bash 3.2, which has no `printf -v` with `%02X` on every build and runs
+   the hook before every prompt: what loop shape keeps a deep path cheap?
+3. Can the host name carry a byte that ends the OSC (a person can set `HOST` or `HOSTNAME`), and
+   should it be encoded or replaced the same way?
+4. Is there any other value a hook writes that can carry BEL or ESC: the base64 values, the exit
+   status, anything in OSC 133 or 7373?
+5. Does `percent_decode` in signals.rs decode every byte the hooks would encode, including `%07`,
+   `%1B` and a byte above 0x7F, back into the same path bytes, and does the rest of Tervin treat
+   a decoded path holding those bytes safely where it is drawn?
+6. nushell: is "Tervin does not encode it" an honest and sufficient statement, or should Tervin
+   turn nushell's own OSC 7 off and write its own?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a directory
+name, a shell and version, a host name, with what is written to the terminal and what Tervin then
+records. Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO
+for starting code on T072 to T076, and for a NO-GO exactly what must change in the design.

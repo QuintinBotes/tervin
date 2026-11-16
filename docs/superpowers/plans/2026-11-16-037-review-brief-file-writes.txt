@@ -1,0 +1,75 @@
+You are reviewing, read-only, a design in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. When it saves a file somebody
+is editing, it must write that file and nothing outside the project, whatever links the
+repository committed. Read CLAUDE.md first, then SECURITY.md "The files Tervin writes for you"
+(SECURITY.md:507-558), specs/037-boundary-hardening/spec.md (User Story 2, FR-002) and
+specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 7. The write paths were reviewed in rounds 1 to 7 (docs/superpowers/plans/2026-11-14-r1-review-round1.md
+to 2026-11-16-r1-review-round7.md); round 7 said GO for them. This review is of one more save
+that those rounds did not cover. The code is at e5e12e4 on branch wave-3-boundary-hardening.
+
+What is true today:
+
+- Three saves write through `replace_beside` (crates/tervin-app/src/commands.rs:7190-7233, body
+  `replace_beside_after` from :7239): the parent directory is opened refusing a link, the kernel
+  is asked where it is (F_GETPATH) and the caller's `inside` decides, the temporary file is made
+  exclusively and renamed relative to the held descriptor, and the location is sampled once more
+  after the rename. A notebook's missing directories are made one name at a time under the held
+  project directory, with each one's identity recorded and accounted for
+  (`notebook_directory_inside`, commands.rs:9908-9961, body from :9966).
+- A fourth save does not. `save_spec_text` (crates/tervin-app/src/work.rs:2266-) writes
+  `.tervin/specs/<slug>.md`:
+  1. `specs_dir(root, true)` (work.rs:1756-1793) checks `.tervin` and `.tervin/specs` with
+     `symlink_metadata`, refusing a link, and makes a missing one with `std::fs::create_dir`,
+     by path.
+  2. `symlink_metadata` on the file itself refuses anything but a regular file or nothing
+     (work.rs:2280-2298).
+  3. `replace_file(&temp_path(&dir, &spec.slug), &path, text)` (work.rs:2309; body :2380-2406)
+     creates the temporary file with `create_new` by path, syncs it, and `std::fs::rename`s it
+     by path.
+  Every check is by path and every write is by path, so a directory on the way that is swapped
+  for a link after its check is followed by the create and the rename. That is the sequence
+  review round 2 found in the project-file save (round 2, write-path P1) and that `replace_beside`
+  closed there.
+- SECURITY.md:509 says "Three commands replace a file somebody is editing" and names the project
+  file, the plan and the notebook. The spec save is not named.
+- crates/tervin-app/tests/spec_paths_and_identity.rs:135 calls `work::replace_file` with a
+  temporary path planted as a link, to prove the exclusive create on its own.
+
+The proposed change (task T034 in specs/037-boundary-hardening/tasks.md, FR-002: every save of
+project text goes through one helper):
+
+1. The notebook walk becomes the walk for any directory under `.tervin/`: it is given the
+   directory names to reach and the refusal code its caller uses, and keeps every check,
+   record and disclosure it has. `save_spec_text` reaches `.tervin/specs` through it.
+2. `save_spec_text` writes through `replace_beside`, with `inside` true only for the project's
+   `.tervin/specs`.
+3. `work::replace_file` is removed; its one other caller, the test above, moves to the same
+   assertion against `replace_beside`'s seam (the planted-temporary-name case is already held for
+   that helper by `a_committed_symlink_at_the_temp_name_does_not_redirect_a_save` in
+   crates/tervin-app/tests/open_file_watch.rs:558-598).
+4. SECURITY.md names four saves, and says what it already says of the other three for the fourth.
+5. Tests first, each seen failing on today's code, using the interference seams the notebook
+   walk and `replace_beside` already have:
+   a_spec_save_does_not_write_through_a_specs_directory_swapped_for_a_link (swap `.tervin/specs`
+   for a link to a directory outside after `specs_dir`'s check),
+   a_spec_save_never_makes_a_directory_outside_the_project (swap `.tervin` for a link before
+   `specs` is made). Every existing spec-save test passes unchanged.
+
+Questions:
+
+1. Is making the notebook walk general the right shape, or should the spec save keep its own
+   directory code and only take `replace_beside`? Name the input that separates the two.
+2. The spec save creates a file where none exists ("a Spec listed from a file that has since been
+   deleted is restored by saving it", work.rs:2259-2260). `replace_beside` was written for a file
+   that exists. Does anything in it assume the destination exists, and what does its after-rename
+   report say for a file that did not?
+3. The approval invalidation happens before the write (work.rs:2300-2307). If the write is now
+   refused for a location reason, is the board left saying something false?
+4. Is there a fifth write of project text anywhere in crates/tervin-app (or another crate) that
+   reaches the disk by path? List what you checked.
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a project
+layout, the links it commits, and the moment a name is swapped, with what is then written where.
+Anything without a concrete input is a P3. Give file:line for each. End with GO or NO-GO for
+starting code on T034, and for a NO-GO exactly what must change in the design.

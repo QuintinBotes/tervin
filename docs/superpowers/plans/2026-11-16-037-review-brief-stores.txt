@@ -1,0 +1,137 @@
+You are reviewing, read-only, three designs in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. It keeps two SQLite files: the
+workspace database (crates/block-engine/src/store.rs, schema 2) and the board database
+(crates/tervin-work/src/store.rs, schema 5). CLAUDE.md lists the block-engine schema as a surface
+that needs a plan and a review before code, and treats the board's the same way. Read CLAUDE.md
+first, then specs/037-boundary-hardening/spec.md (User Story 9) and
+specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 5. This is a design and correctness review before any code is written. No part adds a
+column, a table or a SCHEMA_VERSION step. The code is at e5e12e4 on branch
+wave-3-boundary-hardening. Give a verdict for each part separately.
+
+PART A. What the retention window removes (US9.1; tasks T078 to T081).
+
+Today, in crates/block-engine/src/store.rs unless named:
+- Retention runs once at launch (crates/tervin-app/src/state.rs:1183-1199): `prune_history`
+  (crates/tervin-app/src/tasks.rs:247-267) prunes agent events through the handoff snapshots,
+  and `prune_scrollback` (:2293-2303) drops saved pane output. `prune_events_reporting`
+  (:1413-1469) deletes `raw_payloads`, `prompts_fts`, `events` and orphaned `threads` rows in one
+  transaction.
+- Nothing deletes a `blocks` row, its `blocks_fts` row, its `block_annotations` and
+  `annotations_fts` rows, its spill file, or an `audit` row. The only `DELETE FROM blocks` is in a
+  test (:6261).
+- That is a stated decision, not an oversight: `prune_events`'s doc (:1397-1402) says Blocks are
+  deliberately not pruned, because a command and its output are small and are searched for years
+  later. The Settings hint agrees (ui/src/lib/strings.ts:1840-1841: "Prunes agent transcripts and
+  saved output"). docs/ARCHITECTURE.md:1402-1407 disagrees: it says a notebook's output resolves
+  through the Blocks store "where `history_set_retention` governs its lifetime".
+- `block_annotations.block_id` cascades on delete; `blocks_fts` and `annotations_fts` are FTS5
+  tables keyed by an UNINDEXED `block_id` and do not cascade. `runs.block_id` (:519) names a
+  Block from a sealed, never-pruned ledger row; a committed notebook names Block ids in its
+  `tervin-run` fences.
+- `audit` (:413-426) has an index on `ts` and is never pruned.
+
+Proposed (as tasks.md T079 and T080 write it):
+- `Store::prune_blocks(days)` deletes old `blocks` with their `blocks_fts`, `block_annotations` and
+  `annotations_fts` rows in one immediate transaction and returns the spill paths; the caller
+  removes the files after the commit, so a crash leaves an orphan file and never a row naming a
+  file that is gone. `Store::prune_audit(days)` ages `audit`. Both are called beside the other
+  two prunes. The window is `history.retention_days` (owner question Q3, task T077, is open: the
+  same setting is the default built on). The ledger is untouched.
+- The Settings hint and ARCHITECTURE.md say what the window removes, in one commit with the code.
+
+Questions for part A:
+1. Given the decision written at store.rs:1397-1402, is H19 a defect in the code (Blocks and the
+   audit table grow without bound) or a defect in ARCHITECTURE.md:1405? Say which design you
+   would accept: prune Blocks on the same window, on a separate longer window, or never prune
+   them and correct the document. Name what each choice costs with a concrete case.
+2. Does anything hold a `block_id` that outlives the Block and would then say something false: a
+   ledger row, a handoff snapshot, a notebook fence, `annotations_fts`, a Thread's events?
+3. Does removing `audit` rows remove anything the approvals surface, the Runs surface or the
+   Ledger reads as evidence of a decision?
+
+PART B. Two processes opening a database one version behind (US9.2; tasks T082 to T085).
+
+Today:
+- tervin-work: `migrate` (crates/tervin-work/src/store.rs:668-) reads the stamp (:670), returns
+  if it is current (:677-679), reads `from` (:680), and only then opens a deferred
+  `conn.transaction()` (:692) for the steps, the batch and the stamp. Two processes opening the
+  same file one version behind can both read the old stamp and both run the steps; the second
+  fails on a step that is not idempotent.
+- block-engine: `migrate` (:251-599) reads the stamp and `from` (:253-254), runs the batch
+  (:256-568), `add_missing_columns` and three indexes (:570-580) and `reindex_annotations`
+  (:581, body :627-634, a delete-all and re-insert of `annotations_fts`) outside any
+  transaction, and then runs the steps and the stamp in a deferred transaction (:591-597). Two
+  opens at once can each run `reindex_annotations`, and the index can hold an annotation twice.
+- Both `configure` functions set a 5 second busy timeout before `migrate`
+  (block-engine store.rs:233-241, tervin-work store.rs:646-660). The app and `tervin mcp` (and
+  the board's own second connection) are the two processes.
+
+Proposed (tasks.md T084 and T085):
+- In both `migrate` functions the transaction is `TransactionBehavior::Immediate`, and the stamp
+  is read again inside it, so a second process waits for the first and then finds the file
+  current and does nothing. In block-engine the batch, `add_missing_columns`, the indexes and
+  `reindex_annotations` move inside that transaction (`journal_mode` stays in `configure`).
+  No step and no SCHEMA_VERSION changes. The long comments in both functions are corrected
+  where the lock changes what they say.
+- Tests first, real files stamped one version behind, two threads each with its own
+  `Store::open`, released together by a barrier, 20 rounds:
+  two_processes_opening_a_board_one_version_behind_both_succeed,
+  two_processes_opening_a_workspace_one_version_behind_both_succeed (each asserts on the column
+  or row the step adds, not on the stamp alone), and
+  the_annotation_index_holds_each_annotation_once_after_two_opens_at_once.
+
+Questions for part B:
+1. Is 5 seconds enough for a waiting opener while the first runs a migration over a large file,
+   and what does the second see if it is not?
+2. block-engine documents its order as "version read first, then the batch, then the steps"
+   (:243-250) and tervin-work deliberately runs its steps before its batch (:694-709). Does moving
+   block-engine's batch inside the transaction keep its order correct, and should the two
+   orders now be the same?
+3. `refuse_a_future_schema` runs before either transaction. Under the same race, can a file
+   stamped by a newer build be half-migrated by an older one?
+4. `CREATE VIRTUAL TABLE` (FTS5) inside a transaction: is there any statement in block-engine's
+   batch that SQLite will not run inside one?
+
+PART C. A Thread streaming for hours (US9.4; tasks T086, T087, T089 to T091).
+
+Today:
+- `appendThreadEvent` (ui/src/lib/store.ts:7277-7326) appends every event to the Thread's
+  in-memory list with no cap. 45 places in 12 files under ui/src read a Thread's `events`
+  (for example `threadsAwaitingPlan`, store.ts:8143-8148, looks for a `plan.proposed` anywhere
+  in the list; cost points, the Fleet graph, the Runs trace, the Thread panel).
+- `thread_events(thread_id, limit)` (crates/tervin-app/src/commands.rs:5293-5306) caps `limit` at
+  5000 and reads `read_thread_events` (crates/block-engine/src/store.rs:2981-3002), which orders
+  by `rowid ASC LIMIT ?`: it returns a Thread's oldest events. The one caller asks for 5000
+  (ui/src/lib/store.ts:7502), so a recorded Thread with more than 5000 events opens without its
+  newest.
+
+Proposed:
+- A cap on a Thread's in-memory events, a constant with its reason beside
+  `MAX_HELD_EVENTS_PER_THREAD` (store.ts:2598), and a per-Thread count of what was dropped, with
+  any state derived from the list computed before the drop. The Thread panel says "N earlier
+  events are not shown" in words.
+- `thread_events` gains an optional `before` cursor so the panel can load the page above the
+  cap; it keeps its name and its two arguments. A "Show earlier events" control in
+  ui/src/components/ThreadPanel.tsx that is never a silent disabled control.
+- Tests: a_thread_keeps_only_the_newest_events_in_memory_and_counts_what_it_dropped,
+  the_cap_never_drops_an_event_a_waiting_state_depends_on,
+  events_before_a_cursor_are_the_page_just_older_than_it_and_in_order,
+  asking_for_earlier_events_loads_the_page_above_and_says_when_there_are_no_more.
+
+Questions for part C:
+1. The cap and the cursor are one design: what the cap drops is what the cursor restores. Of the
+   45 readers, which derive a state or a count from the whole list and would say something false
+   once older events are gone (a plan proposal, a cost total, a file count, a pending
+   permission)? Is "derive before the drop" enough, or must those readers move to derived fields?
+2. The cursor's key. Events are keyed by a text id and ordered by `rowid`; timestamps can tie.
+   What cursor gives a stable page, and should the read change to newest-first so a long Thread
+   opens on its newest events?
+3. Retention (part A, and the existing event prune) can remove the page being asked for. What
+   must the panel then say?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a database
+state and a sequence of opens, a Block and what still names it after a prune, a Thread's events
+and what a reader then shows, with what the code then does. Anything without a concrete input is
+a P3. Give file:line for each. End with GO or NO-GO for starting code, separately for part A,
+part B and part C, and for each NO-GO exactly what must change in the design.

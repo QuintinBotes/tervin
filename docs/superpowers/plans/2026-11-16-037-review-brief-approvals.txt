@@ -1,0 +1,148 @@
+You are reviewing, read-only, three designs in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine. Read CLAUDE.md first, then
+specs/037-boundary-hardening/spec.md (User Story 5, "An approval covers what was looked at") and
+specs/037-boundary-hardening/plan.md, section "The open protected work, grouped for review",
+part 2. This is a design and correctness review before any code is written. The code is at
+e5e12e4 on branch wave-3-boundary-hardening. The three parts share one claim: what a person
+approved, verified or reverted is the thing they were shown, and no more. Give a verdict for each
+part separately.
+
+PART A. A standing grant belongs to the place and the actor it was given for (US5.1; tasks
+T046, T048, T049).
+
+Today, in crates/rules-engine/src/policy.rs:
+- `Grant` holds only `key` (the action text with whitespace collapsed by `normalise`, :856-858)
+  and `scope` (:460-466). Grants live in memory and are lost at restart (`RwLock<Vec<Grant>>`,
+  :469-473; `ApprovalScope::Workspace`'s doc, :41-42, says "until Tervin restarts").
+- `resolve` records a grant for any scope but `Once` (:718-724).
+- `find_grant` (:791-807) returns any `Workspace` grant whose key equals the action's key,
+  whatever directory, host or actor is asking. `Task` grants compare `thread_id` only.
+- `ActionContext` (:196-221) carries `cwd`, `host`, `thread_id`, `actor`, `enforceable` and
+  `ground` (crates/rules-engine/src/blast.rs:162-172: `cwd`, optional `worktree_root`,
+  `project_root`, `home`). The four constructors (:228-303) set `host` to "local" and `ground`
+  to empty; a caller adds ground with `standing_in`. `ApprovalRequest` (:371) records `cwd`,
+  `host`, `thread_id` and `actor` but not the ground.
+- So `rm -rf build` approved "for this workspace" by the person for agent A in repository X is
+  also answered yes, with no question, for agent B in repository Y after the window opens Y.
+
+Proposed:
+- `Grant` gains `place: String`, `host: String`, `actor: String`. `place` is the project root
+  from `ctx.ground.project_root` when the ground names one, else `ctx.cwd` (owner question Q4,
+  task T047, is open; this is the default built on). The place is computed in `decide` when the
+  request is made and kept beside the pending request in the engine, not added to
+  `ApprovalRequest`, so nothing that crosses IPC changes shape.
+- `find_grant` for `Workspace` requires `key`, `place`, `host` and `actor` all equal to the
+  asking context. `Task` keeps its `thread_id` test and adds `actor`.
+- An empty `place` or an empty `actor` on either side matches nothing, so two contexts that
+  know nothing do not match each other.
+- `ApprovalScope` and its labels do not change. The module doc's "exact by design" paragraph
+  (:9-13) gains the place and the actor.
+- Tests first, in policy.rs's mod tests: a_workspace_grant_does_not_cover_the_same_command_in_another_project,
+  a_workspace_grant_does_not_cover_another_actor_in_the_same_project,
+  a_workspace_grant_still_covers_the_same_actor_in_the_same_project,
+  a_grant_given_with_an_unknown_place_covers_nothing_but_an_identical_unknown_is_not_a_match,
+  a_grant_made_before_a_level_change_is_honoured_for_the_same_text_only.
+
+Questions for part A:
+1. Does any caller build an `ActionContext` whose `cwd` or `actor` is empty, or whose ground is
+   absent where a project is known, so that a grant the person meant for one project would
+   cover none, or cover more than one? List the callers you checked.
+2. Is the project root the right place for "this workspace", or should it be the exact
+   directory? Say what each choice lets through with a concrete pair of requests.
+3. Should the person (actor "user") share a grant with an agent in the same place, or never?
+4. Does anything outside `find_grant` read grants (the "forget approvals" action,
+   `clear_task_grants`, Settings) and need the new fields?
+
+PART B. Verification names the head it checked to (US5.2; tasks T050, T052, T053).
+
+Today:
+- `verify(rows)` in crates/block-engine/src/run.rs:646-708 walks from `GENESIS` and checks
+  each row's `seq`, `prev_hash` and seal. `Store::verify_ledger`
+  (crates/block-engine/src/store.rs:2093-2095) hands it every row.
+- A ledger whose newest rows were removed is a shorter chain that verifies as
+  `Verification::Intact { checked }` (run.rs:599-639). The `runs` table refuses UPDATE and
+  DELETE by trigger (store.rs:557-566), so removing rows means dropping
+  `runs_refuse_delete` first, which any process that can write the file can do; the tests in
+  store.rs already drop `runs_refuse_update` to make a row disagree (store.rs:3119 and others).
+- Two processes append: the app and `tervin mcp`, which records every answered call
+  (`record`, crates/tervin-app/src/mcp_server.rs:342-373).
+- Readers of `Verification`: `ledger_verify` (crates/tervin-app/src/commands.rs:5825),
+  `tervin_verify_ledger` (mcp_server.rs:264-300), crates/tervin-app/src/ledger.rs,
+  ui/src/surfaces/ledger/useLedger.ts and ui/src/surfaces/settings/ledger.tsx through
+  `ledgerVerify` (ui/src/lib/api.ts:1750).
+
+Proposed:
+- After each successful `append_run`, the store writes the head `(seq, hash)` to a small file
+  beside the database with `tervin_core::paths::write_private`
+  (crates/tervin-core/src/paths.rs:207), which replaces a file whole at mode 0600 and does not
+  follow a link at its temporary name. Where the head is kept (this file, or the Keychain) is
+  owner question Q2, task T051; the file is the default built on.
+- `verify` takes the anchored head. `Verification` gains
+  `Truncated { checked, anchored_seq, found_seq }`, and `Intact` gains the `(seq, hash)` it
+  checked to. With no anchor the answer is `Intact` to the head found, and says that nothing
+  anchors it. A ledger one or more rows ahead of its anchor (a crash between the append and the
+  anchor write) is said as such and is not called a failure (plan.md Q6's default).
+- The seal's bytes are not touched; no existing row is resealed.
+- Every reader carries the new arm. Words: "checked to row N" and "N rows are missing from the
+  end"; never "tamper-proof", never "signed".
+- Tests first against real SQLite files: deleting_the_newest_rows_is_reported_as_truncated_and_never_as_intact
+  (append 50, drop the trigger and `DELETE FROM runs WHERE seq > 40` on a second connection),
+  an_untouched_ledger_is_intact_to_the_head_it_names,
+  a_ledger_with_no_anchor_says_which_head_it_checked_to_and_that_nothing_anchors_it,
+  a_ledger_one_row_ahead_of_its_anchor_is_not_called_broken (the test's own name),
+  an_anchor_file_that_is_a_link_is_not_followed, and in run.rs
+  a_row_sealed_before_the_anchor_existed_seals_to_the_same_bytes.
+
+Questions for part B:
+1. The order of the append and the anchor write, and what each crash point leaves. Is "ahead of
+   the anchor" ever indistinguishable from "rows removed and others appended"?
+2. Two writers (the app and `tervin mcp`) appending and writing the anchor: can the anchor go
+   backwards, and what must the write do to prevent it (a compare on `seq`, a lock, a read
+   inside the append's transaction)?
+3. Anyone who can write the database as this user can also write the anchor file. Is the
+   anchor worth adding on those terms, and what exactly must the sentence that describes it in
+   SECURITY.md not claim?
+4. Does adding a variant to a serde-tagged enum that crosses IPC and MCP (`tag = "result"`)
+   leave any reader treating the new arm as intact?
+
+PART C. A reverted or staged hunk is the hunk that was shown (US5.3; tasks T054 to T057).
+
+Today:
+- `git_apply_hunks(path, mode, hunks: Vec<usize>, reverse, cached, root)`
+  (crates/tervin-app/src/commands.rs:2239-2271) re-reads the file's diff with `diff_file` and
+  applies `FileDiff::patch_for_hunks(&hunks)` (crates/git-service/src/model.rs:197-230), which
+  selects by position. The one caller sends `[index]` (ui/src/surfaces/review/useChanges.ts:308,
+  `gitApplyHunks` in ui/src/lib/api.ts:2083). If the file changed after the diff was drawn, the
+  index can name a different hunk, and a revert discards lines nobody was shown.
+
+Proposed (this differs from tasks.md T054's first wording, on purpose):
+- `Hunk` (model.rs:147-156) gains a `digest` field, a SHA-256 over the hunk's lines as git-service
+  produced them (kind and content, in order), computed in Rust when the diff is built and sent
+  to the webview with the rest of the `FileDiff`. The webview never hashes.
+- `git_apply_hunks` takes each selected hunk as `{ header, digest }` in place of an index; the
+  command keeps its name. It re-reads the diff, finds each hunk whose header and digest both
+  match, and refuses with `diff_changed`, applying nothing, when any selected hunk is not found
+  or is found more than once.
+- `useChanges.ts` sends the header and digest of the hunk it drew, and on `diff_changed` says the
+  diff changed and draws it again.
+- Tests first, real temporary repositories (return early without git):
+  a_hunk_is_selected_by_its_header_and_its_content_not_its_position,
+  a_revert_after_the_file_changed_discards_the_hunk_that_was_shown_or_nothing,
+  a_selection_whose_hunk_is_gone_is_refused_and_the_working_tree_is_unchanged; and a DOM test,
+  a_refused_revert_says_the_diff_changed_and_redraws_it.
+
+Questions for part C:
+1. Two identical hunks in one file (same header is impossible, same content is not): is
+   header plus digest always unique, and if not, is refusing the right answer?
+2. A hunk whose content is unchanged but whose header moved because lines were added above it:
+   refuse (the person looked at other line numbers) or apply? Give the input that decides it.
+3. Is computing the digest in Rust and echoing it from the webview sound, compared with the
+   webview hashing what it drew? Consider CRLF content and "\ No newline at end of file".
+4. Does anything else read `Hunk` or call `git_apply_hunks` with positions (the worktree Review,
+   the Board's verdict surfaces, tests)?
+
+Report format. Each finding has a severity. A P1 or a P2 must name a concrete input: a pair of
+requests and contexts, a sequence of appends and deletions, a file and the edit made to it after
+the diff was drawn, with what the code then does. Anything without a concrete input is a P3.
+Give file:line for each. End with GO or NO-GO for starting code, separately for part A, part B
+and part C, and for each NO-GO exactly what must change in the design.
