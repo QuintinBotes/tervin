@@ -491,6 +491,7 @@ async fn start(
         effort: config.effort.clone(),
         extra_args: config.extra_args.clone(),
         env: config.env.clone(),
+        container: config.container.clone(),
         events: tx,
         state: Mutex::new(Shared {
             normalizer: CodexNormalizer::new(
@@ -582,6 +583,9 @@ struct CodexSession {
     effort: Option<String>,
     extra_args: Vec<String>,
     env: Vec<(String, String)>,
+    /// A container launch's container: each turn's client starts one under this name,
+    /// and the turn's reaper removes it before the next can start (008, A1 part 1).
+    container: Option<crate::isolation::ContainerIdentity>,
     events: mpsc::UnboundedSender<TervinEvent>,
     state: Mutex<Shared>,
     /// The reaper owns the child so waiting never prevents another caller killing it.
@@ -690,6 +694,31 @@ impl CodexSession {
                 }
             }
         };
+        if let Some(container) = &self.container {
+            // The previous turn's container was confirmed removed, or no turn starts.
+            let previous = turn.as_ref().and_then(|t| t.reaped.borrow().clone());
+            if let Some(Err(removal)) = previous {
+                self.stopped.store(true, Ordering::SeqCst);
+                return Err(RuntimeError::not_sent(RuntimeError::ContainerUnconfirmed {
+                    container: Box::new(container.clone()),
+                    cause: "the previous turn ended".into(),
+                    removal,
+                }));
+            }
+            // Cleared before every spawn, so a crash between this spawn and its record is
+            // never read as the previous, finished client (A1 part 8).
+            let record = container.record.clone();
+            let cleared =
+                tokio::task::spawn_blocking(move || crate::isolation::clear_client(&record))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+            if let Err(why) = cleared {
+                self.stopped.store(true, Ordering::SeqCst);
+                return Err(RuntimeError::not_sent(RuntimeError::Protocol(format!(
+                    "the container record could not be cleared before this turn: {why}"
+                ))));
+            }
+        }
         let mut command = Command::new(&self.binary);
         for arg in &self.extra_args {
             command.arg(arg);
@@ -755,6 +784,29 @@ impl CodexSession {
             ))
         })?;
         let stderr = child.stderr.take();
+
+        if let Some(container) = &self.container {
+            let (record, pid) = (container.record.clone(), child.id().unwrap_or_default());
+            let recorded =
+                tokio::task::spawn_blocking(move || crate::isolation::record_client(&record, pid))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+            if let Err(why) = recorded {
+                // Nothing was written to this client; it is stopped, and no turn follows.
+                self.stopped.store(true, Ordering::SeqCst);
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                let removed = crate::isolation::after_client_reaped(Some(container), &self.cwd);
+                return Err(RuntimeError::possibly_sent(match removed.await {
+                    Ok(()) => RuntimeError::Protocol(why),
+                    Err(removal) => RuntimeError::ContainerUnconfirmed {
+                        container: Box::new(container.clone()),
+                        cause: why,
+                        removal,
+                    },
+                }));
+            }
+        }
 
         self.state.lock().running = true;
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
@@ -838,8 +890,15 @@ impl CodexSession {
                         child.wait().await
                     }
                 };
-                let _ =
-                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
+                // A turn's container is removed before the turn reports finished, so the
+                // next turn, under the same name, never starts beside it.
+                let (published, _) = crate::isolation::reaped_and_said(
+                    session.container.as_ref(),
+                    &session.cwd,
+                    &status,
+                )
+                .await;
+                let _ = reaped_tx.send(Some(published));
 
                 // Drained before the exit is reported, not concurrently with it: stderr
                 // reaches EOF when the process goes, so awaiting the pump is what makes

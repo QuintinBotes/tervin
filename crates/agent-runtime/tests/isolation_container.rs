@@ -519,3 +519,477 @@ async fn arming_a_launch_guard_records_the_clients_identity_before_it_returns() 
         KernelRead::NoSuchProcess | KernelRead::Zombie
     ));
 }
+
+// ------------------------------------------------- a launch's container and its end (T050)
+
+const PYTHON_IMAGE: &str = "python:3.12-alpine";
+
+/// An ACP peer that answers the handshake and then outlives its stdin: at EOF it sleeps,
+/// as a process that ignores stdin does, so only a removal ends its container.
+const STUBBORN_PEER: &str = r#"
+import json, sys, time
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n"); sys.stdout.flush()
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        time.sleep(600)
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg.get("method") == "initialize":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {
+            "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}})
+    elif msg.get("method") == "session/new":
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"sessionId": "s1"}})
+"#;
+
+/// A peer that never answers `initialize` and ignores stdin.
+const SILENT_PEER: &str = "import time\ntime.sleep(600)\n";
+
+/// A container launch of `script` as an ACP agent, its record written, and the identity
+/// its reaper removes through `removal_socket`.
+async fn container_acp_launch(
+    worktree: &Path,
+    script: &str,
+    removal_socket: Option<&str>,
+) -> Option<(
+    isolation::Docker,
+    isolation::ContainerIdentity,
+    agent_runtime::runtime::Result<agent_runtime::runtime::LaunchedSession>,
+)> {
+    use agent_runtime::acp::AcpRuntime;
+    use agent_runtime::runtime::AgentRuntime;
+    let (docker, image) = docker_with(PYTHON_IMAGE)?;
+    std::fs::write(worktree.join("peer.py"), script).unwrap();
+    let thread = ThreadId::new();
+    let plan = Plan::for_worktree(
+        Isolation::Container,
+        docker.clone(),
+        image,
+        "python3",
+        worktree,
+    )
+    .unwrap()
+    .named("launch", thread.as_str());
+    let record = isolation::record_path(&worktree.join(".records"), "task_1", thread.as_str());
+    isolation::write_record(
+        &record,
+        &isolation::ContainerRecord {
+            container: plan.name.clone().unwrap(),
+            docker: docker.path.clone(),
+            socket: docker.destination.socket.clone(),
+            daemon_id: docker.destination.daemon_id.clone(),
+            task: "task_1".into(),
+            thread: thread.as_str().into(),
+            worktree: worktree.to_path_buf(),
+            branch: "task/t-1".into(),
+            port: None,
+            owner_pid: std::process::id(),
+            written_at: chrono::Utc::now(),
+            outcome: None,
+            error_code: None,
+            cleaned_at: None,
+            client: None,
+        },
+    )
+    .unwrap();
+    let mut removal = docker.clone();
+    if let Some(socket) = removal_socket {
+        removal.destination.socket = socket.into();
+    }
+    let identity = isolation::ContainerIdentity {
+        name: plan.name.clone().unwrap(),
+        thread: thread.clone(),
+        docker: removal,
+        record,
+    };
+    let runtime = AcpRuntime::custom(
+        "test-acp",
+        "Test ACP agent in a container",
+        "python3",
+        vec![worktree.join("peer.py").display().to_string()],
+    );
+    let mut config = isolation::wrap(LaunchConfig::new(thread, worktree.to_string_lossy()), &plan);
+    config.container = Some(identity.clone());
+    let launched = runtime.launch(config).await;
+    Some((docker, identity, launched))
+}
+
+/// Whether docker lists a container by exactly this name.
+fn listed(docker: &isolation::Docker, name: &str) -> bool {
+    let out = docker
+        .command()
+        .args([
+            "container",
+            "ls",
+            "-a",
+            "--format",
+            "{{.Names}}",
+            "--filter",
+        ])
+        .arg(format!("name=^/{name}$"))
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|l| l == name)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_acp_launch_whose_container_cannot_be_removed_returns_container_unconfirmed() {
+    let (_dir, worktree) = scratch();
+    let Some((docker, identity, launched)) =
+        container_acp_launch(&worktree, SILENT_PEER, Some("unix:///nowhere/docker.sock")).await
+    else {
+        return;
+    };
+    let error = launched
+        .err()
+        .expect("a peer that never answers initialize launched");
+    let agent_runtime::runtime::RuntimeError::ContainerUnconfirmed {
+        container, cause, ..
+    } = &error
+    else {
+        panic!("the launch failed as an ordinary error: {error}");
+    };
+    assert_eq!(container.name, identity.name);
+    assert!(cause.contains("initialize"), "{cause}");
+    assert!(
+        listed(&docker, &identity.name),
+        "the container was not left running"
+    );
+    // The real socket removes it, and confirms.
+    isolation::remove(&docker, &identity.name, deadline()).unwrap();
+    assert!(!listed(&docker, &identity.name));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reaped_is_published_only_after_the_container_is_gone() {
+    let (_dir, worktree) = scratch();
+    let Some((docker, identity, launched)) =
+        container_acp_launch(&worktree, STUBBORN_PEER, None).await
+    else {
+        return;
+    };
+    let launched = launched.expect("the stubborn peer launched");
+    assert!(listed(&docker, &identity.name));
+    launched.session.shutdown_and_wait().await.unwrap();
+    assert!(
+        !listed(&docker, &identity.name),
+        "Stop returned while the container was still there"
+    );
+
+    let (_dir, worktree) = scratch();
+    let (docker, identity, launched) = container_acp_launch(
+        &worktree,
+        STUBBORN_PEER,
+        Some("unix:///nowhere/docker.sock"),
+    )
+    .await
+    .unwrap();
+    let launched = launched.expect("the stubborn peer launched");
+    let said = launched
+        .session
+        .shutdown_and_wait()
+        .await
+        .expect_err("Stop said stopped with the container unconfirmed")
+        .to_string();
+    assert!(
+        said.contains(&identity.name) && said.contains("may still be running"),
+        "{said}"
+    );
+    isolation::remove(&docker, &identity.name, deadline()).unwrap();
+}
+
+// ------------------------------------------------- Codex exec, one container per turn
+
+/// A Codex exec launch over a stand-in client and a stand-in docker that answers a removal,
+/// both logging to `order.log`. No docker is needed: what is under test is the order of the
+/// record's writes, the clients and the removals.
+async fn two_codex_turns() -> (tempfile::TempDir, std::path::PathBuf, String) {
+    use agent_runtime::codex::runtime::{CodexRuntime, EXEC_MODE};
+    use agent_runtime::runtime::AgentRuntime;
+    use std::os::unix::fs::PermissionsExt;
+    let (dir_guard, dir) = scratch();
+    let log = dir.join("order.log");
+    let thread = ThreadId::new();
+    let record = isolation::record_path(&dir.join("records"), "task_1", thread.as_str());
+    let script = |name: &str, body: String| {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let docker = script(
+        "docker",
+        format!(
+            "echo \"docker $*\" >> '{log}'\ncase \"$*\" in *info*) echo '{{\"ServerVersion\":\"1\",\"ID\":\"daemon-a\"}}' ;; esac",
+            log = log.display()
+        ),
+    );
+    let client = script(
+        "client",
+        format!(
+            "saw=$(grep -A1 '^\\[client\\]' '{record}' | sed -n 's/^pid = //p')\necho \"client $$ saw ${{saw:-none}}\" >> '{log}'\necho '{{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}}'",
+            record = record.display(),
+            log = log.display()
+        ),
+    );
+    let pinned = isolation::Docker {
+        path: docker.clone(),
+        destination: isolation::Destination {
+            socket: "unix:///unused.sock".into(),
+            daemon_id: "daemon-a".into(),
+        },
+    };
+    let name = format!("tervin-launch-{}", thread.as_str());
+    isolation::write_record(
+        &record,
+        &isolation::ContainerRecord {
+            container: name.clone(),
+            docker,
+            socket: pinned.destination.socket.clone(),
+            daemon_id: "daemon-a".into(),
+            task: "task_1".into(),
+            thread: thread.as_str().into(),
+            worktree: dir.clone(),
+            branch: "task/t-1".into(),
+            port: None,
+            owner_pid: std::process::id(),
+            written_at: chrono::Utc::now(),
+            outcome: None,
+            error_code: None,
+            cleaned_at: None,
+            client: None,
+        },
+    )
+    .unwrap();
+    let mut config = LaunchConfig::new(thread.clone(), dir.to_string_lossy()).with_prompt("first");
+    config.binary = Some(client.display().to_string());
+    config.permission_mode = Some(EXEC_MODE.into());
+    config.isolation = Isolation::Container;
+    config.container = Some(isolation::ContainerIdentity {
+        name: name.clone(),
+        thread,
+        docker: pinned,
+        record,
+    });
+    let launched = CodexRuntime::new().launch(config).await.expect("launched");
+    let settled = |session: &dyn agent_runtime::runtime::AgentSession| !session.turn_active();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !settled(launched.session.as_ref()) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    launched
+        .session
+        .send_input("second".into(), Vec::new())
+        .await
+        .expect("the second turn started");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !settled(launched.session.as_ref()) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    (dir_guard, log, name)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_turn_never_starts_while_the_record_names_the_previous_turns_client() {
+    let (_dir, log, _) = two_codex_turns().await;
+    let order = std::fs::read_to_string(&log).unwrap();
+    let clients: Vec<(&str, &str)> = order
+        .lines()
+        .filter_map(|line| line.strip_prefix("client "))
+        .filter_map(|rest| rest.split_once(" saw "))
+        .collect();
+    assert_eq!(clients.len(), 2, "{order}");
+    let (first, _) = clients[0];
+    let (second, saw) = clients[1];
+    assert!(
+        saw == "none" || saw == second,
+        "the second turn's client read {saw}, the first turn's being {first}:\n{order}"
+    );
+    assert_ne!(saw, first, "{order}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_exec_turn_removes_its_container_before_the_next_turn_starts() {
+    let (_dir, log, name) = two_codex_turns().await;
+    let order = std::fs::read_to_string(&log).unwrap();
+    let lines: Vec<&str> = order.lines().collect();
+    let at = |what: &dyn Fn(&str) -> bool| lines.iter().position(|l| what(l));
+    let first = at(&|l| l.starts_with("client ")).expect("a first client");
+    let removal = at(&|l| l.contains(&format!("rm -f {name}"))).expect("a removal");
+    let second = lines
+        .iter()
+        .rposition(|l| l.starts_with("client "))
+        .expect("a second client");
+    assert!(first < removal && removal < second, "{order}");
+    assert!(
+        lines[removal - 1].contains("--host unix:///unused.sock info"),
+        "the daemon was not checked before the removal:\n{order}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_server_that_fails_to_initialise_and_cannot_be_confirmed_stopped_does_not_fall_back()
+{
+    use agent_runtime::codex::runtime::CodexRuntime;
+    use agent_runtime::runtime::{AgentRuntime, RuntimeError};
+    use std::os::unix::fs::PermissionsExt;
+    // The container shape: the stand-in client never answers `initialize`, and the stand-in
+    // docker its removal goes to does not answer. The worktree shape needs a `wait` that
+    // fails on a real child, which nothing here can arrange; it was not run.
+    let (_dir, dir) = scratch();
+    let log = dir.join("starts.log");
+    let script = |name: &str, body: String| {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let docker = script("docker", "exit 1".into());
+    let client = script(
+        "client",
+        format!("echo \"start $*\" >> '{}'\nexec sleep 60", log.display()),
+    );
+    let thread = ThreadId::new();
+    let record = isolation::record_path(&dir.join("records"), "task_1", thread.as_str());
+    let name = format!("tervin-launch-{}", thread.as_str());
+    isolation::write_record(
+        &record,
+        &isolation::ContainerRecord {
+            container: name.clone(),
+            docker: docker.clone(),
+            socket: "unix:///unused.sock".into(),
+            daemon_id: "daemon-a".into(),
+            task: "task_1".into(),
+            thread: thread.as_str().into(),
+            worktree: dir.clone(),
+            branch: "task/t-1".into(),
+            port: None,
+            owner_pid: std::process::id(),
+            written_at: chrono::Utc::now(),
+            outcome: None,
+            error_code: None,
+            cleaned_at: None,
+            client: None,
+        },
+    )
+    .unwrap();
+    let mut config = LaunchConfig::new(thread.clone(), dir.to_string_lossy()).with_prompt("go");
+    config.binary = Some(client.display().to_string());
+    config.isolation = Isolation::Container;
+    config.container = Some(isolation::ContainerIdentity {
+        name: name.clone(),
+        thread,
+        docker: isolation::Docker {
+            path: docker,
+            destination: isolation::Destination {
+                socket: "unix:///unused.sock".into(),
+                daemon_id: "daemon-a".into(),
+            },
+        },
+        record,
+    });
+    let error = CodexRuntime::new()
+        .launch(config)
+        .await
+        .err()
+        .expect("an app-server that never initialised launched");
+    assert!(
+        matches!(&error, RuntimeError::ContainerUnconfirmed { container, .. } if container.name == name),
+        "{error}"
+    );
+    let starts = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        starts.lines().count(),
+        1,
+        "a second client started:\n{starts}"
+    );
+    assert!(
+        starts.contains("app-server") && !starts.contains("exec"),
+        "{starts}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_launch_stops_and_reaps_its_client_before_removing_the_container() {
+    use agent_runtime::codex::runtime::CodexRuntime;
+    use agent_runtime::runtime::AgentRuntime;
+    use std::os::unix::fs::PermissionsExt;
+    let Some((docker, image)) = docker_with(ALPINE) else {
+        return;
+    };
+    // An app-server-shaped client that creates its container two seconds after it starts
+    // and never answers `initialize`. The launch future is dropped long before either.
+    let (_dir, dir) = scratch();
+    let thread = ThreadId::new();
+    let name = format!("tervin-launch-{}", thread.as_str());
+    let client = dir.join("client");
+    std::fs::write(
+        &client,
+        format!(
+            "#!/bin/sh\nsleep 2\n'{docker}' --host '{socket}' run -d --rm --name {name} {image} sleep 60 >/dev/null\nexec sleep 60\n",
+            docker = docker.path.display(),
+            socket = docker.destination.socket,
+            image = image.digest,
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let record = isolation::record_path(&dir.join("records"), "task_1", thread.as_str());
+    isolation::write_record(
+        &record,
+        &isolation::ContainerRecord {
+            container: name.clone(),
+            docker: docker.path.clone(),
+            socket: docker.destination.socket.clone(),
+            daemon_id: docker.destination.daemon_id.clone(),
+            task: "task_1".into(),
+            thread: thread.as_str().into(),
+            worktree: dir.clone(),
+            branch: "task/t-1".into(),
+            port: None,
+            owner_pid: std::process::id(),
+            written_at: chrono::Utc::now(),
+            outcome: None,
+            error_code: None,
+            cleaned_at: None,
+            client: None,
+        },
+    )
+    .unwrap();
+    let mut config = LaunchConfig::new(thread.clone(), dir.to_string_lossy()).with_prompt("go");
+    config.binary = Some(client.display().to_string());
+    config.isolation = Isolation::Container;
+    config.container = Some(isolation::ContainerIdentity {
+        name: name.clone(),
+        thread,
+        docker: docker.clone(),
+        record,
+    });
+    let runtime = CodexRuntime::new();
+    let dropped = tokio::time::timeout(Duration::from_millis(500), runtime.launch(config)).await;
+    assert!(
+        dropped.is_err(),
+        "the launch finished instead of being dropped"
+    );
+
+    let mut taken = isolation::take_abandoned();
+    assert_eq!(
+        taken.len(),
+        1,
+        "the dropped launch was not handed to the reaper"
+    );
+    let abandoned = taken.pop().unwrap();
+    assert_eq!(abandoned.container.name, name);
+    // Stop, then the client reaped, then the removal: `finish` returns once the adapter's
+    // reaper published, which it does only after the removal it runs once `wait` returned.
+    assert_eq!(abandoned.finish().await, Ok(()));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(
+        !listed(&docker, &name),
+        "a container by the launch's name exists after the client's delay passed"
+    );
+}

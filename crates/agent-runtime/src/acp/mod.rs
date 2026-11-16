@@ -409,8 +409,13 @@ impl AcpRuntime {
         // from "stdin is closed" to an actual kill.
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        let pid = child.id();
         {
             let shared = shared.clone();
+            // For a container launch the child is the docker client, and `--rm` does not
+            // remove a container whose client was killed: `reaped` waits for the removal.
+            let container = config.container.clone();
+            let worktree = config.cwd.clone();
             tokio::spawn(async move {
                 // `child.wait()` borrows mutably for the whole select, so the kill
                 // has to happen after the select expression rather than in an arm.
@@ -429,13 +434,9 @@ impl AcpRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
-                let _ =
-                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
-                let detail = match status {
-                    Ok(s) if s.success() => "agent process exited".to_string(),
-                    Ok(s) => format!("agent process exited with status {s}"),
-                    Err(e) => format!("could not reap agent process: {e}"),
-                };
+                let (published, detail) =
+                    crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+                let _ = reaped_tx.send(Some(published));
                 let events = shared.normalizer.lock().disconnected(&detail);
                 shared.emit(events);
                 // Nobody is left to wait on, read or release them, and their Blocks close
@@ -447,177 +448,196 @@ impl AcpRuntime {
             });
         }
 
-        // --- handshake ---------------------------------------------------------
+        // From here until the session is returned, every failure goes through `armed`,
+        // which for a container launch waits for the container's removal (A1 part 1).
+        let armed =
+            crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
+                .await?;
+        let started = async {
+            // --- handshake ---------------------------------------------------------
 
-        let response = conn
-            .dispatch_request(
-                agent_method::INITIALIZE,
-                json!({
-                    "protocolVersion": PROTOCOL_VERSION,
-                    "clientCapabilities": ClientCapabilities::default(),
-                }),
-            )
-            .await?;
-        let answer = match tokio::time::timeout(HANDSHAKE_TIMEOUT, response).await {
-            Ok(answer) => answer,
-            Err(_) => {
-                return Err(RuntimeError::Protocol(format!(
-                    "{} timed out after {}s",
+            let response = conn
+                .dispatch_request(
                     agent_method::INITIALIZE,
-                    HANDSHAKE_TIMEOUT.as_secs()
-                )))
-            }
-        };
-        // A version Tervin did not ask for is refused rather than read. Every message
-        // after `initialize` is parsed as version 1, and a version 2 permission request
-        // read that way carries no command, so the gate would rate it harmless. The
-        // migration guide's own advice to a client that cannot speak the version
-        // returned is to close the connection and tell the user.
-        let name = &self.spec.display_name;
-        let refused = match &answer {
-            Ok(Err(error)) if error.code == UNSUPPORTED_PROTOCOL_VERSION => Some(format!(
-                "{name} speaks only ACP {}. Under ACP 2 the agent runs its own commands and \
+                    json!({
+                        "protocolVersion": PROTOCOL_VERSION,
+                        "clientCapabilities": ClientCapabilities::default(),
+                    }),
+                )
+                .await?;
+            let answer = match tokio::time::timeout(HANDSHAKE_TIMEOUT, response).await {
+                Ok(answer) => answer,
+                Err(_) => {
+                    return Err(RuntimeError::Protocol(format!(
+                        "{} timed out after {}s",
+                        agent_method::INITIALIZE,
+                        HANDSHAKE_TIMEOUT.as_secs()
+                    )))
+                }
+            };
+            // A version Tervin did not ask for is refused rather than read. Every message
+            // after `initialize` is parsed as version 1, and a version 2 permission request
+            // read that way carries no command, so the gate would rate it harmless. The
+            // migration guide's own advice to a client that cannot speak the version
+            // returned is to close the connection and tell the user.
+            let name = &self.spec.display_name;
+            let refused = match &answer {
+                Ok(Err(error)) if error.code == UNSUPPORTED_PROTOCOL_VERSION => Some(format!(
+                    "{name} speaks only ACP {}. Under ACP 2 the agent runs its own commands and \
                  writes its own files, so Tervin gates only what it asks about, and this \
                  version of Tervin does not speak it. Nothing was retried with another version.",
-                versions(error.data.get("supported"))
-            )),
-            Ok(Ok(init)) if init.get("protocolVersion") != Some(&json!(PROTOCOL_VERSION)) => {
-                Some(format!(
-                    "{name} chose ACP protocol {} while Tervin asked for {PROTOCOL_VERSION}; \
+                    versions(error.data.get("supported"))
+                )),
+                Ok(Ok(init)) if init.get("protocolVersion") != Some(&json!(PROTOCOL_VERSION)) => {
+                    Some(format!(
+                        "{name} chose ACP protocol {} while Tervin asked for {PROTOCOL_VERSION}; \
                      Tervin closed the connection rather than read its messages as version \
                      {PROTOCOL_VERSION}",
-                    versions(init.get("protocolVersion"))
-                ))
-            }
-            _ => None,
-        };
-        if let Some(reason) = refused {
-            // `shutdown` closes stdin and then kills, so nothing the agent sends after
-            // this is read as anything.
-            let session = AcpSession {
-                conn: conn.clone(),
-                stop: Mutex::new(Some(stop_tx)),
-                reaped: reaped_rx,
-            };
-            let _ = session.shutdown().await;
-            shared.note(Severity::Warning, reason.clone());
-            return Err(RuntimeError::Protocol(reason));
-        }
-        let init = conn.answer(agent_method::INITIALIZE, answer)?;
-        shared.negotiated.store(true, Ordering::SeqCst);
-        // Reached only when the answer was the version asked for, so both are that one.
-        shared.metadata.lock().protocol = Some(ProtocolSeen {
-            family: ProtocolFamily::Acp,
-            requested: Some(PROTOCOL_VERSION.to_string()),
-            negotiated: Some(PROTOCOL_VERSION.to_string()),
-            first_answer_at: None,
-            last_session_at: chrono::Utc::now(),
-        });
-
-        let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
-        shared
-            .load_session
-            .store(init.agent_capabilities.load_session, Ordering::SeqCst);
-        shared
-            .image_prompts
-            .store(init.agent_capabilities.prompt.image, Ordering::SeqCst);
-
-        if !init.auth_methods.is_empty() {
-            let names: Vec<&str> = init.auth_methods.iter().map(|m| m.name.as_str()).collect();
-            // Tervin does not attempt authentication: these flows open browsers and
-            // write credentials, which is the user's business, not an adapter's.
-            shared.note(
-                Severity::Info,
-                format!(
-                    "This agent offers authentication ({}). If a session fails to start, \
-                     sign in with the agent's own CLI first.",
-                    names.join(", ")
-                ),
-            );
-        }
-
-        // --- session -----------------------------------------------------------
-
-        // Under ACP the client supplies MCP servers — the agent has no config of its
-        // own to read — so without this an ACP agent would have no MCP at all.
-        let (mcp, mcp_error) = crate::mcp::McpConfig::load();
-        if let Some(error) = mcp_error {
-            shared.note(Severity::Warning, error);
-        }
-        shared.metadata.lock().mcp_servers = mcp.declared_states();
-
-        let session_params = json!({
-            "cwd": config.cwd,
-            "mcpServers": mcp.to_acp(),
-        });
-
-        let result = match load {
-            Some(session_id) => {
-                if !init.agent_capabilities.load_session {
-                    return Err(RuntimeError::Unsupported {
-                        runtime: self.spec.runtime_id.clone(),
-                        feature: "resuming a session (the agent does not declare `loadSession`)"
-                            .into(),
-                    });
+                        versions(init.get("protocolVersion"))
+                    ))
                 }
-                let mut params = session_params.clone();
-                params["sessionId"] = json!(session_id);
-                conn.request_with_timeout(agent_method::SESSION_LOAD, params, HANDSHAKE_TIMEOUT)
-                    .await?;
-                // `session/load` replays into the same session id.
-                json!({ "sessionId": session_id })
+                _ => None,
+            };
+            if let Some(reason) = refused {
+                // Stdin closed here, and the stop that follows from the failure below ends
+                // the process, so nothing the agent sends after this is read as anything.
+                *conn.shared.stopping.write().await = true;
+                conn.shared.running.store(false, Ordering::SeqCst);
+                drop(conn.stdin.lock().await.take());
+                shared.note(Severity::Warning, reason.clone());
+                return Err(RuntimeError::Protocol(reason));
             }
-            None => {
-                conn.request_with_timeout(
-                    agent_method::SESSION_NEW,
-                    session_params,
-                    HANDSHAKE_TIMEOUT,
-                )
-                .await?
-            }
-        };
+            let init = conn.answer(agent_method::INITIALIZE, answer)?;
+            shared.negotiated.store(true, Ordering::SeqCst);
+            // Reached only when the answer was the version asked for, so both are that one.
+            shared.metadata.lock().protocol = Some(ProtocolSeen {
+                family: ProtocolFamily::Acp,
+                requested: Some(PROTOCOL_VERSION.to_string()),
+                negotiated: Some(PROTOCOL_VERSION.to_string()),
+                first_answer_at: None,
+                last_session_at: chrono::Utc::now(),
+            });
 
-        let session_id = result
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| RuntimeError::Protocol("the agent did not return a session id".into()))?
-            .to_string();
+            let init: InitializeResult = serde_json::from_value(init.clone()).unwrap_or_default();
+            shared
+                .load_session
+                .store(init.agent_capabilities.load_session, Ordering::SeqCst);
+            shared
+                .image_prompts
+                .store(init.agent_capabilities.prompt.image, Ordering::SeqCst);
 
-        *shared.session_id.lock() = Some(session_id.clone());
-        record_modes(&shared, &result);
-
-        let events = shared
-            .normalizer
-            .lock()
-            .started(session_id, init.agent_capabilities.load_session);
-        shared.emit(events);
-
-        let session = AcpSession {
-            conn: conn.clone(),
-            stop: Mutex::new(Some(stop_tx)),
-            reaped: reaped_rx,
-        };
-
-        // An initial mode, where the agent offers modes at all.
-        if let Some(mode) = config.permission_mode.clone() {
-            if let Err(e) = session.set_permission_mode(&mode).await {
+            if !init.auth_methods.is_empty() {
+                let names: Vec<&str> = init.auth_methods.iter().map(|m| m.name.as_str()).collect();
+                // Tervin does not attempt authentication: these flows open browsers and
+                // write credentials, which is the user's business, not an adapter's.
                 shared.note(
                     Severity::Info,
-                    format!("Could not select mode `{mode}`: {e}"),
+                    format!(
+                        "This agent offers authentication ({}). If a session fails to start, \
+                     sign in with the agent's own CLI first.",
+                        names.join(", ")
+                    ),
                 );
             }
-        }
 
-        if let Some(prompt) = config.prompt.clone() {
-            session
-                .send_input(prompt, config.attachments.clone())
-                .await?;
-        }
+            // --- session -----------------------------------------------------------
 
-        Ok(LaunchedSession {
-            session: Box::new(session),
-            events: events_rx,
-        })
+            // Under ACP the client supplies MCP servers — the agent has no config of its
+            // own to read — so without this an ACP agent would have no MCP at all.
+            let (mcp, mcp_error) = crate::mcp::McpConfig::load();
+            if let Some(error) = mcp_error {
+                shared.note(Severity::Warning, error);
+            }
+            shared.metadata.lock().mcp_servers = mcp.declared_states();
+
+            let session_params = json!({
+                "cwd": config.cwd,
+                "mcpServers": mcp.to_acp(),
+            });
+
+            let result = match load {
+                Some(session_id) => {
+                    if !init.agent_capabilities.load_session {
+                        return Err(RuntimeError::Unsupported {
+                            runtime: self.spec.runtime_id.clone(),
+                            feature:
+                                "resuming a session (the agent does not declare `loadSession`)"
+                                    .into(),
+                        });
+                    }
+                    let mut params = session_params.clone();
+                    params["sessionId"] = json!(session_id);
+                    conn.request_with_timeout(
+                        agent_method::SESSION_LOAD,
+                        params,
+                        HANDSHAKE_TIMEOUT,
+                    )
+                    .await?;
+                    // `session/load` replays into the same session id.
+                    json!({ "sessionId": session_id })
+                }
+                None => {
+                    conn.request_with_timeout(
+                        agent_method::SESSION_NEW,
+                        session_params,
+                        HANDSHAKE_TIMEOUT,
+                    )
+                    .await?
+                }
+            };
+
+            let session_id = result
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    RuntimeError::Protocol("the agent did not return a session id".into())
+                })?
+                .to_string();
+
+            *shared.session_id.lock() = Some(session_id.clone());
+            record_modes(&shared, &result);
+
+            let events = shared
+                .normalizer
+                .lock()
+                .started(session_id, init.agent_capabilities.load_session);
+            shared.emit(events);
+
+            let session = AcpSession {
+                conn: conn.clone(),
+                stop: Mutex::new(None),
+                reaped: reaped_rx,
+            };
+
+            // An initial mode, where the agent offers modes at all.
+            if let Some(mode) = config.permission_mode.clone() {
+                if let Err(e) = session.set_permission_mode(&mode).await {
+                    shared.note(
+                        Severity::Info,
+                        format!("Could not select mode `{mode}`: {e}"),
+                    );
+                }
+            }
+
+            if let Some(prompt) = config.prompt.clone() {
+                session
+                    .send_input(prompt, config.attachments.clone())
+                    .await?;
+            }
+            Ok(session)
+        }
+        .await;
+
+        match started {
+            Ok(session) => {
+                *session.stop.lock() = armed.hand_over();
+                Ok(LaunchedSession {
+                    session: Box::new(session),
+                    events: events_rx,
+                })
+            }
+            Err(error) => Err(armed.fail(error).await),
+        }
     }
 }
 

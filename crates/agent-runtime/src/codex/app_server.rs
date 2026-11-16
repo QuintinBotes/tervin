@@ -548,8 +548,13 @@ pub async fn open(
 
     let (stop_tx, stop_rx) = oneshot::channel::<()>();
     let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+    let pid = child.id();
     {
         let shared = shared.clone();
+        // For a container launch the child is the docker client: `reaped` waits for the
+        // container's removal too (008, A1 part 4).
+        let container = config.container.clone();
+        let worktree = config.cwd.clone();
         tokio::spawn(async move {
             let finished = tokio::select! {
                 status = child.wait() => Some(status),
@@ -567,7 +572,9 @@ pub async fn open(
             };
             shared.running.store(false, Ordering::SeqCst);
             shared.pending.lock().clear();
-            let _ = reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
+            let (published, _) =
+                crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+            let _ = reaped_tx.send(Some(published));
             if shared.stopped.load(Ordering::SeqCst) {
                 return;
             }
@@ -593,7 +600,16 @@ pub async fn open(
         });
     }
 
-    *shared.stop.lock() = Some(stop_tx);
+    // A container launch's guard holds the stop sender until hand-over (A1 part 6).
+    let mut guard = match config.container.clone() {
+        Some(container) => Some(
+            crate::isolation::LaunchGuard::arm(container, pid, stop_tx, reaped_rx.clone()).await?,
+        ),
+        None => {
+            *shared.stop.lock() = Some(stop_tx);
+            None
+        }
+    };
     let session = AppServerSession {
         shared: shared.clone(),
         reaped: reaped_rx,
@@ -616,7 +632,9 @@ pub async fn open(
         )
         .await;
     if let Err(e) = init {
-        let _ = session.shutdown_and_wait().await;
+        // The fallback to exec runs only once this process is confirmed stopped: a
+        // second Codex in the same worktree beside an unconfirmed first is never started.
+        let e = stopped_before_hand_over(&session, guard.take(), e).await?;
         let said = shared.stderr_lines.lock().clone();
         let why = crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| e.to_string());
         return Ok(Opened::Unavailable(why));
@@ -636,8 +654,8 @@ pub async fn open(
     }
     if let Some(effort) = config.effort.as_deref().filter(|e| !e.trim().is_empty()) {
         if !crate::runtime::is_effort_token(effort) {
-            let _ = session.shutdown_and_wait().await;
-            return Err(crate::runtime::effort_refusal("codex"));
+            let refusal = crate::runtime::effort_refusal("codex");
+            return Err(failed_before_hand_over(&session, guard.take(), refusal).await);
         }
         params["config"] = json!({ "model_reasoning_effort": effort });
     }
@@ -655,20 +673,16 @@ pub async fn open(
     };
     let started = match shared.request(method, params, REQUEST_TIMEOUT).await {
         Ok(started) => started,
-        Err(e) => {
-            let _ = session.shutdown_and_wait().await;
-            return Err(e);
-        }
+        Err(e) => return Err(failed_before_hand_over(&session, guard.take(), e).await),
     };
     let Some(thread_id) = started
         .pointer("/thread/id")
         .and_then(Value::as_str)
         .map(String::from)
     else {
-        let _ = session.shutdown_and_wait().await;
-        return Err(RuntimeError::Protocol(
-            "codex app-server started a thread and did not name it".into(),
-        ));
+        let unnamed =
+            RuntimeError::Protocol("codex app-server started a thread and did not name it".into());
+        return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
     };
     *shared.codex_thread.lock() = Some(thread_id.clone());
     let events = shared.normalizer.lock().app_server_thread(&thread_id);
@@ -681,15 +695,49 @@ pub async fn open(
         }
         .await
         {
-            let _ = session.shutdown_and_wait().await;
-            return Err(e);
+            return Err(failed_before_hand_over(&session, guard.take(), e).await);
         }
     }
 
+    if let Some(guard) = guard.take() {
+        *shared.stop.lock() = guard.hand_over();
+    }
     Ok(Opened::Session(LaunchedSession {
         session: Box::new(session),
         events: events_rx,
     }))
+}
+
+/// Stop a launch that failed before hand-over and wait for it: `Ok(cause)` once the
+/// client was reaped (and a container launch's container confirmed removed), otherwise
+/// the error saying what was not. Its result is never discarded (008, A1 part 1).
+async fn stopped_before_hand_over(
+    session: &AppServerSession,
+    guard: Option<crate::isolation::LaunchGuard>,
+    cause: RuntimeError,
+) -> Result<RuntimeError> {
+    match guard {
+        Some(guard) => {
+            // Asked to stop, so its reaper reports no failure of its own.
+            session.shared.stopped.store(true, Ordering::SeqCst);
+            match guard.abort(cause).await {
+                unconfirmed @ RuntimeError::ContainerUnconfirmed { .. } => Err(unconfirmed),
+                cause => Ok(cause),
+            }
+        }
+        None => session.shutdown_and_wait().await.map(|()| cause),
+    }
+}
+
+/// [`stopped_before_hand_over`] as the error a failed launch returns.
+async fn failed_before_hand_over(
+    session: &AppServerSession,
+    guard: Option<crate::isolation::LaunchGuard>,
+    cause: RuntimeError,
+) -> RuntimeError {
+    match stopped_before_hand_over(session, guard, cause).await {
+        Ok(cause) | Err(cause) => cause,
+    }
 }
 
 /// Read the protocol until the pipe closes.

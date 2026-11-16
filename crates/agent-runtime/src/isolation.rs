@@ -1573,6 +1573,75 @@ impl Drop for LaunchGuard {
     }
 }
 
+/// How an adapter holds its client's stop sender from the spawn until hand-over: in a
+/// [`LaunchGuard`] for a container launch, bare otherwise.
+pub enum Armed {
+    Guard(LaunchGuard),
+    Plain(Option<tokio::sync::oneshot::Sender<()>>),
+}
+
+impl Armed {
+    /// Arm a guard when the launch has a container, recording its client first.
+    pub async fn new(
+        container: Option<ContainerIdentity>,
+        pid: Option<u32>,
+        stop: tokio::sync::oneshot::Sender<()>,
+        reaped: ReapedWatch,
+    ) -> crate::runtime::Result<Self> {
+        match container {
+            Some(container) => Ok(Self::Guard(
+                LaunchGuard::arm(container, pid, stop, reaped).await?,
+            )),
+            None => Ok(Self::Plain(Some(stop))),
+        }
+    }
+
+    /// The session takes the stop sender.
+    pub fn hand_over(self) -> Option<tokio::sync::oneshot::Sender<()>> {
+        match self {
+            Self::Guard(guard) => guard.hand_over(),
+            Self::Plain(stop) => stop,
+        }
+    }
+
+    /// A failure before hand-over. A bare launch drops its sender, which its reaper reads
+    /// as a stop, and returns `cause`; a guarded one waits for the container's removal.
+    pub async fn fail(self, cause: crate::runtime::RuntimeError) -> crate::runtime::RuntimeError {
+        match self {
+            Self::Guard(guard) => guard.abort(cause).await,
+            Self::Plain(_) => cause,
+        }
+    }
+}
+
+/// What a client's reaper publishes and says, from the client's exit and, for a
+/// container launch, the removal that follows it.
+pub async fn reaped_and_said(
+    container: Option<&ContainerIdentity>,
+    worktree: &str,
+    status: &std::io::Result<std::process::ExitStatus>,
+) -> (std::result::Result<(), String>, String) {
+    let process = if container.is_some() {
+        "the docker client"
+    } else {
+        "agent process"
+    };
+    let mut detail = match status {
+        Ok(s) if s.success() => format!("{process} exited"),
+        Ok(s) => format!("{process} exited with status {s}"),
+        Err(e) => format!("could not reap {process}: {e}"),
+    };
+    let published = match status {
+        Ok(_) => after_client_reaped(container, worktree).await,
+        Err(e) => Err(e.to_string()),
+    };
+    if let (Some(_), Err(why)) = (container, &published) {
+        detail.push_str("; ");
+        detail.push_str(why);
+    }
+    (published, detail)
+}
+
 /// What a container launch's reaper publishes once its client has been reaped: the
 /// container removed and confirmed, or the sentence saying it was not (A1 part 4).
 pub async fn after_client_reaped(

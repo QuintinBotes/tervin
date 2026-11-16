@@ -644,8 +644,13 @@ impl ClaudeCodeRuntime {
         // Only the child owner can establish termination for worktree cleanup.
         let (stop_tx, stop_rx) = oneshot::channel::<()>();
         let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        let pid = child.id();
         {
             let shared = shared.clone();
+            // For a container launch the child is the docker client: `reaped` waits for
+            // the container's removal too. None is reachable while T002 holds Claude back.
+            let container = config.container.clone();
+            let worktree = config.cwd.clone();
             tokio::spawn(async move {
                 let finished = tokio::select! {
                     status = child.wait() => Some(status),
@@ -662,23 +667,22 @@ impl ClaudeCodeRuntime {
                     },
                 };
                 shared.running.store(false, Ordering::SeqCst);
-                let _ =
-                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
-                let detail = match status {
-                    Ok(s) if s.success() => "agent process exited".to_string(),
-                    Ok(s) => format!("agent process exited with status {s}"),
-                    Err(e) => format!("could not reap agent process: {e}"),
-                };
+                let (published, detail) =
+                    crate::isolation::reaped_and_said(container.as_ref(), &worktree, &status).await;
+                let _ = reaped_tx.send(Some(published));
                 let events = shared.normalizer.lock().disconnected(&detail);
                 shared.emit(events);
             });
         }
 
+        let armed =
+            crate::isolation::Armed::new(config.container.clone(), pid, stop_tx, reaped_rx.clone())
+                .await?;
         let session = ClaudeSession {
             shared: shared.clone(),
             stdin,
             raw_rx: Mutex::new(Some(raw_rx)),
-            stop: Mutex::new(Some(stop_tx)),
+            stop: Mutex::new(None),
             reaped: reaped_rx,
         };
 
@@ -692,10 +696,12 @@ impl ClaudeCodeRuntime {
             .await;
 
         if let Some(prompt) = config.prompt.clone() {
-            session
-                .send_input(prompt, config.attachments.clone())
-                .await?;
+            // A failed initial delivery before hand-over goes through `armed` (A1 part 1).
+            if let Err(error) = session.send_input(prompt, config.attachments.clone()).await {
+                return Err(armed.fail(error).await);
+            }
         }
+        *session.stop.lock() = armed.hand_over();
 
         Ok(LaunchedSession {
             session: Box::new(session),
