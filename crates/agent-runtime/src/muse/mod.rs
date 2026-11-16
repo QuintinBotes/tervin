@@ -1101,6 +1101,28 @@ impl MuseSession {
             },
         );
         shared.emit(vec![event]);
+        // The skills a person can invoke, which are the session's slash commands. A
+        // refusal is said and the session goes on: it is a list, not the session.
+        match shared
+            .call(
+                "skill/list",
+                json!({"sessionId": shared.session()?}),
+                REQUEST_TIMEOUT,
+            )
+            .await?
+        {
+            Ok(list) => {
+                shared.metadata.lock().slash_commands = list["skills"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| s["selector"].as_str().map(String::from))
+                    .collect();
+            }
+            Err((code, message)) => {
+                shared.note(Severity::Warning, format!("skill/list: {message} ({code})"));
+            }
+        }
         // How the last turn before the restart ended, said as its ending and never as a
         // finished turn. `reason` is display text the schema says never to branch on.
         let last = &started["lastTurn"];

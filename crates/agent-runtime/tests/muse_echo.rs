@@ -107,6 +107,8 @@ async fn an_echo_turn_streams_an_agent_message_and_ends_idle() {
         "the session id is the resume handle"
     );
     assert_eq!(metadata.runtime_version.as_deref(), Some("1.4.20"));
+    // The installed host's own skills, as `skill/list` named them (research R9).
+    assert!(!metadata.slash_commands.is_empty(), "{metadata:?}");
     launched.session.shutdown_and_wait().await.unwrap();
 }
 

@@ -920,3 +920,38 @@ async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_c
         session.session.shutdown_and_wait().await.unwrap();
     }
 }
+
+// ------------------------------------------------------------------ what Muse loaded
+
+#[tokio::test]
+async fn slash_commands_equal_the_skill_selectors() {
+    let skills = json!([{"on": "skill/list", "result": {"skills": [
+        {"selector": "plan", "displayName": "plan", "description": "d", "source": "bundled"},
+        {"selector": "threejs:threejs", "displayName": "threejs", "description": "d", "source": "plugin"},
+    ]}}]);
+    let (peer, config) = Peer::new(json!([]), skills);
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert_eq!(
+        peer.calls("skill/list")[0]["params"],
+        json!({"sessionId": "s-1"})
+    );
+    assert_eq!(
+        session.session.session_metadata().slash_commands,
+        ["plan", "threejs:threejs"]
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_skill_list_muse_refuses_leaves_the_session_running_and_says_so() {
+    let refused = json!([{"on": "skill/list", "error": {"code": -32603, "message": "catalogue unavailable"}}]);
+    let (_peer, config) = Peer::new(json!([]), refused);
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    assert!(session.session.session_metadata().slash_commands.is_empty());
+    assert!(session
+        .session
+        .diagnostics()
+        .iter()
+        .any(|d| d.message.contains("catalogue unavailable")));
+    session.session.shutdown_and_wait().await.unwrap();
+}
