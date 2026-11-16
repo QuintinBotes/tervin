@@ -1345,9 +1345,26 @@ rather than seen failing first.
 
 ## Phase 5: Verification
 
-- [ ] T019 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`,
+- [x] T019 `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`,
   `pnpm typecheck`, `cargo fmt`, `cargo clippy`, and CLAUDE.md's NUL sweep run with `bash`. Record each
   count.
+  - **Done 2026-11-17**, at `4609c1b7`, under load averages of 40 to 125 from other sessions;
+    logs in the scratchpad's `054/logs`:
+    - `cargo test --workspace --no-fail-fast`: 100 test binaries, 2,969 passed, 0 failed, 2 ignored (the
+      T005 recorder and T016's reviewed list). The first run, at `0dbcad7c`, failed one test,
+      `every_outbound_network_call_site_is_named_and_justified`: `git.rs` holds git's network verbs as
+      table names and was not declared in `OUTBOUND`; `4609c1b7` declares it and SECURITY.md's
+      enumeration with it, so commits `9fed2920` to `0dbcad7c` fail that one test.
+    - `pnpm exec vitest run --maxWorkers=4`: 386 files, 5,501 tests; 385 files and 5,500 tests passed.
+      The one failure, `pickup_preserves_focus_on_a_card_outside_the_open_menu` in
+      `surfaces/board/board.dom.test.tsx`, failed finding an element in its drag helper; run alone the
+      file passed, 50 of 50. This build changed no board code.
+    - `pnpm lint`: exit 0. `pnpm typecheck`: exit 0, both projects.
+    - `cargo clippy -p rules-engine -p agent-runtime -p tervin-app --all-targets -- -D warnings`: clean.
+    - `cargo fmt --all -- --check`: differs only in `tervin-core/src/ids.rs` and `work.rs`, which this
+      build did not touch; the drift came with the base.
+    - CLAUDE.md's NUL sweep under `bash`: only `ui/src/lib/markdown.test.ts`, the exception CLAUDE.md
+      names. The new `.txt` fixtures, which the sweep does not cover, were each checked as text.
 - [ ] T020 [BLOCKED: owner] Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
   observation from T027, the message-shape tests and their shell runs, and T028's table), in the
