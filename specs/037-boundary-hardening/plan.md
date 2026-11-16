@@ -82,6 +82,58 @@ reader can tell them from this plan's own reasoning.
    shell hooks are protected; whether the amendments change the hooks' wire format is said in their
    section and in their brief.
 
+## Round 2 of the five reviews, and what follows from it (2026-11-16)
+
+Round 2 ran on 2026-11-16 against `d878a00` and is on record in
+`specs/037-boundary-hardening/reviews/<surface>-review-round2.md` (`b9de217`). shell-hooks: GO for
+T072 to T076, with two P3 documentation corrections. approvals: part A GO (T048, T049); part B
+NO-GO on three P3 wording inconsistencies; part C NO-GO as recorded, because the active Phase 6
+goal still promised hunk identity (P3). stores: part A GO (T081, with a P3 on source
+documentation, A4); part B GO (T082 to T085, with two P3 refinements, B5 and B6); part C NO-GO
+(C1, C2 and C4 still open, four new P2, C6 to C9, and a P3, C10). mcp-server: NO-GO on two P3 (the
+error code and one sentence). edit-and-run: NO-GO, three P2 and two P3.
+
+**The coordinating session's decisions after round 2, recorded as its own.**
+
+1. **Build what round 2 cleared, exactly as planned.** The shell hooks (T072 to T076); approvals part
+   A (T048, T049: grants keyed on the exact action, places validated); stores part A (T081, with the
+   A4 source-documentation corrections); stores part B (T082 to T085, the migration lock, keeping
+   both specified statement orders and the workspace's current-file maintenance). Each touches a
+   protected surface; each plan is reviewed GO.
+2. **Apply as worded, then build.** The MCP server (T062, T063): the switched-off code becomes the
+   application-defined 1001, with its reason and the tests' expectations, and the sentence that every
+   request reports "off" is qualified (part 3); nothing else changes. Approvals part B: T111 replaces
+   `docs/ARCHITECTURE.md`'s misleading clause rather than adding beside it, corrects
+   `ledger.intact.empty`, and the Phase 6 goal acknowledges that a tail cut is not detected; no seal
+   mechanism changes. Approvals part C: the active Phase 6 promise that a reverted hunk is the one
+   shown is removed and marked deferred under D2; issue #209 tracks the CRLF and mode defects. The
+   code review of the built result covers these.
+3. **Defer stores part C** (T112, T113, newest-page loading) with T087, as D8. Round 2 found two more
+   P2 (opening metadata across sources, C8; one connection hold is not one cross-process snapshot,
+   C9) beside C6 and C7, and this is the third design on that surface. What stays is a known limit,
+   written in spec.md's "Not claimed": a recorded Thread opens on its oldest 5000 events. The plan
+   lookup's half is issue #211.
+4. **Edit-and-run: amended for round 3, documents only.** Part 1 below meets round 2's three P2 as
+   worded (the settled sentence bound to the answered request id; the advancement and failed-refresh
+   states, with their notices and controls; the agent-facing button that promised execution) and its
+   two P3 (the Claude Code control bridge in the transport account; the sheet's Ledger promise).
+   Round 3: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round3.txt`, a design and
+   correctness review that asks CLOSED or OPEN for the three P2 and GO or NO-GO for starting code.
+
+**The P3 corrections applied with the parts they belong to.** Shell hooks: the non-UTF-8 sentence
+says today's raw hook produces no `Cwd` at all and that U+FFFD is the decoder's answer to the encoded
+byte (part 4; spec.md US8 AS1), and PowerShell's status is said to be possibly stale as well as
+unchecked (part 4, T075). Stores: A4's sweep (`0e92d3c`); B5, the named error no longer attributes
+the other connection to Tervin (part 5, B); B6, D5 says no annotation is indexed twice rather than
+that the index is never rebuilt twice. MCP's inherited limit, that a batch or other non-object JSON is
+dropped silently because the missing-id test doubles as the notification test (`mcp_server.rs:395`),
+asks nothing of this design and goes to T108.
+
+**What the build machine could not run.** fish, PowerShell and nushell are not installed where this
+is built (zsh 5.9 and bash 3.2.57 are). Their tests are written and return early with the reason;
+the fish and PowerShell hook changes are verified by reading only, and `SECURITY.md` says what round 1
+read in nushell 0.114.1's source rather than a version it observed.
+
 ## Summary
 
 Nine stories, each a place where the gate or the project boundary does less than the product says.
@@ -178,22 +230,22 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US2 write paths | owner's review R1 | Same review; round 2 left two P1 open | T027, T028 | Landed; GO in round 7 |
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
-| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Round 1 NO-GO; amended as worded; brief `edit-and-run-round2` |
-| US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 1 NO-GO; met as worded; brief `approvals-round2`, part A |
-| US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Round 1 NO-GO; anchor deferred (D1); narrowed to copy; brief `approvals-round2`, part B |
-| US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | Deferred (D2) |
+| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Rounds 1 and 2 NO-GO; amended for round 3, documents only; brief `edit-and-run-round3` |
+| US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 2 GO (part A); to build |
+| US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Anchor deferred (D1); round 2's three P3 applied as worded (T111); to build; the code review covers it |
+| US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | Deferred (D2); the Phase 6 promise removed after round 2; issue #209 |
 | US6.1 | none | The command keeps its shape; the preview's `fetched` value changes | none | Landed (`b76503c`) |
-| US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 1 NO-GO; amended as worded; brief `mcp-server-round2` |
+| US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 2 NO-GO on two P3, applied as worded (code 1001, one sentence); to build; the code review covers it |
 | US7.1, US7.4 | none | `terminal-core` only | none | Landed (`20e96e6`, `8d1fb38`) |
 | US7.3 | none of the five | The daemon protocol gains a field and a version step; not a Tauri command | none; the version step has its own test | Landed (`98a3d27`) |
-| US8.1 | 5 | Four hooks; the bytes inside OSC 7, not its format | T074 | Round 1 NO-GO; amended as worded; brief `shell-hooks-round2` |
+| US8.1 | 5 | Four hooks; the bytes inside OSC 7, not its format | T074 | Round 2 GO; to build |
 | US8.2 | none | `SECURITY.md` | none | Landed (`e3fb4a1`) |
-| US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | Round 1 NO-GO; Block pruning withdrawn (D3, `809d0a1`), audit aging deferred (D4); the notebook copy left; brief `stores-round2`, part A |
-| US9.2 | 3 | Both migrations | T084 | Round 1 NO-GO; met, "both succeed" narrowed (D5); brief `stores-round2`, part B |
+| US9.1 | 1 and 3 | Deletes `blocks` and `audit` rows | T079 | Block pruning withdrawn (D3, `809d0a1`), audit aging deferred (D4); the notebook copy GO in round 2 and landed (`0e92d3c`) |
+| US9.2 | 3 | Both migrations | T084 | Round 2 GO (part B), "both succeed" narrowed (D5); to build |
 | US9.4 selectors | none | UI only | none | Landed (`6af8118`) |
 | US9.4 cap | none | UI only, but it is half of one design with the cursor, and 45 readers derive state from the list it shortens | none | Deferred (D6) |
 | US9.4 load older | 4 | `thread_events` has no cursor today | T089 | Deferred (D6) |
-| US9.4 newest page | 4 | `thread_events`'s answer changes shape; one new store read | T112 | Round 1 NO-GO on part C; narrowed under decision 3; brief `stores-round2`, part C |
+| US9.4 newest page | 4 | `thread_events`'s answer changes shape; one new store read | T112 | Rounds 1 and 2 NO-GO on part C; deferred (D8) |
 
 ## Spec claims checked against the tree
 
@@ -519,7 +571,18 @@ at its tail verifies as a shorter, intact one. No `Verification` variant, no rea
 and no seal byte changes. A test in `block-engine` pins the behaviour the sentence describes, so the
 sentence cites evidence rather than reasoning.
 
-**C, hunks: deferred whole (D2).**
+*Round 2 (part B, three P3), applied as worded.* `docs/ARCHITECTURE.md`'s clause "an intact result
+means the file has not been edited by something that did not know how" is **replaced**, not left
+beside the new sentence, since the tail cut contradicts it. `ledger.intact.empty`
+(`strings.ts:465`, drawn by `useLedger.ts:267`) says "Nothing has run yet.", which verification
+cannot establish: delete every row past the trigger and the result is `Intact { checked: 0 }`. It
+becomes "No rows are present.", an observation. And the Phase 6 goal in tasks.md, which said a tail
+cut does not read as intact, says it is not detected. The readers round 2 read (`seal.ts:26`,
+`useRuns.ts:28`, the `ledger.seal.*` strings) describe agreement among rows and are unchanged.
+
+**C, hunks: deferred whole (D2).** *Round 2 (part C, P3): the active Phase 6 goal still promised that
+a reverted hunk is the one shown; the promise is removed and the goal says it is deferred under D2.
+The two defects in today's code are issue #209.*
 
 ### 3. mcp-server: off is off, and a read is bounded (US6.2, US6.3; T061 to T063)
 
@@ -536,17 +599,21 @@ first wording, would still have run `record_seen` for a modern request, which is
 When the switch is off:
 - a notification gets no reply and writes nothing;
 - `initialize`, legacy `ping`, `tools/list` in either era, modern `server/discover` and
-  `tools/call` are answered with one JSON-RPC error, code `SWITCHED_OFF_CODE` = -32050 (inside
-  JSON-RPC's implementation-defined server range, and a code neither revision this server speaks
-  assigns; the round 2 brief asks the reviewer to confirm that), message `SWITCHED_OFF` (`:138-140`),
-  `data: { "switchedOff": true }`, so a client can tell "disabled" from "no tools" and from a
-  failure;
+  `tools/call` are answered with one JSON-RPC error, code `SWITCHED_OFF_CODE` = 1001, an
+  application-defined code outside every range JSON-RPC and MCP reserve, documented as Tervin's
+  switched-off error, message `SWITCHED_OFF` (`:138-140`), `data: { "switchedOff": true }`, so a
+  client can tell "disabled" from "no tools" and from a failure. *Round 2, P3: the first wording's
+  -32050 is unassigned but not available; the 2026-07-28 revision reserves -32020 to -32099 for MCP
+  and forbids emitting an undefined code there, and allows no new allocation in -32000 to -32019.*
 - a modern `ping` and any method this server does not implement keep their `-32601`, which writes
   nothing either, so the revision distinctions are preserved.
 
 **What a client then believes (round 1, P3-2).** A modern client may hold a tool list for
-`TOOLS_TTL_MS`; refusing discovery and listing means a refresh can no longer renew it, and every
-request it makes is told the server is off at once. Nothing can erase a cache a client already
+`TOOLS_TTL_MS`; refusing discovery and listing means a refresh can no longer renew it. Supported
+requests admitted while the switch is off receive the switched-off error; notifications stay silent,
+and revision and method errors keep their specified responses (`-32022`, `-32601`); none reaches
+bookkeeping or a tool (round 2, P3, which also notes that admission can wait for the switch's read).
+Nothing can erase a cache a client already
 holds, so withdrawal is enforced by the call refusing, not by the TTL; a legacy list has no TTL and
 may be held for the whole session. `TOOLS_TTL_MS`'s comment (`:93-97`), which says a minute bounds
 how long a client keeps a stale list after the owner flips the switch, is corrected to say that.
@@ -641,8 +708,11 @@ its directory as local, exactly as a remote shell with the variable unset does t
 bytes and then decodes them with `String::from_utf8_lossy` (`signals.rs:914`), and
 `ShellSignal::Cwd` holds a `String` (`:47`), so a path byte that is not part of valid UTF-8 is
 recorded as U+FFFD: `/tmp/x\xFF` is reported as `/tmp/x%FF` and recorded as `/tmp/x\u{FFFD}`.
-That is today's behaviour, and changing it is a representation change across every reader of a
-working directory, which this story does not make. `SECURITY.md` and the hook comments say it, and
+That is today's *decoder's* behaviour, not today's raw hook's (round 2, P3): today the hook writes the
+raw `0xFF`, `parse_osc7` rejects the payload at its UTF-8 check, and no `Cwd` is produced at all;
+after encoding, `/tmp/x%FF` passes that check and is recorded with U+FFFD. Recording the byte itself
+is a representation change across every reader of a working directory, which this story does not
+make. `SECURITY.md` and the hook comments say it, and
 a unit test in `signals.rs` pins it so the sentence has evidence.
 
 **What this closes and what it does not.** It closes the four hooks' own OSC 7 as a route for a
@@ -651,7 +721,10 @@ same bytes, which `SECURITY.md` already says (`e3fb4a1`); a prompt theme or any 
 writes the directory raw into the stream, a window title for instance, which is the same limit;
 PowerShell's `$global:LASTEXITCODE`, which the hook copies into OSC 133 D without checking it is a
 number (`tervin.ps1:46`, `:54`) and which a script can assign, so the hook and `SECURITY.md` make
-no claim that the PowerShell status field is always numeric (round 1, P3-5); and nushell, below.
+no claim that the PowerShell status field is always numeric (round 1, P3-5), and which can also be
+stale: after a native command exits 7, a later successful cmdlet leaves it at 7 and the hook reports
+`133;D;7` for that later entry (round 2, P3), so the hook's header no longer says Blocks are exact;
+and nushell, below.
 
 **nushell (round 1, P3-6).** Tervin does not take over nushell's OSC 7 and does not turn nushell's
 title off (D7). T076 records what the installed nushell actually writes, the full stream rather
@@ -724,8 +797,10 @@ against a migration of unbounded length, so this part no longer claims that both
 (D5). The lock waits as long as the connection's busy timeout, the five seconds both `configure`
 functions already set (`block-engine` `:233-241`, `tervin-work` `:646-660`), with no new constant and
 no retry loop. Past it, `BEGIN IMMEDIATE` returns `SQLITE_BUSY` before any statement has run, and
-`migrate` turns that into a named error, "Another Tervin process is updating this database ({path});
-nothing was changed. Open it again when that finishes.", rather than a bare SQLite busy. Where a
+`migrate` turns that into a named error, "Another connection is writing to this database ({path});
+nothing was changed. Open it again when that finishes.", rather than a bare SQLite busy. It names a
+connection rather than a Tervin process, because SQLite cannot say whose it is, and it says writing
+rather than migrating, because an ordinary write holds the same lock (round 2, B5). Where a
 person sees it: `tervin mcp` prints it and exits failed, which its client reports; the app's launch
 returns it through `AppState::with_terminals` to `main.rs`, which prints it and exits 1, the path
 every database open failure takes today, and which a launch from the Finder does not show. A window
@@ -750,6 +825,12 @@ and each test that waits sets a short busy timeout on its own connection before 
 - The board one version behind, opened by two connections at once, asserting on the column or row
   the step adds.
 - The barrier-released twenty-round runs stay as stress coverage, named as such and not as the proof.
+
+*Round 2 NO-GO on part C (`reviews/stores-review-round2.md`): C1, C2 and C4 still open, four new
+P2 (C6, six readers acquire false statements on a tail; C7, the newest page need not hold the latest
+state; C8, opening metadata must take precedence over later same-kind events; C9, one connection
+hold is not one cross-process snapshot) and a P3 (C10). Deferred whole after round 2 (D8). The text
+below is kept as round 2's subject for whoever takes it up, with those findings as its start.*
 
 **C, a long Thread: a recorded Thread opens on its newest events, and says how much it shows (round
 1, C2 and C4's coverage half; the rest is D6).** Today `thread_events` (`commands.rs:5292-5306`) reads
@@ -815,7 +896,7 @@ through the notebook walk (`commands.rs:9908-9961`, made general over the direct
 (`work.rs:2380-2406`) goes. `SECURITY.md` names four saves. **Why it is reviewed.** It changes
 confinement code rounds 1 to 7 reviewed, and it is the one save they did not cover (finding 18).
 
-## Deferred (2026-11-16, after review round 1)
+## Deferred (2026-11-16, after review rounds 1 and 2)
 
 Each entry is a part of this spec taken out under decision 1 ("Round 1 of the seven reviews"),
 with the round 1 finding that took it out. A deferred task in tasks.md names its entry. Nothing here
@@ -823,7 +904,8 @@ is closed: each is a known gap, and where the finding is a defect in today's cod
 design, T108 carries it into `docs/superpowers/plans/2026-11-14-open-work-issues.md`.
 
 The entries are numbered by when they were decided, not by surface: D1 and D2 are approvals, D3 to
-D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothing out.
+D6 are stores, D7 is the shell hooks, and D8, decided after round 2, is stores again. edit-and-run
+and the MCP server took nothing out.
 
 - **D1. The ledger's anchored head** (US5.2 as first written; T050, T051 and owner question Q2,
   T052, T053; Q6). Approvals round 1, part B: P2, an unconditional anchor write after each append
@@ -852,9 +934,10 @@ D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothi
   vanished diff. Meeting them is a byte-preserving parser and a position-pinned apply that Tervin
   performs itself, a new write path into the working tree and the index; decision 1 takes the part
   out rather than plan that. Selection stays positional, as today, with its limit. **Found by the
-  same review in today's code**, independent of this spec: staging one hunk of a file whose
-  working copy uses CRLF writes LF into the index, and a mode change made after drawing is staged
-  or reverted with the hunk. T108.
+  same review in today's code**, independent of this spec: with index `old\n` and working copy
+  `new\r\n`, staging the hunk writes `new\n` into the index (round 1's precondition, which round 2
+  asked to keep: not a claim that every CRLF preimage stages after the CR is dropped), and a mode
+  change made after drawing is staged or reverted with the hunk. Issue #209; T108.
 - **D3. Pruning Blocks, their search rows and spill files** (US9.1 as first written; T078's Block
   tests, T080's `prune_blocks`). Stores round 1, A1: keeping Blocks is a stated policy
   (`block-engine/src/store.rs:1397-1402`), the review would accept it, and the conflicting sentence
@@ -873,7 +956,9 @@ D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothi
 - **D5. "Both opens succeed", and a window for a failed launch** (US9.2 AS2 as first written).
   Stores round 1, B3: no fixed wait guarantees a second opener succeeds against a migration of
   unbounded length. The claim kept is narrower: a second opener never half-migrates, never runs a
-  step twice, never rebuilds the annotation index twice, never stamps a newer file back, and, if the
+  step twice, never leaves an annotation indexed twice (two successful opens rebuild the index
+  twice, one after the other, which is deliberate; round 2, B6), never stamps a newer file back, and,
+  if the
   lock outlasts its wait, fails with a named error having changed nothing. Where that error reaches a
   person is the existing open-failure path (`tervin mcp`'s stderr; the app's `main.rs`, which a
   Finder launch does not show); a window that says why a launch failed is a separate change to the
@@ -893,7 +978,20 @@ D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothi
   Not taken. Round 1 called the takeover unnecessary for a four-hook change, and noted it would
   not close the title route anyway; turning the title off would change how nushell behaves in a
   Tervin pane beyond what this story is about. What stays: T076 records what the installed nushell
-  writes, title included, and `SECURITY.md` says it as a known limit with the version.
+  writes, title included, and `SECURITY.md` says it as a known limit with the version. *After round
+  2: nushell is not installed where this is built, so the test returns early and `SECURITY.md` says
+  what round 1 read in nushell 0.114.1's source, not an observed version.*
+- **D8. Opening a recorded Thread on its newest events, and its coverage line** (US9.4 as narrowed
+  after round 1; T112, T113). Stores round 2, part C: C6 (P2), six readers acquire new false
+  statements on a tail (Agents' cost and duration, Fleet, the Specs refusals, `threadsAwaitingPlan`,
+  the panel's reasoning sentence); C7 (P2), the newest page need not hold the latest state-bearing
+  event, so opening defaults to `completed`; C8 (P2), opening metadata must take precedence over a
+  later event of the same kind; C9 (P2), one hold of one connection is not one snapshot across
+  processes; C10 (P3), `kind` plus rowid finds the earliest retained occurrence, not the original.
+  The third design on that surface; decision 3 after round 2 defers it with T087 rather than plan a
+  fourth. What stays is today's behaviour, written in spec.md's "Not claimed": a recorded Thread
+  opens on its oldest 5000 events and derives its state, plan and cost from that prefix. The plan
+  lookup that reads the same oldest-first page is issue #211.
 
 ## Project Structure
 

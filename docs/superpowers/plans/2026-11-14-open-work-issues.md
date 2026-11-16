@@ -41,17 +41,17 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 | H9 | #153 "Edit and run" leaves an agent's held request waiting forever **(brief `2026-11-16-037-review-brief-edit-and-run.txt`)** | bug | US4.2 |
 | H10 | #154 A "this workspace" grant ignores the directory and the agent **(brief `2026-11-16-037-review-brief-approvals.txt`, part A)** | bug, security | US5.1 |
 | H11 | #155 Deleting the newest ledger rows still verifies as intact **(brief `…-approvals.txt`, part B; the rows have to be deleted past the `runs_refuse_delete` trigger)** | bug, security | US5.2 |
-| H12 | #156 Reverting a hunk by index can discard a different hunk **(brief `…-approvals.txt`, part C)** | bug | US5.3 |
+| H12 | #156 Reverting a hunk by index can discard a different hunk **(deferred after review rounds 1 and 2, spec 037 plan.md D2; the CRLF and mode defects in today's code are #209)** | bug | US5.3 |
 | H13 | ~~#157 Previewing a launch runs `git fetch --all`, absent from the outbound list~~ **(fixed: the launch fetches, the preview does not, and the fetch is listed)** | bug, honesty | US6.1 |
 | H14 | #158 Switching the MCP server off does not stop a running `tervin mcp`; its read is unbounded **(brief `2026-11-16-037-review-brief-mcp-server.txt`)** | bug | US6.2, US6.3 |
 | H15 | ~~#159 One blocked PTY write freezes every pane on the daemon connection~~ **(fixed: a writer thread per pane, and input past the bound is refused)** | bug | US7.1 |
 | H16 | Synchronized output can be held forever and grow without limit **(landed in `a0feb9a`)** | bug | US7.2 |
 | H17 | ~~#160 A stray `Refused` is taken as the answer to a spawn; a child outliving its PTY stalls the registry~~ **(the first fixed with daemon protocol 5; the second not reachable on macOS, where the child is a session leader that holds its terminal while it runs; see plan.md finding 4)** | bug | US7.3, US7.4 |
 | H18 | #161 The shell hooks emit raw `$PWD`, and a Block's exit status can be forged from the stream **(the second half said in `SECURITY.md`, `e3fb4a1`; the hooks, brief `2026-11-16-037-review-brief-shell-hooks.txt`)** | bug, security | US8 |
-| H19 | #162 Blocks, spill files and `audit` are never pruned **(brief `2026-11-16-037-review-brief-stores.txt`, part A, which first asks whether this is the code's defect or `ARCHITECTURE.md`'s: `prune_events`'s doc keeps Blocks on purpose)** | bug | US9.1 |
+| H19 | #162 Blocks, spill files and `audit` are never pruned **(the Blocks half was a document defect: Blocks are kept by policy, `docs/ARCHITECTURE.md` corrected in `809d0a1` and the notebook's copy in `0e92d3c`; aging `audit` deferred, spec 037 plan.md D4)** | bug | US9.1 |
 | H20 | #163 Two processes opening a database one version behind: one fails; the annotation index can double **(brief `…-stores.txt`, part B)** | bug | US9.2 |
 | H21 | `agents.toml`, terminal profiles and notebooks are overwritten in place **(landed: `write_private` in `1cc632c`; the notebook save through US2, GO in round 7)** | bug | US9.3 |
-| H22 | #164 Thread events grow without limit in memory, and each one re-renders every pane twice **(the re-render fixed in `6af8118`, where it measured once per event; the cap and the load-older cursor, brief `…-stores.txt`, part C)** | bug, performance | US9.4 |
+| H22 | #164 Thread events grow without limit in memory, and each one re-renders every pane twice **(the re-render fixed in `6af8118`, where it measured once per event; the cap and the load-older cursor deferred, spec 037 plan.md D6; opening a recorded Thread on its newest events deferred after review round 2, D8, so it still opens on its oldest 5000, and the plan lookup's half is #211)** | bug, performance | US9.4 |
 | H23 | The plan notice skips de-duplication **(landed in `5a8bd6d`)** | bug | US9.5 |
 
 | H24 | The six forms round 1's fixes left Low (a function defined then called, brace expansion, a variable as a program word or as git's subcommand, `coproc`, `trap`, an alias) **(closed by the round 2 fixes, `e9fb098`: each is unread and asks; round 3 found all six CLOSED)** | bug, security | US1 |
