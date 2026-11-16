@@ -21,9 +21,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, useWorkspace } from "../lib/store";
-import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /** "3d", "2h", "now" — enough to judge whether a command is still current. */
 function formatAge(hours: number): string {
@@ -79,9 +78,10 @@ export function CommandHistory() {
       s.pushNotice(
         wrote === null
           ? "There is no pane to send a command to."
-          : wrote === "notOneLine"
-            ? t("app.notice.notOneLine")
-            : "The focused pane has no shell this window can reach, so nothing was typed.",
+          : paneWriteRefusal(
+              wrote,
+              "The focused pane has no shell this window can reach, so nothing was typed.",
+            ),
       );
       return;
     }

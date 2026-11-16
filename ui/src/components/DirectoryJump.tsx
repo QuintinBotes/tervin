@@ -26,7 +26,7 @@ import * as api from "../lib/api";
 import { describeError, useKeymap, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /** Shell-quote a path, for the same reason the file explorer does. */
 function quoteForShell(path: string): string {
@@ -103,9 +103,7 @@ export function DirectoryJump() {
     // picker never closes as though it had typed a `cd` it did not.
     const wrote = writeToPane(paneId, `cd ${quoteForShell(hit.path)}`);
     if (wrote !== "written") {
-      s.pushNotice(
-        wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
-      );
+      s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
       return;
     }
     close();

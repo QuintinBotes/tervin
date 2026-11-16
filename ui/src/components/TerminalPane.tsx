@@ -1497,7 +1497,10 @@ export function currentLine(paneId: string): string | null {
 }
 
 /** What became of text a picker handed to {@link writeToPane}. */
-export type PaneWrite = "written" | "noShell" | "notOneLine";
+export type PaneWrite = "written" | "noShell" | "notOneLine" | "controlCharacter";
+
+/** C0, DEL and C1: the code points a terminal and a line editor act on rather than type. */
+const CONTROL_CHARACTER = /[\x00-\x1f\x7f-\x9f]/;
 
 /**
  * Type text into a pane, and never run it.
@@ -1507,12 +1510,50 @@ export type PaneWrite = "written" | "noShell" | "notOneLine";
  * pressing Return is the user's. This is the one place that holds the rule, so a picker
  * handed a recorded multi-line command cannot run its first line by inserting it.
  *
+ * Text holding any other control character is refused whole too, because a line editor
+ * reads each as a key, and a Return is not the only key that runs the line: zsh's Ctrl-O
+ * does (`a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return` in
+ * `terminal-core/tests/pty_roundtrip.rs`). By class rather than by the bytes known to run,
+ * because a list of named bytes is a list the next keymap falsifies; `tervin ctl
+ * send-text` refuses the same class for the same reason.
+ *
+ * `erase` is the one key this writes: that many DELs, the Backspace key, ahead of the
+ * text. The completion menu replaces the word it completes with it, and it is counted
+ * here rather than carried in `text` so the rule above still holds over every byte a
+ * caller hands in.
+ *
  * The answer says which refusal it was, so a caller's notice can say the right one:
  * `noShell` is a pane with no reachable shell, knowable here and now.
+ * {@link paneWriteRefusal} is the sentence for each.
  */
-export function writeToPane(paneId: string, text: string): PaneWrite {
+export function writeToPane(paneId: string, text: string, erase = 0): PaneWrite {
   if (/[\r\n]/.test(text)) return "notOneLine";
-  return submitToPane(paneId, text) ? "written" : "noShell";
+  if (CONTROL_CHARACTER.test(text)) return "controlCharacter";
+  return submitToPane(paneId, "\x7f".repeat(erase) + text) ? "written" : "noShell";
+}
+
+/**
+ * What a caller says when {@link writeToPane} wrote nothing.
+ *
+ * A switch with no default, so an answer added to {@link PaneWrite} fails to compile here
+ * until it has a sentence, rather than arriving at ten callers' ternaries as whichever
+ * branch came last. `noShell` is the caller's, because which pane it can name differs by
+ * caller; `notOneLine` is the caller's to replace, because a composer's way out of a
+ * multi-line text is not a command line's.
+ */
+export function paneWriteRefusal(
+  wrote: Exclude<PaneWrite, "written">,
+  noShell: string,
+  notOneLine: string = t("app.notice.notOneLine"),
+): string {
+  switch (wrote) {
+    case "noShell":
+      return noShell;
+    case "notOneLine":
+      return notOneLine;
+    case "controlCharacter":
+      return t("app.notice.controlCharacter");
+  }
 }
 
 /**
@@ -3198,11 +3239,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       // usually not the end of the line.
       const wrote = writeToPane(paneId, `${shellLineForPaths(paths)} `);
       if (wrote !== "written") {
-        useWorkspace
-          .getState()
-          .pushNotice(
-            wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
-          );
+        useWorkspace.getState().pushNotice(paneWriteRefusal(wrote, t("app.notice.dropNoShell")));
       }
     });
   }, [paneId]);
@@ -5019,8 +5056,11 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
         promptWait = null;
       }
       useWorkspace.getState().clearPendingCommand(paneId);
-      if (writeToPane(paneId, stored) === "notOneLine") {
-        useWorkspace.getState().pushNotice(t("app.notice.notOneLine"));
+      const wrote = writeToPane(paneId, stored);
+      if (wrote !== "written") {
+        useWorkspace
+          .getState()
+          .pushNotice(paneWriteRefusal(wrote, t("app.notice.storedCommandNoShell")));
       }
     }
 

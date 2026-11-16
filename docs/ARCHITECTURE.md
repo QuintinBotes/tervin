@@ -2811,9 +2811,13 @@ will be sent. There is one, and a second needs an argument this good. `ui/src/li
 runs a sequence whose second step is meaningless until the first has run, so waiting for a Return
 per line would be the same sequence with the user made into its scheduler; the review screen lists
 every line the run will submit, rendered by the host, and `steprunner` appends the carriage return.
-Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and the two
-writers that may send one go through `submitToPane`: this one, and a `terminal.sendText` binding
-whose author wrote the carriage return into it.
+Nothing else in `ui/src` does. `writeToPane` refuses any text holding `\r` or `\n`, and any text
+holding another control character (C0, DEL or C1), because a line editor acts on each as a key and a
+Return is not the only key that runs the line: zsh's Ctrl-O does, measured in
+`crates/terminal-core/tests/pty_roundtrip.rs`. The one key it writes is the completion menu's erase,
+a count of DELs it puts ahead of the text rather than bytes carried in it. The two writers that may
+send a carriage return go through `submitToPane`: this one, and a `terminal.sendText` binding whose
+author wrote the carriage return into it.
 A second exception existed until 2026-09-02, the remote shell-integration installer, and it went
 with the installer; judge a new surface by the argument above rather than by precedent.
 
