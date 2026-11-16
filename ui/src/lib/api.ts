@@ -3172,6 +3172,50 @@ export const workspaceDir = () => invoke<WorkspaceDirectory>("workspace_dir");
 export const workspaceDirConsent = (granted: boolean, digest: string) =>
   invoke<WorkspaceDirectory>("workspace_dir_consent", { granted, digest });
 
+/** A committed layout's text, the root it was read under and the digest consent covered. */
+export interface CommittedLayout {
+  text: string;
+  root: string;
+  digest: string;
+}
+
+/**
+ * The text of a layout in `.tervin/layouts/`, exactly as discovery read and hashed it
+ * (spec 051, T039).
+ *
+ * Refused with `workspace_not_enabled` unless the directory's consent covers it as it is
+ * now; `path` is matched against the listing (`layouts/api.json`), never joined, and a path
+ * not listed answers `no_such_layout`. Opens nothing: the window reviews the text first.
+ */
+export const workspaceLayoutRead = (path: string) =>
+  invoke<CommittedLayout>("workspace_layout_read", { path });
+
+/** Where one directory a committed layout names leads, as the host found it on disk. */
+export type DirectoryAnswer =
+  | { written: string; resolved: string }
+  | {
+      written: string;
+      refused: "not_relative" | "too_long" | "missing" | "not_a_directory" | "outside";
+      sentence: string;
+    };
+
+/** The answers to one directory question, and the canonical root they were made against. */
+export interface DirectoryAnswers {
+  root: string;
+  answers: DirectoryAnswer[];
+}
+
+/**
+ * Where each relative directory a committed layout names leads in the open project.
+ *
+ * Resolved only for a directory inside the repository; anything else is refused with a
+ * sentence naming why, and where a link led. A preflight answer: the shell is started later,
+ * by path, so the promise is "resolved and contained at the last check before the shell
+ * starts". At most 32 directories, one per pane.
+ */
+export const workspaceLayoutDirs = (dirs: string[]) =>
+  invoke<DirectoryAnswers>("workspace_layout_dirs", { dirs });
+
 // ---------------------------------------------------------------- triggers
 
 /**

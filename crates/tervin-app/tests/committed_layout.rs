@@ -6,22 +6,27 @@
 //! `committed_directories(root, dirs)`. A real temporary repository, real files, real links
 //! and a real SQLite store hold every claim here.
 //!
-//! **Every test is ignored until T039 is built.** T039 is NO-GO in both runs of spec 051's
-//! review round 1 (`specs/051-pane-layouts/review-round1.md`, `review-round1b.md`), and is
-//! built only after round 2 has read the amended design. Each test reaches the routes
-//! through one function, [`read_layout`] or [`place`], whose body is the design round 1
-//! rejected: the handle matched against the listing and then the file read again by its
-//! path, and a directory joined lexically onto the root with nothing asked of the disk. They
-//! are kept so each test can be seen failing against that design rather than against
-//! nothing. T039 replaces each body with one call to the real function and takes the
-//! `#[ignore]`s off.
+//! Written by T038 and committed `#[ignore]`d, each reaching the routes through a helper whose
+//! body was the design round 1 rejected (the file read again by its path; a directory joined
+//! lexically), so each could be seen failing against it: run with `--ignored` on 2026-11-16,
+//! eleven failed and four passed. The four that passed hold what round 1 found sound in the
+//! old design, and are guards rather than tests that could fail first:
+//! `a_committed_layout_is_refused_until_the_directory_is_enabled`,
+//! `a_path_not_in_the_listing_is_no_such_layout_and_nothing_is_read`,
+//! `a_layout_past_the_member_bound_is_named_and_not_read` and
+//! `a_layout_rewritten_after_consent_reads_stale_and_is_refused`.
 //!
-//! Run with `--ignored` against those bodies on 2026-11-16: eleven failed and four passed.
-//! The four that passed hold what round 1 found sound in the old design, and are guards
-//! rather than tests that could fail first: `a_committed_layout_is_refused_until_the_
-//! directory_is_enabled`, `a_path_not_in_the_listing_is_no_such_layout_and_nothing_is_read`,
-//! `a_layout_past_the_member_bound_is_named_and_not_read` and `a_layout_rewritten_after_
-//! consent_reads_stale_and_is_refused`.
+//! **T039 built the cores** after review round 2 said GO (`review-round2.md`), and the two
+//! helpers are now one call each into them with no consent, matching or directory logic of
+//! their own, as round 2's (h) requires. So these hold the cores' behaviour, not the Tauri
+//! wrappers' registration, which `ipc.registered.test.ts` and `api.layouts.test.ts` hold.
+//! Round 2 also asked for the digest in the read's answer, empty and NUL directory strings,
+//! and the directory list's bounds; those are here.
+//!
+//! What the names say and the assertions cannot: "nothing is read" is asserted as no marker
+//! text in the answer, not as an absence of filesystem reads, and "not followed" as a refusal
+//! without the target's text, which cannot tell never opened from opened and refused. The
+//! reader's construction holds those halves, with its own tests in `workspace_dir.rs`.
 //!
 //! Not here, because no test can make it happen on demand: a file that grows, or is replaced
 //! by a FIFO, between the reader's `fstat` and its read. The races below are the ones a test
@@ -30,101 +35,39 @@
 //! own tests in `workspace_dir.rs`, which T039 writes with it.
 
 use block_engine::workspace_dir::{discover, MAX_MEMBER_BYTES};
-use block_engine::{Member, Store, Workspace};
+use block_engine::{Store, Workspace};
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
-use tervin_app::state::{read_consent, record_consent, Consent};
+use std::path::{Path, PathBuf};
+use tervin_app::commands::{
+    committed_directories, committed_layout, CommandError, CommittedLayout, DirectoryAnswer,
+    DirectoryRefusal, MAX_LAYOUT_DIRS, MAX_LAYOUT_DIR_BYTES,
+};
+use tervin_app::state::record_consent;
 
-/// What the read route hands back: the layout's text and the root consent was checked for.
-#[derive(Debug)]
-struct Read {
-    text: String,
-    root: PathBuf,
+/// `committed_layout`, the core of `workspace_layout_read`, and nothing else.
+fn read_layout(
+    store: &Store,
+    root: &Path,
+    found: &Workspace,
+    path: &str,
+) -> Result<CommittedLayout, CommandError> {
+    committed_layout(store, root, found, path)
 }
 
-/// A refusal as the window receives one: the code it branches on and the sentence it shows.
-#[derive(Debug)]
-struct Refused {
-    code: String,
-    message: String,
+/// `committed_directories`, the core of `workspace_layout_dirs`, for a list within its bound.
+fn place(root: &Path, dirs: &[&str]) -> Vec<DirectoryAnswer> {
+    let dirs: Vec<String> = dirs.iter().map(|d| d.to_string()).collect();
+    committed_directories(root, &dirs).expect("a list within the bound is answered")
 }
 
-fn refused(code: &str, message: impl std::fmt::Display) -> Refused {
-    Refused {
-        code: code.to_string(),
-        message: message.to_string(),
+/// The refusal an answer carries, or `None` for a resolved one.
+fn refusal(answer: &DirectoryAnswer) -> Option<(DirectoryRefusal, &str)> {
+    match answer {
+        DirectoryAnswer::Resolved { .. } => None,
+        DirectoryAnswer::Refused {
+            refused, sentence, ..
+        } => Some((*refused, sentence.as_str())),
     }
-}
-
-/// `committed_layout` (T039), through the one function every read test calls.
-///
-/// The body is the round 1 design: consent checked against this discovery's digest, the
-/// handle matched against its listing, then the file read **again, by its path**, which is
-/// what both runs found unbound to the consent (finding (a)2).
-fn read_layout(store: &Store, root: &Path, found: &Workspace, path: &str) -> Result<Read, Refused> {
-    if !matches!(
-        read_consent(store, root, &found.digest),
-        Consent::Given { .. }
-    ) {
-        return Err(refused("workspace_not_enabled", ".tervin/ is not enabled."));
-    }
-    let relative = |p: &Path| {
-        p.strip_prefix(&found.root)
-            .unwrap_or(p)
-            .to_string_lossy()
-            .to_string()
-    };
-    if let Some(problem) = found
-        .problems
-        .iter()
-        .find(|p| p.member == Member::Layout && relative(&p.path) == path)
-    {
-        return Err(refused("layout_unusable", problem.sentence()));
-    }
-    let Some(entry) = found.of(Member::Layout).find(|e| relative(&e.path) == path) else {
-        return Err(refused(
-            "no_such_layout",
-            format!(".tervin/ has no layout at {path}."),
-        ));
-    };
-    let text = std::fs::read_to_string(&entry.path).map_err(|e| refused("layout_unusable", e))?;
-    Ok(Read {
-        text,
-        root: root.canonicalize().expect("the project root resolves"),
-    })
-}
-
-/// Where one directory a committed layout names would open, as the host answers it.
-#[derive(Debug, PartialEq)]
-enum Placed {
-    /// The resolved directory the shell is started in.
-    At(PathBuf),
-    /// `missing`, `outside`, `not_a_directory` or `not_relative`, with the review's sentence.
-    Refused { why: String, sentence: String },
-}
-
-/// `committed_directories` (T039), through the one function every directory test calls.
-///
-/// The body is the round 1 design, which was lexical and in the window: absolute, empty or
-/// climbing with `..` is refused, anything else is joined onto the root, and the disk is not
-/// asked whether it exists or where it leads (finding (b)2 and run A's nonexistent directory).
-fn place(root: &Path, dirs: &[&str]) -> Vec<Placed> {
-    dirs.iter()
-        .map(|written| {
-            let path = Path::new(written);
-            if written.is_empty()
-                || path.is_absolute()
-                || path.components().any(|c| c == Component::ParentDir)
-            {
-                Placed::Refused {
-                    why: "outside".to_string(),
-                    sentence: format!("{written} is outside the repository."),
-                }
-            } else {
-                Placed::At(root.join(written))
-            }
-        })
-        .collect()
 }
 
 /// A repository with a `.tervin/`, and a store for the consent answer.
@@ -162,7 +105,7 @@ impl Project {
         found
     }
 
-    fn read(&self, found: &Workspace, path: &str) -> Result<Read, Refused> {
+    fn read(&self, found: &Workspace, path: &str) -> Result<CommittedLayout, CommandError> {
         read_layout(&self.store, self.root(), found, path)
     }
 }
@@ -187,7 +130,6 @@ fn link(target: impl AsRef<Path>, at: &Path) -> Option<()> {
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_committed_layout_is_refused_until_the_directory_is_enabled() {
     let p = Project::new();
     let written = layout("echo reviewed");
@@ -201,18 +143,21 @@ fn a_committed_layout_is_refused_until_the_directory_is_enabled() {
         unasked.message
     );
 
+    let found = p.enable();
     let read = p
-        .read(&p.enable(), "layouts/api.json")
+        .read(&found, "layouts/api.json")
         .expect("enabled, it is read");
     assert_eq!(read.text, written);
     assert_eq!(
         read.root,
         p.root().canonicalize().expect("the root resolves")
     );
+    // The digest consent was checked against comes back with the text, so Open can compare
+    // a second read with the first (round 2, (h): the fixture lacked it).
+    assert_eq!(read.digest, found.digest);
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_path_not_in_the_listing_is_no_such_layout_and_nothing_is_read() {
     let p = Project::new();
     let real = p.write(
@@ -246,7 +191,6 @@ fn a_path_not_in_the_listing_is_no_such_layout_and_nothing_is_read() {
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_layout_past_the_member_bound_is_named_and_not_read() {
     let p = Project::new();
     let mut text = layout("echo MARKER_NOT_RETURNED");
@@ -264,7 +208,6 @@ fn a_layout_past_the_member_bound_is_named_and_not_read() {
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_layout_rewritten_after_consent_reads_stale_and_is_refused() {
     let p = Project::new();
     p.write(".tervin/layouts/api.json", &layout("echo reviewed"));
@@ -282,7 +225,6 @@ fn a_layout_rewritten_after_consent_reads_stale_and_is_refused() {
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_symlinked_layout_file_is_not_followed() {
     // Inside `.tervin/` on both ends, which today's admission accepts: run A's
     // `x.json -> y.json`. A layout is read only from a regular file reached with no link.
@@ -307,7 +249,6 @@ fn a_symlinked_layout_file_is_not_followed() {
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_layouts_directory_that_is_a_link_is_not_followed() {
     // Run B's ancestor: no link is followed at any component below `.tervin/`, the
     // directory a layout sits in included, even one that stays inside `.tervin/`.
@@ -331,7 +272,6 @@ fn a_layouts_directory_that_is_a_link_is_not_followed() {
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn the_text_returned_is_the_text_consent_covered_when_the_file_is_rewritten_after_discovery() {
     // The window round 1 found: after the digest was taken and consent matched, before the
     // text is returned. Ordered here by handing the route the discovery it checks against.
@@ -352,7 +292,6 @@ fn the_text_returned_is_the_text_consent_covered_when_the_file_is_rewritten_afte
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn the_text_returned_is_the_text_consent_covered_when_the_file_grows_past_the_bound_after_discovery(
 ) {
     let p = Project::new();
@@ -377,7 +316,6 @@ fn the_text_returned_is_the_text_consent_covered_when_the_file_grows_past_the_bo
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn the_text_returned_is_the_text_consent_covered_when_the_file_is_replaced_by_a_link_after_discovery(
 ) {
     let p = Project::new();
@@ -398,7 +336,6 @@ fn the_text_returned_is_the_text_consent_covered_when_the_file_is_replaced_by_a_
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_directory_inside_the_repository_is_answered_with_where_it_resolves() {
     let p = Project::new();
     std::fs::create_dir_all(p.root().join("src/api")).expect("a directory");
@@ -408,11 +345,16 @@ fn a_directory_inside_the_repository_is_answered_with_where_it_resolves() {
         .canonicalize()
         .expect("it resolves");
 
-    assert_eq!(place(p.root(), &["src/api"]), vec![Placed::At(resolved)]);
+    assert_eq!(
+        place(p.root(), &["src/api"]),
+        vec![DirectoryAnswer::Resolved {
+            written: "src/api".to_string(),
+            resolved
+        }]
+    );
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_directory_linked_elsewhere_inside_the_repository_opens_where_it_leads() {
     let p = Project::new();
     std::fs::create_dir_all(p.root().join("src")).expect("a directory");
@@ -421,11 +363,16 @@ fn a_directory_linked_elsewhere_inside_the_repository_opens_where_it_leads() {
     }
     let resolved = p.root().join("src").canonicalize().expect("it resolves");
 
-    assert_eq!(place(p.root(), &["current"]), vec![Placed::At(resolved)]);
+    assert_eq!(
+        place(p.root(), &["current"]),
+        vec![DirectoryAnswer::Resolved {
+            written: "current".to_string(),
+            resolved
+        }]
+    );
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_directory_that_links_out_of_the_repository_is_answered_outside_and_names_where() {
     // Both runs' (b)2: `outside -> /tmp/elsewhere` is lexically inside and leads out.
     let p = Project::new();
@@ -435,51 +382,92 @@ fn a_directory_that_links_out_of_the_repository_is_answered_outside_and_names_wh
     }
     let destination = elsewhere.path().canonicalize().expect("it resolves");
 
-    match place(p.root(), &["outside"]).pop().expect("one answer") {
-        Placed::Refused { why, sentence } => {
-            assert_eq!(why, "outside");
-            assert!(
-                sentence.contains(&destination.display().to_string()),
-                "the review cannot say where it led: {sentence}"
-            );
-        }
-        at => panic!("a directory that leads out of the repository was accepted: {at:?}"),
-    }
+    let answer = place(p.root(), &["outside"]).pop().expect("one answer");
+    let Some((DirectoryRefusal::Outside, sentence)) = refusal(&answer) else {
+        panic!(
+            "a directory that leads out of the repository was not refused as outside: {answer:?}"
+        );
+    };
+    assert!(
+        sentence.contains(&destination.display().to_string()),
+        "the review cannot say where it led: {sentence}"
+    );
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_directory_that_does_not_exist_is_answered_missing() {
     // Run A: a spawn into it would succeed in `$HOME` and say nothing (T007).
     let p = Project::new();
     let answer = place(p.root(), &["deleted"]).pop().expect("one answer");
     assert!(
-        matches!(&answer, Placed::Refused { why, .. } if why == "missing"),
+        matches!(refusal(&answer), Some((DirectoryRefusal::Missing, _))),
         "{answer:?}"
     );
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_file_named_as_a_directory_is_answered_not_a_directory() {
     let p = Project::new();
     p.write("README.md", "# shop\n");
     let answer = place(p.root(), &["README.md"]).pop().expect("one answer");
     assert!(
-        matches!(&answer, Placed::Refused { why, .. } if why == "not_a_directory"),
+        matches!(refusal(&answer), Some((DirectoryRefusal::NotADirectory, _))),
         "{answer:?}"
     );
 }
 
 #[test]
-#[ignore = "T039 is not built: NO-GO in spec 051 review round 1 (review-round1.md, review-round1b.md)"]
 fn a_directory_that_is_not_relative_is_refused_without_being_looked_up() {
     // The window never sends one; the host does not take that on trust. `Path::join` with an
     // absolute path replaces the root, which is the joining this refusal exists to prevent.
+    // Empty would join to the root itself, and a NUL cannot be handed to the OS at all.
+    // "Without being looked up" is the design's (no disk call before the refusal), and this
+    // asserts the answer, not the absence of a call.
     let p = Project::new();
-    let answer = place(p.root(), &["/etc"]).pop().expect("one answer");
+    let answers = place(p.root(), &["/etc", "", "src\0/../../etc"]);
+    assert_eq!(answers.len(), 3);
+    for answer in &answers {
+        assert!(
+            matches!(refusal(answer), Some((DirectoryRefusal::NotRelative, _))),
+            "{answer:?}"
+        );
+    }
+}
+
+#[test]
+fn a_directory_list_or_string_past_its_bound_is_refused() {
+    // The window sends at most one directory per pane, and a committed file opens at most 32
+    // panes; a string past the bound cannot name a directory on either platform.
+    let p = Project::new();
+    let at_bound: Vec<String> = (0..MAX_LAYOUT_DIRS).map(|_| ".".to_string()).collect();
+    assert_eq!(
+        committed_directories(p.root(), &at_bound)
+            .expect("a list at the bound is answered")
+            .len(),
+        MAX_LAYOUT_DIRS
+    );
+    let over: Vec<String> = (0..=MAX_LAYOUT_DIRS).map(|_| ".".to_string()).collect();
+    assert_eq!(
+        committed_directories(p.root(), &over)
+            .expect_err("a list past the bound is refused whole")
+            .code,
+        "too_many_directories"
+    );
+
+    // Short components, so the one at the bound fails on absence rather than on a name
+    // longer than a component may be.
+    let longest = "a/".repeat(MAX_LAYOUT_DIR_BYTES / 2);
+    let too_long = format!("{longest}a");
+    let answers = place(p.root(), &[&longest, &too_long]);
+    // At the bound it is looked up (and is not there); past it, refused unasked.
     assert!(
-        matches!(&answer, Placed::Refused { why, .. } if why == "not_relative"),
-        "{answer:?}"
+        matches!(refusal(&answers[0]), Some((DirectoryRefusal::Missing, _))),
+        "{:?}",
+        answers[0]
+    );
+    assert!(
+        matches!(refusal(&answers[1]), Some((DirectoryRefusal::TooLong, _))),
+        "{:?}",
+        answers[1]
     );
 }
