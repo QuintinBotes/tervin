@@ -55,8 +55,10 @@ Found on the 2026-11-16 re-read, and missing from R3: the risk above is the time
 arbiter's own (`TervinArbiter::decide`, `crates/tervin-app/src/state.rs:2569-2625`), which renders `"<tool> <summary>"`
 and classifies that string as a shell line unless the runtime is Muse (`:2594`). A request with no command reaches it with
 `tool_name` set to the agent's `kind` (`acp/mod.rs:1666-1670`), so an unplaced request, or a `tool_call` subject for an
-edit, is rated as a program named `other` or `edit`: Low, and allowed under `Answering::Policy` by the low-risk step
-(`crates/rules-engine/src/policy.rs:615-629`). The comment at `acp/mod.rs:1656-1665` already records that. Under 1 an
+edit, is rated as a shell line whose program is `other` or `edit`. A line in which `classify` finds nothing it knows is
+`benign()` (`crates/rules-engine/src/classify.rs:1740-1746`), and a Low action is allowed under `Answering::Policy` by the
+low-risk step (`crates/rules-engine/src/policy.rs:615-629`); the comment at `acp/mod.rs:1656-1665` records it for
+`other`. What a path in the summary adds to that rating was not traced here (brief question 2). Under 1 an
 allowed edit still meets Tervin's own write gate; under 2 nothing follows it. Proposed, both on the approvals path:
 
 - Under 2, `decide` (`acp/mod.rs:1106-1132`) passes `Answering::HumanOnce` (`risk.rs:142-155`): a deny rule still
