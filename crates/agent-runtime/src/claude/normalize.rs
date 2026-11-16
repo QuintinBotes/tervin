@@ -542,10 +542,13 @@ impl Normalizer {
                 let description = text("description");
 
                 // The hook announced it first: the stream fills in the launching call and
-                // says nothing a second time.
+                // says nothing a second time. A start replayed after the finish re-arms
+                // nothing, because `finished` is terminal.
                 if let Some(record) = self.subagents.get_mut(&task_id) {
-                    record.tool_use_id = Some(tool_use_id.clone());
-                    self.detached_subagents.insert(tool_use_id, subagent_type);
+                    if !record.finished {
+                        record.tool_use_id = Some(tool_use_id.clone());
+                        self.detached_subagents.insert(tool_use_id, subagent_type);
+                    }
                     return;
                 }
                 if !task_id.is_empty() {
@@ -701,13 +704,19 @@ impl Normalizer {
             // has no outcome field, so anything else would report a failure as a
             // success, and those fall through to unclassified with their payload kept.
             // And the entry is removed, so the same completion arriving twice is
-            // reported once.
+            // reported once; a record already finished is refused here as well, so the
+            // finish stays single whatever re-arms the entry.
             "task_notification"
                 if value.get("status").and_then(Value::as_str) == Some("completed")
                     && value
                         .get("tool_use_id")
                         .and_then(Value::as_str)
-                        .is_some_and(|id| self.detached_subagents.contains_key(id)) =>
+                        .is_some_and(|id| self.detached_subagents.contains_key(id))
+                    && !value
+                        .get("task_id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| self.subagents.get(id))
+                        .is_some_and(|r| r.finished) =>
             {
                 let record = value
                     .get("task_id")
@@ -3399,6 +3408,53 @@ mod tests {
             "kept rather than dropped: {:?}",
             kinds(&late)
         );
+    }
+
+    #[test]
+    fn a_replayed_start_does_not_bring_a_finished_subagent_back_to_finish_again() {
+        // Code review round 1, finding 2: the hook's start, then the stream's lines 22, 46,
+        // 22, 46 (start, completion, the same start, the same completion). The repeated
+        // start found the finished record and re-armed its detached entry, so the repeated
+        // completion reported a second `subagent.finished`.
+        let line = |n: usize| -> serde_json::Value {
+            let text = include_str!("../../tests/fixtures/claude-stream/subagent-with-hooks.jsonl")
+                .lines()
+                .nth(n - 1)
+                .unwrap();
+            serde_json::from_str(text).unwrap()
+        };
+        assert_eq!(line(22)["subtype"], "task_started");
+        assert_eq!(line(46)["subtype"], "task_notification");
+        let agent_id = recorded_hook("SubagentStart")["agent_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let tool_use_id = line(22)["tool_use_id"].as_str().unwrap().to_string();
+
+        for hook_first in [true, false] {
+            let mut n = normalizer();
+            let mut all = Vec::new();
+            if hook_first {
+                all.extend(n.hook_event(&recorded_hook("SubagentStart")));
+            }
+            for at in [22, 46, 22] {
+                all.extend(n.ingest(&line(at)));
+            }
+            let last = n.ingest(&line(46));
+            all.extend(last.clone());
+
+            let id = if hook_first { &agent_id } else { &tool_use_id };
+            assert_eq!(
+                subagent_ids(&all),
+                [
+                    ("subagent.progress", id.clone()),
+                    ("subagent.finished", id.clone()),
+                ],
+                "hook first: {hook_first}; one start and one finish, whatever is replayed"
+            );
+            assert_eq!(kinds(&last), ["runtime.unclassified"], "kept, not dropped");
+            assert!(last[0].raw.is_some());
+        }
     }
 
     #[test]
