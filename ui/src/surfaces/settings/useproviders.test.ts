@@ -17,6 +17,8 @@ import {
   PROVIDER_PILLS,
   actionOf,
   buttonLabelFor,
+  localPillFor,
+  localSubFor,
   pillFor,
   subFor,
 } from "./useProviders";
@@ -256,5 +258,108 @@ describe("the buttons", () => {
       "Test: GET api.anthropic.com/v1/models with ANTHROPIC_API_KEY, read from your login shell " +
         "if Tervin's environment does not have it",
     );
+  });
+});
+
+function endpoint(
+  name: string,
+  presence: api.Presence,
+  over: Partial<api.EndpointRow> = {},
+): api.EndpointRow {
+  const answered = presence.kind === "observed";
+  return {
+    runtime_id: `local-${name}`,
+    name,
+    address: presence.kind === "absent" ? null : `http://127.0.0.1:${name.length}000`,
+    presence,
+    observation: { models: answered ? 2 : 0, product: null, unset_key_variable: null },
+    ...over,
+  };
+}
+
+function local(endpoints: api.EndpointRow[]): api.ProviderRow {
+  return {
+    provider: "local",
+    name: "Local",
+    runtimes: endpoints.map((e) => e.runtime_id),
+    variable: null,
+    cli: null,
+    tests: [],
+    endpoints,
+  };
+}
+
+const LM_STUDIO = endpoint("LM Studio", { kind: "observed" }, {
+  address: "http://127.0.0.1:1234",
+  observation: { models: 2, product: "LM Studio", unset_key_variable: null },
+});
+const OLLAMA = endpoint("Ollama", { kind: "absent" });
+const SILENT = endpoint("127.0.0.1:8080", { kind: "unproven", reason: "operation timed out" }, {
+  address: "http://127.0.0.1:8080",
+});
+
+describe("the Local row", () => {
+  it("the_local_row_names_only_what_answered", () => {
+    const row = local([OLLAMA, LM_STUDIO]);
+    // Answered first, then refused, whatever order the probe returned them in. The refused
+    // row carries no address (the host keeps it off the wire), so it is named by its label
+    // and claims nothing about what answered there.
+    expect(localSubFor(row, AT)).toBe(
+      "LM Studio at http://127.0.0.1:1234 answered with 2 models. Not answering: Ollama.",
+    );
+    expect(localPillFor(row, AT).label).toBe("Partial");
+  });
+
+  it("a_row_where_nothing_answered_is_nothing_answering_and_muted", () => {
+    const row = local([OLLAMA, endpoint("vLLM", { kind: "absent" })]);
+    expect(localSubFor(row, AT)).toBe("Not answering: Ollama, vLLM.");
+    const pill = localPillFor(row, AT);
+    expect(pill.label).toBe("Nothing answering");
+    expect(pill.state).toBe("draft");
+  });
+
+  it("every_address_answering_is_connected", () => {
+    const row = local([LM_STUDIO, endpoint("Jan", { kind: "observed" })]);
+    expect(localPillFor(row, AT).label).toBe("Connected");
+  });
+
+  it("an_undecided_address_reads_could_not_establish_and_is_not_an_absence", () => {
+    const row = local([OLLAMA, SILENT, LM_STUDIO]);
+    expect(localSubFor(row, AT)).toBe(
+      "LM Studio at http://127.0.0.1:1234 answered with 2 models. Not answering: Ollama. " +
+        "Could not establish what is at http://127.0.0.1:8080: operation timed out.",
+    );
+    // Nothing answered and one could not be read: that is not "nothing answering".
+    const unread = local([OLLAMA, SILENT]);
+    expect(localPillFor(unread, AT).label).toBe("Not reached");
+    expect(localSubFor(unread, AT)).not.toContain("Not answering: 127.0.0.1:8080");
+  });
+
+  it("an_endpoint_is_named_by_the_product_its_reply_gave_and_otherwise_by_its_address", () => {
+    const anonymous = endpoint("LM Studio", { kind: "observed" }, {
+      address: "http://127.0.0.1:1234",
+      observation: { models: 1, product: null, unset_key_variable: null },
+    });
+    // The configured label "LM Studio" is what Tervin looked for, not what answered.
+    expect(localSubFor(local([anonymous]), AT)).toBe("http://127.0.0.1:1234 answered with 1 model.");
+  });
+
+  it("an_unset_key_variable_is_named_on_the_local_row", () => {
+    const keyed = endpoint("corp", { kind: "unproven", reason: "401 Unauthorized" }, {
+      address: "https://models.corp.example",
+      observation: { models: 0, product: null, unset_key_variable: "CORP_KEY" },
+    });
+    expect(localSubFor(local([keyed]), AT)).toContain(
+      "CORP_KEY is not set in the environment Tervin was launched in, so requests to " +
+        "https://models.corp.example carry no key.",
+    );
+  });
+
+  it("before_any_discovery_the_local_row_says_discovery_has_not_run", () => {
+    const row = local([]);
+    expect(localSubFor(row, null)).toBe("Discovery has not run in this window yet.");
+    expect(localPillFor(row, null).label).toBe("Not tested");
+    // An endpoint list with no discovery time behind it is not drawn as an answer either.
+    expect(localPillFor(local([LM_STUDIO]), null).label).toBe("Not tested");
   });
 });

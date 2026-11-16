@@ -53,7 +53,7 @@ Design; if the review reshapes them, these move with it.
   `ui/src/surfaces/settings/useProviders.ts`, with their strings in `ui/src/lib/strings.ts`.
   Every type added to `api.ts` is imported by `useProviders.ts` in this commit
   (`exports.reachable.test.ts`).
-- [ ] T003 [US3] The Local sentence, pure (same files as T002, after it). Tests first, in
+- [x] T003 [US3] The Local sentence, pure (same files as T002, after it). Tests first, in
   `ui/src/surfaces/settings/useproviders.test.ts`: `the_local_row_names_only_what_answered`
   (LM Studio answered with 2, 11434 refused: "LM Studio at 127.0.0.1:1234 answered with 2
   models. Ollama not answering on 11434.", pill `Partial`);
@@ -66,6 +66,13 @@ Design; if the review reshapes them, these move with it.
   `localPillFor` in `useProviders.ts`, ordering answered, refused, undecided, each read from the
   endpoint row's `presence` (spec 007's `Presence`), not from an `outcome` field, which round 1
   removed.
+  - Built 2026-11-16. The designed sentence's "Ollama not answering on 11434" is drawn as
+    "Not answering: Ollama.": a refused endpoint's row carries no address (item 1, item 3), so
+    the port is not on the wire and the label is the only name it has; refused rows are
+    joined in one clause because nine built-in addresses would otherwise be nine sentences.
+    The answered clause names the origin the host sends (`http://127.0.0.1:1234`), scheme
+    included. A row where none answered and one could not be read is `Not reached`, not
+    `Nothing answering`, because an unread address is not an absence.
 - [ ] T004 [US1] The panel from props. Tests first, in
   `ui/src/surfaces/settings/settings.providers.dom.test.tsx`, rendering
   `ui/src/surfaces/settings/providers.tsx` with fixture rows:

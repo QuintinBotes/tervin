@@ -1694,6 +1694,15 @@ export const STRINGS = {
   "providers.result.unusable.loginShell": "in your login shell",
   "providers.result.couldNotCheckVariable": "Could not check whether {name} is set: {reason}.",
   "providers.result.couldNotCheckCli": "Could not check with {command}: {reason}.",
+  "providers.local.notRun": "Discovery has not run in this window yet.",
+  "providers.local.none": "No model endpoint is registered in this build.",
+  "providers.local.answeredNamed":
+    "{product} at {address} answered with {models, plural, one {# model} other {# models}}.",
+  "providers.local.answered": "{address} answered with {models, plural, one {# model} other {# models}}.",
+  "providers.local.refused": "Not answering: {names}.",
+  "providers.local.undecided": "Could not establish what is at {address}: {reason}.",
+  "providers.local.unsetKey":
+    "{variable} is not set in the environment Tervin was launched in, so requests to {address} carry no key.",
   "providers.button.request": "Test: GET {host}{path} with {variable}",
   "providers.button.requestLoginShell":
     "Test: GET {host}{path} with {variable}, read from your login shell if Tervin's environment does not have it",

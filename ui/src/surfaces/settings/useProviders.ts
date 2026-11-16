@@ -163,6 +163,59 @@ export function subFor(row: api.ProviderRow, result: api.TestResult | null): str
   return replied(result) ? resultSentence(row, result) : statusSentence(row);
 }
 
+/**
+ * The Local row: what answered, what refused and what could not be read, in that order,
+ * from the cached discovery's `presence` and `observation` (spec 007's three answers).
+ *
+ * An answering endpoint is named by the product its reply proved, otherwise by its address;
+ * the configured label ("LM Studio" on port 1234) is what Tervin looked for and is used
+ * only for a row that refused, where it claims nothing about what answered.
+ */
+export function localSubFor(row: api.ProviderRow, discoveredAt: string | null): string {
+  if (discoveredAt === null) return t("providers.local.notRun");
+  if (row.endpoints.length === 0) return t("providers.local.none");
+  const where = (e: api.EndpointRow) => e.address ?? e.name;
+  const parts: string[] = [];
+  for (const e of row.endpoints.filter((e) => e.presence.kind === "observed")) {
+    const models = e.observation?.models ?? 0;
+    const product = e.observation?.product;
+    parts.push(
+      product
+        ? t("providers.local.answeredNamed", { product, address: where(e), models })
+        : t("providers.local.answered", { address: where(e), models }),
+    );
+  }
+  const refused = row.endpoints.filter((e) => e.presence.kind === "absent");
+  if (refused.length > 0) {
+    parts.push(t("providers.local.refused", { names: refused.map((e) => e.name).join(", ") }));
+  }
+  for (const e of row.endpoints) {
+    if (e.presence.kind === "unproven") {
+      parts.push(t("providers.local.undecided", { address: where(e), reason: e.presence.reason }));
+    }
+  }
+  for (const e of row.endpoints) {
+    const variable = e.observation?.unset_key_variable;
+    if (variable) parts.push(t("providers.local.unsetKey", { variable, address: where(e) }));
+  }
+  return parts.join(" ");
+}
+
+/**
+ * Connected when every probed address answered, Partial when some did. When none did,
+ * Nothing answering only if every one refused: an address that could not be read is not
+ * an absence, so a row holding one is Not reached instead.
+ */
+export function localPillFor(row: api.ProviderRow, discoveredAt: string | null): ProviderPill {
+  if (discoveredAt === null || row.endpoints.length === 0) return pill("Not tested");
+  const answered = row.endpoints.filter((e) => e.presence.kind === "observed").length;
+  if (answered === row.endpoints.length) return pill("Connected");
+  if (answered > 0) return pill("Partial");
+  return row.endpoints.some((e) => e.presence.kind === "unproven")
+    ? pill("Not reached")
+    : pill("Nothing answering");
+}
+
 /** The action a plan's button sends. The host checks it against the row before anything runs. */
 export function actionOf(plan: api.TestPlan): api.TestAction {
   return plan.kind === "request" ? "request" : "cli_status";
