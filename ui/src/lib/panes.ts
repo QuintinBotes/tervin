@@ -435,6 +435,97 @@ export function neighbour(rects: PaneRect[], from: string, dir: PaneDirection): 
   return candidates[0]?.r.paneId ?? null;
 }
 
+/** A shape a tab's panes can be put in at once. */
+export type ArrangePreset = "side-by-side" | "stacked" | "grid" | "main-and-stack";
+
+/**
+ * The presets, in the order they are offered: the one table the palette's rows and the
+ * pane menu read, so the two cannot offer different shapes under the same words.
+ */
+export const ARRANGE_PRESETS: { id: ArrangePreset; label: string }[] = [
+  { id: "side-by-side", label: "side by side" },
+  { id: "stacked", label: "stacked" },
+  { id: "grid", label: "grid" },
+  { id: "main-and-stack", label: "main and stack" },
+];
+
+/**
+ * The same panes in a preset's shape, in focus order, every share equal.
+ *
+ * A tree operation over the panes the tab has, never a respawn: the leaves are the leaves
+ * that were there, carried across, and only the splits are new. A grid is `ceil(sqrt(n))`
+ * columns with the remainder in the last row at equal shares; main and stack is the
+ * focused pane on the left half and the rest stacked on the right. One pane is already
+ * every shape, so it comes back as it was given.
+ */
+export function arrange(root: PaneNode, preset: ArrangePreset, focused: string): PaneNode {
+  const leaves = leavesOf(root);
+  if (leaves.length < 2) return root;
+  const split = (direction: SplitDirection, children: PaneNode[]): PaneNode => ({
+    type: "split",
+    id: nextId("split"),
+    direction,
+    children,
+    sizes: children.map(() => 1 / children.length),
+  });
+  switch (preset) {
+    case "side-by-side":
+      return normalise(split("row", leaves));
+    case "stacked":
+      return normalise(split("column", leaves));
+    case "grid": {
+      const columns = Math.ceil(Math.sqrt(leaves.length));
+      const rows: PaneNode[] = [];
+      for (let i = 0; i < leaves.length; i += columns) {
+        rows.push(split("row", leaves.slice(i, i + columns)));
+      }
+      return normalise(split("column", rows));
+    }
+    case "main-and-stack": {
+      const main = leaves.find((l) => l.type === "leaf" && l.paneId === focused) ?? leaves[0]!;
+      return normalise(split("row", [main, split("column", leaves.filter((l) => l !== main))]));
+    }
+  }
+}
+
+/** Where a pane goes relative to the one it is moved onto: beside it on a side, or into its place. */
+export type DropEdge = "left" | "right" | "top" | "bottom" | "centre";
+
+/**
+ * Move a pane beside another, or into its place.
+ *
+ * `centre` is a swap: the layout keeps its shape and the two panes trade places. Any other
+ * edge takes the pane out with `detachPane` and splits the target that way, the moved pane
+ * first for `left` and `top`, so a drop beside a pane in its own row joins the row. A move
+ * onto itself, or naming a pane the tree does not hold, is the tree it was given.
+ */
+export function movePane(
+  root: PaneNode,
+  paneId: string,
+  targetId: string,
+  edge: DropEdge,
+): PaneNode {
+  if (paneId === targetId || !findLeaf(root, targetId) || !findLeaf(root, paneId)) return root;
+  if (edge === "centre") return swapPanes(root, paneId, targetId);
+  const moved = detachPane(root, paneId);
+  if (!moved?.remaining) return root;
+  const first = edge === "left" || edge === "top";
+  return normalise(
+    replaceLeaf(moved.remaining, targetId, (target) => ({
+      type: "split",
+      id: nextId("split"),
+      direction: edge === "left" || edge === "right" ? "row" : "column",
+      children: first ? [moved.detached, target] : [target, moved.detached],
+      sizes: [0.5, 0.5],
+    })),
+  );
+}
+
+/** Every leaf, in focus order: the nodes themselves, so an arrangement carries them across. */
+function leavesOf(node: PaneNode): PaneNode[] {
+  return node.type === "leaf" ? [node] : node.children.flatMap(leavesOf);
+}
+
 /** The leaf holding `paneId`, or null when the tree does not contain it. */
 function findLeaf(node: PaneNode, paneId: string): PaneNode | null {
   if (node.type === "leaf") return node.paneId === paneId ? node : null;

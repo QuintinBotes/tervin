@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARRANGE_PRESETS,
+  arrange,
   closePane,
   detachPane,
   deserialise,
@@ -7,6 +9,7 @@ import {
   evenSizes,
   leaf,
   listPanes,
+  movePane,
   neighbour,
   nextPane,
   paneCount,
@@ -609,6 +612,116 @@ describe("resizing by direction", () => {
     for (const share of sizes(even.children[1]!)) expect(share).toBeCloseTo(1 / 3, 9);
     // The panes and their order are what they were: evening out is sizes only.
     expect(listPanes(even)).toEqual(listPanes(tree));
+  });
+});
+
+describe("arranging", () => {
+  /** `n` panes made the way a person makes them: alternate splits right and down. */
+  function made(n: number): PaneNode {
+    let tree = leaf("p1");
+    for (let i = 2; i <= n; i++) {
+      tree = splitPane(tree, `p${i - 1}`, i % 2 === 0 ? "row" : "column", `p${i}`);
+    }
+    return tree;
+  }
+
+  function shares(node: PaneNode): number[] {
+    if (node.type !== "split") throw new Error("expected a split");
+    return node.sizes;
+  }
+
+  it("side_by_side_is_one_row_of_equal_shares", () => {
+    const tree = arrange(made(3), "side-by-side", "p2");
+    expect(shape(tree)).toBe("(p1 | p2 | p3)");
+    for (const share of shares(tree)) expect(share).toBeCloseTo(1 / 3, 9);
+    expect(shape(arrange(made(3), "stacked", "p2"))).toBe("(p1 / p2 / p3)");
+  });
+
+  it("grid_of_four_is_two_rows_of_two_in_focus_order", () => {
+    const tree = arrange(made(4), "grid", "p1");
+    expect(shape(tree)).toBe("((p1 | p2) / (p3 | p4))");
+    expect(shares(tree)).toEqual([0.5, 0.5]);
+    if (tree.type !== "split") throw new Error("expected a split");
+    for (const row of tree.children) expect(shares(row)).toEqual([0.5, 0.5]);
+  });
+
+  it("grid_of_five_puts_the_remainder_in_the_last_row", () => {
+    // Three columns because ceil(sqrt(5)) is 3, two rows of them, and the last row holds
+    // the two left over at half each rather than leaving a hole where a third would be.
+    const tree = arrange(made(5), "grid", "p1");
+    expect(shape(tree)).toBe("((p1 | p2 | p3) / (p4 | p5))");
+    if (tree.type !== "split") throw new Error("expected a split");
+    expect(shares(tree.children[1]!)).toEqual([0.5, 0.5]);
+  });
+
+  it("main_and_stack_gives_the_focused_pane_the_left_half", () => {
+    const tree = arrange(made(4), "main-and-stack", "p3");
+    expect(shape(tree)).toBe("(p3 | (p1 / p2 / p4))");
+    expect(shares(tree)).toEqual([0.5, 0.5]);
+    // Two panes are a main and a stack of one.
+    expect(shape(arrange(made(2), "main-and-stack", "p2"))).toBe("(p2 | p1)");
+  });
+
+  it("every_preset_keeps_exactly_the_panes_it_was_given", () => {
+    // Two to nine, the range US5 names, through every preset: the same panes, each once,
+    // and a tree `normalise` would leave as it is.
+    for (let n = 2; n <= 9; n++) {
+      const tree = made(n);
+      for (const { id } of ARRANGE_PRESETS) {
+        const arranged = arrange(tree, id, "p1");
+        expect(listPanes(arranged).sort(), `${id} of ${n}`).toEqual(listPanes(tree).sort());
+        assertSizesSumToOne(arranged);
+        assertNoLoneSplit(arranged);
+      }
+    }
+  });
+
+  it("every_preset_leaves_one_pane_alone", () => {
+    const single = leaf("p1");
+    for (const { id } of ARRANGE_PRESETS) expect(arrange(single, id, "p1")).toBe(single);
+  });
+});
+
+describe("moving a pane", () => {
+  function threeAcross(): PaneNode {
+    return splitPane(splitPane(leaf("a"), "a", "row", "b"), "b", "row", "c");
+  }
+
+  it("moving_left_swaps_with_the_left_neighbour", () => {
+    // US5 AS3: `b` moved left in `a | b | c` is `b | a | c`. By direction a move is a swap
+    // with the neighbour, so the layout keeps its shape and two panes trade places.
+    const tree = threeAcross();
+    const target = neighbour(paneRects(tree), "b", "left")!;
+    expect(shape(movePane(tree, "b", target, "centre"))).toBe("(b | a | c)");
+  });
+
+  it("a_drop_on_an_edge_splits_the_target_on_that_side", () => {
+    const tree = threeAcross();
+    // Above `a`: `a`'s place becomes a column with `c` on top.
+    expect(shape(movePane(tree, "c", "a", "top"))).toBe("((c / a) | b)");
+    expect(shape(movePane(tree, "c", "a", "bottom"))).toBe("((a / c) | b)");
+    // Beside it in the row's own direction joins the row rather than nesting one.
+    expect(shape(movePane(tree, "c", "a", "left"))).toBe("(c | a | b)");
+    const moved = movePane(tree, "a", "c", "right");
+    expect(shape(moved)).toBe("(b | c | a)");
+    assertSizesSumToOne(moved);
+    assertNoLoneSplit(moved);
+  });
+
+  it("a_drop_on_the_centre_swaps", () => {
+    let tree = splitPane(leaf("a"), "a", "row", "b");
+    tree = splitPane(tree, "b", "column", "c");
+    expect(shape(movePane(tree, "a", "c", "centre"))).toBe("(c | (b / a))");
+  });
+
+  it("a_pane_moved_onto_itself_changes_nothing", () => {
+    const tree = threeAcross();
+    for (const edge of ["left", "right", "top", "bottom", "centre"] as const) {
+      expect(movePane(tree, "b", "b", edge)).toBe(tree);
+    }
+    // Nor onto a pane the tree does not hold, nor a pane it does not hold onto one it does.
+    expect(movePane(tree, "b", "zzz", "left")).toBe(tree);
+    expect(movePane(tree, "zzz", "b", "left")).toBe(tree);
   });
 });
 
