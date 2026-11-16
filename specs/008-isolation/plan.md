@@ -30,7 +30,9 @@ tier as an approval.
 **Language/Version**: Rust 1.82 MSRV, verified on 1.97.1; TypeScript and React 19 for the UI.
 
 **Primary Dependencies**: none new. `tokio::process`, `serde_json`, `tervin_core::binaries`.
-Docker is a CLI and its JSON output (FR-007); no docker crate.
+Docker is a CLI and its JSON output (FR-007); no docker crate. Round 4: `agent-runtime` gains a
+direct `libc` edge under `cfg(unix)` for `proc_pidinfo`, `proc_pidpath` and `kill`, at the version
+`terminal-core` and `tervin-app` already use, so no crate is added to the lock file.
 
 **Storage**: **pending the owner (round 1; `architecture-decision.md` A3).** Either one new
 table, `project_isolation`, in the board store (`crates/tervin-work/src/store.rs`), taking the
@@ -292,7 +294,10 @@ and answers" maps each finding to one of these:
    confirmed cleanup; read before any release path can run and by each release path when it runs;
    a recorded Task is not approved, its checkout not retired and its claim not released until
    removal is confirmed on the recorded socket. Unreadable records quarantine; a client that
-   outlived a crash is found by its container name and stopped before removal.
+   outlived a crash is found by its container name and stopped before removal. (**Round 4**
+   replaced "found by its container name" with the client's recorded identity, and limited
+   "until removal is confirmed" to the container's cleanup: what then happens to the Task follows
+   the record's outcome. Both are in "Round 4 amendments" below.)
 3. **The Claude hold reads the adapters' own ids**: `claude-code` and `claude-code-acp`, whatever
    the binary is named, through one function in `agent_runtime::isolation`.
 4. **T003's refusals reach every mount**: no mount source may equal, lie under or contain
@@ -305,6 +310,30 @@ and answers" maps each finding to one of these:
    locality sentence (D:384) is withdrawn.
 7. **The probe's lookup** takes spec 009's round 3 `locate_cached`, which bounds the whole lookup
    and answers "could not check in time".
+
+### Round 4 amendments (2026-11-16)
+
+Round 4 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round4.md`) for exactly two
+recovery defects, and closed every round 3 row. The coordinating session, which holds the
+architecture decisions, decided both designs. `review-gate.md`'s "Round 4 findings and answers"
+maps each finding to one of these:
+
+1. **The client is signalled only by the identity the kernel reports for it** (A1 part 8). Once
+   the docker client is spawned, and before the adapter does anything else with it,
+   `isolation::record_client` writes its pid, its start time (`proc_pidinfo`, `PROC_PIDTBSDINFO`)
+   and its executable path (`proc_pidpath`) into the launch's record; a later client of the same
+   record (a Codex exec turn) is preceded by clearing the last one. After a restart, a process is
+   signalled only when all three still match, read again immediately before the signal; a gone,
+   reissued or exited pid is not signalled; anything ambiguous or unreadable, a record without the
+   identity included, is not signalled and the Task stays quarantined, saying why. Command-line
+   text is never read. The window between the last read and the signal is written with its
+   residuals, and a process whose arguments carry the container name is a negative test.
+2. **Recovery cleans the container; the record's outcome decides the Task** (A1 part 9).
+   `attempt_launch` writes `launched` into the record after recording a successful launch and
+   `failed` first when a launch fails. After a confirmed cleanup, `launched` keeps the checkout,
+   branch, claim and port for the existing verdict paths; `failed` takes the failed-launch
+   retirement, the only automatic one; no outcome is uncertain, keeps everything, and leaves the
+   record as the Task's mark for the person. The in-process reaper follows the same field.
 
 ## Open questions
 
@@ -329,7 +358,7 @@ Each is a `[BLOCKED: owner]` task in tasks.md with the default above.
 - **A1, A2, A3** (round 1, in [architecture-decision.md](architecture-decision.md)): who owns a
   container's life; which docker every call talks to; the board or a configuration file.
   **Decided 2026-11-16**: the session owns it, one pinned socket with the narrower locality
-  contract, and the file; completed after round 2 in that document.
+  contract, and the file; completed after rounds 2, 3 and 4 in that document.
 
 ## Project Structure
 
