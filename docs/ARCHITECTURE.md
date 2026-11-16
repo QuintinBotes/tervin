@@ -847,6 +847,15 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
+### The ACP registry is read, never installed
+
+`agent-runtime/src/acp/registry.rs` parses the ACP project's agent index, and is not
+`agent-runtime/src/registry.rs`, which is the `RuntimeRegistry` of adapters this build runs. An
+index entry is somebody else's description of an agent nobody here has run, so it parses into a
+value and nothing more: a missing field is empty rather than a failed index, and a distribution kind
+this build does not know is kept whole rather than dropped from the list. Fetching the index is an
+outbound site, so it waits for its review (spec 033 T053) and is not in the tree.
+
 ### `LaunchConfig.env` uses empty values as removals
 
 A profile clears account-selecting variables so an ambient value cannot decide which account runs.
@@ -1657,6 +1666,14 @@ contents, no environment. Rows are built field by field instead of derived, beca
 row will not be chosen with a model's context in mind. The one thing it states rather than leaves to
 be inferred is whether a gate was real, because "was anything actually stopping this" is the one
 thing an agent must not get wrong about Tervin.
+
+**It speaks two revisions of MCP from one process, decided per request.** A request that names
+`io.modelcontextprotocol/protocolVersion` in its `_meta` is answered as 2026-07-28, statelessly,
+with `server/discover`, `resultType` and a cache lifetime on the tool list; anything else, the
+`initialize` handshake included, gets the 2025-06-18 answers it got before, because Claude Code and
+Codex still handshake. A modern request at another version is refused with both lists. The version
+the last client asked for is kept under `protocol.seen.tervin-mcp`, which is a write the read-only
+surface makes about itself, as the Ledger row is, and never about the machine.
 
 ## The ledger is a table nothing may change
 

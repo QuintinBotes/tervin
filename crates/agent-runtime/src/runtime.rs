@@ -429,6 +429,9 @@ pub struct SessionMetadata {
 #[serde(rename_all = "snake_case")]
 pub enum ProtocolFamily {
     Acp,
+    /// `tervin mcp`, the one family where Tervin is the server: what the last client
+    /// asked for and what it was served.
+    Mcp,
 }
 
 /// A protocol version as a handshake showed it, never as configured.

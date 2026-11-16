@@ -32,6 +32,29 @@ its own `tasks.md`:
   a session, and no request it sends before the version is agreed is acted on; the session records
   the agreed version and Tervin's first answer. Reviewed adversarially by Codex; its five findings
   are fixed and recorded in `specs/033-protocol-currency/research.md`.
+- [x] 033 US4, the dual-era half: `tervin mcp` answers MCP 2026-07-28 requests (`_meta` version,
+  `server/discover`, `resultType`, a one-minute `ttlMs` and `cacheScope: private` on the tool list,
+  `-32022` with both lists, no modern `ping`) and keeps 2025-06-18 for `initialize`, in one process;
+  the last client's version is kept under `protocol.seen.tervin-mcp`. `tests/mcp_wire.rs` drives the
+  real binary. No modern MCP client was run against it. MRTR waits for spec 014.
+- [x] 033 US5, the parse: `agent-runtime/src/acp/registry.rs` reads the ACP registry index from a
+  copy taken 2026-11-15, keeps unknown distribution kinds and entries missing fields, and fetches
+  nothing. The fetch, its `OUTBOUND` row and the IPC are blocked on the review briefed in
+  `specs/033-protocol-currency/reviews/us5-registry.md`; the picker waits for spec 048.
+- [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
+  `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
+  registry copy. Neither agent was run.
+- [ ] 033's other 44 tasks, sorted on 2026-11-15 in `specs/033-protocol-currency/tasks.md`. Blocked,
+  review owed (the owner runs Codex): US2 (T016 to T028, T030 to T035, T037), US3's record, lift and
+  switch (T003, T008, T013, T039, T041 to T043, T045), the registry fetch and IPC (T053, T058, T060,
+  brief written). Blocked elsewhere: T029 (a live Gemini), T038 (spec 030), T046 (specs 003 and
+  027), T049 to T052 (spec 014). Interface, waiting for spec 048: T036, T040, T044, T057, T061.
+  Counts on 2026-11-15 after these commits: `cargo test --workspace --no-fail-fast` 2,682 passed
+  and 1 failed in 95 binaries. The failure is `a_nested_sh_still_reports_and_a_nested_zsh_does_not`
+  (`shell-integration`), which passed when run alone. Vitest 5,479 passed and 1 failed in 383 files.
+  The failure is `tests/e2e/app-launcher.test.ts`'s quote-and-space exec case, which fails alone too
+  and is in a file none of these commits touched. clippy, `pnpm lint` and `pnpm typecheck` are
+  clean. The NUL sweep found only `ui/src/lib/markdown.test.ts`.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until
