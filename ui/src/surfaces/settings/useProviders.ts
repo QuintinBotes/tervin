@@ -15,7 +15,9 @@
  * Nothing here holds a list of providers. The rows are the host's, in the host's order.
  */
 
-import type * as api from "../../lib/api";
+import { useEffect, useState } from "react";
+import * as api from "../../lib/api";
+import { describeError, useWorkspace } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { formatClock } from "../../lib/time";
 import type { PillState } from "../../design/glow/Pill";
@@ -243,4 +245,32 @@ export function buttonLabelFor(plan: api.TestPlan, row: api.ProviderRow): string
     path: plan.path,
     variable: plan.variable,
   });
+}
+
+/**
+ * The panel's one read: `providers_status`, asked at mount and again whenever a discovery
+ * reaches this window, since the host draws the Local row from the discovery it cached.
+ * Composing the rows sends nothing and starts no process on the host.
+ */
+export function useProviders() {
+  const discovery = useWorkspace((s) => s.agentsDiscovery);
+  const [status, setStatus] = useState<api.ProvidersStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.providersStatus().then(
+      (answer) => {
+        if (!live) return;
+        setStatus(answer);
+        setError(null);
+      },
+      (e) => {
+        if (live) setError(describeError(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [discovery]);
+  return { status, error };
 }

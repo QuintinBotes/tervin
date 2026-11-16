@@ -1667,7 +1667,7 @@ export const STRINGS = {
     "The chrome, the terminal palette, the fonts, the renderer, and the profiles a pane opens with.",
   "settings.nav.providers": "Model providers",
   "settings.nav.providers.line":
-    "Phase 4 brings providers: Anthropic, OpenAI, Google and the local endpoints, each with a key and what it answered.",
+    "Which provider serves each agent, whether its key variable is set, and what a test you press reports.",
   // Model providers (spec 009). Every sentence names whose answer it is: a reply Tervin
   // received, a CLI's own words, or what Tervin could not establish.
   "providers.cli.manages": "{binary} manages its own sign-in; Tervin does not read it.",
@@ -1694,6 +1694,8 @@ export const STRINGS = {
   "providers.result.unusable.loginShell": "in your login shell",
   "providers.result.couldNotCheckVariable": "Could not check whether {name} is set: {reason}.",
   "providers.result.couldNotCheckCli": "Could not check with {command}: {reason}.",
+  "providers.reading": "Reading the providers from Tervin.",
+  "providers.error": "Could not read the providers: {error}",
   "providers.runtimes": "Serves {ids}.",
   "providers.runtimes.none": "No runtime registered in this build is served by {name}.",
   "providers.ownConfiguration":

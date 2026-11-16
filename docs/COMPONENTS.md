@@ -743,12 +743,14 @@ without selecting and a press selects, because half of these sections ask the ho
 question when they mount and a nav that selected on focus would ask eight of them on the
 way past.
 
-**Five of the nine draw Glow's `Empty` and nothing else.** Model providers and Isolation
-defaults name phase 4, Integrations and Team phase 8, Board rules phase 6, and each routes
+**Four of the nine draw Glow's `Empty` and nothing else.** Isolation defaults names
+phase 4, Integrations and Team phase 8, Board rules phase 6, and each routes
 by `path` at the specification rather than at a control, because nothing a reader can press
 builds a settings section. Notifications is the half-built case and is drawn as one: the
 Notification Center rows the host reports are real controls, and the events-by-channel
-matrix is an `Empty` *beside* them.
+matrix is an `Empty` *beside* them. Model providers (spec 009, `providers.tsx`) draws one
+setting row per provider the host returns, with Glow's `Pill` in the machine register and an
+inline `Button` per test the host offers; every sentence on it is `useProviders.ts`'s.
 
 **Advanced is an honest remainder rather than a category.** The keyboard, the shell hook,
 the terminal profiles' machinery, the agents, the bridge, the hosts, the Ledger's two rows,

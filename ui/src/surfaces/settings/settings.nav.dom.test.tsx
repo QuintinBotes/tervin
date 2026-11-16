@@ -325,11 +325,10 @@ describe("the settings sub-nav, the design's eight and the ninth beside them", (
     const view = render(<SettingsSurface />);
     const surface = view.getByTestId("settings-surface");
 
-    // The five, read off the module rather than listed here, so a section that gained an
+    // The four, read off the module rather than listed here, so a section that gained an
     // implementation and kept its absence would fail rather than keep apologising.
     const absent = SETTINGS_SECTIONS.filter((s) => s.absence);
     expect(absent.map((s) => s.id)).toEqual([
-      "providers",
       "isolation",
       "integrations",
       "team",

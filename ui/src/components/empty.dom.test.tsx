@@ -1290,6 +1290,12 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
   "surfaces/settings/keyboard.tsx": { sites: false, because: "The bindings table is never empty: every action has a row." },
   "surfaces/settings/ledger.tsx": { sites: false, because: "The seal's controls; the runs live on the Ledger surface." },
   "surfaces/settings/macos.tsx": { sites: false, because: "A fixed set of notification switches." },
+  "surfaces/settings/providers.tsx": {
+    sites: false,
+    because:
+      "The provider table always has five rows, and a row with nothing observed says so in its " +
+      "own sentence (`useProviders.ts`); the Local row's empty case is a sentence, not a list.",
+  },
   "surfaces/settings/roles.tsx": { sites: true },
   "surfaces/settings/terminal.tsx": { sites: false, because: "Shell and profile forms; the profile list always has the default row." },
   "surfaces/terminal/Composer.tsx": {

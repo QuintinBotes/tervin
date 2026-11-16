@@ -2345,6 +2345,9 @@ export const auditRecent = (limit: number) =>
 export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
+/** Settings, Model providers. Sends nothing and starts no process on the host (spec 009). */
+export const providersStatus = () => invoke<ProvidersStatus>("providers_status");
+
 /**
  * How much each runtime has sent that Tervin could not classify.
  *

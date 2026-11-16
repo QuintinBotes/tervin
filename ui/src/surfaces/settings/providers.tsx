@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import type * as api from "../../lib/api";
 import { Button } from "../../design/glow/Button";
 import { Pill } from "../../design/glow/Pill";
+import { t } from "../../lib/strings";
 import {
   actionOf,
   buttonLabelFor,
@@ -23,6 +24,7 @@ import {
   pillFor,
   runtimesLine,
   subFor,
+  useProviders,
 } from "./useProviders";
 
 export interface ProvidersPanelProps {
@@ -31,7 +33,8 @@ export interface ProvidersPanelProps {
   results: Partial<Record<api.ProviderId, api.TestResult>>;
   /** When the discovery the Local row is drawn from reached this window; null before one. */
   discoveredAt: string | null;
-  onTest: (provider: api.ProviderId, action: api.TestAction) => void;
+  /** Absent: no button is drawn, rather than one a press would do nothing with. */
+  onTest?: (provider: api.ProviderId, action: api.TestAction) => void;
   /** What the Local row carries beneath it: Look again and the Add a model endpoint form. */
   local?: ReactNode;
 }
@@ -68,7 +71,7 @@ function ProviderRowView({
         <span className="meta" data-testid="provider-runtimes">
           {runtimesLine(row)}
         </span>
-        {row.tests.length > 0 && (
+        {onTest && row.tests.length > 0 && (
           <div className="row" style={{ gap: "var(--sp-2)", flexWrap: "wrap" }}>
             {row.tests.map((plan) => (
               <Button
@@ -112,4 +115,24 @@ export function ProvidersPanel({ status, results, discoveredAt, onTest, local }:
       )}
     </div>
   );
+}
+
+/** The section as Settings mounts it: the host's rows, or what stands in until they arrive. */
+export function ProvidersSection() {
+  const { status, error } = useProviders();
+  if (error) {
+    return (
+      <p className="meta selectable" data-testid="providers-error">
+        {t("providers.error", { error })}
+      </p>
+    );
+  }
+  if (!status) {
+    return (
+      <p className="meta" data-testid="providers-reading">
+        {t("providers.reading")}
+      </p>
+    );
+  }
+  return <ProvidersPanel status={status} results={{}} discoveredAt={status.discovered_at} />;
 }

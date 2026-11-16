@@ -185,7 +185,7 @@ Local pill.
     `pub mod` so `tests/providers.rs` can reach it, as every other module in the crate is.
     Added `before_any_discovery_the_local_row_says_so_and_lists_no_endpoint`, named in
     `review-gate.md` item 1.
-- [ ] T008 [REVIEW] [US1] `providers_status` and the panel in place of the absence. One commit,
+- [x] T008 [REVIEW] [US1] `providers_status` and the panel in place of the absence. One commit,
   bound by `ipc.registered.test.ts`, `exports.reachable.test.ts`, `settings.nav.dom.test.tsx`
   and `usesettings.test.ts`. After spec 007's T018 as amended in round 2 (round 2: the cached
   address is the request parser's origin, never round 1's string splitter). Tests first: in
@@ -213,6 +213,12 @@ Local pill.
   `settings.nav.providers.line` (`ui/src/lib/strings.ts:1650-1651`) with a sentence about what
   is there now; `docs/COMPONENTS.md:746` says four; `ui/src/components/empty.dom.test.tsx`
   loses any entry that counts the providers absence.
+  - Built 2026-11-16. The backslash and `blob:` inputs passed on their first run, because 007's
+    T018 in its round 3 form had already landed: they hold the dependency rather than drive
+    new code. The hook asks again whenever a discovery reaches the window, since the host
+    draws Local from the discovery it cached. Until T014 wires the press, the panel draws no
+    Test button (`onTest` absent) rather than one that does nothing. `empty.dom.test.tsx`
+    had no entry counting the absence; it gains `providers.tsx` in its census of files.
 
 - [x] T023 [REVIEW] [US1] Added by round 1 (findings 009-1, 009-2, 009-30). The host's discovery
   cache and a lookup that never starts a shell; before T008, which reads both. Tests first: in a

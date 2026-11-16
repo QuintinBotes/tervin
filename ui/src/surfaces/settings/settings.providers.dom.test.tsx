@@ -9,12 +9,16 @@
  * of them, and `providers.rs`'s own tests hold how they are composed.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-import type * as api from "../../lib/api";
+import * as api from "../../lib/api";
 import { ProvidersPanel } from "./providers";
+import { SettingsSurface } from "./SettingsSurface";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function row(provider: api.ProviderId, over: Partial<api.ProviderRow> = {}): api.ProviderRow {
   return {
@@ -158,5 +162,29 @@ describe("the Model providers panel", () => {
       ["anthropic", "request"],
       ["anthropic", "cli_status"],
     ]);
+  });
+});
+
+describe("Settings, Model providers, drawn from the host", () => {
+  it("model_providers_draws_rows_and_no_longer_an_absence", async () => {
+    const asked = vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    await waitFor(() => expect(screen.getAllByTestId(/^provider-row-/)).toHaveLength(5));
+    expect(asked).toHaveBeenCalled();
+    expect(document.querySelector(".glow-empty")).toBeNull();
+    expect(screen.queryByText(/not built in this tree/)).toBeNull();
+  });
+
+  it("a_provider_row_says_not_tested_until_a_reply_arrived", async () => {
+    vi.spyOn(api, "providersStatus").mockResolvedValue(status());
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    await waitFor(() => expect(screen.getAllByTestId(/^provider-row-/)).toHaveLength(5));
+    // A set variable and an installed CLI on the Anthropic row earn nothing on their own.
+    for (const id of ["anthropic", "openai", "google", "meta"]) {
+      const pill = screen.getByTestId(`provider-row-${id}`).querySelector(".glow-pill");
+      expect(pill?.textContent, id).toBe("Not tested");
+    }
   });
 });

@@ -155,20 +155,86 @@ fn a_variable_is_reported_by_name_and_presence_and_by_the_profiles_that_name_it(
     );
 }
 
-/// A key in the environment reaches no field of the status, which holds names and presence.
-#[test]
-fn the_status_wire_type_has_no_field_a_key_could_sit_in() {
-    let _one = one_at_a_time();
-    let sentinel = ["sk", "ant", "SENTINEL0009"].join("-");
-    std::env::set_var("ANTHROPIC_API_KEY", &sentinel);
-    let status = providers::status(
-        &registered(),
-        None,
-        &[profile("work", &["ANTHROPIC_API_KEY"])],
-        |name: &str| std::env::var_os(name),
-        on_path,
+/// A server that answers every path with a one-model list, so a base URL whose path carries
+/// a token still reaches it and is drawn as an endpoint that answered.
+async fn answering_server() -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut raw = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match socket.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => raw.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let body = r#"{"data":[{"id":"m"}]}"#;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+    port
+}
+
+/// A key in the environment, or in a configured base URL, reaches no field of the status,
+/// which holds names, presence and an endpoint's origin under spec 007's display rule.
+#[tokio::test]
+async fn the_status_wire_type_has_no_field_a_key_could_sit_in() {
+    use agent_runtime::runtime::AgentRuntime;
+    use agent_runtime::LocalModelRuntime;
+
+    // Discovered for real, so each row's address is what `discover` printed. The backslash
+    // URL is answered (its path is normalised to slashes); `blob:` is never sent at all.
+    let port = answering_server().await;
+    let backslashed = LocalModelRuntime::custom(
+        "local-backslash",
+        "Backslash",
+        format!("http://127.0.0.1:{port}\\key\\SENTINEL0009/v1"),
     );
-    std::env::remove_var("ANTHROPIC_API_KEY");
+    let blob =
+        LocalModelRuntime::custom("local-blob", "Blob", "blob:https://SENTINEL0009.invalid/v1");
+    let rows = vec![backslashed.discover().await, blob.discover().await];
+    let mut registry = RuntimeRegistry::new(None);
+    for (id, base_url) in [
+        (
+            "local-backslash",
+            format!("http://127.0.0.1:{port}\\key\\SENTINEL0009/v1"),
+        ),
+        (
+            "local-blob",
+            "blob:https://SENTINEL0009.invalid/v1".to_string(),
+        ),
+    ] {
+        let saved: agent_runtime::SavedEndpoint = serde_json::from_value(serde_json::json!({
+            "id": id, "name": id, "base_url": base_url,
+        }))
+        .unwrap();
+        registry.add_saved_endpoint(&saved, None);
+    }
+
+    let sentinel = ["sk", "ant", "SENTINEL0009"].join("-");
+    let status = {
+        let _one = one_at_a_time();
+        std::env::set_var("ANTHROPIC_API_KEY", &sentinel);
+        let status = providers::status(
+            &providers::registered(&registry),
+            Some(("2026-11-16T09:41:07Z", &rows)),
+            &[profile("work", &["ANTHROPIC_API_KEY"])],
+            |name: &str| std::env::var_os(name),
+            on_path,
+        );
+        std::env::remove_var("ANTHROPIC_API_KEY");
+        status
+    };
     let wire = serde_json::to_string(&status).unwrap();
     assert!(!wire.contains("SENTINEL0009"), "{wire}");
     assert!(
@@ -177,6 +243,25 @@ fn the_status_wire_type_has_no_field_a_key_could_sit_in() {
             .as_ref()
             .unwrap()
             .set
+    );
+
+    let local = row(&status, ProviderId::Local);
+    let address = |id: &str| {
+        local
+            .endpoints
+            .iter()
+            .find(|e| e.runtime_id == id)
+            .unwrap_or_else(|| panic!("{id} is not under Local"))
+            .address
+            .clone()
+    };
+    assert_eq!(
+        address("local-backslash"),
+        Some(format!("http://127.0.0.1:{port}"))
+    );
+    assert_eq!(
+        address("local-blob").as_deref(),
+        Some("the configured address")
     );
 }
 

@@ -1,6 +1,6 @@
 /**
  * Settings' section model: the design's eight, the ninth that keeps what does not fit,
- * and which phase brings the five that are not built.
+ * and which phase brings the four that are not built.
  *
  * ## One list
  *
@@ -12,9 +12,10 @@
  * ## The eight, and the ninth
  *
  * The design draws Appearance, Model providers, Isolation defaults, Integrations, Policy,
- * Team, Notifications and Board rules, in that order. Five of those have nothing behind
+ * Team, Notifications and Board rules, in that order. Four of those have nothing behind
  * them in this tree, and each says so on its own face with the phase that brings it: an
- * absence a reader can act on rather than a nav row that opens onto a blank.
+ * absence a reader can act on rather than a nav row that opens onto a blank. Model
+ * providers was the fifth until spec 009 built it.
  *
  * **Advanced is the ninth and it is not a category, it is an honest remainder.** Settings
  * today holds a keybinding editor, the shell-integration hook, the agents' profiles and
@@ -80,7 +81,7 @@ export interface SettingsSection {
   /**
    * What this section says instead of controls, where the tree has none.
    *
-   * Present on exactly the five the v3 build has not written. `absent` is the noun
+   * Present on exactly the four the v3 build has not written. `absent` is the noun
    * phrase, `route` is the way out, and both are handed to Glow's `Empty`, whose type
    * makes an absence with no way out unwritable.
    */
@@ -101,20 +102,13 @@ function unbuilt(section: string, spec: string, phase: string): SettingsSection[
   };
 }
 
-/** The specification the five absences point at. */
+/** The specification the four absences point at. */
 const SPEC = "docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md";
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "appearance", name: t("settings.nav.appearance"), line: t("settings.nav.appearance.line") },
-  {
-    id: "providers",
-    name: t("settings.nav.providers"),
-    // Section 9 is where the launcher, `models.rs` and Test connection are specified, and
-    // phase 4 is the one that builds them. What exists today is the discovered-runtime
-    // list under Advanced, which is an observation rather than a provider setting.
-    line: t("settings.nav.providers.line"),
-    absence: unbuilt("Model providers", `${SPEC} section 9`, "phase 4 of the v3 build adds them"),
-  },
+  // Spec 009: one row per provider the host returns, and a test only on a press.
+  { id: "providers", name: t("settings.nav.providers"), line: t("settings.nav.providers.line") },
   {
     id: "isolation",
     name: t("settings.nav.isolation"),

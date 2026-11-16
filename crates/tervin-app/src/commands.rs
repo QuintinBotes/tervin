@@ -3473,6 +3473,20 @@ pub async fn agents_discovery(state: State<'_, Arc<AppState>>) -> Result<AgentsD
     })
 }
 
+/// Settings, Model providers: one row per provider (spec 009).
+///
+/// Sends nothing and starts no process: the endpoints are the discovery `agents_discovery`
+/// last cached, a CLI is looked up without starting a login shell, and a variable is read by
+/// name and presence. On the blocking pool because the CLI lookups may wait up to
+/// `providers::STATUS_LOOKUP_WAIT` together.
+#[tauri::command]
+pub async fn providers_status(
+    state: State<'_, Arc<AppState>>,
+) -> Result<crate::providers::ProvidersStatus> {
+    let state = state.inner().clone();
+    blocking(move || Ok(crate::providers::status_from_state(&state))).await
+}
+
 /// One runtime's blind spot, with the name a person reads instead of the id.
 #[derive(Debug, Serialize)]
 pub struct UnclassifiedRuntime {
