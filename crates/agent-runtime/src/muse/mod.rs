@@ -1123,7 +1123,12 @@ async fn approval(shared: Arc<Shared>, params: Value) {
         .call("approval/decide", params, REQUEST_TIMEOUT)
         .await;
     let event = match answered {
-        Ok(Ok(_)) => {
+        Ok(Ok(result)) => {
+            // A terminal decision is the last this approval takes; one that is not leaves
+            // it open for the next stage's request.
+            if result["terminal"] == true {
+                shared.waiting.lock().remove(&request.approval_id);
+            }
             let n = shared.normalizer.lock();
             if allow {
                 n.event(

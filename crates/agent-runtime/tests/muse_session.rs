@@ -1309,3 +1309,32 @@ async fn a_prompt_of_two_questions_is_answered_once_both_are() {
     );
     session.session.shutdown_and_wait().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_request_tervin_decided_is_not_called_parked_at_quit() {
+    // No `approval/resolved` follows here, as none may have arrived by the time a person
+    // quits: Muse's `terminal: true` on the decision is what ends Tervin's part.
+    let steps =
+        json!([approval("srv-1", "a-1", 0, touch(), choices()), {"wait": "approval/decide"}]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(arbiter(ArbiterDecision::Allow))
+        .launch(config)
+        .await
+        .unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionGranted { .. })
+    })
+    .await;
+    session.session.shutdown().await.unwrap();
+    let mut rest = Vec::new();
+    while let Ok(Some(event)) =
+        tokio::time::timeout(Duration::from_millis(300), session.events.recv()).await
+    {
+        rest.push(event);
+    }
+    assert!(
+        !rest.iter().any(|e| e.summary.contains("parked")),
+        "{:?}",
+        rest.iter().map(|e| &e.summary).collect::<Vec<_>>()
+    );
+}
