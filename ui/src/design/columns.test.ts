@@ -1337,12 +1337,12 @@ function sp(n: number): number {
 const APP = readFileSync(join(SRC, "App.tsx"), "utf8");
 
 /**
- * The eight surfaces, from the list every rendering is drawn from.
+ * The nine surfaces, from the list every rendering is drawn from.
  *
  * A copy here would be the second list `SURFACES`' own docblock is about: it exists
  * because the palette had one, and History was the surface no search could find. Twelve
  * until spec 048, which kept eight: four `primary` rows in the sidebar, three under More
- * and one hidden until it is built.
+ * and one hidden until it is built. Spec 010 put Graph under More, which made nine.
  */
 function surfaces(): { label: string; primary: boolean; hidden: boolean }[] {
   const block = /export const SURFACES[\s\S]*?\n\];/.exec(APP);
@@ -1354,7 +1354,7 @@ function surfaces(): { label: string; primary: boolean; hidden: boolean }[] {
     primary: primary === "true",
     hidden: hidden !== undefined,
   }));
-  expect(rows.length, "the surface list is unreadable").toBe(8);
+  expect(rows.length, "the surface list is unreadable").toBe(9);
   return rows;
 }
 

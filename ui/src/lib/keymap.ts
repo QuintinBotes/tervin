@@ -252,7 +252,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // Surfaces. Every one the sidebar offers has an action, and four have a default chord.
   //
   // ⌘1 to ⌘4 are the four places a working session moves between, in the sidebar's own
-  // order, which is the brief's. History, Diagnostics and Settings are under More and are
+  // order, which is the brief's. History, Graph, Diagnostics and Settings are under More and are
   // gone to deliberately, so each has an action somebody can bind and an empty default:
   // `keys: ""` is "no default chord", and `mergeBindings` leaves such a row out of the
   // keymap until an override gives it one. ⌘5 to ⌘0, ⇧⌘8 and ⇧⌘9 were surface chords
@@ -274,6 +274,7 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   { id: "surface.agents", label: "Agents surface", keys: "mod+3", when: "global" },
   { id: "surface.review", label: "Review surface", keys: "mod+4", when: "global" },
   { id: "surface.history", label: "History surface", keys: "", when: "global" },
+  { id: "surface.graph", label: "Graph surface", keys: "", when: "global" },
   { id: "surface.diagnostics", label: "Diagnostics surface", keys: "", when: "global" },
   { id: "surface.settings", label: "Settings surface", keys: "", when: "global" },
   { id: "connections.open", label: "Connections", keys: "mod+shift+o", when: "global" },
@@ -493,6 +494,7 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "surface.agents": { where: "window" },
   "surface.review": { where: "window" },
   "surface.history": { where: "window" },
+  "surface.graph": { where: "window" },
   "surface.diagnostics": { where: "window" },
   "surface.settings": { where: "window" },
   "connections.open": { where: "window" },

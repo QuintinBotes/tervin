@@ -2323,6 +2323,10 @@ export const STRINGS = {
   "diagnostics.tasks": "Background work",
   "diagnostics.tasks.running": "{n} running",
   "diagnostics.tasks.none": "Nothing has run in the background this session.",
+
+  /* ------------------------------------------------------------------ the agent graph */
+
+  "graph.preview.open": "Open the graph",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

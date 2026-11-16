@@ -77,7 +77,7 @@ describe("the palette's four groups", () => {
     // found by typing. Usage is not among them. Typed, a place is "Go to …" again.
     expect(labels(groups[1]!)).toEqual([
       "Terminal", "Board", "Agents", "Review",
-      "History: commands, runs, and decisions", "Diagnostics", "Settings",
+      "History: commands, runs, and decisions", "Graph", "Diagnostics", "Settings",
     ]);
     expect(labels(dialog).join("\n")).not.toContain("Usage");
     // Three Terminal rows, the design's first three that this build has, so Show is in view.

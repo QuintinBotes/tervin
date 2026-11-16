@@ -135,12 +135,12 @@ describe("one sidebar, and nothing else", () => {
     expect(head.querySelector('svg[data-slot="mark"]')!.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("more_opens_history_diagnostics_and_settings_and_does_not_offer_usage", () => {
+  it("more_opens_history_graph_diagnostics_and_settings_and_does_not_offer_usage", () => {
     mountShell();
     const menu = openMore();
     const places = within(menu).getAllByTestId("more-place").map((item) => item.textContent);
     // Usage is not built, and the owner's decision is that it is hidden until it is.
-    expect(places).toEqual(["History", "Diagnostics", "Settings⌘,"]);
+    expect(places).toEqual(["History", "Graph", "Diagnostics", "Settings⌘,"]);
     expect(menu.textContent).not.toContain("Usage");
     expect(SURFACES.find((surface) => surface.id === "usage")?.hidden).toBe(true);
 

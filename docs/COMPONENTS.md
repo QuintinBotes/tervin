@@ -172,7 +172,7 @@ rules and the terminal's class names, below.
   the 64px rail below 1000 of window width or where the person chose it. Each row's glyph is
   `shell/nav-icons.ts`, a `Record<Surface, LucideIcon>`, so a surface with no glyph fails to
   compile.
-- **`MoreMenu.tsx`** holds History, Diagnostics and Settings, and at its foot `Identity.tsx`: the
+- **`MoreMenu.tsx`** holds History, Graph, Diagnostics and Settings, and at its foot `Identity.tsx`: the
   keyboard reference, three links that leave the window, the version, and who git would commit as.
   The current place is marked once: by the row while More is open, by More itself while it is
   closed.

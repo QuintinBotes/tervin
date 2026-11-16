@@ -91,7 +91,7 @@ describe("the keyboard reference sheet", () => {
       }
     }
     // The three places under More in the sidebar, which spec 048 left without a digit.
-    expect(noChord.sort()).toEqual(["surface.diagnostics", "surface.history", "surface.settings"]);
+    expect(noChord.sort()).toEqual(["surface.diagnostics", "surface.graph", "surface.history", "surface.settings"]);
 
     expect(
       missing,

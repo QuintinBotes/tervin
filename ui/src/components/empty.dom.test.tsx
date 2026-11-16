@@ -609,6 +609,13 @@ const SITES: Site[] = [
     kind: "list",
     routes: [{ chord: "pane.new" }],
   },
+  // The Terminal's preview of the agent graph (spec 010 T070), with no Thread to draw. What
+  // fills it is starting one, so the route is the chord that does; its mounted check is
+  // `the_preview_says_no_agents_running_with_none` in `surfaces/terminal/dock.dom.test.tsx`.
+  {
+    file: "surfaces/terminal/Dock.tsx", says: "No agents running.", testId: "dock",
+    kind: "list", routes: [{ chord: "thread.new" }],
+  },
 
   {
     file: "components/BlocksPanel.tsx",
@@ -1281,13 +1288,21 @@ const SURFACES: Record<string, { sites: boolean; because?: string }> = {
       "holding nothing draws no queue, and `PathComplete` one level down owns the " +
       "sentence for a query that matches no file.",
   },
-  "surfaces/terminal/Dock.tsx": {
+  // The Terminal's preview since spec 010 T070, and its one site is above.
+  "surfaces/terminal/Dock.tsx": { sites: true },
+  "surfaces/graph/GraphSurface.tsx": {
     sites: false,
     because:
-      "The graph and the track. A fleet with no agents in it is the Glow `Graph`'s own " +
-      "'No agents running', which is a panel inside a dock rather than a surface and has " +
-      "no route out of it to offer; the absence of edges is a sentence of the dock's own " +
-      "beside it, and it is not an empty state either, because the graph is not empty.",
+      "The surface's header, its one view and the track at its foot. It draws no list: the " +
+      "view and the track each say what they hold, and an empty track is a line with no marks.",
+  },
+  "surfaces/graph/AgentGraph.tsx": {
+    sites: false,
+    because:
+      "The dock's graph and its sentence where edges would be, moved. A fleet with no agents in " +
+      "it is the graph's own 'No agents running', a panel inside the view with no route of its " +
+      "own; the absence of edges is a sentence beside it, and not an empty state either, " +
+      "because the graph is not empty.",
   },
   "surfaces/agents/AgentsSurface.tsx": { sites: true },
   "surfaces/agents/PinnedAgents.tsx": {
@@ -2432,7 +2447,7 @@ describe("what UnbuiltSurface.tsx says about its own table", () => {
     const source = read("components/UnbuiltSurface.tsx");
     // Both grammatical numbers, because the table reached one and "one of them are" is
     // not a sentence anybody would write to satisfy a pattern.
-    const found = /(\w+) of the eight surfaces (?:is|are) not built/.exec(source);
+    const found = /(\w+) of the nine surfaces (?:is|are) not built/.exec(source);
     expect(found, "UnbuiltSurface.tsx stopped counting its own table in prose").not.toBeNull();
     const said = WORDS[found![1]!.toLowerCase()];
     expect(said, `"${found![1]}" is not a number this test knows`).toBeDefined();

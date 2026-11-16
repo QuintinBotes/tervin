@@ -40,7 +40,7 @@ const MANIFEST = join(DIST, ".vite", "manifest.json");
 /**
  * The surface modules that may not be in the first chunk.
  *
- * Keyed by the path from `ui/src`, which is how the manifest names a chunk. Five are
+ * Keyed by the path from `ui/src`, which is how the manifest names a chunk. Six are
  * fetched by `App.tsx`, as surfaces. Three were surfaces until spec 048 phase 2 and are
  * views now, fetched by the surface that holds them: Specs by Board, Runs and the Ledger
  * by History. `from` is the file that writes the `import()` and `as` the specifier it
@@ -53,6 +53,7 @@ const LAZY: { module: string; from: string; as: string }[] = [
     "./surfaces/diagnostics/DebugSurface",
     "./surfaces/settings/SettingsSurface",
     "./surfaces/agents/AgentsSurface",
+    "./surfaces/graph/GraphSurface",
   ].map((module) => ({ module, from: "App.tsx", as: module })),
   { module: "./surfaces/specs/SpecsSurface", from: "surfaces/board/BoardSurface.tsx", as: "../specs/SpecsSurface" },
   { module: "./surfaces/runs/RunsSurface", from: "surfaces/history/HistorySurface.tsx", as: "../runs/RunsSurface" },
@@ -77,6 +78,9 @@ const LAZY_MARKERS: Record<string, string> = {
   "./surfaces/diagnostics/DebugSurface": "debug-surface",
   "./surfaces/settings/SettingsSurface": "settings-surface",
   "./surfaces/agents/AgentsSurface": "agents-search",
+  // On `GraphSurface`'s root and never on `Graph.tsx`, which the Terminal's preview draws
+  // from the entry chunk.
+  "./surfaces/graph/GraphSurface": "graph-surface",
 };
 
 /**

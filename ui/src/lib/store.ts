@@ -98,12 +98,12 @@ import { createToastSlice, type ToastSlice } from "./toasts";
 /**
  * The surfaces the shell switches between, in the order the sidebar shows them.
  *
- * Eight, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
+ * Nine, and `App.tsx`'s `SURFACES` is the one list that carries their labels, their order
  * and which four the sidebar draws above More. Spec 048 took the list from twelve to eight:
  * Specs is a view of Board ({@link BoardView}), Runs and the Ledger are views of History
  * ({@link HistoryView}), Overview is removed, Insights is `usage` and Debug is
  * `diagnostics`. Usage is not built and is hidden until it is, which `SURFACES` says with a
- * flag on its row.
+ * flag on its row. Spec 010 added `graph`, under More, whose view is {@link GraphSurfaceView}.
  *
  * Nothing keys on a surface's position: the actions are `surface.<id>` and `keymap.ts`
  * binds ids, which is what lets a user who has already rebound one keep their chord while
@@ -115,6 +115,7 @@ export type Surface =
   | "agents"
   | "review"
   | "history"
+  | "graph"
   | "usage"
   | "diagnostics"
   | "settings";
@@ -127,6 +128,9 @@ export type BoardView = "tasks" | "specs";
  * search is the fourth, with no tab: the design draws three, and the palette opens it.
  */
 export type HistoryView = "commands" | "runs" | "decisions" | "prompts";
+
+/** What the Graph surface is showing. One view until spec 053 T009 adds the code map. */
+export type GraphSurfaceView = "agents";
 
 /**
  * A layout mode: a surface, and what zone 4 does on it.
@@ -1944,6 +1948,8 @@ interface WorkspaceState {
   wantedSpec: string | null;
   /** What History is showing. Not persisted: a launch opens on the commands. */
   historyView: HistoryView;
+  /** What the Graph surface is showing. Not persisted: a launch opens on the agents. */
+  graphView: GraphSurfaceView;
   /**
    * Whether the window is too narrow to hold zone 4 beside the well. Not persisted.
    *
@@ -3029,6 +3035,11 @@ interface WorkspaceActions {
   specShown: () => void;
   /** Show History on one of its three views, for the routes that used to name a surface. */
   showHistory: (view: HistoryView) => void;
+  /**
+   * Show the Graph surface on one of its views: the Terminal's preview opens it on the
+   * agents rather than wherever it was left.
+   */
+  showGraph: (view: GraphSurfaceView) => void;
   /**
    * Tell the store the window is, or is no longer, too narrow to draw zone 4.
    *
@@ -4852,6 +4863,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   boardView: "tasks",
   wantedSpec: null,
   historyView: "commands",
+  graphView: "agents",
   // False until `App` has measured the window, which it does in the same effect that
   // installs the resize listener rather than a frame later — so the first paint after
   // startup already knows whether the column fits.
@@ -5022,6 +5034,11 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
   showHistory: (historyView) => {
     get().setSurface("history");
     set({ historyView });
+  },
+
+  showGraph: (graphView) => {
+    get().setSurface("graph");
+    set({ graphView });
   },
 
   toggleInspector: () => {

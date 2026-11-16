@@ -185,6 +185,9 @@ const SettingsSurface = lazy(() =>
 const AgentsView = lazy(() =>
   import("./surfaces/agents/AgentsSurface").then((m) => ({ default: m.AgentsSurface })),
 );
+const GraphSurface = lazy(() =>
+  import("./surfaces/graph/GraphSurface").then((m) => ({ default: m.GraphSurface })),
+);
 const PinnedAgents = lazy(() =>
   import("./surfaces/agents/PinnedAgents").then((m) => ({ default: m.PinnedAgents })),
 );
@@ -311,7 +314,7 @@ const triggerFirePorts: TriggerFirePorts = {
  *
  * **Eight since spec 048, and the four that left are still drawn.** Specs is a view of
  * Board, Runs and the Ledger are views of History, and each reads the commands it read as
- * a surface. Overview is removed.
+ * a surface. Overview is removed. Spec 010 made it nine: Graph, under More.
  *
  * **`hidden` is the one member no route reaches.** Usage is not built, and the owner's
  * decision is that it is not offered until it is: no sidebar row, no palette row, no
@@ -329,6 +332,8 @@ export const SURFACES: { id: Surface; label: string; primary: boolean; hidden?: 
   { id: "review", label: "Review", primary: true },
   // Commands, runs and decisions: what ran, what was launched, and what was answered.
   { id: "history", label: "History", primary: false },
+  // The agent graph at full width, which the Terminal's right-hand column previews.
+  { id: "graph", label: "Graph", primary: false },
   { id: "usage", label: "Usage", primary: false, hidden: true },
   { id: "diagnostics", label: "Diagnostics", primary: false },
   { id: "settings", label: "Settings", primary: false },
@@ -1197,8 +1202,9 @@ export default function App() {
           {/* Commands, runs and decisions. Runs and the Ledger were surfaces of their own
               until spec 048 and are views of this one, each fetched when its tab opens. */}
           {s.surface === "history" && <HistorySurface />}
+          {s.surface === "graph" && <GraphSurface />}
           {s.surface === "settings" && <SettingsSurface />}
-          {/* The one surface not written yet, Usage. It draws nothing on the seven above,
+          {/* The one surface not written yet, Usage. It draws nothing on the eight above,
               which is why there is no condition here: the list of which one is the
               component's, and a copy of it in this switch would be the second list. */}
           <UnbuiltSurface surface={s.surface} />

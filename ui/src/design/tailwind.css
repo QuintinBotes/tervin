@@ -27,6 +27,7 @@
 @source "../components/ui/**/*.{ts,tsx}";
 @source "./tervin/**/*.{ts,tsx}";
 @source "../shell/**/*.{ts,tsx}";
+@source "../surfaces/graph/**/*.{ts,tsx}";
 @source "../surfaces/runs/RunsSurface.tsx";
 @source "../surfaces/ledger/LedgerSurface.tsx";
 @source "../surfaces/history/PromptsAbout.tsx";
@@ -42,7 +43,6 @@
 @source "../surfaces/terminal/Readouts.tsx";
 @source "../surfaces/terminal/TerminalSurface.tsx";
 @source "../surfaces/terminal/useComposer.ts";
-@source "../surfaces/terminal/useFleet.ts";
 @source "../surfaces/terminal/useThreads.ts";
 @source "../components/TokenSparkline.tsx";
 @source "../quick.tsx";

@@ -33,6 +33,7 @@ const NAV_LABEL: Record<Surface, string> = {
   agents: "Agents",
   review: "Review",
   history: "History",
+  graph: "Graph",
   // Hidden until it is built, so no mode can name it; here because the record is total.
   usage: "Usage",
   diagnostics: "Diagnostics",

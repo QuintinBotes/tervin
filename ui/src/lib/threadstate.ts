@@ -252,7 +252,7 @@ export function deckGroup(state: api.ThreadState): DeckGroup {
  *
  * The one predicate for "something is happening now", because two readers ask it and they
  * must not answer differently. `surfaces/terminal/useThreads.ts` runs its ages clock on it,
- * so a column of finished cards has no timer; `surfaces/terminal/useFleet.ts` reads it for
+ * so a column of finished cards has no timer; `surfaces/graph/useFleet.ts` reads it for
  * the dock, where the answer decides whether a pulse is drawn. Written here rather than in
  * either hook because a copy in the second one is how a dot comes to loop beside a column
  * that has stopped ticking.

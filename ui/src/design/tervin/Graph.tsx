@@ -24,7 +24,7 @@
  * position something a reader can navigate by.
  */
 
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -54,8 +54,9 @@ export interface GraphProps {
    * the fleet is doing.
    */
   activity: boolean;
-  onNodeClick: (id: string) => void;
-  onResetView: () => void;
+  /** Absent on the preview, whose nodes are a picture rather than controls. */
+  onNodeClick?: (id: string) => void;
+  onResetView?: () => void;
   /**
    * What the panel that holds this graph puts in the band under its head: the controls that
    * are the dock's rather than the picture's, the view switch and Auto-follow, with Reset
@@ -67,6 +68,12 @@ export interface GraphProps {
    * either way, because Reset view lives in it.
    */
   controls?: ReactNode;
+  /**
+   * The Terminal's preview (spec 010 T070): no head and no band, and the canvas is one image
+   * rather than a group of buttons, because its one control is the way to the Graph surface
+   * and a node there would be a second, smaller copy of that surface's inspector.
+   */
+  preview?: boolean;
 }
 
 /**
@@ -98,27 +105,32 @@ export function Graph({
   onNodeClick,
   onResetView,
   controls,
+  preview = false,
 }: GraphProps) {
   const laid = layoutGraph({ view, nodes, edges, clusters });
 
   return (
     <div data-slot="graph-panel" className="tv flex h-full min-h-0 flex-col">
-      <div data-slot="graph-head" className="flex h-11 flex-none items-center gap-3 border-b pr-4 pl-3.5">
-        <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
-          Orchestration graph
-        </span>
-        {/* The word says the panel is on the present; `activity` is what says the fleet is
-            doing something, and without it the dot pulsed over "No agents running". */}
-        {live ? <LivePill label="Live" active={activity} /> : null}
-      </div>
-      <div data-slot="graph-controls" className="flex h-9 flex-none items-center gap-3 border-b px-3">
-        {controls}
-        <span data-slot="graph-reset" className="ml-auto flex-none">
-          <Button variant="ghost" size="xs" onClick={onResetView}>
-            Reset view
-          </Button>
-        </span>
-      </div>
+      {!preview && (
+        <>
+          <div data-slot="graph-head" className="flex h-11 flex-none items-center gap-3 border-b pr-4 pl-3.5">
+            <span className="text-xs font-medium whitespace-nowrap text-muted-foreground">
+              Orchestration graph
+            </span>
+            {/* The word says the panel is on the present; `activity` is what says the fleet is
+                doing something, and without it the dot pulsed over "No agents running". */}
+            {live ? <LivePill label="Live" active={activity} /> : null}
+          </div>
+          <div data-slot="graph-controls" className="flex h-9 flex-none items-center gap-3 border-b px-3">
+            {controls}
+            <span data-slot="graph-reset" className="ml-auto flex-none">
+              <Button variant="ghost" size="xs" onClick={onResetView}>
+                Reset view
+              </Button>
+            </span>
+          </div>
+        </>
+      )}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {laid.nodes.length === 0 ? (
           // The design's own words. Not an empty-state component: this is a panel inside a
@@ -138,7 +150,7 @@ export function Graph({
             // inside would have had its role and its name stripped and the whole picture
             // would have announced as one sentence with nothing to walk into. A group keeps
             // its own name and lets the nodes be the buttons they are.
-            role="group"
+            role={preview ? "img" : "group"}
             aria-label={`${laid.nodes.length} ${
               view === "threads" ? "Threads" : "roles"
             }, ${laid.edges.length} recorded handoffs`}
@@ -223,16 +235,18 @@ export function Graph({
                 key={node.id}
                 data-slot="graph-node"
                 data-state={node.state}
-                className="group cursor-pointer outline-none"
-                role="button"
-                tabIndex={0}
-                aria-label={node.role ? `${node.role}: ${node.caption}` : node.caption}
-                onClick={() => onNodeClick(node.id)}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  onNodeClick(node.id);
-                }}
+                className={cn("group outline-none", !preview && "cursor-pointer")}
+                {...(!preview && {
+                  role: "button",
+                  tabIndex: 0,
+                  "aria-label": node.role ? `${node.role}: ${node.caption}` : node.caption,
+                  onClick: () => onNodeClick?.(node.id),
+                  onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    event.preventDefault();
+                    onNodeClick?.(node.id);
+                  },
+                })}
               >
                 {/* A running node rings in the primary colour and glows, because it is
                     running; a waiting one is ringed in the ink and dashed, and says so in

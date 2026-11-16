@@ -5,7 +5,7 @@
  * an `@source` line in `tailwind.css`, held equal by `tailwind-usage.test.ts`), and that
  * test holds the brief's class rules over them. Paths are relative to `ui/src`.
  */
-export const REDRAWN_FOLDERS = ["components/ui", "design/tervin", "shell"] as const;
+export const REDRAWN_FOLDERS = ["components/ui", "design/tervin", "shell", "surfaces/graph"] as const;
 
 /**
  * Single files redrawn where they stand (phase 7).
@@ -31,7 +31,6 @@ export const REDRAWN_FILES: readonly string[] = [
   "surfaces/terminal/Readouts.tsx",
   "surfaces/terminal/TerminalSurface.tsx",
   "surfaces/terminal/useComposer.ts",
-  "surfaces/terminal/useFleet.ts",
   "surfaces/terminal/useThreads.ts",
   "components/TokenSparkline.tsx",
   "quick.tsx",

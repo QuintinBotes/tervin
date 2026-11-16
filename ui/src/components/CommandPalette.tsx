@@ -139,7 +139,7 @@ function groupOf(entry: Entry): PaletteGroup {
  * How many rows of a group are drawn while nothing is typed.
  *
  * The untyped palette is a menu of what there is, four short groups a person can read,
- * and the full list is one character away. Ten holds the seven places and a few tabs.
+ * and the full list is one character away. Ten holds the eight places and a few tabs.
  */
 const UNTYPED_ROWS_PER_GROUP = 10;
 

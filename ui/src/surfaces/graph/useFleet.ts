@@ -1,5 +1,8 @@
 /**
- * The dock's one hook: the fleet as a picture, and the honest absence of its edges.
+ * The agent graph's one hook: the fleet as a picture, and the honest absence of its edges.
+ *
+ * Read by the Graph surface, once, for its Agents view and its timeline, and by the
+ * Terminal's preview while that is open and on screen (spec 010 T069 and T070).
  *
  * **Phase 2 reports no edges at all, and that is the answer rather than a gap.** An edge
  * on this graph is a handoff or a dispatch that a runtime actually reported, and nothing
