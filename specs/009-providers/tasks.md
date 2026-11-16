@@ -556,10 +556,20 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
   - Built 2026-11-16. The SECURITY.md paragraph is the no-Keychain one (now about `:663`);
     `docs/AGENTS.md` gains a Model providers section after the profile-key paragraph;
     `TODO.md`'s two items (now about `:356-357`) are done; plan.md gains "As built".
-- [ ] T021 Gates, from the repository root: `cargo fmt && cargo clippy`;
+- [x] T021 Gates, from the repository root: `cargo fmt && cargo clippy`;
   `cargo test --workspace --no-fail-fast`; `pnpm exec vitest run --maxWorkers=4`; `pnpm lint`;
   `pnpm typecheck`; the NUL sweep from CLAUDE.md, run with `bash`. Report totals from the
   `--no-fail-fast` run only.
+  - 2026-11-16, at `b83c994` for Rust (the two commits after it touch `providers.rs`'s branch
+    order, whose two binaries were rerun, 33 and 1 passed, and a TypeScript test):
+    `cargo test --workspace --no-fail-fast` 2855 passed, 0 failed, 99 result lines, exit 0;
+    `cargo +1.97.1 fmt --check` clean; `cargo clippy --workspace --all-targets` no lint, only
+    the unused-dependency manifest warnings that were there before (no manifest changed). At
+    `737a89d`: `pnpm exec vitest run --maxWorkers=4` 5550 of 5550 in 385 files (the first full
+    run found `surfaces.dom.test.tsx` still reading the Add form under Agents, fixed in
+    `3c9015d`); `pnpm typecheck` clean; `pnpm exec eslint ui/src tests/e2e --max-warnings 4`
+    exit 0; the NUL-byte sweep under `bash` names only `ui/src/lib/markdown.test.ts`, the
+    documented exception.
 - [x] T022 Write down what was not verified, in research.md R4: any live run that was skipped
   for want of a key or a binary, whether each CLI verb reaches the network, and the Meta row
   until spec 003. Nothing in the panel is described as observed working unless a run above
