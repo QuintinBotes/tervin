@@ -36,6 +36,13 @@ citation keeps leading with its symbol. Round 3 also found two statements in R17
 misplaced, `merge --continue` reloading nothing and `status.short` reaching commit; both are
 corrected where they stand. R19 holds what revision 4 observed and read.
 
+**After round 4.** Round 4 read the tag from the same host and found one statement wrong rather than
+misplaced: R19 said `set_ref_status_for_push` asks for force "when either value is not a commit".
+It asks when either value does not peel to a commit, which lets an annotated tag outside
+`refs/heads/` and `refs/tags/` be replaced by its commit without a force. The statement is
+corrected where it stands. R20 holds what revision 5 observed and read, from a fresh fetch of the
+same files on 2026-11-16.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -772,7 +779,12 @@ these three forms.
   null, the reason is `REF_STATUS_REJECT_ALREADY_EXISTS` under `refs/tags/`, `FETCH_FIRST` when the
   old object is missing, `NEEDS_FORCE` when either value is not a commit, and `NONFASTFORWARD` when
   the new value is not newer; `if (!force_ref_update) ref->status = reject_reason;`. This is what
-  spec.md FR-014 and FR-020's `push` entry rest on.
+  spec.md FR-014 and FR-020's `push` entry rest on. **Corrected after round 4 (finding 6):** "not a
+  commit" is wrong. The test is `!lookup_commit_reference_gently(…, &ref->old_oid, 1) ||
+  !lookup_commit_reference_gently(…, &ref->new_oid, 1)`, which peels an annotated tag to its
+  commit, and `ref_newer` (`commit-reach.c`) compares the peeled commits ("Both new_commit and
+  old_commit must be commit-ish"). So an annotated tag is replaced by its own commit without a force
+  wherever no other rule refuses it; R20 has the rest.
 - `unpack-trees.c`, `verify_uptodate_1`: "CE_VALID and CE_SKIP_WORKTREE cheat, we better check again
   if this entry is truly up-to-date because this file may be overwritten.", then `ie_match_stat`
   with `CE_MATCH_IGNORE_VALID|CE_MATCH_IGNORE_SKIP_WORKTREE`, after returning early only for
@@ -787,3 +799,116 @@ these three forms.
 removal, the sequencer's cherry-pick cleanup, `builtin/reset.c`, `FETCH_HEAD`'s truncation) and
 commit's application of a saved autostash were not re-read: revision 4 takes `--prefetch` off fetch's
 table and puts the commits that state holds under D23, so neither answer depends on the detail.
+
+## R20 Round 4's inputs, and what revision 5 rests on
+
+Run on 2026-11-16 with `/bin/zsh -f` 5.9, `/bin/bash` 3.2.57 and `/bin/sh` (bash 3.2.57 in POSIX
+mode) on macOS, each case given to `<shell> -c` from a script under `/bin/bash`, in a directory under
+the session's scratchpad holding empty files named `--discard-changes`, `other`, `HEAD`, `1` and
+`x`. `printf '<%s>'` stood in for git. Git's files were fetched again from
+`https://raw.githubusercontent.com/git/git/v2.54.0/<path>` on the same day and read there; the blob
+hashes are T003's to record. The classifier was run through a scratch binary linking
+`rules-engine` at `9645c00`, outside the repository. The probe scripts are not committed; each case
+is written out below.
+
+**`printf` assigns (round 4 finding 1; spec.md D28).** With `GIT_CONFIG_COUNT=0` exported:
+
+| Case | zsh 5.9 | bash 3.2.57 | `/bin/sh` |
+|---|---|---|---|
+| `printf x%n GIT_CONFIG_COUNT` | `GIT_CONFIG_COUNT=1` | `GIT_CONFIG_COUNT=1` | `GIT_CONFIG_COUNT=1` |
+| `printf %d GIT_CONFIG_COUNT=1` | `GIT_CONFIG_COUNT=1` | `0`, unchanged | `0`, unchanged |
+
+zsh's manual says both: a numeric argument "is evaluated as an arithmetic expression", and "with
+`%n`, the corresponding argument is taken as an identifier which is created as an integer
+parameter" (`zshbuiltins(1)`, `printf`). bash 3.2.57's manual page does not mention `%n`.
+
+**The builtins that stay beside git (spec.md FR-009).** Every variable the shell held was listed
+with `set` before and after each case, less those that change by themselves (`RANDOM`, `SECONDS`,
+`LINENO`, `_`, `BASH_*`, `PIPESTATUS`, `PPID` and their kin), after a `cd` into a subdirectory and
+back so that `OLDPWD` was set:
+
+| Case | zsh 5.9 | bash 3.2.57 | `/bin/sh` |
+|---|---|---|---|
+| `echo -n`, `echo 'a=b' x` | none changed | none changed | none changed |
+| `pwd`, `pwd -P` | none changed | none changed | none changed |
+| `true x=y`, `false x=y` | none changed | none changed | none changed |
+| `cd d1`, `cd -` | `PWD`, `OLDPWD` | `PWD`, `OLDPWD` | `PWD`, `OLDPWD` |
+| `typeset -i OLDPWD` or `typeset -i PWD`, then `cd d1`, with `GIT_CONFIG_COUNT=0` exported | "bad math expression" at the absolute path; the count unchanged | "syntax error: operand expected" at the absolute path; the count unchanged | not run |
+
+The documentation each rests on, read from the installed manual pages: `zshbuiltins(1)` for `echo`
+("Write each arg on the standard output"), `pwd`, `true` and `false` ("Do nothing and return an
+exit status of 0", "of 1") and `cd` (its `cdpath`, `CDABLE_VARS` and `chpwd` behaviour, and `-q`);
+`zshparam(1)` for `PWD` and `OLDPWD` ("set … whenever the directory changes"); `zshmisc(1)` for
+`chpwd` ("Executed whenever the current working directory is changed"); `bash(1)` for `cd`, `echo`,
+`pwd`, `PWD` and `OLDPWD` ("as set by the cd command") and `cdable_vars`; and bash's `help true`
+and `help false`, since its manual page has no entry for them. git reads `PWD` in
+`strbuf_add_absolute_path` (`abspath.c`), only to prefer it over `getcwd` when both name the same
+file.
+
+**An `=` across a quote boundary (round 4 finding 2; spec.md D29).** One `printf '<%s>'` line
+holding the words `--author=x -mfoo=bar core.abbrev=12 -ccore.abbrev=12
+--set-upstream-to=origin/main ""=git '--message=""=ls' ''=ls '"a"=ls' a=b`:
+
+| Shell | Output |
+|---|---|
+| zsh 5.9, no options | `<--author=x><-mfoo=bar><core.abbrev=12><-ccore.abbrev=12><--set-upstream-to=origin/main></usr/bin/git><--message==ls></bin/ls><a=ls><a=b>` |
+| zsh 5.9, `magicequalsubst extendedglob globsubst` | the same, except `<--message=/bin/ls>` |
+| bash 3.2.57 | `…<=git><--message==ls><=ls><a=ls><a=b>`, the first five unchanged |
+| `/bin/sh` | as bash |
+
+As assignments, `GIT_PAGER=cat; X=""=ls` stored `cat` and `/bin/ls` under zsh with
+`magicequalsubst`, and `cat` and `=ls` under bash. So zsh reads `=` at the start of a word as it
+stands after quote removal, and the three places D29 allows are passed unchanged.
+
+**Lines with no git on them, as the classifier rates them today (spec.md D34's reach).** At
+`9645c00`: High for `alias -g main=+main`, `alias g=git`, `functions[chpwd]='touch m'`,
+`chpwd() { touch m; }`, `function chpwd { touch m; }` and `trap 'touch m' EXIT`; Low for
+`typeset -i GIT_AUTHOR_DATE`, `declare -i GIT_AUTHOR_DATE`, `integer GIT_AUTHOR_DATE`,
+`local -i x`, `export -i x`, `readonly -i x`, `setopt globsubst`, `setopt extendedglob`,
+`set -o globsubst`, `shopt -s extglob`, `emulate ksh`, `set -a`, `unalias g`, `enable -n cd`,
+`disable cd`, `zmodload zsh/files`, `autoload -U chpwd`, `hash -d w=/tmp`, `n='GIT_CONFIG_COUNT=1'`
+and `cd /tmp`. Today's classifier also rates `GIT_CONFIG_COUNT=0`, `export GIT_CONFIG_COUNT=0` and
+`GIT_CONFIG_KEY_0=remote.origin.mirror` Low; spec.md D12 makes those ask, and it is not built.
+
+**Read at the tag on 2026-11-16**, not run:
+
+- *Push (round 4 finding 6; spec.md FR-014, D33).* `set_ref_status_for_push` and `ref_newer`, as
+  corrected in R19. `git-push.adoc`, "PUSH RULES": a branch destination takes only fast-forwards
+  and "the source must be a commit"; every update of a tag is rejected; elsewhere "any fast-forward
+  update is allowed, even in cases where what's being fast-forwarded is not a commit, but a tag
+  object …", including "pushing a peeled tag, i.e. pushing the commit that existing tag object
+  points to", and "no amount of forcing will make a branch accept a non-commit object", which
+  `write_ref_to_lockfile` (`refs/files-backend.c`) and the reftable backend enforce ("trying to
+  write non-commit object %s to branch"); `receive-pack`'s own type check under `refs/heads/` runs
+  only with `receive.denyNonFastForwards`. Resolution: `match_explicit` takes `<src>`'s
+  destination from the ref the source matched when none is written, and for a symbolic ref such as
+  `HEAD` dies unless it names `refs/heads/…`; `count_refspec_match` treats a match under
+  `refs/heads/` or `refs/tags/`, a full name, or `refs/<pattern>` as strong and anything else as
+  weak, used only when nothing matches strongly, and two strong matches as an error. The
+  documentation's own example: "if `v1.0` is a tag on the remote, then `HEAD:v1.0` expands to
+  `HEAD:refs/tags/v1.0`".
+- *`AUTO_MERGE` (round 4 finding 5; spec.md D32).* `remove_merge_branch_state` (`branch.c`) deletes
+  `AUTO_MERGE` with `MERGE_HEAD`, `MERGE_RR`, `MERGE_MSG` and `MERGE_MODE`, and saves rather than
+  drops `MERGE_AUTOSTASH` (`save_autostash_ref`); `remove_branch_state`, which a pathless reset
+  calls (`builtin/reset.c`), runs it after `sequencer_post_commit_cleanup` (`sequencer.c`), which
+  deletes `CHERRY_PICK_HEAD`, `REVERT_HEAD` and `AUTO_MERGE`; `cmd_commit` calls
+  `sequencer_post_commit_cleanup` too. `REBASE_HEAD` is deleted only on the sequencer's rebase
+  paths, none of which is Low.
+- *Formats and sort keys (round 4 finding 3; spec.md D30).* `format_commit_one` (`pretty.c`) calls
+  `check_commit_signature` for a `G` placeholder, and the built-in layouts do not reach it;
+  `Documentation/config/pretty.adoc`: "an alias with the same name as a built-in format will be
+  silently ignored". In `ref-filter.c`, `grab_signature` calls `check_commit_signature` for the
+  `signature` atom, and `grab_describe_values` starts `git describe` (`pipe_command`); the atom
+  table lists `refname`, `objectname`, the `*date` atoms and the rest.
+- *Configuration and environment (round 4 finding 4; spec.md D31).* `git_pager` (`pager.c`) returns
+  no pager for an empty value or `cat`; `launch_specified_editor` (`editor.c`) runs nothing for
+  `:`; `run_column_filter` (`column.c`) starts `git column` as a child process.
+- *Fetch's storage (round 4 P3 8).* `builtin/fetch.c` turns the operand `tag <name>` into
+  `refs/tags/<name>:refs/tags/<name>` and dies with "you need to specify a tag name" when nothing
+  follows; with `tags == TAGS_DEFAULT`, `find_non_local_tags` adds the tags that point into the
+  fetched history and are not yet local, which `update_local_ref` creates and does not replace.
+- *Configuration a Low subcommand writes (round 4 P3 9).* `install_branch_config_multiple_remotes`
+  (`branch.c`) writes `branch.<name>.remote` and `.merge`, and `.rebase` when
+  `should_setup_rebase` says so from `branch.autoSetupRebase`; `copy_or_rename_branch`
+  (`builtin/branch.c`) moves the old branch's section with `repo_config_rename_section` on a
+  rename.
