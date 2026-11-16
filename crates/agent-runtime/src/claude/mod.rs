@@ -357,6 +357,7 @@ impl ClaudeCodeRuntime {
         config: &LaunchConfig,
         events: mpsc::UnboundedSender<TervinEvent>,
         fails_closed: bool,
+        registered: &'static [&'static str],
     ) -> (Option<hooks::HookGate>, Vec<String>) {
         let mut notes = Vec::new();
 
@@ -396,7 +397,16 @@ impl ClaudeCodeRuntime {
         );
         let dir = tervin_core::paths::runtime_dir();
 
-        match hooks::start_gate(&dir, &config.thread_id, &executable, handler, fails_closed).await {
+        match hooks::start_gate(
+            &dir,
+            &config.thread_id,
+            &executable,
+            handler,
+            fails_closed,
+            registered,
+        )
+        .await
+        {
             Ok(gate) => (Some(gate), notes),
             Err(e) => {
                 // Say so. The user would otherwise believe actions are being gated.
@@ -505,8 +515,13 @@ impl ClaudeCodeRuntime {
         let (gate, mut gate_notes) = if contained {
             (None, Vec::new())
         } else {
-            self.start_gate(&config, events_tx.clone(), fails_closed)
-                .await
+            self.start_gate(
+                &config,
+                events_tx.clone(),
+                fails_closed,
+                hooks::registered_events(version.as_deref()),
+            )
+            .await
         };
         if gate.is_some() && !fails_closed {
             gate_notes.push(match &version {
@@ -931,6 +946,14 @@ impl AgentSession for ClaudeSession {
         meta.mcp_servers = n.mcp_servers.clone();
         meta.slash_commands = n.slash_commands.clone();
         meta.hook_runs = n.hook_runs.clone();
+        // Read at the same moment as `hook_runs`, so the two never describe different
+        // instants of the same session.
+        meta.tervin_hook_events = self
+            .shared
+            .gate
+            .as_ref()
+            .map(hooks::HookGate::hook_events)
+            .unwrap_or_default();
         meta.permission_mode = Some(self.shared.permission_mode.lock().clone());
         meta.modes = permission_modes();
         // The runtime's own answer, taken from its `init` and kept current, rather
@@ -1717,7 +1740,9 @@ cat > /dev/null
         // gate it does not have.
         let rt = ClaudeCodeRuntime::new();
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (gate, notes) = rt.start_gate(&config(), tx, false).await;
+        let (gate, notes) = rt
+            .start_gate(&config(), tx, false, hooks::REGISTERED_EVENTS)
+            .await;
         assert!(gate.is_none());
         assert!(
             notes.is_empty(),
@@ -1741,7 +1766,9 @@ cat > /dev/null
             executable: None,
         };
         let (tx, _rx) = mpsc::unbounded_channel();
-        let (gate, notes) = rt.start_gate(&config(), tx, false).await;
+        let (gate, notes) = rt
+            .start_gate(&config(), tx, false, hooks::REGISTERED_EVENTS)
+            .await;
         assert!(gate.is_none());
         assert!(
             notes.iter().any(|n| n.contains("cannot gate")),
@@ -1824,9 +1851,7 @@ cat > /dev/null
                 tool_input: json!({ "file_path": "/tmp/a.rs" }),
                 ..Default::default()
             },
-            &hooks::HookDecision::Defer {
-                reason: "no objection".into(),
-            },
+            &hooks::HookDecision::NoObjection,
         );
         assert!(events.is_empty());
     }

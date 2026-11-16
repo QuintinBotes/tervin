@@ -400,6 +400,14 @@ pub struct SessionMetadata {
     /// them makes that inspectable.
     #[serde(default)]
     pub hook_runs: Vec<HookRun>,
+    /// Each event Tervin's own hook is registered on for this session, and whether a valid
+    /// payload for it has reached Tervin.
+    ///
+    /// Read from the server's fired set and never from [`HookRun::is_tervin`]: the runtime
+    /// echoes a hook's command line only when it blocked, so a Tervin run that answered
+    /// with silence carries no marker and would read as never consulted.
+    #[serde(default)]
+    pub tervin_hook_events: Vec<TervinHookEvent>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime
@@ -466,6 +474,15 @@ pub struct HookRun {
     /// True for Tervin's own gate, so the UI can tell the two apart rather than
     /// presenting Tervin's work as the user's configuration.
     pub is_tervin: bool,
+}
+
+/// One event Tervin's own hook is registered on, and whether it has called in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TervinHookEvent {
+    /// As Claude Code names it, e.g. `SubagentStart`.
+    pub event: String,
+    /// True once a payload for it has reached Tervin and passed the server's checks.
+    pub fired: bool,
 }
 
 /// One selectable mode.

@@ -399,3 +399,14 @@ scratch directory as `<probe>`, the config directory as `<config>` and the proje
   -c "sleep 8" --tervin-hook /run/h.sock`. Saved as `claude-stream/user-prompt-submit-timed-out-
   {user,tervin}.jsonl`. Both lines match R13's format, and the brackets carry the args: `[/bin/sleep
   8]` and `[/bin/bash -c sleep 8 --tervin-hook /run/h.sock]`.
+- **Tervin's own file, unmodified** (review-gate D4's prerequisite): the live test
+  `tervins_own_settings_file_is_accepted_and_its_events_reach_tervin` writes the file `hook_settings`
+  writes for 2.1.325 (six events, `onFailure` on `PreToolUse` alone, `matcher` on the two tool
+  events), points it at the real hook client over a real socket, and runs `claude -p` with haiku,
+  `--permission-mode manual`, `--setting-sources project --strict-mcp-config`. Run twice, 2 and 3
+  turns, $0.005 together. The first run's model stopped after a refused `touch` and never called
+  `Agent`; its fired set was `PreToolUse`, `PermissionRequest`, `Stop`. The second, with the
+  subagent step first: **`PreToolUse`, `PermissionRequest`, `SubagentStart`, `SubagentStop`,
+  `Stop`**, each `hook_response` exit 0 with empty stdout. The file is accepted on 2.1.325 and five
+  of the six events reach Tervin. `TaskCompleted` did not fire, for run A's reason: no tool in the
+  session completes a task. It stays drawn "registered, not consulted yet" until it does.

@@ -674,6 +674,27 @@ impl Normalizer {
         });
 
         if is_tervin {
+            // Tervin's own server sent a reply its client refused, or could not answer the
+            // input as its event: a fault in the gate, which the hook list alone would
+            // leave for nobody to see (review-gate D1).
+            let fault = format!("{}protocol ", crate::claude::hooks::HOOK_STDERR_PREFIX);
+            if let Some(message) = stderr.filter(|s| s.contains(&fault)) {
+                let raw = self.stash_raw(value);
+                out.push(
+                    self.event(
+                        format!("Tervin's `{name}` hook could not answer"),
+                        EventPayload::DiagnosticDetected {
+                            diagnostic_id: DiagnosticId::new(),
+                            severity: Severity::Error,
+                            message,
+                            path: None,
+                            line: None,
+                            source: Some("tervin/hook".to_string()),
+                        },
+                    )
+                    .with_raw(raw),
+                );
+            }
             return;
         }
 
@@ -3076,6 +3097,51 @@ mod tests {
             "exit_code": 1, "outcome": "error"
         }));
         assert!(n.hook_runs[0].is_tervin);
+    }
+
+    #[test]
+    fn a_tervin_hook_run_that_names_a_protocol_fault_is_an_error_diagnostic() {
+        // Tervin's own server sent a reply the client refused, or input arrived that it
+        // could not answer as its event. The hook list alone is not where anyone would
+        // see a server bug, so it is raised beside it (review-gate D1, "Loud").
+        for (event, line) in [
+            (
+                "Stop",
+                "protocol violation: Tervin answered \"Stop\" with a reply that event does not admit.",
+            ),
+            (
+                "PreToolUse",
+                "protocol error: PreToolUse arrived without a tool name and an object of tool \
+                 input, so Tervin could not answer it.",
+            ),
+        ] {
+            let mut n = normalizer();
+            let stderr = format!("{}{line}", crate::claude::hooks::HOOK_STDERR_PREFIX);
+            let events = n.ingest(&serde_json::json!({
+                "type": "system", "subtype": "hook_response",
+                "hook_name": event, "hook_event": event,
+                "output": "", "stdout": "", "stderr": stderr,
+                "exit_code": if event == "PreToolUse" { 2 } else { 1 },
+                "outcome": "error"
+            }));
+            assert!(n.hook_runs[0].is_tervin, "{event}");
+            let diagnostic = events
+                .iter()
+                .find_map(|e| match &e.payload {
+                    EventPayload::DiagnosticDetected {
+                        severity, message, ..
+                    } => Some((*severity, message.clone())),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{event}: no diagnostic in {:?}", kinds(&events)));
+            assert_eq!(diagnostic.0, Severity::Error, "{event}");
+            assert_eq!(diagnostic.1, stderr, "{event}");
+            assert!(
+                !events.iter().any(|e| e.kind() == "permission.denied"),
+                "a fault is not a refusal by anyone: {:?}",
+                kinds(&events)
+            );
+        }
     }
 
     #[test]
