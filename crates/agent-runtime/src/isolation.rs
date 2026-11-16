@@ -14,6 +14,7 @@
 //! A container limits what a process can reach. It is not a gate: Tervin Rules still
 //! answer what the agent asks, and nothing here may be drawn as an approval.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -29,6 +30,39 @@ pub const NOT_INSTALLED: &str = "docker is not installed: install Docker Desktop
 pub const DAEMON_NOT_ANSWERING: &str = "docker found, daemon not answering: start Docker Desktop";
 pub const NO_IMAGE: &str = "No image set in Settings";
 pub const RUNSC_NOT_REPORTED: &str = "runsc runtime not reported by docker";
+
+/// What every surface says about where a container runs (A2 as decided): the socket is
+/// local, and nothing establishes where the daemon behind it is.
+pub const LOCAL_SOCKET: &str = "local socket; where its daemon runs is not checked";
+
+/// The docker client's own destination and TLS selectors. Removed from every pinned call,
+/// and never forwarded into a container: `--host` already wins over them (observed on
+/// docker 29.8.2), and the removal is the defence that does not depend on that.
+const CLIENT_VARIABLES: [&str; 4] = [
+    "DOCKER_HOST",
+    "DOCKER_CONTEXT",
+    "DOCKER_TLS_VERIFY",
+    "DOCKER_CERT_PATH",
+];
+
+/// Both selectors set: Tervin picks neither (A2, round 3). No docker command is run to
+/// name the client's version, so the disagreement is named as it was observed.
+pub const BOTH_SELECTORS: &str = "DOCKER_HOST and DOCKER_CONTEXT are both set in Tervin's \
+    environment, and docker's documentation and docker 29.8.2 (observed 2026-11-16) disagree \
+    about which one it uses; unset one";
+
+/// The start of every sentence for a destination that could not be read.
+pub const DESTINATION_UNCHECKED: &str = "could not check docker's destination";
+
+/// A whole `Read` probe: `docker context inspect`, `docker info` and `image inspect`,
+/// which start no container. Ten seconds is `docker info` against a VM that is waking;
+/// past it, a person looking at Settings has waited for an answer that is not coming.
+pub const READ_DEADLINE: Duration = Duration::from_secs(10);
+
+/// A whole check: the read above, then a version read and an observation of up to
+/// thirty seconds each, cold. Every step takes the lesser of its own limit and what is
+/// left, and each container's removal keeps `REMOVE_LIMIT` of it, so this is the bound.
+pub const CHECK_DEADLINE: Duration = Duration::from_secs(75);
 
 /// The labels every container Tervin names carries: what it is for, the Thread or the
 /// fresh id it was started for, and the Tervin process that started it.
@@ -244,6 +278,48 @@ pub struct Image {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Daemon {
     pub server_version: String,
+    /// The daemon's `ID` as `docker info` reports it. Two answers with one `ID` came from
+    /// one daemon; it says nothing about where that daemon runs.
+    pub id: String,
+}
+
+/// The one socket a Plan's docker calls are pinned to, and the daemon that answered there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Destination {
+    /// `unix:///…`, as docker reported its default endpoint.
+    pub socket: String,
+    pub daemon_id: String,
+}
+
+impl Destination {
+    /// What the preview, Settings and the Ledger say about it.
+    pub fn sentence(&self) -> String {
+        format!(
+            "{} ({LOCAL_SOCKET}), daemon {}",
+            self.socket, self.daemon_id
+        )
+    }
+}
+
+/// Docker as one Plan reaches it: the client's path and its pinned destination.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Docker {
+    pub path: PathBuf,
+    pub destination: Destination,
+}
+
+impl Docker {
+    /// A docker command pinned to the destination's socket, with the client's own
+    /// selectors removed and nothing on standard input.
+    pub fn command(&self) -> Command {
+        let mut command = Command::new(&self.path);
+        command.args(["--host", &self.destination.socket]);
+        for name in CLIENT_VARIABLES {
+            command.env_remove(name);
+        }
+        command.stdin(Stdio::null());
+        command
+    }
 }
 
 /// Everything one `docker run` is composed from. The preview and the argv read the
@@ -251,7 +327,7 @@ pub struct Daemon {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plan {
     pub tier: Isolation,
-    pub docker: PathBuf,
+    pub docker: Docker,
     pub image: Image,
     pub mounts: Vec<Mount>,
     pub network: Network,
@@ -268,10 +344,10 @@ pub struct Plan {
 
 impl Plan {
     /// A plan for a short container of the probe's: no mount, run as this process.
-    pub fn for_probe(docker: impl Into<PathBuf>, image: Image, agent: impl Into<String>) -> Self {
+    pub fn for_probe(docker: Docker, image: Image, agent: impl Into<String>) -> Self {
         Self {
             tier: Isolation::Container,
-            docker: docker.into(),
+            docker,
             image,
             mounts: Vec::new(),
             network: Network::Bridge,
@@ -309,7 +385,7 @@ impl Plan {
     /// as the directory's owner so what the agent writes is the user's on the host.
     pub fn for_worktree(
         tier: Isolation,
-        docker: impl Into<PathBuf>,
+        docker: Docker,
         image: Image,
         agent: impl Into<String>,
         worktree: &Path,
@@ -322,7 +398,7 @@ impl Plan {
             .map_err(|e| format!("{} could not be read: {e}", worktree.display()))?;
         Ok(Self {
             tier,
-            docker: docker.into(),
+            docker,
             image,
             mounts: vec![Mount::same_path(worktree, Mode::Rw)],
             network: Network::Bridge,
@@ -342,7 +418,15 @@ impl Plan {
 /// an argument, which is what keeps a credential out of `ps`, the preview and the
 /// Ledger.
 pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
-    let mut args: Vec<String> = ["run", "--rm", "-i"].map(String::from).into();
+    let mut args: Vec<String> = [
+        "--host",
+        &plan.docker.destination.socket,
+        "run",
+        "--rm",
+        "-i",
+    ]
+    .map(String::from)
+    .into();
     let mut pair = |flag: &str, value: String| args.extend([flag.to_string(), value]);
     if let Some(name) = &plan.name {
         pair("--name", name.clone());
@@ -382,8 +466,10 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
         .collect();
     for (name, value) in &config.env {
         // An empty value is a removal: the client's own copy is removed by `apply_env`,
-        // and forwarding the name would hand the container nothing under it anyway.
-        if !value.is_empty() && !names.contains(&name.as_str()) {
+        // and forwarding the name would hand the container nothing under it anyway. A
+        // docker variable is the client's and never the agent's; the preview refused a
+        // profile that sets one, and this is the defence behind it.
+        if !value.is_empty() && !name.starts_with("DOCKER_") && !names.contains(&name.as_str()) {
             names.push(name);
         }
     }
@@ -404,8 +490,14 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
     ]);
     args.append(&mut config.extra_args);
     config.extra_args = args;
-    config.binary = Some(plan.docker.to_string_lossy().into_owned());
+    config.binary = Some(plan.docker.path.to_string_lossy().into_owned());
     config.isolation = plan.tier;
+    // The client's own selectors are removed from its environment: an empty value is a
+    // removal (`apply_env`), so `--host` is the only destination it is given.
+    config.env.retain(|(name, _)| !name.starts_with("DOCKER_"));
+    config
+        .env
+        .extend(CLIENT_VARIABLES.map(|name| (name.to_string(), String::new())));
     config
 }
 
@@ -413,6 +505,11 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Probe {
     pub docker: Located,
+    /// The socket every later call is pinned to: docker's own default endpoint, accepted
+    /// only as a `unix://` socket that exists.
+    pub socket: Option<String>,
+    /// Why no socket was pinned, when docker was found.
+    pub destination_unmet: Option<String>,
     /// `None` when `docker info` did not answer.
     pub daemon: Option<Daemon>,
     pub runtimes: Vec<String>,
@@ -442,6 +539,8 @@ impl Probe {
     ) -> Self {
         let mut probe = Self {
             docker,
+            socket: None,
+            destination_unmet: None,
             daemon,
             runtimes,
             requested_image,
@@ -454,6 +553,33 @@ impl Probe {
         probe.container = level(&probe, Isolation::Container);
         probe.gvisor = level(&probe, Isolation::Gvisor);
         probe
+    }
+
+    /// This probe with the destination's answer, each tier's level derived again.
+    pub fn at(mut self, socket: Result<String, String>) -> Self {
+        (self.socket, self.destination_unmet) = match socket {
+            Ok(socket) => (Some(socket), None),
+            Err(why) => (None, Some(why)),
+        };
+        self.container = level(&self, Isolation::Container);
+        self.gvisor = level(&self, Isolation::Gvisor);
+        self
+    }
+
+    /// The destination later calls are pinned to: the socket and the daemon that answered.
+    pub fn destination(&self) -> Option<Destination> {
+        Some(Destination {
+            socket: self.socket.clone()?,
+            daemon_id: self.daemon.as_ref()?.id.clone(),
+        })
+    }
+
+    /// Docker as a Plan composed from this probe reaches it.
+    pub fn pinned(&self) -> Option<Docker> {
+        Some(Docker {
+            path: self.docker.path()?.to_path_buf(),
+            destination: self.destination()?,
+        })
     }
 }
 
@@ -480,9 +606,12 @@ pub fn unmet(probe: &Probe, tier: Isolation) -> Option<String> {
         return None;
     }
     match &probe.docker {
-        Located::Unproven { .. } => return Some(COULD_NOT_CHECK.into()),
+        Located::Unproven { reason } => return Some(format!("{COULD_NOT_CHECK}: {reason}")),
         Located::NotInstalled => return Some(NOT_INSTALLED.into()),
         Located::OnPath(_) | Located::OnLoginPath(_) => {}
+    }
+    if let Some(why) = &probe.destination_unmet {
+        return Some(why.clone());
     }
     if probe.daemon.is_none() {
         return Some(DAEMON_NOT_ANSWERING.into());
@@ -509,13 +638,14 @@ pub fn parse_info(reply: &[u8]) -> Option<(Daemon, Vec<String>)> {
     if server_version.is_empty() {
         return None;
     }
+    let id = info.get("ID")?.as_str()?.to_string();
     let mut runtimes: Vec<String> = info
         .get("Runtimes")
         .and_then(|r| r.as_object())
         .map(|r| r.keys().cloned().collect())
         .unwrap_or_default();
     runtimes.sort();
-    Some((Daemon { server_version }, runtimes))
+    Some((Daemon { server_version, id }, runtimes))
 }
 
 /// How long a removal is given. `docker rm -f` against a VM that is waking answers in a
@@ -570,6 +700,28 @@ pub fn read_version(plan: &Plan, deadline: Instant) -> Option<String> {
     status.success().then(|| printed_line(&stdout)).flatten()
 }
 
+/// The lesser of `deadline` and `limit` from now: a step's own bound inside a call's.
+fn step(deadline: Instant, limit: Duration) -> Instant {
+    deadline.min(Instant::now() + limit)
+}
+
+/// Run a docker command by `deadline`, reading at most [`SHORT_OUTPUT_LIMIT`].
+fn bounded(
+    command: &mut Command,
+    deadline: Instant,
+) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    binaries::run_briefly_bounded(command, deadline, SHORT_OUTPUT_LIMIT)
+}
+
+fn exited(what: &str, status: std::process::ExitStatus) -> String {
+    format!(
+        "`docker {what}` exited with {}",
+        status
+            .code()
+            .map_or("no status".to_string(), |c| c.to_string())
+    )
+}
+
 /// Run one named short container by `deadline`, keeping [`REMOVE_LIMIT`] of it for the
 /// removal that always follows: `--rm` removes a container whose process exits, not one
 /// whose client was killed at the deadline. `Err` says what happened instead of an exit.
@@ -581,13 +733,14 @@ fn run_short(
     let run_by = deadline
         .checked_sub(REMOVE_LIMIT)
         .unwrap_or_else(Instant::now);
-    let ran = binaries::run_briefly_bounded(
-        Command::new(&plan.docker)
-            .args(&wrapped.extra_args)
-            .stdin(Stdio::null()),
-        run_by,
-        SHORT_OUTPUT_LIMIT,
-    );
+    let mut command = Command::new(&plan.docker.path);
+    command.args(&wrapped.extra_args).stdin(Stdio::null());
+    for (name, value) in &wrapped.env {
+        if value.is_empty() {
+            command.env_remove(name);
+        }
+    }
+    let ran = bounded(&mut command, run_by);
     let name = plan.name.as_deref().unwrap_or_default();
     match (ran, remove(&plan.docker, name, deadline)) {
         (ran, Ok(())) => ran,
@@ -597,46 +750,60 @@ fn run_short(
     }
 }
 
-/// Remove the container `name` and confirm it gone, by `deadline`: `docker rm -f`, then a
-/// listing by exact name that answers and names nothing. `Err` says what was seen.
-pub fn remove(docker: &Path, name: &str, deadline: Instant) -> Result<(), String> {
-    // shortcut: sent under Tervin's own environment, so a `docker context use` between the
-    // run and this call sends it to another daemon, where "no such container" reads as
-    // removed. T051 pins the socket and checks the daemon's ID before it.
+/// `Ok` when the daemon answering on the pinned socket is the one the destination names.
+pub fn check_destination(docker: &Docker, deadline: Instant) -> Result<(), String> {
+    let socket = &docker.destination.socket;
+    match info(docker, deadline) {
+        Ok((daemon, _)) if daemon.id == docker.destination.daemon_id => Ok(()),
+        Ok((daemon, _)) => Err(format!(
+            "the docker daemon at {socket} is not the one the preview named (it answers \
+             as {}, the preview named {}); preview again",
+            daemon.id, docker.destination.daemon_id
+        )),
+        Err(why) => Err(format!(
+            "the docker daemon at {socket} did not answer: {why}"
+        )),
+    }
+}
+
+/// Remove the container `name` and confirm it gone, by `deadline`: the daemon's `ID`
+/// checked first, because "no such container" from another daemon reads as removed; then
+/// `docker rm -f`; then a listing by exact name that answers and names nothing.
+pub fn remove(docker: &Docker, name: &str, deadline: Instant) -> Result<(), String> {
     let within = deadline.saturating_duration_since(Instant::now()).as_secs();
-    let call = |args: &[&str]| {
-        binaries::run_briefly_bounded(
-            Command::new(docker).args(args).stdin(Stdio::null()),
-            deadline,
-            SHORT_OUTPUT_LIMIT,
-        )
-        .map_err(|why| match why.as_str() {
-            binaries::COULD_NOT_CHECK_IN_TIME => format!("no answer within {within}s"),
-            _ => why,
-        })
+    let unanswered = |why: String| match why.as_str() {
+        binaries::COULD_NOT_CHECK_IN_TIME => format!("no answer within {within}s"),
+        _ => why,
     };
-    let exited = |what: &str, status: std::process::ExitStatus| {
-        format!(
-            "`docker {what}` exited with {}",
-            status
-                .code()
-                .map_or("no status".to_string(), |c| c.to_string())
-        )
-    };
-    let (status, _) = call(&["rm", "-f", name])?;
+    match info(docker, deadline) {
+        Ok((daemon, _)) if daemon.id == docker.destination.daemon_id => {}
+        Ok(_) => {
+            return Err(format!(
+                "the daemon at {} is not the one the launch used",
+                docker.destination.socket
+            ))
+        }
+        Err(why) => return Err(unanswered(why)),
+    }
+    let (status, _) =
+        bounded(docker.command().args(["rm", "-f", name]), deadline).map_err(unanswered)?;
     if !status.success() {
         return Err(exited("rm -f", status));
     }
     let filter = format!("name=^/{name}$");
-    let (status, listed) = call(&[
-        "container",
-        "ls",
-        "-a",
-        "--filter",
-        &filter,
-        "--format",
-        "{{.Names}}",
-    ])?;
+    let (status, listed) = bounded(
+        docker.command().args([
+            "container",
+            "ls",
+            "-a",
+            "--filter",
+            &filter,
+            "--format",
+            "{{.Names}}",
+        ]),
+        deadline,
+    )
+    .map_err(unanswered)?;
     if !status.success() {
         return Err(exited("container ls", status));
     }
@@ -649,44 +816,148 @@ pub fn remove(docker: &Path, name: &str, deadline: Instant) -> Result<(), String
     Ok(())
 }
 
-fn stdout_of(docker: &Path, args: &[String], limit: Duration) -> Option<Vec<u8>> {
-    let (status, stdout) =
-        binaries::run_briefly_for_status(Command::new(docker).args(args), limit)?;
-    status.success().then_some(stdout)
+/// `docker info` through the pinned socket: the daemon and its runtime names.
+fn info(docker: &Docker, deadline: Instant) -> Result<(Daemon, Vec<String>), String> {
+    let (status, reply) = bounded(
+        docker.command().args(["info", "--format", "json"]),
+        deadline,
+    )?;
+    if !status.success() {
+        return Err(exited("info", status));
+    }
+    parse_info(&reply).ok_or_else(|| "its reply named no server".to_string())
 }
 
 /// The local image under `tag`, or `None` when the store has none. Never pulls:
 /// `image inspect` reads the local store only.
-pub fn inspect_image(docker: &Path, tag: &str) -> Option<Image> {
-    let args = ["image", "inspect", "--format", "{{.Id}}", tag].map(String::from);
-    let stdout = stdout_of(docker, &args, INSPECT_LIMIT)?;
+pub fn inspect_image(docker: &Docker, tag: &str, deadline: Instant) -> Option<Image> {
+    let (status, stdout) = bounded(
+        docker
+            .command()
+            .args(["image", "inspect", "--format", "{{.Id}}", tag]),
+        deadline,
+    )
+    .ok()?;
     let digest = String::from_utf8(stdout).ok()?.trim().to_string();
-    (!digest.is_empty()).then(|| Image {
+    (status.success() && !digest.is_empty()).then(|| Image {
         tag: tag.to_string(),
         digest,
     })
 }
 
-/// Ask docker what it has. Blocking, and bounded by the three limits above.
+/// Docker's own default endpoint, as docker reports it, accepted only as a `unix://`
+/// socket that exists (A2 as decided). `env` is Tervin's own environment.
 ///
-/// Runs at most one container, to read the agent's version inside the image, and
-/// only when both were named and the image is present.
-pub fn probe(image: Option<&str>, agent: Option<&str>) -> Probe {
-    let docker = binaries::locate("docker");
+/// Both `DOCKER_HOST` and `DOCKER_CONTEXT` set is refused before anything runs. Otherwise
+/// the CLI is asked, `docker context inspect` with no name, which resolves both variables,
+/// `DOCKER_CONFIG` and the current context the way the person's own `docker` does, so
+/// Tervin does not re-implement docker's order.
+pub fn resolve_endpoint(
+    docker: &Path,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    deadline: Instant,
+) -> Result<String, String> {
+    let set = |name: &str| env(name).filter(|value| !value.is_empty());
+    if set("DOCKER_HOST").is_some() && set("DOCKER_CONTEXT").is_some() {
+        return Err(BOTH_SELECTORS.to_string());
+    }
+    let mut command = Command::new(docker);
+    command
+        .args([
+            "context",
+            "inspect",
+            "--format",
+            "{{.Endpoints.docker.Host}}",
+        ])
+        .stdin(Stdio::null());
+    for name in ["DOCKER_HOST", "DOCKER_CONTEXT"] {
+        match env(name) {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    let (status, stdout) =
+        bounded(&mut command, deadline).map_err(|why| format!("{DESTINATION_UNCHECKED}: {why}"))?;
+    if !status.success() {
+        return Err(format!(
+            "{DESTINATION_UNCHECKED}: {}",
+            exited("context inspect", status)
+        ));
+    }
+    let endpoint = String::from_utf8_lossy(&stdout).trim().to_string();
+    let Some(path) = endpoint.strip_prefix("unix://") else {
+        let scheme = endpoint.split_once("://").map_or("no scheme", |(s, _)| s);
+        return Err(format!(
+            "docker's default endpoint is not a local socket ({scheme}); Tervin uses docker \
+             only through one"
+        ));
+    };
+    use std::os::unix::fs::FileTypeExt;
+    if !std::fs::metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
+        return Err(format!(
+            "docker's socket {path} is not present: start docker"
+        ));
+    }
+    Ok(endpoint)
+}
+
+/// A docker lookup that did not happen is "could not check", never "not installed".
+fn docker_lookup(found: Option<Located>) -> Located {
+    found.unwrap_or_else(|| Located::Unproven {
+        reason: "Tervin has not read the login shell's PATH yet; check again after a launch \
+                 has"
+        .to_string(),
+    })
+}
+
+/// Ask docker what it has, by `deadline`. Starts no shell, and starts a container only
+/// when `agent` is named: the version read, under the launch's own flags.
+pub fn probe(image: Option<&str>, agent: Option<&str>, deadline: Instant) -> Probe {
+    let docker = docker_lookup(binaries::locate_cached("docker", deadline));
+    probe_with(
+        docker,
+        &|name| std::env::var_os(name),
+        image,
+        agent,
+        deadline,
+    )
+}
+
+/// [`probe`] after the lookup, with Tervin's environment given. Public so a test can stand
+/// a docker in that answers as the machine running it does not.
+pub fn probe_with(
+    docker: Located,
+    env: &dyn Fn(&str) -> Option<OsString>,
+    image: Option<&str>,
+    agent: Option<&str>,
+    deadline: Instant,
+) -> Probe {
     let requested = image.map(String::from);
+    let bare = |docker: Located| {
+        Probe::from_parts(docker, None, Vec::new(), requested.clone(), None, None)
+    };
     let Some(path) = docker.path().map(Path::to_path_buf) else {
-        return Probe::from_parts(docker, None, Vec::new(), requested, None, None);
+        return bare(docker);
     };
-    let info = ["info", "--format", "json"].map(String::from);
-    let Some((daemon, runtimes)) =
-        stdout_of(&path, &info, INFO_LIMIT).and_then(|reply| parse_info(&reply))
-    else {
-        return Probe::from_parts(docker, None, Vec::new(), requested, None, None);
+    let socket = match resolve_endpoint(&path, env, step(deadline, INFO_LIMIT)) {
+        Ok(socket) => socket,
+        Err(why) => return bare(docker).at(Err(why)),
     };
-    let image = image.and_then(|tag| inspect_image(&path, tag));
+    let mut pinned = Docker {
+        path,
+        destination: Destination {
+            socket: socket.clone(),
+            daemon_id: String::new(),
+        },
+    };
+    let Ok((daemon, runtimes)) = info(&pinned, step(deadline, INFO_LIMIT)) else {
+        return bare(docker).at(Ok(socket));
+    };
+    pinned.destination.daemon_id = daemon.id.clone();
+    let image = image.and_then(|tag| inspect_image(&pinned, tag, step(deadline, INSPECT_LIMIT)));
     let agent_in_image = image.as_ref().zip(agent).and_then(|(image, agent)| {
-        let plan = Plan::for_probe(&path, image.clone(), agent);
-        read_version(&plan, Instant::now() + RUN_LIMIT + REMOVE_LIMIT)
+        let plan = Plan::for_probe(pinned.clone(), image.clone(), agent);
+        read_version(&plan, step(deadline, RUN_LIMIT + REMOVE_LIMIT))
     });
     Probe::from_parts(
         docker,
@@ -696,6 +967,24 @@ pub fn probe(image: Option<&str>, agent: Option<&str>) -> Probe {
         image,
         agent_in_image,
     )
+    .at(Ok(socket))
+}
+
+/// What one observation saw, when, and about what. Evidence about the moment it names,
+/// never a current guarantee: it counts only for the same destination, tier, image id
+/// and agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Observation {
+    pub level: CapabilityLevel,
+    /// When the check returned, not when anything was drawn.
+    pub observed_at: chrono::DateTime<chrono::Utc>,
+    /// What was run.
+    pub check: String,
+    pub tier: Isolation,
+    pub image_id: String,
+    /// The agent the check was made for: the launch's, not the `sh` that ran it.
+    pub agent: String,
+    pub destination: Destination,
 }
 
 /// The flags an observation ran under, for a note that has to name them.
@@ -704,28 +993,40 @@ const HARDENING: &str = "--user, --cap-drop ALL, --security-opt no-new-privilege
 
 /// Start one container with a launch's own flags and watch the hardening hold.
 ///
-/// `Supported` only when all of it was seen: a write inside the mount reached the
-/// host, a write outside was refused, the process held no capabilities, and the exit
-/// status was the script's own. Anything else is `Partial` naming what did not hold.
-/// No flag is dropped to make an image start: an image that cannot run under them
-/// stays unobserved and the note says so.
+/// `Supported` only when all of it was seen: a write inside the mount reached the host
+/// owned by the plan's `uid:gid`, a write outside was refused, the process held no
+/// capabilities, and the exit status was the script's own. Anything else is `Partial`
+/// naming what did not hold. No flag is dropped to make an image start: an image that
+/// cannot run under them stays unobserved and the note says so.
 ///
 /// `scratch` is mounted in place of the plan's own mounts. What is being observed is
 /// the flags and the image, and the user's worktree is not a place to write a probe.
 /// The network is not part of the claim: the posture is open egress and says so.
-pub fn observe(plan: &Plan, scratch: &Path, deadline: Instant) -> CapabilityLevel {
+pub fn observe(plan: &Plan, scratch: &Path, deadline: Instant) -> Observation {
     let tag = plan.image.tag.clone();
-    let (plan, wrapped) = observe_run(plan, scratch);
-    let ran = run_short(&plan, &wrapped, deadline);
+    let (run, wrapped) = observe_run(plan, scratch);
+    let ran = run_short(&run, &wrapped, deadline);
     let written = scratch.join(INSIDE);
-    let inside = written.exists();
+    let owner = {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::metadata(&written).ok().map(|m| (m.uid(), m.gid()))
+    };
     let _ = std::fs::remove_file(&written);
-    match ran {
-        Ok((status, stdout)) => judge(&tag, status, &stdout, inside),
+    let level = match ran {
+        Ok((status, stdout)) => judge(&tag, status, &stdout, owner, (plan.uid, plan.gid)),
         Err(why) => CapabilityLevel::partial(format!(
             "a container of {tag} did not start and finish under {HARDENING} by its \
              deadline, so nothing was observed: {why}"
         )),
+    };
+    Observation {
+        level,
+        observed_at: chrono::Utc::now(),
+        check: "observe".to_string(),
+        tier: plan.tier,
+        image_id: plan.image.digest.clone(),
+        agent: plan.agent.clone(),
+        destination: plan.docker.destination.clone(),
     }
 }
 
@@ -757,7 +1058,8 @@ fn judge(
     tag: &str,
     status: std::process::ExitStatus,
     stdout: &[u8],
-    inside: bool,
+    owner: Option<(u32, u32)>,
+    expected: (u32, u32),
 ) -> CapabilityLevel {
     if status.code() != Some(7) {
         return CapabilityLevel::partial(format!(
@@ -774,8 +1076,13 @@ fn judge(
         .find_map(|line| line.strip_prefix("CapEff:"))
         .map(str::trim);
     let mut failed = Vec::new();
-    if !inside {
-        failed.push("a write inside the mount did not reach the host".to_string());
+    match owner {
+        None => failed.push("a write inside the mount did not reach the host".to_string()),
+        Some(owner) if owner != expected => failed.push(format!(
+            "a write inside the mount reached the host owned by {}:{}, not {}:{}",
+            owner.0, owner.1, expected.0, expected.1
+        )),
+        Some(_) => {}
     }
     if !stdout.lines().any(|line| line == "outside=refused") {
         failed.push("a write outside the mount was not refused".to_string());
@@ -796,10 +1103,22 @@ fn judge(
 mod tests {
     use super::*;
 
+    const SOCKET: &str = "unix:///tmp/tervin-test-docker.sock";
+
+    fn pinned() -> Docker {
+        Docker {
+            path: "/usr/local/bin/docker".into(),
+            destination: Destination {
+                socket: SOCKET.into(),
+                daemon_id: "daemon-a".into(),
+            },
+        }
+    }
+
     fn plan(tier: Isolation) -> Plan {
         Plan {
             tier,
-            docker: "/usr/local/bin/docker".into(),
+            docker: pinned(),
             image: Image {
                 tag: "tervin/demo".into(),
                 digest: "sha256:abc".into(),
@@ -842,7 +1161,7 @@ mod tests {
         let wrapped = wrap(config(), &plan(Isolation::Container));
         assert_eq!(wrapped.binary.as_deref(), Some("/usr/local/bin/docker"));
         assert_eq!(wrapped.isolation, Isolation::Container);
-        assert_eq!(wrapped.extra_args.first().map(String::as_str), Some("run"));
+        assert_eq!(wrapped.extra_args[..3], ["--host", SOCKET, "run"]);
         let tail = &wrapped.extra_args[wrapped.extra_args.len() - 3..];
         assert_eq!(tail, ["sha256:abc", "--profile-flag", "value"]);
     }
@@ -926,9 +1245,10 @@ mod tests {
         // The container's own home is a constant of this module and the one assignment.
         let assigned: Vec<_> = names.iter().filter(|n| n.contains('=')).collect();
         assert_eq!(assigned, [&"HOME=/home/agent"]);
-        assert_eq!(
-            wrapped.env,
-            [("ANTHROPIC_API_KEY".to_string(), "sk-secret".to_string())],
+        assert!(
+            wrapped
+                .env
+                .contains(&("ANTHROPIC_API_KEY".to_string(), "sk-secret".to_string())),
             "the value stays on the config, for the client to inherit"
         );
     }
@@ -1017,7 +1337,7 @@ mod tests {
             std::fs::create_dir(&path).unwrap();
             let refused = Plan::for_worktree(
                 Isolation::Container,
-                "/usr/local/bin/docker",
+                pinned(),
                 present().unwrap(),
                 "claude",
                 &path,
@@ -1134,6 +1454,7 @@ mod tests {
     fn answering() -> Option<Daemon> {
         Some(Daemon {
             server_version: "29.8.2".into(),
+            id: "daemon-a".into(),
         })
     }
 
@@ -1167,11 +1488,12 @@ mod tests {
         let probe = bare(Located::Unproven {
             reason: "the login shell did not answer".into(),
         });
+        let said = format!("{COULD_NOT_CHECK}: the login shell did not answer");
         for tier in TIERS {
-            assert_eq!(unmet(&probe, tier).as_deref(), Some(COULD_NOT_CHECK));
+            assert_eq!(unmet(&probe, tier), Some(said.clone()));
         }
         for level in [&probe.container, &probe.gvisor] {
-            assert_eq!(level, &CapabilityLevel::partial(COULD_NOT_CHECK));
+            assert_eq!(level, &CapabilityLevel::partial(&said));
             assert!(!level.note().unwrap().contains("not installed"));
         }
     }
@@ -1305,5 +1627,240 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ------------------------------------------------ one deadline, one destination
+
+    /// A stand-in `docker` that appends each call's arguments to `calls.log` beside it and
+    /// answers as docker whose default endpoint is `endpoint`. `first` runs before that.
+    fn stand_in(dir: &Path, endpoint: &str, first: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("docker");
+        let log = dir.join("calls.log");
+        std::fs::write(
+            &path,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{log}'\n{first}\ncase \"$*\" in\n\
+                 *'context inspect'*) echo '{endpoint}' ;;\n\
+                 *'info --format json'*) echo '{{\"ServerVersion\":\"29.8.2\",\"ID\":\"daemon-a\",\"Runtimes\":{{\"runc\":{{}}}}}}' ;;\n\
+                 *'image inspect'*) echo 'sha256:abc' ;;\n\
+                 *' run '*) echo 'agent 1.0' ;;\n\
+                 esac\n",
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn calls(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("calls.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(String::from)
+            .collect()
+    }
+
+    fn unset(_: &str) -> Option<OsString> {
+        None
+    }
+
+    /// A real Unix socket in `dir`, which the endpoint check requires to exist.
+    fn socket_in(dir: &Path) -> (std::os::unix::net::UnixListener, String) {
+        let path = dir.join("d.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        (listener, format!("unix://{}", path.display()))
+    }
+
+    /// Long enough that a short container's run is not starved by the removal's
+    /// reserve; the stand-in answers at once, so nothing waits for it.
+    fn soon() -> Instant {
+        Instant::now() + REMOVE_LIMIT + Duration::from_secs(20)
+    }
+
+    #[test]
+    fn a_probe_call_returns_inside_its_deadline_whatever_docker_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_listener, endpoint) = socket_in(dir.path());
+        for first in [
+            "exec sleep 30",
+            "exec yes",
+            "case \"$*\" in *info*) exec sleep 30 ;; esac",
+            "case \"$*\" in *'image inspect'*) exec yes ;; esac",
+        ] {
+            let docker = stand_in(dir.path(), &endpoint, first);
+            let started = Instant::now();
+            let probe = probe_with(
+                Located::OnPath(docker),
+                &unset,
+                Some(TAG),
+                Some("claude"),
+                started + Duration::from_secs(2),
+            );
+            assert!(
+                started.elapsed() < Duration::from_millis(2600),
+                "{first}: {:?}",
+                started.elapsed()
+            );
+            assert!(unmet(&probe, Isolation::Container).is_some(), "{first}");
+        }
+    }
+
+    #[test]
+    fn an_unread_login_path_is_could_not_check_and_starts_no_shell() {
+        // `probe` looks docker up with `locate_cached`, which starts no shell and answers
+        // `None` until a login-shell answer is cached; that `None` is this.
+        let probe = probe_with(docker_lookup(None), &unset, Some(TAG), None, soon());
+        for tier in TIERS {
+            let said = unmet(&probe, tier).unwrap();
+            assert!(said.starts_with(COULD_NOT_CHECK), "{said}");
+            assert!(!said.contains("not installed"), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_docker_lookup_that_cannot_answer_in_time_is_could_not_check_for_both_tiers() {
+        let late = Located::Unproven {
+            reason: binaries::COULD_NOT_CHECK_IN_TIME.into(),
+        };
+        let probe = probe_with(late, &unset, Some(TAG), None, soon());
+        for tier in TIERS {
+            assert_eq!(
+                unmet(&probe, tier).as_deref(),
+                Some("could not check whether docker is installed: could not check in time")
+            );
+        }
+    }
+
+    #[test]
+    fn the_default_endpoint_is_the_one_docker_reports_and_only_a_unix_socket_is_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_listener, endpoint) = socket_in(dir.path());
+        let probe_of = |endpoint: &str, first: &str| {
+            let docker = stand_in(dir.path(), endpoint, first);
+            probe_with(Located::OnPath(docker), &unset, Some(TAG), None, soon())
+        };
+        let accepted = probe_of(&endpoint, "");
+        assert_eq!(accepted.socket.as_deref(), Some(endpoint.as_str()));
+        assert_eq!(unmet(&accepted, Isolation::Container), None);
+        assert_eq!(
+            accepted.destination(),
+            Some(Destination {
+                socket: endpoint.clone(),
+                daemon_id: "daemon-a".into()
+            })
+        );
+        for (refused, scheme) in [("tcp://10.0.0.1:2375", "tcp"), ("ssh://me@host", "ssh")] {
+            let said = unmet(&probe_of(refused, ""), Isolation::Container).unwrap();
+            assert!(
+                said.contains("not a local socket") && said.contains(scheme),
+                "{said}"
+            );
+        }
+        let absent = format!("unix://{}", dir.path().join("gone.sock").display());
+        let said = unmet(&probe_of(&absent, ""), Isolation::Container).unwrap();
+        assert!(said.contains("is not present: start docker"), "{said}");
+        let failed = probe_of(
+            &endpoint,
+            "case \"$*\" in *'context inspect'*) exit 1 ;; esac",
+        );
+        let said = unmet(&failed, Isolation::Gvisor).unwrap();
+        assert!(said.starts_with(DESTINATION_UNCHECKED), "{said}");
+    }
+
+    #[test]
+    fn both_docker_selectors_set_is_refused_and_names_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = stand_in(dir.path(), "unix:///nowhere.sock", "");
+        let both = |name: &str| Some(OsString::from(format!("{name}-value")));
+        let probe = probe_with(Located::OnPath(docker), &both, Some(TAG), None, soon());
+        for tier in TIERS {
+            let said = unmet(&probe, tier).unwrap();
+            assert!(
+                said.contains("DOCKER_HOST") && said.contains("DOCKER_CONTEXT"),
+                "{said}"
+            );
+        }
+        assert_eq!(calls(dir.path()), Vec::<String>::new(), "docker was run");
+    }
+
+    #[test]
+    fn every_docker_call_carries_the_pinned_host_and_none_of_the_client_variables() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_listener, endpoint) = socket_in(dir.path());
+        let docker = stand_in(dir.path(), &endpoint, "");
+        let probe = probe_with(
+            Located::OnPath(docker),
+            &unset,
+            Some(TAG),
+            Some("claude"),
+            soon(),
+        );
+        assert_eq!(probe.agent_in_image.as_deref(), Some("agent 1.0"));
+        let pinned = probe.pinned().unwrap();
+        let mut plan = plan(Isolation::Container);
+        plan.docker = pinned.clone();
+        let _ = observe(&plan, dir.path(), soon());
+        let _ = remove(&pinned, "tervin-launch-x", soon());
+        let made = calls(dir.path());
+        let (resolution, pinned_calls): (Vec<_>, Vec<_>) =
+            made.iter().partition(|c| c.starts_with("context inspect"));
+        assert_eq!(resolution.len(), 1, "{made:#?}");
+        for kind in ["info", "image inspect", "run", "rm -f", "container ls"] {
+            assert!(
+                pinned_calls.iter().any(|c| c.contains(kind)),
+                "no {kind} call: {made:#?}"
+            );
+        }
+        let host = format!("--host {endpoint} ");
+        for call in &pinned_calls {
+            assert!(call.starts_with(&host), "{call}");
+        }
+
+        let removed: Vec<_> = pinned
+            .command()
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name.to_string_lossy().into_owned())
+            .collect();
+        for name in CLIENT_VARIABLES {
+            assert!(removed.iter().any(|r| r == name), "{name} kept");
+        }
+        let mut config = config();
+        config.env = vec![("DOCKER_HOST".into(), "tcp://elsewhere:2375".into())];
+        let wrapped = wrap(config, &plan);
+        assert!(!forwarded(&wrapped.extra_args)
+            .iter()
+            .any(|name| name.starts_with("DOCKER_")));
+        for name in CLIENT_VARIABLES {
+            assert!(
+                wrapped.env.contains(&(name.to_string(), String::new())),
+                "{name} not removed from the client"
+            );
+        }
+        assert!(!wrapped.env.iter().any(|(_, v)| v.contains("elsewhere")));
+    }
+
+    #[test]
+    fn no_destination_sentence_says_this_machine() {
+        let destination = pinned().destination;
+        for said in [
+            destination.sentence(),
+            LOCAL_SOCKET.to_string(),
+            BOTH_SELECTORS.to_string(),
+        ] {
+            for claim in [
+                "this machine",
+                "this Mac",
+                "on this computer",
+                "local daemon",
+            ] {
+                assert!(!said.contains(claim), "{said}");
+            }
+        }
+        assert!(destination
+            .sentence()
+            .contains("local socket; where its daemon runs is not checked"));
     }
 }
