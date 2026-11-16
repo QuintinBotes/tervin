@@ -697,6 +697,59 @@ async fn every_subject_kind_reaches_the_arbiter_under_its_own_name_and_none_is_a
 }
 
 #[tokio::test]
+async fn a_subject_kind_the_schema_does_not_name_is_gated_high_and_its_whole_request_kept() {
+    // Code review round 1, P2 4, its request exactly: a kind outside the seven, with a
+    // body nothing in Tervin reads.
+    let request = json!({"send": {"jsonrpc": "2.0", "id": "srv-1", "method": "approval/request",
+        "params": {"sessionId": "s-1", "approvalId": "a-1",
+            "currentRequirementId": {"approvalId": "a-1", "sourceIndex": 0},
+            "availableChoices": [{"choiceId": "deny", "decision": "denied", "scope": "once"}],
+            "subject": {"kind": "futureOperation", "target": "x", "payload": "unread-body"}}}});
+    let (peer, config) = Peer::new(json!([request]), json!([]));
+    let gate = Arc::new(Arbiter::default());
+    let mut session = runtime(gate.clone()).launch(config).await.unwrap();
+    let raws = session.session.take_raw_stream().unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionRequested { .. })
+    })
+    .await;
+    assert!(
+        matches!(
+            &events.last().unwrap().payload,
+            EventPayload::PermissionRequested { risk, interceptable: true, .. }
+                if risk.level == tervin_core::RiskLevel::High
+        ),
+        "still gated, and High"
+    );
+    let kept = events
+        .iter()
+        .find(|e| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type.contains("futureOperation")))
+        .expect("the request is kept as unclassified");
+    let pointer = kept.raw.as_ref().expect("with its body").pointer.clone();
+    let mut raws = raws;
+    let body = std::iter::from_fn(|| raws.try_recv().ok())
+        .find(|(p, _)| *p == pointer)
+        .unwrap()
+        .1;
+    let body: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(body["method"], "approval/request", "the whole request");
+    assert_eq!(body["params"]["subject"]["payload"], "unread-body");
+    assert_eq!(body["params"]["availableChoices"][0]["choiceId"], "deny");
+
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while gate.asked.lock().unwrap().is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the gate was never asked"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(gate.asked.lock().unwrap()[0]["tool"], "futureOperation");
+    assert!(peer.calls("approval/decide").is_empty());
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_protected_write_offers_only_allow_once_or_reject() {
     let mut request = approval(
         "srv-1",

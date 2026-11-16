@@ -248,6 +248,18 @@ impl ApprovalRequest {
     }
 }
 
+/// The subject kinds 1.4.20's schema names (research R5). The union is open, and a kind
+/// outside these is one whose body nothing in Tervin has read.
+pub const SUBJECT_KINDS: [&str; 7] = [
+    "shell",
+    "fileAccess",
+    "network",
+    "unixSocket",
+    "process",
+    "tool",
+    "computerUseTakeover",
+];
+
 /// What a Muse subject asks for when it is not a command line, for the rules engine to
 /// rate from its kind (spec 003 FR-012), or `None` for a `shell` subject with a command,
 /// which is rated as the command it is.

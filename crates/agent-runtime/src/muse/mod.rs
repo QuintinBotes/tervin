@@ -856,7 +856,8 @@ async fn server_request(
         "approval/request" => {
             shared.reply(&id, json!({})).await;
             let shared = shared.clone();
-            tokio::spawn(async move { approval(shared, params).await });
+            let message = message.clone();
+            tokio::spawn(async move { approval(shared, params, message).await });
         }
         // A question for the person. The receipt is all that is sent now: the answer is
         // a person's press (`answer_question`) and nothing else, and engagement is their
@@ -1018,7 +1019,7 @@ const NO_GATE: &str = "Tervin has no Rules gate installed for this session, so i
     what Muse asks rather than allow it unread.";
 
 /// One approval requirement, from its arrival to the one decision Tervin sends, if any.
-async fn approval(shared: Arc<Shared>, params: Value) {
+async fn approval(shared: Arc<Shared>, params: Value, message: Value) {
     let Ok(request) = serde_json::from_value::<protocol::ApprovalRequest>(params.clone()) else {
         let event = shared
             .normalizer
@@ -1055,6 +1056,15 @@ async fn approval(shared: Arc<Shared>, params: Value) {
         .waiting
         .lock()
         .insert(request.approval_id.clone(), action.clone());
+    // A kind the schema does not name is still gated, as High, below; the request that
+    // carries its unread body is also kept whole, rather than passed only to the gate.
+    if !protocol::SUBJECT_KINDS.contains(&kind.as_str()) {
+        let event = shared
+            .normalizer
+            .lock()
+            .unclassified(&format!("approval/request {kind}"), &message);
+        shared.emit(vec![event]);
+    }
     let events = {
         let n = shared.normalizer.lock();
         vec![
