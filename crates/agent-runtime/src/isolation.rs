@@ -15,8 +15,8 @@
 //! answer what the agent asks, and nothing here may be drawn as an approval.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tervin_core::binaries::{self, Located};
@@ -29,6 +29,12 @@ pub const NOT_INSTALLED: &str = "docker is not installed: install Docker Desktop
 pub const DAEMON_NOT_ANSWERING: &str = "docker found, daemon not answering: start Docker Desktop";
 pub const NO_IMAGE: &str = "No image set in Settings";
 pub const RUNSC_NOT_REPORTED: &str = "runsc runtime not reported by docker";
+
+/// The labels every container Tervin names carries: what it is for, the Thread or the
+/// fresh id it was started for, and the Tervin process that started it.
+pub const PURPOSE_LABEL: &str = "org.tervin.purpose";
+pub const THREAD_LABEL: &str = "org.tervin.thread";
+pub const PID_LABEL: &str = "org.tervin.pid";
 
 /// The four names git reads an identity from. They cross by name so a commit made
 /// inside the container is the user's, and no value is written anywhere.
@@ -96,18 +102,22 @@ impl Mount {
     }
 }
 
-/// The network a container is given. One arm, so the host network cannot be asked
-/// for: an agent on it reaches every listener on the machine.
+/// The network a container is given. There is no arm for the host network: an agent on
+/// it reaches every listener on the machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Network {
     Bridge,
+    /// The version read's: reading a version needs no network, and a binary that phones
+    /// home to print one should not get to on a check.
+    None,
 }
 
 impl Network {
     fn flag(self) -> &'static str {
         match self {
             Self::Bridge => "bridge",
+            Self::None => "none",
         }
     }
 
@@ -116,6 +126,7 @@ impl Network {
     pub fn sentence(self) -> &'static str {
         match self {
             Self::Bridge => "network: bridge, egress open",
+            Self::None => "network: none",
         }
     }
 }
@@ -150,9 +161,41 @@ pub struct Plan {
     pub gid: u32,
     /// The container's name, when something has to find it again to stop it.
     pub name: Option<String>,
+    /// `--label` pairs, which the startup sweep reads to tell whose a container is.
+    #[serde(default)]
+    pub labels: Vec<(String, String)>,
 }
 
 impl Plan {
+    /// A plan for a short container of the probe's: no mount, run as this process.
+    pub fn for_probe(docker: impl Into<PathBuf>, image: Image, agent: impl Into<String>) -> Self {
+        Self {
+            tier: Isolation::Container,
+            docker: docker.into(),
+            image,
+            mounts: Vec::new(),
+            network: Network::Bridge,
+            agent: agent.into(),
+            // SAFETY: neither call can fail or touches memory.
+            uid: unsafe { libc::getuid() },
+            gid: unsafe { libc::getgid() },
+            name: None,
+            labels: Vec::new(),
+        }
+    }
+
+    /// Name the container `tervin-<purpose>-<id>` and label it with both and with this
+    /// process's id, so a sweep can tell whose it is and whether that process is alive.
+    pub fn named(mut self, purpose: &str, id: &str) -> Self {
+        self.name = Some(format!("tervin-{purpose}-{id}"));
+        self.labels = vec![
+            (PURPOSE_LABEL.into(), purpose.into()),
+            (THREAD_LABEL.into(), id.into()),
+            (PID_LABEL.into(), std::process::id().to_string()),
+        ];
+        self
+    }
+
     /// A plan that mounts `worktree` read-write at its own path and nothing else, run
     /// as the directory's owner so what the agent writes is the user's on the host.
     pub fn for_worktree(
@@ -174,6 +217,7 @@ impl Plan {
             uid: owner.uid(),
             gid: owner.gid(),
             name: None,
+            labels: Vec::new(),
         })
     }
 }
@@ -189,6 +233,9 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
     let mut pair = |flag: &str, value: String| args.extend([flag.to_string(), value]);
     if let Some(name) = &plan.name {
         pair("--name", name.clone());
+    }
+    for (key, value) in &plan.labels {
+        pair("--label", format!("{key}={value}"));
     }
     pair("--user", format!("{}:{}", plan.uid, plan.gid));
     pair("--cap-drop", "ALL".into());
@@ -232,7 +279,13 @@ pub fn wrap(mut config: LaunchConfig, plan: &Plan) -> LaunchConfig {
     if plan.tier == Isolation::Gvisor {
         args.push("--runtime=runsc".into());
     }
-    args.extend([plan.image.digest.clone(), plan.agent.clone()]);
+    // The image's own ENTRYPOINT and CMD never run: what starts is what the plan names,
+    // and the arguments after the image id are its own.
+    args.extend([
+        "--entrypoint".into(),
+        plan.agent.clone(),
+        plan.image.digest.clone(),
+    ]);
     args.append(&mut config.extra_args);
     config.extra_args = args;
     config.binary = Some(plan.docker.to_string_lossy().into_owned());
@@ -349,22 +402,135 @@ pub fn parse_info(reply: &[u8]) -> Option<(Daemon, Vec<String>)> {
     Some((Daemon { server_version }, runtimes))
 }
 
-fn version_args(image: &Image, agent: &str) -> Vec<String> {
-    // No network: reading a version needs none, and a binary that phones home to
-    // print one should not get to on a probe nobody was shown.
-    [
-        "run",
-        "--rm",
-        "--pull",
-        "never",
-        "--network",
-        "none",
-        &image.digest,
-        agent,
-        "--version",
-    ]
-    .map(String::from)
-    .into()
+/// How long a removal is given. `docker rm -f` against a VM that is waking answers in a
+/// few seconds; ten is the argued figure, and every deadline reserves it.
+pub const REMOVE_LIMIT: Duration = Duration::from_secs(10);
+
+/// How much of a short container's output is read. A version line or the observation's
+/// four lines are bytes; 64 KiB is room for an image that prints a banner first.
+const SHORT_OUTPUT_LIMIT: usize = 64 * 1024;
+
+/// How much of what the image printed is kept. It is the image's text, which reaches the
+/// preview and the Ledger, so it is one line and short; 200 bytes holds any version.
+const PRINTED_LIMIT: usize = 200;
+
+/// The version read: the launch's own flags with no mount and no network, the agent as
+/// the entrypoint and `--version` its one argument, under a fresh name.
+fn version_run(plan: &Plan) -> (Plan, LaunchConfig) {
+    let mut plan = plan
+        .clone()
+        .named("version", &uuid::Uuid::new_v4().simple().to_string());
+    plan.mounts.clear();
+    plan.network = Network::None;
+    let mut config = LaunchConfig::new(ThreadId::new(), CONTAINER_HOME);
+    config.extra_args = vec!["--version".into()];
+    let wrapped = wrap(config, &plan);
+    (plan, wrapped)
+}
+
+/// The first line the image printed, at most [`PRINTED_LIMIT`] bytes with every control
+/// character removed. It is what the image printed, and nothing makes it free of a secret.
+pub fn printed_line(stdout: &[u8]) -> Option<String> {
+    let first = stdout.split(|b| *b == b'\n').next().unwrap_or_default();
+    let mut line = String::new();
+    for c in String::from_utf8_lossy(first).chars() {
+        if c.is_control() {
+            continue;
+        }
+        if line.len() + c.len_utf8() > PRINTED_LIMIT {
+            break;
+        }
+        line.push(c);
+    }
+    let line = line.trim().to_string();
+    (!line.is_empty()).then_some(line)
+}
+
+/// What `<agent> --version` printed inside the image, or `None` when it printed nothing,
+/// failed, or did not finish by `deadline`. The container is removed either way.
+pub fn read_version(plan: &Plan, deadline: Instant) -> Option<String> {
+    let (plan, wrapped) = version_run(plan);
+    let (status, stdout) = run_short(&plan, &wrapped, deadline).ok()?;
+    status.success().then(|| printed_line(&stdout)).flatten()
+}
+
+/// Run one named short container by `deadline`, keeping [`REMOVE_LIMIT`] of it for the
+/// removal that always follows: `--rm` removes a container whose process exits, not one
+/// whose client was killed at the deadline. `Err` says what happened instead of an exit.
+fn run_short(
+    plan: &Plan,
+    wrapped: &LaunchConfig,
+    deadline: Instant,
+) -> Result<(std::process::ExitStatus, Vec<u8>), String> {
+    let run_by = deadline
+        .checked_sub(REMOVE_LIMIT)
+        .unwrap_or_else(Instant::now);
+    let ran = binaries::run_briefly_bounded(
+        Command::new(&plan.docker)
+            .args(&wrapped.extra_args)
+            .stdin(Stdio::null()),
+        run_by,
+        SHORT_OUTPUT_LIMIT,
+    );
+    let name = plan.name.as_deref().unwrap_or_default();
+    match (ran, remove(&plan.docker, name, deadline)) {
+        (ran, Ok(())) => ran,
+        (Ok(_), Err(why)) | (Err(why), Err(_)) => Err(format!(
+            "container {name} could not be confirmed removed: {why}"
+        )),
+    }
+}
+
+/// Remove the container `name` and confirm it gone, by `deadline`: `docker rm -f`, then a
+/// listing by exact name that answers and names nothing. `Err` says what was seen.
+pub fn remove(docker: &Path, name: &str, deadline: Instant) -> Result<(), String> {
+    // shortcut: sent under Tervin's own environment, so a `docker context use` between the
+    // run and this call sends it to another daemon, where "no such container" reads as
+    // removed. T051 pins the socket and checks the daemon's ID before it.
+    let within = deadline.saturating_duration_since(Instant::now()).as_secs();
+    let call = |args: &[&str]| {
+        binaries::run_briefly_bounded(
+            Command::new(docker).args(args).stdin(Stdio::null()),
+            deadline,
+            SHORT_OUTPUT_LIMIT,
+        )
+        .map_err(|why| match why.as_str() {
+            binaries::COULD_NOT_CHECK_IN_TIME => format!("no answer within {within}s"),
+            _ => why,
+        })
+    };
+    let exited = |what: &str, status: std::process::ExitStatus| {
+        format!(
+            "`docker {what}` exited with {}",
+            status
+                .code()
+                .map_or("no status".to_string(), |c| c.to_string())
+        )
+    };
+    let (status, _) = call(&["rm", "-f", name])?;
+    if !status.success() {
+        return Err(exited("rm -f", status));
+    }
+    let filter = format!("name=^/{name}$");
+    let (status, listed) = call(&[
+        "container",
+        "ls",
+        "-a",
+        "--filter",
+        &filter,
+        "--format",
+        "{{.Names}}",
+    ])?;
+    if !status.success() {
+        return Err(exited("container ls", status));
+    }
+    if String::from_utf8_lossy(&listed)
+        .lines()
+        .any(|line| line.trim() == name)
+    {
+        return Err(format!("{name} is still listed after `docker rm -f`"));
+    }
+    Ok(())
 }
 
 fn stdout_of(docker: &Path, args: &[String], limit: Duration) -> Option<Vec<u8>> {
@@ -403,13 +569,8 @@ pub fn probe(image: Option<&str>, agent: Option<&str>) -> Probe {
     };
     let image = image.and_then(|tag| inspect_image(&path, tag));
     let agent_in_image = image.as_ref().zip(agent).and_then(|(image, agent)| {
-        let stdout = stdout_of(&path, &version_args(image, agent), RUN_LIMIT)?;
-        let line = String::from_utf8_lossy(&stdout)
-            .lines()
-            .next()?
-            .trim()
-            .to_string();
-        (!line.is_empty()).then_some(line)
+        let plan = Plan::for_probe(&path, image.clone(), agent);
+        read_version(&plan, Instant::now() + RUN_LIMIT + REMOVE_LIMIT)
     });
     Probe::from_parts(
         docker,
@@ -436,10 +597,28 @@ const HARDENING: &str = "--user, --cap-drop ALL, --security-opt no-new-privilege
 /// `scratch` is mounted in place of the plan's own mounts. What is being observed is
 /// the flags and the image, and the user's worktree is not a place to write a probe.
 /// The network is not part of the claim: the posture is open egress and says so.
-pub fn observe(plan: &Plan, scratch: &Path) -> CapabilityLevel {
-    const INSIDE: &str = "tervin-observe-inside";
+pub fn observe(plan: &Plan, scratch: &Path, deadline: Instant) -> CapabilityLevel {
     let tag = plan.image.tag.clone();
-    let mut plan = plan.clone();
+    let (plan, wrapped) = observe_run(plan, scratch);
+    let ran = run_short(&plan, &wrapped, deadline);
+    let written = scratch.join(INSIDE);
+    let inside = written.exists();
+    let _ = std::fs::remove_file(&written);
+    match ran {
+        Ok((status, stdout)) => judge(&tag, status, &stdout, inside),
+        Err(why) => CapabilityLevel::partial(format!(
+            "a container of {tag} did not start and finish under {HARDENING} by its \
+             deadline, so nothing was observed: {why}"
+        )),
+    }
+}
+
+const INSIDE: &str = "tervin-observe-inside";
+
+fn observe_run(plan: &Plan, scratch: &Path) -> (Plan, LaunchConfig) {
+    let mut plan = plan
+        .clone()
+        .named("observe", &uuid::Uuid::new_v4().simple().to_string());
     plan.mounts = vec![Mount::same_path(scratch, Mode::Rw)];
     plan.agent = "sh".into();
     let mut config = LaunchConfig::new(ThreadId::new(), scratch.to_string_lossy());
@@ -454,25 +633,16 @@ pub fn observe(plan: &Plan, scratch: &Path) -> CapabilityLevel {
         ),
     ];
     let wrapped = wrap(config, &plan);
-    let ran = binaries::run_briefly_for_status(
-        Command::new(&plan.docker).args(&wrapped.extra_args),
-        RUN_LIMIT,
-    );
-    let written = scratch.join(INSIDE);
-    let inside = written.exists();
-    let _ = std::fs::remove_file(&written);
+    (plan, wrapped)
+}
 
-    let Some((status, stdout)) = ran else {
-        // The client was killed at the limit, which does not stop a container.
-        if let Some(name) = &plan.name {
-            let _ = Command::new(&plan.docker).args(["rm", "-f", name]).output();
-        }
-        return CapabilityLevel::partial(format!(
-            "a container of {tag} did not start and finish within {}s under {HARDENING}, \
-             so nothing was observed",
-            RUN_LIMIT.as_secs()
-        ));
-    };
+/// What one observation's run shows: `Supported` only when every check held.
+fn judge(
+    tag: &str,
+    status: std::process::ExitStatus,
+    stdout: &[u8],
+    inside: bool,
+) -> CapabilityLevel {
     if status.code() != Some(7) {
         return CapabilityLevel::partial(format!(
             "the check did not run to its end in {tag} (docker exited with {}): it needs \
@@ -482,7 +652,7 @@ pub fn observe(plan: &Plan, scratch: &Path) -> CapabilityLevel {
                 .map_or("no status".to_string(), |c| c.to_string())
         ));
     }
-    let stdout = String::from_utf8_lossy(&stdout);
+    let stdout = String::from_utf8_lossy(stdout);
     let caps = stdout
         .lines()
         .find_map(|line| line.strip_prefix("CapEff:"))
@@ -524,6 +694,7 @@ mod tests {
             uid: 501,
             gid: 20,
             name: None,
+            labels: Vec::new(),
         }
     }
 
@@ -551,13 +722,81 @@ mod tests {
     }
 
     #[test]
-    fn the_wrapped_program_is_docker_and_the_agent_is_its_last_argument_before_the_profiles_own() {
+    fn the_wrapped_program_is_docker_and_the_profiles_arguments_follow_the_image() {
         let wrapped = wrap(config(), &plan(Isolation::Container));
         assert_eq!(wrapped.binary.as_deref(), Some("/usr/local/bin/docker"));
         assert_eq!(wrapped.isolation, Isolation::Container);
         assert_eq!(wrapped.extra_args.first().map(String::as_str), Some("run"));
-        let tail = &wrapped.extra_args[wrapped.extra_args.len() - 4..];
-        assert_eq!(tail, ["sha256:abc", "claude", "--profile-flag", "value"]);
+        let tail = &wrapped.extra_args[wrapped.extra_args.len() - 3..];
+        assert_eq!(tail, ["sha256:abc", "--profile-flag", "value"]);
+    }
+
+    /// The two arguments before the image id and everything after it.
+    fn around_the_image(args: &[String]) -> (&[String], &[String]) {
+        let at = args
+            .iter()
+            .position(|a| a == "sha256:abc")
+            .expect("the image id");
+        (&args[at - 2..at], &args[at + 1..])
+    }
+
+    #[test]
+    fn every_container_tervin_starts_names_its_entrypoint() {
+        let launch = args(Isolation::Container, config());
+        assert_eq!(
+            around_the_image(&launch),
+            (
+                &["--entrypoint".to_string(), "claude".into()][..],
+                &["--profile-flag".to_string(), "value".into()][..]
+            )
+        );
+        let (_, read) = version_run(&plan(Isolation::Container));
+        assert_eq!(
+            around_the_image(&read.extra_args),
+            (
+                &["--entrypoint".to_string(), "claude".into()][..],
+                &["--version".to_string()][..]
+            )
+        );
+        let (_, check) = observe_run(&plan(Isolation::Container), Path::new("/scratch"));
+        let (before, after) = around_the_image(&check.extra_args);
+        assert_eq!(before, ["--entrypoint", "sh"]);
+        assert_eq!(after[0], "-c");
+        assert_eq!(after.len(), 2, "{after:?}");
+    }
+
+    #[test]
+    fn what_the_image_printed_is_one_bounded_line() {
+        let mut printed = b"agent 1.0 \x1b[31m\x07\t".to_vec();
+        printed.extend(std::iter::repeat_n(b'x', 10 * 1024));
+        printed.extend(b"\nsecond line\n");
+        let line = printed_line(&printed).expect("a line");
+        assert!(line.len() <= 200, "{} bytes", line.len());
+        assert!(!line.chars().any(char::is_control), "{line:?}");
+        assert!(line.starts_with("agent 1.0"), "{line:?}");
+        assert!(!line.contains("second"));
+        assert_eq!(printed_line(b"\x07\n"), None);
+    }
+
+    #[test]
+    fn the_two_short_containers_are_named_and_labelled_for_the_sweep() {
+        for (purpose, (plan, run)) in [
+            ("version", version_run(&plan(Isolation::Container))),
+            (
+                "observe",
+                observe_run(&plan(Isolation::Container), Path::new("/s")),
+            ),
+        ] {
+            let name = plan.name.as_deref().expect("named");
+            assert!(name.starts_with(&format!("tervin-{purpose}-")), "{name}");
+            assert!(has_pair(&run.extra_args, "--name", name));
+            for label in [
+                format!("org.tervin.purpose={purpose}"),
+                format!("org.tervin.pid={}", std::process::id()),
+            ] {
+                assert!(has_pair(&run.extra_args, "--label", &label), "{label}");
+            }
+        }
     }
 
     #[test]
@@ -761,8 +1000,8 @@ mod tests {
             "{sentence}"
         );
         // Every `docker run` this module composes refuses to reach a registry.
-        let image = present().unwrap();
-        assert!(has_pair(&version_args(&image, "claude"), "--pull", "never"));
+        let (_, read) = version_run(&plan(Isolation::Container));
+        assert!(has_pair(&read.extra_args, "--pull", "never"));
         assert!(has_pair(
             &args(Isolation::Container, config()),
             "--pull",
