@@ -122,13 +122,12 @@ describe("what the Graph surface draws", () => {
     const view = render(<GraphSurface />);
 
     expect(view.getByRole("heading", { level: 1 }).textContent).toBe("Graph");
-    // The view's head, the graph, the sentence where its edges would be, then the track, in
+    // The view's head, the graph, then the track, in
     // one box that fills the surface: no width is written on it, where the preview's is 360px.
     const body = view.getByTestId("graph-body");
     expect([...body.children].map((box) => box.getAttribute("data-slot") ?? box.getAttribute("data-testid"))).toEqual([
       "graph-head",
       "graph-panel",
-      "dock-no-edges",
       "dock-track",
     ]);
     expect(body.lastElementChild!.querySelector('[data-slot="timeline"]')).toBeTruthy();

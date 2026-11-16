@@ -1,6 +1,7 @@
 /**
- * The Graph surface's Agents view: the head, the picture, and the sentence where its edges
- * would be (spec 010 T069, T018).
+ * The Graph surface's Agents view: the head, the picture, and the inspector under it (spec 010
+ * T069, T018, T022). "No handoffs recorded" stood under the picture until T031 made it the
+ * inspector's Handoffs row, about the one Thread it is open on.
  *
  * JSX and nothing else. `useFleet()` decides what is on the graph and what the view says,
  * and it is called once by `GraphSurface`, which hands the same answer to this view and to
@@ -11,7 +12,7 @@
  * names the place, the track's Live is the one control for the playhead, and a surface is
  * left from the sidebar, so none of the four came with it.
  *
- * A fragment, so the head, the graph and the sentence under it stand in the surface's own box
+ * A fragment, so the head, the graph and the inspector under it stand in the surface's own box
  * beside the track.
  */
 
@@ -123,15 +124,6 @@ export function AgentGraph({ fleet }: { fleet: ReturnType<typeof useFleet> }) {
         </Card>
       )}
 
-      {/* Where the design draws edges. Said out loud rather than left as blank space
-          between the circles: a graph with nothing between its nodes reads as a graph
-          still loading, and what is true is that no handoff has been reported.
-
-          Inset rather than flush: the head above is ruled edge to edge, so everything
-          that is not a band carries its own inset. */}
-      <span data-testid="dock-no-edges" className="flex-none px-3 pt-2 text-xs text-muted-foreground">
-        {fleet.noEdges}
-      </span>
     </>
   );
 }

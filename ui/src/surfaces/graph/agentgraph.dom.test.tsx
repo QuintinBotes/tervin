@@ -68,17 +68,22 @@ afterEach(() => {
 });
 
 describe("what the dock draws where the design draws edges", () => {
-  it("says_no_handoffs_recorded_rather_than_leaving_the_space_between_nodes_blank", () => {
+  it("handoffs_reads_none_recorded_where_no_receipt_exists", () => {
+    // Spec 010 T031. "No handoffs recorded" stood under the canvas, about every Thread at once;
+    // it is now the Handoffs row of the one the inspector is open on, in the muted ink, which
+    // is the slot the design draws for it.
     useWorkspace.setState({
       threads: { thr_one: thread(), thr_two: thread({ id: "thr_two", title: "second" }) },
     });
     const view = render(<GraphSurface />);
-
-    // Two nodes and nothing between them, said out loud: a graph with nothing between its
-    // circles reads as one still loading, and what is true is that no runtime has reported
-    // a handoff at all.
-    expect(view.getByTestId("dock-no-edges").textContent).toBe("No handoffs recorded");
+    expect(view.queryByTestId("dock-no-edges")).toBeNull();
     expect(view.container.querySelectorAll('[data-slot="graph-edge"]')).toHaveLength(0);
+
+    fireEvent.click(view.getByRole("button", { name: "fix the flaky auth test" }));
+    const cells = [...view.container.querySelectorAll('[data-slot="graph-inspector"] dt')];
+    const row = cells.find((cell) => cell.textContent === t("graph.inspector.handoffs"))!;
+    expect(row.nextElementSibling!.textContent).toBe(t("graph.inspector.handoffs.none"));
+    expect(row.nextElementSibling!.className).toContain("text-muted-foreground");
   });
 
   it("draws_the_graphs_own_absence_where_no_agent_is_on_it", () => {
@@ -338,14 +343,9 @@ describe("Reset", () => {
 });
 
 describe("the boxes down the view", () => {
-  it("insets_the_edges_sentence_itself_because_the_bands_above_it_run_edge_to_edge", () => {
-    // The head and the band are ruled edge to edge, so a container inset would have inset
-    // them too. Everything that is not a band therefore carries its own, and this sentence
-    // is the first of the two that has to.
-    const view = render(<GraphSurface />);
-    expect(view.getByTestId("graph-body").className).not.toMatch(/\bp[xy]?-/);
-    expect(view.getByTestId("dock-no-edges").className).toContain("px-3");
-  });
+  // `insets_the_edges_sentence_itself_because_the_bands_above_it_run_edge_to_edge` stood here
+  // and left with the sentence it measured (spec 010 T031): "none recorded" is the
+  // inspector's Handoffs row now, inside the inspector's own inset.
 
   it("rules_the_track_off_the_canvas_above_it_and_insets_it_inside_that_rule", () => {
     // The last of the four boxes. The rule is what makes the track a section rather than

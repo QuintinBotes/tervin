@@ -2356,6 +2356,9 @@ export const STRINGS = {
   "graph.inspector.result": "Result",
   "graph.inspector.exit": "Exit code",
   "graph.inspector.subagent": "Subagent",
+  "graph.inspector.handoffs": "Handoffs",
+  "graph.inspector.handoffs.none": "none recorded",
+  "graph.inspector.handoffs.packet": "began from a packet Tervin built",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */

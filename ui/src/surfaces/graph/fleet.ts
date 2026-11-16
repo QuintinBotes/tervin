@@ -285,6 +285,11 @@ export function inspectorRows(
       : reason
         ? { label: t("graph.inspector.finish"), value: reason }
         : unreported(t("graph.inspector.finish")),
+    // The host's receipt is the only record of a packet: a prompt that reads like one, or a
+    // title that names another Thread, is something anyone could have typed (spec 010 T031).
+    thread.events.some((event) => event.payload.type === "handoff.received")
+      ? { label: t("graph.inspector.handoffs"), value: t("graph.inspector.handoffs.packet") }
+      : { label: t("graph.inspector.handoffs"), value: t("graph.inspector.handoffs.none"), absent: true },
     sealed
       ? { label: t("graph.inspector.ledger"), value: sealed.hash }
       : { label: t("graph.inspector.ledger"), value: t("graph.inspector.ledger.pending"), absent: true },

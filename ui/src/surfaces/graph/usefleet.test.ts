@@ -28,8 +28,8 @@ afterEach(() => {
 describe("the orchestration graph, in the phase that has no handoffs to draw", () => {
   // `reports_no_edges_between_two_threads_that_merely_share_a_project` stood here and was
   // replaced by `two_threads_under_one_task_are_not_joined` in `fleet.test.ts` (spec 010
-  // T028), which holds it for a shared Task in every view. The sentence it also read is
-  // `says_no_handoffs_recorded_rather_than_leaving_the_space_between_nodes_blank`'s.
+  // T028), which holds it for a shared Task in every view. The sentence it also read is the
+  // inspector's Handoffs row since T031: `handoffs_reads_none_recorded_where_no_receipt_exists`.
 
   // `draws_a_failed_thread_still_rather_than_borrowing_a_live_state_for_its_colour` stood
   // here and moved to `fleet.test.ts` as `a_failed_thread_is_drawn_failed_and_not_idle`

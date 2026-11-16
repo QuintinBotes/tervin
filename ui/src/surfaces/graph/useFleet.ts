@@ -4,14 +4,11 @@
  * Read by the Graph surface, once, for its Agents view and its timeline, and by the
  * Terminal's preview while that is open and on screen (spec 010 T069 and T070).
  *
- * **Phase 2 reports no edges at all, and that is the answer rather than a gap.** An edge
- * on this graph is a handoff or a dispatch that a runtime actually reported, and nothing
- * in the event vocabulary carries one yet: `thread_handoff` builds a briefing that lands
- * in a composer, and whether the person sent it is not something Tervin observed. Two
- * Threads under one project are not joined because they share a directory, and a Thread
- * started from another's briefing is not joined because its first prompt looks like one.
- * So `edges` is empty, the dock draws "No handoffs recorded" where the design draws them,
- * and phase 3 is where a reported handoff first has somewhere to come from.
+ * **An edge is drawn only from an event that named both of its ends** (`fleet.ts`): a tool
+ * call and its agent, a subagent and the call that started it. Two Threads under one project
+ * or one Task are not joined because they share it, and a Thread started from another's
+ * packet is not joined because its first prompt looks like one: the host's receipt is the
+ * record, and the inspector's Handoffs row says what it holds (spec 010 T031).
  *
  * The Timeline beside it is the opposite case: those events are real, they are on the
  * Threads already, and the playhead re-renders the graph as of the moment under it.
@@ -309,17 +306,14 @@ export function useFleet(fixedView?: FleetView) {
     })),
     nodes,
     onNodeClick,
-    /** Empty until a runtime reports an edge. The sentence beside the graph is why. */
     edges: derived.edges,
     clusters: derived.clusters,
-    /** The one sentence the design's edge layer is replaced by until a handoff is reported. */
-    noEdges: "No handoffs recorded",
     live,
     /**
      * Whether the fleet is doing anything, which is what the two Live pills pulse on.
      *
      * `live` beside it is the playhead's mode and is true of an empty dock, so the pill
-     * used to loop over "No agents running" and "No handoffs recorded". The first
+     * used to loop over "No agents running" and the sentence that stood where edges would be. The first
      * end-to-end run under the v3 shell is what found it: the screenshot harness finishes
      * every animation before it captures a frame, and an infinite one refuses.
      *

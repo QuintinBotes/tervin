@@ -258,6 +258,57 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
   });
 });
 
+/** The host's receipt for a packet it handed over (`handoff.received`), with the source or not. */
+function receipt(fromThread?: string, ts = "2026-01-01T00:00:02Z") {
+  return event("handoff.received", ts, {
+    prompt_event_id: "evt_prompt",
+    edited: false,
+    snapshot_built_at: "2026-01-01T00:00:01Z",
+    ...(fromThread !== undefined && { from_thread: fromThread }),
+  });
+}
+
+describe("where a Thread began (spec 010 T031)", () => {
+  const handoffs = (threads: FleetInput["threads"], id: string) => {
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads });
+    const node = fleet.nodes.find((n) => n.id === id)!;
+    return inspectorRows(threads.find((t) => t.id === id)!, node, fleet.clusters, []).find(
+      (row) => row.label === "Handoffs",
+    );
+  };
+
+  it("a_thread_that_began_from_a_tervin_packet_says_so_and_is_joined_to_nothing", () => {
+    // A receipt that names no source, which is every receipt stored before the host recorded
+    // one: the packet is a fact about this Thread, and who it came from is not on record.
+    const threads = [thread({ events: [event("thread.started"), receipt()] }), thread({ id: "thr_two" })];
+    expect(handoffs(threads, "thr_one")).toEqual({ label: "Handoffs", value: "began from a packet Tervin built" });
+    for (const view of ["trace", "threads", "roles"] as const) {
+      expect(deriveFleet({ ...NONE, view, threads }).edges, view).toEqual([]);
+    }
+  });
+
+  it("the_packets_own_text_and_the_threads_title_never_make_an_edge", () => {
+    // Everything here reads like a handoff from thr_one, and none of it is the host's record:
+    // a title anyone typed and a prompt that looks like a packet.
+    const threads = [
+      thread(),
+      thread({
+        id: "thr_two",
+        title: "Continue thr_one: fix the flaky auth test",
+        events: [
+          event("user.prompted", "2026-01-01T00:00:01Z", {
+            text: "## Packet\nFrom thr_one (fix the flaky auth test). Hash 9f2c4e1a.",
+          }),
+        ],
+      }),
+    ];
+    for (const view of ["trace", "threads", "roles"] as const) {
+      expect(deriveFleet({ ...NONE, view, threads }).edges, view).toEqual([]);
+    }
+    expect(handoffs(threads, "thr_two")).toEqual({ label: "Handoffs", value: "none recorded", absent: true });
+  });
+});
+
 describe("which Task a Thread is under", () => {
   it("a_thread_is_under_a_task_only_where_a_sealed_run_names_both", () => {
     const fleet = deriveFleet({
