@@ -358,7 +358,7 @@ token moved. `Tervin.dc.html` was identical again.
 - [x] Provider keys, Test connection, the Local row listing discovered endpoints. done
       2026-11-16 (spec 009, `36a3f5a` to the T020 commit). Observed: the installed `claude` and
       `codex` answering their status verbs as signed in, and `muse usage --json` taking 1.4 to
-      1.6 s against a 1500 ms bound (research.md R4.2). Not observed: any request to a real
+      1.6 s against a 1500 ms bound (research.md R4.2), since raised to 3000 ms. Not observed: any request to a real
       provider host (the `TERVIN_LIVE_PROVIDERS=1` request test was not run), Google's route,
       fish and nushell, and whether the three CLI verbs reach the network. The Meta row lists no
       runtime until spec 003 registers `muse`.

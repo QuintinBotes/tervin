@@ -146,8 +146,8 @@ on this machine; that is one run and not a measurement.
   `signed_in` in 404 ms and `codex` `signed_in` in 184 ms. `muse` answered `could_not_check`,
   "could not check in time": `muse usage --json` took 1.41 s, 1.52 s and 1.63 s in three runs
   from a shell, so **1500 ms (plan Q6, `CLI_DEADLINE`) is not enough for Muse on this machine**.
-  The deadline is the review gate's and was not changed; the Meta row will read "could not check
-  in time" about as often as not until it is.
+  Raised to 3000 ms on 2026-11-16, twice the slowest of the three, with the gate's text; the
+  Muse verb has not been run against the new figure.
 - Whether the three verbs reach the network: still not observed. Muse's timing is consistent with
   a request for the allowance, and that is an inference.
 - `the_real_anthropic_and_openai_hosts_answer_a_models_request_with_the_header_the_table_names`

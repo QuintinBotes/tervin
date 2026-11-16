@@ -316,8 +316,8 @@ Where the build departed from the text above, each inside the gate's architectur
    no-spawn test drives. `provider_test` takes no `State`, since it reads nothing on `AppState`.
 3. The CLI verdicts are those research.md R4.1 recorded: Codex and Muse exit 1 for "not signed in"
    and for any other failure alike, with the words on stderr, so their exit 1 is "could not check".
-4. `CLI_DEADLINE` (1500 ms) is not enough for `muse usage --json` on this machine (R4.2). It is
-   the gate's figure and was not changed.
+4. `CLI_DEADLINE` (1500 ms) was not enough for `muse usage --json` on this machine (R4.2). It
+   was raised to 3000 ms on 2026-11-16, twice the slowest observation, and the gate's text with it.
 5. A refused endpoint carries no address on the wire, so the Local sentence names it by its label
    ("Not answering: Ollama."), not the design's "Ollama not answering on 11434"; a Local row
    where none answered and one could not be read is `Not reached`, not `Nothing answering`.

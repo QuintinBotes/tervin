@@ -421,7 +421,7 @@ path is driven at a hand-written server.
   that sleeps past the deadline and then answers `OnPath` with the stand-in; `could_not_check`, and
   after the resolver has answered the stand-in's marker file is still absent). Then write
   `cli_status(provider, locate)` in `providers.rs`. Round 2 replaced `spawn_name` here, which with
-  an unread login PATH starts the unbounded PATH probe: one `CLI_DEADLINE` `Instant` (1500 ms)
+  an unread login PATH starts the unbounded PATH probe: one `CLI_DEADLINE` `Instant` (3000 ms, raised from 1500 ms after research.md R4.2)
   covers both steps; `locate` (production: `tervin_core::binaries::locate_cached`, T023) resolves
   the CLI by that deadline and anything but a located path is could not check with its reason and
   spawns nothing; the located absolute path is run by `run_briefly_bounded` (T009) under the same

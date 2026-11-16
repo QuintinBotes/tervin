@@ -764,7 +764,7 @@ fn test_with(provider: &Provider, action: TestAction, url: &str,
              login: impl Fn(&str) -> Result<LoginVar, String>) -> TestResult
 fn cli_status(provider: &Provider,                 // Round 2: locate_cached + run_briefly_bounded,
               locate: impl Fn(&str, Instant) -> Option<Located>) -> TestResult
-                                                   // one 1500 ms deadline for both
+                                                   // one 3000 ms deadline for both
 ```
 
 **Round 2: the CLI is resolved without starting a shell.** Round 1's design resolved it with
@@ -774,8 +774,9 @@ login PATH and a `.profile` that backgrounds an endless writer to stdout. `spawn
 through `search_path_from` and the unchanged `run_briefly` (`binaries.rs:429-471`, `:509`): its
 reader is an unbounded `read_to_end`, the background writer keeps the pipe open after the lookup
 stops waiting, and neither the CLI's 64 KiB cap nor its 1500 ms deadline governs that subprocess.
-Now `cli_status` takes one deadline, `Instant::now() + CLI_DEADLINE` (1500 ms, the figure the
-earlier design gave the CLI alone), and spends it on both steps:
+Now `cli_status` takes one deadline, `Instant::now() + CLI_DEADLINE` (3000 ms: 1500 ms, the
+figure the earlier design gave the CLI alone, until research.md R4.2 measured `muse usage --json`
+at 1.41 to 1.63 s; now twice the slowest observation), and spends it on both steps:
 
 1. `binaries::locate_cached(cli, deadline)` (item 1), which starts no shell and returns by the
    deadline. `Some(OnPath(p))` or `Some(OnLoginPath(p))` goes on to step 2 with that absolute
@@ -979,7 +980,7 @@ Each cited line was re-read at `5fc74f1`.
 | 009-8 | OPEN: the address inherited from `Discovery.path` has the same counterexample (`review-gate.md:363-367`) | Accepted, as 009-3. `EndpointObservation` still holds no address. | Item 1, item 3; T006, T008 |
 | 009-20 | OPEN: `{"models":[{"name":"models/"}]}` passes and counts an entry with no model | Accepted: a Google entry's `name` is `models/<id>` with `<id>` non-empty and holding no `/`; anything else is `Undecided`. | Item 5 table and the paragraph after it; T010 |
 | 009-21 | OPEN: `{"nextPageToken":"next"}` is refused although it is an empty page with a continuation | Accepted: an object with no `models` whose only key is `nextPageToken` holding a string is an empty page (`more` when the token is non-empty); any other key, or a non-string token, is `Undecided`, so an error-shaped object never becomes an empty page. Inferred from the documented schema and proto3's JSON mapping, not observed. | Item 5; T010 |
-| 009-29 | OPEN: T012 still calls `spawn_name`, which with an unread login PATH reaches the unbounded PATH probe before the bounded CLI runner | Accepted: `cli_status` resolves through `locate_cached` and runs through `run_briefly_bounded`, both under one 1500 ms deadline; no path in `provider_test` reaches `spawn_name`, `which`, `locate` or `run_briefly`, held by a source scan and by the own-binary status test driving the CLI action. | Item 6 "the CLI is resolved without starting a shell"; item 1 tests; T012, T013, T023 |
+| 009-29 | OPEN: T012 still calls `spawn_name`, which with an unread login PATH reaches the unbounded PATH probe before the bounded CLI runner | Accepted: `cli_status` resolves through `locate_cached` and runs through `run_briefly_bounded`, both under one `CLI_DEADLINE` (3000 ms since research.md R4.2); no path in `provider_test` reaches `spawn_name`, `which`, `locate` or `run_briefly`, held by a source scan and by the own-binary status test driving the CLI action. | Item 6 "the CLI is resolved without starting a shell"; item 1 tests; T012, T013, T023 |
 | 009-N1 | P2: CLI resolution escapes both new bounds (`tasks.md:311`; `binaries.rs:282`, `:334-351`, `:544-571`) | Accepted, as 009-29. `locate_cached` also gained a deadline (item 1), because a blocking acquisition of `LOGIN_PATH` could itself outlive the caller's bound; spec 008's probe uses the same function. | Item 1, item 6; T012, T023 |
 | 009-N2 | P2: the amended probe breaks fish login shells (`review-gate.md:409-418`; `tasks.md:234-238`) | Accepted: a fish probe in fish's own syntax (`set -q`, `if ...; ...; else; ...; end`) with the same framing, chosen by the shell's file name; real-fish tests that return early naming fish where it is absent, as it is on the planning machine. | Item 4, point 3; T009 |
 | 009-N3 | P2: Google's decoder mishandles both edges of its stated mapping (`review-gate.md:514`) | Accepted, as 009-20 and 009-21, with three tests. | Item 5; T010 |

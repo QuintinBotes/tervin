@@ -946,7 +946,7 @@ fn a_cli_that_does_not_answer_in_time_could_not_be_checked() {
     let result = providers::cli_status(provider(ProviderId::Anthropic), cli.locate());
     assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
     assert!(
-        started.elapsed() < Duration::from_millis(2000),
+        started.elapsed() < providers::CLI_DEADLINE + Duration::from_millis(500),
         "{:?}",
         started.elapsed()
     );
@@ -1081,7 +1081,7 @@ fn a_lookup_that_answers_after_the_deadline_starts_no_cli() {
     let result = providers::cli_status(provider(ProviderId::Anthropic), move |binary, deadline| {
         let (path, answered) = (path.clone(), answered.clone());
         tervin_core::binaries::locate_cached_over(binary, deadline, move |_, _, _| {
-            std::thread::sleep(Duration::from_millis(1800));
+            std::thread::sleep(providers::CLI_DEADLINE + Duration::from_millis(300));
             let _ = answered.send(());
             Located::OnPath(path)
         })
@@ -1089,7 +1089,7 @@ fn a_lookup_that_answers_after_the_deadline_starts_no_cli() {
     assert_eq!(result.outcome, TestOutcome::CouldNotCheck);
     assert_eq!(result.reason.as_deref(), Some("could not check in time"));
     resolver_done
-        .recv_timeout(Duration::from_secs(5))
+        .recv_timeout(providers::CLI_DEADLINE * 3)
         .expect("the late resolver answered");
     std::thread::sleep(Duration::from_millis(200));
     assert!(!cli.ran(), "a CLI started from a lookup that answered late");

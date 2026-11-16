@@ -354,10 +354,11 @@ pub enum KeySource {
 
 /// One deadline for finding a CLI and running its status verb together.
 ///
-/// The figure the probe of a model endpoint already has: a status verb answers from a file
-/// or one request, and a press is a person waiting. Measured once on this machine for the
-/// three installed verbs, each well inside it (research.md R4.1).
-pub const CLI_DEADLINE: Duration = Duration::from_millis(1500);
+/// Twice the slowest status verb observed: `muse usage --json` took 1.41, 1.52 and 1.63 s in
+/// three runs on this machine (research.md R4.2), so the 1500 ms this began at, the figure the
+/// probe of a model endpoint has, read Muse as "could not check in time" about half the time.
+/// `claude` and `codex` answered in 404 and 184 ms; a press is still a person waiting.
+pub const CLI_DEADLINE: Duration = Duration::from_millis(3000);
 
 /// How much of a CLI's standard output is read. A status verb prints a line or a small JSON
 /// object; argued, not measured.
