@@ -841,3 +841,82 @@ async fn the_reported_model_is_the_one_session_model_changed_named() {
     }
     session.session.shutdown_and_wait().await.unwrap();
 }
+
+// ------------------------------------------------------------------ resume
+
+#[tokio::test]
+async fn resume_sends_session_resume_with_history_auto() {
+    let (peer, config) = Peer::new(json!([]), json!([]));
+    let session = runtime(Arc::default()).resume("s-9", config).await.unwrap();
+    let resume = &peer.calls("session/resume")[0]["params"];
+    assert_eq!(resume["sessionId"], "s-9");
+    assert_eq!(resume["history"], "auto");
+    assert_eq!(resume["approvalMode"], "promptUnmatched");
+    assert_eq!(
+        resume["permissionProfile"], PROFILE,
+        "a resumed session is gated as a new one is"
+    );
+    assert!(peer.calls("session/start").is_empty());
+    assert_eq!(
+        session.session.session_metadata().resume_id.as_deref(),
+        Some("s-9")
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_pending_request_is_reissued_on_resume_and_reaches_the_sheet() {
+    // The schema: pending payloads "arrive as re-issued server-to-client requests right
+    // after a `session/resume` response" (`PendingRequestPointer`). Not yet seen from a
+    // real host (spec US2.6).
+    let reissued = approval("srv-7", "a-7", 0, touch(), choices());
+    let pointer = json!({"kind": "approval", "approvalId": "a-7", "viewCursor": "v1"});
+    let resumed = json!([{"on": "session/resume", "result": {
+        "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+        "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [pointer]}}]);
+    let (peer, config) = Peer::new(json!([reissued, {"wait": "approval/decide"}]), resumed);
+    let gate = arbiter(ArbiterDecision::Deny {
+        reason: "no".into(),
+    });
+    let mut session = runtime(gate.clone()).resume("s-9", config).await.unwrap();
+    events_until(&mut session, |e| {
+        matches!(e.payload, EventPayload::PermissionDenied { .. })
+    })
+    .await;
+    assert_eq!(
+        gate.asked.lock().unwrap().len(),
+        1,
+        "the parked request was put to the gate"
+    );
+    assert_eq!(
+        peer.calls("approval/decide")[0]["params"]["approvalId"],
+        "a-7"
+    );
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_completed() {
+    for reason in ["crash", "crash_inferred", "incomplete"] {
+        let resumed = json!([{"on": "session/resume", "result": {
+            "session": {"sessionId": "s-9", "workspaceRoot": "/w", "modelId": null},
+            "viewCursor": "v3", "history": {"mode": "none"}, "pendingRequests": [],
+            "lastTurn": {"terminal": "failed", "turnId": "t-0", "reason": reason}}}]);
+        let (_peer, config) = Peer::new(json!([]), resumed);
+        let mut session = runtime(Arc::default()).resume("s-9", config).await.unwrap();
+        let events = events_until(&mut session, |e| e.summary.contains("previous turn")).await;
+        let ending = events.last().unwrap();
+        assert!(ending.summary.contains(reason), "{}", ending.summary);
+        assert!(
+            !matches!(
+                ending.payload,
+                EventPayload::ThreadCompleted { .. }
+                    | EventPayload::ThreadState {
+                        state: tervin_core::ThreadState::Idle | tervin_core::ThreadState::Completed
+                    }
+            ),
+            "{reason} was drawn as a finished turn"
+        );
+        session.session.shutdown_and_wait().await.unwrap();
+    }
+}

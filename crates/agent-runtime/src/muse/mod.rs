@@ -1101,6 +1101,23 @@ impl MuseSession {
             },
         );
         shared.emit(vec![event]);
+        // How the last turn before the restart ended, said as its ending and never as a
+        // finished turn. `reason` is display text the schema says never to branch on.
+        let last = &started["lastTurn"];
+        if let Some(terminal) = last["terminal"].as_str().filter(|t| *t != "completed") {
+            let why = last
+                .pointer("/error/message")
+                .or(last.get("reason"))
+                .and_then(Value::as_str)
+                .unwrap_or("no reason given");
+            let event = shared.normalizer.lock().event(
+                format!("The previous turn ended {terminal}: {why}"),
+                EventPayload::ThreadState {
+                    state: tervin_core::ThreadState::Interrupted,
+                },
+            );
+            shared.emit(vec![event]);
+        }
 
         if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
             self.turn(prompt, config.effort.clone()).await?;
