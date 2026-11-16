@@ -269,3 +269,105 @@ segment with probability 1 − (⅞ + (⅞)² + (⅞)³)/3 ≈ 0.23, about 4,600
 - `ext::` and `fd::` transports were not run; `GIT_ALLOW_PROTOCOL` is cited from documentation only.
 - Whether Claude Code keeps exported variables from one Bash call to the next was not checked;
   D12 is argued from a pane's shell, where they do persist.
+- Whether Claude Code's hook payload `cwd` follows a `cd` made in an earlier Bash call was not
+  observed; FR-028 keeps the hook on `classify` until T027 has seen it.
+- No bash 4 or 5 was run: `bash` on this machine's `PATH` is `/bin/bash` 3.2.57 and Homebrew bash
+  is not installed. fish and PowerShell were not run with the message shapes (R16).
+- Anthropic's published documentation of Claude Code's commit form was not read; R15 reads the
+  installed CLI and this machine's transcripts.
+- Linux was not run for any of R13 to R16.
+
+## R13 `git checkout <name>` against a repository (D4)
+
+Read at `v2.54.0` (`builtin/checkout.c`, fetched 2026-11-16) and run with 2.54.0 in a scratch
+repository with one commit, branches `main` and `other`, and tracked files `main`, `README.md`,
+`other` and `feat`:
+
+| Case | git's code | Observed |
+|---|---|---|
+| A local branch that is also a tracked file with a local change (`git checkout other`) | `:1424` resolves the word as a revision first; `:1480-1488` "Do not complain the most common case / git checkout branch / even if there happen to be a file called 'branch'" | Took the branch: "Your local changes to the following files would be overwritten by checkout: other … Aborting". No word about the name being both. |
+| Only a remote-tracking branch has the name, and a file has it too (`git checkout feat`) | `:1290-1300` `parse_remote_branch`: "'%s' could be both a local file and a tracking branch" | Refused, exit 128, the file untouched. |
+| Only a remote-tracking branch has the name, no file (`git checkout feat2`) | `:1433-1461` the DWIM; `:1236` `checkout.guess` turns it off; `:1333` refuses a name several remotes hold | "branch 'feat2' set up to track 'origin/feat2'. Switched to a new branch 'feat2'". |
+| `git checkout nosuch --`, `git checkout README.md --` | `:1463-1466` | "fatal: invalid reference", exit 128, both. |
+| A tracked file with a local change and no branch of its name (`git checkout README.md`) | `:1463-1466` returns without consuming the word, which becomes a pathspec | "Updated 1 path from the index", exit 0: the change was gone. |
+
+So the only shape that loses work is a word that is not a revision when git runs and is a path in
+the directory git runs in. A confirmed local branch with no path of its name cannot be that at the
+moment of the lookup (FR-031).
+
+## R14 How git stores and finds branches, as the lookup reads them (D4)
+
+Read at `v2.54.0` (`setup.c`, `refs/files-backend.c`, `refs/packed-backend.c`, fetched 2026-11-16)
+and observed with 2.54.0 in scratch repositories:
+
+- **Discovery.** `setup.c:1547` `setup_git_directory_gently_1` walks up from the current directory;
+  a `.git` directory counts when `is_git_directory` (`:416`) finds it complete, and a `.git` file is
+  read by `read_gitfile_gently` (`:956`), which allows 1 MiB (`:958`, `:983`) and requires the
+  prefix `gitdir: ` (`:999`). The walk stops at `GIT_CEILING_DIRECTORIES` (`:1552`) and, unless
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` is set, at a filesystem boundary (`:1601`).
+- **The common directory.** `get_common_dir_noenv` (`:324`) reads `commondir` from the git
+  directory when it exists.
+- **Observed layouts.** A loose ref is 40 hexadecimal digits and a newline (SHA-1 repository).
+  After `git pack-refs --all`, `packed-refs` begins `# pack-refs with: peeled fully-peeled sorted `
+  and holds one `<hex> <refname>` line per ref. A linked worktree's `.git` is a file
+  `gitdir: <absolute path to .git/worktrees/wt>`, and that directory's `commondir` is `../..`. A
+  submodule's `.git` is a file `gitdir: ../.git/modules/sub`, a relative path, and that directory
+  has no `commondir`. A repository made with `git init --ref-format=reftable` has `.git/reftable/`,
+  a `HEAD` reading `ref: refs/heads/.invalid`, and `refs/heads` as a regular file that begins "this
+  repository uses the reftable format".
+- **The order git reads one ref in.** `refs/files-backend.c:461` `read_ref_internal`: `lstat` the
+  loose file (`:501`); when it is absent, read packed refs (`:506`); a symbolic link is read as a
+  symbolic ref (`:516`); a directory falls back to packed refs (`:541`).
+- **Case.** On APFS (case-insensitive), with `zeta` a loose ref, `git checkout ZETA` opened
+  `refs/heads/ZETA`, found it, and left `HEAD` at `ref: refs/heads/ZETA`; with `main` only in
+  `packed-refs`, `git checkout MAIN` failed "pathspec 'MAIN' did not match". Opening the one path,
+  as FR-030 does, gives the same answer git does in both cases; listing the directory and comparing
+  names would not.
+- **Sizes.** The largest `packed-refs` under `~/Projects` on 2026-11-16 is 9,425 bytes (this
+  repository's); the next are 6,863, 4,834 and 4,581.
+- **Why not run git.** The graphs review, round 1, finding P1 (on `spec-053-graphs`,
+  `docs/superpowers/plans/2026-11-16-graphs-review-round1.md`): `git status` in a worktree whose
+  `core.fsmonitor` names a script runs that script, and a `.gitattributes` clean filter can run
+  during status. A lookup that started git would run whatever the repository configured.
+
+## R15 Claude Code's commit message forms (D14)
+
+- **The installed CLI.** Claude Code 2.1.325 (`~/.local/share/claude/versions/2.1.325`, read
+  2026-11-16 for its strings) carries both forms in its prompts:
+  `git commit -m "$(cat <<'EOF'`, `Commit message here.`, `EOF`, `)"`, each on its own line, and
+  `git commit -F - <<'EOF'`, `Commit message here.`, `EOF`. It also carries a matcher of its own for
+  the first, applied after `-m` or `--body`:
+  `"\$\(cat <<'EOF'\n(?:(?![ \t]*EOF)[^\n]*\n)*EOF\n[ \t]*\)"`. FR-032's rule that no body line,
+  leading blanks removed, begins with the delimiter is the same rule that matcher uses.
+- **This machine's use.** A script read every Bash call in the transcripts under
+  `~/.claude-work/projects` on 2026-11-16 and printed only the structure of each commit command,
+  never its message text. It matched 118 commits made with a here-document, every one of them
+  `git commit … -F - <<'EOF'` with the closing `EOF` on its own line and the next command after
+  it; none used the substitution form. `~/.claude` holds no transcripts.
+
+## R16 How the shells read the two shapes (D14)
+
+Run on 2026-11-16 with `/bin/zsh` 5.9 and `/bin/bash` and `/bin/sh` (both bash 3.2.57) on macOS,
+each case given to `<shell> -c` in a scratch directory. "Ran" means a marker file the body named
+was created. `printf '<%s>\n'` stood in for `git commit -m`, so the word the command received is
+visible.
+
+| Case | zsh 5.9 | bash 3.2.57 |
+|---|---|---|
+| S1, body `it's a (test) with` a backtick substitution, a `$(…)` and `"quotes"` | one word, the body as written; nothing ran | syntax error, "unexpected EOF while looking for matching `''"; nothing ran |
+| S1 with `<<"EOF"`, body `don't $(touch m)` | the body as written; nothing ran | syntax error; nothing ran |
+| S1, body `)` then `'` | the word `)` and `'` | the word `\n'\nEOF\n)`: the substitution ended at the body's `)`; nothing ran |
+| S1, body `)" ; touch m ; : "` | the body as written; nothing ran | **ran** `touch m`; the word was empty |
+| S1, body `a $x # b ; c \| d & e < f > g { h } ! i * j ~ k, a: b. [c] 100% -- --force` | the body as written | the same word |
+| S1 with `<<EOF` (unquoted), body `x $(touch m)` | ran | ran |
+| `sh <<'EOF'` in place of `cat`, body `touch m` | ran | ran |
+| S1 with `touch m` on the line after `EOF`, inside the substitution | ran | ran |
+| S1 with `; touch m` after `<<'EOF'` on the first line | ran | ran |
+| S1 with an indented `   EOF` before the real `EOF` | the word holds `   EOF`: not a terminator | the same |
+| S2: `cat <<'EOF'`, body `it's a (test) with "quotes" ) ( \` plus a `$(…)` and a backtick substitution, then `echo after` | the body as written, then `after`; nothing ran | the same |
+
+So under bash 3.2.57 the substitution form is read differently from zsh as soon as its body holds a
+quote, a backtick, a parenthesis or a backslash, and in one of those shapes it runs body text. With
+none of `'`, `"`, `` ` ``, `(`, `)` and `\` in the body both shells gave the same word, which is why
+FR-032 requires that for S1. The standard-input form was read alike by both with every character
+tried, which is why S2 has no such rule.
