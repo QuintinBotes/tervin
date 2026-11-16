@@ -115,7 +115,7 @@ export function WorkspaceDirectory() {
           </Button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className={reviewing !== null ? "flex min-h-0 flex-1 flex-col" : "min-h-0 flex-1 overflow-auto"}>
           {reviewing !== null ? (
             <LayoutReview
               path={reviewing}
@@ -958,9 +958,9 @@ function LayoutReview({
       aria-label="Review of a committed layout"
       data-testid="layout-review"
       data-state={reading.state}
-      className="flex min-w-0 flex-col"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <div className={ROW}>
+      <div className={`${ROW} flex-none`}>
         <div className={LINE}>
           <span className={SUBNAME}>Layout</span>
           <Literal text={path} />
@@ -980,6 +980,8 @@ function LayoutReview({
         </div>
       </div>
 
+      {/* Only the panes scroll: Open and Back sit below in a footer that does not. */}
+      <div data-testid="layout-review-scroll" className="min-h-0 flex-1 overflow-auto">
       {reading.state === "reading" && (
         <div className={NOTE}>Reading the layout and asking the host where its directories lead…</div>
       )}
@@ -1011,8 +1013,9 @@ function LayoutReview({
           ))}
         </>
       )}
+      </div>
 
-      <div className="flex min-w-0 items-center gap-3 border-t px-6 py-3">
+      <div data-testid="layout-review-footer" className="flex min-w-0 flex-none items-center gap-3 border-t px-6 py-3">
         <span className="min-w-0 flex-1 text-xs text-muted-foreground">
           {canOpen
             ? "Open asks the host again, and opens these panes only if nothing above has changed. Commands are typed and wait for Return."

@@ -1008,6 +1008,30 @@ describe("Pane layouts in the real window (spec 051)", () => {
     claim((drawn.refused[2] ?? "").includes("U+000F"), `the Ctrl-O command was not shown refused: ${drawn.refused[2]}`);
     claim((drawn.dropped[1] ?? "").includes("program, args, env"), `b's dropped fields were not named: ${drawn.dropped[1]}`);
 
+    // Open stays in view below a long review: 40 copies of a row are added to the list (the
+    // layout on disk keeps its three panes), and Open's rect must still be inside the window.
+    const openRect = await browser.execute(() => {
+      const scroll = document.querySelector<HTMLElement>('[data-testid="layout-review-scroll"]')!;
+      const row = scroll.querySelector('[data-testid="layout-review-pane"]')!;
+      const clones = Array.from({ length: 40 }, () => scroll.appendChild(row.cloneNode(true)) as HTMLElement);
+      const open = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="layout-review-footer"] button')).find(
+        (b) => b.textContent === "Open",
+      )!;
+      const r = open.getBoundingClientRect();
+      const out = {
+        top: r.top,
+        bottom: r.bottom,
+        height: window.innerHeight,
+        scrolls: scroll.scrollHeight > scroll.clientHeight,
+      };
+      for (const c of clones) c.remove();
+      return out;
+    });
+    claim(
+      openRect.scrolls && openRect.top >= 0 && openRect.bottom <= openRect.height,
+      `Open was not in view below a long review: ${JSON.stringify(openRect)}`,
+    );
+
     // Nothing opened, spawned or ran before Open.
     const beforeOpen = await paneIds();
     for (const file of [ran, ctrlO, typed]) claim(!fs.existsSync(file), `${file} exists before Open was pressed`);

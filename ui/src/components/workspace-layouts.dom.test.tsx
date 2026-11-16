@@ -180,6 +180,27 @@ function textOf(region: HTMLElement, testId: string): string[] {
 const ESCAPE_SET = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800\ufffc]|[^\P{Zs}\x20]/u;
 
 describe("a committed layout's review (spec 051, T041)", () => {
+  it("the_open_control_stays_in_view_below_a_long_review", async () => {
+    text = layout(Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, cwd: "" })));
+    const region = await review();
+    expect(rows(region)).toHaveLength(30);
+
+    // jsdom does no layout, so the claim is structural: Open is in a footer that is no
+    // descendant of any scrolling element, and the panes are in one that scrolls.
+    const open = within(region).getByRole("button", { name: "Open" });
+    const footer = open.closest<HTMLElement>('[data-testid="layout-review-footer"]')!;
+    const scroller = region.querySelector<HTMLElement>('[data-testid="layout-review-scroll"]')!;
+    expect(footer).not.toBeNull();
+    expect(scroller.className).toMatch(/\boverflow-auto\b/);
+    expect(scroller.contains(footer)).toBe(false);
+    expect(rows(region).every((row) => scroller.contains(row))).toBe(true);
+    expect(footer.className).toMatch(/\bflex-none\b/);
+    expect(within(footer).getByRole("button", { name: "Back" })).not.toBeNull();
+    for (let el = footer.parentElement; el; el = el.parentElement) {
+      expect(el.className).not.toMatch(/\boverflow-(y-)?(auto|scroll)\b/);
+    }
+  });
+
   it("the_review_screen_lists_every_panes_directory_and_command_before_anything_opens", async () => {
     text = layout([
       { id: "a", name: "Server", cwd: "src", command: "npm test", program: "/usr/bin/touch", env: [["TERVIN_LAYOUT_SENTINEL", "x"]] },
