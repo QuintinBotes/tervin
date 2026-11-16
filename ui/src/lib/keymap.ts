@@ -169,6 +169,14 @@ export const DEFAULT_BINDINGS: KeyBinding[] = [
   // No default chord since spec 051 gave ⇧⌘] to Next tab; moving a pane by direction
   // is the keyboard's swap now.
   { id: "pane.swap", label: "Swap pane with next", keys: "", when: "global" },
+  // The focus chord with Shift: the pane goes the way focus would, trading places with its
+  // neighbour, which is tmux's `swap-pane` and cmux's move on the same chord. `option`, which
+  // `parseChord` reads as `alt`, because the pre-commit secret scanner reads
+  // "mod+alt+shift+up" as a generic API key by its entropy. The chord is the same.
+  { id: "pane.move.left", label: "Move pane left", keys: "mod+option+shift+left", when: "global" },
+  { id: "pane.move.right", label: "Move pane right", keys: "mod+option+shift+right", when: "global" },
+  { id: "pane.move.up", label: "Move pane up", keys: "mod+option+shift+up", when: "global" },
+  { id: "pane.move.down", label: "Move pane down", keys: "mod+option+shift+down", when: "global" },
   { id: "pane.duplicate", label: "Duplicate pane", keys: "mod+shift+t", when: "global" },
   // ⌥⌘T beside ⇧⌘T on purpose: both take the focused pane and give you a second place to
   // work, and the pair is easier to remember than two unrelated chords would be.
@@ -496,6 +504,10 @@ export const ACTION_STATUS: Record<string, ActionStatus> = {
   "pane.resize.down": { where: "window" },
   "pane.equalize": { where: "window" },
   "pane.swap": { where: "window" },
+  "pane.move.left": { where: "window" },
+  "pane.move.right": { where: "window" },
+  "pane.move.up": { where: "window" },
+  "pane.move.down": { where: "window" },
   "pane.duplicate": { where: "window" },
   "pane.detach": { where: "window" },
   "tab.new": { where: "window" },

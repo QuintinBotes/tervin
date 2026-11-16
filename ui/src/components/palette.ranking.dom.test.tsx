@@ -102,6 +102,7 @@ const MEASURED: Record<string, number> = {
   Keyboard: 54.95,
   Layout: 38.48,
   Notebook: 55.48,
+  Panes: 34.82,
   "SSH host": 52.24,
   Show: 31.81,
   Surface: 44.34,

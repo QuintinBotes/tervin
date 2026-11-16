@@ -166,6 +166,7 @@ export const STRINGS = {
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
+  "app.notice.nothingToArrange": "Nothing to arrange: this tab has one pane.",
   // Tervin's words first, so a program's text on the rail never reads as Tervin's own.
   "app.notice.programNotification": "A program in a pane: {text}",
   "app.notice.programNotificationEmpty": "A program in a pane sent a notification.",

@@ -3575,6 +3575,13 @@ export function dispatchAction(
     case "pane.equalize":
       s.equalizeTab();
       return "done";
+    // A swap with the neighbour, consumed at the edge as focus by direction is.
+    case "pane.move.left":
+    case "pane.move.right":
+    case "pane.move.up":
+    case "pane.move.down":
+      s.movePaneToward(action.slice("pane.move.".length) as PaneDirection);
+      return "done";
     case "pane.focus.waiting": {
       const next = nextPaneWantingYou(s);
       // Declined by saying so rather than passed to the shell: ⌥⌘U means nothing to a

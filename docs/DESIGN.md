@@ -362,7 +362,10 @@ Keyboard first:
 the pane on that side of the focused one, found from the tree's fractions rather than from the
 screen, so a pane hidden by a zoom is still somewhere and moving to it ends the zoom. ⌃⌘← ⌃⌘→ ⌃⌘↑
 ⌃⌘↓ move the nearest divider that way by `RESIZE_STEP`, 2% of its split, the step a focused
-divider's own arrow keys take. At the edge of the tab each is consumed and moves nothing. Move tab
+divider's own arrow keys take, and ⌥⇧⌘← ⌥⇧⌘→ ⌥⇧⌘↑ ⌥⇧⌘↓ move the focused pane that way, trading
+places with its neighbour so the layout keeps its shape. At the edge of the tab each is consumed and
+moves nothing. The palette's "Arrange panes" rows put a tab's panes side by side, stacked, in a grid
+or as a main pane and a stack, and every shell in them keeps running. Move tab
 earlier and later are ⌃⇧⌘← and ⌃⇧⌘→: spec 051 gave ⌥⌘ and the arrows to focus, the more frequent act.
 The same spec made ⌘T New tab, where it had been New pane, the same tree change as ⌘D; New pane and
 Swap pane with next keep their rows in the palette and in Settings with no default chord.

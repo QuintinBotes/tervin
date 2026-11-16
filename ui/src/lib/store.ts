@@ -19,11 +19,13 @@ import {
 } from "../design/themes";
 import type { TerminalPalette } from "../design/themes";
 import {
+  arrange,
   closePane as closePaneNode,
   detachPane as detachPaneNode,
   evenSizes,
   leaf,
   listPanes,
+  movePane,
   neighbour,
   nextPane as nextPaneOf,
   paneRects,
@@ -33,6 +35,7 @@ import {
   setDividerPosition,
   splitPane,
   swapPanes,
+  type ArrangePreset,
   type PaneDirection,
   type PaneNode,
   type SplitDirection,
@@ -3241,6 +3244,16 @@ interface WorkspaceActions {
   resizeFocusedToward: (dir: PaneDirection) => void;
   /** Give every split in the active tab equal shares. */
   equalizeTab: () => void;
+  /**
+   * Put the active tab's panes in a preset's shape, keeping every shell. Says so rather
+   * than doing nothing when the tab has one pane.
+   */
+  arrangeTab: (preset: ArrangePreset) => void;
+  /**
+   * Swap the focused pane with its neighbour in a direction; the keyboard goes with it.
+   * Nothing moves at the edge of the tab.
+   */
+  movePaneToward: (dir: PaneDirection) => void;
   swapFocusedPane: () => void;
   /**
    * Move a pane out of its split and into a tab of its own.
@@ -5812,6 +5825,48 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
         tab.id === s.activeTabId && tab.root ? { ...tab, root: evenSizes(tab.root) } : tab,
       ),
     })),
+
+  arrangeTab: (preset) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root) return;
+    if (listPanes(tab.root).length < 2) {
+      s.pushNotice(t("app.notice.nothingToArrange"));
+      return;
+    }
+    // Every pane changes place in the element tree, so every one is marked before the
+    // state change that remounts it, or its teardown would close the shell.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? {
+              ...x,
+              root: arrange(x.root, preset, x.activePaneId ?? ""),
+              // An arrangement is asked for to be seen; a zoom would hide it.
+              zoomedPaneId: null,
+            }
+          : x,
+      ),
+    }));
+  },
+
+  movePaneToward: (dir) => {
+    const s = get();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (!tab?.root || !tab.activePaneId) return;
+    const target = neighbour(paneRects(tab.root), tab.activePaneId, dir);
+    if (!target) return;
+    // A swap rebuilds both components, as `swapFocusedPane` below says.
+    markReshape(tab.root);
+    set((st) => ({
+      tabs: st.tabs.map((x) =>
+        x.id === tab.id && x.root
+          ? { ...x, root: movePane(x.root, tab.activePaneId!, target, "centre") }
+          : x,
+      ),
+    }));
+  },
 
   swapFocusedPane: () => {
     // A swap exchanges two leaves' pane ids, so each of the two components keeps its

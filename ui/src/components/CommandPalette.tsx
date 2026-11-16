@@ -80,7 +80,7 @@ import {
   CommandList,
 } from "./ui/command";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
-import { listPanes } from "../lib/panes";
+import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { t } from "../lib/strings";
 import {
   defaultPaneFields,
@@ -831,6 +831,20 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       hint: chord("inspector.toggle"),
       run: () => s.toggleInspector(),
     });
+    // The presets, from the one table the pane menu reads too. "Panes" rather than the
+    // "Layout" rows below, which are saved arrangements opened beside the tabs: these
+    // rearrange the panes already open, and every shell in them keeps running.
+    for (const preset of ARRANGE_PRESETS) {
+      out.push({
+        id: `arrange.${preset.id}`,
+        label: `Arrange panes: ${preset.label}`,
+        category: "Panes",
+        run: () => {
+          s.setSurface("terminal");
+          s.arrangeTab(preset.id);
+        },
+      });
+    }
     out.push({
       id: "pane.swap",
       label: "Swap pane with next",
