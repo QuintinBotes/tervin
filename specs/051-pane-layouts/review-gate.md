@@ -453,3 +453,16 @@ Round 4 is recorded in `review-round4.md` (ae7b4f6). Answered by the coordinatin
 | E | P3: simultaneous bound failures lack a tie-break for the sentence | The checks keep their fixed order (shape, ids, panes, nodes, depth); the first failing check names the refusal, so round 4's example is refused for its node count | (b)4; T041's build |
 | (names after Open) | Not a finding; left unsettled by round 3's amendment | A committed pane's name or title drawn after Open by the pane header and the tab strip is outside the review's rule. Decided: a committed name or title holding any character of the escape set is not carried into the pane; the pane takes the default name ("Shell"), and the review says which pane and why. The layout is not refused for it. Test: `a_committed_name_holding_an_escaped_character_opens_as_shell_and_the_review_says_so` | plan.md US10; this table |
 
+## Round 5 findings and answers
+
+Round 5 is recorded in `review-round5.md`. Answered by the coordinating session; normative, and these take precedence over round 4's rows A and B where they differ.
+
+Round 5 found a second blank-drawing character (U+FFFC) after round 4 found U+2800. Adding characters one at a time does not converge, so the rule now closes the class for the two strings that decide where a shell starts and what it types:
+
+| # | Finding | Answer |
+|---|---|---|
+| A | CLOSED in round 5 | U+2800 stays in the escape set. |
+| B | P2: `pre-wrap` lets trailing and overflowing spaces hang or collapse visually | Every command and every directory (written and resolved) is drawn with `white-space: break-spaces` inside its isolate. Test at a constrained width (40ch) with round 5's 128-space command: the rendered line box keeps every space's advance, read from the element's client rects in the real window (e2e) and from computed style in jsdom; the jsdom half alone is not claimed as proof of layout. |
+| new | P2: U+FFFC OBJECT REPLACEMENT CHARACTER (So) draws blank in Menlo | Added to the escape set by name. And, closing the class: **every command and every directory, written or resolved, that holds any code point outside U+0020 to U+007E is marked, and the review lists its code points in the order they are typed or used** (the list commands already had since round 3 now covers directories too). So no character outside printable ASCII can reach a command or a directory without being named on the review, whether or not some font draws it blank. Labels (names, titles, ids) keep the escape set only; a label never decides where a shell starts or what it types, and round 4's decision keeps an escaped label out of the pane. Tests: `a_directory_holding_any_character_outside_printable_ascii_lists_its_code_points`, `the_object_replacement_character_is_drawn_as_its_code_point_in_a_directory_and_a_command`. |
+| (U+1D159) | P3 | Covered by the code-point list above. |
+
