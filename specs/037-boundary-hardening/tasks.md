@@ -311,7 +311,10 @@ A name holding a line break is refused at each of these today with no notice. Ea
 *2026-11-16:* Phases 1, 2, 3, 8 and 11 are done. What remains is ordered by the seven reviews in
 plan.md, "The open protected work, grouped for review", by spec 054 for Phase 4, and by the three
 owner questions; each review is local to its own tasks, and none waits on another. The text below
-is kept as it was written on 2026-11-14.
+is kept as it was written on 2026-11-14. *After review round 1:* the five round 2 briefs order
+their own tasks, part by part (T043 to T045 and T110; T048, T049; T111; T062, T063; T072 to T076;
+T081; T082 to T085; T112, T113), and a `[DEFERRED]` task waits on nothing in this spec. Two owner
+items are left, T047 and T026's `CLAUDE.md` half, and neither blocks a task.
 
 - Phase 1 is a record. Phase 2 is the critical path: T017, T018, T020, T021, T023 then T027, T028, T029, then the commits T030 and T031. T024 to T026 and T032 do not wait on the review.
 - T019, T047, T051 and T077 are owner decisions. Each has a default and blocks nothing; an answer that differs from the default is a change to the task that names it.

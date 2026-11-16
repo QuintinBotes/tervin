@@ -185,4 +185,5 @@ lists every commit; this is the summary.
 | US9.4's selectors | Landed (`6af8118`) |
 
 Three owner questions are open (plan.md Q2 to Q4), and the `CLAUDE.md` half of T026. Nothing that
-landed in this pass was run in the real application.
+landed in this pass was run in the real application. *After review round 1: Q2 and Q3 went with the
+parts that asked them (plan.md D1, D4), so Q4 and T026's half are what the owner is asked.*
