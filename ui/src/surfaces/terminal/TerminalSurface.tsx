@@ -62,6 +62,12 @@ const PANE_CHROME: PaneChrome = {
   },
   close: (paneId) => runAction("pane.close", paneId),
   readouts: (paneId) => <Readouts paneId={paneId} />,
+  // Focused first, because a split, a zoom and a detach act on the focused pane, and a
+  // menu opened on a pane is about that pane whichever one has the keyboard.
+  act: (paneId, action) => {
+    useWorkspace.getState().setActivePane(paneId);
+    return runAction(action, paneId);
+  },
 };
 
 export function TerminalSurface(props: TerminalSurfaceProps) {

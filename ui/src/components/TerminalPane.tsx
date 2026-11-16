@@ -76,7 +76,7 @@ import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
 import { programStatusLabel, t } from "../lib/strings";
-import { formatChord } from "../lib/keymap";
+import { DEFAULT_BINDINGS, formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { describeBehind, linesBehind } from "../lib/viewport";
 import {
@@ -123,6 +123,7 @@ import {
   paneAppearance,
   paneHoldsApproval,
   runningInPanes,
+  useKeymap,
   useWorkspace,
   zoomHides,
   type Appearance,
@@ -6909,6 +6910,19 @@ function newSessionClause(command: string): string {
         "above is restored.";
 }
 
+/**
+ * What the pane's menu offers to do to the layout, each through `runAction` and under the
+ * keymap's own label. Only where a Terminal surface handed down its chrome: the quick
+ * window's pane has no tab to split, zoom, move or close in.
+ */
+const PANE_MENU_ACTIONS = [
+  "pane.split.right",
+  "pane.split.down",
+  "pane.zoom",
+  "pane.detach",
+  "pane.close",
+];
+
 function ContextMenu({
   state,
   paneId,
@@ -6921,6 +6935,8 @@ function ContextMenu({
   onClose: () => void;
 }) {
   const s = useWorkspace();
+  const chrome = useContext(PaneChromeContext);
+  const keymap = useKeymap();
   const items: {
     label: string;
     run: () => void;
@@ -7045,6 +7061,18 @@ function ContextMenu({
     { label: "Rename pane", run: () => s.setRenamingPane(paneId) },
     { label: "Clear terminal", run: () => clearPane(paneId) },
   );
+
+  if (chrome) {
+    for (const id of PANE_MENU_ACTIONS) {
+      items.push({
+        label: DEFAULT_BINDINGS.find((b) => b.id === id)!.label,
+        // The chord in force, read here because these rows are in the keymap, unlike Copy
+        // and Paste above. Unbound, the row carries no key cap rather than a stale one.
+        chord: keymap.keysFor(id) ?? undefined,
+        run: () => void chrome.act(paneId, id),
+      });
+    }
+  }
 
   return (
     <div

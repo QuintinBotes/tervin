@@ -1,0 +1,182 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * A pane's own menu offers what its chords do to the layout (spec 051, US5 AS4).
+ *
+ * Right-click a pane and the menu had Copy, Paste, Select all, Search, Rename and Clear,
+ * and nothing that splits, zooms, moves or closes the pane under the pointer. Each of those
+ * is a row now, labelled as the keymap labels it and drawn with the chord in force, and the
+ * row acts on the pane it was opened on, as the header's split button does.
+ *
+ * The whole application is mounted with a real xterm per pane and the PTY boundary stubbed
+ * as `app.panemove.dom.test.tsx` stubs it. The quick terminal is mounted the way
+ * `quick.html` mounts it, with no workspace around it: it has no tab to split into.
+ */
+
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import {
+  installBrowserGaps,
+  mountApp,
+  pressKey,
+  resetWorkspace,
+  setWindowWidth,
+} from "../app.harness";
+import * as api from "../lib/api";
+import { keymapFor } from "../lib/keymap";
+import type { PaneNode } from "../lib/panes";
+import { useWorkspace } from "../lib/store";
+import { paneObservability } from "./TerminalPane";
+
+let spawned = 0;
+
+beforeAll(() => {
+  installBrowserGaps();
+  setWindowWidth(1400);
+  Element.prototype.scrollIntoView = () => {};
+});
+
+beforeEach(() => {
+  resetWorkspace();
+  spawned = 0;
+  vi.spyOn(api, "ptyWrite").mockResolvedValue(undefined);
+  vi.spyOn(api, "ptyResize").mockResolvedValue(undefined);
+  vi.spyOn(api, "ptyClose").mockResolvedValue(undefined);
+  vi.spyOn(api, "uiLog").mockResolvedValue(undefined);
+  vi.spyOn(api, "environment").mockImplementation(
+    async () => ({ home: "/Users/someone" }) as api.ShellEnvironment,
+  );
+  vi.spyOn(api, "ptySpawn").mockImplementation(async () => {
+    spawned += 1;
+    return {
+      pane_id: `backend_${spawned}`,
+      shell: "zsh",
+      integration_installed: true,
+      integration_note: null,
+    } as Awaited<ReturnType<typeof api.ptySpawn>>;
+  });
+});
+
+afterEach(cleanup);
+
+/** Each layout row, the action behind it, and the chord a hand presses for it. */
+const ROWS: [string, string, string, Parameters<typeof pressKey>[2]][] = [
+  ["Split right", "pane.split.right", "d", { meta: true }],
+  ["Split down", "pane.split.down", "d", { meta: true, shift: true }],
+  ["Zoom pane", "pane.zoom", "Enter", { meta: true, shift: true }],
+  ["Detach pane to new tab", "pane.detach", "t", { meta: true, alt: true }],
+  ["Close pane", "pane.close", "w", { meta: true }],
+];
+
+function focusedPane(): string {
+  const s = useWorkspace.getState();
+  return s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId!;
+}
+
+/** `a | b`, each with its shell up, and the keyboard in `b`. */
+async function twoPanes() {
+  const view = await mountApp();
+  const a = focusedPane();
+  await waitFor(() => expect(paneObservability(a)).toEqual({ kind: "observed" }));
+  pressKey(document.body, "d", { meta: true });
+  const b = focusedPane();
+  await waitFor(() => expect(paneObservability(b)).toEqual({ kind: "observed" }));
+  return { view, a, b };
+}
+
+function menuOn(container: HTMLElement, paneId: string): HTMLElement {
+  const surface = container.querySelector(`[data-pane="${paneId}"] .terminal-surface`);
+  if (!surface) throw new Error(`pane ${paneId} has no surface to right-click`);
+  fireEvent.contextMenu(surface, { clientX: 20, clientY: 20 });
+  const menu = document.querySelector<HTMLElement>('[role="menu"]');
+  if (!menu) throw new Error("no menu opened");
+  return menu;
+}
+
+/**
+ * The workspace's layout with the panes named by role, so two runs that made different
+ * pane ids can be compared: `a` and `b` as made, and anything else as "new".
+ */
+function layout(a: string, b: string) {
+  const s = useWorkspace.getState();
+  const name = (id: string | null) => (id === a ? "a" : id === b ? "b" : id ? "new" : null);
+  const shape = (node: PaneNode): string =>
+    node.type === "leaf"
+      ? name(node.paneId)!
+      : `(${node.children.map(shape).join(node.direction === "row" ? " | " : " / ")})`;
+  return s.tabs.map((t) => ({
+    shape: t.root ? shape(t.root) : null,
+    focused: name(t.activePaneId),
+    zoomed: name(t.zoomedPaneId),
+    selected: t.id === s.activeTabId,
+  }));
+}
+
+describe("the pane's menu", () => {
+  it("the_pane_menu_offers_split_zoom_move_and_close_each_with_its_chord", async () => {
+    const { view, a } = await twoPanes();
+    const keymap = keymapFor({});
+
+    const menu = menuOn(view.container, a);
+
+    for (const [label, id] of ROWS) {
+      const row = within(menu).getByRole("menuitem", { name: label });
+      // The chord in force, from the keymap, so a rebind moves what the menu draws.
+      expect(row.querySelector('[data-testid="pane-menu-chord"]')?.textContent, label).toBe(
+        keymap.keysFor(id),
+      );
+    }
+  });
+
+  it("the_menu_draws_the_chord_a_person_bound", async () => {
+    useWorkspace.setState({ keybindings: { "pane.zoom": "mod+shift+z" } });
+    const { view, a } = await twoPanes();
+
+    const row = within(menuOn(view.container, a)).getByRole("menuitem", { name: "Zoom pane" });
+
+    expect(row.querySelector('[data-testid="pane-menu-chord"]')?.textContent).toBe(
+      keymapFor({ "pane.zoom": "mod+shift+z" }).keysFor("pane.zoom"),
+    );
+  });
+
+  it.each(ROWS)("each_pane_menu_row_runs_what_its_chord_runs: %s", async (label, _id, key, mods) => {
+    // The chord, pressed with the keyboard in `b`.
+    let run = await twoPanes();
+    pressKey(document.body, key, mods);
+    const byChord = layout(run.a, run.b);
+    await act(async () => {});
+    cleanup();
+    resetWorkspace();
+
+    // The row, from `b`'s menu while the keyboard is in `a`: it acts on the pane it was
+    // opened on, so the two have to arrive at the same layout.
+    run = await twoPanes();
+    await act(async () => useWorkspace.getState().setActivePane(run.a));
+    fireEvent.click(within(menuOn(run.view.container, run.b)).getByRole("menuitem", { name: label }));
+    const byRow = layout(run.a, run.b);
+
+    expect(byRow).toEqual(byChord);
+    // And something happened, so two runs that both did nothing cannot pass.
+    expect(byChord).not.toEqual([{ shape: "(a | b)", focused: "b", zoomed: null, selected: true }]);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+});
+
+describe("the quick terminal's pane menu", () => {
+  it("the_quick_terminals_pane_menu_offers_none_of_them", async () => {
+    // It has no tab: a split, a zoom or a move would have nowhere to happen, and a row
+    // that did nothing would be a silent disabled control. Its own rows are still there.
+    const { QuickTerminal } = await import("../quick");
+    const view = render(<QuickTerminal />);
+    await waitFor(() => expect(spawned).toBe(1));
+    const surface = view.container.querySelector(".terminal-surface")!;
+
+    fireEvent.contextMenu(surface, { clientX: 20, clientY: 20 });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+
+    expect(within(menu).getByRole("menuitem", { name: "Paste" })).toBeTruthy();
+    for (const [label] of ROWS) {
+      expect(within(menu).queryByRole("menuitem", { name: label }), label).toBeNull();
+    }
+  });
+});
