@@ -240,7 +240,10 @@ command changes in the shell that runs later commands.". It holds for a program 
 under that entry's condition (every form, any option, or any argument, as FR-035 lists them), for
 `set` when `set_keeps_only_control_flow` is false, for an assignment to zsh's `commands`, and,
 after round 5 (its P3 4), for `read` given an operand that holds `[` and for `readonly` in every
-form (FR-035's third list and its second).
+form (FR-035's third list and its second), and, as the coordinating session assigned before round
+6, for `printf` or `print` given `-v` and an operand that holds `[`, for `getopts` given an operand
+that holds `[`, and for an assignment whose name holds `[` (`BASH_CMDS[git]=/tmp/x`, and zsh's
+`commands[git]=` with it).
 `set_keeps_only_control_flow` compares each argument with FR-035's exact strings, or checks it is a
 `-` cluster of `e` and `u`, a `+` cluster of `e`, `u` and `x`, or a `-` cluster of `e` and `u`
 ending in `o` whose next argument is `errexit`, `nounset` or `pipefail`, which it then consumes (the

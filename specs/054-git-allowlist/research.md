@@ -1059,7 +1059,9 @@ or `HOME`, and the line rated is `git push origin`. Read, not observed; it preda
 | `steprunner.ts` (a workflow, a notebook) | submits a sequence listed in full, after the person pressed Run | consented to |
 | a trigger's `run` (`triggers.ts`) | submits one command with nobody at the keyboard, through Tervin Rules; the trigger is the person's own setting, or a project's `.tervin/triggers.toml`, whose run waits for the `.tervin/` panel's answer, recorded over a digest so a changed file is asked again (`block-engine` `trigger.rs`; `SECURITY.md`) | consented to, as fixed text, once |
 | `tervin ctl send-text` without `--submit` | fills; every control character, `\r` and `\n` among them, is refused (`ctl.rs` `send_text`, `fill`) | the person's Return |
-| AppleScript | no `do script` or `write text`; `run workflow` opens `steprunner`'s consent surface (`macos.rs` `scripting`) | consented to |
+| Tervin's own AppleScript interface (separated from the next row after round 6, its P3 note) | what Tervin answers when a script addresses it: no `do script` or `write text`; `run workflow` opens `steprunner`'s consent surface (`macos.rs` `scripting`) | consented to |
+| System Events keystrokes (added after round 6) | a script, run by `osascript` or any process that can send Apple events, has System Events synthesise keyboard input into whichever window has focus, a Tervin pane among them; macOS allows it only to a process the person has given accessibility access. Tervin's scripting interface is not involved and cannot see it | **not covered**; D39. FR-037 names `osascript` on a rated line (D40) |
+| a terminal multiplexer run inside a pane (added after round 6, its P3 note) | the person runs GNU `screen`, or `tmux` without `-CC`, inside a Tervin pane; any same-user process can then `screen -S <session> -X stuff …` or `tmux send-keys …` into it, and the bytes reach the shell screen or tmux runs, which is the one the person types into in that pane. Tervin sees only the multiplexer's output. Read from both programs' manuals, not run | **not covered**; D39. FR-037 names `screen` and `tmux` on a rated line (D40) |
 | Tervin's MCP server | two tools, `tervin_recent_runs` and `tervin_verify_ledger`, both reads (`mcp_server.rs`) | writes nothing to a pane |
 | a `terminal.sendText` key binding (added after round 5, its note on R22) | sends the bytes its author wrote, `\r` included, when the person presses the chord; `parseSendText` refuses any byte the binding's label cannot show (`keymap.ts`; `App.tsx`; `submitToPane` in `TerminalPane.tsx`, whose comment names it beside `steprunner.ts` as the two writes that can submit) | the person's: the authored binding. A binding a same-user process wrote into the person's settings is D39's |
 | `tervin ctl send-text --submit` | see below | **not covered**; D39 after round 5 |
@@ -1136,8 +1138,9 @@ each is a P2 against D39 that revision 8 closes by specifying FR-037. The inline
 already, whatever the code says, and stay asking. The lines whose code is not on the line were Low,
 which is why D39's honesty rests on the lines that name a route and not on what a program does
 (spec.md FR-036). `screen -X stuff` writes into a GNU screen window, which reaches a pane's shell
-only where the person runs screen inside the pane; it is not one of D39's routes and is listed as
-unsettled rather than added. The last row is what a line through one of the routes would carry;
+only where the person runs screen inside the pane; revision 8 listed it as unsettled rather than
+adding it, and the coordinating session added GNU `screen` to FR-037 in every form before round 6,
+for the reason it gave for tmux (R22's row; spec.md FR-037). The last row is what a line through one of the routes would carry;
 D12 makes the third ask in 054, and the first two are #166's.
 
 **Round 5's P3 4: `read` and `readonly` (spec.md FR-035).** Under `zsh -f -c`, `echo on | read
@@ -1148,9 +1151,11 @@ The scratch binary above rated `echo on | read 'options[globsubst]'`, the three 
 Found while checking, and not assigned: zsh's `printf -v 'options[globsubst]' on` and `print -v
 'options[globsubst]' on` each set the option, and `getopts a 'functions[zz]'` defined a function
 `zz` whose body is the option letter; the scratch binary rated `printf -v x y`, both `-v` forms and
-`getopts a 'functions[git]'` Low. They are the same shape as `read` into a special parameter and are
-listed as unsettled (review-gate.md) rather than added, because FR-035's list is the coordinating
-session's.
+`getopts a 'functions[git]'` Low. They are the same shape as `read` into a special parameter.
+Revision 8 listed them as unsettled rather than adding them, because FR-035's list is the
+coordinating session's; it assigned them to FR-035 before round 6, with bash's `BASH_CMDS[…]` and
+`BASH_ALIASES[…]` assignments by the same rule, and revision 9 carries them into FR-035 and T029
+(R24 has their levels at `9645c00`).
 
 ## R24 What revision 9 rests on (D40)
 
@@ -1190,6 +1195,14 @@ quotes or a backslash before the shell looks it up; `SCREEN -v` and `/usr/bin/SC
 macOS's default (`diskutil info /`), so a name in another case reaches the same file by lookup on
 `PATH` and by an explicit path alike; on a case-sensitive volume it would not, and the comparison
 without regard to case only makes a line ask there.
+
+**The rows FR-035 gains after round 6 (spec.md FR-035; tasks.md T029).** The same scratch binary
+rated `printf -v 'options[globsubst]' on`, `print -v 'options[globsubst]' on`,
+`getopts a 'functions[git]'`, `BASH_CMDS[git]=/tmp/x`, `printf -v x y` and `getopts a opt` Low, and
+`BASH_ALIASES[g]=git` and `a[1]=x` High, `execution.unread`, "Runs a command named by `…`, which the
+shell expands and Tervin does not.": the splitter took each for a program word holding `[`, which
+`expand_one` refuses. `BASH_CMDS[git]=/tmp/x` escaped that because `base_name` cut the word at its
+last `/`, leaving `x`. Neither `BASH_*` form was run in a shell: bash 3.2.57 has neither array.
 
 **Read, not run.** ncat's `--sh-exec` runs its text with `/bin/sh -c` and `--exec` runs a program
 directly (round 6, from ncat's guide); `watch` hands its arguments to `sh -c` (procps-ng's manual);

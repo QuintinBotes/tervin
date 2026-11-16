@@ -705,16 +705,20 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `zmodload zsh/stat`, `commands[git]=/tmp/x`, the test's comment naming the reading; and, from
     round 5's P3 4, `readonly x=1`, `readonly x`, `readonly`, `echo on | read 'options[globsubst]'`,
     `echo 'print f' | read 'functions[git]'`, `echo 'print a' | read 'aliases[git]'`,
-    `echo /bin/echo | read 'commands[git]'` and `read 'x[1]'`.
-    `setopt globsubst; git status` asks with FR-035's reason and FR-009's. Each was Low at
-    `9645c00` (research R20, R21).
+    `echo /bin/echo | read 'commands[git]'` and `read 'x[1]'`; and, assigned by the coordinating
+    session before round 6 and carried here after round 6 (its P3 4), `printf -v 'options[globsubst]' on`,
+    `print -v 'options[globsubst]' on`, `getopts a 'functions[git]'`, `BASH_CMDS[git]=/tmp/x`,
+    `BASH_ALIASES[g]=git` and `a[1]=x`, the comment naming the rule (an operand, or an assignment's
+    name, holding `[`). `setopt globsubst; git status` asks with FR-035's reason and FR-009's. Each
+    was Low at `9645c00` (research R20, R21, R23, R24) but `BASH_ALIASES[g]=git` and `a[1]=x`, which
+    asked already as a program word holding `[` (R24).
   - `set_keeps_only_its_control_flow_options_low` (FR-035): `set`, `set -e`, `set -u`, `set -eu`,
     `set -ue`, `set +e`, `set +x`, `set +eux`, `set -o errexit`, `set +o errexit`,
     `set -o nounset`, `set -o pipefail`, `set +o pipefail`, `set +o xtrace`, `set -e -o pipefail`,
     `set -e; npm test`, and the relief accepted after revision 6, `set -euo pipefail`,
     `set -ueo pipefail`, `set -eo pipefail`, `set -uo nounset`, `set -euo errexit` and
-    `set -euo pipefail; npm test`, stay Low; `unalias g`, `unset -f f`, `alias`, `hash`, `read x` and
-    `read -r line` keep today's level.
+    `set -euo pipefail; npm test`, stay Low; `unalias g`, `unset -f f`, `alias`, `hash`, `read x`,
+    `read -r line`, `printf -v x y`, `print -v x y` and `getopts a opt` keep today's level.
   - `every_state_builtin_is_a_builtin_of_zsh_or_bash`: every entry of `STATE_BUILTINS` is in T003's
     captured shell fixtures (plan.md Design 2).
   - `the_set_forms_kept_low_change_only_the_options_they_name`, in
