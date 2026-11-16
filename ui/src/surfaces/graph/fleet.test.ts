@@ -330,6 +330,23 @@ describe("which Task a Thread is under", () => {
     expect(fleet.clusters).toEqual([{ id: "task_one", label: "T-14" }]);
   });
 
+  it("a_cluster_is_labelled_with_the_tasks_key_from_the_sealed_run", () => {
+    // Spec 010 T032, in Trace: the box is the Task the sealed Run names, labelled with its key,
+    // and its tool calls stand in it with their agent.
+    const fleet = deriveFleet({
+      ...NONE,
+      view: "trace",
+      threads: [thread({ events: [requested("t1", "cargo test")] })],
+      tasks: [task({ key: "T-14", thread_id: null })],
+      runs: [sealedRun({ thread_id: "thr_one", task_id: "task_one" })],
+    });
+    expect(fleet.clusters).toEqual([{ id: "task_one", label: "T-14" }]);
+    expect(fleet.nodes.map((node) => [node.id, node.cluster])).toEqual([
+      ["thr_one", "task_one"],
+      ["thr_one:tool:t1", "task_one"],
+    ]);
+  });
+
   it("a_thread_started_from_the_composer_has_no_task_and_no_cluster", () => {
     const fleet = deriveFleet({
       ...NONE,

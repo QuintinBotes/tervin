@@ -348,6 +348,39 @@ describe("the graph", () => {
     }
   });
 
+  it("a_thread_with_no_task_stands_in_its_own_column_with_no_box", () => {
+    // Spec 010 T032. One Thread under a Task and one started from the composer: one box, and
+    // nothing of the second Thread's column inside it.
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "a", tag: "CC", caption: "under T-14", state: "idle", thread: "a", cluster: "task" },
+          { id: "a:tool", tag: "cargo", caption: "under T-14", state: "done", thread: "a", kind: "tool", cluster: "task", at: 1 },
+          { id: "b", tag: "CC", caption: "composer", state: "idle", thread: "b" },
+          { id: "b:tool", tag: "pnpm", caption: "composer", state: "done", thread: "b", kind: "tool", at: 1 },
+        ]}
+        edges={[]}
+        clusters={[{ id: "task", label: "T-14" }]}
+        onNodeClick={() => {}}
+      />,
+    );
+    const boxes = [...container.querySelectorAll('[data-slot="graph-cluster"]')];
+    expect(boxes).toHaveLength(1);
+    const left = Number(boxes[0]!.getAttribute("x"));
+    const right = left + Number(boxes[0]!.getAttribute("width"));
+    const x = (caption: string) =>
+      [...container.querySelectorAll('[data-slot="graph-node"]')]
+        .filter((el) => el.querySelector('[data-slot="graph-caption"]')!.textContent === caption)
+        .map((el) => el.querySelector('[data-slot="graph-node-tag"]')!)
+        .map((tag) => Number(tag.getAttribute("x")));
+    // The tool rectangle is the widest body drawn, so the box is measured against its edges.
+    for (const at of x("under T-14")) expect(at - 39 >= left && at + 39 <= right).toBe(true);
+    expect(x("under T-14")).toHaveLength(2);
+    for (const at of x("composer")) expect(at - 39 > right).toBe(true);
+    expect(container.querySelector('[data-slot="graph-cluster-label"]')!.textContent).toBe("T-14");
+  });
+
   it("records_the_threshold_the_canvas_path_is_measured_against_in_phase_five", () => {
     // Written down rather than switched on. Nobody has run this at 200 nodes, so a renderer
     // that changed at the number would be a claim about performance nobody has measured;
