@@ -4778,7 +4778,12 @@ pub async fn thread_start(
     app: AppHandle,
     request: ThreadStartRequest,
 ) -> Result<ThreadStartResponse> {
-    let resolved = resolve_launch(&state, request.profile_id.as_deref())?;
+    let resolved = resolve_launch(
+        &state,
+        request.profile_id.as_deref(),
+        request.model.as_deref(),
+        request.effort.as_deref(),
+    )?;
     let prompt = Some(request.prompt.clone());
     launch_thread(state.inner(), &app, resolved, request, prompt, false).await
 }
@@ -4790,7 +4795,16 @@ pub struct ResolvedLaunch {
     pub runtime: Arc<dyn agent_runtime::runtime::AgentRuntime>,
 }
 
-pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<ResolvedLaunch> {
+/// `model` and `effort` are the request's, and are checked as [`launch_thread`] will send them:
+/// a blank model is the profile's own, a blank effort is none. A model or effort the runtime
+/// does not offer is refused here, by the rule the Board's launch reads, rather than reaching
+/// the runtime's argv. The window filters the same way; this is the check that holds.
+pub(crate) fn resolve_launch(
+    state: &AppState,
+    profile_id: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Result<ResolvedLaunch> {
     let profile = state
         .profile(profile_id)
         .ok_or_else(|| CommandError::new("no_profile", "No agent profile is configured."))?;
@@ -4833,6 +4847,18 @@ pub(crate) fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Resu
                 ),
             )
         })?;
+
+    let model = model
+        .filter(|m| !m.trim().is_empty())
+        .or(profile.model.as_deref());
+    let effort = effort.filter(|e| !e.trim().is_empty());
+    if let Some(refusal) =
+        runtime
+            .launch_options()
+            .choice_refusal(profile.model.as_deref(), model, effort)
+    {
+        return Err(CommandError::new("launch_unmet", refusal));
+    }
 
     Ok(ResolvedLaunch { profile, runtime })
 }
@@ -5498,7 +5524,12 @@ where
             permission_mode,
             share_worktree,
         } => {
-            let resolved = resolve_launch(state, profile_id.as_deref())?;
+            let resolved = resolve_launch(
+                state,
+                profile_id.as_deref(),
+                model.as_deref(),
+                effort.as_deref(),
+            )?;
             Ready::Launch(
                 resolved,
                 Box::new(ThreadStartRequest {
