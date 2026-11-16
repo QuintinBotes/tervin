@@ -3,7 +3,9 @@
 **Feature**: [spec.md](spec.md) | **Gate**: [review-gate.md](review-gate.md) | **Written**:
 2026-11-15, after round 1 of the wave 1 review | **Status**: decided by the owner on 2026-11-16;
 round 2 of the review returned NO-GO the same day; the owner decided A2's locality contract, T002
-and T003, and A1 and A3 are completed below for round 3
+and T003, and A1 and A3 are completed below for round 3; round 3 returned NO-GO, and A1's
+cancellation and restart ends, A2's resolution and the T002 and T003 designs are completed below
+for round 4, the owner's choices unchanged
 
 **Tree read**: `5fc74f1` on `wave-1-review-gates`. Every `file:line` below was read there.
 
@@ -90,6 +92,11 @@ also fixed an order (tasks.md,
 "Dependencies"): T048, T050 and T051 land before the change that enables T019, and T020 and T032
 land in that change's commit, so no tree that compiles offers a container launch whose
 termination, destination or recorded tier the code does not yet hold.
+
+**After round 3**, the same tasks wait on round 4's GO on the completions below: A1's parts 6 and
+7 (the guard owns the client; a durable record and a quarantine), A2's resolution (docker answers
+which selector wins; both set is refused), and the T002 and T003 corrections (the native runtime
+id; every mount checked; the preview's wording).
 
 ## A1. Who owns a container's life
 
@@ -273,6 +280,8 @@ left for the host to consult. Five parts complete the design.
    Thread is not registered (the verdict paths at `work.rs:1385`, `:1447` and `:1465`) refuse for
    that thread with the container's sentence. The entries cross IPC in `IsolationStatus` as
    `unconfirmed`, so Settings names each one (`review-gate.md` item 1).
+   (**Superseded after round 3 by part 6 below**, which keeps the guard and gives it the client's
+   end as well: the paragraph that follows is kept for the record.)
    A launch future dropped after its client was spawned (cancelled, or unwound by a panic) cannot
    await a removal. From the spawn until the session is handed over, the identity is held by a
    guard; if the guard is dropped without being handed over, its `Drop` starts a thread of its own
@@ -290,12 +299,145 @@ left for the host to consult. Five parts complete the design.
    observation, so Stop and the three verdict stops wait on the container as well as the client,
    and Option 1's Stop wording stands. The disconnected event's detail names the docker client and
    what removal found.
-5. **After a restart.** The reaper's map is memory. What is durable is the Task's claim, the
+5. **After a restart.** (**Superseded after round 3 by part 7 below**: it rested on the startup
+   sweep finding the container on the current default socket, and round 3 showed both ways that
+   fails. Kept for the record.) The reaper's map is memory. What is durable is the Task's claim, the
    worktree, the Ledger row, and the container's own labels (`org.tervin.thread` and
    `org.tervin.pid`, whose process is gone). The startup sweep removes the container, or, when it
    cannot, adds an entry for it to the reaper's map, so the release paths keep refusing for that
    thread. A container the sweep removed leaves a Task holding a claim with no live Thread, which
    the existing paths for such a Task release as they do today.
+
+### A1 completed after round 3: who stops the client, and what survives a restart
+
+Round 3 (`docs/superpowers/plans/2026-11-16-wave1-review-round3.md`) kept the owner's choice, that
+the session owns its container, and found two ends still undefined, both P1: a dropped launch
+whose guard removed the container while the docker client could still create it, and a restart
+whose recovery depended on finding the container on whatever socket is the default after the
+restart. Parts 6 and 7 replace the guard paragraph of part 3 and the whole of part 5; parts 1, 2
+and 4, and the rest of part 3, stand.
+
+6. **A dropped launch hands the client and the container to the reaper, which stops the client
+   first.** Round 3's input: the app-server's `open` spawns docker, moves the child into its
+   reaper task, keeps the stop sender in `Shared.stop` (`app_server.rs:549-596`), and waits for
+   `initialize`; the launch future is dropped before docker has created the container. Part 3's
+   guard owned only the container's identity, so its removal ran first, `rm` and `inspect` saw no
+   container, and the client, which nothing had stopped (its spawned tasks keep `Shared` and the
+   child alive), created the container afterwards. Now:
+   - **The guard owns the client's end as well as the container's identity.** Every adapter makes
+     the same two handles where it spawns a client: the stop sender its reaper task obeys and the
+     `Reaped` observation that task publishes (`runtime.rs:124-127`; ACP `acp/mod.rs:406-407`,
+     Claude `claude/mod.rs:642-643`, the app-server `app_server.rs:549-550`, Codex exec per turn
+     `codex/runtime.rs:710`). For a container launch, from the spawn until the session is handed
+     over, `LaunchGuard { container: ContainerIdentity, stop: oneshot::Sender<()>, reaped: Reaped
+     }` holds the stop sender, and nothing else does. The adapter's own failure paths before
+     hand-over go through the guard (`guard.abort().await`: stop, wait for `reaped`, remove,
+     confirm, returning the original error or `ContainerUnconfirmed` as part 1 says); hand-over
+     moves the sender into the session (for the app-server, into `Shared.stop`, where `:596` puts
+     it today) and disarms the guard.
+   - **Dropped without hand-over, the guard gives both to the reaper.** `Drop` cannot await, so it
+     pushes `{ container, stop, reaped }` onto `isolation::abandoned`, a process-wide list in
+     `agent-runtime` with a `Notify`, and returns. The `ContainerReaper` on `AppState` is
+     constructed at startup, lives as long as the process, waits on that `Notify`, and takes each
+     entry into its own map, which owns it from then on. Between the push and the take the entry
+     sits in a `static`, and it is lost only if the process ends, which part 7's record covers.
+   - **The reaper stops the client, waits for it, and only then removes.** It sends on the stop
+     sender (the adapter's reaper task then waits `SHUTDOWN_GRACE` and kills, as for any Stop,
+     `app_server.rs:553-569`), waits for `reaped` to publish, and only after that calls
+     `isolation::remove` on the pinned socket with the daemon `ID` check (A2). It records success
+     only when `reaped` published and `docker container inspect <name>` on that socket answered
+     that no such container exists. Anything else keeps the entry, retried every `REMOVE_RETRY`
+     and listed in `IsolationStatus.unconfirmed`.
+   - **What reaping the client settles, and what it does not.** A reaped client sends nothing
+     more. A `create` it sent before it died can still complete at the daemon after `inspect`
+     answered. The CLI's `run` is create, then start, both sent by the client, start only after
+     create has answered (docker's description of `run`, not observed by a test here), so a
+     container made that way is created and never started: it runs nothing and writes nothing. The
+     confirmation therefore means "no container by that name when `inspect` answered", and the
+     startup sweep (labels, a dead `org.tervin.pid`, the created time before that pid's start)
+     removes such a straggler the next time Tervin starts. This is said rather than claimed away.
+7. **A durable record, and a quarantine that does not depend on finding the container.** Round
+   3's input: a containerised Task reaches Review with its container running; Tervin crashes;
+   before the restart the default context moves from socket A to socket B; the sweep lists B,
+   finds nothing and adds no entry; and Approve, seeing neither a registered session nor an entry
+   (`work.rs:1372` reads an absent registration as no session to stop), retires a checkout still
+   mounted by the container on A. Listing A failing gives the same result. Now:
+   - **A record is written before a container launch starts.** `attempt_launch`, after it created
+     the worktree and before it calls `start` (which spawns the client), writes
+     `config_dir()/containers/<task-id>.<thread-id>.toml` (the directory created with mode 0700
+     when absent, because a record names paths) with `paths::write_private`, then syncs
+     the directory, because `write_private` syncs the file and not the rename. The record holds
+     the container's name, the pinned socket, the daemon `ID`, the Task id, the thread id, the
+     worktree path, the branch, the allocated port, Tervin's own process id and the time it was
+     written. If the write or the sync fails, nothing is spawned and the launch fails as an
+     ordinary failure, for which no container can exist.
+   - **It is removed only after a confirmed cleanup**: by Stop or a verdict after
+     `shutdown_and_wait` returned `Ok` (client reaped and container confirmed gone, part 4); by
+     `attempt_launch`'s ordinary failure branch, which an adapter's error reaches only after
+     removal was observed (part 1); and by the reaper when it confirms an entry. Each removes the
+     record before it releases a claim or retires a checkout. A record that cannot be removed is
+     handed to the reaper as unconfirmed, and nothing is released.
+   - **One file per launch, because builds share the directory.** Several builds of Tervin on
+     this machine use the same `config_dir()` and the same board. One shared file written whole
+     would let one build's write drop another build's record; a file per launch has one writer and
+     is removed by its own cleanup. A `write_private` temporary file left by a crash is not a
+     record: the launch spawns nothing until the rename has returned, so a temporary file means
+     nothing was started.
+   - **Every record is read before any release path can run, and again by each release path.**
+     `AppState`'s construction lists and reads the directory and gives the reaper every record
+     before the window can invoke a command. Then, at the moment it runs, each path that records a
+     verdict that releases (approve; send back when it releases the claim, `store.rs:2489`;
+     reject), deletes a Task, releases a launch claim (`release_task_launch`, `store.rs:1765`) or
+     retires a checkout (`remove_thread_worktree`, `work.rs:1604`, which every retirement in
+     `tervin-app` calls: `commands.rs:4019`, `:4099`; `work.rs:1639`, `:4027`) reads the records
+     naming that Task, so a record another build wrote after this one started is seen. A path
+     whose own first step stops a session registered here (`work.rs:1385`, `:1520`) deletes the
+     record after `shutdown_and_wait` returned `Ok` and then checks. Every other path refuses,
+     before it writes anything, while a record names the Task: "Container <name>, started for this
+     Task through <socket>, has not been confirmed removed: <why>. Its worktree, branch and launch
+     claim are kept until it is; Tervin retries every 60 s. The record is <path>." This is the
+     quarantine: no approve, no checkout retirement, no claim release.
+   - **Unreadable is a quarantine, never a release.** A record that cannot be read (permissions,
+     malformed TOML, a missing field, larger than `RECORD_LIMIT`, or a Task id inside that differs
+     from its file name) quarantines the Task its file name names, and Settings names the file and
+     the reason. A file in the directory whose name is neither `<task-id>.<thread-id>.toml` nor a
+     `write_private` temporary file, or a directory that exists and cannot be listed, quarantines
+     every Task holding a launch claim, said with the path: Tervin never writes such a name, so
+     whose it is cannot be told, and releasing anything would be a guess. `RECORD_LIMIT` is 4 KiB:
+     the longest field is the worktree path, at most `PATH_MAX` (1024 bytes on macOS), the socket
+     path is at most 104 (`sun_path`), and the rest are two ids, a name, a daemon `ID`, a port and
+     a time.
+   - **How many there can be.** At most one per Task holding a launch claim: a record is written
+     only after `claim_task_launch` succeeded, and it refuses a second launch of a claimed Task
+     (`store.rs:1708`). The directory is bounded by the board's claims, across every build sharing
+     it.
+   - **Cleanup goes to the recorded socket, never today's default.** The reaper retries each record
+     whose owner is gone (its process id names no running process, or one started after the record
+     was written: the sweep's own rule) on the socket in the record, against the daemon `ID` in
+     the record. A socket that is not there, a daemon with another `ID`, or a call that fails
+     leaves the record and the quarantine and says which, in Settings and in the refusal; nothing
+     is concluded from the current default socket. A record whose owner is alive belongs to that
+     build, which is cleaning it up; this build keeps the quarantine and does not touch it.
+   - **Found while answering: a client that outlived a crash is stopped before removal.** The
+     docker client is Tervin's child, and a crash does not kill it: it can be part-way through
+     create and start when the restarted Tervin removes the container, and then start a container
+     after removal was confirmed. Part 6 stops a live client through its handles; a crashed
+     Tervin's client has none left. So for a record whose owner is gone, before removing, the
+     reaper lists processes (`ps -axww -o pid=,command=`, through `run_briefly_bounded` with
+     `REMOVE_LIMIT` and `PS_OUTPUT_LIMIT`, 8 MiB, enough for a process table of several thousand
+     long command lines) and finds each process whose command line carries `--name <container
+     name>`, which only that launch's client was given (`wrap` writes it; the name holds the
+     thread id's 32 hex characters). It sends each one `SIGKILL` and lists again until none
+     remains. A listing that fails or exceeds its cap is "could not check" and leaves the record.
+     Only then does it remove and confirm, and part 6's note on a created straggler applies.
+   - **When the recorded docker is gone for good.** A record whose socket will never answer again
+     (that docker was uninstalled) keeps its Task quarantined, because no cleanup can be
+     confirmed. The sentence names the record's path; the person can check with `docker --host
+     <socket> ps -a` where that still works and delete the record by hand, which is their decision.
+     No command releases it.
+   - **The startup sweep stays**, as a second net and for the two short containers, which have no
+     record because the function that started each removes it inside its own deadline. It reads
+     only the current default socket and claims nothing about any other.
 
 ## A2. Which docker every call talks to
 
@@ -349,7 +491,9 @@ wording is "docker's default endpoint is not a local socket (<scheme>)" ("A2 as 
   detected.) OrbStack and Docker Desktop both serve a
   local socket, so this machine loses nothing it uses today. One more `docker info` per launch and
   per removal. Not verified: what the CLI does with `--host` while `DOCKER_CONTEXT` is set; the
-  environment removal is the primary control for that reason.
+  environment removal is the primary control for that reason. (**Observed after round 3**, docker
+  29.8.2 on this machine: `--host` wins over both the current context and `DOCKER_CONTEXT` in the
+  environment; "A2 as decided" has the commands.)
 - **Gain**: a credential forwarded into a container reaches a daemon on this machine only, so
   SECURITY.md's enumeration of where Tervin's process reaches the network needs no new row.
   **Corrected after round 2: this gain is not established.** A `unix://` endpoint is a socket on
@@ -382,8 +526,11 @@ daemon's `ID` before a launch and before a removal.
 ### Recommendation
 
 **Option 1.** It is the only option under which "the container ran where the preview said" and
-"the container was removed" are both checkable, and it keeps every forwarded credential on this
-machine.
+"the container was removed" are both checkable. (**Superseded after round 2, and corrected here
+after round 3, which found it still standing**: this sentence went on to say that Option 1 "keeps
+every forwarded credential on this machine". It does not: a socket on this machine can forward to
+another machine's daemon, and the decided contract, "A2 as decided" below, claims a local socket
+and nothing about where its daemon runs.)
 
 ### Question for the owner
 
@@ -417,7 +564,37 @@ is:
   named `unix:///Users/<user>/.orbstack/run/docker.sock` (absent at that moment too, with OrbStack
   not running). Read instead as the CLI's compiled-in `unix:///var/run/docker.sock` whatever the
   context says, the pin would leave both tiers unmet on this machine whenever OrbStack does not
-  create that link, which nothing here has checked.
+  create that link, which nothing here has checked. (**Round 3** accepted the environment and
+  context reading as the one the rest of the design is consistent with, and found its order
+  wrong; the next bullet replaces the order.)
+- **Corrected after round 3: docker answers which selector wins, and both set is refused.** Round 3
+  pointed out that Docker's CLI reference says `DOCKER_CONTEXT` overrides `DOCKER_HOST`
+  (<https://docs.docker.com/reference/cli/docker/#environment-variables>), while the bullet above
+  takes `DOCKER_HOST` first; its input was `DOCKER_CONTEXT=orbstack` with
+  `DOCKER_HOST=unix:///tmp/other.sock`. The installed CLI does the opposite of its documentation.
+  Observed on this machine on 2026-11-16, docker 29.8.2 under OrbStack, with
+  `DOCKER_HOST=unix:///tmp/tervin-probe-nonexistent.sock` and `DOCKER_CONTEXT=orbstack` both set:
+  `docker context show` printed `default`; `docker context inspect --format '{{.Name}}
+  {{.Endpoints.docker.Host}}'` printed `default unix:///tmp/tervin-probe-nonexistent.sock`; and
+  `docker info` tried to connect to `/tmp/tervin-probe-nonexistent.sock`. With one of them alone,
+  or neither, the CLI and its documentation agree: `DOCKER_HOST` alone gave its socket,
+  `DOCKER_CONTEXT=default` alone gave `unix:///var/run/docker.sock`, and neither gave the current
+  context's, `orbstack`'s. Also observed: `--host <socket>` wins over the current context and over
+  `DOCKER_CONTEXT` in the environment. The resolution is therefore:
+  1. When `DOCKER_HOST` and `DOCKER_CONTEXT` are both set and non-empty in Tervin's environment,
+     both tiers are unmet with "DOCKER_HOST and DOCKER_CONTEXT are both set in Tervin's environment,
+     and docker's documentation and docker <client version> disagree about which one it uses; unset
+     one". Tervin picks neither, because each choice contradicts one of the two, and a person who
+     set both cannot be presumed to mean either. No docker command is run for the resolution.
+  2. Otherwise Tervin asks the CLI: `docker context inspect --format '{{.Endpoints.docker.Host}}'`
+     with no context name, under Tervin's own environment, which is the endpoint the CLI itself
+     resolves from `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG` and the current context. Tervin
+     no longer re-implements docker's order. A CLI that refuses `context inspect` without a name, or
+     a `DOCKER_CONTEXT` naming a context that does not exist (observed: an error naming it), fails
+     the call, and both tiers say docker's destination could not be checked, never a guess.
+  The rest is unchanged: only a `unix://` endpoint is accepted, the socket is checked to exist,
+  and it is pinned, and the pinned calls still remove the four variables as defence although
+  `--host` already wins over them.
 - **Any other socket a profile names is refused.** A container launch refuses a profile whose
   `env` holds any `DOCKER_` name (T048, `review-gate.md` item 3), which is how a profile would name
   another socket or host, and nothing else in a profile reaches the client's destination.
@@ -546,14 +723,23 @@ Plan from them (P1, 008-35). The owner decided both on 2026-11-16.
 Claude in a container has been observed asking for permission through Tervin; other agents may use
 containers.
 
-- *Which profiles.* A profile is a Claude profile when its runtime is `claude` (the Claude Code
-  adapter) or `claude-code-acp` (Claude Code through its ACP bridge, `acp/mod.rs:150`), or when the
-  agent its Plan would name (the file name of `profile.binary`) is `claude` or `claude-code-acp`.
-  The ACP bridge is included because the decision is about observing Claude itself ask, and no
-  Claude has been observed asking from a container by either route; the ACP gate was observed in a
-  container with a test peer only (T023). This is the narrower reading, said so, and the owner can
-  widen it. What cannot be decided: a wrapper with another name that runs Claude is not
-  recognised.
+- *Which profiles.* A profile is a Claude profile when its runtime is `claude-code` (the Claude
+  Code adapter's own id, `RUNTIME_ID` at `claude/mod.rs:60`, which the default profile uses,
+  `profile.rs:153`) or `claude-code-acp` (Claude Code through its ACP bridge, `acp/mod.rs:150`),
+  whatever its binary is named, or when the agent its Plan would name (the file name of
+  `profile.binary`) is `claude` or `claude-code-acp`. **Corrected after round 3**: this bullet
+  said runtime `claude`, which no adapter is called; round 3's profile, `id = "work"`, `runtime_id
+  = "claude-code"`, `binary = "/opt/agents/claude-work"`, matched neither test and reached the
+  native adapter's container branch. The test is one function beside the adapters,
+  `agent_runtime::isolation::container_hold(runtime_id: &str, binary: &str) -> Option<&'static
+  str>`, which reads `claude::RUNTIME_ID` itself and the bridge's id from one constant that its
+  registration at `acp/mod.rs:150` also reads, so `tervin-app` holds no second spelling of either
+  and renaming one is a change in one place. The host calls it at preview and at submit. The ACP
+  bridge is included because the decision is about observing Claude itself ask, and no Claude has
+  been observed asking from a container by either route; the ACP gate was observed in a container
+  with a test peer only (T023). This is the narrower reading, said so, and the owner can widen it.
+  What cannot be decided: under any other runtime, a wrapper with another name that runs Claude is
+  not recognised.
 - *What a person sees.* `preview_launch` gives both container segments of a Claude profile the
   `unmet` "Container is not offered for Claude Code until a Claude in a container has been
   observed asking for permission through Tervin. Use a profile for another agent, or launch in a
@@ -578,6 +764,31 @@ containers.
   ancestor of it, which includes `/`; `~/.claude` or anything under it; a directory `widens_reach`
   names (a socket, `~/.ssh` or under it); and a shared directory. Each check runs on the canonical
   path, and the prefix checks on the written path as well, so a link cannot carry a path past them.
+- *Every mount, not only the config directory's* (**corrected after round 3**). Round 3's input: a
+  non-Claude profile whose saved extra mounts bind `/Users/owner/.claude` to `/home/agent/.claude`.
+  Extra mounts were checked only by `widens_reach`, so "no Plan mounts a config directory" did not
+  hold. Now every mount in a Plan (the worktree mount, each extra mount, and after T002 lifts the
+  config-directory mount) is refused at preview, and again when `attempt_launch` re-canonicalises
+  the sources at submit, when its source equals, lies under, or is an ancestor of a *recognised
+  config location*. The list is closed: `~/.claude`; `~/.claude.json`, Claude Code's own store
+  (`instructions.rs:630` reads it as that); and every directory a profile in `agents.toml` names by
+  a variable on the list above (for the config-directory mount itself, its own profile's directory
+  is the one being mounted and is checked by the rules above instead). An ancestor is refused
+  because it contains the location: the home directory and `/` contain `~/.claude`. Comparison is
+  by path components (so `~/.claude-other` is not under `~/.claude`), on the canonical source
+  against canonical locations (each canonicalised through its longest existing ancestor, so a
+  location that does not exist yet is still where it would be), and on the written spelling as
+  well, so a link cannot carry a path past it. A link inside a mounted directory that points at
+  `~/.claude` is resolved inside the container, against the container's own filesystem, where
+  nothing outside the mount set exists; checking the mount set's sources is therefore the whole
+  check. Not seen: a hard link to a file inside `~/.claude` placed in a mounted directory, because
+  nothing walks a mount's contents. This changes one earlier answer, said here: an extra mount of
+  the home directory or an ancestor was named as widening reach and allowed (`review-gate.md` item
+  2); it is now refused, because it contains `~/.claude`. A socket and `~/.ssh` stay named and not
+  refused, as round 1 agreed. Other agents' own directories (`~/.codex`, `~/.gemini`) are not on
+  the list: T003 was decided about Claude's, and adding one is a change with its own review; a
+  mount of one is the person's explicit choice and is listed in the preview with its path, as
+  every mount is.
 - *How "shared" is decided.* From what Tervin can read, a directory is shared when any of these
   holds: it is not owned by the uid Tervin runs as; its mode grants any permission to group or
   other (`mode & 0o077 != 0`); or another profile in `agents.toml` names the same canonical
@@ -585,10 +796,13 @@ containers.
 - *What cannot be decided, said in the preview.* Access control lists are not read, so an ACL
   entry granting another account access is not seen; whether another program on this machine, a
   synced folder or a network volume also uses the directory is not visible; and whether the sign-in
-  inside it belongs to the person is opaque. The preview's line reads "Mounted read-write:
-  <dir>, which <profile> names as its config directory. Tervin checked that it is yours, closed to
-  other accounts and named by no other profile; it cannot tell whether another program or a synced
-  folder also uses it."
+  inside it belongs to the person is opaque. The preview's line reads (**corrected after round 3**,
+  which found "closed to other accounts" stronger than a check that does not read ACLs; its input
+  was an owner-owned mode-0700 directory with an ACL granting another account read and search):
+  "Mounted read-write: <dir>, which <profile> names as its config directory. Tervin checked its
+  owner and its mode bits: you own it, and it grants nothing to group or others; and no other
+  profile names it. Access control lists were not read, so an ACL giving another account access is
+  not seen, and Tervin cannot tell whether another program or a synced folder also uses it."
 
 ## The owner decisions this file does not touch
 

@@ -276,6 +276,36 @@ the three decided designs, and the owner then decided A2's locality contract, T0
    land in one commit; 007's catalogue check and this Plan check both stay in `attempt_launch`,
    with a combined test in whichever lands second.
 
+### Round 3 amendments (2026-11-16)
+
+Round 3 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round3.md`), including the
+decided and completed designs, and kept the owner's choices. `review-gate.md`'s "Round 3 findings
+and answers" maps each finding to one of these:
+
+1. **The guard owns the docker client as well as the container** (A1 part 6). Until hand-over the
+   launch guard holds the client's stop sender and its `Reaped` observation; dropped, it hands
+   both and the container's identity to the reaper on `AppState`, which stops the client, waits
+   for it to be reaped, then removes the container on the pinned socket, and records success only
+   when both were observed.
+2. **A durable record and a quarantine** (A1 part 7). One record per container launch in
+   `config_dir()/containers/`, written before the client is spawned and removed only after a
+   confirmed cleanup; read before any release path can run and by each release path when it runs;
+   a recorded Task is not approved, its checkout not retired and its claim not released until
+   removal is confirmed on the recorded socket. Unreadable records quarantine; a client that
+   outlived a crash is found by its container name and stopped before removal.
+3. **The Claude hold reads the adapters' own ids**: `claude-code` and `claude-code-acp`, whatever
+   the binary is named, through one function in `agent_runtime::isolation`.
+4. **T003's refusals reach every mount**: no mount source may equal, lie under or contain
+   `~/.claude`, `~/.claude.json` or a directory a profile names by `CLAUDE_CONFIG_DIR`, by either
+   spelling. A home-directory mount moves from named to refused.
+5. **Docker answers which selector wins.** Both `DOCKER_HOST` and `DOCKER_CONTEXT` set is refused,
+   because docker's documentation and the installed CLI disagree (observed); otherwise the
+   endpoint is what `docker context inspect` with no name reports.
+6. **Wording.** The T003 preview names the mode-bit check and says ACLs are not read; the last
+   locality sentence (D:384) is withdrawn.
+7. **The probe's lookup** takes spec 009's round 3 `locate_cached`, which bounds the whole lookup
+   and answers "could not check in time".
+
 ## Open questions
 
 Each is a `[BLOCKED: owner]` task in tasks.md with the default above.
