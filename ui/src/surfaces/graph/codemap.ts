@@ -25,6 +25,9 @@ export type Verb = "read" | "proposed" | "changed";
  * `patch.proposed` is a request and is never a change: a refused or failed edit has one and
  * nothing after it. `file.changed` is a change for every runtime since spec 053 T005, which
  * made the transcript reader write it only on a successful result, as Codex already did.
+ * `file.read` is a completed read since review round 1's finding 3: Claude Code's and ACP's
+ * normalisers write it from a successful result, never from the request, so a refused read
+ * or one that found no file is not on the map.
  */
 export const OVERLAY_FIELDS = [
   { type: "file.read", field: "path", verb: "read" },

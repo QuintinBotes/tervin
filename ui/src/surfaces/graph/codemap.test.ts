@@ -4,9 +4,9 @@
  *
  * Every event here is the shape an adapter's constructor writes, copied from it rather than
  * invented: Claude Code's `file.read`, `patch.proposed` and `patch.applied`
- * (`crates/agent-runtime/src/claude/normalize.rs`, the `Read`, `Edit` and successful-result
- * arms), ACP's `file.read` and its Tervin-gated `patch.applied` (`acp/normalize.rs`,
- * `acp/mod.rs`'s `fs/read_text_file`), and Codex's `file.changed` on a completed
+ * (`crates/agent-runtime/src/claude/normalize.rs`, the `Edit` request arm and the
+ * successful-result arms), ACP's `file.read` and its Tervin-gated `patch.applied`
+ * (`acp/normalize.rs`, on a completed tool call), and Codex's `file.changed` on a completed
  * `fileChange` item (`codex/normalize.rs`). Field names are `tervin-core/src/events.rs`'s
  * serde names, which `api.ts`'s `TervinEvent` mirrors. `raw` is null on all of them because
  * nothing here reads it.

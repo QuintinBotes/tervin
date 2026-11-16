@@ -413,6 +413,9 @@ pub enum EventPayload {
         block_id: Option<BlockId>,
     },
 
+    /// A read the runtime reported as completed. The adapters write it from a successful
+    /// result and never from the request, which can be refused or find no file; events an
+    /// earlier build stored were written from the request and are not rewritten.
     #[serde(rename = "file.read")]
     FileRead {
         path: String,
