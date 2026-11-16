@@ -362,6 +362,14 @@ token moved. `Tervin.dc.html` was identical again.
       `isolation_probe` and the defaults (T033 to T037), so nothing in the window sets the probe a
       preview reads yet; the window's rows (T021, T026, T035, T040, deferred to spec 048).
 - [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
+      Docker discovery is built (spec 008 T049, `locate_cached`); `runsc` is read from docker's
+      runtime list, and none is registered on this machine, so gVisor is unmet here (T029,
+      observed 2026-11-16). Settings, `isolation_probe` and the saved defaults are spec 008's
+      T033 to T037, not started: until they land nothing sets the probe a launch preview reads,
+      so the window offers no container tier.
+- [ ] Spec 008 T022: the docker client's own last stderr line in a launch error, and the Codex
+      app-server's and exec's exit reports naming the docker client for a container launch. open;
+      ACP's and Claude's reapers already name it (T050).
 - [x] Mounts recorded in the Ledger row. done 2026-11-16 (spec 008 T019): `intent` carries
       `mounts` and, for a container launch, the preview's own `isolation_detail`.
 - [x] `models.rs` provider to runtime table and its test. done 2026-11-16 (spec 009 T001,

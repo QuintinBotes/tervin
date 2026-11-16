@@ -368,6 +368,17 @@ branch name would make the shape of a path the check. Remove one with `git workt
 remove <path>` followed by `git branch -d tervin/<id>`; git refuses both if there is work
 in them, which is the same refusal Tervin relies on.
 
+**A Board launch can also run its agent in a container.** The launch modal offers Container,
+and gVisor where docker lists `runsc`, only where the probe found docker, its socket, its daemon
+and the image; each segment it cannot offer says why. The container mounts the Task's worktree
+at its own path and nothing else, and its preview, the Task, the Thread's band and the Ledger
+row all name the tier the launch ran in. What a container does to the permission gate depends
+on the runtime: an ACP agent asks over stdio, which crosses the container unchanged, so its gate
+holds as it does outside; Claude Code's hook gate is a settings file, a socket and Tervin's own
+executable, host paths that do not reach inside, so Container is not offered for a Claude
+profile until a Claude in a container has been observed asking through Tervin. A container
+limits what the agent's process can reach. It is not an approval, and nothing draws it as one.
+
 ## Choosing a model and an effort before a Thread starts
 
 The composer carries a model picker, a reasoning-effort picker and a start mode, and
