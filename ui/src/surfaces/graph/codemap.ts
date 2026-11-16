@@ -3,7 +3,9 @@
  * read, proposed to change and changed, placed on the map from what their events say.
  *
  * Pure: no IPC, no React, no store. The view hands it the store's Threads, the playhead's
- * cut, the roots `thread_worktrees` and the project root give, and the nodes on screen.
+ * cut, the roots (the project root and each Thread's recorded `placement`; spec 053 T012
+ * after review round 1, which took `thread_worktrees` off this path because it runs
+ * `git status`), and the nodes on screen.
  *
  * **An agent touched a file only if one of four payload fields says so.** A command line
  * (`cat src/x.rs`), a tool summary ("Read src/x.rs") and a link all name files, and none

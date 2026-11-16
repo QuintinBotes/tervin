@@ -1,6 +1,6 @@
 # Implementation Plan: The code map
 
-**Branch**: `053-code-map` (planned on `spec-053-graphs`, from `redesign-shadcn`) | **Date**: 2026-11-16, amended the same day for D1's answer | **Spec**: [spec.md](spec.md) | **Research**: [research.md](research.md)
+**Branch**: `053-code-map` (planned on `spec-053-graphs`, from `redesign-shadcn`) | **Date**: 2026-11-16, amended the same day for D1's answer and again for review round 1's findings (`review-gate.md`, "Round 1 findings and answers") | **Spec**: [spec.md](spec.md) | **Research**: [research.md](research.md)
 
 ## Summary
 
@@ -19,9 +19,14 @@ Three things are built:
    onto the map and rolls file pairs up to the level on screen. It reads nothing over IPC.
 3. **One fix in the transcript reader**, so that an observed Claude Code session's `file.changed` is a
    change and not a request (`research.md` R6). Not gated; it lands before the overlay says "changed".
+   Built (T005).
+4. **One fix in two adapters**, so that `file.read` is a read that completed and not a request (review
+   round 1, finding 3). Built in `e994112` (T021); "The read fix" below.
 
 Everything else is reused: `Graph.tsx` and `graph-layout.ts` draw it, `fs_list_dir` is the way into a
-package, `thread_worktrees` and the project root place a path, `git_branches` gives HEAD.
+package, the project root and each Thread's recorded `placement` place a path, and the window's last
+`git_status` answer gives HEAD. Nothing on the map path asks git anything or starts a login shell
+(review round 1, finding 1; `review-gate.md`, "What this path may start").
 
 ## Technical Context
 
@@ -53,7 +58,13 @@ that file and writes the figure in the commit message, not as a claim in a docum
   existing `fs_list_dir`.
 - *The repository never chooses what runs.* `cargo` is resolved by `tervin_core::binaries` from the
   person's PATH, started from their home directory with `--manifest-path`, with fixed arguments; the
-  only input taken from the repository is the path `<root>/Cargo.toml`.
+  only input taken from the repository is the path `<root>/Cargo.toml`. This holds within the person's
+  own environment and home configuration, which the gate states (`review-gate.md`, item 1).
+- *Cargo is the only process.* No `git`, no login shell, no helper that starts either: the overlay's
+  roots come from recorded placement, HEAD from what the window already observed, and cargo's path from
+  `binaries::locate_cached`, which never starts the login-shell probe.
+- *Every read is bounded while it reads.* Cargo's stdout through `binaries::run_bounded`, every file
+  through `read_bounded`; past a bound is an error that names it.
 - *Nothing leaves the machine.* `--offline`, `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`; no file
   contents cross IPC; the graph file's reduction carries paths, relation names and counts.
 - *Nothing on this path writes* (FR-015).
@@ -101,6 +112,12 @@ terminal beside it. So the maps read this session are held in the store as `code
 (D8), and dropped when `environment.project_root` changes: leaving the surface and coming back keeps a
 map and reads nothing again. The breadcrumb is the view's and starts at the top level on each visit.
 
+**An answer is kept only for the request that asked for it** (review round 1, finding 4). The store's
+`codeMapGeneration` is raised on every adoption of a project root, and `codeMaps` records the root and
+generation its maps were read under. A press captures both; its answer is kept only if the generation is
+unchanged and the answer's `root` is the captured root. Clearing the maps alone let a read of A, started
+before a switch to B, fill B's cache, and A then B then A again defeats a check on the root string.
+
 What the placement moves for this spec's window code: `codemap.ts`, `useCodeMap.ts` and their tests are
 in `ui/src/surfaces/graph/`, not `surfaces/terminal/`, and reach the window only through `GraphSurface`,
 so they are in its lazy chunk and nothing of the code map is fetched at launch.
@@ -108,17 +125,24 @@ so they are in its lazy chunk and nothing of the code map is fetched at launch.
 ## The host command
 
 `code_map_read(source: "cargo" | "node" | "graph_file") -> CodeMap`. The project root is read from
-`AppState`, never passed, as `role_list` does (`crates/tervin-app/src/work.rs:1229-1238`). Work runs on
-the blocking pool.
+`AppState` once, at the start, never passed, as `role_list` does (`crates/tervin-app/src/work.rs:1229-1238`),
+and returned as `CodeMap.root`. Work runs on the blocking pool.
 
-**`cargo`.** `binaries::locate("cargo")`; on `NotInstalled` or `Unproven`, an error carrying
-`Located::note`. Otherwise `Command::new(path)` with `current_dir(dirs::home_dir())`, args `metadata
---format-version 1 --offline --no-deps --manifest-path <root>/Cargo.toml`, env `RUSTUP_AUTO_INSTALL=0`
-and `CARGO_NET_OFFLINE=true`, through `binaries::run_briefly_for_status` (which drains stdout and
-discards stderr). A non-zero status is an error naming the status: cargo's own message is not read,
-which is a stated limit. The command is built by one function, `cargo_command(cargo, root)`, so a test
-can read its arguments, environment and directory without running it. Parsed into a struct that declares
-only the fields `research.md` R1 quotes.
+**`cargo`.** `binaries::locate_cached("cargo")` (new in `tervin-core`, T023): the inherited `PATH`, then
+the login `PATH` only if `binaries`' cache already holds one, taking the cache's lock with `try_lock`
+polled until `LOOKUP_DEADLINE`, so it never starts the login-shell probe and never waits behind one in
+flight; on `NotInstalled` or `Unproven`, an error carrying `Located::note`. Otherwise `Command::new(path)`
+with `current_dir(dirs::home_dir())`, args `metadata --format-version 1 --offline --no-deps
+--manifest-path <root>/Cargo.toml`, env `RUSTUP_AUTO_INSTALL=0` and `CARGO_NET_OFFLINE=true`, through
+`binaries::run_bounded(command, CARGO_TIMEOUT, CARGO_OUTPUT_BYTES)` (new, T024; stderr discarded). The
+drain reads through `take(limit + 1)` and a byte past the limit kills the child and returns
+`RunFailure::Overflow`, so the bound is on what is held, not on what is kept afterwards;
+`run_briefly_for_status` becomes the same function with no byte bound. A non-zero status is an error
+naming the status: cargo's own message is not read, which is a stated limit. The command is built by one
+function, `cargo_command(cargo, root)`, so a test can read its arguments, environment and directory
+without running it, and the read by `read_cargo(root, max_bytes)`, so a test can reach the overflow with
+a small bound and a real manifest. Parsed into a struct that declares only the fields `research.md` R1
+quotes.
 
 **`node`.** Root `package.json`'s `workspaces` (array) or root `pnpm-workspace.yaml`'s `packages`;
 patterns compiled with `globset`, matched against directories under the root found by a walk that does
@@ -126,22 +150,29 @@ not follow symlinks and stops at a bound; a match is a member only if it holds a
 root always included. Edges from the four dependency fields to member names. Then `tsconfig.json` at the
 root and in each member, and the files their `references` name, read by `jsonc_to_json` (a reader that
 drops `//` and `/* */` comments and trailing commas outside strings) and `serde_json`. Every file is
-checked against `MAX_MEMBER_BYTES` from its metadata before it is read, and confined to the root by
+checked against `MAX_MEMBER_BYTES` from its metadata before it is opened, so one already over is named
+without being read; read by `read_bounded(path, MAX_MEMBER_BYTES)`, which reads through `take(max + 1)`
+and refuses by name a file that grew past the bound after the check; and confined to the root by
 `confined_to_project`, the helper `fs_read_text` and `review_attribution` already use
 (`commands.rs:6752`, `:2335`).
 
 **`graph_file`.** `<root>/graphify-out/graph.json`, size-checked against `MAX_GRAPH_FILE_BYTES` before
-it is opened; `.graphify_root`, if present, compared with the project root; parsed by `serde_json` into
-structs that declare `graph`, `built_at_commit`, `nodes[].{id, source_file, external}` and
-`links[].{source, target, relation, confidence}`; reduced to `FilePair`s; HEAD from `git-service` as
-`git_branches` reads it.
+it is opened and read by `read_bounded` under the same bound; `.graphify_root`, if present, compared with
+the project root; parsed by `serde_json` into structs that declare `graph`, `built_at_commit`,
+`nodes[].{id, source_file, external}` and `links[].{source, target, relation, confidence}`; reduced to
+`FilePair`s. The answer carries graphify's version, `built_at_commit` and the file's modification time,
+which the header draws after the read and the offer never does (round 1, finding 8). **No HEAD is read
+here**: the header takes `head_sha` from the window's last `git_status` answer when its `root` is this
+project, and says "HEAD not observed in this window" when there is none. A `graphify-out/` without a
+`graph.json` is said by the read.
 
 **Bounds**, each a constant with its reason in the code:
 
 | Constant | Value | Reason |
 |---|---|---|
 | `CARGO_TIMEOUT` | 30 s | 0.02 s measured here; the bound is for a hung rustup proxy or a cold network filesystem, not for cargo's work, and over it the answer is "Tervin stopped waiting", never an empty map |
-| `CARGO_OUTPUT_BYTES` | 32 MiB | 63 KB for 11 packages, about 5.7 KB each; 32 MiB is about 5,000 packages, past the 2,000 `MAX_PACKAGES` draws |
+| `CARGO_OUTPUT_BYTES` | 32 MiB | 63 KB for 11 packages, about 5.7 KB each; 32 MiB is about 5,000 packages, past the 2,000 `MAX_PACKAGES` draws. Enforced by the read (`run_bounded`), because cargo prints a member's `[package.metadata]` whole and a check after collection bounds nothing |
+| `LOOKUP_DEADLINE` | 250 ms | how long `locate_cached` polls for the PATH cache's lock; the lock is held across a login-shell probe of up to its own timeout, and this path answers "could not check" rather than wait behind one |
 | `MAX_MEMBER_BYTES` | 256 KiB, reused from `block-engine` | the same bound `.tervin/` members get, for the same reason: somebody else's text, named without being read when over |
 | `MAX_PACKAGES` | 2,000 | a ceiling on nodes, said when hit; spec 010 T051 measures the canvas at 200 and 500 |
 | `MAX_WALK_DIRS` | 20,000 | the workspace-pattern walk's ceiling, said when hit; `node_modules` and ignored directories are skipped |
@@ -156,10 +187,15 @@ structs that declare `graph`, `built_at_commit`, `nodes[].{id, source_file, exte
   `touchesFrom(threads, cut)`, `placePath(path, cwd, roots)`, `overlayFor(nodes, touches)`,
   `rollUp(filePairs, level)`, `MANIFESTS` and `IMPORT_FAMILY`. In `surfaces/graph`, not `lib`, as
   spec 010's `fleet.ts` is, so `exports.reachable.test.ts` is not engaged by its internals.
-- `ui/src/surfaces/graph/useCodeMap.ts`: the root listing on open; the read on press; maps held per
-  source in the store's `codeMaps`, so they outlive a visit to the surface; the breadcrumb; `fs_list_dir`
-  for the level below; `thread_worktrees` with the first map; HEAD for a graph file. Dropped when
-  `environment.project_root` changes.
+- `ui/src/surfaces/graph/useCodeMap.ts`: the root listing on open; the read on press, kept only under
+  the generation and root it was asked for; maps held per source in the store's `codeMaps`, so they
+  outlive a visit to the surface; the breadcrumb; `fs_list_dir` for the level below. The overlay's roots
+  are the project root and, per render, each Thread's recorded `placement` (`isolated` gives
+  `worktree.path`, `shared` gives `path`), so a Thread launched after the map was read places its paths
+  as soon as it is on the window (round 1, finding 7); a Thread with no recorded placement (an observed
+  session, one from before a restart) has no root of its own and the inspector says so. HEAD for a graph
+  file is the store's `gitStatus.head_sha` when `gitStatus.root` is the project root. It calls neither
+  `threadWorktrees` nor `gitBranches` nor `gitStatus`. Dropped when `environment.project_root` changes.
 - `ui/src/design/tervin/CodeMap.tsx`: the offer, the header, the breadcrumb and the inspector, from stock
   components. Markup in `design/tervin` because Tailwind reads that folder.
 - `Graph.tsx` and `graph-layout.ts` (`research.md` R8): `GraphView` gains `"code"`; `GraphNodeInput` gains
@@ -175,11 +211,28 @@ bounded the same way, holding a `FileChange` by `tool_use` id; `file.changed` is
 path are untouched. Review's attribution of observed sessions changes with it, correctly: a refused edit
 stops being attributed. Events stored by earlier builds are not rewritten.
 
+## The read fix
+
+Built in `e994112` (T021), from review round 1's finding 3. Claude Code's normaliser wrote `file.read`
+from the `Read` request and ACP's from a tool call's `kind: "read"`, so a refused read, or one that
+found no file, was on the map as "read". Both now write it from the result, as `patch.applied` already
+was: Claude Code on a `tool_result` whose `is_error` is false, ACP on status `completed`; ACP also closes
+a tool call that arrives already finished, which is how Tervin's own `fs/read_text_file` answer is
+reported. No payload changed shape.
+
+Events stored by earlier builds were written from the request and are not rewritten, and nothing in a
+`file.read` says which build wrote it. Since `e994112` both adapters write it immediately after the
+successful `tool.completed` of the same call (`tool.completed` is pushed first in both result arms), and
+before it they wrote it after `tool.requested`. So the overlay (T025) draws "read" only where the event
+before a `file.read` in the same Thread is a `tool.completed` with `is_error` false, and "asked to read"
+otherwise. That is evidence of completion for every build, at the cost of a stated limit: it reads order,
+and a stream that put another event between the two would draw a completed read as asked.
+
 ## Review gates
 
 | Change | Why it is gated | Plan and review | Gated tasks |
 |---|---|---|---|
-| `code_map_read` | A new command in `generate_handler!`; it starts a process and reads somebody else's files | `review-gate.md`, requested in T003 | T007, T008, T010, T013, T014, T015, T016 |
+| `code_map_read` | A new command in `generate_handler!`; it starts a process and reads somebody else's files | `review-gate.md`, reviewed in T003 (round 1, NO-GO, answered) and again in T022 (round 2) | T007, T008, T010, T013, T014, T015, T016, T023, T024, T026 |
 
 No task touches the rules engine, the ledger, a SQLite schema or a shell hook. The transcript fix
 changes what an adapter emits, which is not on CLAUDE.md's list, and it narrows a claim rather than
@@ -202,12 +255,14 @@ specs/053-code-map/
 ├── tasks.md
 └── review-gate.md
 
+crates/tervin-core/src/binaries.rs     # locate_cached, run_bounded (T023, T024)
 crates/tervin-app/
 ├── Cargo.toml                         # + serde_norway, globset (both already in Cargo.lock)
-├── src/code_map.rs                    # NEW: the command and its three readers
+├── src/code_map.rs                    # NEW: the command, its three readers, read_bounded
 ├── src/lib.rs                         # mod code_map; generate_handler! gains code_map_read
 └── tests/
     ├── code_map.rs                    # NEW
+    ├── code_map_spawns.rs             # NEW: the whole path, in a process of its own (T026)
     └── fixtures/graphify/             # NEW: graphify 0.9.108's output on a three-file project
 crates/agent-runtime/src/claude/transcript.rs   # the fix, with its tests
 ui/src/lib/api.ts                      # codeMapRead and its types
@@ -247,6 +302,12 @@ docs/ARCHITECTURE.md                   # a section naming code_map.rs
 - A real `tsconfig.json` with `references` on this machine: none was found, so those tests are fixtures.
 - graphify's output on this repository is not committed (20 MB); its shape is tested on graphify's
   output for a small project, and T018 reads the real file once in the window.
+- Whether `binaries`' PATH cache is warm by the time somebody presses the cargo row. It is filled by the
+  first lookup that is allowed to probe, which agent discovery at launch is expected to be; where it is
+  not, the row answers "could not check" and this path does not fill it. T018 records which it was.
+- The order T025 reads is the order both adapters write since `e994112`, read from the code, and held by
+  their tests; a stored stream from a build before it is assumed to be in insertion order, which is how
+  `thread_events` returns it (`ORDER BY rowid`).
 
 ## Complexity Tracking
 
