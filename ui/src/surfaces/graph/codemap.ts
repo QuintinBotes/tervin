@@ -17,7 +17,8 @@
 
 import type { ThreadView } from "../../lib/store";
 
-export type Verb = "read" | "proposed" | "changed";
+/** `asked` is a `file.read` with no evidence the read completed: drawn as "asked to read". */
+export type Verb = "read" | "asked" | "proposed" | "changed";
 
 /**
  * The four payload fields the overlay reads, and the verb each one is drawn as. One table,
@@ -27,9 +28,14 @@ export type Verb = "read" | "proposed" | "changed";
  * `patch.proposed` is a request and is never a change: a refused or failed edit has one and
  * nothing after it. `file.changed` is a change for every runtime since spec 053 T005, which
  * made the transcript reader write it only on a successful result, as Codex already did.
- * `file.read` is a completed read since review round 1's finding 3: Claude Code's and ACP's
- * normalisers write it from a successful result, never from the request, so a refused read
- * or one that found no file is not on the map.
+ *
+ * **`file.read`'s verb is a condition, not the row's word** (spec 053 T025). Since `e994112`
+ * both adapters write it from a successful result, immediately after that call's
+ * `tool.completed`; every build before wrote it from the request, and nothing in the event
+ * says which build did. So it is `read` only where the event before it in the same Thread is
+ * a `tool.completed` with `is_error` false, and `asked` otherwise. That reads order, which is
+ * a stated limit: a stream that put another event between the two draws a completed read as
+ * asked, the safe direction.
  */
 export const OVERLAY_FIELDS = [
   { type: "file.read", field: "path", verb: "read" },
@@ -142,18 +148,21 @@ export function touchesFrom(
     }
     const sentence = NO_READS.get(thread.runtimeId);
     if (sentence) noReads.set(thread.id, sentence);
-    for (const event of thread.events) {
+    thread.events.forEach((event, i) => {
       const at = Date.parse(event.ts);
-      if (!(at <= cut)) continue;
+      if (!(at <= cut)) return;
       for (const { type, field, verb } of OVERLAY_FIELDS) {
         if (event.payload.type !== type) continue;
+        const before = thread.events[i - 1]?.payload;
+        const drawn =
+          type !== "file.read" || (before?.type === "tool.completed" && before.is_error === false) ? verb : "asked";
         for (const path of valuesAt(event.payload, field.split("."))) {
           if (typeof path === "string" && path !== "") {
-            touches.push({ threadId: thread.id, verb, path, cwd: event.cwd, at });
+            touches.push({ threadId: thread.id, verb: drawn, path, cwd: event.cwd, at });
           }
         }
       }
-    }
+    });
   }
   return { touches, notIncluded, noReads };
 }

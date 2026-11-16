@@ -127,6 +127,31 @@ function codexChanged(path: string, cwd = ROOT, ts = AT) {
   });
 }
 
+/**
+ * The result arm of a `Read` call, in both adapters since `e994112`: `tool.completed` is
+ * pushed first, then `file.read` (`claude/normalize.rs` and `acp/normalize.rs`, the
+ * successful-result arms). `is_error: true` is a refused read, or one that found no file.
+ */
+function completed(isError: boolean, cwd = ROOT, ts = AT) {
+  return envelope(CLAUDE, cwd, ts, "Read", {
+    type: "tool.completed",
+    tool_use_id: "toolu_read",
+    tool_name: "Read",
+    is_error: isError,
+    output_summary: "",
+  });
+}
+
+/** The request a build before `e994112` wrote `file.read` after, from the request alone. */
+function requested(path: string, cwd = ROOT, ts = AT) {
+  return envelope(CLAUDE, cwd, ts, `Read ${path}`, {
+    type: "tool.requested",
+    tool_use_id: "toolu_read",
+    tool_name: "Read",
+    input_summary: path,
+  });
+}
+
 /** The overlay as the view will compute it: events, placed against the roots, onto the nodes. */
 function overlay(threads: Parameters<typeof touchesFrom>[0], roots = [ROOT], cut = LIVE) {
   const { touches } = touchesFrom(threads, cut);
@@ -306,7 +331,7 @@ describe("what counts as touching a file", () => {
     // The constructor's own link, which names the same file the payload does.
     expect(read.links).toEqual([{ target: "file", path }]);
 
-    const { touches } = touchesFrom([thread({ events: [read] })], LIVE);
+    const { touches } = touchesFrom([thread({ events: [completed(false), read] })], LIVE);
     expect(touches).toHaveLength(1);
     expect(touches[0]).toMatchObject({ verb: "read", path });
   });
@@ -373,6 +398,44 @@ describe("what counts as touching a file", () => {
       `${ROOT}/crates/rules-engine/src/classify.rs`,
     ]);
     expect(touchesFrom(threads, LIVE).touches).toHaveLength(3);
+  });
+});
+
+describe("a read is drawn as read only with evidence it completed (T025)", () => {
+  const P = `${ROOT}/crates/rules-engine/src/policy.rs`;
+  const verbs = (events: api.TervinEvent[]) =>
+    touchesFrom([thread({ events })], LIVE).touches.map((touch) => touch.verb);
+
+  it("a_read_whose_call_completed_successfully_just_before_it_is_drawn_as_read", () => {
+    // The order both adapters write since `e994112`: the request, its successful result, the read.
+    expect(verbs([requested(P), completed(false), claudeRead(P)])).toEqual(["read"]);
+    expect(verbs([completed(false), acpRead(P)])).toEqual(["read"]);
+  });
+
+  it("a_read_with_no_successful_completion_before_it_is_drawn_as_asked_to_read", () => {
+    // The order every build before `e994112` stored: written from the request, before any result.
+    expect(verbs([requested(P), claudeRead(P), completed(false)])).toEqual(["asked"]);
+    // A read with nothing before it at all is no more evidence than one after its request.
+    expect(verbs([claudeRead(P)])).toEqual(["asked"]);
+    // The completion must be the event immediately before it: one with another event between
+    // says nothing about this read, which is the stated limit of reading order.
+    expect(verbs([completed(false), requested(P), claudeRead(P)])).toEqual(["asked"]);
+  });
+
+  it("a_read_after_a_failed_completion_is_drawn_as_asked_to_read", () => {
+    // A refused read, or one that found no file, under an old build that wrote the request's
+    // `file.read` after a previous call's failure.
+    expect(verbs([completed(true), claudeRead(P)])).toEqual(["asked"]);
+  });
+
+  it("asked_to_read_is_never_counted_as_read_on_a_node", () => {
+    const result = overlay([
+      thread({ id: "thr_old", events: [requested(P), claudeRead(P)] }),
+      thread({ id: "thr_new", events: [completed(false), claudeRead(`${ROOT}/crates/tervin-core/src/ids.rs`)] }),
+    ]);
+    // On its node, and with its own verb: the inspector says "asked to read", never "read".
+    expect(result.nodes.get("rules-engine")!.touches.map((touch) => touch.verb)).toEqual(["asked"]);
+    expect(result.nodes.get("tervin-core")!.touches.map((touch) => touch.verb)).toEqual(["read"]);
   });
 });
 
@@ -463,9 +526,17 @@ describe("the four fields", () => {
         { target: "diff_hunk", path: P, hunk_index: 0 },
       ]);
 
-    // The control: each of the four, so loaded, is read, once, as its own verb.
+    // The control: each of the four, so loaded, is read, once, as its own verb; the read after
+    // its call's successful result, which is what makes it `read` and not `asked` (T025).
     const own = touchesFrom(
-      [thread({ events: ["file.read", "patch.proposed", "patch.applied", "file.changed"].map((t) => event(t)) })],
+      [
+        thread({
+          events: [
+            completed(false),
+            ...["file.read", "patch.proposed", "patch.applied", "file.changed"].map((t) => event(t)),
+          ],
+        }),
+      ],
       LIVE,
     );
     expect(own.touches.map((touch) => touch.verb)).toEqual(["read", "proposed", "changed", "changed"]);
