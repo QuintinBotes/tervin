@@ -376,3 +376,65 @@ fn relative(path: &Path, root: &Path) -> Option<String> {
         .or_else(|| resolved.as_deref().and_then(|r| path.strip_prefix(r).ok()))?;
     Some(rel.to_string_lossy().into_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    /// This file's shipped text, before its tests, with `cargo_command`'s body taken out:
+    /// the one place a process is built.
+    fn shipped_outside_cargo_command() -> (String, usize) {
+        let source = include_str!("code_map.rs");
+        let shipped = source
+            .split("#[cfg(test)]")
+            .next()
+            .expect("split always yields a first part");
+        let start = shipped
+            .find("pub fn cargo_command(")
+            .expect("cargo_command is the one process route");
+        let end = start + shipped[start..].find("\n}\n").expect("cargo_command ends");
+        let builds = shipped.matches("Command::new").count();
+        (format!("{}{}", &shipped[..start], &shipped[end..]), builds)
+    }
+
+    #[test]
+    fn only_the_cargo_arm_starts_a_process_and_nothing_here_writes() {
+        let (rest, builds) = shipped_outside_cargo_command();
+        assert_eq!(builds, 1, "a second Command::new is a second process route");
+        // A tripwire for this file only, after `no_route_here_writes_or_runs_anything` in
+        // block-engine's workspace_dir.rs: a helper can start a process this text does
+        // not name, which is what spec 053's T026 runs the whole path to show.
+        let forbidden = [
+            // Writes.
+            "fs::write",
+            "fs::create",
+            "File::create",
+            "OpenOptions",
+            "create_dir",
+            "remove_",
+            "fs::rename",
+            "fs::copy",
+            "set_permissions",
+            "fs::symlink",
+            // Processes, outside the one route above.
+            "Command::new",
+            "std::process",
+            "spawn",
+            "unsafe",
+            // Helpers that start one (review round 1, finding 1): `git status` with a
+            // checkout's fsmonitor and filters, git itself, and the login-shell probe.
+            "thread_worktrees",
+            "git_service",
+            "binaries::locate(",
+            "binaries::which",
+            "spawn_name",
+            "search_dirs",
+            "run_briefly",
+        ];
+        for needle in forbidden {
+            assert!(
+                !rest.contains(needle),
+                "code_map.rs contains `{needle}` outside cargo_command; the code map may \
+                 start cargo and nothing else, and may write nothing"
+            );
+        }
+    }
+}
