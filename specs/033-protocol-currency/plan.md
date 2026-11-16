@@ -52,14 +52,14 @@ needed (none planned); the ACP v2 draft may move (spec Assumptions).
 
 | Principle | Status | How this plan meets it |
 | --- | --- | --- |
-| I Honesty | Pass | Discovery's `native_permission_bridge` drops to `Partial` until a session on this machine answered a request (R5); v2 sessions are `Partial` for their whole life, and `Unsupported` once the agent reports running an action Tervin refused (`reviews/us2-gate.md` D10, after its first review round); a refused version is a sentence, not a silent retry; nothing in the UI names a version the agent did not answer. Owner decision 2 is flagged because it overturns `acp/mod.rs:197-202`. |
+| I Honesty | Pass | Discovery's `native_permission_bridge` drops to `Partial`, and in 033 no stored record raises it (`reviews/us3-switch.md` E2, after its first review round: the lift R5 described is deferred); v2 sessions are `Partial` for their whole life, and `Unsupported` once the agent reports running an action Tervin refused (`reviews/us2-gate.md` D10, after its first review round); a refused version is a sentence, not a silent retry; nothing in the UI names a version the agent did not answer. Owner decision 2 is flagged because it overturns `acp/mod.rs:197-202`. |
 | II Real-thing testing | Pass | Every ACP behaviour is asserted on the fake agent over a real pipe; MCP on the real `tervin` binary over real stdio; registry parsing on a fixture copied from the live index (copy step is a task); live Gemini behind `TERVIN_LIVE_ACP=1`. |
 | III Consent | Pass | Registry: one `GET`, on a button, URL on the button; joins `OUTBOUND` and `SECURITY.md`. A picked entry fills a form and adds nothing; a `binary` entry downloads nothing; `env` is shown, never applied. |
 | IV Gate integrity | Pass with review tasks | FR-002 to FR-005 (approvals path and the gate's claims), the `acp_registry_read` IPC, the "Request ACP 2" switch and FR-009 MRTR each get a "write a plan and request an adversarial Codex review" task before their code. No rules-engine policy, ledger seal, SQLite schema or shell hook changes. |
 | V Out-of-process | Pass | Nothing in process; agents and MCP clients stay processes over pipes. |
 | VI Host neutrality | Pass | The protocol record is per `runtime_id`; no crate below `tervin-app` learns which agent is running. |
 | VII One list | Pass | `OUTBOUND` and `SECURITY.md` move together; `ipc.registered.test.ts` gets its `invoke()` caller in the same task; `docs.cratemap.test.ts` gets `acp/registry.rs` named in `docs/ARCHITECTURE.md` in the same task; `capability_surface.rs` walks the new levels. |
-| VIII Smallest change | Pass | No version abstraction beyond a `u32` and two branches; `kv` instead of a table; existing `agents_save_profiles` instead of a new IPC for the switch; HMAC from `sha2` instead of a new crate. |
+| VIII Smallest change | Pass | No version abstraction beyond a `u32` and two branches; `kv` instead of a table, which is why no record is capability evidence; consent to version 2 enforced in the existing `agents_save_profiles`, with the one new command that issues its token (`agents_confirm_acp2`) deferred to the control that calls it; HMAC from `sha2` instead of a new crate. |
 
 Post-design re-check: unchanged. No Complexity Tracking entry.
 
@@ -78,8 +78,9 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
      round (`reviews/us2-gate.md` D6): under v2 every refusal, a person's Stop, a deny rule and no answer, replies
      `cancelled`, and the three stay distinct in the audit and the ledger; no reject option is picked under v2.
    - **`protocol.seen.*` is writable from the webview**: `settings_set` (`crates/tervin-app/src/commands.rs:7626-7633`) writes
-     any key. Default: the review in T039 decides whether `settings_set` refuses the `protocol.seen.` prefix; that
-     refusal is an IPC change and stays behind the review.
+     any key. Decided after the first review round (`reviews/us3-switch.md` E3): `settings_set` refuses the
+     `protocol.seen.` prefix, a record carries its writer or is read as absent, and no `kv` record is capability
+     evidence. The refusal is an IPC change and stays behind the second round.
    - **SC-001 test name**: the landed test is `an_agent_that_answers_another_protocol_version_is_disconnected_before_a_session`,
      not the spec's `a_version_tervin_did_not_ask_for_closes_the_connection_before_any_session`. Default: keep the landed name
      and amend SC-001 when the spec is next touched.
@@ -193,7 +194,7 @@ The owed reviews are three, each with a written plan and a brief the coordinatin
 | Review | Plan | Brief | Gates |
 | --- | --- | --- | --- |
 | ACP 2 under the gate | `reviews/us2-gate.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate.txt`, on record at `reviews/acp-v2-gate-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate-round2.txt` | T003, T016 to T028, T030 to T035, T037, T064, T065 |
-| The protocol record and the switch | `reviews/us3-switch.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt` | T008, T013, T039, T041, T043; T042 and T045 with spec 048 |
+| The protocol record and the switch | `reviews/us3-switch.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt`, on record at `reviews/protocol-record-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record-round2.txt` | T008, T013, T039, T043; T042, T045 and T067 with spec 048; T041 deferred |
 | The registry read | `reviews/us5-registry.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt` | T053, T058, T060 |
 
 MRTR (T049 to T052) has no brief: its subject is spec 014's `tervin_memory_append`, which is not in `crates/`.
