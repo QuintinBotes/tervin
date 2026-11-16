@@ -562,6 +562,36 @@ pub enum EventPayload {
         edited: bool,
         snapshot_built_at: Timestamp,
     },
+
+    /// A question an agent put to the person, one per question in what it asked.
+    ///
+    /// `options` are the labels an answer selects by, verbatim, and `selection` is the
+    /// runtime's own word for how many may be picked (`single`, `multiple`).
+    #[serde(rename = "question.asked")]
+    QuestionAsked {
+        question_id: String,
+        header: String,
+        question: String,
+        options: Vec<String>,
+        selection: String,
+    },
+
+    /// The person's answer, as the runtime recorded it settling with Tervin's own answer.
+    /// Nothing else is: an answer the runtime settled any other way is a closing.
+    #[serde(rename = "question.answered")]
+    QuestionAnswered {
+        question_id: String,
+        answers: Vec<String>,
+    },
+
+    /// A question that ended without the person's answer, by timing out, being cancelled,
+    /// or an ending Tervin has no word for, which is kept under the runtime's own name.
+    /// Never an answer, and never consent.
+    #[serde(rename = "question.closed")]
+    QuestionClosed {
+        question_id: String,
+        outcome: String,
+    },
 }
 
 impl EventPayload {
@@ -600,6 +630,9 @@ impl EventPayload {
             Self::SubagentFinished { .. } => "subagent.finished",
             Self::RuntimeUnclassified { .. } => "runtime.unclassified",
             Self::HandoffReceived { .. } => "handoff.received",
+            Self::QuestionAsked { .. } => "question.asked",
+            Self::QuestionAnswered { .. } => "question.answered",
+            Self::QuestionClosed { .. } => "question.closed",
         }
     }
 
@@ -634,6 +667,7 @@ impl EventPayload {
         matches!(
             self,
             Self::PermissionRequested { .. }
+                | Self::QuestionAsked { .. }
                 | Self::ThreadFailed { .. }
                 | Self::ThreadCompleted { .. }
                 | Self::PlanProposed { .. }
@@ -694,6 +728,54 @@ mod tests {
         // A receipt is a record, not news: it raises no Deck and announces no state.
         assert!(!payload.is_notable());
         assert_eq!(payload.announces_state(), None);
+    }
+
+    #[test]
+    fn question_asked_and_answered_round_trip_with_their_wire_names() {
+        let asked = EventPayload::QuestionAsked {
+            question_id: "u-1/q-1".into(),
+            header: "Branch".into(),
+            question: "Which branch should I use?".into(),
+            options: vec!["main".into(), "dev".into()],
+            selection: "single".into(),
+        };
+        let json = serde_json::to_value(&asked).unwrap();
+        assert_eq!(json["type"], "question.asked");
+        assert_eq!(asked.kind(), "question.asked");
+        assert!(asked.is_notable(), "a question waits on a person");
+        assert!(matches!(
+            serde_json::from_value(json).unwrap(),
+            EventPayload::QuestionAsked { options, .. } if options == ["main", "dev"]
+        ));
+        let answered = EventPayload::QuestionAnswered {
+            question_id: "u-1/q-1".into(),
+            answers: vec!["dev".into()],
+        };
+        let json = serde_json::to_value(&answered).unwrap();
+        assert_eq!(json["type"], "question.answered");
+        assert_eq!(answered.kind(), "question.answered");
+        assert!(matches!(
+            serde_json::from_value(json).unwrap(),
+            EventPayload::QuestionAnswered { answers, .. } if answers == ["dev"]
+        ));
+    }
+
+    #[test]
+    fn question_closed_keeps_an_outcome_it_does_not_know_under_its_own_name() {
+        for outcome in ["timedOut", "cancelled", "deferredByPolicy"] {
+            let closed = EventPayload::QuestionClosed {
+                question_id: "u-1/q-1".into(),
+                outcome: outcome.into(),
+            };
+            let json = serde_json::to_value(&closed).unwrap();
+            assert_eq!(json["type"], "question.closed");
+            assert_eq!(json["outcome"], outcome);
+            assert_eq!(closed.kind(), "question.closed");
+            assert!(matches!(
+                serde_json::from_value(json).unwrap(),
+                EventPayload::QuestionClosed { outcome: kept, .. } if kept == outcome
+            ));
+        }
     }
 
     #[test]

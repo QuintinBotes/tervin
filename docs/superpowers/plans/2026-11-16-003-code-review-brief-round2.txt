@@ -1,0 +1,89 @@
+You are reviewing, read-only, a change in the repository in the current directory. Change no file
+and do not run muse. Tervin is a terminal workspace for the owner's own machine; it launches coding
+agents and gates what they do with Tervin Rules. Read CLAUDE.md first: the honesty rule, "do not
+drop what you cannot classify", "never present an observation as a gate", and the testing standard.
+
+This is round 2 of the design and correctness review of the code built for specification 003, the
+Muse Code adapter. Round 1 is recorded unedited in specs/003-muse-runtime/code-review-round1.md:
+NO-GO on six P2s, each with its input. The change under review is `git diff 4211578..HEAD`: one
+commit per finding, each with a regression test in crates/agent-runtime/tests/muse_session.rs built
+from that finding's input and run against the scripted MSP peer over a real pipe, then this brief.
+Read the commit messages (`git log 4211578..HEAD`); each says how its test failed before its fix.
+
+Muse is still built and not registered: `MuseRuntime::new()` refuses every launch until T002 names
+the gating profile. The rules engine, the SQLite schemas, the shell-integration hooks and the IPC
+surface are unchanged; `thread_question_engaged` and `thread_answer_question` take what they took,
+and the only tightening is inside the session method each calls.
+
+Gates as run at 6ac720c, the last fix: `cargo test --workspace --no-fail-fast` 2,823 passed and 0
+failed; `pnpm exec vitest run --maxWorkers=4` 5,495 of 5,495 in 385 files, on Node 22; `pnpm lint`
+and `pnpm typecheck` exit 0. Nothing timed out.
+
+Files: crates/agent-runtime/src/muse/mod.rs (`ask`, `settle`, `too_late`, `approval`,
+`with_attachments`, `open`, `answer_question`, `question_engaged`), muse/normalize.rs (`item`),
+muse/protocol.rs (`SUBJECT_KINDS`), and the peer and tests in muse_session.rs.
+
+For each finding say CLOSED or OPEN, citing file:line; for OPEN, the input that still reproduces it.
+
+1. Engagement accepted a question never asked (round 1, mod.rs:1546). Is the complete
+   `<userInputId>/<questionId>` checked against the prompt's questions before `engaged` changes or
+   `userInput/engaged` is written? Are an unknown question, a bare prompt id and an unknown prompt
+   each refused with a sentence, and does a settled prompt still write nothing?
+   Test: engagement_with_a_question_the_prompt_never_asked_is_refused_and_disarms_nothing.
+
+2. A repeated `userInput/request` reopened a settled prompt (round 1, mod.rs:925). Does a prompt id
+   already known keep its settlement, its engagement and the answers chosen so far, and is it not
+   asked a second time? Is there any ordering, a settlement for a prompt the session never saw
+   followed by its request included, in which the person can still answer a settled question or
+   Muse is told of a second engagement?
+   Test: a_question_delivered_again_keeps_its_settlement_and_its_engagement.
+
+3. A second press erased the winning answer's attribution (round 1, mod.rs:1523 and :942). A prompt
+   now keeps every `commandId` it sent, and a settlement by any of them is the person's answer, with
+   the answers Muse recorded. This was chosen over refusing a press while one is in flight, as
+   smaller and as leaving a failed press retryable. Can any settlement be credited to the person
+   that the person did not make, for instance by a command Muse refused? Is the second press's
+   sentence, "This question was already answered; Muse did not take this answer.", true whichever
+   arrives first, the settlement or the -32056?
+   Test: a_second_press_before_the_settlement_leaves_the_first_answer_credited_to_the_person.
+
+4. An approval subject of an unknown kind kept no body (round 1, mod.rs:1025). For a kind outside
+   `SUBJECT_KINDS`, is the complete JSON-RPC request kept behind a `runtime.unclassified` pointer,
+   and is the gate unchanged: High, `permission.requested`, the arbiter asked under the kind's own
+   name? Is `SUBJECT_KINDS` exactly the seven research.md R5 lists? `unixSocket`, `process` and
+   `tool` are named by the schema and are not kept as unclassified, though the rater reads them as
+   opaque; is that right under the honesty rule?
+   Test: a_subject_kind_the_schema_does_not_name_is_gated_high_and_its_whole_request_kept.
+
+5. An unknown item vanished when its completion never came (round 1, normalize.rs:348). An item of a
+   kind the normaliser cannot read is now kept whole at the first message received for it, and not
+   again. The code and the commit state the cost: a later revision of an item already kept, its
+   completion for instance, is not kept, because no event carries a body without counting as
+   another unclassified item, and the coordinating session asked that a completion not count twice.
+   Is the finding closed, and is that cost acceptable, or does it lose something round 1's finding
+   would also call lost?
+   Tests: an_unknown_item_is_kept_when_it_starts_and_its_completion_is_not_a_second_row; and
+   an_unmapped_kind_method_or_notification_is_runtime_unclassified_with_raw in normalize.rs, on the
+   recorded echo turn.
+
+6. Launch attachments were silently omitted (round 1, mod.rs:1332). Does the launch's prompt go
+   through the same `with_attachments` as `send_input`, with `reasoningEffort` kept on the first
+   `turn/start`? An image now refuses the launch before `muse serve` is spawned. Is any attachment
+   still dropped without a word on a path that sends a prompt? A launch with attachments and no
+   prompt sends nothing, as before and as the ACP and Claude adapters do.
+   Test: the_first_prompt_takes_its_attachments_as_a_later_one_does_and_keeps_its_effort.
+
+Then, across the diff:
+
+7. Does anything change behaviour outside these six: the approval answer and its errors, the T002
+   launch refusal, the refused flags and modes, discovery, the model read, resume?
+
+8. Does each regression test assert the claim its name makes, and would it fail with its fix taken
+   out? Does the peer's change (an `nth` on an override, `PEER_SETTLE=N`, the `exit` step) alter
+   what any earlier test sends or receives?
+
+Severity: a P1 or P2 needs a concrete input (a JSON-RPC message sequence, an IPC call, or a launch
+configuration), what Tervin would then do or claim, and file:line. Anything without one is P3.
+
+Report: the six findings, each CLOSED or OPEN with its evidence; any new finding with its severity,
+file:line and input; then GO or NO-GO for merging, and for a NO-GO exactly what must change first.

@@ -73,6 +73,23 @@ its own `tasks.md`:
 - [x] 029 US1, the hold: a Claude tool call is held for a person for about a minute on 2.1.295 or later
   (a few seconds before), and the UI says the call is denied when the hold runs out, which it always
   was; it had said "proceeds".
+- [x] 029 re-plan, 2026-11-16 (`wave-3-host-hooks`): the hosts here (claude 2.1.325, codex 0.169.0,
+  muse 1.4.20; no Gemini, Cursor, Factory or Windsurf CLI) observed without a model turn and recorded
+  verbatim in `specs/029-host-hooks/research.md` R13; the Codex and Muse `-c hooks` probes (T047,
+  T053); US1's remaining tests and the comments that still described only the older runtime (T006,
+  T009, T014). Obsolete: T008, T011.
+- [x] 029 after review round 3's GO, 2026-11-16 (`wave-3-host-hooks`): T001b recorded live (research
+  R14), including Tervin's own six-event file under claude 2.1.325, from which five events reached
+  the server; the six-event registration from 2.1.325, dispatch before arbitration and typed replies
+  the client checks, writing no stdout on any event (T003, T004, T015, T016, T020);
+  `PermissionRequest` observed and never answered; one subagent record between the hook and the
+  stream (T017, T022, T024 live); a hook that timed out under `onFailure: "block"` credited to
+  Claude Code (T061, `UserPromptSubmit` only); `init.plugins` read (T042, T043); the hook list drawn
+  from the fired set, with the count neutral (T019, T023).
+- [ ] 029, what is left: T021, T025, T026 wait on spec 001; T027 to T030 on owner questions Q1 and Q7;
+  T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
+  `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
+  follow-up spec's, which is not numbered yet.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
 - [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
@@ -568,7 +585,7 @@ this tree is in `docs/TESTING.md`.
 - [x] `docs/DESIGN.md` carries the Glow column, the motion table, the mark. done in phase 2, verified 2026-09-18: all three are present and machine-checked by `design-doc.test.ts` and `motion.test.ts`, which read the scales, the rungs, the motion table and every hex back out of the stylesheets and fail when either side moves.
 - [x] `CLAUDE.md` surface count, consent exceptions, status. done, 2026-09-18. The surface count moved with each surface as it was built, because `docs.claudemd.test.ts` reads it back. **The consent exceptions are unchanged and that is the finding**: phase 3 built a board that launches agents and added no new writer to a pane, because a launch composes a `LaunchConfig` and is not on that path. The status line now says what phase 3 left.
 
-## Spec 039: program status (OSC 7501), built 2026-11-15, not committed
+## Spec 039: program status (OSC 7501), built 2026-11-15 (`c474b93`), run in the window 2026-11-16
 
 Built from revision 0.4 of the Program Status Protocol, read on 2026-11-15 from the
 specification kitty 0.50.0's own page names; the grammar, the URLs and what follows from them
@@ -577,12 +594,36 @@ because discovering it later is the failure:
 
 - [ ] **No program has been observed emitting OSC 7501.** Every sequence in every test was
       printed by the test. "Observed from a real program" is unmade until one is seen. open.
-- [ ] **Not run in the real application** (T046). The host's one `emit` of
-      `pane://program-status` has no test of its own, as `pane://progress` has none: the parser
-      is driven through a real PTY and the interface through the real `App`, and the line
-      between them is unverified. The daemon on PATH has to be rebuilt first, because the
-      protocol number is now 4. Nothing was seen on a screen: the label, the ring, the `[>]`
-      mark, the alternate screen, `ssh`. open.
+- [x] **Run in the real application** (T046). done, 2026-11-16: `tests/e2e/program-status.e2e.ts`
+      drives the e2e build with a real zsh and a real vim, and crosses the host's one `emit` of
+      `pane://program-status`, which still has no unit test of its own; the journey failed
+      with that `emit` removed. Seen: each of the five states, printed with `printf`, drawn as
+      `<state> · reported by the program` on the pane head, the tab and the spoken name;
+      `idle`, `working` and `blocked` gone at the next prompt, `done` and `error` kept through it
+      and gone at `exit`; a `blocked` report made while the keyboard was in the other pane set
+      `data-wants-you`, drew `[>]` and its sentence on the tab, and ⌥⌘U (dispatched in the
+      page, not pressed through macOS) moved the focus line and the keyboard there; the same
+      inside vim's alternate screen, the bytes written by vim's own `echoraw()`.
+- [ ] **The ring does not paint.** Seen 2026-11-16 in the real window: with `data-wants-you`
+      set by a blocked report, a photograph showed no ring. `[data-pane][data-wants-you]` is an
+      inset `outline` (`base.css`), and the pane's `.terminal-surface` is `position: relative`
+      with an opaque background, so WebKit paints it over its parent's outline;
+      `elementsFromPoint` at the pane's edge returns the surface. Made `position: static` in the
+      page (with the outline moved 6px inward), the dashed amber ring appeared. The tab's `[>]`
+      mark paints. `[data-split] [data-pane][data-focused]` is drawn the same way and is likely
+      hidden the same way; not photographed on its own. This is spec 036's drawing, not 039's,
+      and is not fixed here. open.
+- [ ] **The pane head's label is elided at ordinary widths.** In a two-pane tab of a 1440px
+      window with both side panels open, the label showed 49 of its 263 pixels, `[>] b…`, so
+      the provenance words were whole on the tab and in the spoken name and not on the head.
+      The journey's log line says `(elided on screen)` while that holds. open.
+- [ ] **The daemon was not exercised with the new protocol in a window.** There is no `tervin`
+      on this machine's PATH, a login shell's included, so there was no installed daemon to
+      rebuild and `tervin daemon status` from PATH could not be read; the e2e window ran its
+      panes itself. The socket half is held by `every_state_the_protocol_defines_survives_the_socket`
+      in `terminal-core`. open.
+- [ ] **Not run over `ssh`.** Nothing listens on port 22 here (Remote Login is off), so
+      `ssh localhost` was refused before any prompt. open.
 - [ ] **The feature-detection query (`OSC 7501 ; ?`) is not answered.** A program that asks
       first and sends nothing without a reply will send Tervin no reports. An answer is a write
       to a program that may be on another host and needs its own plan and review. open.
@@ -604,12 +645,14 @@ because discovering it later is the failure:
 - [ ] The three `REQ-STATUS-*` requirements in `.warden/requirements.yaml` were written and
       not ingested: the Warden pipeline was not run. open.
 
-## Spec 027: the Codex app-server, the tasks after the first gate, built 2026-11-15, not committed
+## Spec 027: the Codex app-server, the tasks after the first gate (2026-11-15) and after the schema (2026-11-16)
 
-Carried without a new adversarial review and without the owner, so it stops at every line a
-review or a login owns. Each task's own line is in `specs/027-codex-app-server/tasks.md`. Built
-against a test peer speaking the protocol over a real pipe; `codex` was not run by hand and no
-live turn was spent.
+Carried without a new adversarial review, so it stops at every line a review or the owner owns.
+Each task's own line is in `specs/027-codex-app-server/tasks.md`. The 2026-11-15 work was built
+against a test peer speaking the protocol over a real pipe, with no `codex` run and no live turn.
+On 2026-11-16 the installed codex-cli 0.169.0's schema was read (research R12) and the owner's
+login was used for the live tests named below and one hand probe: four one-word turns, and one
+turn asking Codex to write a file it was then refused.
 
 - [x] The answer to an approval is a closed three-variant type (`Decision`), and
       `no_code_path_can_send_a_widening_decision` reads the shipped module for any other spelling.
@@ -626,13 +669,14 @@ live turn was spent.
 
 What is not claimed:
 
-- [ ] **Nothing here has been observed on a real Codex turn.** Steering, interrupt, hook runs,
-      the waiting state, the mid-session sandbox change and the three refused questions are the
-      protocol's behaviour against Tervin's test peer. The names they match on are in the
-      installed codex's own schema (`the_codex_app_server_contract_tervin_depends_on_still_exists`
-      passes with them added); the shapes around the names were read from Codex's source on
-      2026-11-03 and not from a live session. Each capability row says partial for that reason.
-      open.
+- [ ] **Most of this has not been observed on a real Codex turn.** Observed on 0.169.0: two
+      turns held in one process, a resume and a fork. Not observed: steering, interrupt, hook
+      runs, the waiting state, auto-review, a reroute, the mid-session sandbox change and the
+      three refused questions, which are the protocol's behaviour against Tervin's test peer.
+      The names they match on are in the installed codex's own schema
+      (`the_codex_app_server_contract_tervin_depends_on_still_exists`); the schema test holds
+      names, not shapes, and the shapes around the older names were read from Codex's source on
+      2026-11-03. Each capability row says partial for that reason. open.
 - [ ] **Whether real Codex accepts `sandboxPolicy: {type: "workspaceWrite"}` with no other
       field** is unverified. A refusal fails that prompt in Codex's words and the mode stays
       pending. open.
@@ -640,21 +684,33 @@ What is not claimed:
       timer. open.
 - [ ] **The five-second interrupt grace is not measured.** It is longer than the spec's 1.5 s
       because the process here is the whole Thread. open.
-- [ ] **Auto-review and `model/rerouted` are unclassified**, with their bodies kept: neither
-      notice's params are on record, and the schema that has them needs the `codex` binary. open.
-- [ ] **`thread/fork` on a changed cwd is not built**: the choice needs the thread's recorded
-      cwd, from a response field research R8 marks unverified. A resume into another directory is
-      a `thread/resume` with the new cwd. open.
+- [x] Codex's auto-review deciding an action is credited to Codex, and `model/rerouted` names the
+      model Codex moved the Thread to, both read from codex-cli 0.169.0's own schema. done,
+      2026-11-16.
+- [ ] **An auto-review that timed out or was aborted is unclassified**, with its body kept: the
+      schema says it ended and not what Codex then did. A command Codex's auto-review denied and
+      whose item later completes `declined` is two rows, both credited to Codex. open.
+- [x] A resume reads where the thread ran with `thread/read`, resumes there and forks anywhere
+      else, observed on codex-cli 0.169.0 after one real turn. done, 2026-11-16.
+- [ ] **A Thread whose first launch had no prompt cannot be resumed**: codex-cli 0.169.0 writes
+      no rollout for a thread with no turn, and refuses to read, resume or fork it ("no rollout
+      found"). The launch fails in Codex's words. 0.163.0 accepted that resume. open.
 - [ ] **File changes stay declined** (T015) and `apply_patch` is not an arbiter tool name
       (T003): both wait on a plan and a review for a route that judges paths. open.
 - [ ] **A Reviewer role does not yet launch Codex read-only** (T036, T038): the Board launch in
       `tervin-app/src/work.rs` was another agent's in-flight file then; now the block is that the launch prompt asks every agent to write a notes file, which a read-only Codex cannot. Owner's call. open.
-- [ ] **`a_real_codex_thread_survives_its_second_prompt` is not rewritten for the held
-      session**: it needs a signed-in Codex. Its `drain_one_turn` waits for a `thread.state` the
-      app-server path does not emit, so it would wait out its two minutes as written. open.
+- [x] `a_real_codex_thread_survives_its_second_prompt` is rewritten for the held session: it
+      ends a turn on `thread.completed`, asserts the process is alive between turns, and passed
+      once against a signed-in codex-cli 0.169.0. done, 2026-11-16.
 - [ ] **A request for wider permissions and a tool's question have no form**, so both are
       refused; spec 003's question events are what they wait for. open.
-- [ ] **String request ids** are refused with an error carrying the id, which is tested; whether
-      real Codex ever sends one is unobserved. **`generate-json-schema` side effects** outside
-      `--out` were not looked for. open.
+- [ ] **String request ids** are refused with an error carrying the id, which is tested. The
+      0.169.0 schema allows them (`RequestId` is `string | int64`); whether real Codex sends one,
+      and what it does with the refusal, is unobserved. open.
+- [x] `generate-json-schema` side effects looked for: it creates the empty directory
+      `$CODEX_HOME/tmp/arg0-macos` (`~/.codex/…` when the schema test runs) and needs no
+      network (research R12). done, 2026-11-16.
+- [ ] **The quickstart's in-app step was not walked** (step 7: the approval sheet, the Ledger
+      row, the strip reading supported after a first answer in `pnpm app`). Steps 1 to 6 were,
+      on 2026-11-16. open.
 

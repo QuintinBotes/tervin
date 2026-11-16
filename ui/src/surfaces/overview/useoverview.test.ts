@@ -167,6 +167,15 @@ describe("Overview's board, ledger and index rows", () => {
     expect(gateRows([{ ...gate(), gate: null }], NOW)).toEqual([]);
   });
 
+  it("a_gate_a_hook_holds_says_it_is_denied_when_the_hold_runs_out_not_that_it_fails_open", () => {
+    // Since Claude Code 2.1.295 the hook fails closed, and on every release Tervin denies a
+    // call whose hold runs out. The stored word `fails_open` is kept for old rows; the word
+    // drawn is what happens.
+    const [row] = gateRows([gate({ deadline_kind: "fails_open" })], NOW);
+    expect(row!.deadline).toBe("held, then denied");
+    expect(row!.deadline).not.toMatch(/fails open/);
+  });
+
   it("a_run_tervin_only_observed_is_labelled_observed_and_never_approved", () => {
     const [row] = runRows([run({ gate: "observed" })]);
     expect(row!.gate).toBe("Observed, not gated");

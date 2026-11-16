@@ -21,6 +21,7 @@ const METHODS: &[&str] = &[
     "thread/start",
     "thread/resume",
     "thread/fork",
+    "thread/read",
     "turn/start",
     "turn/steer",
     "turn/interrupt",
@@ -36,6 +37,8 @@ const METHODS: &[&str] = &[
     "thread/tokenUsage/updated",
     "hook/started",
     "hook/completed",
+    "item/autoApprovalReview/completed",
+    "model/rerouted",
 ];
 
 /// Field names and enum values the adapter writes or compares against.
@@ -61,6 +64,12 @@ const STRINGS: &[&str] = &[
     "readOnly",
     "workspaceWrite",
     "collabAgentToolCall",
+    "\"approved\"",
+    "\"denied\"",
+    "rationale",
+    "fromModel",
+    "toModel",
+    "includeTurns",
 ];
 
 fn schema_text(dir: &Path) -> String {
@@ -165,6 +174,29 @@ def turn():
             "cwd": "/", "status": "declined"}})
     if scenario == "collab":
         note("item/completed", {"threadId": "thr_1", "turnId": "turn_1", "item": {"id": "a1", "type": "collabAgentToolCall", "tool": "spawnAgent"}})
+    if scenario == "auto-review":
+        # The shapes of codex-cli 0.169.0's schema (research R12).
+        done = {"threadId": "thr_1", "turnId": "turn_1", "startedAtMs": 1, "completedAtMs": 2, "decisionSource": "agent"}
+        note("item/autoApprovalReview/completed", dict(done, reviewId="r1", targetItemId="c3",
+             action={"type": "command", "command": "cargo build", "cwd": "/w", "source": "shell"},
+             review={"status": "approved", "riskLevel": "low"}))
+        note("item/autoApprovalReview/completed", dict(done, reviewId="r2", targetItemId="c4",
+             action={"type": "execve", "program": "/bin/rm", "argv": ["rm", "-rf", "/w/out dir"], "cwd": "/w", "source": "shell"},
+             review={"status": "denied", "riskLevel": "high", "rationale": "deletes outside the task"}))
+        note("item/autoApprovalReview/completed", dict(done, reviewId="r3", targetItemId=None,
+             action={"type": "networkAccess", "host": "example.com", "port": 443, "protocol": "https", "target": "example.com:443"},
+             review={"status": "timedOut"}))
+    if scenario == "reroute":
+        note("model/rerouted", {"threadId": "thr_1", "turnId": "turn_1", "fromModel": "gpt-big",
+                                "toModel": "gpt-small", "reason": "highRiskCyberActivity"})
+    # The inputs of spec 027's code review, round 1, as written there.
+    if scenario == "reroute-blank":
+        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-big","toModel":"gpt-small","reason":"highRiskCyberActivity"})
+        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-small","toModel":"","reason":"highRiskCyberActivity"})
+    if scenario == "reroute-no-from":
+        note("model/rerouted", {"threadId":"thr_1","turnId":"t1","toModel":"gpt-small","reason":"highRiskCyberActivity"})
+    if scenario == "auto-review-execve":
+        note("item/autoApprovalReview/completed", {"threadId":"thr_1","turnId":"t1","reviewId":"r1","targetItemId":"c1","startedAtMs":1,"completedAtMs":2,"decisionSource":"agent","review":{"status":"approved"},"action":{"type":"execve","program":"/bin/rm","argv":["echo","-rf","/w/out"],"cwd":"/w","source":"shell"}})
     ask = {
         "ask-permissions": (700, "item/permissions/requestApproval", {"threadId": "thr_1", "turnId": "turn_1", "itemId": "p1", "cwd": "/",
                             "permissions": {"fileSystem": {"entries": [{"path": "/etc", "access": "write"}]}}}),
@@ -261,8 +293,19 @@ while True:
         if scenario == "mute":
             continue
         send({"jsonrpc": "2.0", "id": mid, "result": {"userAgent": "fake"}})
+    elif method == "thread/read":
+        tid = msg["params"]["threadId"]
+        if scenario == "unreadable":
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "thread not loaded: " + tid}})
+            continue
+        # The directory the thread was recorded in: this one, as the OS spells it, unless
+        # the scenario is a Task relaunched somewhere else.
+        cwd = "/somewhere/else" if scenario == "fork-elsewhere" else os.getcwd()
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": tid, "cwd": cwd}}})
     elif method == "thread/resume":
         send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": msg["params"]["threadId"]}}})
+    elif method == "thread/fork":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"thread": {"id": "thr_fork"}}})
     elif method == "thread/start":
         if scenario == "refuse-start":
             send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "model gpt-x is not available"}})
@@ -710,12 +753,62 @@ async fn the_real_app_server_accepts_tervins_handshake_and_thread() {
         .session_metadata()
         .resume_id
         .expect("the real app-server named no thread");
+    assert!(!thread.is_empty());
+    let _ = launched.session.shutdown_and_wait().await;
+    // Not resumed here: on codex-cli 0.169.0 a thread that never had a turn has no rollout,
+    // and `thread/read`, `thread/resume` and `thread/fork` all refuse it. The next test
+    // spends one turn to have something to resume.
+}
+
+/// One one-word turn, then the thread resumed where it ran and forked into another
+/// directory. Costs that one turn, so it runs only under `TERVIN_LIVE_CODEX`.
+#[tokio::test]
+async fn a_real_thread_resumes_where_it_ran_and_forks_anywhere_else() {
+    if std::env::var("TERVIN_LIVE_CODEX").is_err() {
+        return;
+    }
+    let Some(codex) = tervin_core::binaries::which("codex") else {
+        eprintln!("skipped: codex is not on this PATH");
+        return;
+    };
+    /// A one-word answer, many times over, and still finite.
+    const TURN: Duration = Duration::from_secs(120);
+    let project = tempfile::tempdir().unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string())
+        .with_prompt("Reply with the single word: one");
+    config.binary = Some(codex.clone());
+    config.permission_mode = Some("read-only".into());
+    let mut launched = tokio::time::timeout(TIMEOUT, CodexRuntime::new().launch(config))
+        .await
+        .expect("launch timed out")
+        .expect("the real app-server refused Tervin's thread/start");
+    let ended = tokio::time::timeout(TURN, async {
+        while let Some(event) = launched.events.recv().await {
+            if let EventPayload::ThreadCompleted { .. } | EventPayload::ThreadFailed { .. } =
+                event.payload
+            {
+                return Some(event.payload);
+            }
+        }
+        None
+    })
+    .await
+    .expect("the turn did not end");
+    assert!(
+        matches!(ended, Some(EventPayload::ThreadCompleted { .. })),
+        "{ended:?}"
+    );
+    let thread = launched
+        .session
+        .session_metadata()
+        .resume_id
+        .expect("the real app-server named no thread");
     let _ = launched.session.shutdown_and_wait().await;
 
-    // And the same thread resumed, still with no prompt: the real server must take
-    // Tervin's `thread/resume` and its policy as it took `thread/start`.
+    // The same directory: the real server must take Tervin's `thread/resume` and its
+    // policy as it took `thread/start`.
     let mut config = LaunchConfig::new(ThreadId::new(), project.path().display().to_string());
-    config.binary = tervin_core::binaries::which("codex");
+    config.binary = Some(codex.clone());
     let resumed = tokio::time::timeout(TIMEOUT, CodexRuntime::new().resume(&thread, config))
         .await
         .expect("resume timed out")
@@ -730,9 +823,25 @@ async fn the_real_app_server_accepts_tervins_handshake_and_thread() {
     );
     assert_eq!(
         resumed.session.session_metadata().resume_id.as_deref(),
-        Some(thread.as_str())
+        Some(thread.as_str()),
+        "the thread's own directory, read back with thread/read, must resume and not fork"
     );
     let _ = resumed.session.shutdown_and_wait().await;
+
+    // And into another directory, a Task's fresh worktree: forked, under a new id.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let mut config = LaunchConfig::new(ThreadId::new(), elsewhere.path().display().to_string());
+    config.binary = Some(codex);
+    let forked = tokio::time::timeout(TIMEOUT, CodexRuntime::new().resume(&thread, config))
+        .await
+        .expect("fork timed out")
+        .expect("the real app-server refused Tervin's thread/fork");
+    let fork_id = forked.session.session_metadata().resume_id;
+    assert!(
+        fork_id.is_some() && fork_id.as_deref() != Some(thread.as_str()),
+        "a resume into another directory must fork: {fork_id:?}"
+    );
+    let _ = forked.session.shutdown_and_wait().await;
 }
 
 #[tokio::test]
@@ -1146,11 +1255,21 @@ async fn a_resumed_thread_is_held_on_the_app_server_with_the_same_policy() {
     drain(&mut launched).await;
     let got = peer.received();
     let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    // The thread's recorded directory is read first. The peer spells it as the OS does
+    // (`/private/var/…` for `/var/…` on macOS), so this also holds that one directory
+    // under two spellings is still the same directory and is not forked.
     assert_eq!(
         methods,
-        ["initialize", "initialized", "thread/resume", "turn/start"]
+        [
+            "initialize",
+            "initialized",
+            "thread/read",
+            "thread/resume",
+            "turn/start"
+        ]
     );
-    let resume = &got[2]["params"];
+    assert_eq!(got[2]["params"]["threadId"], "thr_old");
+    let resume = &got[3]["params"];
     assert_eq!(resume["threadId"], "thr_old");
     assert_eq!(resume["approvalPolicy"], "on-request");
     assert_eq!(resume["approvalsReviewer"], "user");
@@ -1164,6 +1283,151 @@ async fn a_resumed_thread_is_held_on_the_app_server_with_the_same_policy() {
         Some("thr_old")
     );
     let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn resume_into_a_new_worktree_forks_and_rebinds_the_resume_id() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = tokio::time::timeout(
+        TIMEOUT,
+        CodexRuntime::new().resume("thr_old", peer.config("fork-elsewhere")),
+    )
+    .await
+    .expect("resume timed out")
+    .expect("resume failed");
+    drain(&mut launched).await;
+    let got = peer.received();
+    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    assert_eq!(
+        methods,
+        [
+            "initialize",
+            "initialized",
+            "thread/read",
+            "thread/fork",
+            "turn/start"
+        ],
+        "a thread recorded in another directory is forked, never resumed into this one"
+    );
+    let fork = &got[3]["params"];
+    assert_eq!(fork["threadId"], "thr_old");
+    assert_eq!(fork["cwd"], peer.dir.path().display().to_string());
+    assert_eq!(fork["approvalPolicy"], "on-request");
+    assert_eq!(fork["approvalsReviewer"], "user");
+    assert_eq!(fork["sandbox"], "workspace-write");
+    assert!(fork.get("serviceName").is_none(), "{fork}");
+    // From here the Thread is the fork, and its first prompt goes there.
+    assert_eq!(got[4]["params"]["threadId"], "thr_fork");
+    assert_eq!(
+        launched.session.session_metadata().resume_id.as_deref(),
+        Some("thr_fork")
+    );
+    assert!(launched
+        .session
+        .diagnostics()
+        .iter()
+        .any(|d| d.message.contains("thr_old") && d.message.contains("thr_fork")));
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_thread_codex_cannot_read_is_neither_resumed_nor_forked_on_a_guess() {
+    let Some(peer) = Peer::new() else { return };
+    let error = match tokio::time::timeout(
+        TIMEOUT,
+        CodexRuntime::new().resume("thr_old", peer.config("unreadable")),
+    )
+    .await
+    .expect("resume timed out")
+    {
+        Ok(_) => panic!("a thread Codex could not read was resumed anyway"),
+        Err(e) => e.to_string(),
+    };
+    assert!(error.contains("thread not loaded"), "{error}");
+    let methods: Vec<String> = peer
+        .received()
+        .iter()
+        .filter_map(|m| m["method"].as_str().map(String::from))
+        .collect();
+    assert!(
+        !methods
+            .iter()
+            .any(|m| m == "thread/resume" || m == "thread/fork"),
+        "{methods:?}"
+    );
+    assert!(
+        !peer.log_lines().iter().any(|l| l.starts_with("EXEC")),
+        "nor handed to the ungated path"
+    );
+}
+
+/// Set in the copy of this binary that runs the relative-directory test.
+const RELATIVE_CWD_CHILD: &str = "TERVIN_TEST_RELATIVE_CWD_CHILD";
+
+/// Code review round 1's input: Tervin runs in `/w`, the launch directory is `repo`, the
+/// thread was recorded in `/w/repo`, and `/w/repo/repo` exists. Codex reads a relative
+/// `cwd` against its own directory, so `repo` sent to a child already in `/w/repo` names
+/// `/w/repo/repo`: the old thread continued, unforked, somewhere else.
+#[tokio::test]
+async fn a_relative_launch_directory_reaches_codex_as_one_absolute_directory() {
+    const NAME: &str = "a_relative_launch_directory_reaches_codex_as_one_absolute_directory";
+    // Tervin's directory is the process's, shared by every test in this binary, so the
+    // claim is run in a copy of the binary that runs this test and nothing else.
+    if std::env::var_os(RELATIVE_CWD_CHILD).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+            .env(RELATIVE_CWD_CHILD, "1")
+            .output()
+            .expect("run this test in a copy of the binary");
+        let said = String::from_utf8_lossy(&out.stdout).to_string()
+            + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "the copy ran nothing: {said}");
+        return;
+    }
+    let Some(peer) = Peer::new() else { return };
+    let w = peer.dir.path();
+    std::fs::create_dir_all(w.join("repo").join("repo")).unwrap();
+    std::env::set_current_dir(w).unwrap();
+    let relative = |scenario| {
+        let mut config = peer.config(scenario);
+        config.cwd = "repo".into();
+        config
+    };
+    let runtime = CodexRuntime::new();
+    // The peer answers `thread/read` with its own directory, so the resume, rather than a
+    // fork, also says the child ran in the directory the requests name.
+    for (resume, scenario) in [
+        (None, "basic"),
+        (Some("thr_old"), "basic"),
+        (Some("thr_old"), "fork-elsewhere"),
+    ] {
+        let config = relative(scenario);
+        let launched = match resume {
+            Some(id) => runtime.resume(id, config).await,
+            None => runtime.launch(config).await,
+        };
+        let mut launched = launched.expect("launch failed");
+        drain(&mut launched).await;
+        let _ = launched.session.shutdown_and_wait().await;
+    }
+
+    let got = peer.received();
+    let methods: Vec<&str> = got.iter().filter_map(|m| m["method"].as_str()).collect();
+    for method in ["thread/start", "thread/resume", "thread/fork"] {
+        assert!(
+            methods.contains(&method),
+            "{method} was not sent: {methods:?}"
+        );
+    }
+    let repo = std::fs::canonicalize(w.join("repo")).unwrap();
+    for message in &got {
+        let Some(cwd) = message["params"]["cwd"].as_str() else {
+            continue;
+        };
+        assert!(Path::new(cwd).is_absolute(), "a relative cwd: {message}");
+        assert_eq!(std::fs::canonicalize(cwd).unwrap(), repo, "{message}");
+    }
 }
 
 #[test]
@@ -1461,6 +1725,184 @@ async fn a_hook_holding_a_turn_is_named_as_codexs_hook() {
     assert!(
         !runs[0].is_tervin,
         "a turn held by the user's Codex hook is not held by Tervin"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn auto_review_is_drawn_as_codexs_decision_not_tervins() {
+    use tervin_core::events::DecisionAuthority;
+    let Some(peer) = Peer::new() else { return };
+    // Installed and willing to allow, so anything credited to Tervin here would be a lie
+    // the arbiter could have told and did not.
+    let arbiter = TestArbiter::answering(Some(ArbiterDecision::Allow));
+    let mut launched = gated(&peer, "auto-review", arbiter.clone())
+        .await
+        .expect("launch");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+
+    let decided: Vec<_> = events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::PermissionGranted {
+                action, authority, ..
+            } => Some((true, action.as_str(), *authority, None, e.summary.as_str())),
+            EventPayload::PermissionDenied {
+                action,
+                authority,
+                reason,
+                ..
+            } => Some((
+                false,
+                action.as_str(),
+                *authority,
+                reason.as_deref(),
+                e.summary.as_str(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(decided.len(), 2, "{decided:?}");
+    assert_eq!((decided[0].0, decided[0].1), (true, "cargo build"));
+    // The program, then its argv as the one line a shell would read, quoting kept.
+    assert_eq!(
+        (decided[1].0, decided[1].1),
+        (false, "/bin/rm with argv rm -rf '/w/out dir'")
+    );
+    let reason = decided[1].3.expect("a denial says why");
+    assert!(reason.contains("deletes outside the task"), "{reason}");
+    for (_, action, authority, _, summary) in &decided {
+        assert_eq!(*authority, DecisionAuthority::ProviderNative, "{action}");
+        assert!(summary.contains("Codex's auto-review"), "{summary}");
+    }
+    assert!(
+        arbiter.asked().is_empty(),
+        "Codex decided these itself; Tervin was asked nothing"
+    );
+    // A review that timed out says nothing about what Codex did next: kept, not guessed at.
+    assert!(
+        kept_whole(&events, &mut raws, "timedOut"),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_reroute_names_the_model_codex_moved_the_thread_to_and_why() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "reroute").await.expect("launch failed");
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("gpt-small"),
+        "the model a Thread reports is the one Codex said it switched to"
+    );
+    let said = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::DiagnosticDetected { message, .. } if message.contains("gpt-small") => {
+                Some(message.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the reroute is not on the timeline: {:?}", kinds(&events)));
+    assert!(said.contains("gpt-big"), "{said}");
+    assert!(said.contains("highRiskCyberActivity"), "{said}");
+    assert!(
+        !events.iter().any(|e| matches!(
+            &e.payload,
+            EventPayload::RuntimeUnclassified { source_type } if source_type.contains("model/rerouted")
+        )),
+        "a notice this build reads is not also kept as unrecognised"
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+/// The reroute diagnostics on a timeline: what each one says.
+fn reroutes(events: &[TervinEvent]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|e| match &e.payload {
+            EventPayload::DiagnosticDetected { message, .. }
+                if message.starts_with("Codex switched") =>
+            {
+                Some(message.as_str())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_reroute_to_a_blank_model_keeps_the_model_before_it_and_the_body_unclassified() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "reroute-blank").await.expect("launch failed");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        launched.session.session_metadata().model.as_deref(),
+        Some("gpt-small"),
+        "a blank model name is not a model the thread moved to"
+    );
+    assert_eq!(
+        reroutes(&events),
+        ["Codex switched this turn from gpt-big to gpt-small (highRiskCyberActivity)."],
+        "only the reroute that named both models is drawn"
+    );
+    assert!(
+        kept_whole(&events, &mut raws, r#""toModel":"""#),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn a_reroute_that_does_not_name_the_model_it_left_changes_nothing_and_is_kept() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "reroute-no-from")
+        .await
+        .expect("launch failed");
+    let mut raws = launched.session.take_raw_stream().expect("raw stream");
+    let events = drain(&mut launched).await;
+    assert_eq!(
+        launched.session.session_metadata().model,
+        None,
+        "a notice the timeline cannot read does not change the session's model either"
+    );
+    assert!(reroutes(&events).is_empty(), "{:?}", reroutes(&events));
+    assert!(
+        kept_whole(&events, &mut raws, r#""toModel":"gpt-small""#),
+        "{:?}",
+        kinds(&events)
+    );
+    let _ = launched.session.shutdown_and_wait().await;
+}
+
+#[tokio::test]
+async fn an_execve_review_names_the_program_it_runs_and_keeps_its_argv_apart() {
+    let Some(peer) = Peer::new() else { return };
+    let mut launched = launch(&peer, "auto-review-execve")
+        .await
+        .expect("launch failed");
+    let events = drain(&mut launched).await;
+    let (action, summary) = events
+        .iter()
+        .find_map(|e| match &e.payload {
+            EventPayload::PermissionGranted { action, .. } => {
+                Some((action.as_str(), e.summary.as_str()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the review is not on the timeline: {:?}", kinds(&events)));
+    // `argv[0]` is what the program is told it is called, not the program: an execve of
+    // /bin/rm whose argv says `echo` deletes.
+    assert_eq!(action, "/bin/rm with argv echo -rf /w/out");
+    assert_eq!(
+        summary,
+        "Allowed by Codex's auto-review: /bin/rm with argv echo -rf /w/out"
     );
     let _ = launched.session.shutdown_and_wait().await;
 }

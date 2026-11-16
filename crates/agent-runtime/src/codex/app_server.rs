@@ -170,6 +170,8 @@ struct Shared {
     diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
     stderr_lines: Mutex<Vec<String>>,
     codex_thread: Mutex<Option<String>>,
+    /// The model Codex last said it moved this thread to, with `model/rerouted`.
+    model: Mutex<Option<String>>,
     active_turn: Mutex<Option<String>>,
     running: AtomicBool,
     stopped: AtomicBool,
@@ -510,6 +512,7 @@ pub async fn open(
         diagnostics: Mutex::new(Vec::new()),
         stderr_lines: Mutex::new(Vec::new()),
         codex_thread: Mutex::new(None),
+        model: Mutex::new(None),
         active_turn: Mutex::new(None),
         running: AtomicBool::new(true),
         stopped: AtomicBool::new(false),
@@ -666,7 +669,8 @@ pub async fn open(
         }
         params["config"] = json!({ "model_reasoning_effort": effort });
     }
-    // A resume carries the same policy, so a resumed Thread is gated as a new one is.
+    // A resume or a fork carries the same policy, so it is gated as a new thread is.
+    let mut forked_from = None;
     let method = match resume {
         Some(thread_id) => {
             params["threadId"] = json!(thread_id);
@@ -674,7 +678,39 @@ pub async fn open(
                 // `serviceName` is `thread/start`'s alone.
                 object.remove("serviceName");
             }
-            "thread/resume"
+            // Where the thread ran decides: the same directory resumes it, another one (a
+            // Task relaunched in a fresh worktree) forks it, so the earlier history stays
+            // bound to the earlier worktree. A thread Codex cannot read is not guessed at.
+            let read = shared
+                .request(
+                    "thread/read",
+                    json!({ "threadId": thread_id, "includeTurns": false }),
+                    REQUEST_TIMEOUT,
+                )
+                .await;
+            let recorded = match read {
+                Ok(read) => read
+                    .pointer("/thread/cwd")
+                    .and_then(Value::as_str)
+                    .map(String::from),
+                Err(e) => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(e);
+                }
+            };
+            match recorded {
+                Some(recorded) if same_dir(&recorded, &config.cwd) => "thread/resume",
+                Some(recorded) => {
+                    forked_from = Some(format!("{thread_id}, which ran in {recorded}"));
+                    "thread/fork"
+                }
+                None => {
+                    let _ = session.shutdown_and_wait().await;
+                    return Err(RuntimeError::Protocol(format!(
+                        "codex app-server read thread {thread_id} and did not say which directory it ran in, so Tervin cannot tell a resume from a fork"
+                    )));
+                }
+            }
         }
         None => "thread/start",
     };
@@ -692,6 +728,12 @@ pub async fn open(
         return Err(failed_before_hand_over(&session, guard.take(), unnamed).await);
     };
     *shared.codex_thread.lock() = Some(thread_id.clone());
+    if let Some(from) = forked_from {
+        shared.note(
+            Severity::Info,
+            format!("Forked from thread {from}, so this Thread continues as {thread_id} and the earlier one keeps its own history."),
+        );
+    }
     let events = shared.normalizer.lock().app_server_thread(&thread_id);
     shared.emit(events);
 
@@ -823,6 +865,14 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
                             shared.bridge_confirmed.store(true, Ordering::SeqCst);
                         }
                     }
+                    "model/rerouted"
+                        if params.get("threadId").and_then(Value::as_str)
+                            == shared.codex_thread.lock().as_deref() =>
+                    {
+                        if let Some((_, to)) = super::normalize::reroute(&params) {
+                            *shared.model.lock() = Some(to.to_string());
+                        }
+                    }
                     _ => {}
                 }
                 let mut events = shared
@@ -883,6 +933,16 @@ async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
     }
     shared.running.store(false, Ordering::SeqCst);
     shared.pending.lock().clear();
+}
+
+/// One directory, however it is spelled: Codex records an absolute path it does not
+/// canonicalise, and `/var/…` and `/private/var/…` are one directory on macOS.
+fn same_dir(a: &str, b: &str) -> bool {
+    a == b
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if x == y
+        )
 }
 
 fn numeric_id(id: &Value) -> Option<u64> {
@@ -1449,7 +1509,7 @@ impl AgentSession for AppServerSession {
     fn session_metadata(&self) -> SessionMetadata {
         SessionMetadata {
             resume_id: self.shared.codex_thread.lock().clone(),
-            model: None,
+            model: self.shared.model.lock().clone(),
             permission_mode: Some(self.shared.sandbox.lock().wire().to_string()),
             runtime_version: None,
             tools: Vec::new(),
@@ -1457,6 +1517,8 @@ impl AgentSession for AppServerSession {
             slash_commands: Vec::new(),
             // Codex's own, as it reported them; Tervin installs none here.
             hook_runs: self.shared.normalizer.lock().hook_runs(),
+            tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             modes: Vec::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),

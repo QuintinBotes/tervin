@@ -12,7 +12,7 @@ use block_engine::{BlockBuilder, CompiledTriggers, Store, StoreError, Trigger, T
 use file_index::FileIndex;
 use git_service::GitService;
 use parking_lot::{Mutex, RwLock};
-use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine};
+use rules_engine::{ActionContext, ActionKind, Decision, RulesEngine, Subject};
 use serde::Serialize;
 use session_manager::TerminalProfileConfig;
 use shell_integration::completion::{self, CompletionError, ShellCompletions, UndrivableShell};
@@ -2607,11 +2607,21 @@ impl PermissionArbiter for TervinArbiter {
             ),
         };
 
-        let kind = match tool_name {
-            name if is_shell_tool(name) => ActionKind::Command,
-            "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::FileWrite,
-            "WebFetch" | "WebSearch" => ActionKind::NetworkRequest,
-            _ => ActionKind::ToolCall,
+        // Muse's subjects are rated from their kind; every other runtime's request is
+        // rated as it was, which spec 003 does not touch.
+        let subject = (runtime_id == agent_runtime::muse::RUNTIME_ID)
+            .then(|| agent_runtime::muse::protocol::rated_subject(tool_name, input))
+            .flatten();
+        let kind = match &subject {
+            Some(Subject::File { access, .. }) if *access != Some("read") => ActionKind::FileWrite,
+            Some(Subject::Network { .. }) => ActionKind::NetworkRequest,
+            Some(_) => ActionKind::ToolCall,
+            None => match tool_name {
+                name if is_shell_tool(name) => ActionKind::Command,
+                "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => ActionKind::FileWrite,
+                "WebFetch" | "WebSearch" => ActionKind::NetworkRequest,
+                _ => ActionKind::ToolCall,
+            },
         };
 
         // The runtime that asked, not whichever one was written down first. This is
@@ -2625,7 +2635,12 @@ impl PermissionArbiter for TervinArbiter {
             ground.project_root,
             ground.home,
         );
-        let decision = self.rules.evaluate_with(&action, kind, &ctx, answering);
+        let decision = match &subject {
+            Some(subject) => self
+                .rules
+                .evaluate_subject(&action, kind, subject, &ctx, answering),
+            None => self.rules.evaluate_with(&action, kind, &ctx, answering),
+        };
 
         let _ = self.store.append_audit(
             Some(thread_id),
@@ -2801,6 +2816,7 @@ impl PermissionArbiter for TervinArbiter {
 mod tests {
     use super::*;
     use agent_runtime::runtime::PermissionArbiter;
+    use tervin_core::RiskLevel;
 
     /// The arbiter as the application wires it: the real rules engine, the default
     /// rule set, and a real database for the audit rows.
@@ -3485,6 +3501,163 @@ mod tests {
             .expect("the request itself should be recorded, not only the decision");
         assert_eq!(requested.actor, "gemini-acp");
         assert_eq!(requested.thread_id.as_deref(), Some(thread.as_str()));
+    }
+
+    /// A Muse `approval/request` as the adapter hands it over: the subject's `kind` as the
+    /// tool name and the subject itself as the input, answered by a person only.
+    async fn muse_asks(
+        arbiter: &TervinArbiter,
+        subject: serde_json::Value,
+    ) -> (ArbiterDecision, rules_engine::ApprovalRequest) {
+        let thread = ThreadId::new();
+        let kind = subject["kind"].as_str().unwrap().to_string();
+        let decision = arbiter
+            .decide(ArbiterRequest {
+                runtime_id: "muse",
+                answering: tervin_core::Answering::HumanOnce,
+                ..ask(&thread, &kind, &subject)
+            })
+            .await;
+        let held = arbiter
+            .rules
+            .pending_requests()
+            .into_iter()
+            .next()
+            .expect("a Muse request is held for a person");
+        (decision, held)
+    }
+
+    #[tokio::test]
+    async fn a_muse_file_write_the_shell_reading_rates_low_is_rated_moderate_from_its_kind() {
+        // The defect review round 1 found, on its own input: read as a shell line, the
+        // program is `fileAccess`, no rule fires, and Low is defined as read-only.
+        let rendered = r#"fileAccess {"access":"write","path":"src/lib.rs"}"#;
+        assert_eq!(
+            rules_engine::classify(rendered, "/tmp").level,
+            RiskLevel::Low
+        );
+
+        let (arbiter, _dir) = arbiter();
+        let subject = serde_json::json!({"kind": "fileAccess", "access": "write", "path": "src/lib.rs", "toolName": "write_file"});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::Moderate, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::FileWrite);
+        assert!(
+            held.risk.reasons.join(" ").contains("`fileAccess`"),
+            "{:?}",
+            held.risk
+        );
+    }
+
+    #[tokio::test]
+    async fn a_muse_file_read_inside_the_worktree_is_low_and_still_waits_for_a_person() {
+        let (mut arbiter, _dir) = arbiter();
+        arbiter.ground = Arc::new(|_, cwd| rules_engine::Ground {
+            cwd: cwd.to_string(),
+            worktree_root: Some("/tmp".to_string()),
+            project_root: Some("/tmp".to_string()),
+            home: Some("/Users/nobody".to_string()),
+        });
+        let subject =
+            serde_json::json!({"kind": "fileAccess", "access": "read", "path": "src/lib.rs"});
+        let (decision, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::Low, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::ToolCall);
+        // Low is a rating, not an answer: under `HumanOnce` only a person allows it.
+        assert!(
+            matches!(decision, ArbiterDecision::Unanswered { .. }),
+            "{decision:?}"
+        );
+        assert!(held.once_only);
+        assert_eq!(
+            held.available_scopes,
+            vec![rules_engine::ApprovalScope::Once]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_muse_network_request_is_a_network_request_rated_moderate() {
+        // `secrets.` in a host was High only because the shell reading searched the
+        // whole rendered line for it (review round 2); a host is not a credential path.
+        for host in ["example.com", "secrets.example.com"] {
+            let (arbiter, _dir) = arbiter();
+            let subject = serde_json::json!({"kind": "network", "host": host, "port": 443});
+            let (_, held) = muse_asks(&arbiter, subject).await;
+            assert_eq!(
+                held.risk.level,
+                RiskLevel::Moderate,
+                "{host}: {:?}",
+                held.risk
+            );
+            assert_eq!(held.kind, ActionKind::NetworkRequest);
+            assert!(held.risk.reasons.join(" ").contains(host));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_muse_computer_use_takeover_is_high() {
+        let (arbiter, _dir) = arbiter();
+        let subject = serde_json::json!({"kind": "computerUseTakeover", "toolName": "computer"});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::High, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::ToolCall);
+    }
+
+    #[tokio::test]
+    async fn an_unrecognised_muse_kind_is_high_under_its_own_name_and_its_subject_kept() {
+        // `sudo` read as a shell line would be Critical by its name; a kind is not a
+        // program, so it is rated as what Tervin cannot read (review round 2).
+        for kind in ["somethingNew", "unixSocket", "process", "tool", "sudo"] {
+            let (arbiter, _dir) = arbiter();
+            let subject = serde_json::json!({"kind": kind, "target": "payload-42"});
+            let (_, held) = muse_asks(&arbiter, subject).await;
+            assert_eq!(held.risk.level, RiskLevel::High, "{kind}: {:?}", held.risk);
+            assert!(held.risk.reasons.join(" ").contains(&format!("`{kind}`")));
+            assert!(held.action.starts_with(kind) && held.action.contains("payload-42"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_muse_shell_stage_is_classified_from_its_command() {
+        let (arbiter, _dir) = arbiter();
+        let subject = serde_json::json!({"kind": "shell", "command": "rm -rf /", "stages": []});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.action, "rm -rf /");
+        assert_eq!(held.kind, ActionKind::Command);
+        assert!(held.risk.level >= RiskLevel::High, "{:?}", held.risk);
+    }
+
+    #[tokio::test]
+    async fn a_muse_shell_subject_without_a_command_is_high_and_never_read_as_text() {
+        let (arbiter, _dir) = arbiter();
+        // `command` is not in the schema's `required` (research R8).
+        let subject = serde_json::json!({"kind": "shell", "stages": [{"argv": ["ls"]}]});
+        let (_, held) = muse_asks(&arbiter, subject).await;
+        assert_eq!(held.risk.level, RiskLevel::High, "{:?}", held.risk);
+        assert_eq!(held.kind, ActionKind::ToolCall);
+        assert!(
+            held.risk.reasons.join(" ").contains("`shell`"),
+            "{:?}",
+            held.risk
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claude_or_acp_tool_call_is_rated_as_before() {
+        // The same request from any other runtime keeps today's reading of its rendering,
+        // which this spec does not touch: Low, and allowed under `Policy`.
+        let (arbiter, _dir) = arbiter();
+        let thread = ThreadId::new();
+        let input =
+            serde_json::json!({"kind": "fileAccess", "access": "write", "path": "src/lib.rs"});
+        let decision = arbiter.decide(ask(&thread, "fileAccess", &input)).await;
+        assert!(matches!(decision, ArbiterDecision::Allow), "{decision:?}");
+        let input = serde_json::json!({"file_path": "/tmp/x.rs"});
+        let decision = arbiter.decide(ask(&thread, "Write", &input)).await;
+        assert!(
+            !matches!(decision, ArbiterDecision::Deny { .. }),
+            "{decision:?}"
+        );
     }
 
     #[test]

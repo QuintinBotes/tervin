@@ -1085,7 +1085,12 @@ export const STRINGS = {
   "thread.hook.failed": "failed (exit {code})",
   "thread.hook.failedWith": "failed (exit {code}): {message}",
   "thread.hook.times": "{n} times",
-  "thread.hook.ran": "{n} of your hooks ran",
+  // Neutral on purpose: a Tervin hook that answered with silence carries no marker, so
+  // these runs can be Tervin's as well as the user's (review round 3, finding 1).
+  "thread.hook.ran": "{n, plural, one {# hook run completed} other {# hook runs completed}}",
+  "thread.hook.events": "Tervin's hook",
+  "thread.hook.event.fired": "fired",
+  "thread.hook.event.registered": "registered, not consulted yet",
   "thread.hook.blocked": "{n} blocked an action",
 
   "thread.diagnostics.undrawn":
