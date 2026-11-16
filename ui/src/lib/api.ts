@@ -658,6 +658,11 @@ export interface LaunchChoice {
  */
 export interface LaunchOptions {
   models: LaunchChoice[];
+  /**
+   * The adapter's own sentence for an empty `models`, drawn where the picker would be.
+   * Null beside a list, and beside a declared refusal, whose reason is the sentence.
+   */
+  models_absent?: string | null;
   efforts: LaunchChoice[];
   /**
    * Permission modes selectable before a Thread starts.
@@ -5337,6 +5342,8 @@ export interface LaunchProfile {
   models: LaunchChoice[];
   /** The runtime-wide list, for a model row that carries none of its own. */
   efforts: LaunchChoice[];
+  /** The adapter's own sentence for an empty `models`, drawn where the picker would be. */
+  models_absent: string | null;
   default_model: string | null;
   located: Located | null;
   note: string | null;

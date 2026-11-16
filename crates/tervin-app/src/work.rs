@@ -3418,6 +3418,8 @@ pub struct LaunchProfile {
     pub models: Vec<agent_runtime::runtime::LaunchChoice>,
     /// The runtime-wide list, for a model row that carries none of its own.
     pub efforts: Vec<agent_runtime::runtime::LaunchChoice>,
+    /// The adapter's own sentence for an empty `models`, drawn where the picker would be.
+    pub models_absent: Option<String>,
     pub default_model: Option<String>,
     pub located: Option<tervin_core::binaries::Located>,
     pub note: Option<String>,
@@ -3649,6 +3651,9 @@ pub fn preview_launch(
                     .get(&p.runtime_id)
                     .map(|o| o.efforts.clone())
                     .unwrap_or_default(),
+                models_absent: options
+                    .get(&p.runtime_id)
+                    .and_then(|o| o.models_absent.clone()),
                 default_model: p.model.clone(),
                 located,
                 note,

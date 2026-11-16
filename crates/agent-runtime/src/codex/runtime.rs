@@ -57,7 +57,8 @@ pub const DEFAULT_BINARY: &str = "codex";
 const MAX_DIAGNOSTICS: usize = 40;
 
 pub struct CodexRuntime {
-    catalogue: Mutex<Vec<crate::runtime::LaunchChoice>>,
+    /// The catalogue and why there is none, as one value: see [`crate::runtime::Models`].
+    catalogue: Mutex<crate::runtime::Models<crate::runtime::LaunchChoice>>,
     /// Tervin Rules, consulted when the app-server asks before running a command. `exec`
     /// never asks, so it never reaches this.
     arbiter: Option<Arc<dyn crate::runtime::PermissionArbiter>>,
@@ -66,7 +67,7 @@ pub struct CodexRuntime {
 impl CodexRuntime {
     pub fn new() -> Self {
         Self {
-            catalogue: Mutex::new(Vec::new()),
+            catalogue: Mutex::new(crate::runtime::Models::new()),
             arbiter: None,
         }
     }
@@ -83,16 +84,21 @@ impl CodexRuntime {
     }
 
     async fn refresh_catalogue(&self, program: &str) -> Option<String> {
-        self.catalogue.lock().clear();
-        match read_catalogue(program).await {
-            Ok(models) => {
-                *self.catalogue.lock() = models;
-                None
+        use crate::runtime::ModelList;
+        // Not held across the read: a lock per write, and the generation decides whose
+        // answer is kept.
+        let generation = self.catalogue.lock().begin();
+        let (list, note) = match read_catalogue(program).await {
+            Ok(models) => (ModelList::Read(models), None),
+            Err(reason) => {
+                let note = format!(
+                    "Could not enumerate Codex models: {reason} A profile's model still reaches the CLI."
+                );
+                (ModelList::Failed(note.clone()), Some(note))
             }
-            Err(reason) => Some(format!(
-                "Could not enumerate Codex models: {reason} A profile's model still reaches the CLI."
-            )),
-        }
+        };
+        self.catalogue.lock().finish(generation, list);
+        note
     }
 }
 
@@ -360,7 +366,23 @@ impl AgentRuntime for CodexRuntime {
     }
 
     fn launch_options(&self) -> crate::runtime::LaunchOptions {
-        let mut models = self.catalogue.lock().clone();
+        use crate::runtime::ModelList;
+        // One lock, so the list and the sentence are from the same moment.
+        let (mut models, models_absent) = match &self.catalogue.lock().list {
+            ModelList::NotRead => (
+                Vec::new(),
+                Some(
+                    "Codex's model catalogue is read during discovery, which has not run yet."
+                        .into(),
+                ),
+            ),
+            ModelList::Reading => (
+                Vec::new(),
+                Some("Codex's model catalogue is being read.".into()),
+            ),
+            ModelList::Read(list) => (list.clone(), None),
+            ModelList::Failed(sentence) => (Vec::new(), Some(sentence.clone())),
+        };
         if !models.is_empty() {
             // An empty selection leaves the profile/config in charge. Without this
             // row the native select would display its first model for that state.
@@ -373,6 +395,7 @@ impl AgentRuntime for CodexRuntime {
         crate::runtime::LaunchOptions {
             observed_termination: tervin_core::CapabilityLevel::Supported,
             models,
+            models_absent,
             // Empty is the true statement here rather than a missing control: Codex's
             // catalogue defines efforts per model — two of its visible models accept
             // different sets — so there is no one list for the runtime. Each model row
@@ -1294,6 +1317,7 @@ mod tests {
         let binary = fake_codex(dir.path(), &[CATALOGUE], 0);
         assert_eq!(runtime.refresh_catalogue(&binary).await, None);
         assert_eq!(runtime.launch_options().models[1].value, "listed");
+        assert_eq!(runtime.launch_options().models_absent, None);
         for (body, status) in [("broken", 0), (CATALOGUE, 2), (r#"{"models":[]}"#, 0)] {
             fake_codex(dir.path(), &[body], status);
             let note = runtime.refresh_catalogue(&binary).await.unwrap();
@@ -1302,8 +1326,103 @@ mod tests {
                 note.contains("profile's model still reaches the CLI"),
                 "{note}"
             );
-            assert!(runtime.launch_options().models.is_empty());
+            let options = runtime.launch_options();
+            assert!(options.models.is_empty());
+            // The sentence where the picker would be is the one discovery wrote.
+            assert_eq!(options.models_absent.as_deref(), Some(note.as_str()));
         }
+    }
+
+    #[test]
+    fn before_discovery_has_run_codex_says_its_catalogue_has_not_been_read() {
+        let options = CodexRuntime::new().launch_options();
+        assert!(options.models.is_empty());
+        assert_eq!(
+            options.models_absent.as_deref(),
+            Some("Codex's model catalogue is read during discovery, which has not run yet.")
+        );
+    }
+
+    /// A `codex` that answers with `catalogue` once `gate` no longer exists.
+    fn held_codex(dir: &std::path::Path, gate: &std::path::Path, catalogue: &str) -> String {
+        let binary = fake_codex(dir, &[], 0);
+        std::fs::write(
+            &binary,
+            format!(
+                "#!/bin/sh\nwhile [ -e {} ]; do sleep 0.02; done\nprintf '%s\\n' {}\n",
+                shell_quote(&gate.display().to_string()),
+                shell_quote(catalogue)
+            ),
+        )
+        .unwrap();
+        binary
+    }
+
+    async fn until_reading(runtime: &CodexRuntime) {
+        for _ in 0..500 {
+            if runtime.launch_options().models_absent.as_deref()
+                == Some("Codex's model catalogue is being read.")
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        panic!("the refresh never said it was reading");
+    }
+
+    #[tokio::test]
+    async fn while_the_catalogue_is_being_read_codex_says_so_and_offers_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = Arc::new(CodexRuntime::new());
+        // A list from an earlier read, which must not be offered while the next is pending.
+        let earlier = fake_codex(dir.path(), &[CATALOGUE], 0);
+        assert_eq!(runtime.refresh_catalogue(&earlier).await, None);
+
+        let held = tempfile::tempdir().unwrap();
+        let gate = held.path().join("gate");
+        std::fs::write(&gate, "").unwrap();
+        let binary = held_codex(held.path(), &gate, CATALOGUE);
+        let reading = {
+            let runtime = runtime.clone();
+            tokio::spawn(async move { runtime.refresh_catalogue(&binary).await })
+        };
+        until_reading(&runtime).await;
+        assert!(runtime.launch_options().models.is_empty());
+        std::fs::remove_file(&gate).unwrap();
+        assert_eq!(reading.await.unwrap(), None);
+        let options = runtime.launch_options();
+        assert_eq!(options.models[1].value, "listed");
+        assert_eq!(options.models_absent, None);
+    }
+
+    #[tokio::test]
+    async fn a_catalogue_read_that_started_first_and_finished_last_does_not_replace_the_newer_one()
+    {
+        let older_catalogue = CATALOGUE.replace("\"listed\"", "\"older\"");
+        let newer_catalogue = CATALOGUE.replace("\"listed\"", "\"newer\"");
+        let runtime = Arc::new(CodexRuntime::new());
+        let held = tempfile::tempdir().unwrap();
+        let gate = held.path().join("gate");
+        std::fs::write(&gate, "").unwrap();
+        let older = held_codex(held.path(), &gate, &older_catalogue);
+        let first = {
+            let runtime = runtime.clone();
+            tokio::spawn(async move { runtime.refresh_catalogue(&older).await })
+        };
+        until_reading(&runtime).await;
+
+        let quick = tempfile::tempdir().unwrap();
+        let newer = fake_codex(quick.path(), &[&newer_catalogue], 0);
+        assert_eq!(runtime.refresh_catalogue(&newer).await, None);
+        assert_eq!(runtime.launch_options().models[1].value, "newer");
+
+        std::fs::remove_file(&gate).unwrap();
+        assert_eq!(first.await.unwrap(), None);
+        assert_eq!(
+            runtime.launch_options().models[1].value,
+            "newer",
+            "a slower answer about an older moment replaced the newer one"
+        );
     }
 
     #[tokio::test]

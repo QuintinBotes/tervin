@@ -731,6 +731,11 @@ impl LaunchChoice {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LaunchOptions {
     pub models: Vec<LaunchChoice>,
+    /// The adapter's own sentence for an empty `models`: why there is nothing to choose,
+    /// drawn where the picker would be. `None` beside a non-empty list, and beside a
+    /// declared `Unsupported`, whose reason is the sentence.
+    #[serde(default)]
+    pub models_absent: Option<String>,
     pub efforts: Vec<LaunchChoice>,
     /// Permission modes selectable *before* a Thread starts.
     ///
@@ -757,9 +762,58 @@ impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
             models: Vec::new(),
+            models_absent: None,
             efforts: Vec::new(),
             modes: Vec::new(),
             observed_termination: unobserved_termination(),
+        }
+    }
+}
+
+/// What an adapter knows about the model list it reads from a probe, as one value.
+///
+/// One value behind one lock, because a list and the sentence for its absence held apart
+/// let a reader pair the list one refresh cleared with the sentence an earlier refresh
+/// wrote. [`Models::begin`] clears the list and says it is being read in one write.
+#[derive(Debug)]
+pub(crate) enum ModelList<T> {
+    /// No refresh has started.
+    NotRead,
+    /// A refresh has started and not returned.
+    Reading,
+    /// The last refresh's list, which may be empty.
+    Read(Vec<T>),
+    /// The last refresh's sentence for why it has no list.
+    Failed(String),
+}
+
+/// A [`ModelList`] and which refresh may still write it.
+#[derive(Debug)]
+pub(crate) struct Models<T> {
+    generation: u64,
+    pub(crate) list: ModelList<T>,
+}
+
+impl<T> Models<T> {
+    pub(crate) fn new() -> Self {
+        Self {
+            generation: 0,
+            list: ModelList::NotRead,
+        }
+    }
+
+    /// Start a refresh, returning the generation its answer must still hold to be kept.
+    pub(crate) fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.list = ModelList::Reading;
+        self.generation
+    }
+
+    /// Keep a refresh's answer only if no refresh started after it: of two that overlap,
+    /// the later-started one is the newer moment, whichever returns last.
+    pub(crate) fn finish(&mut self, generation: u64, list: ModelList<T>) {
+        if self.generation == generation {
+            self.list = list;
         }
     }
 }

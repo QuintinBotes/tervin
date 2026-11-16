@@ -768,6 +768,7 @@ impl AgentRuntime for ClaudeCodeRuntime {
         crate::runtime::LaunchOptions {
             observed_termination: CapabilityLevel::Supported,
             models: model_choices(),
+            models_absent: None,
             efforts: effort_choices(),
             // Built from the same list the live session offers, so the two cannot
             // drift into offering different modes for the same runtime.

@@ -50,6 +50,10 @@ use tokio::sync::mpsc;
 /// with none of them running must not pay for that.
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// An endpoint that answered with an empty list: there, and nothing to choose.
+const NO_MODEL_LOADED: &str =
+    "The endpoint answered but has no model loaded. Load one and refresh.";
+
 /// Largest response Tervin will accumulate from one turn.
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 
@@ -298,8 +302,9 @@ pub struct LocalModelRuntime {
     /// what was there. It could: the variable the user named is not set.
     api_key_env: Option<String>,
     client: reqwest::Client,
-    /// Choices reuse the existing probe; opening a composer sends no request.
-    observed_models: Mutex<Vec<String>>,
+    /// Choices reuse the existing probe; opening a composer sends no request. The list and
+    /// why there is none are one value: see [`crate::runtime::Models`].
+    observed_models: Mutex<crate::runtime::Models<String>>,
 }
 
 impl LocalModelRuntime {
@@ -309,7 +314,7 @@ impl LocalModelRuntime {
             api_key: None,
             api_key_env: None,
             client: reqwest::Client::new(),
-            observed_models: Mutex::new(Vec::new()),
+            observed_models: Mutex::new(crate::runtime::Models::new()),
         }
     }
 
@@ -456,8 +461,35 @@ impl LocalModelRuntime {
     /// there, "nothing is listening" and "Tervin could not tell" are different things
     /// to put in front of a user, and only one of them was observed.
     pub async fn probe(&self) -> ProbeOutcome {
-        // A failed refresh must not keep offering the previous server's catalogue.
-        self.observed_models.lock().clear();
+        use crate::runtime::ModelList;
+        // A failed refresh must not keep offering the previous server's catalogue: the
+        // list is cleared and said to be being read in one write, and of two refreshes
+        // the one started last is kept. No lock is held across the request.
+        let generation = self.observed_models.lock().begin();
+        let outcome = self.ask_for_models().await;
+        let list = match &outcome {
+            ProbeOutcome::Answered(models) => ModelList::Read(models.clone()),
+            ProbeOutcome::Refused => ModelList::Failed(self.refused_sentence()),
+            ProbeOutcome::Undecided(reason) => ModelList::Failed(self.undecided_sentence(reason)),
+        };
+        self.observed_models.lock().finish(generation, list);
+        outcome
+    }
+
+    /// How every string a person reads names this endpoint: see [`identify::display_origin`].
+    fn shown(&self) -> String {
+        identify::display_origin(&self.endpoint.base_url)
+    }
+
+    fn refused_sentence(&self) -> String {
+        format!("Nothing is answering at {}.", self.shown())
+    }
+
+    fn undecided_sentence(&self, reason: &str) -> String {
+        format!("Could not establish what is at {}: {reason}", self.shown())
+    }
+
+    async fn ask_for_models(&self) -> ProbeOutcome {
         let response = match self
             .authorized(self.client.get(self.url("models")))
             .timeout(PROBE_TIMEOUT)
@@ -470,27 +502,20 @@ impl LocalModelRuntime {
             // through more than one door: `discover` writes it into a note, and
             // `models` turns it into a `RuntimeError` a Thread reports. `reqwest`
             // writes the request URL into its own message with the credentials still
-            // in it, and the endpoint may well have been configured with some.
-            Err(e) => return self.undecided(e.to_string()),
+            // in it, and the endpoint may well have been configured with some. Without
+            // its URL first, because a key can sit in the path or the query as well.
+            Err(e) => return self.undecided(e.without_url().to_string()),
         };
 
         if !response.status().is_success() {
             // Something is there — it answered with a status — so this is not an
             // absence, however unhelpful the answer was.
-            return self.undecided(format!(
-                "{} returned {}",
-                self.url("models"),
-                response.status()
-            ));
+            return self.undecided(format!("{} returned {}", self.shown(), response.status()));
         }
 
         match response.json::<Value>().await {
-            Ok(body) => {
-                let models = parse_model_list(&body);
-                *self.observed_models.lock() = models.clone();
-                ProbeOutcome::Answered(models)
-            }
-            Err(e) => self.undecided(e.to_string()),
+            Ok(body) => ProbeOutcome::Answered(parse_model_list(&body)),
+            Err(e) => self.undecided(e.without_url().to_string()),
         }
     }
 
@@ -505,7 +530,7 @@ impl LocalModelRuntime {
             ProbeOutcome::Answered(models) => Ok(models),
             ProbeOutcome::Refused => Err(RuntimeError::Protocol(format!(
                 "nothing is listening at {}",
-                identify::without_credentials(&self.endpoint.base_url)
+                self.shown()
             ))),
             ProbeOutcome::Undecided(reason) => Err(RuntimeError::Protocol(reason)),
         }
@@ -634,7 +659,7 @@ impl AgentRuntime for LocalModelRuntime {
         // `https://svc:s3cr3t@models.corp/v1` unchanged, so the configured string is
         // the one place a bearer token can be sitting in plain sight, and Settings
         // draws these notes verbatim under the row.
-        let shown = identify::without_credentials(&self.endpoint.base_url);
+        let shown = self.shown();
         // `path` is load-bearing rather than decorative, which is why it is decided
         // here alongside `available` instead of being filled in below: the two are one
         // answer about one endpoint, and a path is the claim that something really is
@@ -671,14 +696,11 @@ impl AgentRuntime for LocalModelRuntime {
                 (true, models.first().cloned(), address())
             }
             ProbeOutcome::Answered(_) => {
-                notes.push(
-                    "The endpoint answered but has no model loaded. Load one and refresh."
-                        .to_string(),
-                );
+                notes.push(NO_MODEL_LOADED.to_string());
                 (false, None, address())
             }
             ProbeOutcome::Refused => {
-                notes.push(format!("Nothing is answering at {shown}."));
+                notes.push(self.refused_sentence());
                 if !self.endpoint.install_hint.is_empty() {
                     notes.push(self.endpoint.install_hint.clone());
                 }
@@ -687,7 +709,7 @@ impl AgentRuntime for LocalModelRuntime {
             ProbeOutcome::Undecided(reason) => {
                 // No install hint here: it would be advice to start a server that may
                 // already be running, which is the guess this branch exists to avoid.
-                notes.push(format!("Could not establish what is at {shown}: {reason}"));
+                notes.push(self.undecided_sentence(&reason));
                 // This is the branch AirPlay Receiver lands in — it answers, and its
                 // answer says nothing — so it is where the port's own caveat is worth
                 // most.
@@ -786,10 +808,28 @@ impl AgentRuntime for LocalModelRuntime {
     }
 
     fn launch_options(&self) -> LaunchOptions {
-        let shown = identify::without_credentials(&self.endpoint.base_url);
-        let mut models: Vec<_> = self
-            .observed_models
-            .lock()
+        use crate::runtime::ModelList;
+        let shown = self.shown();
+        // One lock, so the list and the sentence are from the same moment.
+        let (observed, models_absent) = match &self.observed_models.lock().list {
+            ModelList::NotRead => (
+                Vec::new(),
+                Some(
+                    "This endpoint's models are read during discovery, which has not run yet."
+                        .to_string(),
+                ),
+            ),
+            ModelList::Reading => (
+                Vec::new(),
+                Some("This endpoint's models are being read.".to_string()),
+            ),
+            ModelList::Read(list) if list.is_empty() => {
+                (Vec::new(), Some(NO_MODEL_LOADED.to_string()))
+            }
+            ModelList::Read(list) => (list.clone(), None),
+            ModelList::Failed(sentence) => (Vec::new(), Some(sentence.clone())),
+        };
+        let mut models: Vec<_> = observed
             .iter()
             .map(|model| LaunchChoice::new(model, model).with_note(&shown))
             .collect();
@@ -802,6 +842,7 @@ impl AgentRuntime for LocalModelRuntime {
         }
         LaunchOptions {
             models,
+            models_absent,
             ..LaunchOptions::default()
         }
     }

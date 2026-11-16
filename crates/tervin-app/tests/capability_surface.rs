@@ -929,3 +929,28 @@ fn the_pane_agent_path_declares_no_capabilities_of_its_own() {
         path.display()
     );
 }
+
+#[test]
+fn no_runtime_that_can_take_a_model_offers_an_empty_list_without_saying_why() {
+    // Before any discovery, which is the state every window opens in: an adapter that
+    // reads its list from a probe has none yet, and must say so rather than offer nothing.
+    let registry = agent_runtime::RuntimeRegistry::new(None);
+    for adapter in registry.snapshot() {
+        let id = adapter.runtime_id();
+        let options = adapter.launch_options();
+        match adapter.capabilities().model_selection {
+            CapabilityLevel::Unsupported { .. } => assert_eq!(
+                options.models_absent, None,
+                "{id}: its declared reason is the sentence; a second one would compete with it"
+            ),
+            _ => assert!(
+                !options.models.is_empty()
+                    || options
+                        .models_absent
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty()),
+                "{id} can take a model, offers none, and says nothing about why"
+            ),
+        }
+    }
+}

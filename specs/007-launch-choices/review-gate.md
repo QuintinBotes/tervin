@@ -38,6 +38,10 @@ helper would have printed text from the configured path (007-9, 007-14, 007-N1; 
 **Round 3**) and listed in "Round 3 findings and answers" at the end. Round 4 is requested with
 `docs/superpowers/plans/2026-11-16-wave1-review-brief-round4.txt`.
 
+**Round 4 returned GO on 2026-11-16** (`docs/superpowers/plans/2026-11-16-wave1-review-round4.md`),
+closing 007-9, 007-14, 007-N1 and 007-R3-1 to 007-R3-3, with one non-blocking wording note on
+C4, which is applied there. The `[REVIEW]` tasks are permitted and were built on `wave-1-build`.
+
 ## What changes and what does not
 
 CLAUDE.md and Constitution IV require a written plan and an adversarial Codex review before a
@@ -534,8 +538,10 @@ and each model row's note (`launch_options`, `:788-807`, `with_note(&shown)` at 
   the unidentified row's fallback is `display_origin`'s "the configured address"
   (`local/mod.rs:716-746`; that branch needs an answer, which a non-HTTP scheme never gets, so it
   is consistent rather than reachable), and `port_of` returns `None` (no port hint). The condition
-  is the one reqwest applies before it sends, so the URLs printed as an origin are exactly the ones
-  reqwest will request, and for each of them the printed origin is where the first request goes.
+  is the one reqwest applies before it sends, so it matches reqwest's permitted schemes and
+  identifies the intended initial origin; other validation or a transport failure can still keep
+  a request from being sent (**round 4, non-blocking**: a URI longer than `http` 1.5.0 accepts
+  parses and is printed, then fails in reqwest's `try_uri`).
   Round 3 found no remaining path, query, fragment or userinfo escape for `http` and `https`
   inputs through `authority_of`, the unidentified display name, or `Display` after
   `without_url()`.
@@ -903,7 +909,7 @@ locked crates (`url` 2.5.8, `reqwest` 0.12.28) on 2026-11-16.
 
 | # | Round 3 said | Answer | Where it now lives |
 |---|---|---|---|
-| 007-9 | OPEN: `normalise_base_url` accepts `blob:https://s3cr3t.invalid/v1` unchanged, and the round 2 `display_origin` prints `https://s3cr3t.invalid`, text from the configured path | Accepted. A tuple origin is printed only when the parsed scheme is `http` or `https`; every other scheme and every parse failure is "the configured address". The condition is reqwest's own (`async_impl/client.rs:2581`), so what is printed as an origin is exactly what reqwest requests. | C4 "only an `http` or `https` URL is printed as an origin"; plan.md "Round 3 amendments" 1; T017, T018 |
+| 007-9 | OPEN: `normalise_base_url` accepts `blob:https://s3cr3t.invalid/v1` unchanged, and the round 2 `display_origin` prints `https://s3cr3t.invalid`, text from the configured path | Accepted. A tuple origin is printed only when the parsed scheme is `http` or `https`; every other scheme and every parse failure is "the configured address". The condition is reqwest's own (`async_impl/client.rs:2581`), so the condition matches reqwest's permitted schemes and identifies the intended initial origin (round 4's wording). | C4 "only an `http` or `https` URL is printed as an origin"; plan.md "Round 3 amendments" 1; T017, T018 |
 | 007-14 | OPEN: the same input reaches `Discovery.path` and "Could not establish what is at ..." | Accepted, as 007-9: both are built from `display_origin`, which now gives "the configured address" for it. | C4, C5 "Secrets"; T017, T018 |
 | 007-N1 | OPEN: accepting every tuple origin misses blob URLs, whose origin is derived from their path | Accepted, as 007-9. | C4; T018 |
 | 007-R3-1 | P2: a blob origin can disclose the configured path (`review-gate.md:488`); require `http` or `https` before printing a tuple origin, consistently across the helpers, and add the input to the production discovery-string tests | Accepted. `display_origin`, `origin_of`, `authority_of` and `port_of` share the condition on one parse, so the unidentified row's name falls back to "the configured address" too. Tests: `only_an_http_or_https_url_is_printed_as_an_origin` (identify.rs, nine schemes including a nested blob) and the production test `the_absence_sentence_never_carries_a_credential_from_the_configured_url` with `blob:`, `ftp:` and `file:` inputs, plus a `blob:http://` URL aimed at the recording listener that must see no connection. | C4 tests; T017, T018 |
