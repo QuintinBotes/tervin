@@ -138,20 +138,113 @@ export function gateResults(runs: api.SealedRun[]) {
   };
 }
 
-/** What Usage does not draw, and the missing read that is why. */
+/**
+ * The first instant of the local day 29 days before `now`: the last 30 local days, today
+ * included so far, which is the window `insights_series` is asked for.
+ *
+ * The window computes it because the host does not know the window's zone. The `Date`
+ * constructor carries a day below one into the month before, and reads a local midnight a
+ * zone skips as the first instant of that day (ECMA-262's rule for a gap), so neither needs a
+ * case here. UTC on the wire, which is one RFC 3339 spelling of that instant.
+ */
+export function windowStart(now: Date): string {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29).toISOString();
+}
+
+/** A wait in the units a person reads one in, truncated to the second above a second. */
+function waitText(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
+  const s = Math.floor(ms / 1000);
+  const parts = [[Math.floor(s / 3600), "h"], [Math.floor(s / 60) % 60, "m"], [s % 60, "s"]] as const;
+  return parts.filter(([n]) => n > 0).map(([n, unit]) => `${n}${unit}`).join(" ");
+}
+
+/** One of the board's two figures as drawn, or the host's sentence for why it is missing. */
+export type BoardFigure = { sentence: string; rows: { label: string; count: string }[]; notes: string[] } | { failed: string };
+
+/**
+ * The board's verdict outcomes and gate waits, as Usage draws them.
+ *
+ * Each outcome names its denominator, the verdicts in the window; with none there is no row,
+ * so no share of zero is drawn. Every exclusion the host counted is a sentence, so a count
+ * never looks like the whole of what is stored.
+ */
+export function boardFigures(series: api.InsightsSeries): { verdicts: BoardFigure; waits: BoardFigure } {
+  const said = (n: number, key: Parameters<typeof t>[0]) => (n > 0 ? [t(key, { n })] : []);
+  const verdicts = (counts: api.VerdictCounts): BoardFigure => {
+    const n = counts.approve + counts.send_back + counts.reject;
+    const outcomes = [
+      [t("usage.verdicts.approve"), counts.approve],
+      [t("usage.verdicts.sendBack"), counts.send_back],
+      [t("usage.verdicts.reject"), counts.reject],
+    ] as const;
+    return {
+      sentence: n === 0 ? t("usage.verdicts.none") : t("usage.verdicts.total", { n }),
+      rows: n === 0 ? [] : outcomes.map(([label, count]) => ({ label, count: t("usage.gates.count", { count, n }) })),
+      notes: [...said(counts.unreadable, "usage.verdicts.unreadable"), ...said(counts.unscoped, "usage.verdicts.unscoped")],
+    };
+  };
+  const waits = (w: api.GateWaits): BoardFigure => ({
+    sentence:
+      w.requests === 0 ? t("usage.waits.none")
+        : w.median_ms === null ? t("usage.waits.noMedian", { requests: w.requests })
+          : t("usage.waits.median", { wait: waitText(w.median_ms), answered: w.answered, requests: w.requests }),
+    rows: [],
+    notes: [
+      ...said(w.open, "usage.waits.open"),
+      ...said(w.negative, "usage.waits.negative"),
+      ...said(w.unreadable, "usage.waits.unreadable"),
+      ...said(w.unscoped, "usage.waits.unscoped"),
+    ],
+  });
+  return {
+    verdicts: "ok" in series.verdicts ? verdicts(series.verdicts.ok) : { failed: series.verdicts.failed },
+    waits: "ok" in series.gate_waits ? waits(series.gate_waits.ok) : { failed: series.gate_waits.failed },
+  };
+}
+
+/** What Usage does not draw, and why no command could compute it from what is stored. */
 export const NOT_DRAWN: { what: string; why: string }[] = [
   { what: t("usage.notDrawn.days"), why: t("usage.notDrawn.days.why") },
-  { what: t("usage.notDrawn.verdicts"), why: t("usage.notDrawn.verdicts.why") },
   { what: t("usage.notDrawn.waits"), why: t("usage.notDrawn.waits.why") },
 ];
 
 type Ledger = { runs: api.SealedRun[] } | { problem: string } | null;
+type Board = { series: api.InsightsSeries } | { problem: string } | null;
 
 export function useUsage() {
   const threads = useWorkspace((s) => s.threads);
+  const project = useWorkspace((s) => s.environment?.project_root ?? null);
+  // Bumped before the host is asked to switch, so it moves while the root above still names
+  // the project being left (`useBoard` carries the argument).
+  const switches = useWorkspace((s) => s.projectSwitches);
   const [ledger, setLedger] = useState<Ledger>(null);
+  const [board, setBoard] = useState<Board>(null);
   // An answer for a surface that has gone, or for a read that a newer one replaced, is dropped.
   const generation = useRef(0);
+  const boardRead = useRef(0);
+
+  // The board's figures are the project's they were read for, so they go during render when
+  // the project changes: no frame draws the project left beside the one arrived at.
+  const here = `${switches}\u0000${project ?? ""}`;
+  const [drawnAt, setDrawnAt] = useState(here);
+  if (here !== drawnAt) {
+    setDrawnAt(here);
+    setBoard(null);
+  }
+
+  useEffect(() => {
+    // Both say when to read and neither what: the host scopes the read to its own project.
+    void project;
+    void switches;
+    const mine = ++boardRead.current;
+    void api.insightsSeries(windowStart(new Date())).then(
+      (series) => mine === boardRead.current && setBoard({ series }),
+      (error: unknown) => mine === boardRead.current && setBoard({ problem: describeError(error) }),
+    );
+    const current = boardRead;
+    return () => { current.current++; };
+  }, [project, switches]);
 
   const read = useCallback(() => {
     const mine = ++generation.current;
@@ -177,6 +270,9 @@ export function useUsage() {
         : ledger.runs.length === 0 ? { state: "empty" as const }
           : { state: "read" as const, ...gateResults(ledger.runs) },
     readAgain: read,
+    board: board === null ? { state: "reading" as const }
+      : "problem" in board ? { state: "unread" as const, problem: board.problem }
+        : { state: "read" as const, ...boardFigures(board.series) },
     notDrawn: NOT_DRAWN,
   };
 }

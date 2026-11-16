@@ -2277,9 +2277,12 @@ also took the list from twelve to eight. Specs is a view of Board, chosen by `bo
 component it was as a surface and reads the commands it read. Overview is removed, Debug is
 renamed Diagnostics, and Insights is renamed Usage. All eight are built and reachable. Usage was
 the last: it carried `hidden: true` while it was not built, the owner's decision that an unbuilt
-surface is not offered, and spec 011 built it from what is already recorded (this window's
-reported tokens and money, the per-turn counts the store keeps, and `ledger_recent`'s gate
-column), so the flag and `UnbuiltSurface` went with it.
+surface is not offered, and spec 011 built it from what is already recorded (the usage reports
+this window's Threads hold and `ledger_recent`'s gate column), so the flag and `UnbuiltSurface`
+went with it. One command was added for it after review: `work::insights_series`, which counts
+the open project's verdicts and how long its board gates waited over a window the surface
+names, every row it selects in exactly one count and no stored text in the answer
+(`specs/011-overview-insights/review-gate.md`).
 
 **The frame is one sidebar, and what it says first is what is waiting.** `shell/Shell.tsx`
 draws `shell/Sidebar.tsx`, on the vendored shadcn Sidebar, and the surface beside it. It is 256px

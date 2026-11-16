@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
-import type { LedgerGate, SealedRun, TervinEvent } from "../../lib/api";
+import { afterEach, describe, expect, it } from "vitest";
+import type { GateWaits, LedgerGate, SealedRun, TervinEvent, VerdictCounts } from "../../lib/api";
 import { STORED_THREAD_EVENTS, type ThreadView } from "../../lib/store";
-import { agentRows, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE } from "./useUsage";
+import { agentRows, boardFigures, costSentence, gateResults, NOT_DRAWN, LEDGER_PAGE, windowStart } from "./useUsage";
 
 function costEvent(snapshot: Record<string, unknown>, ts = "2026-11-16T10:00:00Z"): TervinEvent {
   return {
@@ -211,21 +211,143 @@ describe("the ledger's gate results", () => {
   });
 });
 
+/** A window start read back in the process zone: its calendar date, hour and offset. */
+function local(iso: string) {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    hours: d.getHours(),
+    offset: d.getTimezoneOffset(),
+  };
+}
+
+describe("the board's window", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it("since_is_the_local_midnight_29_days_back_across_both_daylight_saving_changes", () => {
+    process.env.TZ = "Europe/Berlin";
+    // Autumn: from 17 October in summer time, across the change of 25 October.
+    const autumn = windowStart(new Date("2026-11-15T15:00:00+01:00"));
+    expect(autumn).toBe("2026-10-16T22:00:00.000Z");
+    expect(local(autumn)).toEqual({ date: "2026-10-17", hours: 0, offset: -120 });
+    // Spring: from 22 March in winter time, across the change of 29 March.
+    const spring = windowStart(new Date("2026-04-20T10:00:00+02:00"));
+    expect(spring).toBe("2026-03-21T23:00:00.000Z");
+    expect(local(spring)).toEqual({ date: "2026-03-22", hours: 0, offset: -60 });
+    // Across a year's end, and across February with and without a leap day.
+    expect(local(windowStart(new Date("2027-01-10T09:00:00+01:00")))).toEqual({ date: "2026-12-12", hours: 0, offset: -60 });
+    expect(local(windowStart(new Date("2028-03-15T09:00:00+01:00"))).date).toBe("2028-02-15");
+    expect(local(windowStart(new Date("2027-03-15T09:00:00+01:00"))).date).toBe("2027-02-14");
+  });
+
+  it("a_zone_whose_midnight_is_skipped_starts_the_window_at_that_days_first_instant", () => {
+    // Santiago moves from -04:00 to -03:00 at midnight on 6 September 2026, so that day has
+    // no 00:00 and begins at 01:00.
+    process.env.TZ = "America/Santiago";
+    const since = windowStart(new Date("2026-10-05T12:00:00-03:00"));
+    expect(since).toBe("2026-09-06T04:00:00.000Z");
+    expect(local(since)).toEqual({ date: "2026-09-06", hours: 1, offset: 180 });
+    expect(local(new Date(Date.parse(since) - 1).toISOString()).date).toBe("2026-09-05");
+  });
+});
+
+function counts(over: Partial<VerdictCounts> = {}): VerdictCounts {
+  return { approve: 0, send_back: 0, reject: 0, unreadable: 0, unscoped: 0, ...over };
+}
+
+function waits(over: Partial<GateWaits> = {}): GateWaits {
+  return { requests: 0, answered: 0, open: 0, negative: 0, median_ms: null, unreadable: 0, unscoped: 0, ...over };
+}
+
+describe("the board's figures", () => {
+  it("verdict_outcomes_are_counts_of_decisions_with_their_sum_named_and_no_share_of_zero", () => {
+    const drawn = boardFigures({ verdicts: { ok: counts({ approve: 16, send_back: 7, reject: 2 }) }, gate_waits: { ok: waits() } });
+    expect(drawn.verdicts).toMatchObject({
+      rows: [
+        { label: "Approve", count: "16 of 25" },
+        { label: "Send back", count: "7 of 25" },
+        { label: "Reject", count: "2 of 25" },
+      ],
+      notes: [],
+    });
+    expect("sentence" in drawn.verdicts && drawn.verdicts.sentence).toMatch(/^25 verdicts recorded in the window\. These are decisions still stored/);
+
+    // No verdict: no rows, so no "0 of 0"; and the exclusions are said even then.
+    const none = boardFigures({ verdicts: { ok: counts({ unreadable: 1, unscoped: 3 }) }, gate_waits: { ok: waits() } });
+    expect(none.verdicts).toMatchObject({
+      sentence: "No verdict recorded in the window.",
+      rows: [],
+      notes: [
+        "1 verdict on this board could not be read and is in no outcome.",
+        "3 verdicts on Tasks that record no project are not counted, whenever they were given: they cannot be placed in a project.",
+      ],
+    });
+    expect(JSON.stringify(none)).not.toMatch(/of 0|%/);
+  });
+
+  it("gate_waits_name_the_median_over_answered_of_requests_and_each_exclusion", () => {
+    const drawn = boardFigures({
+      verdicts: { ok: counts() },
+      gate_waits: { ok: waits({ requests: 7, answered: 4, open: 1, negative: 2, median_ms: 161_000, unreadable: 1, unscoped: 2 }) },
+    });
+    expect(drawn.waits).toEqual({
+      sentence: "Median wait 2m 41s, over 4 answered of 7 gate requests made in the window.",
+      rows: [],
+      notes: [
+        "1 is still open.",
+        "2 were answered before being requested and are in no median.",
+        "1 gate on this board could not be read.",
+        "2 gates record no project and are not counted, whenever they were requested: they cannot be placed in a project.",
+      ],
+    });
+
+    const unanswered = boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits({ requests: 1, open: 1 }) } });
+    expect(unanswered.waits).toMatchObject({
+      sentence: "1 gate request made in the window, none with an answered wait, so there is no median.",
+    });
+    expect(boardFigures({ verdicts: { ok: counts() }, gate_waits: { ok: waits() } }).waits).toMatchObject({
+      sentence: "No gate was requested in the window.",
+    });
+  });
+
+  it("a_failed_member_draws_its_sentence_and_leaves_the_other_drawn", () => {
+    const drawn = boardFigures({
+      verdicts: { failed: "The board's verdicts could not be read." },
+      gate_waits: { ok: waits({ requests: 1, answered: 1, median_ms: 999 }) },
+    });
+    expect(drawn.verdicts).toEqual({ failed: "The board's verdicts could not be read." });
+    expect(drawn.waits).toMatchObject({ sentence: "Median wait 999 ms, over 1 answered of 1 gate request made in the window." });
+  });
+});
+
 describe("what Usage cannot show", () => {
   it("makes_no_claim_that_nothing_from_an_earlier_launch_is_drawn", () => {
-    // Review round 2 of 011: a stored Thread's newest report is drawn, and verdicts from an
-    // earlier launch will be, so a blanket absence of earlier launches would be false.
+    // Review round 2 of 011: a stored Thread's newest report is drawn, and so are verdicts
+    // from an earlier launch, so a blanket absence of earlier launches would be false.
     for (const row of NOT_DRAWN) expect(row.what).not.toMatch(/earlier launch/i);
   });
 
-  it("it_names_what_it_cannot_show_and_why", () => {
+  it("says_approval_wait_is_not_recorded_because_answers_carry_no_request_id", () => {
+    expect(NOT_DRAWN).toContainEqual({
+      what: "How long agents' requests for permission waited",
+      why: "Approval wait is not recorded: answers carry no request id.",
+    });
+  });
+
+  it("says_why_cost_and_tokens_per_day_are_not_drawn", () => {
+    const days = NOT_DRAWN.find((row) => row.what === "Cost and tokens per day");
+    expect(days?.why).toMatch(/running total or one turn's, so these reports cannot be reliably totalled by day/);
+    // Verdict outcomes are drawn now, and only these two remain.
     expect(NOT_DRAWN.map((row) => row.what)).toEqual([
       "Cost and tokens per day",
-      "Verdict outcomes",
-      "How long approvals waited",
+      "How long agents' requests for permission waited",
     ]);
-    // Each reason is the missing read, which is a fact about this build rather than a
-    // promise about the next one.
-    for (const row of NOT_DRAWN) expect(row.why, row.what).toMatch(/no command/);
+    // Neither reason is a missing command: no command could compute either from what is stored.
+    for (const row of NOT_DRAWN) expect(row.why, row.what).not.toMatch(/no command/);
   });
 });

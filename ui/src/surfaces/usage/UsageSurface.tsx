@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Empty } from "../../design/tervin/Empty";
 import { PageHeader } from "../../design/tervin/PageHeader";
 import { t } from "../../lib/strings";
-import { useUsage } from "./useUsage";
+import { useUsage, type BoardFigure } from "./useUsage";
 
 /**
  * Usage (spec 011, after spec 048): this window's agents and the ledger's gate results, in
@@ -21,6 +21,34 @@ function Section({ title, testId, children }: { title: string; testId: string; c
 }
 
 const SENTENCE = "m-0 text-xs text-muted-foreground [overflow-wrap:anywhere]";
+
+/** One of the board's figures: its sentence, its counts and its exclusions, or why it is missing. */
+function Figure({ title, testId, about, figure }: { title: string; testId: string; about?: string; figure: BoardFigure }) {
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1">
+      <h3 className="m-0 text-sm font-medium">{title}</h3>
+      {about && <p className={SENTENCE}>{about}</p>}
+      {"failed" in figure ? (
+        <p className={SENTENCE}>{figure.failed}</p>
+      ) : (
+        <>
+          <p className="m-0 text-sm">{figure.sentence}</p>
+          {figure.rows.length > 0 && (
+            <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+              {figure.rows.map((row) => (
+                <div key={row.label} className="contents">
+                  <dt className="text-sm">{row.label}</dt>
+                  <dd className="m-0 text-right text-sm tabular-nums">{row.count}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {figure.notes.map((note) => <p key={note} className={SENTENCE}>{note}</p>)}
+        </>
+      )}
+    </div>
+  );
+}
 const TH = "py-1.5 pr-4 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
 const TD = "py-1.5 pr-4 align-top";
 const NOTE = "text-xs text-muted-foreground";
@@ -113,6 +141,18 @@ export function UsageSurface() {
                 ))}
               </dl>
               <p className={SENTENCE}>{t("usage.gates.unknown")}</p>
+            </>
+          )}
+        </Section>
+
+        <Section title={t("usage.board")} testId="usage-board">
+          <p className={SENTENCE}>{t("usage.board.about")}</p>
+          {usage.board.state === "reading" && <p className={SENTENCE} role="status">{t("usage.board.reading")}</p>}
+          {usage.board.state === "unread" && <p className={SENTENCE}>{t("usage.board.unread", { problem: usage.board.problem })}</p>}
+          {usage.board.state === "read" && (
+            <>
+              <Figure title={t("usage.verdicts")} testId="usage-verdicts" figure={usage.board.verdicts} />
+              <Figure title={t("usage.waits")} testId="usage-waits" about={t("usage.waits.about")} figure={usage.board.waits} />
             </>
           )}
         </Section>

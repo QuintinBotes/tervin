@@ -2362,17 +2362,43 @@ export const STRINGS = {
   "usage.gates.unknown":
     "A gate word this build does not know is read as Observed (issue #195), so that count can hold runs nobody observed.",
   "usage.gates.reading": "Reading the ledger…",
+  "usage.board": "On this project's board",
+  "usage.board.about":
+    "The last 30 local days, today included so far. A row that records no project is counted apart, whenever it was written, because it cannot be placed in one.",
+  "usage.board.reading": "Reading the board…",
+  "usage.board.unread": "The board could not be read: {problem}",
+  "usage.verdicts": "Verdict outcomes",
+  "usage.verdicts.total":
+    "{n, plural, one {# verdict} other {# verdicts}} recorded in the window. These are decisions still stored: a Task sent back and then approved is one of each, and a deleted Task's verdicts go with it.",
+  "usage.verdicts.none": "No verdict recorded in the window.",
+  "usage.verdicts.approve": "Approve",
+  "usage.verdicts.sendBack": "Send back",
+  "usage.verdicts.reject": "Reject",
+  "usage.verdicts.unreadable":
+    "{n, plural, one {# verdict on this board could not be read and is} other {# verdicts on this board could not be read and are}} in no outcome.",
+  "usage.verdicts.unscoped":
+    "{n, plural, one {# verdict on a Task that records no project is not counted, whenever it was given: it cannot} other {# verdicts on Tasks that record no project are not counted, whenever they were given: they cannot}} be placed in a project.",
+  "usage.waits": "How long gates waited",
+  "usage.waits.about":
+    "The board's review gates, each in the window by when it was requested. An agent's request for permission is not one of them.",
+  "usage.waits.median": "Median wait {wait}, over {answered} answered of {requests, plural, one {# gate request} other {# gate requests}} made in the window.",
+  "usage.waits.noMedian":
+    "{requests, plural, one {# gate request} other {# gate requests}} made in the window, none with an answered wait, so there is no median.",
+  "usage.waits.none": "No gate was requested in the window.",
+  "usage.waits.open": "{n, plural, one {# is} other {# are}} still open.",
+  "usage.waits.negative":
+    "{n, plural, one {# was answered before being requested and is} other {# were answered before being requested and are}} in no median.",
+  "usage.waits.unreadable": "{n, plural, one {# gate on this board} other {# gates on this board}} could not be read.",
+  "usage.waits.unscoped":
+    "{n, plural, one {# gate records no project and is not counted, whenever it was requested: it cannot} other {# gates record no project and are not counted, whenever they were requested: they cannot}} be placed in a project.",
   "usage.notDrawn": "Not drawn yet",
   "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":
-    "This window keeps only the turns it saw arrive, and no command reads the stored usage reports back by day.",
-  "usage.notDrawn.verdicts": "Verdict outcomes",
-  "usage.notDrawn.verdicts.why":
-    "Verdicts are stored on the board one Task at a time, and no command reads them across Tasks.",
-  "usage.notDrawn.waits": "How long approvals waited",
-  "usage.notDrawn.waits.why":
-    "Requests and their answers are stored as Thread events, and no command pairs them.",
-  "usage.notDrawn.where": "What would draw these is planned in specs/011-overview-insights/plan.md.",
+    "A stored usage report does not say whether its counts are a running total or one turn's, so these reports cannot be reliably totalled by day. Codex reports both kinds under one name; a local model reports its latest response.",
+  "usage.notDrawn.waits": "How long agents' requests for permission waited",
+  "usage.notDrawn.waits.why": "Approval wait is not recorded: answers carry no request id.",
+  "usage.notDrawn.where":
+    "Why each is not computed, and what would change that, is in specs/011-overview-insights/review-gate.md.",
 } as const;
 
 /** Every key the catalogue holds, so a call site cannot ask for one that is not there. */
