@@ -22,10 +22,13 @@ gate column of the newest runs in this machine's ledger (`ledger_recent`). It na
 face what it does not draw and why. With that, Usage leaves `UNBUILT`, loses `hidden`, gains a
 keymap action with no default chord, and `UnbuiltSurface.tsx` is deleted with its last entry.
 
-**After the review.** One command is new to the IPC surface, `insights_series`: cost and tokens
-per local day across launches, verdict outcomes, and approval wait, read from the two stores.
-T012 writes `review-gate.md` and the review brief; every task that adds the command or draws
-from it comes after the review and is marked `[REVIEW]`.
+**After the review.** One command is new to the IPC surface, `insights_series`: verdict outcomes
+and how long board gates waited, for the open project over the last 30 local days, read from the
+board. T012 wrote `review-gate.md` and the review brief. Round 1 (2026-11-16) returned NO-GO, and
+the command was narrowed in answer: cost and tokens per day, and approval wait from Thread
+events, are **not computed**, because nothing stored today supports an exact figure for either
+(`review-gate.md`, "What this command does not compute"). Every task that adds the command or
+draws from it comes after a round records GO and is marked `[REVIEW]`.
 
 No SQLite schema change in either database. No rules-engine, ledger-seal or shell-hook change.
 No new IPC command or event before the review.
@@ -100,7 +103,9 @@ one, and `docs/INDICATION.md` §8 makes a count the default.
 ### What Usage says it cannot show, on its face
 
 Each of these is a sentence in a "Not drawn yet" section, with the reason and where it is
-specified. They are what `insights_series` exists for.
+specified.
+
+**On the surface now (T008 to T010):**
 
 1. Cost and tokens per day, and anything from an earlier launch: the window keeps only the turns
    it saw arrive, and no command reads the stored `cost.updated` events back by day.
@@ -108,6 +113,22 @@ specified. They are what `insights_series` exists for.
    Tasks.
 3. How long approvals waited: requests and answers are stored as Thread events, and no command
    pairs them.
+
+**After T018**, once `insights_series` draws verdict outcomes and board gate waits, the verdicts
+sentence leaves and the section holds two, each with its corrected reason (round 1, findings 1
+and 2):
+
+1. **Cost and tokens per day, and anything from an earlier launch.** Why: "A stored usage report
+   does not say whether its counts are a running total or one turn's, so no day's total can be
+   added up from them. Codex reports both kinds under one name; a local model reports its latest
+   response." Each runtime keeps its row above, with its newest report and the per-turn counts
+   this window saw.
+2. **How long agents' requests for permission waited.** Why, verbatim: "Approval wait is not
+   recorded: answers carry no request id." Board gates are drawn, from the board's own requested
+   and answered times; this sentence is about the requests agents make.
+
+Both reasons change rather than stay: "no command reads them back by day" and "no command pairs
+them" implied that a command could, and none can from what is stored.
 
 ## What needs a review
 
@@ -117,12 +138,16 @@ one carries one, because `verdict_recent` existed only for Overview's Recent ver
 question T005). Cycle time existed only for the Board chip and is dropped from the command by
 default (T006). No event is added; no table, column or index; no `SCHEMA_VERSION` is taken.
 
-The command, its arguments, return shape, reads, bounds and the questions for the reviewer are
-in `review-gate.md`, which T012 writes. In brief: one window-only command in a new module
-`crates/tervin-app/src/insights.rs`, reading `block-engine`'s `events` table for `cost.updated`
-and `permission.*` through the `events_kind` and `events_ts` indexes, and `tervin-work`'s
-`verdicts` and `gate_requests` scoped by `tasks.project_root`; local-day boundaries passed by the
-window; every member answered or failed in place; no payload text returned.
+The command, its argument, return shape, reads, cost and the record of each review round are in
+`review-gate.md`. In brief, as narrowed after round 1: one window-only command in `work.rs`
+(registered as `work::insights_series`, which `ipc.registered.test.ts` already reads), taking one
+instant, `since`, the first instant of the local day 29 days back, which the window computes; the
+host's own `now`; two read-only queries on the board, `verdicts` joined to `tasks`, and
+`gate_requests` joined to `tasks` and `specs` with a Task's own project taking precedence, both
+scoped to the project the host captures once; every selected time parsed and every row counted in
+exactly one place, with `unreadable` and `unscoped` counted rather than dropped; an exact median
+of answered gate waits; each member answered or failed in place with a fixed sentence; no text
+from a row returned. No read of `block-engine`'s `events`.
 
 ## Owner questions, with the default this plan builds
 
@@ -134,8 +159,8 @@ The 2026-11-14 questions T002 to T007, re-read. Each is a task in tasks.md.
 - **T003** (new) A chord for Usage? **Default: none**; `surface.usage` has an action and an empty
   default, like History and Diagnostics (048 decision 7).
 - **T004** (was T004) Approval wait by deadline kind needs a `deadline_kind` on
-  `permission.requested`, an event-vocabulary change. **Default kept: group by the stored
-  `runtime_id`, add no field.**
+  `permission.requested`, an event-vocabulary change. **Moot after round 1**: approval wait from
+  Thread events is not computed at all, because no stored answer carries its request's id.
 - **T005** (new, replaces T005 and the Overview half of T002) Recent verdicts, the per-verdict
   list, has no surface after Overview. **Default: not built by 011; Usage draws verdict outcome
   counts only (from `insights_series`). A list belongs in History's Decisions view and is a

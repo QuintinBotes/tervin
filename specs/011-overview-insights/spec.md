@@ -1,6 +1,6 @@
 # Feature Specification: Overview, Insights and stat chips
 
-**Feature Branch**: `011-overview-insights` | **Created**: 2026-11-03 | **Status**: Draft, corrected 2026-11-16 for spec 048
+**Feature Branch**: `011-overview-insights` | **Created**: 2026-11-03 | **Status**: Draft, corrected 2026-11-16 for spec 048 and after review round 1
 **Input**: v3 spec phase 5 (`docs/superpowers/specs/2026-09-01-tervin-v3-glow-design.md:204,210,280`);
 parity findings 5 and 7 (`docs/research/2026-09-19-design-parity.md:395,432`); `TODO.md:321-323`;
 design `Tervin.dc.html` at `7525980` (D:1263, D:1268, D:1288-1301, D:1356-1368, D:757-762).
@@ -36,6 +36,20 @@ the rest of this file with these corrections, which win over the text below them
    window's agents with the tokens and money each runtime reported, per-turn token counts the
    window kept, and the gate column of the newest runs in the ledger, with a stated list of what
    it cannot show yet (plan.md, "What Usage draws without a new command").
+9. **After review round 1 (2026-11-16), FR-001 narrows again**, and this item wins over item 7
+   and everything below it. `insights_series` carries two figures, both from the board and both
+   for the open project over the last 30 local days: verdict outcomes, counted as stored
+   decisions, and how long board gates waited, as a median over answered gates with every
+   exclusion counted (`review-gate.md`). It takes one instant, the window's start, and no
+   `days` or `utc_offset_minutes`. **Not computed**: cost and tokens per day, because no stored
+   usage report says whether its counts are a running total or one turn's; and approval wait
+   from Thread events, because no stored answer carries its request's id. So User Story 1's
+   scenarios 2 and 3 (the ACP and hook rows), User Story 2 entire, FR-001's `coverage`,
+   `cost_per_day`, `tokens_per_day` and `approval_wait`, the Cost per day, Approval wait and
+   Tokens per day rows of the Design authority table, SC-003's money clause and FR-011's events
+   are not built by this spec. Usage says why on its face (plan.md, "What Usage says it cannot
+   show"), and `review-gate.md`'s follow-up notes say what would bring each back. The command
+   lives in `work.rs`, as FR-001 first said, and not in a new module.
 
 ## Context
 

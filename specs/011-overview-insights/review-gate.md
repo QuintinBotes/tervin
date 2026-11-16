@@ -1,7 +1,11 @@
-# Review gate: `insights_series` (spec 011, T012)
+# Review gate: `insights_series` (spec 011, T012, T013)
 
-**Status**: written 2026-11-16, review not yet requested. No `[REVIEW]` task in tasks.md (T014 to
-T017) starts until this file records the review (T013) with no blocking finding open.
+**Status**: round 1 ran on 2026-11-16 and is recorded unedited in
+[review-round1.md](review-round1.md) (`81cc49e`): NO-GO on five P1 and four P2. This revision,
+the same day, answers every finding ("Round 1 findings and answers", at the end) by narrowing the
+command and specifying what is left. Round 2 is requested with
+`docs/superpowers/plans/2026-11-16-011-review-brief-round2.txt`. No `[REVIEW]` task in tasks.md
+(T015 to T017) starts until a round records GO with no blocking finding open (T013).
 
 **Why a review**: CLAUDE.md requires a written plan and a review before the IPC command surface
 in `tervin-app` changes. This adds one command. It adds no event, no table, column or index,
@@ -10,140 +14,356 @@ board at 5, `crates/tervin-work/src/store.rs:53`), and touches no rules-engine p
 audit, ledger seal or shell hook.
 
 **What already shipped without it**: Usage draws this window's reported tokens and money,
-per-turn counts the store keeps, and `ledger_recent`'s gate column (tasks T008 to T010). This
-command is for the three things Usage says it cannot show: cost and tokens per day across
-launches, verdict outcomes, and how long approvals waited.
+per-turn counts the store keeps, and `ledger_recent`'s gate column (tasks T008 to T010).
+
+**What round 1 changed.** The round 1 design (`5a2769b`) read four things: cost snapshots and
+permission events from `block-engine`'s `events`, and verdicts and gates from the board. The
+review showed that neither event read can produce an exact figure from what is stored today, and
+this revision does not try. **Approval wait from Thread events, and cost and tokens per day, are
+not computed**, for the reasons under "What this command does not compute"; each becomes a
+follow-up note, not a task. What is left reads only the board: verdict outcomes, and how long
+board gates waited, for the open project over the last 30 local days. The command keeps its name
+so the record reads across rounds; it no longer returns a series.
 
 ## The command
 
 ```rust
-// crates/tervin-app/src/insights.rs, a new module; registered in lib.rs's generate_handler!.
+// crates/tervin-app/src/work.rs, beside the board's other commands; registered in lib.rs's
+// generate_handler! as work::insights_series.
 #[tauri::command]
 pub async fn insights_series(
     state: State<'_, Arc<AppState>>,
-    request: InsightsRequest,
-) -> Result<InsightsSeries>   // on the blocking pool, like run_list
+    since: String,
+) -> Result<InsightsSeries>   // on the blocking pool through commands::blocking, like task_list
 ```
 
-**Request.** `{ day_starts: Vec<String>, now: String }`. `day_starts` are the window's own local
-midnights as RFC 3339 instants with offset, oldest first, 1 to 31 of them; `now` is the window's
-clock. The host refuses, with a reason and no partial answer: an empty list, more than 31, an
-instant that does not parse, a list not strictly increasing, or a `now` not after the last start.
+**Where it lives, and the registration scanner.** In `work.rs`, the module that already holds the
+board's commands, because both members now read only the board. `ipc.registered.test.ts` reads
+`commands::` and `work::` registrations (`REGISTRATION`, `ui/src/lib/ipc.registered.test.ts:51`),
+so it sees `work::insights_series` with no change to the scanner, and no third command module is
+created. That is spec 053's reason for `code_map_read` (put the `#[tauri::command]` where the
+scanner already reads; there, a thin wrapper in `commands.rs`) applied to the module the board's
+commands are in. No new module under `crates/*/src/`, so `docs.cratemap.test.ts` is not engaged.
 
-*Why the window sends the boundaries*: the host does not know the window's zone, and a single
-UTC offset is wrong for every day on the far side of a daylight-saving change inside a 30-day
-window. Day `i` is `[day_starts[i], day_starts[i+1])`, the last is `[day_starts[n-1], now)` and
-is "today, so far".
+**The project, captured once.** `project_key(&state.project_root())` (`work.rs:1872`) is read once,
+before either read, and handed to both, as `task_list` takes it (`work.rs:1044-1052`). The window
+cannot name a project, and the answer carries no path.
 
-**Answer.**
+**The window.** `since` is one RFC 3339 instant with an offset: the first instant of the local day
+29 days before today, so the window is the last 30 local days, today included so far. The window
+computes it because the host does not know the window's zone; T018 holds the generator across
+both daylight-saving transitions and in a zone whose midnight is skipped. The host:
+
+1. parses `since` with `DateTime::parse_from_rfc3339` and converts it to UTC, so two spellings of
+   one instant (`2026-10-18T00:00:00+02:00` and `2026-10-17T22:00:00Z`) are one request;
+2. takes `now` from `tervin_core::now()` once, before either read, and uses it for both;
+3. refuses, with one fixed sentence and no partial answer, a `since` that does not parse, is not
+   before `now`, or is more than `MAX_SPAN` before it. `MAX_SPAN` is 31 days (744 hours), argued
+   beside the constant: where a zone moves by one hour, 30 local days are at most 721 hours
+   (29 × 24, up to 24 hours of today, and the one hour an autumn change adds, which 30 days hold
+   at most once), and 744 refuses a longer span with a day to spare for a zone whose rules move
+   by more.
+
+**A row is in the window when its own time `t` satisfies `since <= t < now`**, compared as parsed
+instants. That holds for every time either read selects. An answer at or after `now` means the
+gate was still open at `now`.
+
+**No SQL time predicate.** Both reads select by project, and every selected time is parsed in
+Rust, strictly: a value that does not parse is counted, never dropped by a string range and never
+replaced with `now`. The board's writers all store `rfc3339`, the UTC `Timestamp`'s `to_rfc3339`
+(`crates/tervin-work/src/store.rs:2944`), so a string range would select correctly today; parsing
+every selected row is what lets a row that does not follow that form be counted rather than fall
+outside a range unseen. A later member that needs an SQL bound on a large table serialises it
+through the writers' own `rfc3339` (round 1, finding 4).
+
+## The answer
 
 ```text
 InsightsSeries {
-  events_kept_days: u32,                 // history retention, so a day before it says "not kept"
-  coverage: [{ runtime_id, display_name, cost_reporting: CapabilityLevel }],  // registered adapters
-  cost_per_day:     Member<[{ day_start, usd: Option<f64>, priced_by: [runtime_id] }]>,
-  tokens_per_day:   Member<[{ day_start, tokens: Option<u64>, ended: bool }]>,
-  verdict_outcomes: Member<{ approve: u32, send_back: u32, reject: u32 }>,
-  approval_wait:    Member<{ rows: [{ source, requests: u32, answered: u32, median_ms: Option<u64> }],
-                             uncounted: u32 }>,
+  verdicts:   Member<VerdictCounts>,
+  gate_waits: Member<GateWaits>,
 }
-Member<T> = { ok: T, rows_read: u32, ceiling_reached: bool } | { failed: String }
+Member<T>     = { ok: T } | { failed: &'static str }     // serde, externally tagged
+VerdictCounts = { approve: u32, send_back: u32, reject: u32,
+                  unreadable: u32,                       // this project's rows that could not be read
+                  unscoped: u32 }                        // rows recording no project, at any time
+GateWaits     = { requests: u32,                         // = answered + open + negative
+                  answered: u32, open: u32, negative: u32,
+                  median_ms: Option<u64>,                // over `answered` only
+                  unreadable: u32, unscoped: u32 }
 ```
 
-Each member is computed independently; one that fails is answered as `failed` with the host's
-reason and the others are still answered. No member returns payload text, a prompt, a command
-line, a verdict note or a path.
+Each type is built field by field from counts and serialised as it is; nothing returned is text
+read from a row. A member that fails is `failed` with its own fixed sentence, and the other is
+still answered.
 
-## The four reads
+## The two reads
 
-All read-only, each with a unit test against a real in-memory store in its own crate.
+Both are new read-only functions in `crates/tervin-work/src/store.rs`, one statement each under
+the board's connection lock, so each member is one consistent read. The two members are two
+statements: a board write landing between them can be in one and not in the other, which is
+acceptable because they are separate figures and neither is derived from the other.
 
-| Read | Store | SQL shape | Index |
-|---|---|---|---|
-| `cost_snapshots_since(since, ceiling)` | block-engine `events` | `kind = 'cost.updated' AND ts >= ?` ordered by `thread_id, rowid`, `LIMIT ceiling + 1` | `events_kind` or `events_ts` (`store.rs:369,371`) |
-| `permission_events_since(since, ceiling)` | block-engine `events` | `kind IN ('permission.requested','permission.granted','permission.denied') AND ts >= ?`, `LIMIT ceiling + 1` | same |
-| `verdicts_since(project_root, since)` | board `verdicts` join `tasks` | `tasks.project_root = ? AND verdicts.created_at >= ?`, `GROUP BY verdict` | `verdicts_task` (`store.rs:920`); the table is small and per person |
-| `gate_waits_since(project_root, since)` | board `gate_requests` join `tasks` or `specs` | `requested_at >= ?` scoped by the Task's or Spec's project | `gate_requests_task` (`store.rs:944`) |
+### Verdicts: `Store::verdict_counts(project_root, since, now)`
 
-**Ceilings.** One constant per event read, with its number argued beside it in the code (the
-proposal is 50,000 rows: a month of one heavy agent's per-turn reports with room to spare, and a
-read that stays well under a frame budget is what T019 measures). `ceiling_reached` is reported,
-and Usage then says the figures were counted over the first rows read and that more were stored.
-The board reads are counts and need none.
+```sql
+SELECT v.id, v.verdict, v.created_at, t.project_root
+  FROM verdicts v
+  JOIN tasks t ON t.id = v.task_id
+ WHERE t.project_root IN (?1, '')
+ ORDER BY v.id
+```
 
-## The rules each figure follows
+`verdicts.task_id` is `NOT NULL` with `ON DELETE CASCADE`, and `foreign_keys` is on
+(`store.rs:913`, `:654`), so every verdict has its Task and the inner join loses none. Each row
+goes to exactly one place, decided in this order:
 
-1. **Tokens and money are deltas, clamped at zero.** A `CostSnapshot` is a per-Thread cumulative
-   total (`crates/tervin-core/src/events.rs`), so a day's figure is the sum over Threads of each
-   snapshot less the one before it on the same Thread, never below zero: the same rule as
-   `withCostPoint` in `ui/src/lib/store.ts`, whose comment gives the reason (a runtime that
-   reports the turn rather than the session makes the difference negative). The four token
-   fields are summed as `railCost` sums them, under the disjointness `CostSnapshot` declares.
-2. **The snapshot before the window.** A Thread whose first in-window snapshot follows one stored
-   before `day_starts[0]` takes its delta against that earlier one, read per Thread
-   (`ORDER BY rowid DESC LIMIT 1` under `events_thread`). Where retention has pruned it, the
-   first in-window snapshot of that Thread is counted from zero, which overstates that day; the
-   answer says so by marking the day.
-3. **Money only where a runtime priced the work.** `usd` is `None` for a day on which no snapshot
-   carried `total_cost_usd`, which Usage draws as "no cost reported", never `$0.00`. Tokens are
-   never priced: there is no price table.
-4. **Days a runtime has not finished.** `tokens_per_day` marks the last day `ended: false`.
-5. **Approval wait is grouped by the stored `runtime_id`**, not by deadline kind, which the stored
-   event does not carry (owner question T004). A request is paired with the first
-   `permission.granted` or `permission.denied` with the same `request_id` on the same Thread after
-   it; a second answer is ignored. A request with `interceptable: false` (Tervin could only
-   observe it) and an answer with no `request_id` are in no row and are counted in `uncounted`.
-   Board gates (`gate_requests`) are one more row, `source: "board"`. The median is over answered
-   requests only; with none answered it is `None` and Usage says "none answered yet, 0 of N".
-6. **Verdict outcomes** are counts of `approve`, `send_back` and `reject`, which is the whole
-   `Verdict` enum, so a share of their sum names its denominator.
-7. **No cycle time** (owner question T006) and **no per-verdict list** (T005).
+1. `project_root = ''`: `unscoped`. A Task filed before the column existed, with no Spec to take
+   it from, has no project, and empty is a record rather than a guess (`store.rs:160`,
+   `:286-293`).
+2. `created_at` does not parse, or `verdict` is not `approve`, `send_back` or `reject` (a word a
+   later build wrote): `unreadable`.
+3. `created_at` outside `[since, now)`: not counted.
+4. Otherwise, that outcome's count.
+
+These are counts of stored decisions, not of Tasks: a Task sent back and then approved is one
+`send_back` and one `approve`. A verdict goes when its Task is deleted (the cascade); an archived
+Task keeps its verdicts. The board prunes nothing by age. The three counts' sum is the
+denominator Usage names, and a sum of zero draws no share.
+
+### Gates: `Store::gate_waits(project_root, since, now)`
+
+```sql
+SELECT id, requested_at, answered_at, scope
+  FROM (SELECT g.id, g.requested_at, g.answered_at,
+               CASE WHEN g.task_id IS NOT NULL THEN COALESCE(t.project_root, '')
+                    WHEN g.spec_id IS NOT NULL THEN COALESCE(s.project_root, '')
+                    ELSE '' END AS scope
+          FROM gate_requests g
+          LEFT JOIN tasks t ON t.id = g.task_id
+          LEFT JOIN specs s ON s.id = g.spec_id)
+ WHERE scope IN (?1, '')
+ ORDER BY id
+```
+
+**Scope precedence.** A gate with a Task is scoped by that Task's own `project_root`, and its
+`spec_id` is not consulted even when the Spec names another project: `tasks.project_root` is the
+Task's own record, written for the Tasks a Spec cannot speak for (`store.rs:791-796`). A gate with
+no Task and a Spec is scoped by the Spec's `project_root` (`store.rs:721`). A gate with neither,
+or whose parent row is missing, records no project. `gate_requests.id`, `tasks.id` and `specs.id`
+are primary keys, so each `LEFT JOIN` matches at most one row and each gate is one row of the
+result, counted once.
+
+Each row goes to exactly one place, decided in this order:
+
+1. `scope = ''`: `unscoped`.
+2. `requested_at` does not parse, or `answered_at` is present and does not parse: `unreadable`.
+3. `requested_at` outside `[since, now)`: not counted. A gate is in the window by when it was
+   requested, so one requested earlier and answered inside it is not.
+4. `answered_at` absent, or at or after `now`: `open`.
+5. `answered_at` before `requested_at`, compared as parsed instants before any rounding:
+   `negative`, in no median. A sub-millisecond negative is negative, not zero.
+6. Otherwise `answered`, with `answered_at - requested_at` converted to whole milliseconds by
+   truncation.
+
+`requests = answered + open + negative`. **Median**: the answered durations sorted ascending; an
+odd count takes the middle one; an even count takes the two middle values `lo <= hi` and returns
+`lo + (hi - lo + 1) / 2`, their mean rounded half up to the millisecond, without overflow; none
+answered is `None`. The spec's four answers after 1m, 2m, 3m 22s and 4m, and one open gate, give
+`requests: 5, answered: 4, open: 1, median_ms: 161000` (2m 41s).
+
+**What a gate is, today.** Every production row is a Task's review gate, written when the Task
+enters review (`move_task`, `store.rs:1998-2013`) and answered by its verdict (`decide_verdict`,
+`:2390-2416`). Plan and Spec gates have answering paths (`store.rs:1516-1527`,
+`work.rs:2496-2508`) and no production writer asks one (`request_gate`, `store.rs:2565`, has test
+callers only); the read covers them anyway, by the precedence above. A gate row goes when its Task
+or its Spec is deleted (both foreign keys cascade, `store.rs:929-930`); nothing in production
+deletes a Spec today.
 
 ## Scope
 
-- **Events are this machine's**, as the ledger is (`paths::workspace_db()` is one file per
-  machine): a Thread started outside a project has `project` null and spent money all the same.
-  Usage labels these figures "on this machine". The alternative, scoping by `events.project`,
-  is a question below.
-- **Verdicts and board gates are the open project's**, scoped by `tasks.project_root` (and by
-  the Spec's project for a Spec or Plan gate). A gate row with neither a Task nor a Spec is
-  excluded and counted in `uncounted`.
-- **Window only.** The command is not added to `ctl` (`crates/tervin-app/src/ctl.rs`), the MCP
-  server (`mcp_server.rs`) or the disclosure path (`disclosure.rs`), and nothing it returns is
-  sent anywhere.
+- **Both members are the open project's**, scoped as above, and Usage labels them "on this
+  project's board". The rows that record no project are counted whatever their time and wherever
+  they came from, and Usage says so: they cannot be placed in a project.
+- **The window only.** The command is not added to `ctl` (`handle` matches a closed `Request`
+  enum, `crates/tervin-app/src/ctl.rs:601`), the MCP server (`call_tool` matches explicit names and
+  takes `block-engine`'s store, not the board, `mcp_server.rs:218`; `tools()` is the exhaustive
+  list, `:156`) or the disclosure path (explicit projections of event payloads,
+  `disclosure.rs:403`). Registering a Tauri command exposes it through none of them. T016 holds the
+  MCP half by behaviour; `ctl`'s is held by its enum.
 
-## Tests that will hold it (T014 to T016)
+## Errors
 
-Host tests in `crates/tervin-app/tests/insights_series.rs` against real in-memory stores, with
-the spec's own figures: verdicts 16, 7 and 2 of 25; four answers after 1m, 2m, 3m 22s and 4m
-plus one open give a median of 2m 41s over 4 answered of 5; totals 0.5, 1.2, 1.2 give $1.20; a
-falling total is clamped at zero; a day with only tokens has `usd: None`; a boundary either side
-of a daylight-saving change buckets by the window's instants; an `interceptable: false` request
-and an answer with no id are in `uncounted`; a request answered twice is counted once; a
-ceiling reached is reported; one member failing leaves the others answered.
+- **A refused request** is a `CommandError` with code `invalid_request` and one fixed sentence:
+  "The start of the window must be an RFC 3339 instant before now and no more than 31 days
+  before it." The request's text is not echoed.
+- **A failed member** is `failed` with a `&'static str` written for that member: "The board's
+  verdicts could not be read." or "The board's gates could not be read." The type is what keeps a
+  stored value out: `WorkError::Unreadable` formats the stored value into its message
+  (`store.rs:396`), and `CommandError::new(code, e)` would carry that message to the window
+  (`commands.rs:269-273`). The underlying error is not returned and not logged, because a log is
+  a file that gets attached to an issue.
+- **Neither read uses the board's row decoders** (`verdict_from_row`, `gate_from_row`, `parse_ts`
+  at `store.rs:2955`), which fail a whole read on one unreadable value and name the value. They
+  select the columns above and classify as above.
+- **No registry read.** Round 1's `coverage` (each adapter's `cost_reporting`) went with the cost
+  member, so nothing here touches the agent registry, discovery or a probe.
 
-## Questions for the reviewer
+## Cost of the reads
 
-1. Is any figure a share whose denominator nothing stored, or a count that mixes projects
-   without saying so?
-2. Is any read unbounded, or bounded in a way the answer does not report?
-3. Can a request be paired with an answer that is not its own (request ids reused across
-   Threads or runtimes; an answer stored before its request)?
-4. Is the comparison `ts >= ?` sound for every `ts` the event writers store (format, offset,
-   precision), or must each row's time be parsed before it is bucketed?
-5. Rule 2, the snapshot before the window: is reading it per Thread acceptable, and is marking a
-   day whose first snapshot lost its predecessor to retention honest enough, or should that
-   Thread's first in-window snapshot be left out?
-6. Should event figures be scoped to the open project (`events.project`) rather than the
-   machine, given Threads with no project?
-7. Does anything returned carry stored payload text, or anything a later reader could send off
-   the machine?
+Neither read is capped, so neither answer has a cap to report. Verdicts go through
+`tasks_project` and then `verdicts_task` (`store.rs:835`, `:920`): the work grows with this
+project's Tasks and every verdict they were ever given. Gates have no index on
+`gate_requests(spec_id)` or `requested_at`, and this change adds none (no schema change), so the
+read scans every gate row on the machine; the board writes one per Task entering review. Every
+selected row is parsed, and the window's answered durations are held for the median, one `u64`
+each. Both reads hold the board's connection lock while they run, so another board command waits
+behind them; the command runs on the blocking pool, so the window is not blocked, and Usage says
+it is reading until the answer arrives. **Not measured.** T019 measures both at 1,000 and 10,000
+rows of each table against a real store file, or its row says "not measured". No frame budget is
+claimed.
+
+## What this command does not compute
+
+### Approval wait from Thread events
+
+Not computed. A request and its answer cannot be paired from what is stored.
+`permission.granted` and `permission.denied` carry `request_id: Option<RequestId>`
+(`crates/tervin-core/src/events.rs:495-506`), and every current writer of an answer writes
+`None`: ACP (`crates/agent-runtime/src/acp/normalize.rs:465`), the Codex app-server
+(`crates/agent-runtime/src/codex/app_server.rs:1036`), and Claude Code's hook denial, which mints
+an id for the request and not for the denial (`crates/agent-runtime/src/claude/mod.rs:1286-1300`).
+Claude Code's request and denial are also built together after the decision (`gate_events`,
+`:1249`), so their times are one moment and measure no wait. Nothing is paired by proximity or by
+action text. Usage says, in one sentence: "Approval wait is not recorded: answers carry no
+request id."
+
+### Cost and tokens per day
+
+Not computed. A day's total needs each report to be a running total of one runtime session, so
+that the difference between consecutive reports is what was spent between them. No stored
+`cost.updated` records which accounting it carries, and for no runtime does the tree establish it
+for the rows as stored:
+
+| Runtime id | What writes its `cost.updated` | What the code establishes | Usable for a daily total |
+|---|---|---|---|
+| `codex` | `codex exec`: `turn.completed`'s usage, one turn's (`codex/normalize.rs:175-186`). The app-server: `thread/tokenUsage/updated`'s `total`, "the thread's running count" (`:358-371`) | Both go through one `cost_event` (`:242-293`) under one identity, `"codex"` (`codex/runtime.rs:79-83`, `codex/app_server.rs:499`), with the same payload and summary. The transport is chosen per launch, with a fall-back to `exec` when the binary does not answer as an app-server (`codex/runtime.rs:404-438`), and no event row records it | No: a running count and one turn's usage are the same row once stored. The `thread.started` summary differs ("Session started · codex app-server", `codex/normalize.rs:302`), but it is display text and not a record of accounting; inferring from it is declined, as pairing by proximity is |
+| `claude-code` | `ingest_result` on each `result` (`claude/normalize.rs:1316-1333`) | Money is the `result`'s `total_cost_usd`, copied. Each token field is the largest value this process has seen (`absorb_usage`, `:1426-1446`, `max`), over per-message usage and the `result`'s. The normalizer lives as long as one process (`claude/mod.rs:567`), and a resumed Thread is a new process (`--resume`, `:436`). The one captured session (`crates/agent-runtime/tests/fixtures/claude_stream_sample.jsonl`) has one `result`, whose usage is the sum of that turn's two assistant messages; no capture in the tree shows a second turn or a resume | No: whether money is a running total across turns and across a resume is not observed, and a running maximum of each field is not a running total of tokens |
+| local endpoints | each response's `usage`, overwriting the last (`local/mod.rs:1227-1233`) | The latest response's counts; never money (`:1231`) | No |
+| ACP | nothing: `cost_reporting` is unsupported (`acp/mod.rs:250`) | | |
+
+Usage keeps what it already draws: each runtime's newest report and the per-turn counts this
+window saw (plan.md, "What Usage draws without a new command"). Its "Not drawn yet" sentence for
+days changes to say why (plan.md, "What Usage says it cannot show"). The running maximum above
+also bears on the per-turn count Usage draws today for Claude Code, which is `withCostPoint`'s
+difference between two such snapshots (`ui/src/lib/store.ts:4731-4751`); that is outside this
+command and is reported to the coordinating session, not changed here.
+
+## Follow-up notes (not tasks of this spec)
+
+1. **One request id through request and answer.** Each adapter that writes `permission.granted`
+   or `permission.denied` carries the id of the `permission.requested` it answers, and Claude
+   Code's hook writes its request when it is asked rather than with its decision. An
+   event-vocabulary change with its own review. Rows already stored stay unpaired; a wait figure
+   built on it counts only rows written after it, and says so.
+2. **The accounting a cost report carries.** Each `CostSnapshot` says whether its counts are a
+   running total of a runtime session, one turn's, or the latest response's, and the start of a
+   session is recorded so a running total's baseline is known. Also a vocabulary change with its
+   own review, and observed before it is believed: a captured two-turn and resumed Claude Code
+   session, and a resumed Codex app-server thread. What round 1 settled for a daily member stays
+   its starting point: the four token fields summed before one clamp at zero; stored order
+   (rowid), not time order; a report with no token field skipped and never a baseline of zero;
+   money absent kept apart from money zero and never priced from tokens; a contribution whose
+   baseline is unknown left out and its day marked "incomplete: baseline not recorded"; and
+   retention described as the setting it is (`retention_days`,
+   `crates/tervin-app/src/state.rs:1399-1407`: zero keeps everything; pruning cuts by age through
+   a day, `crates/block-engine/src/store.rs:1414`), never as days categorically not kept.
+
+## Tests that will hold it
+
+**Store tests, T015**, in `crates/tervin-work/src/store.rs`'s `mod tests`, against a real store
+file, with rows written through the store's own writers (`create_task`, `move_task`,
+`decide_verdict`, `request_gate`) and, for values no writer produces, by SQL on the same
+connection:
+`counts_each_outcome_of_this_project_in_the_window` (16, 7 and 2);
+`a_task_sent_back_then_approved_is_two_decisions`;
+`a_verdict_at_since_is_counted_and_one_at_now_is_not`;
+`another_projects_verdicts_are_not_counted_and_a_task_with_no_project_is_unscoped`;
+`a_verdict_whose_time_or_word_does_not_parse_is_unreadable_and_in_no_outcome`;
+`a_deleted_tasks_verdicts_are_gone_and_an_archived_tasks_are_counted`;
+`the_gate_median_is_over_answered_gates_and_the_open_one_is_counted` (2m 41s, 4 of 5);
+`an_even_count_takes_the_mean_of_the_middle_two_rounded_half_up` (1,000 ms and 1,001 ms give
+1,001);
+`a_task_gate_is_scoped_by_its_task_even_when_its_spec_is_another_projects`;
+`a_spec_gate_with_no_task_is_scoped_by_its_spec_and_counted_once`;
+`a_gate_with_neither_task_nor_spec_is_unscoped`;
+`an_answer_before_its_request_is_negative_and_in_no_median`, including one under a millisecond;
+`an_answer_at_or_after_now_leaves_the_gate_open`;
+`a_gate_requested_before_since_is_not_counted_though_answered_inside`;
+`a_time_that_does_not_parse_is_unreadable_and_never_read_as_now`.
+
+**Host tests, T016**, in `crates/tervin-app/tests/insights_series.rs`, against a real board file:
+`two_spellings_of_one_instant_are_one_window`;
+`a_since_that_does_not_parse_is_not_before_now_or_spans_more_than_31_days_is_refused_in_one_sentence`
+(the sentence holds none of the request's text);
+`a_30_day_window_across_a_daylight_saving_change_is_accepted` (721 hours);
+`one_member_failing_leaves_the_other_answered_and_says_only_its_own_sentence` (a table dropped on
+the same file);
+`nothing_returned_carries_stored_text_on_success_or_failure` (one sentinel in Task titles,
+verdict notes, gate summaries, another project's root, and an unreadable time and verdict word,
+searched for in the serialised answer of a successful read and of a failed one);
+`the_mcp_server_offers_no_such_tool` (`tools()` does not list it and `call_tool` refuses the name).
+
+**Window tests, T018**, in `ui/src/surfaces/usage/`: the generator of `since` at local midnight 29
+days back across both daylight-saving transitions and in a zone whose midnight is skipped (the
+zone chosen from the tz database when the test is written, with the process zone set for the test
+and restored); figures cleared on a project switch and a reply for the project left dropped; each
+figure drawn with its denominator and its exclusions; and the two sentences of "What this command
+does not compute".
 
 ## Owner questions this depends on
 
-T004 (group approval wait by runtime, default kept), T005 (no per-verdict list), T006 (no cycle
-time). An answer that differs changes this gate before the review is requested.
+T004 (approval wait by deadline kind) is moot: approval wait from events is not computed. T005
+(no per-verdict list) and T006 (no cycle time) stand. An answer that differs changes this gate
+before a round is requested.
 
 ## Review record (T013)
 
-Not yet reviewed.
+### Round 1
+
+Run on 2026-11-16 against `5a2769b`, recorded unedited in [review-round1.md](review-round1.md)
+(`81cc49e`). NO-GO, blocking on: permission correlation and timing that do not exist; a
+cumulative-accounting assumption that is false; missing-baseline uncertainty with no
+representation; time windows that were wrong and underspecified; capped or unreadable populations
+presented as complete.
+
+### Round 1 findings and answers
+
+| # | Finding (round 1) | Answer | Where it is held |
+|---|---|---|---|
+| 1 | P1. The permission pairing cannot measure the answers current writers record: ACP, the Codex app-server and Claude Code's hook denials write no request id, and Claude Code's request and denial are built together after the decision | Approval wait from Thread events is **not computed**. Usage says "Approval wait is not recorded: answers carry no request id." Propagating one id is follow-up note 1, not a task. Board gate waits stay, read from the board's own requested and answered times | "What this command does not compute"; plan.md, "What Usage says it cannot show"; T014 withdrawn; T018 |
+| 2 | P1. `CostSnapshot` is not universally cumulative: Codex `exec` reports a turn, local endpoints the latest response; delta-and-clamp is not daily usage; four exactness rules for `withCostPoint` | Cost and tokens per day are **not computed**. Applying the rule "only observations whose accounting is known cumulative" to each runtime finds none whose stored rows qualify: Codex's running count and its per-turn usage are one row once stored, Claude Code's token fields are a running maximum and its money is observed over one turn only, local endpoints overwrite. The four rules are recorded as the starting point of follow-up note 2 | "Cost and tokens per day" and its table; follow-up note 2; T014 withdrawn; T018 |
+| 3 | P1. Retention and missing baselines cannot be represented: no field for a lost baseline, an absent predecessor does not establish pruning, `events_kept_days` is a setting, zero disables pruning | No figure returned depends on event retention or a baseline. `events_kept_days` and `coverage` are out of the answer. The board prunes nothing by age; a verdict or gate goes only with its Task (or a gate with its Spec), and Usage says its counts are of decisions still stored. Retention as policy, zero included, and the per-day completeness status are recorded for the later member | "The two reads"; follow-up note 2; T015 `a_deleted_tasks_verdicts_are_gone_and_an_archived_tasks_are_counted` |
+| 4 | P1. Raw request timestamps are unsuitable SQL bounds; the interval is underspecified; local-offset strings compare wrongly against stored UTC; no span bound; midnights unverified | One `since`, parsed and converted to UTC; `now` is the host's, taken once; refused unless `since < now` and the span is at most `MAX_SPAN` (31 days, argued); `[since, now)` for every selected time, compared as instants; no SQL time predicate at all, so no string comparison remains; the window generates `since` and T018 tests it across both transitions and a skipped midnight. A later SQL bound uses the writers' `rfc3339` | "The command"; T015 boundary tests; T016 request tests; T018 |
+| 5 | P1. A capped or undecodable sample can be presented as an unanswered population: no `ORDER BY`, cap splitting, `row_to_event` drops invalid payloads, `parse_ts` substitutes now | No cap remains (the event reads are gone), and both reads `ORDER BY` the primary key. Every selected row lands in exactly one count by an ordered rule; a time or word that does not parse is `unreadable`, never dropped and never now; the board's decoders are not used. `open` is the gate row's own state (no answer, or one at or after `now`), not an answer that could not be correlated | "The two reads"; "Errors"; T015 |
+| 6 | P2. The named indexes are access paths, not bounds; board reads uncapped; the exact median needs every duration; "not measured" cannot support a frame-budget claim | Stated as it is: verdicts through `tasks_project` and `verdicts_task`; gates scan `gate_requests`, no index added; uncapped; every answered duration held for the median; the board lock is held for the read; the blocking pool keeps the window responsive. The full gate query and the median rule are written out. Not measured; T019 measures or says so; no frame budget is claimed | "The two reads"; "Cost of the reads"; T019 |
+| 7 | P2. Scope inside `approval_wait` mixed event and board populations under one uncounted number; Task-versus-Spec precedence; the host project and stale replies on `projectSwitches` | `approval_wait` is gone; `gate_waits` is one population, this project's board. Precedence: a Task's own project, a Spec's for a gate with no Task, neither is unscoped; each gate one row, counted once. Exclusions are counted by reason (`unscoped`, `unreadable`, `negative`), each in gate requests. The host captures the project once; Usage clears its board figures and drops a reply on a change of `projectSwitches` or the project root, as `useBoard` does (`ui/src/surfaces/board/useBoard.ts:262-277`, `:462-480`) | "Gates", "Scope"; T015 scope tests; T018 |
+| 8 | P2. The no-text promise needs an error-path contract: `failed: String` forwards errors, and `WorkError::Unreadable` echoes the stored value | `failed` is a `&'static str` per member; a refused request is one fixed sentence; neither echoes input or a stored value; the error is not logged; the DTOs are built from counts. Sentinel tests cover a success and a failure. `coverage` is gone, so no registry, discovery or probe is reached | "Errors"; T016 |
+| 9 | P2. A new `insights` module is invisible to the registration scanner (`commands::` and `work::` only), and T014 to T018 miss the cases that expose these defects | The command is in `work.rs`, which the scanner already reads, so neither a third module nor a scanner change is needed. T015 to T018 name the cases that still apply (exact boundaries, equivalent spellings, both transitions, invalid and long spans, times at and after now, malformed rows, cross-project and Spec-only gates, stale project replies, independent failures, serialised exclusion). The cases for the withdrawn members go with them into the follow-up notes; no fabricated request id appears in any test | "The command"; tasks.md T015 to T018 |
+
+Round 1's other remarks, answered:
+
+- `coverage` as a list of registered capabilities, absent-versus-zero money, `priced_by` and
+  `ended`: withdrawn with the cost member.
+- "verdict_outcomes counts surviving stored decisions": adopted, and said on Usage.
+- "approval_wait.requests should count eligible recorded requests, answered … within the
+  observation cutoff, and median_ms should describe only that sample": `gate_waits` defines
+  `requests`, `answered` (before `now`) and `median_ms` over `answered` only, with even-count
+  rounding and negative durations excluded and counted.
+- Question 6, events by machine or project: moot, no event is read.
+- Question 7, separation from `ctl`, MCP and disclosure: preserved and held by `ctl`'s enum and by
+  T016's MCP test.
+
+### Round 2
+
+Requested with `docs/superpowers/plans/2026-11-16-011-review-brief-round2.txt`. Not yet run.

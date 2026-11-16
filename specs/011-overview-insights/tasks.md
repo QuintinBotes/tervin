@@ -6,9 +6,10 @@
 before the implementation in the same task is written. Dom tests mock the IPC boundary only.
 
 **Gate**: T012 writes `review-gate.md` and the review brief. No task marked `[REVIEW]` starts
-before the review is recorded in `review-gate.md` (T013) with no blocking finding open. Those
-tasks add one command, `insights_series`, to `generate_handler!`. No SQLite schema change, no
-rules-engine, ledger-seal or shell-hook change.
+before a review round recorded in `review-gate.md` (T013) returns GO with no blocking finding
+open. Round 1 returned NO-GO and is answered; round 2 is requested. Those tasks add one command,
+`insights_series`, to `generate_handler!`. No SQLite schema change, no rules-engine, ledger-seal
+or shell-hook change.
 
 **Order**: Phases 1 to 3 need no review and no owner answer; Usage leaves `UNBUILT` at T010.
 Phase 4 writes the gate and stops. Everything after it waits for the review.
@@ -31,7 +32,7 @@ None stops Phase 3. Each states the default the other tasks build.
 
 - [x] T002 Should Usage leave `UNBUILT` on recorded data alone? **Answered by the goal of 2026-11-16** (no surface in `UNBUILT`): yes, and it names what it lacks.
 - [ ] T003 [BLOCKED: owner] A default chord for Usage? Default: none; `surface.usage` exists with an empty default, like History and Diagnostics.
-- [ ] T004 [BLOCKED: owner] Approval wait by deadline kind, which needs a `deadline_kind` field on `permission.requested` in `crates/tervin-core/src/events.rs` and every adapter? Default: group by the stored `runtime_id` and add no field.
+- [x] T004 Approval wait by deadline kind, which needs a `deadline_kind` field on `permission.requested` in `crates/tervin-core/src/events.rs` and every adapter? **Moot after review round 1**: approval wait from Thread events is not computed at all, because no stored answer carries its request's id (`review-gate.md`, finding 1).
 - [ ] T005 [BLOCKED: owner] Recent verdicts (a list of verdicts, the old Overview section) has no surface. Default: not built by 011; Usage draws verdict outcome counts from `insights_series`; a list is a later History › Decisions change with its own command.
 - [ ] T006 [BLOCKED: owner] Cycle time, whose only slot was the Board chip. Default: not computed by `insights_series`. If wanted on Usage: first `in_progress` to first `done`, a Send back does not restart the clock.
 - [ ] T007 [BLOCKED: owner] Do the Readouts switches in Settings hide Usage's figures? Default: no; Usage is where somebody goes to read them.
@@ -55,20 +56,21 @@ None stops Phase 3. Each states the default the other tasks build.
 
 - [x] T012 Write `specs/011-overview-insights/review-gate.md` and `docs/superpowers/plans/2026-11-16-011-review-brief.txt`, a design and correctness review of `insights_series`: name, arguments, return shape, the four read-only queries and the index each uses, project scoping (`tasks.project_root`; the events' `project` column and a row with none), the bounds on every read and what the answer says when one is reached, local-day boundaries from the window and why, the delta-and-clamp rule and that it is `withCostPoint`'s, money only from a reported `total_cost_usd`, the request-answer pairing, a failed member answered in place, no payload text returned, not reachable from `ctl`, MCP or disclosure, and owner questions T004 to T006. **Stop here.**
   Written; the review has not been requested. Work stops here until it is recorded (T013).
-- [ ] T013 Record the review in `review-gate.md` (findings, what changed, what was declined and why) and revise T014 to T018. No `[REVIEW]` task starts while a blocking finding is open.
+- [ ] T013 Record each review round in `review-gate.md` (findings, what changed, what was declined and why) and revise T014 to T021. No `[REVIEW]` task starts while a blocking finding is open.
+  Round 1 (2026-11-16, NO-GO, five P1 and four P2) is recorded unedited in `review-round1.md` and answered in `review-gate.md`, "Round 1 findings and answers": the command is narrowed to the board, and cost per day and approval wait from events are not computed, each with a follow-up note that is not a task. T014 to T021 are revised below. The round 2 brief is `docs/superpowers/plans/2026-11-16-011-review-brief-round2.txt`. This task closes when a round records GO.
 
 ## Phase 5: `insights_series` (after review)
 
-- [ ] T014 [P] [REVIEW] Event queries in `crates/block-engine/src/store.rs`, tests first in its `mod tests`: `cost_snapshots_since_returns_each_threads_snapshots_in_stored_order`; `permission_events_since_returns_requests_and_answers_with_their_runtime_and_time`; `both_reads_stop_at_their_ceiling_and_say_they_did`; `neither_read_returns_an_event_of_another_kind`.
-- [ ] T015 [P] [REVIEW] Board queries in `crates/tervin-work/src/store.rs`, tests first: `verdicts_since_counts_each_outcome_in_one_project_and_nothing_older`; `gate_waits_since_pairs_a_request_with_its_own_answer_and_leaves_the_open_ones_unanswered`.
-- [ ] T016 [REVIEW] Host tests first in `crates/tervin-app/tests/insights_series.rs` against real in-memory stores: spec US1 and US2's figures (16, 7 and 2 of 25; a median of 2m 41s over four answers and one open; $1.20 from totals 0.5, 1.2, 1.2; a falling total clamped at zero; a day with no money reported is absent and not zero; a boundary either side of a daylight-saving change; one member failing is answered in place).
-- [ ] T017 [REVIEW] `crates/tervin-app/src/insights.rs` with the command, its `generate_handler!` entry, `insightsSeries` and its types in `ui/src/lib/api.ts`, and `useUsage` calling it, one commit; `docs/ARCHITECTURE.md` names the module. Bound by `every_registered_command_has_something_that_calls_it`, `exports.reachable.test.ts` and `docs.cratemap.test.ts`.
-- [ ] T018 Usage draws the day series, verdict outcomes and approval wait, tests first in `useusage.test.ts` and `usage.dom.test.tsx`; the matching sentences leave `NOT_DRAWN`.
+- [x] T014 **Withdrawn after round 1.** Event queries in `crates/block-engine/src/store.rs` (`cost.updated` and `permission.*`). Neither can give an exact figure from what is stored: no stored answer carries its request's id, and no stored usage report says whether it is a running total or one turn's (`review-gate.md`, "What this command does not compute"; findings 1 and 2). Nothing is built; the follow-up notes there say what would bring each back.
+- [ ] T015 [P] [REVIEW] Board reads in `crates/tervin-work/src/store.rs`: `Store::verdict_counts(project_root, since, now)` and `Store::gate_waits(project_root, since, now)`, the queries, ordered classification, scope precedence and median exactly as `review-gate.md` writes them, and the `VerdictCounts` and `GateWaits` types beside the board's other serialised types. Neither uses `verdict_from_row`, `gate_from_row` or `parse_ts`. Tests first in its `mod tests`, against a real store file, rows written through the store's own writers and, for values no writer produces, by SQL on the same connection: the fifteen named in `review-gate.md`, "Tests that will hold it", from `counts_each_outcome_of_this_project_in_the_window` to `a_time_that_does_not_parse_is_unreadable_and_never_read_as_now`.
+- [ ] T016 [REVIEW] Host tests first in `crates/tervin-app/tests/insights_series.rs` against a real board file: the six named in `review-gate.md`, from `two_spellings_of_one_instant_are_one_window` to `the_mcp_server_offers_no_such_tool`, and the spec's figures through the command's own path (16, 7 and 2 of 25; a median of 2m 41s over 4 answered of 5 requests).
+- [ ] T017 [REVIEW] The command in `crates/tervin-app/src/work.rs` (request parsing, `MAX_SPAN` with its reason, `now` and the project captured once, each member's fixed failure sentence), its `generate_handler!` entry as `work::insights_series`, `insightsSeries` and its types in `ui/src/lib/api.ts`, and `useUsage` calling it, one commit. Bound by `every_registered_command_has_something_that_calls_it` (which reads `work::` already, `ipc.registered.test.ts:51`, so the scanner does not change) and `exports.reachable.test.ts`. No new module, so `docs.cratemap.test.ts` is not engaged.
+- [ ] T018 Usage draws verdict outcomes and board gate waits, tests first in `useusage.test.ts` and `usage.dom.test.tsx`: `since_is_the_local_midnight_29_days_back_across_both_daylight_saving_changes`; `a_zone_whose_midnight_is_skipped_starts_the_window_at_that_days_first_instant` (each with the process zone set for the test and restored); `verdict_outcomes_are_counts_of_decisions_with_their_sum_named_and_no_share_of_zero`; `gate_waits_name_the_median_over_answered_of_requests_and_each_exclusion`; `a_failed_member_draws_its_sentence_and_leaves_the_other_drawn`; `the_board_figures_clear_on_a_project_switch_and_a_reply_for_the_project_left_is_dropped` (`projectSwitches` and the project root, `useBoard`'s guard); `says_approval_wait_is_not_recorded_because_answers_carry_no_request_id`; `says_why_cost_and_tokens_per_day_are_not_drawn`. `NOT_DRAWN` loses the verdicts sentence, and the other two take the reasons in plan.md, "What Usage says it cannot show".
 
 ## Phase 6: Polish
 
-- [ ] T019 [P] `docs/PERFORMANCE.md`: `insights_series` at 10,000 and 100,000 stored events, measured against the real app, or the row says it was not measured.
-- [ ] T020 [P] `docs/superpowers/TODO.md`: Usage done with what it draws and what it does not; 048 T113's "Usage" line answered. Warden requirements for Usage's claims.
+- [ ] T019 [P] `docs/PERFORMANCE.md`: `insights_series` at 1,000 and 10,000 rows each of `verdicts` and `gate_requests` in a real board file, or the row says it was not measured. No frame budget is claimed either way.
+- [ ] T020 [P] `docs/superpowers/TODO.md`: Usage done with what it draws and what it does not; 048 T113's "Usage" line answered; the two follow-up notes in `review-gate.md` recorded as open work. Warden requirements for Usage's claims.
 - [ ] T021 The NUL-byte sweep with `bash`, then the gates from the full runs only.
 
 ---
@@ -98,5 +100,6 @@ None stops Phase 3. Each states the default the other tasks build.
 
 ## Task count
 
-21 tasks. `[REVIEW]`: 4 (T014 to T017). `[BLOCKED: owner]`: 5 (T003 to T007). Without review or
-owner answer: T001, T002, T008 to T013.
+21 tasks. `[REVIEW]`: 3 (T015 to T017; T014 withdrawn after round 1). `[BLOCKED: owner]`: 4
+(T003, T005 to T007; T004 moot after round 1). Without review or owner answer: T001, T002, T008
+to T013.
