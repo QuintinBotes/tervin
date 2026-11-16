@@ -107,7 +107,7 @@ specified.
 
 **On the surface now (T008 to T010):**
 
-1. Cost and tokens per day, and anything from an earlier launch: the window keeps only the turns
+1. Cost and tokens per day: the window keeps only the turns
    it saw arrive, and no command reads the stored `cost.updated` events back by day.
 2. Verdict outcomes: verdicts are stored on the board per Task, and no command reads them across
    Tasks.
@@ -118,7 +118,7 @@ specified.
 sentence leaves and the section holds two, each with its corrected reason (round 1, findings 1
 and 2):
 
-1. **Cost and tokens per day, and anything from an earlier launch.** Why: "A stored usage report
+1. **Cost and tokens per day.** Why: "A stored usage report
    does not say whether its counts are a running total or one turn's, so no day's total can be
    added up from them. Codex reports both kinds under one name; a local model reports its latest
    response." Each runtime keeps its row above, with its newest report and the per-turn counts

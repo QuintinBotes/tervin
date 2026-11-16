@@ -145,9 +145,15 @@ describe("the ledger's gate results", () => {
 });
 
 describe("what Usage cannot show", () => {
+  it("makes_no_claim_that_nothing_from_an_earlier_launch_is_drawn", () => {
+    // Review round 2 of 011: a stored Thread's newest report is drawn, and verdicts from an
+    // earlier launch will be, so a blanket absence of earlier launches would be false.
+    for (const row of NOT_DRAWN) expect(row.what).not.toMatch(/earlier launch/i);
+  });
+
   it("it_names_what_it_cannot_show_and_why", () => {
     expect(NOT_DRAWN.map((row) => row.what)).toEqual([
-      "Cost and tokens per day, and anything from an earlier launch",
+      "Cost and tokens per day",
       "Verdict outcomes",
       "How long approvals waited",
     ]);

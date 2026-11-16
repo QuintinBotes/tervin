@@ -367,3 +367,17 @@ Round 1's other remarks, answered:
 ### Round 2
 
 Requested with `docs/superpowers/plans/2026-11-16-011-review-brief-round2.txt`. Not yet run.
+
+
+## Round 2 findings and answers
+
+Round 2 is recorded in `review-round2.md`. Answered by the coordinating session.
+
+| # | Finding | Answer |
+|---|---|---|
+| P2 | Usage and the plan claimed nothing from an earlier launch is drawn, which is false (stored Threads' newest reports are drawn; verdicts will be) | The words "and anything from an earlier launch" are removed from the string, the plan and both tests; the not-drawn row is now "Cost and tokens per day". Test `makes_no_claim_that_nothing_from_an_earlier_launch_is_drawn`. The sentence's reason stays: stored usage reports cannot be reliably totalled by day. |
+| P3 | The Claude fixture's token sum | Described separately: input and both cache fields sum across the turn's distinct messages; output tokens do not (2 and 1 against the result's 107). Nothing here establishes accounting across turns or resumes (issue #194). |
+| P3 | Classification boundaries left implicit | T016 and T017 gain the cases: a Task with an empty `project_root` whose Spec is in this project is unscoped (no fallback); an unscoped malformed row counts only as unscoped; a scoped out-of-window row with an unreadable selected field counts as unreadable; gates at exactly `since` and `now`; zero-length answered waits; no answered gate gives `median_ms: None`; each member failing alone in both directions; a span of exactly 744 hours accepted and one beyond refused. |
+| P3 | The cost description | The verdict read also selects every unscoped Task's verdicts and may sort in a temporary B-tree; said so beside the gate read's full scan. |
+| (gate :243) | A daily total does not necessarily require running totals | Reworded: "these stored reports cannot be reliably totalled by day". |
+\n

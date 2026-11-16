@@ -2359,7 +2359,7 @@ export const STRINGS = {
   "usage.gates.count": "{count} of {n}",
   "usage.gates.reading": "Reading the ledger…",
   "usage.notDrawn": "Not drawn yet",
-  "usage.notDrawn.days": "Cost and tokens per day, and anything from an earlier launch",
+  "usage.notDrawn.days": "Cost and tokens per day",
   "usage.notDrawn.days.why":
     "This window keeps only the turns it saw arrive, and no command reads the stored usage reports back by day.",
   "usage.notDrawn.verdicts": "Verdict outcomes",

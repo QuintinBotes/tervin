@@ -118,7 +118,7 @@ describe("Usage", () => {
   it("says_what_it_cannot_show_on_its_face", () => {
     render(<UsageSurface />);
     const absent = screen.getByTestId("usage-not-drawn").textContent ?? "";
-    expect(absent).toContain("Cost and tokens per day, and anything from an earlier launch");
+    expect(absent).toContain("Cost and tokens per day");
     expect(absent).toContain("Verdict outcomes");
     expect(absent).toContain("How long approvals waited");
     expect(absent).toContain("specs/011-overview-insights/plan.md");
