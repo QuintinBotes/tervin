@@ -92,7 +92,10 @@ impl Fixture {
         .unwrap()
         .task;
         if launched {
-            let path = self.dir.path().join(task.id.as_str());
+            // Named by the Thread, as a launch names it: the directory is how a
+            // removal knows whose checkpoint refs go with it.
+            let thread = ThreadId::new();
+            let path = self.dir.path().join(thread.as_str());
             let branch = format!("task/{}", task.key.to_lowercase());
             self.git
                 .add_worktree_from(&self.root(), &path, &branch, "HEAD")
@@ -100,7 +103,7 @@ impl Fixture {
             std::fs::write(path.join("source"), "agent change\n").unwrap();
             git(&path, &["add", "source"]);
             git(&path, &["commit", "-m", "agent change"]);
-            task.thread_id = Some(ThreadId::new());
+            task.thread_id = Some(thread);
             task.branch = Some(branch);
             task.worktree = Some(path.canonicalize().unwrap().display().to_string());
             self.board.update_task(&task).unwrap();
@@ -1349,5 +1352,127 @@ async fn an_ended_acp_pipe_refuses_delivery_before_returning_success() {
             }) if matches!(**cause, agent_runtime::runtime::RuntimeError::SessionEnded)
         ),
         "ACP reported successful dispatch to a pipe it knows has ended: {result:?}"
+    );
+}
+
+/// A checkpoint of `worktree` under `thread`, as a finished Block leaves one.
+fn checkpoint(f: &Fixture, worktree: &Path, thread: &str, block: &str) {
+    f.git
+        .write_checkpoint(worktree, thread, block, std::time::Duration::from_secs(30))
+        .unwrap();
+}
+
+fn checkpoint_refs(f: &Fixture, thread: &str) -> usize {
+    f.git.checkpoints(&f.root(), thread).unwrap().len()
+}
+
+#[tokio::test]
+async fn the_verdicts_removal_deletes_the_refs() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let thread = task.thread_id.clone().unwrap();
+    let path = PathBuf::from(task.worktree.as_ref().unwrap());
+    checkpoint(&f, &path, thread.as_str(), "blk_1");
+    checkpoint(&f, &path, thread.as_str(), "blk_2");
+    checkpoint(&f, &path, "thr_other", "blk_9");
+
+    f.decide(&task, Verdict::Approve, None).await.unwrap();
+
+    assert!(!path.exists(), "the approved checkout remains");
+    assert_eq!(
+        checkpoint_refs(&f, thread.as_str()),
+        0,
+        "its refs outlived it"
+    );
+    assert_eq!(
+        checkpoint_refs(&f, "thr_other"),
+        1,
+        "another Thread's refs went too"
+    );
+}
+
+#[tokio::test]
+async fn archiving_a_cancelled_task_deletes_its_threads_refs() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let thread = task.thread_id.clone().unwrap();
+    let path = PathBuf::from(task.worktree.as_ref().unwrap());
+    checkpoint(&f, &path, thread.as_str(), "blk_1");
+    f.decide(&task, Verdict::Reject, Some("Not this way"))
+        .await
+        .unwrap();
+
+    work::archive_with_cleanup(f.host(), &task.id)
+        .await
+        .unwrap();
+
+    assert!(!path.exists(), "archive kept a clean cancelled checkout");
+    assert_eq!(checkpoint_refs(&f, thread.as_str()), 0);
+}
+
+#[tokio::test]
+async fn a_task_owned_checkout_kept_by_thread_stop_keeps_its_refs() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(true);
+    let thread = task.thread_id.clone().unwrap();
+    let path = PathBuf::from(task.worktree.as_ref().unwrap());
+    checkpoint(&f, &path, thread.as_str(), "blk_1");
+    f.decide(&task, Verdict::Reject, Some("Keep for reference"))
+        .await
+        .unwrap();
+    let checkout = tervin_app::state::ThreadWorktree {
+        path: path.clone(),
+        cwd: path.clone(),
+        repo: f.root(),
+        branch: task.branch.clone().unwrap(),
+    };
+
+    let outcome =
+        work::retire_unowned_worktree(&f.board, &f.git, &checkout, Some(&thread)).unwrap();
+
+    assert!(matches!(
+        outcome,
+        tervin_app::commands::WorktreeOutcome::Kept { .. }
+    ));
+    assert_eq!(
+        checkpoint_refs(&f, thread.as_str()),
+        1,
+        "a kept checkout lost its refs"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_task_launch_deletes_the_refs_its_runtime_left() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.task(false);
+    f.decide(&task, Verdict::SendBack, Some("Launch this attempt"))
+        .await
+        .unwrap();
+    let preview = preview_for(&f, &task);
+    let ledger = block_engine::Store::open_in_memory().unwrap();
+    let mut started_in = None;
+
+    // A runtime that ran a command in its checkout before it failed.
+    let attempt = work::attempt_launch(&f.board, &ledger, &f.git, &preview, |config| {
+        checkpoint(
+            &f,
+            Path::new(&config.cwd),
+            config.thread_id.as_str(),
+            "blk_1",
+        );
+        started_in = Some((config.thread_id.clone(), PathBuf::from(&config.cwd)));
+        Err::<(), _>(tervin_app::commands::CommandError {
+            code: "launch".into(),
+            message: "the runtime refused".into(),
+        })
+    });
+
+    assert!(attempt.is_err());
+    let (thread, cwd) = started_in.expect("the runtime was never started");
+    assert!(!cwd.exists(), "the failed launch kept a clean checkout");
+    assert_eq!(
+        checkpoint_refs(&f, thread.as_str()),
+        0,
+        "its refs outlived it"
     );
 }

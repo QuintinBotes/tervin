@@ -854,3 +854,53 @@ fn a_thread_in_its_own_worktree_records_the_project_it_was_started_from() {
     );
     assert_ne!(unnamed.project_name(), Some(project));
 }
+
+#[test]
+fn removing_a_worktree_deletes_its_checkpoint_refs_and_a_kept_worktree_keeps_them() {
+    // `retire_worktree` is what `thread_stop` and `thread_start`'s failure reach.
+    if !have_git() {
+        return;
+    }
+    let repo = Repo::new();
+    repo.commit("shared.txt", "committed\n", "first");
+    let root_dir = tempfile::tempdir().expect("no temporary directory");
+    let root = worktrees_root(&root_dir);
+    let placed = |thread: &ThreadId| match place_thread(&git(), thread, &repo.path(), &root, false)
+    {
+        ThreadPlacement::Isolated { worktree } => worktree,
+        ThreadPlacement::Shared { reason, .. } => panic!("no worktree: {reason}"),
+    };
+    let budget = std::time::Duration::from_secs(30);
+    let refs = |thread: &ThreadId| {
+        git()
+            .checkpoints(&repo.path(), thread.as_str())
+            .expect("for-each-ref failed")
+            .len()
+    };
+
+    let clean_thread = ThreadId::new();
+    let clean = placed(&clean_thread);
+    let dirty_thread = ThreadId::new();
+    let dirty = placed(&dirty_thread);
+    std::fs::write(dirty.path.join("shared.txt"), "uncommitted\n").expect("write failed");
+    for (thread, worktree) in [(&clean_thread, &clean), (&dirty_thread, &dirty)] {
+        for block in ["blk_1", "blk_2"] {
+            git()
+                .write_checkpoint(&worktree.path, thread.as_str(), block, budget)
+                .expect("checkpoint failed");
+        }
+        assert_eq!(refs(thread), 2);
+    }
+
+    assert!(matches!(
+        retire_worktree(&git(), &clean),
+        WorktreeOutcome::Removed { .. }
+    ));
+    assert_eq!(refs(&clean_thread), 0, "the removed worktree's refs remain");
+
+    assert!(matches!(
+        retire_worktree(&git(), &dirty),
+        WorktreeOutcome::Kept { .. }
+    ));
+    assert_eq!(refs(&dirty_thread), 2, "a kept worktree lost its refs");
+}
