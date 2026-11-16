@@ -17,8 +17,8 @@ editing the source files they were read from cannot change them (T005; round 1 P
 `corpus()` from that fixture and `added_cases()` beside it.
 
 **Gate**: T002 (the review in [review-gate.md](review-gate.md)) must have returned GO, with every
-finding answered in that file, before any task marked `[REVIEW]`. Rounds 1 to 4 each returned
-NO-GO and are answered; round 5 has not run. Every task that touches
+finding answered in that file, before any task marked `[REVIEW]`. Rounds 1 to 5 each returned
+NO-GO and are answered; round 6 has not run. Every task that touches
 `crates/rules-engine/` is marked: the classifier is part of the rules engine, which CLAUDE.md
 protects.
 
@@ -143,12 +143,15 @@ protects.
     `docs/superpowers/plans/2026-11-16-054-review-round4.md`: NO-GO on seven P2 findings and three P3
     notes, each answered in review-gate.md "Round 4 findings and answers" by revision 5, which takes
     each form off the Low surface (D28 to D33) or rests it on D34.
-  - [ ] Round 5, against revision 7 (revision 5 with D35, D36 and three confirmed readings, then
-    the confirmations after revision 6, the `set -euo pipefail` relief and D37; the brief states
-    them): the owner runs
-    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round5.txt`
+  - [x] Round 5: run 2026-11-16 against `ad83c16`, recorded unedited in
+    `docs/superpowers/plans/2026-11-16-054-review-round5.md`: NO-GO on three P2 findings and five P3
+    notes, each answered in review-gate.md "Round 5 findings and answers" by revision 8, which
+    takes push off the Low surface (D38), narrows the pane claim (D39) and specifies FR-037.
+  - [ ] Round 6, against revision 8 (D38, D39, FR-037 and the P3 assignments after round 5; the
+    brief states them): the owner runs
+    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round6.txt`
     against this branch and records the answer unedited as
-    `docs/superpowers/plans/2026-11-1X-054-review-round5.md`; each finding gets a disposition in
+    `docs/superpowers/plans/2026-11-1X-054-review-round6.md`; each finding gets a disposition in
     review-gate.md. A new P1 or P2 stops every `[REVIEW]` task until the documents are revised and
     reviewed again.
 

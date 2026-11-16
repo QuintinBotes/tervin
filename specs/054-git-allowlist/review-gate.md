@@ -26,9 +26,15 @@ accepted `set -euo pipefail` into FR-035's kept form, and decided D37 (D34's rea
 where a line runs, spec.md FR-036)**; revision 7 applies them, records two routes it found while
 reading for D37 that D37 does not cover and puts them to the owner (research R22), and lists what is
 still unsettled, with who owns each, at the end of "Decisions recorded". None of it leaves a round 4
-finding open. **Round 5 has not been requested.** The owner runs it, as rounds 1 to 4 were
-run, with
-`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round5.txt`
+finding open. Round 5 ran the same day against `ad83c16` and returned **NO-GO** on three P2
+findings and five P3 notes (`docs/superpowers/plans/2026-11-16-054-review-round5.md`, recorded
+unedited); it closed round 4's findings 1 to 5 and 7. **After round 5 the coordinating session
+decided D38 (no push is Low) and D39 (the pane claim narrowed to lines Tervin rates), and assigned
+round 5's P3 notes to the tasks**; revision 8 applies them, finds while checking D39 that every
+route it names was Low at `9645c00` and closes that by specifying FR-037, answers each finding in
+"Round 5 findings and answers" below, and puts two readings to the coordinating session.
+**Round 6 has not been requested.** The owner runs it, as rounds 1 to 5 were run, with
+`codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round6.txt`
 on `spec-054-git-allowlist`. No `[REVIEW]` task in [tasks.md](tasks.md) may start until a round
 returns GO and every finding has a disposition here.
 
@@ -72,7 +78,11 @@ its branch or nothing; each `set` form D36 keeps changing only the options it na
 what `PS4` holds; the other commands that set shell state, and today's classifier on them, all
 observed). The evidence added after revision 6 is R22 (where each agent runtime runs a command, and
 the routes that put a line into a pane's shell, read in Tervin's code at `9645c00`; nothing in it
-was run). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
+was run). The evidence added after round 5 is R23 (round 5's two push inputs reproduced; a fetch
+under a configured forced mapping replacing local branches; today's classifier on the lines that
+reach D39's routes, on `read` and `readonly`, and on zsh's `printf -v`, `print -v` and `getopts`;
+all observed) and R22's added routes (the PTY daemon's socket, tmux's other clients and
+`terminal.sendText` bindings, read). Every observation was made in a scratch directory with git 2.54.0, zsh 5.9 and bash
 3.2.57 on macOS.
 
 ## The promise under review (D19, with D21 to D23, D32 and the readings)
@@ -92,8 +102,9 @@ A Low git line never
    names, excepted).
 
 Outcomes 1 to 3 hold under the configuration the person and the repository's owner set, and only
-under it: with `remote.origin.mirror=true`, `git push origin` deletes remote branches the local
-repository lacks and stays Low, and a bare repository's configuration keeps no reflog. Not
+under it: with `remote.origin.fetch=+refs/*:refs/*`, `git fetch origin` replaces local branches with
+the remote's and stays Low (R23), and a bare repository's configuration keeps no reflog. Since D38
+no Low git command is a push, so outcome 1 rests on that rather than on configuration. Not
 protected, and said so: ignored or untracked files overwritten or removed by checkout, switch,
 merge, pull or applying a stash; a staged-only version (D22); a stash entry removed after it was
 applied (D21); commits only an operation in progress held (D23); and git's own automatic maintenance
@@ -118,12 +129,13 @@ after revision 6, says where that reason is claimed** (spec.md FR-036), by where
 than by a list of the variables a shell or git reads as code: within a line by FR-009; across lines
 only where each command starts in a fresh shell from the person's login environment, which T031
 observes per runtime and FR-027 claims for none before it has; and in a pane, whose shell persists
-and whose earlier lines are the person's own or were each consented to, except through the two
-routes put to the owner below (research R22). The promise is made of
+and whose earlier lines are the person's own, were consented to, or were written by a same-user
+process outside Tervin's gate, which no promise covers (D39, after round 5; research R22). FR-037
+makes an agent's line that names such a route ask. The promise is made of
 what the git commands on a Low line do; another command on the line, and a redirection, are rated
 as what they are, and a file either writes under `.git` is one git did not write.
 
-**The Low surface under review (revision 7).** A git line is Low only when (D24, FR-005) every word
+**The Low surface under review (revision 8).** A git line is Low only when (D24, FR-005) every word
 on it is a plain word, made only of single-quoted text, double-quoted text with no `$`, backtick,
 backslash or `!`, and unquoted ASCII letters, digits and `-_./:@%+,`, with an unquoted `=` only
 directly after an unquoted option name at the word's start (`--author=x`), after a shell identifier
@@ -132,11 +144,14 @@ of D24) every other segment is a program that is not a builtin or reserved word 
 `cd`, `echo`, `pwd`, `true` or `false` (D28), or an inert assignment; and (D25, FR-004, FR-019,
 FR-020) every option is on the subcommand's everyday table, with formats, date formats and sort
 keys only by name (D30), configuration and environment only from the narrowed inert tables (D31),
-and push refspecs only as `HEAD` alone (D35, narrowing D33). Claude Code's two commit
+and no push at all (D38, superseding D33 and D35). Claude Code's two commit
 message shapes are the one exception, as reviewed (D14, D18). Every `git config` write asks (D26),
 and every saving `git stash` asks (D27). On a line with no git, a command that sets shell state asks
 (D36, FR-035), except `set` with only `errexit`, `nounset` or `pipefail`, or xtrace turned off,
-`set -euo pipefail` among them.
+`set -euo pipefail` among them; `read` with an operand holding `[` and `readonly` in every form ask
+with them (round 5 P3 4). On every line, a command that sends into a terminal session by a route
+outside the gate asks: `tmux`, `socat` and `osascript` in every form, `tervin ctl` but its reading
+verbs, and `nc` with `-U` (D39, FR-037).
 
 ## What D4, D14 and round 1 add to the protected surface
 
@@ -167,35 +182,49 @@ and every saving `git stash` asks (D27). On a line with no git, a command that s
   option, a variable attribute, and by revision 6's reading, confirmed after it, a function, the
   command hash table or the set of builtins) is not read on every line, at High, so `set -a`,
   `setopt globsubst` and `set -x; npm test` ask where today they are Low (FR-035; observed, R21).
-  It is the one change to such lines beside D12's, made so that D34's reason is true of them.
+  With D12's and FR-037's, it is one of the changes 054 makes to such lines, made so that D34's
+  reason is true of them.
 - **D37 changes no verdict.** It bounds where D34's reason is claimed (FR-036) and adds T031's
   observations, one per agent runtime, which decide FR-027's wording.
+- **D38 takes push off the Low surface.** Every `git push` is not read, at High; its deletion and
+  force findings are still read and still Critical (FR-014, FR-020).
+- **D39 changes how a line that names a route into a pane is rated.** On every line, with git or
+  without, `tmux`, `socat`, `osascript`, `tervin ctl` but its reading verbs, and `nc -U` are not
+  read, at High (FR-037). It is the third change to lines with no git, beside D12's and D36's.
 - **Unchanged:** policy, approvals, audit, the ledger's seal, the SQLite schema, the IPC command
   surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
   shell-integration hooks.
 
-## What decides GO in round 5
+## What decides GO in round 6
 
-A new finding blocks (P1 or P2) **only if it is a git command line the specification rates Low,
-made only of plain words and listed options on a line FR-009 allows, that breaks the promise above,
-given with a concrete input**: the line, the repository and environment state it runs on, and what
-is lost or what runs. Everything else is P3 and goes to the tasks: a reason that could be truer, a
-table entry stricter than it needs to be, a citation that drifted, a test the tasks should add, a
-consequence of a decision, a property of the lookup or the floor that no Low line shows. A round 1,
-2, 3 or 4 finding reported OPEN is classified by the same rule. What the promise excepts or states as
-unprotected is not a finding unless the specification claims it; a view that an exception or a
-reading leaves too little of the promise is P3, addressed to the owner. Shell state set before the
-line is excepted by D34, so a finding that rests only on it is a P3 note on D34, unless the state
-was set by a Low line that runs git, which FR-009 says cannot happen. A command that sets shell
-state and that FR-035 leaves Low on a line with no git is a P3 note on D34 and D36. D37 (FR-036)
-says where that state can come from, so a finding that state reaches a Low git line by a route D37
-claims is closed is classified by the first rule, with its concrete input: state set within the
-line, or set across lines of a runtime FR-027 claims as starting each command fresh, or set in a
-pane by a line that was neither the person's own nor consented to, through a route other than the
-two put to the owner (R22). A finding through a runtime FR-027 names as not yet checked, or through
-either route put to the owner, is P3. D33's residual (spec.md
-FR-014), which revision 5 stated as not closed, is closed by D35: a reviewer who finds a push
-refspec rated Low that is not `HEAD` alone reports it as round 4 finding 6 OPEN.
+A new finding blocks (P1 or P2) **only if it gives a concrete input inside the scope the
+specification claims**: either a git command line the specification rates Low, made only of plain
+words and listed options on a line FR-009 allows, that breaks the promise above, given with the
+line, the repository and environment state it runs on, and what is lost or what runs; or a line
+that names a route into a pane outside the gate and that FR-037, as specified, leaves Low, given
+with the line, since D39's narrowing rests on every such line asking. Everything else is P3 and goes
+to the tasks: a reason that could be truer, a table entry stricter than it needs to be, a citation
+that drifted, a test the tasks should add, a consequence of a decision, a property of the lookup or
+the floor that no Low line shows. A finding of an earlier round reported OPEN is classified by the
+same rule. What the promise excepts or states as unprotected is not a finding unless the
+specification claims it; a view that an exception or a reading leaves too little of the promise is
+P3, addressed to whoever holds it, the owner or the coordinating session.
+
+**Where state before the line can come from.** Shell state set before the line is excepted by D34,
+so a finding that rests only on it is P3, unless the state reached a Low git line by a route D37 and
+D39 claim is closed: set within the line; set across the commands of a runtime FR-027 claims as
+starting each command fresh (none is claimed yet); or set in a pane by a line Tervin rated Low that
+FR-035 or FR-037, as specified, should make ask. State written into a pane by a same-user process
+outside Tervin's gate (the PTY daemon's socket, another tmux client on a control-mode pane,
+`tervin ctl send-text --submit` with External control on) is outside every promise (D39), and so,
+by revision 8's reading put to the coordinating session, is state written by a program that a rated
+line starts and whose code is not on that line; a finding through either is P3. A finding through
+ACP `terminal/create`'s `env` (the owner's, issue #200), or through a runtime FR-027 names as not
+yet checked, is P3. A command that sets shell state and that FR-035 leaves Low on a line with no git
+is P3, a note on D34 and D36.
+
+**Push.** Any `git push` the specification rates Low is a P2 against D38 and reports round 4
+finding 6 and round 5 findings 1 and 2 OPEN.
 
 ## Round 1 findings and answers
 
@@ -344,7 +373,7 @@ coordinating session's reading of the owner's D23, not a new owner decision.
 | 3 | P2: `git log --format=%GS -1`, `git for-each-ref --format='%(signature)'`, `--sort=signature` and `git branch --list --format='%(signature)'` run signature verification, and so the default `gpg` | **Closed by D30**: `--pretty`/`--format` only as `oneline`, `short`, `medium`, `full`, `fuller` or `raw` (a configured alias cannot take a built-in name); `--date` only as `iso`, `relative` or `short`; `--sort` only as `refname`, `objectname`, `authordate`, `committerdate`, `creatordate`, `taggerdate`, `version:refname` or `v:refname`, each optionally reversed; any `%` string asks, so `--format` leaves `for-each-ref` and `branch`. Read at the tag: `format_commit_one` calls `check_commit_signature` only for `%G`; `grab_signature`; `grab_describe_values` starts `git describe` (R20) | spec FR-019, FR-020 (branch, tag), US2 scenario 12, D30; research R20; plan Design 3; tasks T003 (`named-values.txt`), T007 (`a_format_date_format_or_sort_key_is_low_only_by_name`) |
 | 4 | P2: `-c commit.gpgsign=true`, `-c tag.gpgsign=true` and `-c log.showSignature=true` were "inert" and turn on signing or verification | **Closed by D31**: every key or value that can turn on signing, verification or any program leaves the tables, and each that stays says why it cannot. Configuration keeps `user.name`, `user.email`, `color.ui`, `core.quotepath`, `core.abbrev`, `init.defaultBranch`; the environment keeps `GIT_PAGER=cat`, `GIT_PAGER=`, `PAGER=cat`, `GIT_EDITOR=:`, `GIT_SEQUENCE_EDITOR=:`, `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GIT_FLUSH=0`, `GIT_FLUSH=1`, `GIT_ADVICE=0` and the six identity names. Off: the three of round 4, `core.pager`, `pager.<command>`, `GIT_EDITOR=true`, `GIT_SEQUENCE_EDITOR=true` (each can start a program); and, as revision 5's own removals in the decision's direction, `column.ui` (starts `git column`), `core.autocrlf` (changes the comparison outcome 2's refusals rest on) and the families `color.*` and `advice.*` | spec FR-011, FR-012, US2 scenario 12, D7, D8, D31; research R20; plan Design 3; tasks T007 (`configuration_on_the_line_is_low_only_for_an_inert_key`) |
 | 5 | P2: `git reset` deletes `AUTO_MERGE`, and a commit C only it held, with no reflog, is lost; D23 did not name it | **Closed by D32**, the coordinating session's reading of D23 and not a new owner decision: `AUTO_MERGE` is git-written operation state of the same kind, so it is in D23's list, written into D19's text, the promise above and FR-027. Read at the tag: `remove_merge_branch_state` and `sequencer_post_commit_cleanup` each delete it, a pathless reset runs both, and `cmd_commit` runs the second; `MERGE_AUTOSTASH` is saved rather than dropped there (R20) | spec "What a Low git line promises", US2 scenario 11, FR-020 (commit, reset), FR-027, D19, D23, D32; research R20; tasks T008 (`a_pathless_reset_and_a_commit_delete_auto_merge`), T017 |
-| 6 | P2: `git push origin HEAD:refs/archive/release` replaces a remote annotated tag outside `refs/heads/` and `refs/tags/` with the commit it points to, without a force; FR-014 and R19 said such a non-commit value needs a force | **Closed for round 4's input by D33**, with a residual **left open and put to the coordinating session**. D33: a push refspec is Low only as `HEAD` or a plain branch name, never a `refs/…` path or a tag; revision 5 reads that as a source alone, so every destination asks, round 4's input among them. FR-014 and R19 are corrected: git asks that each value *peel* to a commit, and documents replacing a tag by its commit outside branches and tags; under `refs/heads/` both ref backends refuse a non-commit, so a branch moves only by a fast-forward. **The residual**: a plain name that is not a local branch resolves, by `count_refspec_match`, to `refs/<name>` outside `refs/heads/` and `refs/tags/` (or only to a remote-tracking ref), and then `git push origin archive/release` does what round 4's line did. The text cannot tell such a name from a branch; the closures are `HEAD` alone, or a plain name only where D4's lookup confirms `refs/heads/<name>`, and each changes D33. **Residual closed after revision 5 by D35**, the coordinating session's: only `HEAD` is a Low push source, so `git push origin archive/release` and `git push origin main` ask; the resolution was observed (R21) | spec FR-014, FR-020 (push), US2 scenario 13, FR-027's note, D33; research R19 (corrected), R20; plan Design 3, Risks; tasks T008 (`a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone`, `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`) |
+| 6 | P2: `git push origin HEAD:refs/archive/release` replaces a remote annotated tag outside `refs/heads/` and `refs/tags/` with the commit it points to, without a force; FR-014 and R19 said such a non-commit value needs a force | **Closed for round 4's input by D33**, with a residual **left open and put to the coordinating session**. D33: a push refspec is Low only as `HEAD` or a plain branch name, never a `refs/…` path or a tag; revision 5 reads that as a source alone, so every destination asks, round 4's input among them. FR-014 and R19 are corrected: git asks that each value *peel* to a commit, and documents replacing a tag by its commit outside branches and tags; under `refs/heads/` both ref backends refuse a non-commit, so a branch moves only by a fast-forward. **The residual**: a plain name that is not a local branch resolves, by `count_refspec_match`, to `refs/<name>` outside `refs/heads/` and `refs/tags/` (or only to a remote-tracking ref), and then `git push origin archive/release` does what round 4's line did. The text cannot tell such a name from a branch; the closures are `HEAD` alone, or a plain name only where D4's lookup confirms `refs/heads/<name>`, and each changes D33. **Residual closed after revision 5 by D35**, the coordinating session's: only `HEAD` is a Low push source, so `git push origin archive/release` and `git push origin main` ask; the resolution was observed (R21). Round 5 found it OPEN through `HEAD` (its findings 1 and 2); **closed by removal under D38**, no push being Low ("Round 5 findings and answers") | spec FR-014, FR-020 (push), US2 scenario 13, FR-027's note, D33; research R19 (corrected), R20; plan Design 3, Risks; tasks T008 (`a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone`, `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`) |
 | 7 | P2, conditional on the fourth reading: with an integer attribute given before the line, the inert `GIT_AUTHOR_DATE=n; git push origin` evaluates `n` and activates mirror configuration | **Closed by D34**: the coordinating session confirmed the fourth reading, and round 4 said that dispositions this finding as an accepted exclusion. Its recorded reason is exact for a line that runs git; on a line with no git, `typeset -i GIT_AUTHOR_DATE` and `n='GIT_CONFIG_COUNT=1'` are each Low today (R20), so the attribute could have come from an unapproved Low line, though the `GIT_CONFIG_KEY_0` and `GIT_CONFIG_VALUE_0` the input also needs ask under D12 on such a line. Stated in spec.md "How D19 is read" and put back ("Decisions recorded"). **Answered after revision 5 by D36**: a line giving the attribute asks on every line now (FR-035), so the attribute is the person's or was approved | spec "How D19 is read", "What this does not read", FR-027, D19, D34; research R20; tasks T007 (the FR-009 rows' comment), T017 |
 | 8 | P3: `git fetch origin main` can create tags pointing into the fetched history; `git fetch origin tag v1` is a destination with no `:` | FR-014's storage argument is corrected: a source-only fetch stores into `FETCH_HEAD`, the configured refspecs' refs, and the tags it follows, which it only creates (`find_non_local_tags`, `update_local_ref`). The word `tag` among fetch's or pull's operands asks, as `tag <name>` already did for push | spec FR-014, FR-020 (fetch); research R20; tasks T008 (`a_fetch_refspec_with_a_destination_asks`) |
 | 9 | P3: `git branch -m` moves the branch's configuration section; tracking setup can write `branch.<name>.rebase` | FR-012 now lists every configuration a Low subcommand writes, with the argument that none names a program, turns on signing or a mirror, or makes a later plain command force or delete; FR-020's `branch`, `push` and `branch` creation entries say so. Read at the tag (R20). Low stays, as round 4 found | spec FR-012, FR-020 (push, branch); research R20; tasks T028 ("stated, not tested") |
@@ -374,6 +403,52 @@ round 4 finding 1, D28. 5 OPEN through `AUTO_MERGE`: round 4 finding 5, D32.
 (D29) and 2 OPEN through `printf` (D28). Round 1: 3 OPEN through `printf` (D28). Round 6: 2 OPEN
 through `printf` (D28), 8 OPEN through `""=git checkout -- f` (D29), 9 OPEN through `AUTO_MERGE`
 (D32).
+
+## Round 5 findings and answers
+
+Each finding of `2026-11-16-054-review-round5.md`, the decision that closes it, and where revision 8
+writes the answer. **D38 and D39 are the coordinating session's**, which holds the architecture and
+security decisions (`CLAUDE.md`), recorded after round 5; neither was put to the owner. The P3
+notes were assigned to the tasks by the coordinating session.
+
+| # | Round 5 | Answer | Where |
+|---|---|---|---|
+| 1 | P2: with local `HEAD` on `main` at C and a direct local `refs/remotes/HEAD` at C, `git push origin HEAD` takes the remote's `refs/remotes/HEAD`, an annotated tag T of C, for its destination through a unique weak abbreviation match, and replaces T with C without a force | **Closed by D38**: no push is Low. Every `git push`, `HEAD` included, asks with "Tervin did not read the refs this push changes on a remote it cannot read."; its deletion and force findings are still read. Reproduced with git 2.54.0 (R23: the remote's ref went from type `tag` to `commit`, exit status 0, and no `refs/heads/main` was created). Revision 7's argument that `HEAD` lands on the branch it names is withdrawn rather than repaired | spec FR-014, FR-019 (`-h`), FR-020 (push), FR-025, FR-027, US2 scenario 13, D38; research R21 (corrected), R23; plan Design 3, Risks, "Tests whose claims change"; tasks T006, T007, T008 (`no_push_is_low`, `a_push_s_destination_is_not_settled_by_its_line` (b)), T010 |
+| 2 | P2: a remote `refs/heads/main` that is a symbolic ref to `refs/tags/release`, which holds T, takes `git push origin HEAD` and `git push origin` into the tag, and receive-pack replaces T with C | **Closed by D38**, the same decision: the symbolic ref is written on the remote, and no reading of the local repository can see it, which is the decision's reason that local text cannot establish what a push updates. Reproduced for both lines (R23) | the same; tasks T008 (`a_push_s_destination_is_not_settled_by_its_line` (c)) |
+| 3 | P2: a same-user process writes `export GIT_CONFIG_COUNT=1 …` into a pane through the PTY daemon's socket, with External control off, or as another tmux client on a control-mode pane, and a later Low `git push origin` reads it | **Closed by D39**: the pane claim is narrowed to lines Tervin rates. Earlier lines in a persistent pane are the person's own, were consented to, or were written by a same-user process outside Tervin's gate, which could run git itself and so is outside every promise Tervin makes, not only this one. FR-027 and `SECURITY.md`'s wording disclose it, separating the access a program has as the person's account from the consent Tervin asks per command. Switching External control on is the owner's grant to such processes, which is the coordinating session's decision on revision 7's `ctl send-text --submit` finding. Since D38 the input's own git line asks; the closure is D39's, because the same state reaches Low lines other than a push (`git fetch origin` under an injected `remote.origin.fetch`). What keeps D39 honest is FR-037, below | spec FR-027, FR-036, FR-037, D39, "Not claimed"; research R22 (routes added), R23; plan Design 2, Risks; tasks T001, T017, T032, T033 |
+| 4 | P3: zsh's `read` into `options[…]`, `functions[…]`, `aliases[…]` or `commands[…]`, and `readonly` without an option, set state that FR-035 leaves Low | Assigned to the build: `read` given an operand holding `[`, and `readonly` in every form, ask (FR-035). Each was Low at `9645c00` (R23). The same shape through zsh's `printf -v`, `print -v` and `getopts` was observed while checking and is unsettled, below | spec FR-035, US1 scenario 7, the fatigue table; plan Design 2; research R23; tasks T029 |
+| 5 | P3: T031 observes one exported variable, which does not establish a fresh shell | T031 observes an exported variable, a shell option, an alias and a function across successive commands in one runtime session, a resume included where the runtime has one, and FR-027 and FR-036 claim only that. ACP's test establishes that separately spawned commands share no shell and cannot establish that no request supplies an `env`; that is issue #200 | spec FR-027, FR-036; tasks T031 |
+| 6 | P3: FR-012's "complete list" misses `worktree add`'s copy of `config.worktree` and a submodule `mv`'s `.gitmodules` and `core.worktree` writes | Both added, and the list is called "the writes found", since no reading has shown it complete. Round 5 established no protected loss from either; whether a submodule `mv` can overwrite an uncommitted change to `.gitmodules` is recorded as not checked | spec FR-012; tasks T028 |
+| 7 | P3: T007 expects `env GIT_PAGER=cat git log` to ask in one test and to be Low in another | It asks in both (D29) | tasks T007 |
+| 8 | P3: the two routes already put to the owner stay P3; a passing fresh-process test must not erase either; the disclosure should separate account-level access from per-command consent; R22 omits `terminal.sendText` bindings; note 8's fetch storage needs qualifying | `ctl send-text --submit` is D39's and leaves the owner's list; ACP's `env` stays the owner's (#200), and T031's ACP record says its test cannot settle it. FR-027's pane sentence separates the two kinds of access. R22 gains `terminal.sendText` bindings, the person's authored bytes. FR-014 and FR-020 qualify fetch's storage for a configured forced mapping, which can replace a tag or a local branch (observed for branches, R23) | spec FR-014, FR-020 (fetch), FR-027, FR-036; research R22, R23; tasks T017, T031 |
+
+**A P2 against D39, found by revision 8's check and closed by revision 8.** The coordinating session
+asked that today's classifier be run, before T032 was written, on the lines an agent would use to
+reach D39's routes, and that any Low today and still Low after 054's changes be named here as one
+this revision must close (R23). At `9645c00` every `tmux` line (`send-keys`, `send`, an abbreviated
+command, a `\;` sequence, `source-file`, `paste-buffer`, `run-shell`, and `send-keys` through a path,
+`env`, `command` and `bash -c`), every `tervin ctl` line (`send-text` with and without `--submit`,
+`open-tab`, and the reads), `nc -U`, `ncat -U`, every `socat` line and `osascript script.scpt` was
+Low, and none of 054's other changes reaches them, so under D39 alone an agent's Low line could write
+into a pane and the narrowing would not be honest. **Closed by FR-037**, specified in revision 8:
+each asks on every line, at High, "Tervin did not read what this command sends into a terminal
+session."; T032 holds them failing first, T033 builds the check. Inline code given to an interpreter
+(`python3 -c`, `python -c`, `node -e`, `perl -e`, `ruby -e`, `osascript -e`) asked already, whatever
+the code says, and stays asking; T032 holds that too. How broad FR-037 is (every `tmux` form, not
+`send-keys` and `send` alone) is a reading put to the coordinating session below.
+
+**Round 5's other conclusions.** It found no new counterexample within a line to FR-009's retained
+surface; none through a runtime FR-027 claims as starting each command fresh, since none is claimed;
+and no further protected failure in the three equals positions, the five retained builtins, the
+named formatter values, the inert tables, source-only fetch operands, or the reset, commit and
+merge-continuation cleanup paths, which keep D23's and D32's exceptions. It found T031's separation
+of runtime paths right, and FR-009's whole-line reach, the narrowings of FR-004 and FR-011 and
+`help` asking still sound. Revision 8 changes none of those parts except T031's observations
+(finding 5).
+
+**Round 4's findings as round 5 left them, and after revision 8.** 1 to 5 and 7 CLOSED. 6 OPEN
+through `HEAD` (round 5 findings 1 and 2); **closed by removal under D38**: no push is Low, so no push
+refspec is.
 
 ## Decisions recorded
 
@@ -554,33 +629,80 @@ After revision 6 (by the coordinating session, which holds the architecture and 
   pane shell without the person's consent** was read in the code for D37 (research R22, read, not
   observed): one does, `tervin ctl send-text --submit` with External control on, and D37 does not
   cover it; a second route, ACP `terminal/create`'s `env`, falls outside D37's first point. Both
-  are put to the owner below rather than decided.
+  are put to the owner below rather than decided. (After round 5 the first is D39's, below; the
+  second stays the owner's.)
 
-**Unsettled after revision 7, and who owns each.** None is a round 4 finding left open, and each
-either decides no row, rests on the state before the line that D34 excepts through a route D37
-names as outside what it claims, or is work the tasks already hold, so none is a P1 or P2 under
-round 5's rule.
+After round 5 (by the coordinating session, which holds the architecture and security decisions,
+`CLAUDE.md`; none put to the owner):
 
-- *`tervin ctl send-text --submit`* (the owner; a finding, not decided): with Settings › Bridge ›
-  External control on (it ships off), any process running as the user, an agent's own tool calls
-  among them, can submit one line into a pane's shell, which persists; Tervin Rules answer a Low
-  line with `Allow` (`policy.rs` `evaluate_with`, step 5) and nobody is asked (`ctl.rs`
-  `send_text`). So in such a pane an earlier line can be neither the person's nor consented to, and
-  D37's third point does not hold: `export XDG_CONFIG_HOME=…` submitted that way reads as
-  `export FOO=1` does, Low at `9645c00` (R21), and a later `git` in that pane reads its
-  configuration from where it points. Read, not observed (R22). Whether such a submit should ask,
-  be refused, or be stated in FR-027's wording is the owner's; FR-027's pane sentence waits on it
-  (T017).
-- *ACP `terminal/create`'s `env`* (the owner; a finding, not decided): the `env` list an ACP agent
-  passes is applied to the command it asks for, and is on no line Tervin classifies, which is
-  `command` and `args` joined (`acp/mod.rs` `handle_terminal_create`). So D37's first point does not
-  hold for that route: `git push origin` can be given its own `GIT_CONFIG_*` or `HOME` and is rated
-  as `git push origin`. Read, not observed (R22); it predates 054, and FR-027 claims nothing for
-  ACP until T031. T031's `acp_terminal_create_applies_an_env_no_classified_line_shows` records
-  today's behaviour.
+- **D38 decided**: no push is Low. Every `git push`, with or without a refspec, `HEAD` included,
+  asks, with the reason that a push changes refs on a remote Tervin cannot read. Round 5's findings
+  1 and 2 show that local text cannot establish what a push updates: one rests on a weak
+  abbreviation match on a `refs/remotes/HEAD` git wrote locally, the other on a remote symbolic
+  branch aimed at a tag, written by the remote and invisible from here. A push also sends data off
+  this machine. It supersedes D33 and D35, and round 4 finding 6 closes by removal. FR-014 and
+  FR-020 lose push's Low forms, FR-027's opening sentence and the push argument are corrected
+  everywhere, and making push Low through evidence of the remote is not this specification.
+- **D39 decided**: the pane claim is narrowed to lines Tervin rates. A process running as the person
+  outside Tervin's gate can write into a pane (the PTY daemon's socket, another tmux client on a
+  control-mode pane, `tervin ctl send-text --submit` with External control on); such a process
+  could run git itself, so it is outside every promise Tervin makes, not only this one. FR-036's
+  third point and FR-027's pane sentence say that earlier lines in a persistent pane are the
+  person's own, were consented to, or were written by a same-user process outside the gate, which
+  this promise does not cover, and FR-027's wording separates account-level access from per-command
+  consent. **On revision 7's `ctl send-text --submit` finding**: switching External control on is
+  the owner's grant to such processes; the finding is decided and leaves the owner's list. What keeps
+  D39 honest is that an agent going through the gate cannot reach those routes with a Low line: the
+  coordinating session asked for failing-first tests that each route asks (T032) and for today's
+  classifier to be checked first (R23), and every route but inline code was Low, which revision 8
+  closes by FR-037 (above).
+- **Round 5's P3 notes assigned to the tasks**, none blocking: `read` with an operand holding `[`
+  and `readonly` in every form ask (FR-035, T029); T031 observes four kinds of state across
+  successive calls and FR-027 claims only that, ACP's `env` being issue #200; FR-012's list
+  corrected and called "the writes found"; T007's contradiction removed; R22 gains `terminal.sendText`
+  bindings; fetch's storage qualified (note 8).
+
+**Put to the coordinating session by revision 8**, each a reading in the direction of D39, as
+revisions 4 to 6 put theirs:
+
+- (h) *How broad FR-037 is.* `tmux`, `socat` and `osascript` ask in every form, `tervin ctl` with
+  every verb but its reads, and `nc`, `ncat` and `netcat` with `-U`. Reason: tmux takes a unique
+  prefix of a command's name, joins commands with `\;`, reads them from a file or in control mode
+  from its input, and runs shell commands, so naming `send-keys` and `send` would be a list of
+  spellings of the kind D24 replaced; socat's addresses reach Unix sockets and run programs; a
+  script given to `osascript` can type into the focused window. The cost is that `tmux ls` asks.
+- (i) *What "outside Tervin's gate" includes.* Revision 8 reads it as including a program that a
+  rated line starts and whose code is not on that line (`npm test`, `python3 send.py`, `make`, each
+  Low at `9645c00`, R23). The gate read the line and not the program, which can reach a pane as it
+  can run git. Without this reading D39's "an agent cannot reach those routes with a Low line"
+  holds only for lines that name a route, which is what FR-037 and the spec now claim.
+
+**Unsettled after revision 8, and who owns each.** None is a round 5 finding left open, and each
+either decides no row, rests on state D34, D37 or D39 places outside what is claimed, or is work the
+tasks already hold, so none is a P1 or P2 under round 6's rule.
+
+- *(h) and (i) above* (the coordinating session): readings of D39, each in its direction.
+- *zsh's `printf -v`, `print -v` and `getopts` into special parameters* (the coordinating session;
+  P3): observed setting an option or defining a function, the same shape as round 5's `read`, and
+  Low at `9645c00` (R23); not added to FR-035, whose list is the coordinating session's. bash 4 and
+  later name the command hash and aliases as `BASH_CMDS[…]` and `BASH_ALIASES[…]`; bash 3.2.57 has
+  neither, and an assignment to them was not run.
+- *GNU screen's `-X stuff`* (the coordinating session; P3): it writes into a screen window, which
+  reaches a pane's shell where the person runs screen inside the pane, as `tmux send-keys` reaches
+  one running tmux; Low at `9645c00` (R23), and not among D39's named routes, so FR-037 does not
+  list it.
+
+- *ACP `terminal/create`'s `env`* (the owner; a finding, not decided; issue #200): the `env` list an
+  ACP agent passes is applied to the command it asks for, and is on no line Tervin classifies,
+  which is `command` and `args` joined (`acp/mod.rs` `handle_terminal_create`). So D37's first
+  point does not hold for that route: `git status` can be given `GIT_CONFIG_*` naming
+  `core.fsmonitor`, or its own `HOME`, and is rated as `git status`. Read, not observed (R22); it
+  predates 054, and FR-027 claims nothing for ACP until T031, whose ACP test cannot settle it.
+  T031's `acp_terminal_create_applies_an_env_no_classified_line_shows` records today's behaviour.
 - *T031's observations* (the build): until each runtime's test passes, FR-027 names Claude Code's
   Bash tool, Codex's `exec` and app-server commands, ACP `terminal/create` and Muse as not yet
-  checked, and D34's reason is not claimed across their commands. A failing test keeps that wording
+  checked, and D34's reason is not claimed across their commands; a passing test claims the four
+  kinds of state it observed and nothing wider. A failing test keeps that wording
   rather than being worked around.
 - *Variables a shell or a program git starts runs as code* (#166, the general classifier): `PS4`,
   `PROMPT_COMMAND`, `BASH_ENV`, `PAGER`, `EDITOR`, `VISUAL`, `PATH`, `HOME`, `XDG_CONFIG_HOME`,
@@ -589,8 +711,8 @@ round 5's rule.
   them to #166).
 - *D20* (the owner): whether a change the index hides with `--assume-unchanged` is protected. It
   decides no row, because every saving stash asks under D27.
-- *A plain push source made Low again through D4's lookup* (a later revision, not 054): D35 leaves
-  it there.
+- *A push made Low through evidence of the remote's refs* (not this specification): D38 leaves it
+  there.
 
 ## Findings, round 4
 
@@ -599,4 +721,9 @@ findings and answers" above.
 
 ## Findings, round 5
 
-None yet. Round 5 has not run.
+Recorded in `docs/superpowers/plans/2026-11-16-054-review-round5.md` and answered in "Round 5
+findings and answers" above.
+
+## Findings, round 6
+
+None yet. Round 6 has not run.
