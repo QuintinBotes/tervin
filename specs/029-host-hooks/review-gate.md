@@ -464,5 +464,9 @@ follow-up spec with D7. Q6 (whether US5 is worth building) went with D8.
 - **Round 2**, 2026-11-16, against `6a1c5d0`: recorded in `review-round2.md`. D1, D5 and D9 GO; D2
   and D4 GO with changes; D3 and D7 NO-GO; starting code NO-GO until D3 is made mutually exclusive or
   observational and D7 is amended. Answered above: D3 observational, D7 deferred.
-- **Round 3**: brief `docs/superpowers/plans/2026-11-16-029-review-brief-round3.txt`, against this
-  revision. Not yet run.
+- **Round 3**, 2026-11-16, against `4854a41`: recorded in `review-round3.md`. No new P1 or P2. D3,
+  D5 and D9 GO; D1, D2 and D4 GO with P3 wording changes; **GO for starting code** for the remaining
+  decisions. Its two P3 findings are carried into the work: the Thread panel's hook count says "{n}
+  hook runs completed" and infers no ownership from the fired set (finding 1, D2), and the three stale
+  sentences it names (`tasks.md` checkpoint, `plan.md` "every handler" and "is planned") are replaced
+  and marked superseded (finding 2). T001b's evidence prerequisites stand.
