@@ -6,6 +6,8 @@
 
 **Status**: Draft
 
+**Amended**: 2026-11-16, after review round 1 (`review-round1.md`): US3, US5, US6 and the `PermissionRequest` failure veto moved to a follow-up spec ("Deferred to a follow-up spec" below); US2 and US4 amended per `review-gate.md`. Context items 4, 9 and 10 below stay as the facts they were; what they described is now the follow-up spec's.
+
 **Input**: Controller rulings 8, 9 and 11; goal item 2 (every action gated where the host offers a gate, drawn observed where it does not); research `docs/research/2026-11-03-factory/host-claude.md` §2-§4, `docs/research/2026-11-03-factory/host-codex.md` §4, `docs/research/2026-11-03-factory/host-muse.md` §4, `docs/research/2026-11-03-factory/agent-plugins.md` §6, `landscape.md` G7, G8, G10.
 
 ## Context
@@ -31,9 +33,9 @@ Facts about the tree at `4a5c3a9` and the installed hosts (`claude --version` 2.
 | Slot | Design | What this spec draws there | Empty |
 |---|---|---|---|
 | Gate node, deadline flag | D:930-941 (`flag: "deadline"`, `flagText` "...about three and a half seconds and then fails open. The hook holds the clock, not Tervin."), alert D:1025, `DEADLINE.hook` D:492 | The sentence reads the constant: "This request holds for about {HOOK_TIMEOUT_SECS - margin}s and is then denied. The hook holds the clock, not Tervin." On a runtime older than 2.1.295 the design's own sentence, unchanged. Spec 010 owns the node; this spec owns the two numbers and the verb. | No gate: no node |
-| Spawn and join | D:954-962 (`EK.spawn`, `EK.join`, `RAD.join 20`), hexagon D:987, halo D:991 | A `subagent.progress` from the `SubagentStart` hook is an agent node with a `spawn` edge from its parent; a `subagent.finished` from `SubagentStop` is a join hexagon under it with a `join` edge, rows tool uses, tokens, elapsed from the payload (`events.rs:352-359`). Spec 010 draws; this spec supplies the events with the hook's timing. | No subagent: nothing |
-| Needs your answer, deadline word | D:1309-1311, `when: DEADLINE[t.deadline]` D:661 | A deferred request's word: "deferred: the agent's turn ended and resumes when you answer"; a held one: "holds about {N}s, then denied". Buttons unchanged; labels keyed on `interceptable` as `useAgents.ts:638-657` does. | "Nothing is waiting on you." D:1311 |
-| Ledger entries | D:1392-1395 (tag, mono main, sub, meta `time  hash`) | A Tervin hook deny is `Refused` with sub "Denied by Tervin's hook; Claude Code loaded N plugins, and a mod among them may have let it run" when `init.plugins` is non-empty; a deny followed by a non-error `tool_result` on the same id is `Observed` with sub "Denied by Tervin's hook; Claude Code ran it anyway". A `TaskCompleted` refusal is `Refused` with main "complete: <subject>". | Product's "Nothing has run yet." (`ui/src/lib/strings.ts:439`, read at `useLedger.ts:264`) |
+| Spawn and join | D:954-962 (`EK.spawn`, `EK.join`, `RAD.join 20`), hexagon D:987, halo D:991 | A `subagent.progress` start, emitted once by the `SubagentStart` hook or the stream's `task_started`, whichever arrives first with a matched key, is an agent node with a `spawn` edge from its parent; a `subagent.finished` from a completion signal (`task_notification` completed, or the parent tool's result), never from `SubagentStop`, is a join hexagon under it with a `join` edge, rows tool uses, tokens, elapsed from the payload (`events.rs:352-359`). Spec 010 draws; this spec supplies the events (review-gate D5). | No subagent: nothing |
+| Needs your answer, deadline word | D:1309-1311, `when: DEADLINE[t.deadline]` D:661 | A held request's word: "holds about {N}s, then denied". Buttons unchanged; labels keyed on `interceptable` as `useAgents.ts:638-657` does. A deferred request's word went with US3 to the follow-up spec. | "Nothing is waiting on you." D:1311 |
+| Ledger entries | D:1392-1395 (tag, mono main, sub, meta `time  hash`) | BLOCKED on Q2 (the append-only Ledger) and Q5 (built-in plugins), as proposed: a Tervin hook deny is `Refused`, with a sub naming loaded plugins once Q5 gives a rule; a deny followed by an explicit `is_error: false` `tool_result` on the same id is `Observed` with sub "Denied by Tervin's hook; Claude Code ran it anyway". A `TaskCompleted` refusal is `Refused` with main "complete: <subject>". | Product's "Nothing has run yet." (`ui/src/lib/strings.ts:439`, read at `useLedger.ts:264`) |
 | Bell | D:72 (badge), D:75-80 (sheet, "desktop only") | Spec 015's row shape for an OSC 9 or OSC 99 notification, same as its OSC 777 row. | "Nothing new." D:79 |
 | Settings › Notifications | D:1460 "Gate refused a command" | A `PermissionRequest` deny and a `TaskCompleted` refusal post under this row; channels are spec 015's. | As drawn |
 | Isolation | D:501 (`Worktree`) | A worktree Claude asked for through `WorktreeCreate` is listed by `thread_worktrees` beside the Thread's own. | As drawn |
@@ -60,71 +62,51 @@ The Claude gate stops failing open. `hook_settings` adds `"onFailure": "block"` 
 
 ### User Story 2 - The rest of Claude's events, each observed before claimed (Priority: P1)
 
-The same settings file registers `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeCreate` and `WorktreeRemove` with the same command; the socket server branches on `hook_event_name`. Each event is `Partial` until its first `hook_response` with `is_tervin` arrives.
+On a launched binary at or above 2.1.325, the lowest version on which such a file was observed accepted (R13), the same settings file registers `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop` and `TaskCompleted` beside `PreToolUse` with the same command (`WorktreeCreate` and `WorktreeRemove` after Q1 and Q7); below it the file stays `PreToolUse` alone. The socket server dispatches on `hook_event_name` before anything reaches the arbiter, and the client checks each reply against the event its own stdin names before printing (review-gate D1, D2; `contracts/hook-replies.md` is the one matrix). Each event is `Partial` until its first valid call arrives.
 
-**Independent Test**: `hooks.rs` tests drive each event's recorded stdin (fixtures under `crates/agent-runtime/tests/fixtures/claude-hooks/`, recorded from a live run on first implementation) through `serve_one` and assert the stdout, exit code and emitted event. `the_settings_register_every_event_this_spec_names_and_no_other` replaces the single-event assertion at `:760`. Live `TERVIN_LIVE_CLAUDE=1`: a subagent run yields `subagent.progress` before any `task_started`, and a `Task` list completion with no observed test run is refused.
+**Independent Test**: `hooks.rs` tests drive each event's recorded stdin (fixtures under `crates/agent-runtime/tests/fixtures/claude-hooks/`, recorded from a live run, T001b) through `start_gate` and the real client, and assert the stdout, exit code and emitted event. `the_settings_register_every_event_this_spec_names_and_no_other` replaces the single-event assertion at `:760`. Live `TERVIN_LIVE_CLAUDE=1`: a subagent run yields exactly one start and one finish per subagent, and a `Task` list completion with no observed test run is refused (after spec 001).
 
 **Acceptance Scenarios**:
 
-1. **Given** `PermissionRequest` for a call a standing `Effect::Deny` rule matches, **Then** Tervin prints `hookSpecificOutput.decision {behavior: "deny", message}` and `permission.denied { authority: TervinPolicy }`; **Given** no rule matches, **Then** Tervin prints nothing and `can_use_tool` carries the hold (`claude/mod.rs:1055-1080`). Tervin never prints `allow` here (the hook route, not the prompt's answer).
-2. **Given** `SubagentStart`, **Then** `subagent.progress` is emitted with the hook's `agent_id` as `tool_use_id` and `agent_type`, zero counts; **Given** `SubagentStop`, **Then** `subagent.finished` with the transcript path in `raw`; the later `task_started`/`task_notification` for the same id update rather than duplicate.
-3. **Given** `TaskCompleted` on a Thread launched from a Board Task whose gates (spec 001) include observed tests and no `test.completed { passed }` since the last prompt, **Then** exit 2 with "Tervin has observed no test run on this Thread; run the suite the Task names" and `permission.denied { action: "complete: <subject>", authority: Tervin }`; otherwise exit 0 and only the `HookRun` row.
-4. **Given** `Stop`, **Then** exit 0 always; the instant and `transcript_path` are recorded as the turn boundary spec 030's steer reads. Tervin never keeps a model working past its own stop.
-5. **Given** `WorktreeCreate {name}`, **Then** Tervin cuts the worktree with `add_worktree_from` under `worktrees_dir()`, registers it in `AppState::worktrees`, prints its path on stdout and exits 0; **Given** `WorktreeRemove {worktree_path}`, **Then** `retire_worktree` runs without `--force`, a kept worktree is reported under `thread_worktrees` with its uncommitted count, and exit is 0 either way. No `.claude/worktrees/` directory appears in the checkout.
+1. **Given** `PermissionRequest` for a call a standing `Effect::Deny` rule matches, rendered the way the arbiter renders it, **Then** the client prints `hookSpecificOutput.decision {behavior: "deny", message}` and `permission.denied { authority: TervinPolicy }` names the rule; **Given** no rule matches, **Then** Tervin prints nothing at once and `can_use_tool` carries the hold (`claude/mod.rs:1167-1228`). The call has one refusal record, written by whichever route T001b shows the host consults (review-gate D3). Tervin never prints `allow` here (the hook route, not the prompt's answer).
+2. **Given** `SubagentStart` with a key T001b showed the stream also carries, **Then** one `subagent.progress` start, whichever of the hook and `task_started` arrives first, and the other emits nothing; **Given** `SubagentStop`, **Then** no `subagent.finished`: the stop is recorded as an attempt, with `agent_transcript_path` kept, and the finish comes from `task_notification` completed or the parent tool's result. **Given** no shared key exists, **Then** the hook emits no lifecycle event and the stream path behaves as today (review-gate D5).
+3. **Given** `TaskCompleted` on a Thread launched from a Board Task whose gates (spec 001) include observed tests and no `test.completed { passed }` since the last prompt, **Then** exit 2 with "Tervin has observed no test run on this Thread; run the suite the Task names" and `permission.denied { action: "complete: <subject>", authority: Tervin }`; otherwise exit 0 and only the `HookRun` row. The refusal holds only while Tervin answers: the runtime ignores `onFailure` on this event (R13).
+4. **Given** `Stop`, **Then** exit 0 always and nothing printed; the instant and `transcript_path` are recorded as an attempt to stop, because another hook can keep the model working (R13). The turn boundary spec 030's steer reads is the `result` line. Tervin never keeps a model working past its own stop.
+5. **Given** `WorktreeCreate {name}`, **Then** Tervin cuts the worktree with `add_worktree_from` under `worktrees_dir()`, registers it in `AppState::worktrees`, prints its path on stdout and exits 0; **Given** `WorktreeRemove {worktree_path}`, **Then** `retire_worktree` runs without `--force`, a kept worktree is reported under `thread_worktrees` with its uncommitted count, and exit is 0 either way. No `.claude/worktrees/` directory appears in the checkout. BLOCKED on Q1 and Q7; neither event is registered until then.
 6. **Given** a hook event fired once in a session, **Then** the Thread panel's hook list marks it "fired"; **Given** none has, **Then** the row reads "registered, not consulted yet", the wording of `claude/mod.rs:871-874`.
+7. **Given** a payload with an empty `hook_event_name`, **Then** nothing reaches the arbiter and the client exits 1 with a `Tervin hook:` line; **Given** a `PreToolUse` or `PermissionRequest` without a non-empty `tool_name` and an object `tool_input`, **Then** nothing reaches the arbiter and the client exits 2 on `PreToolUse` (a refusal on every runtime) and 1 on `PermissionRequest` (the call goes on to `can_use_tool`); **Given** an event Tervin did not register, **Then** it prints nothing, exits 0 and keeps the payload as `runtime.unclassified`.
 
 ---
 
-### User Story 3 - A long hold through `defer` (Priority: P2)
+### User Story 3 - A long hold through `defer`: deferred to a follow-up spec
 
-Where a person needs longer than the hold, Tervin parks the call instead of refusing it: in `-p`, with exactly one pending tool call in the turn, the hook prints `permissionDecision: "defer"` and exits 0; the turn ends with `stop_reason: "tool_deferred"`; the request stays pending, worded as deferred; the answer resumes the session with `--resume`, the same `--permission-mode` and the same `--settings`, and the re-fired `PreToolUse` is answered from the recorded decision.
-
-**Independent Test**: `hooks.rs`: `defer_is_printed_only_for_a_single_pending_call_in_a_p_run` (two pending `tool_use` ids in the turn: deny with the unanswered reason, because the runtime ignores `defer` there and the tool would run). `claude/mod.rs`: `a_deferred_turn_resumes_with_the_same_mode_and_the_same_gate`. Live `TERVIN_LIVE_CLAUDE=1`: `a_deferred_call_runs_only_after_a_person_answered`, asserting `deferred_tool_use.id` equals the re-fired `tool_use_id`.
-
-**Acceptance Scenarios**:
-
-1. **Given** a held request and the hold about to expire, **When** the turn has one pending call, **Then** the hook prints `defer`, the Thread state shows "paused, waiting for your answer", the Needs-your-answer word reads "deferred".
-2. **Given** the person answers deny, **When** Tervin resumes, **Then** the re-fired hook exits 2 with the reason and the Ledger holds one `EnforcedDeny`, not two.
-3. **Given** the person answers allow, **Then** the re-fired hook prints nothing and the runtime's own checks still apply (`hooks.rs:19-26`).
-4. **Given** `claude --version` below 2.1.295 or an interactive session, **Then** `defer` is never printed.
+Not claimed by 029. See "Deferred to a follow-up spec" below.
 
 ---
 
 ### User Story 4 - Mods, and a deny that did not hold (Priority: P2)
 
-**Independent Test**: `normalize.rs`: `a_tervin_deny_followed_by_a_result_that_ran_is_observed_not_refused` over a recorded `init` with `plugins` and the two messages; `init_plugins_are_read_and_named_in_the_gate_sentence`.
+**Independent Test**: `normalize.rs`: `a_tervin_deny_followed_by_a_result_that_ran_is_observed_not_refused`, `the_hosts_echo_of_a_tervin_refusal_is_not_a_second_denial` and `a_result_with_no_is_error_concludes_nothing` over a recorded `init` with `plugins` and the messages; `init_plugins_are_read_into_the_session_metadata`. `crates/tervin-app/src/state.rs`: `a_standing_rule_refusal_is_tervin_policy_on_every_route`.
 
 **Acceptance Scenarios**:
 
-1. **Given** `init.plugins` lists any plugin, **Then** `SessionMetadata` carries the list and the Ledger sub for a hook deny names the count (Design authority).
-2. **Given** Tervin denied `tool_use_id` X and a non-error `tool_result` for X arrives, **Then** `permission.granted { authority: ProviderNative, scope: "overruled a Tervin denial" }` follows the deny, the row's tag is `Observed`, and the gate sentence for the session gains "one denial was overruled by the host".
+1. **Given** `init.plugins` lists any plugin, **Then** `SessionMetadata` carries the list. What the gate sentence and the Ledger sub say about it waits on Q5, because every 2.1.325 session lists four built-ins (R13).
+2. **Given** Tervin refused `PreToolUse` call X (recorded under X's stdin `tool_use_id`) and the first `tool_result` for X carries an explicit `is_error: false`, **Then** `permission.granted { authority: ProviderNative, scope: "ran after a refusal by Tervin Rules" }` follows the deny and keeps the original authority's name, the action is drawn as observed, and the gate sentence for the session gains "A refusal did not hold in this session: Claude Code ran a call Tervin refused." Nothing names a plugin or a mod as responsible. The Ledger row is Q2's.
+3. **Given** the first `tool_result` for X has `is_error: true`, **Then** it is the host's echo of the refusal: no second `permission.denied`, and the refusal keeps its author. **Given** it has no `is_error`, **Then** nothing is concluded.
+4. **Given** a standing deny rule refuses a call, **Then** the denial is `TervinPolicy` naming the rule on `PreToolUse`, `PermissionRequest` and `can_use_tool` alike; a person's deny and an expired hold are `Tervin`.
+5. **Given** any session with the hook gate live, **Then** the gate sentence says a refusal is sent before the action runs and that Claude Code honours it unless something it consults after the hook lets the call through, never that a refusal stops the action.
 
 ---
 
-### User Story 5 - A deny-only hook on Codex, trusted by the user (Priority: P2)
+### User Story 5 - A deny-only hook on Codex: deferred to a follow-up spec
 
-On an app-server Thread (spec 027), a Tervin `PreToolUse` hook sees every tool call, including the ones Codex's sandbox allows without a `requestApproval`. It answers `deny` or nothing, never `ask`, `defer` or `allow`. Its command is stable so its hash is: `<tervin executable> --tervin-hook <fixed socket>`, the Thread resolved from stdin `session_id` against 027's thread ids.
-
-**Independent Test**: first task, a probe: launch `codex app-server` with `-c hooks=<json>` and read `hooks/list` (027's connection); record the `HookTrustStatus`. `crates/agent-runtime/tests/codex_hooks.rs`: the fake app-server over a real pipe emits `hook/started`/`hook/completed` for the hook's `sourcePath` and the adapter upgrades `hooks` to `Supported` for that session; `an_untrusted_hook_is_partial_with_the_tui_sentence`. Live `TERVIN_LIVE_CODEX=1`: a `shell` call Rules refuse is denied with no `item/commandExecution/requestApproval` sent.
-
-**Acceptance Scenarios**:
-
-1. **Given** the hook listed `trusted`, **When** Rules refuse, **Then** stdout is `permissionDecision: "deny"` with the reason, the Ledger row is `EnforcedDeny` attributed to the hook, and Codex's `tooManyDenials` ending is drawn as Codex's.
-2. **Given** the hook listed `untrusted` or `modified`, **Then** `hooks` is `Partial` with "Tervin's hook is installed and not trusted; trust it once in `codex` under `/hooks` (hash <first 8>)"; the executable path differs between `pnpm app` and the built `.app`, and the note says a rebuild changes the hash.
-3. **Given** `-c hooks=` is refused by this Codex, **Then** no hook is written anywhere, `hooks` keeps spec 027's app-server `Partial` note (Codex's own hooks observed through `hook/started|completed`) with a clause saying Tervin's own hook could not be installed on this Codex, and 027's approvals remain the gate. Tervin never writes `~/.codex/hooks.json` and never passes `--dangerously-bypass-hook-trust`.
-4. **Given** `codex exec`, **Then** no hook is claimed.
+Not claimed by 029. See "Deferred to a follow-up spec" below.
 
 ---
 
-### User Story 6 - Muse hooks, Tervin-authored only where the host takes them (Priority: P3)
+### User Story 6 - Muse hooks: deferred to a follow-up spec
 
-**Independent Test**: probe `muse serve -c hooks=<json>` for acceptance; `muse_echo.rs` (spec 003) gains `a_tervin_hook_reaches_the_socket_with_the_session_id` when accepted, else `hooks_stay_partial_and_say_where_muse_reads_them_from`.
-
-**Acceptance Scenarios**:
-
-1. **Given** `-c hooks=` accepted, **Then** the `PreToolUse` handler is `<tervin executable> --tervin-hook <fixed socket>`, the Thread resolved from `MUSE_SESSION_ID`, the answer `permissionDecision: "deny"` or nothing, and a `hookRun` item with `runStatus: blocked` is the observation that upgrades `hooks`.
-2. **Given** `-c hooks=` refused, **Then** the note reads "Muse reads hooks from its settings file and `.muse/hooks.json`; Tervin writes neither; the gate is `approval/request`" and nothing is written.
-3. **Given** a project `.muse/hooks.json`, **Then** it runs only after the consent spec 003 US4.2 names, and its runs are `ProviderNative` rows.
+Not claimed by 029: its Tervin-authored hook is the fixed socket deferred with US5. See "Deferred to a follow-up spec" below.
 
 ---
 
@@ -145,27 +127,31 @@ On an app-server Thread (spec 027), a Tervin `PreToolUse` hook sees every tool c
 - `TaskCompleted` for a Thread not launched from a Board Task: exit 0, never a refusal invented from nothing.
 - A `WorktreeCreate` in a project that is not a git repository or has no commits: the same two sentences `place_thread` gives (`commands.rs:3796-3803`), printed to stderr with exit 1, so Claude falls back to its own behaviour and the Thread panel says so.
 - `--bare` is never passed; whether a `--settings` hook survives it is unverified and nothing depends on it.
+- A hook that times out under `onFailure: "block"` (T061, review-gate D9): the `cancelled` run keeps its diagnostic, and a refusal is added beside it, credited to Claude Code as the enforcer and naming the hook from the recorded line. When that hook is Tervin's, the row says Tervin's hook timed out, never "your hook". A line that does not match the recorded format in full stays `runtime.unclassified`.
+- Hooks run in parallel and a `PermissionRequest` may carry input another hook rewrote through `updatedInput`: Tervin answers for the input each event carries, so the two events can disagree about one call, and that is correct (review-gate D3).
 
 ## Requirements
 
 ### Functional Requirements
 
-- **FR-001**: `hook_settings` registers `PreToolUse`, `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeCreate` and `WorktreeRemove`, each with the one handler, and `onFailure: "block"` on every handler when the discovered version is at least 2.1.295. `HOOK_TIMEOUT_SECS` becomes 60 with its reason rewritten: the runtime's default for a command hook is 600 s, a Thread held a minute with nobody at the sheet is better told to retry, and `defer` is the route for a longer absence. `HOLD_BUDGET` stays `HOOK_TIMEOUT_SECS` minus 1.5 s and its doc stops arguing about failing open: the margin is what gets the reason to the agent before the runtime's own block.
-- **FR-002**: `HookDecision` gains `Defer` as a printed decision (US3) distinct from today's silent `Defer` reason, which is renamed `NoObjection`; `tervin_never_returns_allow_so_it_can_only_tighten` keeps `allow` out of every arm. On Codex and Muse the printed set is `deny` or nothing. The `can_use_tool` reply keeps answering `allow` (`claude/mod.rs:1111-1112`), and `docs/AGENTS.md` says why the two differ: `can_use_tool` is the runtime's own prompt, reached only after hooks, deny rules, ask rules, the mode and allow rules have run, so its `allow` is a person answering a question the runtime asked and skips nothing; a hook `allow` runs first and skips the prompt itself (`docs/research/2026-11-03-factory/host-claude.md` §3).
-- **FR-003**: `HookGate` replaces its single `confirmed` flag with the set of events that have called in; `permissions()` and `capabilities()` upgrade `native_permission_bridge` on `PreToolUse` or `can_use_tool` as today and draw the other events' state in the hook list. No new `Capabilities` field.
-- **FR-004**: The normalizer reads `init.plugins` into `SessionMetadata.plugins` and emits the overrule event of US4; `DecisionAuthority` is unchanged.
-- **FR-005**: One fixed socket `<runtime_dir>/hook.sock` for Codex and Muse beside the per-thread Claude socket; the server maps stdin `session_id` to a Thread through the adapters' recorded ids and refuses an unknown one with exit 2 and "Tervin does not know this session", never silence.
+- **FR-001**: `hook_settings` registers `PreToolUse`, `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop` and `TaskCompleted` (`WorktreeCreate` and `WorktreeRemove` after Q1 and Q7), each with the one handler, when the launched binary reports at least 2.1.325, and `PreToolUse` alone below it. `onFailure: "block"` is written on the `PreToolUse` handler only, from 2.1.295 (landed): never on `PermissionRequest` (deferred), and never on `Stop`, `SubagentStop` or `TaskCompleted`, where the runtime ignores it. `HOOK_TIMEOUT_SECS` becomes 60 from 2.1.295 with its reason rewritten: the runtime's default for a command hook is 600 s, and a Thread held a minute with nobody at the sheet is better told to retry (landed as `HELD_HOOK_TIMEOUT_SECS`). The hold is that timeout minus 1.5 s, and the margin is what gets the reason to the agent before the runtime's own block.
+- **FR-002**: `HookDecision`'s silent variant is renamed from `Defer` to `NoObjection`, because the runtime's `defer` is a real answer; Tervin prints no `defer` (US3 is deferred). The socket reply is a typed variant from a closed set, and the client checks it against the event its own stdin names and renders the host's stdout itself, so the printed set is a deny or nothing on every event (review-gate D1). `tervin_never_returns_allow_so_it_can_only_tighten` walks every (event, variant) pair the client admits over decoded output. The `can_use_tool` reply keeps answering `allow` (`claude/mod.rs:1225`), and `docs/AGENTS.md` says why the two differ: `can_use_tool` is the runtime's own prompt, reached only after hooks, deny rules, ask rules, the mode and allow rules have run, so its `allow` is a person answering a question the runtime asked and skips nothing; a hook `allow` runs first and skips the prompt itself (`docs/research/2026-11-03-factory/host-claude.md` §3).
+- **FR-003**: `HookGate` replaces its single `confirmed` flag with the set of events that have called in with a valid payload; `permissions()` and `capabilities()` upgrade `native_permission_bridge` on a valid `PreToolUse` or a `can_use_tool` as today and draw the other events' state in the hook list. No new `Capabilities` field.
+- **FR-004**: The normalizer reads `init.plugins` into `SessionMetadata.plugins` and emits the event of US4 AS2 on exact correlation. `DecisionAuthority` keeps its three values; `ArbiterDecision::Deny` carries one, so a refusal keeps its author through arbitration (review-gate D7).
+- **FR-005**: Moved to the follow-up spec with US5 and US6 (the fixed socket for Codex and Muse).
 - **FR-006**: `signals.rs` gains the OSC 9 text arm and an OSC 99 arm producing `ShellSignal::Notification`; nothing new crosses IPC.
 - **FR-007**: `docs/AGENTS.md:463-502`, `hooks.rs:1-40`, `claude/mod.rs:842-916` and `strings.ts` say the hold-and-deny form, name the version gate, and keep "never `allow` through a hook".
 - **FR-008**: Every acceptance scenario above that names a live variable is a test behind it and skips with the reason when the binary is absent.
 - **FR-009**: The hook server stays in `agent-runtime`, which depends on neither `git-service` nor `tervin-work` (`crates/agent-runtime/Cargo.toml`). The events that need app state (`WorktreeCreate`, `WorktreeRemove`, `TaskCompleted`) are answered through a handler `tervin-app` injects, in the shape of `PermissionArbiter` (`runtime.rs:417-456`), implemented over `place_thread`/`add_worktree_from`, `retire_worktree` and the Task's gates; `agent-runtime` gains no new crate dependency.
-- **FR-010**: Principle IV: US1 and US3 change what an unanswered and a deferred approval do, and US4 changes the audit's attribution, so the plan is written and adversarially reviewed before code.
+- **FR-010**: Principle IV: US1 changes what an unanswered approval does, US2 changes what the gate answers on new events, and US4 changes a refusal's attribution, so the plan (`review-gate.md`) is written and reviewed before code; round 1 is recorded in `review-round1.md`.
 
 ### Key Entities
 
-- **HookRequest** (`hooks.rs:91-100`): one stdin shape for every host; `hook_event_name` selects the handler.
+- **HookRequest** (`hooks.rs:149-158`): one stdin shape for every Claude event; `hook_event_name` selects the handler, and an empty one is a protocol error.
+- **Hook reply**: a closed, typed set (`no_objection`, `deny`, `permission_deny`, `protocol_error`), checked per event and rendered by the client (`contracts/hook-replies.md`).
 - **Hook event state**: per Thread, per event: registered, fired, denied N; drawn in the Thread panel and the gate sentence.
-- **Fixed hook socket**: owner-only, one per user, for hosts whose trust is hash-pinned.
+- **Subagent record**: per subagent, keyed exactly, `started` then `finished`; a stop is an attempt and never a finish (review-gate D5).
+- **Refused calls**: per Thread, the `tool_use_id`s Tervin refused on `PreToolUse` with their authority, each consumed by the first result for that id (review-gate D7).
 
 ## Success Criteria
 
@@ -173,21 +159,30 @@ On an app-server Thread (spec 027), a Tervin `PreToolUse` hook sees every tool c
 - **SC-002**: `grep -n "fails open"` over `crates/agent-runtime/src/claude`, `docs/AGENTS.md` and `ui/src` finds only the version-gated sentence.
 - **SC-003**: `cargo test -p agent-runtime` records one fixture per registered event with `is_tervin: true`; `every_capability_a_runtime_declares_absent_says_why` and the capability walk pass unchanged.
 - **SC-004**: A live Claude Thread that spawns an `isolation: worktree` subagent leaves exactly one entry under `thread_worktrees` for it and no `.claude/worktrees/` directory.
-- **SC-005**: On a trusted Codex hook, a refused `shell` call produces an `EnforcedDeny` row and no `requestApproval`; on an untrusted one, `hooks` is `Partial` with the hash.
+- **SC-005**: Moved to the follow-up spec with US5.
 - **SC-006**: Three `printf` sequences into a real PTY yield two `pane://notification` events and one progress signal, and no system banner.
-- **SC-007**: A deny followed by a result that ran is one `Observed` row and never an `enforced_deny`.
+- **SC-007**: A deny followed by a result that ran is one `Observed` row and never an `enforced_deny` (BLOCKED on Q2; the event half is US4 AS2).
+- **SC-008**: For every (event, reply) pair the client admits, the stdout it prints decodes to a deny or to nothing, and every reply it does not admit prints nothing and exits 2 on `PreToolUse` and 1 elsewhere.
 
 ## Assumptions
 
-- The stdin fields beyond the common set, `agent_id`/`agent_type` (SubagentStart), `agent_transcript_path` (SubagentStop), `task_id`/`task_subject`/`task_description`/`teammate_name` (TaskCompleted), `name` with the path printed on stdout (WorktreeCreate), `worktree_path` (WorktreeRemove), are from the hooks reference as read on 2026-11-03 and were not exercised on 2.1.317 in this session; the first task records each from a live run before any handler reads it.
-- Whether a runtime older than 2.1.295 ignores an unknown `onFailure` key or discards the settings file is unverified; the version gate exists so that nothing depends on the answer.
-- The prompt sent on `--resume` after `tool_deferred` is unverified; US3's live test settles it before `defer` is printed in a release.
-- `codex app-server -c hooks=...` and `muse serve -c hooks=...` are unverified; each story's first task is the probe and each has a stated no-hook outcome.
+- The stdin fields beyond the common set, `agent_id`/`agent_type` (SubagentStart), `agent_transcript_path` (SubagentStop), `task_id`/`task_subject`/`task_description`/`teammate_name` (TaskCompleted), `name` with the path printed on stdout (WorktreeCreate), `worktree_path` (WorktreeRemove), are from 2.1.325's own schema (R13) and were not exercised with a model turn; T001b records each from a live run before any handler reads it.
+- Whether a runtime older than 2.1.295 ignores an unknown `onFailure` key or discards the settings file is unverified; the version gate exists so that nothing depends on the answer. Whether a version between 2.1.295 and 2.1.324 accepts the six-event file is unverified for the same reason, so those versions get the `PreToolUse`-only file.
+- Whether the host still sends `can_use_tool` for a call a `PermissionRequest` hook refused, and whether `PermissionRequest` stdin carries `tool_use_id`, are unrecorded; T001b settles both before D3's record is written.
 - OSC 99's field names (`i`, `d`, `p`) are kitty's as published; the two chunks per notification is the minimum the protocol needs and nothing more is parsed.
+
+## Deferred to a follow-up spec
+
+Decided by the coordinating session on 2026-11-16, after the first review (`review-round1.md`), which holds the architecture decisions for this repository. 029 does not claim these; each goes to a new spec, not yet numbered, with the reason the review gave. `review-gate.md` has the full table and `tasks.md` the moved task ids.
+
+- **`onFailure: "block"` on the `PermissionRequest` handler** (round 1 finding 3): a failing hook would refuse while `can_use_tool` still holds the same call with no deadline, and nothing retires the losing approval.
+- **US3, `defer`** (findings 1 and 2): the outstanding-call count does not establish that the turn issued one call, and parking needs one state machine tying approval, session, tool id, input and launch configuration through expiry, answer, resume and replay, which does not exist.
+- **US5, Tervin's hook on Codex, with FR-005's fixed socket** (findings 9 and 10): session identity, listener ownership, arbitration against Codex's own approvals and attribution of Tervin's refusals are unspecified, and trust in `hooks/list` is configuration rather than an observed refusal.
+- **US6, Tervin's hook on Muse**: the same fixed socket and the same open questions, keyed on `MUSE_SESSION_ID`; the rest of US6 waits on spec 003.
 
 ## Changes outside this repository
 
-None. The user's one action elsewhere is trusting Tervin's hook once in `codex`'s `/hooks`, which Tervin cannot do for them and says so.
+None.
 
 ## Decisions for the owner
 

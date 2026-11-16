@@ -2,65 +2,49 @@
 
 No SQLite table or column changes. Every type below is in-memory or on an existing wire.
 
-## E1. `HookRequest` (`crates/agent-runtime/src/claude/hooks.rs:91`)
+Reconciled after review round 1 (finding 12): E3 is gone, E2 is the closed set of `review-gate.md` D1, E7 went to the follow-up spec, and E9 and E10 are new. Where this file and `review-gate.md` differ, the review gate is the plan.
 
-One stdin shape for every host and event; `hook_event_name` selects the handler. Existing fields: `hook_event_name`, `session_id`, `cwd`, `tool_name`, `tool_input`, `tool_use_id`, `permission_mode`. All stay `#[serde(default)]`, unknown fields ignored.
+## E1. `HookRequest` (`crates/agent-runtime/src/claude/hooks.rs:149`)
 
-Added, each `#[serde(default)]`, each read only after T001 recorded it from a live 2.1.317 run:
+One stdin shape for every Claude event; `hook_event_name` selects the handler, and an empty one is a protocol error that never reaches the arbiter (review-gate D2). Existing fields: `hook_event_name`, `session_id`, `cwd`, `tool_name`, `tool_input`, `tool_use_id`, `permission_mode`. All stay `#[serde(default)]`, unknown fields ignored; validation is per event, after parsing (a tool event needs a non-empty `tool_name` and an object `tool_input`).
+
+Added, each `#[serde(default)]`, each read only after T001b recorded it from a live run (the names are 2.1.325's schema, R13):
 
 | Field | Event | Use |
 |---|---|---|
-| `transcript_path` | common | `Stop` turn boundary (spec 030 reads it) |
-| `agent_id`, `agent_type` | `SubagentStart` | `subagent.progress` |
-| `agent_transcript_path` | `SubagentStop` | raw of `subagent.finished` |
-| `task_id`, `task_subject`, `task_description`, `teammate_name` | `TaskCompleted` | action `complete: <subject>` |
-| `name` | `WorktreeCreate` | worktree label |
-| `worktree_path` | `WorktreeRemove` | which worktree |
+| `transcript_path` | common | `Stop` and `SubagentStop` observations |
+| `agent_id`, `agent_type` | `SubagentStart`, `SubagentStop` | the subagent record's key, if T001b shows the stream carries it too (E9) |
+| `agent_transcript_path` | `SubagentStop` | raw of the later `subagent.finished` |
+| `task_id`, `task_subject`, `task_description`, `teammate_name` | `TaskCompleted` | action `complete: <subject>` (after spec 001) |
+| `name` | `WorktreeCreate` | worktree label (after Q1) |
+| `worktree_path` | `WorktreeRemove` | which worktree (after Q1) |
 
-`PermissionRequest` carries `tool_name` and `tool_input` and no `tool_use_id` (docs/research/2026-11-03-factory/host-claude.md §2).
+`PermissionRequest` carries `tool_name` and `tool_input`. Whether it carries `tool_use_id` is contradicted inside the binary (help text yes, schema no, R13); nothing keys on it until T001b records one.
 
-## E2. `HookDecision` (`hooks.rs:104-140`)
+## E2. `HookDecision` and the typed reply (`hooks.rs:162`)
 
-| Variant | Printed | Exit | Events |
-|---|---|---|---|
-| `Deny { reason }` | reason on stderr | 2 | `PreToolUse`, `TaskCompleted`, unknown session (fixed socket) |
-| `NoObjection { reason }` (renamed from today's `Defer`) | nothing | 0 | every event |
-| `Defer { reason }` | `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"defer","permissionDecisionReason":...}}` | 0 | `PreToolUse` only, Claude only, at or above 2.1.295, one pending call |
-| `Reply { stdout, exit_code }` | `stdout` verbatim | 0 or 1 | `PermissionRequest` deny JSON, `WorktreeCreate` path, `WorktreeCreate` failure (exit 1, sentence on stderr) |
+A closed set. The server sends the variant; the client checks it against the event its own stdin names and renders what the host sees (`contracts/hook-replies.md` is the table).
 
-Invariant: no variant ever serialises `"allow"` (`tervin_never_returns_allow_so_it_can_only_tighten`, `hooks.rs:722`, extended to every variant and every event).
+| Variant | Events that admit it | Host sees |
+|---|---|---|
+| `NoObjection` (renamed from today's silent `Defer`) | every registered event | nothing on stdout, exit 0 |
+| `Deny { reason, authority }` | `PreToolUse` | reason on stderr, exit 2 |
+| `PermissionDeny { message }` | `PermissionRequest` | `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":…}}}`, exit 0 |
+| `ProtocolError { reason }` | every registered event | nothing on stdout; exit 2 with the reason on `PreToolUse`, exit 1 with a `Tervin hook:` line elsewhere |
 
-## E3. `HoldExpiry` and `ApprovalRequest.on_expiry` (`crates/rules-engine/src/policy.rs:347`)
+No variant carries free text for stdout, and none can express `allow`, `ask`, `defer` or `approve`. `tervin_never_returns_allow_so_it_can_only_tighten` walks every (event, variant) pair the table admits and checks the decoded output. The runtime's `defer` is the follow-up spec's.
 
-```text
-enum HoldExpiry { Proceeds, Denied, Deferred }   // serde snake_case
-ApprovalRequest.on_expiry: HoldExpiry             // #[serde(default)] = Proceeds
-```
+## E3. Removed
 
-- `Proceeds`: a hook on a runtime below 2.1.295 (the old behaviour, and the default for a request stored or sent by an older build: the weakest claim about the gate).
-- `Denied`: a hook at or above 2.1.295; on expiry the agent is told no and the request stays pending.
-- `Deferred`: the hook printed `defer`; `holds_until` is cleared because the turn waits for as long as the person takes.
-- Meaningless when `holds_until` is `None` and the request was never deferred (ACP, `can_use_tool`).
+`HoldExpiry` and `ApprovalRequest.on_expiry` were dropped by the 2026-11-05 review: an expired hold is a denial on every runtime, and the UI reads the hold's length from `holds_until - created_at`. The `Deferred` arm went with US3 to the follow-up spec.
 
-Set through `RulesEngine::note_hold(&request_id, until, on_expiry)` (`policy.rs:666`). Carried by `ArbiterRequest.on_expiry` (`crates/agent-runtime/src/runtime.rs`, struct beside `PermissionArbiter`). UI type in `ui/src/lib/api.ts:481` beside `holds_until`.
+## E4. Hook event state (`HookGate`, `hooks.rs:287`)
 
-State transitions for one held hook request:
-
-```text
-pending(holds_until=t, on_expiry=Denied)
-  -> answered before t                         : decision reaches this attempt
-  -> t passes, >1 pending call or old runtime  : agent denied (Unanswered), row stays pending
-  -> t passes, 1 pending call, >= 2.1.295      : pending(holds_until=None, on_expiry=Deferred)
-       -> answered                              : session resumed, re-fired hook answered from the decision
-```
-
-## E4. Hook event state (`HookGate`, `hooks.rs:226`)
-
-`confirmed: Arc<AtomicBool>` becomes `fired: Arc<Mutex<BTreeSet<String>>>` of event names that called in. `confirmed()` keeps its meaning ("`PreToolUse` fired"). Registered events are one `pub const REGISTERED_EVENTS: &[&str]` read by `hook_settings` and the tests. `SessionMetadata` gains `tervin_hook_events: Vec<String>` (the registered list, copied from `REGISTERED_EVENTS` so the UI holds no second list). Per Thread and event the panel draws: registered, fired (a `HookRun` with `is_tervin` and that `event` exists in `hook_runs`), denied N (N from `denials`, which stays a list of action strings).
+`confirmed: Arc<AtomicBool>` becomes `fired: Arc<Mutex<BTreeSet<String>>>` of event names that called in with a valid payload. `confirmed()` keeps its meaning ("a valid `PreToolUse` fired"). Registered events are one `pub const REGISTERED_EVENTS: &[&str]` read by `hook_settings` and the tests. `SessionMetadata` gains `tervin_hook_events: Vec<String>`, the registration actually written for this launch (six events from 2.1.325, `PreToolUse` alone below), so the UI holds no second list. Per Thread and event the panel draws: registered, fired (a `HookRun` with `is_tervin` and that `event` exists in `hook_runs`), denied N (N from `denials`, which stays a list of action strings).
 
 ## E5. `SessionMetadata.plugins` (`crates/agent-runtime/src/runtime.rs:271`)
 
-`plugins: Vec<String>`, `#[serde(default)]`, from `system/init.plugins` (names). Read by the gate sentence and, once Q2 is decided, by the Ledger sub.
+`plugins: Vec<String>`, `#[serde(default)]`, from `system/init.plugins` (names). What any sentence says about it waits on Q5.
 
 ## E6. `HostHooks` trait (`crates/agent-runtime/src/runtime.rs`)
 
@@ -72,10 +56,28 @@ async fn task_completed(&self, thread: &ThreadId, subject: &str) -> Option<Strin
 
 Signatures are a planning sketch; T027 (worktrees) and the spec 001 dependency (tasks) settle them. Implemented in `crates/tervin-app/src/state.rs` beside `TervinArbiter`.
 
-## E7. Fixed hook socket (US5, US6)
+## E7. Moved
 
-`<tervin_core::paths::runtime_dir()>/hook.sock`, owner-only (`set_owner_only`, `hooks.rs:209`), one per user. Session map: host session id to `ThreadId`, filled by the Codex app-server and Muse adapters as they learn their ids. Unknown id: exit 2, "Tervin does not know this session".
+The fixed hook socket for Codex and Muse went with US5 and US6 to the follow-up spec.
 
 ## E8. OSC 99 accumulator (`crates/terminal-core/src/signals.rs`)
 
-Per pane, inside `ChunkAssembler`. Map `i -> { title, body, bytes }`. `d=0` holds; absent `d` or `d=1` emits one `ShellSignal::Notification` and drops the entry; absent `p` (or `p=title`) is the title, `p=body` the body; unknown keys ignored; no `i` and no `d=0` emits immediately. Bounded open ids and bytes per id, each constant with its reason.
+Landed with spec 039 (T056 to T058). Per pane, inside `ChunkAssembler`. Map `i -> { title, body, bytes }`. `d=0` holds; absent `d` or `d=1` emits one `ShellSignal::Notification` and drops the entry; absent `p` (or `p=title`) is the title, `p=body` the body; unknown keys ignored; no `i` and no `d=0` emits immediately. Bounded open ids and bytes per id, each constant with its reason.
+
+## E9. Subagent record (`crates/agent-runtime/src/claude/normalize.rs`, review-gate D5)
+
+Per subagent, keyed by the one field T001b shows both the hook payload and the stream line carry; no record is made from the hook if there is none.
+
+```text
+started { type, description, counts, stop_attempted_at?, agent_transcript_path? }
+  -> finished                     (terminal; from task_notification completed or the parent tool's result)
+```
+
+- A start is emitted by whichever source with a matched key arrives first; the other enriches and emits nothing.
+- `SubagentStop` sets `stop_attempted_at` and keeps the transcript path; it never moves the record to `finished`.
+- `task_progress` updates counts in either arrival order until `finished`; nothing after `finished` emits.
+- A stop or completion for a key with no record is `runtime.unclassified` with its raw.
+
+## E10. Refused calls (`claude/mod.rs` gate observer and `normalize.rs`, review-gate D7)
+
+Per Thread: `tool_use_id -> DecisionAuthority (+ rule name)`, written by the gate observer for each `PreToolUse` refusal before the reply is sent, never for a refusal without an exact id. The first `tool_result` for an id removes it: `is_error: true` is the echo (no second denial), an explicit `is_error: false` is a refusal that did not hold (`permission.granted { authority: ProviderNative }`), no `is_error` concludes nothing. Entries go with the session; a refused call whose result never arrives costs one entry until then.

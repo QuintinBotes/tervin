@@ -42,13 +42,20 @@ description: "Task list for 029 host hooks"
 > in `review-gate.md` (T002), whose brief is `docs/superpowers/plans/2026-11-16-029-review-brief.txt`.
 > Each open task now carries one of the tags below.
 
+> **After review round 1, 2026-11-16** (`review-round1.md`; `review-gate.md` amended). The
+> coordinating session moved US3, US5 and `onFailure` on `PermissionRequest` to a new follow-up spec,
+> and US6 goes with US5's fixed socket. Their tasks are no longer 029's: they are listed under
+> "Deferred to a follow-up spec" at the end, with the review's reason. The tasks below that wait on
+> the review now wait on round 2 (brief `docs/superpowers/plans/2026-11-16-029-review-brief-round2.txt`)
+> and carry the amended decision they implement.
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: different files from every other task it could run beside, no dependency on an incomplete task.
 - **BLOCKED**: waits on an owner or Claude decision named in plan.md Open questions.
 - **DEPENDS**: waits on another spec landing in the tree.
 - **REVIEW**: waits on the review in `review-gate.md` (the decision named, D1 to D9).
-- **OWNER**: waits on an owner decision (plan.md Q1, Q2, Q5, Q6, Q7).
+- **OWNER**: waits on an owner decision (plan.md Q1, Q2, Q5, Q7; Q6 went with US5).
 - **LIVE**: needs a model turn, which spends tokens; the owner runs it with `TERVIN_LIVE_CLAUDE=1` or `TERVIN_LIVE_CODEX=1`.
 - **OBSOLETE**: no longer needed; the reason is on the task.
 
@@ -57,16 +64,16 @@ description: "Task list for 029 host hooks"
 ## Phase 1: Setup
 
 - [X] T001a Recorded 2026-11-16 on claude 2.1.325 **without a model turn** (empty `CLAUDE_CONFIG_DIR` and `HOME`, a `UserPromptSubmit` recorder that exits 2): `SessionStart`, `UserPromptSubmit`, `SessionEnd` and `WorktreeCreate` stdin under `crates/agent-runtime/tests/fixtures/claude-hooks/`, read by `every_hook_payload_recorded_from_claude_code_reads_its_event_session_and_directory`; `init.plugins` (four built-ins in every session), a `UserPromptSubmit` hook timing out under `onFailure: "block"` (blocked), `WorktreeCreate` replacing git and `WorktreeRemove` not firing at the end of a `-p -w` session, all in research R13.
-- [ ] T001b LIVE. The rest of T001, which needs a model turn: `PreToolUse`, `PermissionRequest` (whether it carries `tool_use_id`: the binary's help says yes and its schema says no, R13), `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeRemove`, `tool-deferred.jsonl`, a timed-out `PreToolUse` under `onFailure: "block"`, `agent_id` against `task_started.tool_use_id`, and the `-p` process after `tool_deferred`. Add each fixture to the list `every_hook_payload_recorded_…` asserts.
+- [ ] T001b LIVE. The rest of T001, which needs a model turn: `PreToolUse`, `PermissionRequest` (whether it carries `tool_use_id`: the binary's help says yes and its schema says no, R13), `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeRemove`, `tool-deferred.jsonl`, a timed-out `PreToolUse` under `onFailure: "block"`, `agent_id` against `task_started.tool_use_id`, and the `-p` process after `tool_deferred`. Add each fixture to the list `every_hook_payload_recorded_…` asserts. Added after review round 1: whether the host still sends `can_use_tool` for a call a `PermissionRequest` hook refused (review-gate D3's record); the `system/informational` line a timed-out `PreToolUse` hook produces, and whether an exec-form hook's `args` appear inside its brackets (D9); which field, if any, links a `SubagentStart` to the stream's `task_started` (D5). The `tool_deferred` recording is now evidence for the follow-up spec.
 - T001 (split into T001a and T001b; kept for its wording) Record live hook inputs from claude 2.1.317 or later (`TERVIN_LIVE_CLAUDE=1`, a login shell so `claude` resolves): with a scratch `--settings` file outside the repository registering a recording command on `PreToolUse`, `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeCreate`, `WorktreeRemove`, run `claude -p` in a temporary git repository; save each stdin JSON, home and temp paths replaced by placeholders, as `crates/agent-runtime/tests/fixtures/claude-hooks/<Event>.json`; save an `init` line with one plugin as `crates/agent-runtime/tests/fixtures/claude-hooks/init-with-plugins.json`; save a turn ending `stop_reason: "tool_deferred"` as `crates/agent-runtime/tests/fixtures/claude-hooks/tool-deferred.jsonl`; record a hook that sleeps past its `timeout` with `"onFailure": "block"` (blocked or not); record whether `agent_id` equals `task_started.tool_use_id` and whether the `-p` process exits or idles after `tool_deferred`. Fill the "Recorded live facts" table in `specs/029-host-hooks/research.md`. Never record credentials or environment.
 
 ---
 
 ## Phase 2: Foundational (blocks US1 to US4)
 
-- [ ] T002 REVIEW. Plan written 2026-11-16 as `specs/029-host-hooks/review-gate.md` (D1 to D9), with the brief `docs/superpowers/plans/2026-11-16-029-review-brief.txt`; one question below is already answered there: `evaluate_with` registers a pending request on `RequireApproval` (`policy.rs:619-651`), so `standing_deny` cannot be built over it (D3). Open until a verdict is recorded under "Review" in `review-gate.md`. Original wording: Write a plan and request an adversarial Codex review (`/codex:adversarial-review`, Principle IV, FR-010) covering: `onFailure: "block"` and the version gate; hold length per version (plan Q3); `HoldExpiry` on `ApprovalRequest` and the `note_hold` signature in `crates/rules-engine/src/policy.rs`; `ArbiterRequest.on_expiry` in `crates/agent-runtime/src/runtime.rs`; `PermissionArbiter::standing_deny` and whether `RulesEngine::evaluate` (`policy.rs:488`) registers a pending request on `RequireApproval`; the deferred hold and its audit rows; the socket reply `stdout` field. Record the verdict and any changed decision in `specs/029-host-hooks/research.md` under a "Review" heading. No code before this is answered.
-- [ ] T003 REVIEW (D1) for the `stdout` half; the version half (`a_version_at_or_above_the_gate_fails_closed_and_one_below_does_not`) landed 2026-11-05. Write tests in `crates/agent-runtime/src/claude/hooks.rs`: `a_version_at_or_above_the_gate_fails_closed_and_one_below_does_not` (2.1.295 and 2.1.318 true; 2.1.294, 2.0.999 and `"not a version"` false); `the_client_prints_the_servers_stdout_and_exits_with_its_code` (real socket, real client via `run_client_capturing`, a handler returning text and exit 0); `a_reply_without_stdout_from_an_older_server_prints_nothing`.
-- [ ] T004 REVIEW (D1) for the reply `stdout` field; everything else here landed 2026-11-05. Implement in `crates/agent-runtime/src/claude/hooks.rs`: `FAIL_CLOSED_SINCE` with its reason, `fails_closed(version)`, a `fails_closed` parameter on `hook_settings`, `write_hook_settings` and `start_gate`, `onFailure: "block"` on the handler when true (contracts/claude-settings.md), the reply `stdout` field in `respond` and its printing in `run_hook_client` (contracts/hook-socket.md). Update the caller in `crates/agent-runtime/src/claude/mod.rs` (`start_gate`, `:297-350`) to pass `false` until T005.
+- [ ] T002 REVIEW. Plan written 2026-11-16 as `specs/029-host-hooks/review-gate.md` (D1 to D9), with the brief `docs/superpowers/plans/2026-11-16-029-review-brief.txt`; one question below is already answered there: `evaluate_with` registers a pending request on `RequireApproval` (`policy.rs:619-651`), so `standing_deny` cannot be built over it (D3). Round 1 recorded 2026-11-16 in `specs/029-host-hooks/review-round1.md` (D4, D6, D8 NO-GO; six GO with changes); the plan is amended and narrowed, and round 2's brief is `docs/superpowers/plans/2026-11-16-029-review-brief-round2.txt`. Open until round 2's verdict is recorded under "Review" in `review-gate.md`. Original wording: Write a plan and request an adversarial Codex review (`/codex:adversarial-review`, Principle IV, FR-010) covering: `onFailure: "block"` and the version gate; hold length per version (plan Q3); `HoldExpiry` on `ApprovalRequest` and the `note_hold` signature in `crates/rules-engine/src/policy.rs`; `ArbiterRequest.on_expiry` in `crates/agent-runtime/src/runtime.rs`; `PermissionArbiter::standing_deny` and whether `RulesEngine::evaluate` (`policy.rs:488`) registers a pending request on `RequireApproval`; the deferred hold and its audit rows; the socket reply `stdout` field. Record the verdict and any changed decision in `specs/029-host-hooks/research.md` under a "Review" heading. No code before this is answered.
+- [ ] T003 REVIEW (D1, as amended) for the reply half; the version half (`a_version_at_or_above_the_gate_fails_closed_and_one_below_does_not`) landed 2026-11-05. After round 1 the `stdout` field is replaced by a typed `reply` the client checks and renders, so the tests are, over a real socket and the real client: `the_client_renders_only_what_its_event_admits` (every pair in `contracts/hook-replies.md`), `a_reply_its_event_does_not_admit_prints_nothing_and_exits_per_event` (2 on `PreToolUse`, 1 elsewhere), `an_unknown_reply_kind_is_a_protocol_violation`, `an_older_servers_reply_is_read_as_before_and_only_for_pre_tool_use` (including its internal `"defer"`, read as silence), and `tervin_never_returns_allow_so_it_can_only_tighten` over decoded output. Original wording: Write tests in `crates/agent-runtime/src/claude/hooks.rs`: `a_version_at_or_above_the_gate_fails_closed_and_one_below_does_not` (2.1.295 and 2.1.318 true; 2.1.294, 2.0.999 and `"not a version"` false); `the_client_prints_the_servers_stdout_and_exits_with_its_code` (real socket, real client via `run_client_capturing`, a handler returning text and exit 0); `a_reply_without_stdout_from_an_older_server_prints_nothing`.
+- [ ] T004 REVIEW (D1, as amended) for the reply; everything else here landed 2026-11-05. The reply is the typed `reply` of `contracts/hook-socket.md`, not a `stdout` string; the client reads its own stdin's `hook_event_name`, checks the reply against the one table, renders the host's stdout itself, and prints nothing before the check; the server keeps `exit_code` for an older client, 2 only for a `PreToolUse` deny. Original wording: Implement in `crates/agent-runtime/src/claude/hooks.rs`: `FAIL_CLOSED_SINCE` with its reason, `fails_closed(version)`, a `fails_closed` parameter on `hook_settings`, `write_hook_settings` and `start_gate`, `onFailure: "block"` on the handler when true (contracts/claude-settings.md), the reply `stdout` field in `respond` and its printing in `run_hook_client` (contracts/hook-socket.md). Update the caller in `crates/agent-runtime/src/claude/mod.rs` (`start_gate`, `:297-350`) to pass `false` until T005.
 - [X] T005 In `crates/agent-runtime/src/claude/mod.rs`: factor the `--version` parse out of `discover()` (`:626-639`) into one function used by both; in `start()` (`:417`) probe the binary about to be spawned (`binary_for` then `crate::path::spawn_name_for`) before `start_gate` and pass `fails_closed`; keep the result on `Shared`. Test in the same file's tests: `the_launched_binary_is_the_one_whose_version_decides_the_gate` (a temporary executable script printing `2.1.318 (Claude Code)` set as `LaunchConfig.binary`, asserting the written settings file carries `onFailure`).
 
 **Checkpoint**: the settings file carries `onFailure` exactly when the launched binary is new enough; the client prints server-chosen stdout.
@@ -100,25 +107,25 @@ description: "Task list for 029 host hooks"
 
 ## Phase 4: User Story 2 - The rest of Claude's events, each observed before claimed (P1)
 
-**Goal**: seven more events registered on the one handler; each `Partial` (drawn "registered, not consulted yet") until it fires.
+**Goal**: five more events registered on the one handler from 2.1.325 (the worktree pair after Q1 and Q7); each `Partial` (drawn "registered, not consulted yet") until it fires.
 
 **Independent test**: `cargo test -p agent-runtime -- hooks normalize` with the T001 fixtures; live subagent test.
 
 ### Tests
 
-- [ ] T015 REVIEW (D2, D4). [US2] In `crates/agent-runtime/src/claude/hooks.rs`: `the_settings_register_every_event_this_spec_names_and_no_other`, replacing the single-event assertions of `the_settings_only_add_a_hook_and_nothing_else` (`:753-770`) while keeping its "only `hooks`" key check.
-- [ ] T016 REVIEW (D1 to D4); fixtures for the events it drives wait on T001b. [US2] In `crates/agent-runtime/src/claude/hooks.rs`, each driving a T001 fixture through `start_gate` and the real client: `a_permission_request_a_deny_rule_matches_is_refused_in_the_decision_shape`; `a_permission_request_nothing_refuses_prints_nothing`; `a_stop_always_exits_zero_and_records_where_the_turn_ended`; `a_task_completed_off_the_board_is_never_refused`; `every_event_that_called_in_is_marked_fired_and_no_other`; extend `tervin_never_returns_allow_so_it_can_only_tighten` (`:722`) to every `HookDecision` variant and every event's stdout.
-- [ ] T017 REVIEW (D5); the correlation key waits on T001b. [P] [US2] In `crates/agent-runtime/src/claude/normalize.rs` tests: `a_subagent_announced_by_its_hook_is_not_announced_again_by_task_started`; `a_subagent_stop_finishes_it_once_with_the_transcript_in_raw` (keyed per research R6 and T001's recorded fact).
-- [ ] T018 REVIEW (D3): `evaluate` registers a pending request, so the test is over the new `deny_rule_for`. [P] [US2] In `crates/tervin-app/src/state.rs` tests (real rules engine and store via `arbiter()`): `a_standing_deny_rule_answers_a_permission_request_without_opening_a_hold` (no pending request, no `held` audit row, no banner).
+- [ ] T015 REVIEW (D2, D4, as amended). [US2] In `crates/agent-runtime/src/claude/hooks.rs`: `the_settings_register_every_event_this_spec_names_and_no_other` (2.1.325 and later: the six events, `onFailure` on `PreToolUse` alone, `matcher` on the two tool events alone) and `a_version_below_full_registration_gets_the_pre_tool_use_file` (2.1.300: `PreToolUse` alone, with `onFailure`; 2.1.294: without), replacing the single-event assertions of `the_settings_only_add_a_hook_and_nothing_else` (`:753-770`) while keeping its "only `hooks`" key check.
+- [ ] T016 REVIEW (D1 to D3, as amended); fixtures for the events it drives wait on T001b. [US2] In `crates/agent-runtime/src/claude/hooks.rs`, each driving a recorded fixture through `start_gate` and the real client: `a_permission_request_a_deny_rule_matches_is_refused_in_the_decision_shape`; `a_permission_request_nothing_refuses_prints_nothing_at_once`; `a_stop_always_exits_zero_and_never_reaches_the_arbiter`; `a_task_completed_off_the_board_is_never_refused`; `every_event_that_called_in_is_marked_fired_and_no_other`; `an_empty_event_name_never_reaches_the_arbiter` (the tests that sent `{}` send a recorded payload instead); `a_tool_event_without_a_tool_name_is_a_protocol_error_not_a_decision`; `an_oversized_stop_does_not_keep_the_model_working` (exit 1, not 2); `an_unregistered_event_is_silent_and_kept_unclassified`.
+- [ ] T017 REVIEW (D5, as amended); the correlation key waits on T001b. [P] [US2] In `crates/agent-runtime/src/claude/normalize.rs` tests, in both arrival orders: `a_subagent_is_started_once_whichever_source_arrives_first`; `a_subagent_stop_is_not_a_finish`; `a_subagent_finishes_once_from_its_completion_with_the_transcript_in_raw`; `counts_arriving_after_the_start_update_it_and_nothing_after_the_finish_does`; `a_stop_for_an_unknown_subagent_stays_unclassified`; and, if T001b finds no shared key, `with_no_shared_key_the_hook_emits_no_lifecycle_event`.
+- [ ] T018 REVIEW (D3, as amended): `evaluate` registers a pending request, so the test is over the new `deny_rule_for`. [P] [US2] In `crates/tervin-app/src/state.rs` tests (real rules engine and store via `arbiter()`): `a_standing_deny_rule_answers_a_permission_request_without_opening_a_hold` (no pending request, no `held` audit row, no banner); `the_hook_and_the_arbiter_render_an_action_the_same_way` (one renderer); `a_call_refused_on_permission_request_has_one_refusal_record` (written after T001b says which route writes it).
 - [ ] T019 After T022. [P] [US2] New `ui/src/components/threadpanel.hookevents.dom.test.tsx`: `the_hook_list_says_registered_not_consulted_until_an_event_fires` and `a_fired_event_is_marked_fired`.
 
 ### Implementation
 
-- [ ] T020 REVIEW (D1, D2). [US2] In `crates/agent-runtime/src/claude/hooks.rs`: `REGISTERED_EVENTS`; `hook_settings` writes one entry per event (contracts/claude-settings.md); `HookRequest` fields from data-model E1; `HookDecision` per data-model E2 (rename `Defer` to `NoObjection`, add `Reply`); `HookGate.confirmed` becomes the fired set (data-model E4) with `confirmed()` meaning `PreToolUse` fired; `ArbiterHandler::decide` branches on `hook_event_name` (contracts/hook-replies.md).
-- [ ] T021 REVIEW (D3): over `RulesEngine::deny_rule_for`, not `evaluate` (`policy.rs:619-651`). [US2] `PermissionArbiter::standing_deny` (default `None`) and the `HostHooks` trait (data-model E6) in `crates/agent-runtime/src/runtime.rs`; `ClaudeCodeRuntime::with_host_hooks` in `crates/agent-runtime/src/claude/mod.rs`; wiring in `crates/agent-runtime/src/registry.rs:133-137`; `TervinArbiter::standing_deny` over `RulesEngine::evaluate` returning `Decision::Deny` only, and a `HostHooks` impl whose methods answer exit 0 / "not handled" until T026 and T029, in `crates/tervin-app/src/state.rs`. No new crate dependency (FR-009).
-- [ ] T022 REVIEW (D5). [US2] In `crates/agent-runtime/src/claude/mod.rs` and `crates/agent-runtime/src/claude/normalize.rs`: `Shared.normalizer` becomes `Arc<Mutex<Normalizer>>` created before `start_gate`; the gate observer routes `SubagentStart`, `SubagentStop` and `Stop` into new normalizer methods that emit `subagent.progress` / `subagent.finished` and record the turn boundary; `SessionMetadata.tervin_hook_events` (data-model E4) in `crates/agent-runtime/src/runtime.rs:271` filled from `REGISTERED_EVENTS` in `session_metadata()` (`mod.rs:823`).
+- [ ] T020 REVIEW (D1, D2, D4, as amended). [US2] In `crates/agent-runtime/src/claude/hooks.rs`: `REGISTERED_EVENTS` and `FULL_REGISTRATION_SINCE` (2.1.325, with its reason); `hook_settings` writes one entry per event from that version and `PreToolUse` alone below it, `onFailure` on `PreToolUse` alone (contracts/claude-settings.md); `HookRequest` fields from data-model E1; `HookDecision` as the closed set of data-model E2 (rename `Defer` to `NoObjection`; no `Reply`, no printed `Defer`); `serve_one` dispatches and validates before the arbiter, and its oversized and unreadable paths reply `protocol_error`; the client's per-event check, rendering and failure responses (contracts/hook-socket.md); `HookGate.confirmed` becomes the fired set (data-model E4) with `confirmed()` meaning a valid `PreToolUse` fired; the normalizer raises a Tervin run carrying the protocol-violation line as `diagnostic.detected` at `Error`.
+- [ ] T021 REVIEW (D3, as amended). [US2] `RulesEngine::deny_rule_for` in `crates/rules-engine/src/policy.rs`, step 1 of `evaluate_with` factored out and called by it; `PermissionArbiter::standing_deny` (default `None`) and the `HostHooks` trait (data-model E6) in `crates/agent-runtime/src/runtime.rs`; `ClaudeCodeRuntime::with_host_hooks` in `crates/agent-runtime/src/claude/mod.rs`; wiring in `crates/agent-runtime/src/registry.rs:133-137`; in `crates/tervin-app/src/state.rs`, the action renderer and kind selection factored out of `TervinArbiter::decide` (`:2584-2597`) and called by `decide` and by `TervinArbiter::standing_deny`, which is over `deny_rule_for` and never `evaluate`; the refusal record per T018's third test; a `HostHooks` impl whose methods answer exit 0 / "not handled" until T026 and T029. No new crate dependency (FR-009).
+- [ ] T022 REVIEW (D5, as amended). [US2] In `crates/agent-runtime/src/claude/mod.rs` and `crates/agent-runtime/src/claude/normalize.rs`: `Shared.normalizer` becomes `Arc<Mutex<Normalizer>>` created before `start_gate`; the gate observer routes `SubagentStart`, `SubagentStop` and `Stop` into the subagent record of data-model E9 (exact key from T001b, `started` then terminal `finished`, a finish only from `task_notification` completed or the parent tool's result, a stop recorded as an attempt); the `task_started` arm checks the record before emitting; `Stop` records an attempt and the turn boundary stays the `result` line; `SessionMetadata.tervin_hook_events` (data-model E4) in `crates/agent-runtime/src/runtime.rs:271` filled from the registration actually written, in `session_metadata()` (`mod.rs:823`).
 - [ ] T023 After T022. [US2] UI: `tervin_hook_events` on the metadata type in `ui/src/lib/api.ts`; `HookRuns` in `ui/src/components/ThreadPanel.tsx` (rendered at `:1069`, defined at `:2620`) draws one row per registered event, "fired" or "registered, not consulted yet" (the wording of `claude/mod.rs:871-874`), via new keys in `ui/src/lib/strings.ts`.
-- [ ] T024 LIVE, after T022. [US2] Live test in `crates/agent-runtime/src/claude/hooks.rs` behind `TERVIN_LIVE_CLAUDE=1`: `a_subagent_is_announced_by_its_hook_before_its_first_progress`.
+- [ ] T024 LIVE, after T022. [US2] Live test in `crates/agent-runtime/src/claude/hooks.rs` behind `TERVIN_LIVE_CLAUDE=1`: `a_subagent_is_started_once_and_finished_once`.
 
 ### TaskCompleted refusal (DEPENDS on spec 001 FR-006 `project_gates` / `task_gates`)
 
@@ -136,59 +143,30 @@ description: "Task list for 029 host hooks"
 
 ---
 
-## Phase 5: User Story 3 - A long hold through `defer` (P2)
+## Phase 5: User Story 3 - deferred
 
-**Goal**: past the hold, a single pending call is parked with `defer` and resumed when a person answers.
-
-**Independent test**: `cargo test -p agent-runtime -- defer` and the live test.
-
-### Tests
-
-- [ ] T031 REVIEW (D6). [US3] In `crates/agent-runtime/src/claude/hooks.rs`: `defer_is_printed_only_for_a_single_pending_call_in_a_p_run` (two pending ids: deny with the unanswered reason); `defer_is_never_printed_below_the_version_gate`.
-- [ ] T032 REVIEW (D6). [US3] In `crates/agent-runtime/src/claude/mod.rs` tests: `a_deferred_turn_resumes_with_the_same_mode_and_the_same_gate` (`build_args` with `resume` carries `--resume <id>`, the same `--permission-mode` and `--settings`, `:353-415`).
-- [ ] T033 REVIEW (D6, question R5). [US3] In `crates/tervin-app/src/state.rs` tests: `a_deferred_request_denied_by_a_person_is_one_enforced_deny` (one Ledger `EnforcedDeny`, no `EnforcedUnanswered`); `a_deferred_request_has_no_deadline_and_says_deferred`.
-- [ ] T034 REVIEW (D6). [P] [US3] `ui/src/lib/deadline.test.ts` and `ui/src/surfaces/agents/useagents.test.ts`: the word "deferred: the agent's turn ended and resumes when you answer" for `on_expiry: "deferred"`.
-
-### Implementation
-
-- [ ] T035 REVIEW (D6); after T022. [US3] In `crates/agent-runtime/src/claude/hooks.rs` and `crates/agent-runtime/src/claude/mod.rs`: `ArbiterHandler` asks a pending-call count from the normalizer's `pending_tools` (`normalize.rs:49`) and sets `on_expiry: Deferred` when one call is pending and `fails_closed`; it maps `Unanswered` to `HookDecision::Defer` in that case and re-checks the count at expiry.
-- [ ] T036 REVIEW (D6). [US3] In `crates/tervin-app/src/state.rs` (`TervinArbiter::decide`, `:2630-2740`): on expiry with `Deferred`, keep the hold registered, clear `holds_until`, audit `deferred` rather than `unanswered`, write no Ledger row.
-- [ ] T037 REVIEW (D6); DEPENDS on T001b. [US3] DEPENDS on T001's recorded process behaviour. In `crates/tervin-app/src/commands.rs` (`resolve_request`, `:2888`): answering a deferred request resumes the Thread with `runtime.resume` (`:4577`) and the same launch config; the re-fired `PreToolUse` meets the recorded decision (plan Q4).
-- [ ] T038 REVIEW (D6); DEPENDS on T001b's `tool-deferred.jsonl`. [US3] In `crates/agent-runtime/src/claude/normalize.rs`: a `result` with `stop_reason: "tool_deferred"` sets `ThreadState::WaitingForPermission` with summary "paused, waiting for your answer" and keeps `deferred_tool_use` in raw.
-- [ ] T039 REVIEW (D6). [US3] UI: the deferred word in `ui/src/lib/deadline.ts`, `ui/src/lib/store.ts` and `ui/src/lib/strings.ts`; buttons unchanged (`ui/src/surfaces/agents/useAgents.ts:638-657`).
-- [ ] T040 LIVE, after T035 to T039. [US3] Live in `crates/agent-runtime/src/claude/hooks.rs`: `a_deferred_call_runs_only_after_a_person_answered` (`deferred_tool_use.id` equals the re-fired `tool_use_id`).
-- [ ] T041 After T040. [US3] Docs: the defer paragraph in `docs/AGENTS.md` (§ "How long an agent waits for you").
+US3's tasks (T031 to T041) left 029 after review round 1; see "Deferred to a follow-up spec".
 
 ---
 
 ## Phase 6: User Story 4 - Mods, and a deny that did not hold (P2)
 
-**Goal**: name loaded plugins; report a Tervin denial the host overruled.
+**Goal**: read loaded plugins; keep each refusal's author; report a Tervin refusal that did not hold, naming nobody as the cause.
 
 **Independent test**: `cargo test -p agent-runtime -- normalize` with T001's `init-with-plugins.json`.
 
-- [ ] T042 REVIEW (D7) and OWNER (Q5): `init.plugins` lists four built-ins in every 2.1.325 session, so "names the count" needs a rule first. [US4] In `crates/agent-runtime/src/claude/normalize.rs` tests: `init_plugins_are_read_and_named_in_the_gate_sentence`; `a_tervin_deny_followed_by_a_result_that_ran_is_observed_not_refused` (event half: `permission.granted { authority: ProviderNative, scope: "overruled a Tervin denial" }` after the deny).
-- [ ] T043 REVIEW (D7) and OWNER (Q5). [US4] `SessionMetadata.plugins` in `crates/agent-runtime/src/runtime.rs:271`; `init` arm reads `plugins` (`normalize.rs:249-293`); denied `tool_use_id`s shared between the gate observer (`mod.rs:1144`) and the `tool_result` arm (`normalize.rs:1049`); `permissions()` appends "one denial was overruled by the host"; `plugins` on the metadata type in `ui/src/lib/api.ts`.
+- [ ] T042 REVIEW (D7, as amended); the gate sentence about plugins is OWNER (Q5), so no test here names one. [US4] In `crates/agent-runtime/src/claude/normalize.rs` tests: `init_plugins_are_read_into_the_session_metadata`; `a_tervin_deny_followed_by_a_result_that_ran_is_observed_not_refused` (explicit `is_error: false` on the exact id: `permission.granted { authority: ProviderNative, scope: "ran after a refusal by Tervin Rules" }`, no plugin named); `the_hosts_echo_of_a_tervin_refusal_is_not_a_second_denial` (`is_error: true`, "Denied by Tervin Rules" in the text, no `ProviderNative` denial); `a_result_with_no_is_error_concludes_nothing`; `a_refused_call_is_consumed_by_its_first_result_only`; `a_refusal_without_an_exact_id_is_never_correlated`.
+- [ ] T043 REVIEW (D7, as amended). [US4] `SessionMetadata.plugins` in `crates/agent-runtime/src/runtime.rs:271`; `init` arm reads `plugins` (`normalize.rs:249-293`); the refused-call set of data-model E10, written by the gate observer before the reply (`hooks.rs:440-443`) and read by the `tool_result` arm (`normalize.rs:1049`), which skips its `ProviderNative` denial (`:1300`) for an id in it; `permissions()`'s hook sentence (`mod.rs:966-971`) says a refusal is sent before the action runs and that Claude Code honours it unless something it consults after the hook lets the call through, and adds "A refusal did not hold in this session: Claude Code ran a call Tervin refused." once one has; test `the_gate_sentence_never_says_a_refusal_stops_the_action`; `plugins` on the metadata type in `ui/src/lib/api.ts`.
+- [ ] T062 REVIEW (D7, as amended). [US4] `ArbiterDecision::Deny` gains `authority` in `crates/agent-runtime/src/runtime.rs`: `TervinPolicy` from `evaluate_with`'s `matched_rule` in `TervinArbiter::decide` (`crates/tervin-app/src/state.rs:2639`), `Tervin` for a person's deny and an expired hold. `HookDecision::Deny` carries it to `gate_events` (`claude/mod.rs:1298`) and the bridge's `tervin_decision` (`normalize.rs:1576-1598`) takes it; every other match on `ArbiterDecision` (the ACP and Codex adapters, `crates/agent-runtime/tests/acp_session.rs`) carries it through. Test first, in `crates/tervin-app/src/state.rs`: `a_standing_rule_refusal_is_tervin_policy_on_every_route`.
 - [ ] T044 OWNER (Q2) and REVIEW. [US4] BLOCKED Q2. Decide how the Ledger records an overruled hook denial given the append-only seal (`crates/block-engine/src/run.rs:12-18`, `crates/tervin-app/src/ledger.rs:9-21`, refusal written at `crates/tervin-app/src/state.rs:2614`); write a plan and request an adversarial Codex review; record it in `specs/029-host-hooks/research.md` R9.
 - [ ] T045 After T044. [US4] After T044. Tests in `crates/tervin-app/src/ledger.rs`: SC-007 as decided, and `a_hook_deny_under_loaded_plugins_names_the_count`.
 - [ ] T046 After T044. [US4] After T045. Implement in `crates/tervin-app/src/ledger.rs` / `crates/tervin-app/src/state.rs` and the Ledger sub strings in `ui/src/surfaces/ledger/useLedger.ts` and `ui/src/lib/strings.ts`.
 
 ---
 
-## Phase 7: User Story 5 - A deny-only hook on Codex (P2) DEPENDS on spec 027
+## Phases 7 and 8: User Stories 5 and 6 - deferred
 
-- [X] T047 [US5] Done 2026-11-16 without a thread or a turn (empty `CODEX_HOME`, only `initialize` and `hooks/list {cwds}`): codex 0.169.0 accepts `-c hooks.PreToolUse=[…]` as `source: "sessionFlags"` and lists it `trustStatus: "untrusted"` with a `currentHash`; an unknown event key is dropped silently; no app-server method trusts a hook. Verbatim in research R13. Not observed: whether trusting it once in the TUI persists. Original wording: Probe: launch `codex app-server -c hooks=<json>` through spec 027's connection, read `hooks/list`, record acceptance and `HookTrustStatus` in `specs/029-host-hooks/research.md` R11.
-- [ ] T048 REVIEW (D8) and OWNER (Q6). [US5] Write a plan and request an adversarial Codex review for the fixed owner-only socket `<runtime_dir>/hook.sock` that answers for Tervin across sessions (data-model E7).
-- [ ] T049 After T048. On codex 0.169.0 `-c hooks.` is accepted (T047), so the untrusted branch is the one a user meets first; the refused branch stays for a Codex whose `hooks` feature is off. [US5] Tests: new `crates/agent-runtime/tests/codex_hooks.rs` with the fake app-server over a real pipe: `a_trusted_tervin_hook_upgrades_hooks_for_that_session`; `an_untrusted_hook_is_partial_with_the_tui_sentence` (hash first 8, rebuild note); `a_refused_hooks_override_writes_nothing_and_keeps_the_app_server_note`; `an_unknown_session_is_refused_not_ignored`.
-- [ ] T050 After T048. [US5] New `crates/agent-runtime/src/host_hooks.rs` (declared in `crates/agent-runtime/src/lib.rs`) and its row in `docs/ARCHITECTURE.md` in the same change (`ui/src/lib/docs.cratemap.test.ts`): fixed socket, session map, `deny` or nothing.
-- [ ] T051 After T050. Spec 027 is now in the tree (`codex/app_server.rs`). [US5] Wire the hook into spec 027's app-server launch (`-c hooks=`, never `~/.codex/hooks.json`, never `--dangerously-bypass-hook-trust`) in the files spec 027 creates; `codex exec` keeps `hooks` `Unsupported` (`crates/agent-runtime/src/codex/runtime.rs:221-229`).
-- [ ] T052 LIVE, after T051. [US5] Live `TERVIN_LIVE_CODEX=1`: `a_shell_call_rules_refuse_is_denied_with_no_request_approval` in `crates/agent-runtime/tests/codex_hooks.rs`.
-
-## Phase 8: User Story 6 - Muse hooks (P3) DEPENDS on spec 003
-
-- [X] T053 [US6] Done 2026-11-16 without a session (`--provider echo`, empty `HOME`, stdin closed): muse 1.4.20 accepts `-c hooks=…` as a setting and refuses an unknown key; whether the value installs a handler is not observed, because `hook/list` needs a `sessionId`. Verbatim in research R13. Original wording: Probe `muse serve -c hooks=<json>`; record acceptance in `specs/029-host-hooks/research.md` R11.
-- [ ] T054 DEPENDS spec 003 (no Muse adapter in the tree 2026-11-16). [US6] In `crates/agent-runtime/tests/muse_echo.rs` (created by spec 003): `a_tervin_hook_reaches_the_socket_with_the_session_id` if accepted, else `hooks_stay_partial_and_say_where_muse_reads_them_from`.
-- [ ] T055 DEPENDS spec 003. [US6] Implement in spec 003's Muse adapter files and `crates/agent-runtime/src/host_hooks.rs`: Thread resolved from `MUSE_SESSION_ID`; `hookRun` with `runStatus: blocked` upgrades `hooks`; nothing written to Muse's settings or `.muse/hooks.json`.
+US5's and US6's tasks (T047 to T055) left 029 after review round 1; see "Deferred to a follow-up spec".
 
 ## Phase 9: User Story 7 - OSC 9 and OSC 99 (P3)
 
@@ -199,7 +177,7 @@ description: "Task list for 029 host hooks"
 
 ## Phase 10: Polish
 
-- [ ] T061 REVIEW (D9). In `crates/agent-runtime/src/claude/normalize.rs`: a user's hook that times out under `onFailure: "block"` arrives as `hook_response {exit_code: 1, outcome: "cancelled"}` and then `system/informational` saying "timed out; blocking because onFailure is \"block\"" (R13); today the first is a failed-hook warning and the second is `runtime.unclassified`. Test first, over the recorded lines: `a_hook_that_timed_out_under_block_is_a_refusal_by_that_hook`.
+- [ ] T061 REVIEW (D9, as amended). In `crates/agent-runtime/src/claude/normalize.rs`: a user's hook that times out under `onFailure: "block"` arrives as `hook_response {exit_code: 1, outcome: "cancelled"}` and then `system/informational` saying "timed out; blocking because onFailure is \"block\"" (R13); today the first is a failed-hook warning and the second is `runtime.unclassified`. The recogniser reads the whole recorded line (subtype, level, `prevent_continuation`, the two-line `content` with a known event name, and the event's structural indicator), admitted per event only where a line was recorded (`UserPromptSubmit` now, `PreToolUse` after T001b); the `cancelled` diagnostic is never suppressed; the refusal is `ProviderNative` and names the hook from the brackets, as Tervin's when they carry `--tervin-hook`. Tests first, over the recorded lines: `a_hook_that_timed_out_under_block_is_a_refusal_enforced_by_claude`; `the_timed_out_hooks_failure_is_still_reported`; `a_timed_out_tervin_hook_is_never_called_your_hook`; `a_line_that_differs_from_the_recorded_format_stays_unclassified`.
 
 - [X] T060 Done 2026-11-16 for this re-plan: `docs/superpowers/TODO.md` says what is built and what waits, and the NUL sweep ran under `bash`. Original wording: Update `docs/superpowers/TODO.md` with what landed and what stays blocked (Q1, Q2, specs 001/003/015/027); run the full verification in `specs/029-host-hooks/quickstart.md` §1 and §3 and the NUL sweep from CLAUDE.md under `bash`.
 
@@ -207,22 +185,29 @@ description: "Task list for 029 host hooks"
 
 ## Dependencies
 
-- T001 before every fixture-reading test (T016, T017, T042) and before T037.
-- T002 before T004, T010, T011, T020, T021, T035, T036.
-- Phase 2 (T003 to T005) before US1 to US4.
-- US1 before US3 (`on_expiry`, hold). US2 T020 to T022 before US3 T035 (normalizer handle, decision enum).
-- US4 event half (T042, T043) needs T022. T045 and T046 wait on T044 (Q2).
-- T028 to T030 wait on T027 (Q1). T025, T026 wait on spec 001. US5 on spec 027; US6 on spec 003 and T050; T059 on spec 015.
+- T001b before every fixture-reading test (T016, T017, T042), before T018's record test and before the `PreToolUse` half of T061.
+- T002 (round 2's verdict) before T003, T004, T015 to T018, T020 to T022, T042, T043, T061, T062.
+- Phase 2 (T003 to T005) before US2 and US4.
+- US4 event half (T042, T043, T062) needs T022; T043 needs T062. T045 and T046 wait on T044 (Q2).
+- T028 to T030 wait on T027 (Q1). T025, T026 wait on spec 001. T059 on spec 015.
 - US7 is independent of everything else.
 
 ## Parallel examples
 
-- US1: T008 (`policy.rs`) and T009 (UI tests) beside T006/T007 (`hooks.rs`).
 - US2: T017 (`normalize.rs`), T018 (`state.rs`), T019 (new dom test) beside T015/T016 (`hooks.rs`).
 - US7: T056 and T057 together, any time.
 
 ## Implementation strategy
 
-- **MVP**: T001 to T014 (Setup, Foundational, US1). That alone closes the fail-open hole on 2.1.295 or later and fixes every sentence about it.
-- Then US2 T015 to T024; US3; US4 event half; US7 whenever.
+- **MVP**: T001 to T014 (Setup, Foundational, US1). That alone closes the fail-open hole on 2.1.295 or later and fixes every sentence about it; it landed.
+- Then US2 T015 to T024; US4 event half (T042, T043, T062); T061; US7 whenever.
 - Blocked and dependent tasks land as their decisions and specs arrive; none of them is needed for the earlier slices.
+
+## Deferred to a follow-up spec
+
+Decided 2026-11-16 by the coordinating session, which holds this repository's architecture decisions, after review round 1 (`review-round1.md`). 029 no longer claims these tasks; the follow-up spec (not yet numbered) starts from them and from the review's reasons. `review-gate.md` has the full table.
+
+- **`onFailure: "block"` on the `PermissionRequest` handler** (that half of the original T015 and T020). Round 1 finding 3, R4: a failing hook can refuse while `can_use_tool` still holds the same call with no deadline, and nothing retires the losing approval; it needs inbound-request cancellation and reconciliation first.
+- **US3, `defer`: T031 to T041.** Findings 1, 2, R5: an outstanding-call count is not batch cardinality, so `defer` could be printed where Claude ignores it; and parking needs one state machine tying approval, session, tool id, input and launch configuration through expiry, answer races, exactly-once resume and replay.
+- **US5, Tervin's hook on Codex: T047 (done, a probe, kept as evidence), T048 to T052.** Findings 9, 10: the hook's `session_id` and the app-server's thread id are not shown to be one; listener ownership, arbitration against Codex's own approvals, and attribution of Tervin's refusals are unspecified; trust read from `hooks/list` is configuration, not an observed refusal.
+- **US6, Tervin's hook on Muse: T053 (done, a probe, kept as evidence), T054, T055.** The same fixed socket and the same open questions, keyed on `MUSE_SESSION_ID`; the rest waits on spec 003. Moved by this revision as a consequence of US5's deferral, for the coordinating session to confirm.

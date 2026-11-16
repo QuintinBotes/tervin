@@ -27,18 +27,21 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
 - **Decision**: the server's reply gains `stdout` (string, may be empty). The client prints it verbatim to stdout, prints the reason to stderr when `exit_code` is 2, and exits with `exit_code`.
 - **Rationale**: `WorktreeCreate` answers with a path on stdout, `PermissionRequest` deny is JSON on stdout with exit 0, and `defer` is JSON on stdout with exit 0. Today the client prints nothing on exit 0 (`hooks.rs:575-587`), which is still right for "no objection".
 - **Alternatives**: event-specific client code. Rejected: the client must stay a connect, a write and a read with no knowledge of events.
+- **Amended after review round 1** (`review-gate.md` D1): the reply is a typed variant, not a `stdout` string, and the client checks it against the event its own stdin names before rendering anything, because a server-supplied string could only be checked as bytes. The client still does a connect, a write and a read, and now also knows one table (`contracts/hook-replies.md`).
 
 ## R5. `defer`
 
 - **Decision**: print `permissionDecision: "defer"` only when the hold is about to expire, the runtime is at or above 2.1.295, and exactly one tool call is pending in the turn (`Normalizer.pending_tools`, `normalize.rs:49`). Otherwise deny with the unanswered reason.
 - **Rationale**: docs/research/2026-11-03-factory/host-claude.md §2: honoured only in `-p`, single tool call per turn only (with several, "ignored with a warning and the tool proceeds"), turn ends with `stop_reason: "tool_deferred"` and `deferred_tool_use`, resume with `--resume` and the same host, mode not restored. Tervin always runs `-p` (`mod.rs:363`) and passes `--permission-mode` on every launch (`mod.rs:392`).
 - **Unverified**: whether the `-p` stream-json process exits or idles after `tool_deferred`; what prompt (if any) is sent on resume; whether "print nothing" on the re-fired hook reaches `can_use_tool`. T001 records the first, T040's live test settles the rest before `defer` ships.
+- **Moved to the follow-up spec after review round 1** (findings 1 and 2): the outstanding-call count above is not batch cardinality, and parking needs a state machine this plan does not have.
 
 ## R6. Subagent correlation
 
 - **Decision**: the hook's `SubagentStart` emits `subagent.progress` through the normalizer and records the subagent in `detached_subagents` under the key T001 shows `task_started` will use. If `agent_id` is not that key, the normalizer keeps an `agent_id -> tool_use_id` map filled from whichever of the two arrives second, and the later one updates.
 - **Rationale**: the spec assumes `agent_id` equals `task_started.tool_use_id`; nothing in the tree or research shows it. Duplicating a subagent is a false count.
 - **Unverified**: the equality. Recorded in T001.
+- **Amended after review round 1** (`review-gate.md` D5): the map "filled from whichever of the two arrives second" is dropped, because pairing by arrival is a guess. The key must be one field both payloads carry, from T001b's recording; if there is none, the hook emits no lifecycle event. `SubagentStop` is never a finish.
 
 ## R7. App-state events from a crate that cannot see app state
 
@@ -65,6 +68,7 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
 
 - **Finding**: no app-server client (spec 027) and no Muse adapter (spec 003) in the tree. `codex/runtime.rs:221-229` declares `native_permission_bridge` and `hooks` `Unsupported` for `codex exec`.
 - **Decision**: each story starts with its probe (`-c hooks=<json>` accepted or refused) and has a stated no-hook outcome; the fixed socket module is written only after a probe says yes. Tervin never writes `~/.codex/hooks.json`, never passes `--dangerously-bypass-hook-trust`, never writes Muse's settings or `.muse/hooks.json`.
+- **Moved to the follow-up spec after review round 1** (findings 9 and 10), with the probes' results in R13 as its evidence.
 
 ## R12. OSC 99 state
 

@@ -5,7 +5,7 @@ Run from the repository root. Contracts: [claude-settings](contracts/claude-sett
 ## Prerequisites
 
 - `pnpm install --frozen-lockfile`
-- For live checks: `claude --version` reports 2.1.295 or later (2.1.317 was used for the spec); `codex` 0.163.0 for US5 once spec 027 has landed.
+- For live checks: `claude --version` reports 2.1.295 or later for US1 and 2.1.325 or later for US2's full registration (`contracts/hook-replies.md`).
 - A process that did not inherit a login shell may not see `claude` (CLAUDE.md, "Three answers"); run live tests from a login shell.
 
 ## 1. Offline suites (every story)
@@ -46,18 +46,14 @@ Expected: matches only in the below-2.1.295 sentence (plan Q3) or none.
 ## 4. US2: every event fires once (SC-003)
 
 ```sh
-TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- a_subagent_is_announced_by_its_hook_before_its_first_progress
+TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- a_subagent_is_started_once_and_finished_once
 ```
 
-Expected: `subagent.progress` from `SubagentStart` precedes any `task_started`; one subagent, one finish.
+Expected: one subagent, one start and one finish; no finish from `SubagentStop`.
 
-## 5. US3: defer (live)
+## 5. US3
 
-```sh
-TERVIN_LIVE_CLAUDE=1 cargo test -p agent-runtime -- a_deferred_call_runs_only_after_a_person_answered
-```
-
-Expected: `stop_reason` is `tool_deferred`; `deferred_tool_use.id` equals the re-fired `tool_use_id`; the side effect exists only after the answer.
+Moved to the follow-up spec after review round 1.
 
 ## 6. US7: OSC in a real PTY (SC-006)
 
@@ -69,6 +65,6 @@ Expected: two `Notification` signals and one `Progress`; `pane://notification` i
 
 ## 7. In the app
 
-`pnpm app`, start a Claude Thread, open the Thread panel: the hook list names eight events; each reads "registered, not consulted yet" until it fires, then "fired". Hold an approval and leave it: the Needs-your-answer word reads "holds about 58s, then denied" on 2.1.295 or later.
+`pnpm app`, start a Claude Thread, open the Thread panel: on 2.1.325 or later the hook list names six events (one below it); each reads "registered, not consulted yet" until it fires, then "fired". Hold an approval and leave it: the Needs-your-answer word reads "holds about 58s, then denied" on 2.1.295 or later.
 
-Not covered here: US2 AS5 (worktrees, blocked on plan Q1), US4's Ledger row (blocked on plan Q2), US5 and US6 (need specs 027 and 003).
+Not covered here: US2 AS5 (worktrees, blocked on plan Q1), US4's Ledger row (blocked on plan Q2). US3, US5 and US6 are the follow-up spec's.
