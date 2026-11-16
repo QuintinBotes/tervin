@@ -47,6 +47,21 @@ afterEach(() => {
 });
 
 describe("what the preview draws", () => {
+  it("the_preview_is_the_threads_view_whatever_view_the_graph_surface_was_left_on", () => {
+    // The Agents view's own view is the store's since spec 010 T023, and Trace draws a node
+    // per tool call. The preview is one circle per Thread whichever the surface is on.
+    const tool = {
+      ...event("tool.requested", "2026-01-01T00:00:01Z"),
+      payload: { type: "tool.requested", tool_use_id: "t1", tool_name: "Bash", input_summary: "cargo test" },
+    } as unknown as api.TervinEvent;
+    useWorkspace.setState({
+      fleetView: "trace",
+      threads: { thr_one: thread({ events: [event("thread.started", "2026-01-01T00:00:00Z"), tool] }) },
+    });
+    const view = render(<Dock visible />);
+    expect(view.getByTestId("dock").querySelectorAll('[data-slot="graph-node"]')).toHaveLength(1);
+  });
+
   it("the_preview_draws_every_thread_live_in_the_threads_view_and_nothing_else", () => {
     useWorkspace.setState({
       threads: {

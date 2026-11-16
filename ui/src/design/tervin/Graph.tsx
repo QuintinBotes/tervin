@@ -228,9 +228,11 @@ export function Graph({
             // would have announced as one sentence with nothing to walk into. A group keeps
             // its own name and lets the nodes be the buttons they are.
             role={preview ? "img" : "group"}
-            aria-label={`${laid.nodes.length} ${
+            // Agents and handoffs only: Trace's tool nodes and their `calls` edges are neither,
+            // and counting them would name more Threads and handoffs than there are.
+            aria-label={`${laid.nodes.filter((node) => (node.kind ?? "agent") === "agent").length} ${
               view === "roles" ? "roles" : "Threads"
-            }, ${laid.edges.length} recorded handoffs`}
+            }, ${laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length} recorded handoffs`}
           >
             <defs>
               {/* Two markers rather than one, because a `<marker>` does not inherit paint

@@ -161,6 +161,26 @@ describe("the graph", () => {
     ).toEqual(["Coder: Implement auth", "Reviewer: Review auth", "Tester: Auth tests"]);
   });
 
+  it("the_canvas_counts_threads_and_handoffs_and_not_tool_calls", () => {
+    // Trace draws a node per tool call and a `calls` edge to it (spec 010 T024). Neither is a
+    // Thread or a handoff, and the canvas's name says how many of those there are.
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "t1", tag: "CC", caption: "Implement auth", state: "running", thread: "t1", kind: "agent" },
+          { id: "t1:tool:a", tag: "cargo", caption: "still open", state: "running", thread: "t1", kind: "tool", at: 1 },
+        ]}
+        edges={[{ from: "t1", to: "t1:tool:a", label: "ran", kind: "calls" }]}
+        clusters={[]}
+        onNodeClick={() => {}}
+      />,
+    );
+    expect(container.querySelector('[data-slot="graph-canvas"]')!.getAttribute("aria-label")).toBe(
+      "1 Threads, 0 recorded handoffs",
+    );
+  });
+
   it("opens_a_thread_from_the_pointer_and_from_the_keyboard", () => {
     // An SVG `<g>` answers a click and nothing else, so a keyboard user could reach the node
     // and not act on it. Both keys, because a browser gives a button both.

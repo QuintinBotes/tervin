@@ -15,7 +15,8 @@
 import type * as api from "../../lib/api";
 import type { ThreadView } from "../../lib/store";
 import { t } from "../../lib/strings";
-import { deckGroup } from "../../lib/threadstate";
+import { deckGroup, inFlight } from "../../lib/threadstate";
+import { formatDuration } from "../../lib/time";
 import type {
   GraphClusterInput,
   GraphEdgeInput,
@@ -70,7 +71,64 @@ function firstAt(thread: ThreadView): number | undefined {
   return thread.events.map((event) => Date.parse(event.ts)).find(Number.isFinite);
 }
 
-export function deriveFleet({ threads, tasks, roles, runs, cut }: FleetInput): Fleet {
+/** A string field of an event's payload, or undefined where it is absent or not a string. */
+function text(payload: Record<string, unknown>, field: string): string | undefined {
+  const value = payload[field];
+  return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * The tool calls one Thread made, as Trace draws them (spec 010 T024, FR-003): a node per
+ * `tool.requested`, closed by the `tool.completed` on the same Thread that names the same
+ * `tool_use_id`, and an edge from the agent, because that request is the event that named
+ * both. Nothing at or after the playhead's `cut` is counted.
+ *
+ * The caption is the result and how long it took, and never an exit code: no event joins an
+ * exit status to a tool call, and `is_error` is all either adapter reports.
+ */
+function toolCalls(
+  thread: ThreadView,
+  cluster: string | undefined,
+  cut: number | null,
+): { nodes: GraphNodeInput[]; edges: GraphEdgeInput[] } {
+  const seen = (ts: string) => cut === null || Date.parse(ts) <= cut;
+  const ended = new Map<string, { failed: boolean; ms: number | null }>();
+  for (const event of thread.events) {
+    if (event.payload.type !== "tool.completed" || !seen(event.ts)) continue;
+    const id = text(event.payload, "tool_use_id");
+    const ms = event.payload.duration_ms;
+    if (id) ended.set(id, { failed: event.payload.is_error === true, ms: typeof ms === "number" ? ms : null });
+  }
+  const nodes: GraphNodeInput[] = [];
+  const edges: GraphEdgeInput[] = [];
+  for (const event of thread.events) {
+    if (event.payload.type !== "tool.requested" || !seen(event.ts)) continue;
+    const callId = text(event.payload, "tool_use_id");
+    if (!callId) continue;
+    const id = `${thread.id}:tool:${callId}`;
+    const summary = text(event.payload, "input_summary")?.trim() ?? "";
+    const end = ended.get(callId);
+    const caption = !end
+      ? "still open"
+      : `${end.failed ? "failed" : "succeeded"}${end.ms === null ? "" : `, ${formatDuration(end.ms)}`}`;
+    nodes.push({
+      id,
+      thread: thread.id,
+      kind: "tool",
+      // The first word of what it ran, as the design tags it: `cargo` for `cargo test`.
+      tag: summary.split(/\s+/)[0] || (text(event.payload, "tool_name") ?? "tool"),
+      caption,
+      // Open on a Thread still working is running; on one that stopped it is only open.
+      state: end ? (end.failed ? "failed" : "done") : inFlight(thread.state) ? "running" : "idle",
+      cluster,
+      at: Date.parse(event.ts),
+    });
+    edges.push({ from: thread.id, to: id, label: "ran", kind: "calls" });
+  }
+  return { nodes, edges };
+}
+
+export function deriveFleet({ threads, tasks, roles, runs, view, cut }: FleetInput): Fleet {
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   const roleById = new Map(roles.map((r) => [r.id, r]));
 
@@ -102,14 +160,26 @@ export function deriveFleet({ threads, tasks, roles, runs, cut }: FleetInput): F
     caption: thread.title,
     state: nodeState(thread),
     cluster: taskOf.get(thread.id)?.id,
+    // The head of its lane in Trace.
+    at: firstAt(thread),
   }));
+
+  // Trace alone draws what a Thread did; Threads and Roles are one circle per Thread.
+  const edges: GraphEdgeInput[] = [];
+  if (view === "trace") {
+    for (const thread of shown) {
+      const calls = toolCalls(thread, taskOf.get(thread.id)?.id, cut);
+      nodes.push(...calls.nodes);
+      edges.push(...calls.edges);
+    }
+  }
 
   const used = new Set(nodes.flatMap((node) => (node.cluster ? [node.cluster] : [])));
   const clusters: GraphClusterInput[] = [...used]
     .sort()
     .map((id) => ({ id, label: taskById.get(id)!.key }));
 
-  return { nodes, edges: [], clusters };
+  return { nodes, edges, clusters };
 }
 
 /** One row of the inspector: a label and its value, or the sentence for its absence. */

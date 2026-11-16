@@ -24,7 +24,7 @@ export function Dock({ visible }: { visible: boolean }) {
 }
 
 function Preview() {
-  const fleet = useFleet();
+  const fleet = useFleet("threads");
   const showGraph = useWorkspace((s) => s.showGraph);
 
   return (

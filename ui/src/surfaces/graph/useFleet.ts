@@ -19,7 +19,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "../../lib/api";
-import { useWorkspace } from "../../lib/store";
+import { useWorkspace, type FleetView } from "../../lib/store";
 import { t } from "../../lib/strings";
 import { inFlight } from "../../lib/threadstate";
 import { formatElapsed } from "../../lib/time";
@@ -81,12 +81,17 @@ function kindOf(type: string): TimelineEventKind | null {
   return null;
 }
 
-export function useFleet() {
+/**
+ * `fixedView` is the preview's: it is one circle per Thread whichever view the Graph surface
+ * was left on, and the surface's own view is the store's.
+ */
+export function useFleet(fixedView?: FleetView) {
   const threads = useWorkspace((s) => s.threads);
   // Trace is where the view opens (spec 010 T018): the order things happened is the first
   // question a person brings to a picture of agents. The store's since T023, with the node
   // chosen on it, because Open's toast brings the reader back to both from another surface.
-  const view = useWorkspace((s) => s.fleetView);
+  const storedView = useWorkspace((s) => s.fleetView);
+  const view = fixedView ?? storedView;
   const selected = useWorkspace((s) => s.fleetSelection);
   const setFleetView = useWorkspace((s) => s.setFleetView);
   const setFleetSelection = useWorkspace((s) => s.setFleetSelection);

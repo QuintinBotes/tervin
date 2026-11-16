@@ -8,10 +8,94 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { formatDuration } from "../../lib/time";
 import { deriveFleet, type FleetInput } from "./fleet";
-import { role, sealedRun, task, thread } from "./fleet.fixture";
+import { event, role, sealedRun, task, thread } from "./fleet.fixture";
 
 const NONE: FleetInput = { threads: [], tasks: [], roles: [], runs: [], view: "threads", cut: null };
+
+/** A tool call as both adapters write it: `tool.requested`, and `tool.completed` when it ends. */
+function requested(id: string, summary: string, ts = "2026-01-01T00:00:01Z") {
+  return event("tool.requested", ts, {
+    tool_use_id: id,
+    tool_name: "Bash",
+    input_summary: summary,
+    parent_tool_use_id: null,
+  });
+}
+function completed(id: string, isError: boolean, durationMs: number | null, ts = "2026-01-01T00:00:14Z") {
+  return event("tool.completed", ts, {
+    tool_use_id: id,
+    tool_name: "Bash",
+    is_error: isError,
+    output_summary: "",
+    duration_ms: durationMs,
+  });
+}
+
+describe("the Trace view's tool calls (spec 010 T024)", () => {
+  const trace = (threads: FleetInput["threads"]) => deriveFleet({ ...NONE, view: "trace", threads });
+  const tools = (fleet: ReturnType<typeof deriveFleet>) => fleet.nodes.filter((node) => node.kind === "tool");
+
+  it("a_tool_call_is_a_node_named_by_the_first_word_of_what_it_ran", () => {
+    const fleet = trace([
+      thread({ events: [event("thread.started"), requested("t1", "cargo test --workspace"), completed("t1", false, 12_400)] }),
+    ]);
+    expect(tools(fleet).map((node) => [node.tag, node.thread])).toEqual([["cargo", "thr_one"]]);
+  });
+
+  it("a_tool_call_says_succeeded_or_failed_and_how_long_and_never_an_exit_code", () => {
+    const fleet = trace([
+      thread({
+        events: [
+          requested("t1", "cargo test"),
+          completed("t1", false, 12_400),
+          requested("t2", "git push", "2026-01-01T00:00:20Z"),
+          completed("t2", true, 300, "2026-01-01T00:00:21Z"),
+        ],
+      }),
+    ]);
+    const captions = tools(fleet).map((node) => node.caption);
+    // In the house's own duration format, which is whole seconds past ten.
+    expect(captions).toEqual([`succeeded, ${formatDuration(12_400)}`, "failed, 0.3s"]);
+    // No event joins an exit status to a tool call, so nothing here may look like one.
+    expect(captions.join(" ")).not.toMatch(/exit|status|code/i);
+    expect(tools(fleet).map((node) => node.state)).toEqual(["done", "failed"]);
+  });
+
+  it("a_tool_call_with_no_completion_is_still_open", () => {
+    const fleet = trace([thread({ events: [requested("t1", "pnpm build")] })]);
+    expect(tools(fleet)[0]!.caption).toBe("still open");
+    // Open on a Thread that is still working, so it is running; on one that has stopped it
+    // is only open, because nothing says it is still going.
+    expect(tools(fleet)[0]!.state).toBe("running");
+    const stopped = trace([thread({ state: "failed", events: [requested("t1", "pnpm build")] })]);
+    expect(tools(stopped)[0]!.state).toBe("idle");
+  });
+
+  it("the_agent_is_joined_to_a_tool_by_the_event_that_named_that_tool", () => {
+    const fleet = trace([
+      thread({ events: [requested("t1", "cargo test")] }),
+      // Its completion recorded on another Thread names the same id and closes nothing here.
+      thread({ id: "thr_two", events: [completed("t1", false, 10)] }),
+    ]);
+    expect(fleet.edges).toEqual([{ from: "thr_one", to: tools(fleet)[0]!.id, label: "ran", kind: "calls" }]);
+    expect(tools(fleet)[0]!.caption).toBe("still open");
+    // The Threads view is one circle per Thread and draws no tool.
+    expect(deriveFleet({ ...NONE, view: "threads", threads: [thread({ events: [requested("t1", "x")] })] }).nodes).toHaveLength(1);
+  });
+
+  it("a_tool_call_after_the_playhead_is_not_on_the_graph", () => {
+    const fleet = deriveFleet({
+      ...NONE,
+      view: "trace",
+      threads: [thread({ events: [event("thread.started"), requested("t1", "cargo test", "2026-01-01T00:05:00Z")] })],
+      cut: Date.parse("2026-01-01T00:01:00Z"),
+    });
+    expect(tools(fleet)).toEqual([]);
+    expect(fleet.edges).toEqual([]);
+  });
+});
 
 describe("which Task a Thread is under", () => {
   it("a_thread_is_under_a_task_only_where_a_sealed_run_names_both", () => {
