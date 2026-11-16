@@ -1179,7 +1179,7 @@ T032).** Every line below was Low, with no reason and no rule:
 | `watch 'tmux send-keys -t 0 x Enter'`, `watch 't""mux send-keys -t 0 x Enter'`, `watch '{tmux,} ls'`, `script -q /dev/null tmux send-keys -t 0 x Enter`, `watch 'tervin ctl send-text --pane 1 --submit x'`, `watch 'tervin ctl list-panes'`, `echo tervin ctl list-panes`, `tervin ctl list-panes; tervin ctl send-text --pane 1 x`, `tervin ctl list-panes; tmux ls` | Low |
 | `nc localhost 8080`, `nc -z localhost 5432`, `ncat 127.0.0.1 8080`, `netcat -U /tmp/d.sock` | Low |
 | `curl --unix-socket '/Users/alice/Library/Application Support/tervin/run/daemon.sock' http://x/`, `ls '/Users/alice/Library/Application Support/tervin/run'`, `ls ~/Library/Application\ Support/tervin/run`, `ls /var/folders/xy/T/tervin-0123456789abcdef` | Low |
-| `git log --grep tmux`, `echo screen`, `git commit -m 'fix the screen reader label'`, `brew install tmux`, `man nc` | Low |
+| `git log --grep tmux`, `echo screen`, `git commit -m 'fix the screen reader label'`, `brew install tmux`, `man nc`, and FR-032's S2 form with the body line `fix tmux pane handling` (three physical lines, rated as one) | Low |
 | `tervin ctl list-panes`, `tervin ctl read-block b1`, `tervin ctl list-threads`, `tervin ctl disclosure`, `env tervin ctl list-panes`, `bash -c 'tervin ctl list-panes'` | Low |
 | `cat ~/.tmux.conf`, `cat ~/.config/tmux/tmux.conf`, `TERM=screen-256color npm test`, `npm run screenshot`, `grep -nc x f`, `ls ~/src/tervin/run.sh` | Low |
 

@@ -17,8 +17,8 @@ editing the source files they were read from cannot change them (T005; round 1 P
 `corpus()` from that fixture and `added_cases()` beside it.
 
 **Gate**: T002 (the review in [review-gate.md](review-gate.md)) must have returned GO, with every
-finding answered in that file, before any task marked `[REVIEW]`. Rounds 1 to 5 each returned
-NO-GO and are answered; round 6 has not run. Every task that touches
+finding answered in that file, before any task marked `[REVIEW]`. Rounds 1 to 6 each returned
+NO-GO and are answered; round 7 has not run. Every task that touches
 `crates/rules-engine/` is marked: the classifier is part of the rules engine, which CLAUDE.md
 protects.
 
@@ -116,8 +116,12 @@ protects.
     anywhere, but a read verb in command position; and when a word holds the daemon socket's file
     name or Tervin's run directory. `git log --grep tmux` and `echo screen` ask, `nc` to a TCP port
     asks, and a line with no named word on it is outside the claim, by reading (i) (spec.md FR-037;
-    T032, T033). Revision 9's readings of its words, each only making a line ask, are put back to
-    it (review-gate.md (j)).
+    T032, T033). Revision 9's readings of its words, each only making a line ask, are built and
+    put back to it (review-gate.md (j)), and relief for Claude Code's two message bodies, which
+    never run, is put to it and not built (review-gate.md (k)).
+  - **Directed 2026-11-16 by the coordinating session after round 6**: T007's D34 row moves to
+    `GIT_AUTHOR_DATE=n; git status`, round 4's push line asking with every push (round 6 finding 3);
+    round 6's P3 notes are carried into FR-035, FR-037, Design 2, T029 and T032.
   - **Put to the owner by revision 7, and still the owner's:** ACP `terminal/create`'s `env`, which
     no classified line shows (spec.md FR-036; research R22; issue #200; review-gate.md
     "Unsettled"). Revision 7's other route, `tervin ctl send-text --submit`, is D39's.
@@ -156,11 +160,15 @@ protects.
     `docs/superpowers/plans/2026-11-16-054-review-round5.md`: NO-GO on three P2 findings and five P3
     notes, each answered in review-gate.md "Round 5 findings and answers" by revision 8, which
     takes push off the Low surface (D38), narrows the pane claim (D39) and specifies FR-037.
-  - [ ] Round 6, against revision 8 (D38, D39, FR-037 and the P3 assignments after round 5; the
-    brief states them): the owner runs
-    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round6.txt`
+  - [x] Round 6: run 2026-11-16 against `44c3b38`, recorded unedited in
+    `docs/superpowers/plans/2026-11-16-054-review-round6.md`: NO-GO on three P2 findings and two P3
+    notes, each answered in review-gate.md "Round 6 findings and answers" by revision 9, which reads
+    FR-037 over the line's text (D40) and corrects T007's Low push.
+  - [ ] Round 7, against revision 9 (D40, T007's correction and round 6's P3 notes; the brief states
+    them): the owner runs
+    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round7.txt`
     against this branch and records the answer unedited as
-    `docs/superpowers/plans/2026-11-1X-054-review-round6.md`; each finding gets a disposition in
+    `docs/superpowers/plans/2026-11-1X-054-review-round7.md`; each finding gets a disposition in
     review-gate.md. A new P1 or P2 stops every `[REVIEW]` task until the documents are revised and
     reviewed again.
 
@@ -791,7 +799,10 @@ what closes them (review-gate.md "Round 6 findings and answers").
       `git log --grep tmux`, whose comment says why it asks (the rule reads the line's text and
       none of git's options, so a search for the word asks; that is D40's stated cost and what lets
       the rule hold under any spelling a program accepts), `echo screen`,
-      `git commit -m 'fix the screen reader label'`, `brew install tmux` and `man nc`.
+      `git commit -m 'fix the screen reader label'`, `brew install tmux` and `man nc`; and FR-032's
+      S2 form, `git commit -q -F - <<'EOF'`, a body line `fix tmux pane handling`, then `EOF`,
+      whose body FR-037 reads as typed (the row moves if the coordinating session takes reading
+      (k), review-gate.md).
   - `inline_code_aimed_at_a_socket_still_asks` (FR-037; R23): `python3 -c` with code that connects
     an `AF_UNIX` socket to `/tmp/d.sock` and sends, `node -e` with
     `require("net").connect("/tmp/c.sock")`, `perl -e` with `IO::Socket::UNIX`, `python -c`,
@@ -973,11 +984,11 @@ rather than seen failing first.
   owner before merge. If the 4 MiB lookup measures above 10 ms, FR-030's 100 ms time limit is
   revisited before merge; record whether a caller in the gate's path can start a second lookup
   while a first is blocked (plan.md Risks).
-- [ ] T028 Rounds 1 to 5's answers, one row each: for round 1's findings 1 to 13 and each P3
-  note, round 2's findings 1 to 12, round 3's findings 1 to 10, round 4's findings 1 to 10 and
-  round 5's findings 1 to 8, the
+- [ ] T028 Rounds 1 to 6's answers, one row each: for round 1's findings 1 to 13 and each P3
+  note, round 2's findings 1 to 12, round 3's findings 1 to 10, round 4's findings 1 to 10,
+  round 5's findings 1 to 8 and round 6's findings 1 to 5 and P3 notes, the
   requirement that answers it and the test row above that holds it, or "stated, not tested" with
-  where it is stated (review-gate.md "Round 1 findings and answers" to "Round 5 findings and
+  where it is stated (review-gate.md "Round 1 findings and answers" to "Round 6 findings and
   answers" are the source). Round 4's P3 9 and round 5's P3 6 are
   "stated, not tested": FR-012's list of the configuration Low subcommands write, called the writes
   found rather than complete, `worktree add`'s copy of `config.worktree` and a submodule `mv`'s
