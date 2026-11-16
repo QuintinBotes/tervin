@@ -288,9 +288,12 @@ protects.
     refused by FR-005
     first, `set -a; : "$[n]"; git push origin`, `(( n )); git push origin`, `[[ n -eq 1 ]] && git status`,
     `a[n]=1; git status`, `(cd sub && git status)`, `{ git status; }`, `f() { :; }; git status`.
-    Round 4 finding 7's `GIT_AUTHOR_DATE=n; git push origin` is Low by D34, and the test's comment
-    says so, names the state (an attribute given before the line) that D34 excepts, and says that
-    a line giving that attribute asks on every line since D36 (T029).
+    Round 4 finding 7's state, on a Low git command that is not a push: `GIT_AUTHOR_DATE=n; git status`
+    is Low by D34, and the test's comment says so, names the state (an attribute given before the
+    line) that D34 excepts, and says that a line giving that attribute asks on every line since D36
+    (T029). Round 4's own line, `GIT_AUTHOR_DATE=n; git push origin`, asks with every push (D38;
+    `no_push_is_low` holds it): D34 excepts state from before the line and lowers no push, which
+    revision 8 left this row saying the other way (round 6 finding 3).
     Low: `cd /work/repo && git status`, `cd - && git status`, `npm test && git add -A && git commit -m 'fix'`,
     `git log --oneline | head -5`, `echo done; git status`, `pwd && git status`, `true && git status`,
     `GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`, `GIT_PAGER=cat; git log`,
@@ -387,7 +390,8 @@ protects.
     `git push origin HEAD:refs/archive/release`, `git push origin HEAD:topic`,
     `git push -u origin HEAD:feature`, `git push origin main:refs/heads/topic`,
     `git push origin refs/heads/main`, `git push origin tag v1`, `git push origin main`,
-    `git push -u origin feature/login` and `git push origin archive/release` each ask at High with
+    `git push -u origin feature/login`, `git push origin archive/release` and
+    `GIT_AUTHOR_DATE=n; git push origin` (round 4 finding 7's line, round 6 finding 3) each ask at High with
     "Tervin did not read the refs this push changes on a remote it cannot read." and no deletion or
     force finding; `git push origin :main`, `git push --force origin main` and
     `git push origin +HEAD` keep their findings, Critical. Its comment names D38 and the test
