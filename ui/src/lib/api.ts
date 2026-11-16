@@ -3651,9 +3651,10 @@ export interface NotebookRunRef {
  * What a run reference resolves to now.
  *
  * `block` is the Block speaking: every field on it came out of this machine's history.
- * `unresolved` is the *file* speaking, and it is deliberately not called "aged out" —
- * retention is one reason an id resolves to nothing and a reference that arrived with a
- * pull from another machine is another, and Tervin cannot tell them apart.
+ * `unresolved` is the *file* speaking, and it is deliberately not called "aged out":
+ * retention never prunes a Block, and an id resolves to nothing when the reference arrived
+ * with a pull from another machine, when this database was replaced or when the Block's
+ * write failed, which Tervin cannot tell apart.
  */
 export type NotebookRunEvidence =
   | {
