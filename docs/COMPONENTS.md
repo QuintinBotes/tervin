@@ -144,7 +144,8 @@ wrap; the diff scrolls sideways inside its own box above a 560px floor.
 | `History.tsx`, `Runs.tsx`, `Decisions.tsx` | History's frame, its Runs view and its Decisions view | `surfaces/history/`, `surfaces/runs/`, `surfaces/ledger/` |
 | `Diagnostics.tsx` | who holds the panes, the file index, the tool versions and the background work | `surfaces/diagnostics/` |
 | `Settings.tsx` | the one scrolling page: a 720px column of sections and rows | `surfaces/settings/` |
-| `Graph.tsx` | the orchestration graph; an edge is drawn only where the runtime reported one | `graph.dom.test.tsx`, `graph-layout.test.ts` |
+| `Graph.tsx` | the orchestration graph; an edge is drawn only where the runtime reported one. Its code view (spec 053) draws packages and directories instead: never in an agent's state, a Thread count as words beside a node, an edge's words in its title, and a file as a picture rather than a control | `graph.dom.test.tsx`, `graph-layout.test.ts` |
+| `CodeMap.tsx` | the Graph surface's Code view: each source the project's root has with what pressing it does, the read map's header (source, read time, program or file, what it cannot tell, what was not drawn), the trail into a package, and the map on `Graph.tsx` | `codemap.dom.test.tsx`, `surfaces/graph/graphsurface.dom.test.tsx`, `surfaces/graph/usecodemap.test.ts` |
 | `Timeline.tsx`, `LivePill.tsx` | every stored event on one track with a playhead, and the Live or Scrubbed word | `timeline.dom.test.tsx` |
 | `Chart.tsx` | a line or bar chart of observed values, with the unit and the range | `chart.dom.test.tsx` |
 | `Sparkline.tsx` | a series, or the sentence that says no runtime reported one | `sparkline.dom.test.tsx` |
