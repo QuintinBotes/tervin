@@ -3685,253 +3685,92 @@ mod tests {
             && expanded.segments.iter().all(|s| matches(&s.raw))
     }
 
-    /// Every string literal in `source`: the commands the crate's tests already hold,
-    /// and whatever else is quoted there, which is as good an input as any.
-    fn literals(source: &str) -> Vec<String> {
-        let chars: Vec<char> = source.chars().collect();
-        let mut out = Vec::new();
-        let mut i = 0;
-        while i < chars.len() {
-            match chars[i] {
-                '/' if chars.get(i + 1) == Some(&'/') => {
-                    i += chars[i..].iter().take_while(|&&c| c != '\n').count();
-                }
-                // `'"'` is a character, not the start of a string.
-                '\'' if chars.get(i + 2) == Some(&'\'') => i += 3,
-                '"' => {
-                    let raw = i > 0 && chars[i - 1] == 'r';
-                    let mut text = String::new();
-                    i += 1;
-                    while i < chars.len() && chars[i] != '"' {
-                        match chars[i] {
-                            '\\' if !raw => {
-                                i += 1;
-                                match chars.get(i) {
-                                    Some('n') => text.push('\n'),
-                                    Some('t') => text.push('\t'),
-                                    Some('0') => text.push('\0'),
-                                    // A continued line drops the newline and the indent.
-                                    Some('\n') => {
-                                        i += chars[i + 1..]
-                                            .iter()
-                                            .take_while(|c| c.is_whitespace())
-                                            .count();
-                                    }
-                                    Some(&c) => text.push(c),
-                                    None => {}
-                                }
-                            }
-                            c => text.push(c),
-                        }
-                        i += 1;
-                    }
-                    out.push(text);
-                    i += 1;
-                }
-                _ => i += 1,
+    /// One fixture line per corpus line: `\`, tab, newline, carriage return and NUL
+    /// escaped, so a line holding any of them stays one line of text. NUL is escaped
+    /// beside the three spec 054's T005 names because a NUL makes the file binary to
+    /// `git` and `grep` (CLAUDE.md), and the corpus holds one (`\0` in a test literal).
+    fn escape_fixture_line(line: &str) -> String {
+        let mut out = String::with_capacity(line.len());
+        for c in line.chars() {
+            match c {
+                '\\' => out.push_str("\\\\"),
+                '\t' => out.push_str("\\t"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\0' => out.push_str("\\0"),
+                c => out.push(c),
             }
         }
         out
     }
 
-    /// A fixed-seed generator, so a failure names a line that fails again.
-    struct Lcg(u64);
-    impl Lcg {
-        fn next(&mut self, n: usize) -> usize {
-            self.0 = self
-                .0
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            (self.0 >> 33) as usize % n
+    fn unescape_fixture_line(line: &str) -> String {
+        let mut out = String::with_capacity(line.len());
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c != '\\' {
+                out.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('\\') => out.push('\\'),
+                Some('t') => out.push('\t'),
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('0') => out.push('\0'),
+                other => panic!("`\\{other:?}` is no escape the fixture writes"),
+            }
         }
-        fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
-            from[self.next(from.len())]
-        }
+        out
     }
 
-    fn generated_line(rng: &mut Lcg) -> String {
-        const PREFIXES: [&str; 7] = [
-            "",
-            "",
-            "FOO=1 ",
-            "NODE_ENV=production ",
-            "</dev/null ",
-            "2>&1 ",
-            "x=--force; ",
-        ];
-        const WRAPPERS: [&str; 12] = [
-            "",
-            "",
-            "",
-            "sudo ",
-            "env ",
-            "nohup ",
-            "timeout 5 ",
-            "command ",
-            "exec ",
-            "xargs ",
-            "time ",
-            "nice -n 5 ",
-        ];
-        const PROGRAMS: [&str; 24] = [
-            "git",
-            "git",
-            "git",
-            "rm",
-            "/bin/rm",
-            "RM",
-            "find .",
-            "curl",
-            "psql",
-            "kubectl",
-            "terraform",
-            "npm",
-            "docker",
-            "chmod",
-            "dd",
-            "awk",
-            "kill",
-            "redis-cli",
-            "cat",
-            "echo",
-            "ls",
-            "$cmd",
-            "gh",
-            "scp",
-        ];
-        const GIT_OPTIONS: [&str; 10] = [
-            "",
-            "",
-            "-C repo ",
-            "-C rebase ",
-            "-c core.editor=vim ",
-            "--git-dir .git ",
-            "-c alias.x='!rm -rf ~' ",
-            "--no-pager ",
-            "-p ",
-            "-c user.name=x ",
-        ];
-        const GIT_SUBCOMMANDS: [&str; 16] = [
-            "push",
-            "reset",
-            "clean",
-            "rebase",
-            "checkout",
-            "branch",
-            "commit",
-            "status",
-            "log",
-            "filter-branch",
-            "switch",
-            "fetch",
-            "$sub",
-            "pu{sh,}",
-            "-c",
-            "-C",
-        ];
-        const ARGS: [&str; 52] = [
-            "-f",
-            "--force",
-            "--hard",
-            "-fdx",
-            "-rf",
-            "-i",
-            "--abort",
-            "origin",
-            "main",
-            "+main",
-            "~",
-            "/",
-            "build",
-            "$HOME",
-            "\"$x\"",
-            "--$x",
-            "'a b'",
-            "$(rm -rf ~)",
-            "\"$(rm -rf ~)\"",
-            "`id`",
-            "-c",
-            "core.editor=vim",
-            "--force-with-lease",
-            "prod",
-            "apply",
-            "destroy",
-            "-delete",
-            "-exec rm {} +",
-            "of=/dev/disk0",
-            "777",
-            "/etc/hosts",
-            "~/.ssh/id_rsa",
-            "'DROP TABLE x'",
-            "-9",
-            "publish",
-            "release",
-            "--context",
-            "-m",
-            "\"fix; really\"",
-            "> out",
-            "| sh",
-            "| bash",
-            "&& rm -rf ~",
-            "|| true",
-            "; ls",
-            "(",
-            ")",
-            "$'\\x41'",
-            "-e",
-            "'BEGIN { system(\"id\") }'",
-            "{-rf,}",
-            "\\",
-        ];
-        const JOINS: [&str; 5] = [" && ", "; ", " | ", " || ", "\n"];
+    /// The lines the floor's two assertions range over, frozen by spec 054's T005 so
+    /// that editing the files they were first read from cannot change them. Written once
+    /// at the merge of `v3-p4-models` into spec 054's branch: every string literal in
+    /// `classify.rs`, `explain.rs`, `policy.rs`, `blast.rs` and `tests/program_rules.rs`,
+    /// then 20,000 lines from a fixed-seed generator (`0x0c1a_352a`) that joined
+    /// prefixes, wrappers, programs, git's options and subcommands and dangerous
+    /// arguments; the commit that adds the fixture names the tree it was read from.
+    fn corpus() -> Vec<String> {
+        include_str!("../tests/fixtures/054/corpus.txt")
+            .lines()
+            .map(unescape_fixture_line)
+            .collect()
+    }
 
-        let mut line = String::new();
-        for n in 0..=rng.next(3) {
-            if n > 0 {
-                line.push_str(rng.pick(&JOINS));
+    /// Lines later tasks add beside the frozen corpus; never written into it.
+    fn added_cases() -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Spec 054's baseline (FR-024): the level the classifier merged on `v3-p4-models`
+    /// gives every corpus line that runs git, run once before the reading changed.
+    #[test]
+    #[ignore = "records spec 054's baseline once; set TERVIN_054_RECORD to the output path"]
+    fn record_the_merged_level_of_every_corpus_line_that_runs_git() {
+        use std::io::Write;
+        let Ok(path) = std::env::var("TERVIN_054_RECORD") else {
+            return;
+        };
+        let mut seen = HashSet::new();
+        let mut out = std::fs::File::create(path).expect("the record path is writable");
+        for line in corpus() {
+            let runs_git = expand_line(&line).segments.iter().any(|s| s.program == "git");
+            if runs_git && seen.insert(line.clone()) {
+                let level = classify(&line, "/Users/dev/proj").level;
+                writeln!(out, "{}\t{level:?}", escape_fixture_line(&line))
+                    .expect("the record is written");
             }
-            let mut segment = String::from(rng.pick(&PREFIXES));
-            segment.push_str(rng.pick(&WRAPPERS));
-            let program = rng.pick(&PROGRAMS);
-            segment.push_str(program);
-            if program == "git" {
-                segment.push(' ');
-                segment.push_str(rng.pick(&GIT_OPTIONS));
-                segment.push_str(rng.pick(&GIT_SUBCOMMANDS));
-            }
-            for _ in 0..rng.next(5) {
-                segment.push(' ');
-                segment.push_str(rng.pick(&ARGS));
-            }
-            match rng.next(8) {
-                0 => segment = format!("bash -c '{}'", segment.replace('\'', "'\\''")),
-                1 => segment = format!("echo $({segment})"),
-                2 => segment = format!("({segment})"),
-                3 => segment = format!("eval \"{}\"", segment.replace('"', "\\\"")),
-                _ => {}
-            }
-            line.push_str(&segment);
         }
-        line
     }
 
     #[test]
     fn no_line_is_rated_below_the_reading_at_c1a352a() {
-        let mut corpus: Vec<String> = [
-            include_str!("classify.rs"),
-            include_str!("explain.rs"),
-            include_str!("policy.rs"),
-            include_str!("blast.rs"),
-            include_str!("../tests/program_rules.rs"),
-        ]
-        .into_iter()
-        .flat_map(literals)
-        .collect();
-        let from_tests = corpus.len();
-        // A broken extraction would pass every line it did not find.
-        assert!(from_tests > 1_000, "only {from_tests} literals were read");
-        let mut rng = Lcg(0x0c1a_352a);
-        corpus.extend((0..20_000).map(|_| generated_line(&mut rng)));
+        let mut corpus = corpus();
+        let from_fixture = corpus.len();
+        // A broken fixture would pass every line it did not hold.
+        assert!(from_fixture > 20_000, "only {from_fixture} lines were read");
+        corpus.extend(added_cases());
 
         let cwd = "/Users/dev/proj";
         let mut raised = 0;
@@ -3979,7 +3818,7 @@ mod tests {
         );
         // The cost the floor carries, printed so it can be read with `--nocapture`.
         eprintln!(
-            "{} lines ({from_tests} from the tests); the old reading raised {raised}; \
+            "{} lines ({from_fixture} from the frozen corpus); the old reading raised {raised}; \
              {covering} allow rules that cover their line now",
             corpus.len()
         );

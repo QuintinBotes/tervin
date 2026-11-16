@@ -211,7 +211,7 @@ protects.
   (read 2026-11-16: `tervin-app/src/commands.rs`, `agent-runtime` `claude/mod.rs`, `claude/normalize.rs`,
   `acp/mod.rs`, `acp/normalize.rs`, `codex/app_server.rs`, and `agent-runtime/tests/acp_session.rs`)
   with where its directory comes from, which is what T027 decides on. No code change.
-- [ ] T005 [REVIEW] In `classify.rs`'s tests, extract `corpus()` from
+- [x] T005 [REVIEW] In `classify.rs`'s tests, extract `corpus()` from
   `no_line_is_rated_below_the_reading_at_c1a352a` without changing what it returns, write its lines
   once to `crates/rules-engine/tests/fixtures/054/corpus.txt` (`\`, tab and newline escaped), and
   make `corpus()` read that fixture from then on; add `added_cases()` beside it, empty now, which
@@ -222,6 +222,14 @@ protects.
   change to the crate** and commit the two fixtures with the commit hash they were recorded at in the
   commit message. The floor test must pass unchanged in the same commit, over 22,122 lines read from
   the fixture.
+  - **Done 2026-11-16** at the crate as merged in `dea9f738` (unchanged at `59a006f4`). The corpus is
+    **22,214 lines**, not 22,122: the merge brought spec 003's `classify_subject` and its tests into
+    `classify.rs`, whose literals the corpus reads, and the fixture was written from that file as
+    committed (read with `git show`, since the extraction itself edits the file). NUL and carriage
+    return are escaped beside `\`, tab and newline, because the corpus holds a `\0` literal and a
+    NUL would make the fixture binary to `git` and `grep` (CLAUDE.md). The levels fixture holds
+    4,961 distinct lines that run git: 771 Low, 38 Moderate, 1,882 High, 2,270 Critical. Both floor
+    assertions pass over the fixture; the old reading raised 79 lines.
 - [ ] T006 [P] [REVIEW] Write `crates/rules-engine/tests/fixtures/054/ordinary-git.txt`: at least 80
   ordinary git lines, one per row as `<level>\t<line>`, including every row of spec.md's "Ordinary
   lines" table and the shapes agents use (`git -C <dir> …`, `git log --format=…`, `git push -u origin
