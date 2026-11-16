@@ -61,7 +61,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 **Acceptance Scenarios**:
 
 1. **Given** the arbiter returns `Unanswered` for `fs/write_text_file` or `terminal/create`, **Then** the agent is told it was not answered, nothing is written or spawned, and the audit row says unanswered, not approved.
-2. **Given** "edit and run" on an agent's held request (`commands.rs:3029-3031`, the `ReEvaluate` arm of `resolve_request`), **Then** the held request is released as denied with "edited and re-run by the user" rather than left waiting forever.
+2. **Given** "edit and run" on an agent's held request (`commands.rs:3029-3031`, the `ReEvaluate` arm of `resolve_request`), **Then** the held request is released as denied with "Original request denied because the user edited the command." rather than left waiting forever, the audit records `denied` for the original, and the approval sheet says the original was denied and that the edited command was not run or sent to the agent. Only a workflow or notebook step re-checks an edited line; nothing re-gates or runs an agent's. *Amended after review round 1 (plan.md part 1): the first wording, "edited and re-run by the user", claimed a run that does not happen.*
 
 ### User Story 5 - An approval covers what was looked at (Priority: P2)
 
@@ -173,7 +173,7 @@ lists every commit; this is the summary.
 | US2.1 to US2.3 | Landed (`5a8bd6d` and the answers to rounds 3 to 6); GO in round 7 (`d6a043a`). The spec save is a fourth save the rounds did not cover; it is T034, under review |
 | US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
 | US4.1 | Landed (`d9d6ec7`) |
-| US4.2 | Under review: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run.txt` |
+| US4.2 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round2.txt` |
 | US5 | Under review: `…-review-brief-approvals.txt`, three parts |
 | US6.1 | Landed (`b76503c`) |
 | US6.2, US6.3 | Under review: `…-review-brief-mcp-server.txt` |

@@ -177,7 +177,7 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US2 write paths | owner's review R1 | Same review; round 2 left two P1 open | T027, T028 | Landed; GO in round 7 |
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
-| US4.2 | 1 | Releases a held approval and writes an audit row | T042 | brief `edit-and-run` |
+| US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Round 1 NO-GO; amended as worded; brief `edit-and-run-round2` |
 | US5.1 | 1 | `Grant` and `find_grant` | T046 | brief `approvals`, part A |
 | US5.2 | 2 | What verification may say about the chain's head | T050 | brief `approvals`, part B |
 | US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | brief `approvals`, part C |
@@ -360,18 +360,71 @@ that ends GO or NO-GO for starting code; the coordinating session runs it and re
 beside it. Failing tests for a part are written only after its GO, so the suite stays green
 between the review and the code. Lines are `e5e12e4`'s.
 
-### 1. edit-and-run: "Edit and run" releases the request it replaced (US4.2; T042 to T045)
+### 1. edit-and-run: "Edit and run" settles the request it replaced (US4.2; T042 to T045, T110)
 
-**What changes.** In `resolve_request` (`crates/tervin-app/src/commands.rs:2953`), the
-`ReEvaluate` arm (`:3029-3031`) appends one audit row for the original action in the `Denied`
-arm's shape (`:3009-3027`) with the reason "edited and re-run by the user", and releases the hold
-as `HeldAnswer::Denied` with that reason. The renderer's answer (`re_evaluate` and the edited
-command) and the re-evaluation of the edited text are unchanged. The agent is told the reason and
-not the edited text, which is the person's and was not attached. The comments that say
-`ReEvaluate` wakes nothing on purpose (`:2943-2945`, `:3001-3005`, `:3083`) are rewritten.
-**What does not.** `once_only` requests still refuse an edit (`policy.rs:835-852`); `policy.rs`
-is untouched. **Tests.** T043's three, in `state.rs`'s `mod tests`, against a real `RulesEngine`,
-real `Holds` and a real SQLite file. **Open.** Whether the audit word is "denied" or a new one.
+*Round 1 NO-GO (`reviews/edit-and-run-review-round1.md`): two P2, two P3. Amended as worded;
+nothing deferred. Round 2: `2026-11-16-037-review-brief-edit-and-run-round2.txt`.*
+
+**What the edit does today, read again after round 1.** The host answers an edit with
+`{ result: "re_evaluate", command }` and nothing else (`commands.rs:3029-3031`). The renderer
+publishes that answer and refreshes the pending list (`store.ts:7091-7105`); it neither evaluates
+nor submits the edited text. Only the step runner consumes `re_evaluate`, for its own request ids,
+and puts the edited line back through Tervin Rules, which can refuse it (`steprunner.ts:1056`,
+`:1025`, `:1137`). So an edited *step* is re-gated and may run; an edited *agent* request is
+re-gated by nothing and run by nothing, and the agent waits on a request no longer in the pending
+set. Codex and Muse requests are `once_only`, which refuses an edit before anything is removed
+(`policy.rs:699-705`, `:835-852`), so the agents this reaches are Claude Code and ACP agents.
+
+**What changes, host.** In `resolve_request` (`crates/tervin-app/src/commands.rs:2953`), the
+`ReEvaluate` arm (`:3029-3031`) appends one audit row for the original action in the `Denied` arm's
+shape (`:3009-3027`: actor `user`, `decided`, outcome `denied`) and releases the hold as
+`HeldAnswer::Denied` with the same reason. The reason claims only what the arm has decided:
+**"Original request denied because the user edited the command."** It names no re-evaluation and no
+run, because neither has happened when the arm returns and for an agent neither happens at all (round
+1, P2-1). The wire answer stays `{ "result": "re_evaluate", "command": <edited text> }`, the outcome
+word stays `denied` (round 1 judged it right: a new word would read as unknown to the audit-to-gate
+parser, `store.rs:2676`, and to `ledger.rs:165`), and the edited text is never put in what the agent
+receives: it is the person's own text and was not attached. The doc comments that say `ReEvaluate`
+wakes nothing on purpose (`:2943-2945`, `:3001-3005`, `:3083`) are rewritten to say the original is
+settled as denied and that re-gating the edit is the step runner's alone.
+
+**What changes, renderer (round 1, P2-2).** The sheet reads `re_evaluate` through `NOT_CONFIRMED`
+(`ApprovalSheet.tsx:59-65`, `:164-167`), whose sentence says nothing was decided about the original
+and the agent is still waiting (`strings.ts:657-658`). After this change both claims are false, and
+the sheet can stay on screen holding the old request when the refresh after the answer fails
+(`refreshApprovals` keeps the old list, `store.ts:7074-7087`). So `re_evaluate` leaves
+`NOT_CONFIRMED`, and the sheet answers it with a settled sentence chosen by the request's
+`thread_id`, which only an agent's request carries (`policy.rs:240-254`):
+- an agent's request: "The original request was denied. The edited command was not run, and it was
+  not sent to the agent."
+- any other request: "The original request was denied. If a workflow, notebook or trigger is
+  running this step, it re-checks the edited line against Tervin Rules before anything runs;
+  nothing else runs it." (A trigger reaches the same step runner, `startStepRun` with `trigger`
+  set, ARCHITECTURE.md "The third unattended route is a person".)
+
+Neither sentence says the agent was told: a hook that already timed out was answered `unanswered`
+before the edit, and a release proves no receipt (round 1, remaining answers). The button's
+tooltip (`approval.edit.why`, `strings.ts:706-707`), which today says the edited line "is re-checked
+against Tervin Rules" for every request, says the same split before the press. The edit box is
+cleared on `re_evaluate`, because the request it belonged to is settled. Both sentences stay true
+when the refresh fails, which is the input round 1 named.
+
+**What the agent receives depends on its adapter (round 1, P3-3)**, and `docs/AGENTS.md` (T045) says
+so per adapter rather than once: a Claude Code hook is answered `deny` with the reason
+(`claude/hooks.rs:512`); an ACP `session/request_permission` is answered with a reject option, or
+a cancellation, and no reason (`acp/mod.rs:1685-1700`); an ACP `fs/write_text_file` or
+`terminal/create` refusal carries the reason (`acp/mod.rs:1973`, `:2080`). The receiver test in
+T043 proves delivery to the arbiter's hold, not over any agent's protocol, and is named for that.
+
+**What does not change.** `once_only` still refuses an edit (`policy.rs:699-705`); `policy.rs` is
+untouched; the step runner's loop is untouched. A held request the person denies writes no refusal
+Run (`state.rs:2749` returns `ArbiterDecision::Deny` without `record_refusal`); that is true of every
+human denial today, is not this story's, and goes to T108 (round 1, remaining answers).
+
+**Tests.** T043's three in `state.rs`'s `mod tests` against a real `RulesEngine`, real `Holds` and a
+real SQLite file; the integration test that pins today's behaviour is rewritten in the same commit
+(round 1, P3-4: `approval_decision_path.rs:443-479` asserts no decision row for the original); and
+T110's DOM tests for the sheet's two sentences, one of them after a failed refresh.
 
 ### 2. approvals: an approval covers what was looked at (US5.1, US5.2, US5.3; T046, T048 to T050, T052 to T057)
 
