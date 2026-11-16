@@ -59,10 +59,19 @@ protects.
   - **Decided 2026-11-16 by the coordinating session after round 3**, which holds the architecture
     and security decisions (`CLAUDE.md`), not put to the owner: D24 plain literal words only
     (FR-005); D25 everyday options only (FR-004, FR-019, FR-020); D26 every `git config` write asks;
-    D27 every saving `git stash` asks. **Asked of the coordinating session, not yet answered:**
-    whether D24 reaches every word and segment on the line, as FR-009 reads it, and whether D19's
-    proposed fourth reading (the shell's state before the line is the person's) holds. The tasks
-    build both as written until answered.
+    D27 every saving `git stash` asks. **Asked of the coordinating session after round 3:** whether
+    D24 reaches every word and segment on the line, as FR-009 reads it; not answered in so many
+    words, and D34's recorded reason rests on it. The tasks build it as written.
+  - **Decided 2026-11-16 by the coordinating session after round 4**, not put to the owner: D28
+    `printf` leaves FR-009's list (T007, T012); D29 an unquoted `=` only directly after an option's
+    name, and, as revision 5 reads it, in an assignment and in `-c`'s value (T007, T011); D30
+    formats, date formats and sort keys Low only by name (T003, T007, T013); D31 the inert tables
+    narrowed to what cannot turn on signing, verification or a program (T007, T013); D32 `AUTO_MERGE`
+    read into D23's list, the coordinating session's reading and not a new owner decision (T008,
+    T017); D33 a push refspec Low only as `HEAD` or a plain branch name alone (T008, T013); D34 D19's
+    fourth reading confirmed (T017). **Put back to the coordinating session by revision 5:** how
+    far D34's reason reaches on a line with no git, D33's residual, and revision 5's reading of D29
+    (spec.md, review-gate.md "Decisions recorded").
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
     directly): D19's three readings. Configuration and what it runs are the owner's, as hooks are,
     which makes outcomes 1 to 3 conditional on configuration (FR-027's wording says so, T017);
@@ -90,10 +99,14 @@ protects.
     `docs/superpowers/plans/2026-11-16-054-review-round3.md`: NO-GO on six P2 findings and four P3
     notes, each answered in review-gate.md "Round 3 findings and answers" by revision 4, which
     shrinks the Low surface (D24 to D27) rather than adding cases.
-  - [ ] Round 4: the owner runs
-    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round4.txt`
+  - [x] Round 4: run 2026-11-16 against `cdf7864`, recorded unedited in
+    `docs/superpowers/plans/2026-11-16-054-review-round4.md`: NO-GO on seven P2 findings and three P3
+    notes, each answered in review-gate.md "Round 4 findings and answers" by revision 5, which takes
+    each form off the Low surface (D28 to D33) or rests it on D34.
+  - [ ] Round 5: the owner runs
+    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round5.txt`
     against this branch and records the answer unedited as
-    `docs/superpowers/plans/2026-11-1X-054-review-round4.md`; each finding gets a disposition in
+    `docs/superpowers/plans/2026-11-1X-054-review-round5.md`; each finding gets a disposition in
     review-gate.md. A new P1 or P2 stops every `[REVIEW]` task until the documents are revised and
     reviewed again.
 
@@ -122,7 +135,15 @@ protects.
   The same script writes `fixtures/shells/zsh-5.9.txt` and `fixtures/shells/bash-3.2.57.txt`, the
   builtins and reserved words FR-009 reads (plan.md Design 6), and `fixtures/git-2.54.0/provenance.txt`,
   the tag's commit and the blob hash at the tag of every git source file spec.md and research.md
-  cite (round 3 P3 7). Record in this task the git version and date of the capture.
+  cite (round 3 P3 7), `abspath.c`, `branch.c`, `builtin/branch.c`, `builtin/commit.c`,
+  `builtin/fetch.c`, `builtin/receive-pack.c`, `builtin/reset.c`, `column.c`, `commit-reach.c`,
+  `editor.c`, `pager.c`, `pretty.c`, `ref-filter.c`, `refs/files-backend.c`,
+  `refs/reftable-backend.c`, `remote.c`, `sequencer.c`, `Documentation/git-push.adoc` and
+  `Documentation/config/pretty.adoc` among them (R20). Write `fixtures/git-2.54.0/named-values.txt`:
+  the built-in pretty names from `pretty.c`'s `builtin_formats`, the date names from `date.c`'s
+  `parse_date_format`, and the ref-filter atoms from `ref-filter.c`'s `valid_atom`, each marked as
+  on D30's lists or not, so a test can hold that every listed name is one git defines (round 4
+  finding 3). Record in this task the git version and date of the capture.
 - [ ] T004 [P] Find every test outside `crates/rules-engine` that asserts the level, tier, reason or
   Guided sentence of a line running git (`crates/tervin-app/tests`, `crates/tervin-app/src`,
   `ui/src`, `tests/e2e`), and list each here with the level it asserts and the level the tables give
@@ -145,6 +166,8 @@ protects.
   ordinary git lines, one per row as `<level>\t<line>`, including every row of spec.md's "Ordinary
   lines" table and the shapes agents use (`git -C <dir> …`, `git log --format=…`, `git push -u origin
   HEAD`, `git worktree add`, `git tag`, `git config user.email`, `git stash`, `git stash push -- src`,
+  `git log --format=%h -1` and `git for-each-ref --format='%(refname:short)'` (both High since D30),
+  `git push origin HEAD:topic` (High since D33), `git branch --sort=-committerdate`,
   `git rebase --continue`, `git checkout -`, `git rm --cached x`), each with the level the tables give
   it, the floor included (`git clean -n -fdx` is High, decided by the floor). Add
   `the_ordinary_git_lines_rate_as_the_fixture_says`. It fails now on the rows the tables move;
@@ -193,17 +216,32 @@ protects.
     `git commit -m 'it''s'`, `git add café`. A destructive form keeps its finding beside the
     not-read reason: `git push --force "$r" main` is Critical. Low: `git commit -m 'use ${(e)x}'`,
     `git commit -m "fix the gate"`, `git reset --soft 'HEAD~1'`, `git stash apply 1`,
-    `git add src/a.ts`, `git log --format=%h -1`, `git -c user.name=x commit -m x`,
-    `git push origin main:refs/heads/topic`.
+    `git add src/a.ts`, `git log --format=oneline -1`, `git -c user.name=x commit -m x`,
+    `git commit --author='A <a@b.c>' -m x`, `git branch --set-upstream-to=origin/main`.
+    Revision 4's Low rows `git log --format=%h -1` (D30) and `git push origin main:refs/heads/topic`
+    (D33) ask now and move to their own tests below.
+  - `an_equals_sign_is_plain_only_after_an_option_name_an_assignment_or_a_config_key` (FR-005, D29;
+    round 4 finding 2), each asking with FR-005's reason: `""=git stash clear; git status`,
+    `""=git checkout -- f; git status`, `git commit --message=""=ls`, `git add ''=ls`,
+    `git add "a"=ls` (the `=` after a closing quote), `git add a=b`, `git log --grep=a=b`,
+    `env GIT_PAGER=cat git log`, `GIT_AUTHOR_NAME=""=ls git commit -m x`, `git -c 'user.name'=x status`.
+    Low: `git commit --author=x -m y`, `git commit -mfix=1`, `git -c core.abbrev=12 log`,
+    `git -ccore.abbrev=12 log`, `GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`.
   - `the_rest_of_the_line_may_not_change_the_shell_git_runs_in` (FR-009), each asking with "Tervin
     did not read what another command on this line changes in the shell that runs git.":
     `set -a; let n; git push origin` (round 3 finding 2 with no `$`, R19),
     `set -a; typeset -i x; x=n; git push origin`, `set -e; git pull`, `test -f x && git add x`,
     `export FOO=1; git push`, `source .env && git push`, `eval 'git status'`, `alias g=git; git status`,
     `setopt globsubst; git add x`, `x=1; git status`, `FOO=1 npm test && git add -A`,
-    `cd a b && git status`, `printf -v x y; git status`, `time git status`; and, refused by FR-005
+    `cd a b && git status`, `printf -v x y; git status`, round 4 finding 1's
+    `printf x%n GIT_CONFIG_COUNT; git push origin` and `printf %d GIT_CONFIG_COUNT=1; git push origin`,
+    `printf done; git status` (D28), `git status || test -f f` (the shell never reaches `test` when
+    `status` succeeds, and the line still asks: round 4's note on FR-009), `time git status`; and,
+    refused by FR-005
     first, `set -a; : "$[n]"; git push origin`, `(( n )); git push origin`, `[[ n -eq 1 ]] && git status`,
     `a[n]=1; git status`, `(cd sub && git status)`, `{ git status; }`, `f() { :; }; git status`.
+    Round 4 finding 7's `GIT_AUTHOR_DATE=n; git push origin` is Low by D34, and the test's comment
+    says so and names the state (an attribute given before the line) that D34 excepts.
     Low: `cd /work/repo && git status`, `cd - && git status`, `npm test && git add -A && git commit -m 'fix'`,
     `git log --oneline | head -5`, `echo done; git status`, `pwd && git status`, `true && git status`,
     `GIT_PAGER=cat git log`, `export GIT_PAGER=cat; git log`, `GIT_PAGER=cat; git log`,
@@ -223,6 +261,16 @@ protects.
   - `a_plain_line_splits_into_the_words_the_shells_give`, in the same file: for every corpus line
     `plain_line` accepts, `shell_words::split` gives the same words `printf '<%s>'` receives under
     `/bin/bash -c` and `/bin/zsh -f -c` (plan.md Design 1).
+  - `printf_assigns_and_the_builtins_beside_git_assign_nothing_but_the_directory`, in the same
+    file (D28; R20 as a test): with `GIT_CONFIG_COUNT=0` exported, `printf x%n GIT_CONFIG_COUNT`
+    leaves `GIT_CONFIG_COUNT=1` in `env`'s output under the three shells, and `printf %d
+    GIT_CONFIG_COUNT=1` does under zsh; `echo`, `pwd`, `true` and `false` change no variable in
+    `set`'s output, and `cd` changes `PWD` and `OLDPWD` and nothing else. It fails when a shell
+    starts assigning through one of the five, which is when FR-009's list must shrink.
+  - `an_equals_sign_reaches_the_program_unchanged_only_in_its_three_places`, in the same file (D29;
+    R20 as a test): `--author=x`, `-mfoo=bar`, `core.abbrev=12`, `-ccore.abbrev=12` reach
+    `printf '<%s>'` unchanged under zsh with no options and with `magicequalsubst`, bash and
+    `/bin/sh`, and `""=git` and `''=ls` do not under zsh, which shows the case can fail.
   - `arithmetic_evaluates_a_name_s_value_with_no_dollar_sign`, in the same file: with
     `n='GIT_CONFIG_COUNT=1'` and `set -a`, `let n`, `(( n ))`, `[[ n -eq 1 ]]`, `typeset -i x; x=n`
     and `a[n]=1` each leave `GIT_CONFIG_COUNT=1` in `env`'s output under the three shells (R19). It
@@ -241,12 +289,29 @@ protects.
   - `a_program_variable_set_through_set_a_is_read_as_the_command_it_holds`:
     `set -a; GIT_SSH_COMMAND='git -C /project reset --hard; ssh'; git fetch` is as risky as
     `git -C /project reset --hard` (round 6 finding 2).
-  - `configuration_on_the_line_is_low_only_for_an_inert_key`: `git -c core.abbrev=12 branch topic`,
-    `git -c user.name=x commit -m x` Low; `git -c push.default=matching push`,
+  - `configuration_on_the_line_is_low_only_for_an_inert_key` (D31): `git -c core.abbrev=12 branch topic`,
+    `git -c user.name=x commit -m x`, `git -c color.ui=never diff`, `git -c init.defaultBranch=main init`
+    Low; round 4 finding 4's `git -c commit.gpgsign=true commit -m x`,
+    `git -c tag.gpgsign=true tag -a v1 -m release`, `git -c log.showSignature=true log -1`, and
+    `git -c core.pager=cat log`, `git -c pager.status=true status`, `git -c column.ui=always branch`,
+    `git -c core.autocrlf=true add f`, `git -c color.diff=never diff`, `git -c advice.detachedHead=false switch x`,
+    `GIT_EDITOR=true git commit`, `GIT_SEQUENCE_EDITOR=true git status` ask;
+    `GIT_EDITOR=: git merge --continue` is Low; `git -c push.default=matching push`,
     `git -c remote.origin.mirror=true push origin`, `git -c core.pager=less log`,
     `git --config-env=user.name=N status`, `git -c user.name="$NAME" commit -m x` (FR-005) ask.
   - `a_git_command_whose_words_continue_from_its_input_asks`: `xargs git push origin`,
     `find . -name '*.orig' -exec git rm {} +`.
+  - `a_format_date_format_or_sort_key_is_low_only_by_name` (FR-019, D30; round 4 finding 3):
+    `git log --format=%GS -1`, `git log --format=%h`, `git log --pretty=format:%h`,
+    `git log --pretty=tformat:%s`, `git log --pretty=reference`, `git log --date=format:%Y`,
+    `git log --date=iso-strict`, `git for-each-ref --format='%(signature)'`,
+    `git for-each-ref --format='%(refname)'`, `git for-each-ref --sort=signature`,
+    `git for-each-ref --sort=describe`, `git branch --list --format='%(signature)'`,
+    `git tag --sort=contents` ask; `git log --format=oneline`, `git log --pretty`,
+    `git log --pretty=fuller`, `git show --format=raw HEAD`, `git log --date=relative`,
+    `git for-each-ref --sort=-committerdate refs/heads`, `git branch --sort=refname`,
+    `git tag --sort=-v:refname` are Low. A second test reads T003's `named-values.txt` and fails on
+    a listed name git does not define.
   - `git_s_own_options_are_read_exactly` (FR-004, D25): `git --exec-path=/tmp/x status`,
     `git --frobnicate status`, `git --git-dir=.git status`, `git -p log`, `git --help`,
     `git help log`, `git push --help` ask; `git --no-pager log`, `git -P log`, `git -C repo status`,
@@ -263,7 +328,25 @@ protects.
     `git push origin 0000000000000000000000000000000000000000:refs/heads/topic` and the same with 64
     `0`s equal `git push origin :topic` in level and reason; `git push origin 0"$z":topic` asks
     (FR-005); `git push origin 0000000:topic` (an abbreviation, which git resolves only to an object
-    that exists) and `git push origin main:topic` stay Low.
+    that exists) and `git push origin main:topic`, Low in revision 4, ask now with no deletion
+    finding (D33: a destination is not read).
+  - `a_push_refspec_is_low_only_as_head_or_a_plain_branch_name_alone` (FR-014, D33; round 4
+    finding 6): `git push origin HEAD:refs/archive/release`, `git push origin HEAD:topic`,
+    `git push -u origin HEAD:feature`, `git push origin main:refs/heads/topic`,
+    `git push origin refs/heads/main`, `git push origin tag v1` ask with no deletion finding;
+    `git push origin main`, `git push -u origin feature/login`, `git push -u origin HEAD`,
+    `git push origin`, `git push` stay Low. Its comment names the residual FR-014 states and the
+    test below that shows it.
+  - `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`, in the
+    real-repository file below: round 4 finding 6 and FR-014's residual as one test. A bare
+    "remote" whose `refs/archive/release` holds an annotated tag T of commit C, and a local
+    repository holding T's object and C: `git push <remote> HEAD:refs/archive/release` with `HEAD`
+    at C succeeds without a force and leaves the remote's ref at C; and, with local
+    `refs/archive/release` at C and no branch of that name, `git push <remote> archive/release` does
+    the same; and `git push <remote> refs/tags/t:refs/heads/x`, where local tag `t` is T and the
+    remote's `refs/heads/x` is C, is refused by the remote ("trying to write non-commit object"),
+    which is what makes a branch destination safe. Returns early without git 2.54.0. This is the evidence for
+    FR-014's corrected argument and for the question D33 leaves.
   - `deleting_a_local_branch_tag_or_symbolic_ref_asks`: `git branch -d merged`, `git tag -d v1`,
     `git symbolic-ref --delete refs/remotes/origin/HEAD` (round 6 finding 9; D5).
   - `pruning_refs_on_fetch_or_remote_asks`: `git remote prune origin`,
@@ -319,11 +402,19 @@ protects.
   - `ending_an_operation_in_progress_is_low_under_d23` (round 3 finding 5; D23): `git commit -m
     resolved`, `git reset`, `git merge --continue`, `git fetch origin main` Low, the test's comment
     naming the state round 3 gave for each (a commit only `CHERRY_PICK_HEAD`, `FETCH_HEAD` or a
-    saved autostash held) and D23; `git merge --quit` and `git cherry-pick --quit` ask (D25).
+    saved autostash held) and D23; round 4 finding 5's `git reset`, with a commit only `AUTO_MERGE`
+    held, is Low by D32 and its comment says so; `git merge --quit` and `git cherry-pick --quit` ask
+    (D25).
+  - `a_pathless_reset_and_a_commit_delete_auto_merge`, in the real-repository file below: round 4
+    finding 5 as a test. A commit C made with `commit-tree` and written with
+    `git update-ref AUTO_MERGE C`; after `git reset`, `git rev-parse --verify AUTO_MERGE` fails and no
+    ref or reflog names C; the same after `git commit --allow-empty -m x`. Returns early without
+    git 2.54.0. The evidence that D32 describes what git does.
   - `a_fetch_refspec_with_a_destination_asks` (round 2 finding 4, round 3 finding 3; FR-014):
     `git fetch origin refs/tags/payload:refs/archive/only`, `git fetch origin pull/1/head:pr-1`,
     `git fetch origin main:refs/remotes/origin/main`, `git fetch origin v1:refs/tags/v1`,
-    `git pull origin main:topic`, `git fetch --prefetch origin refs/heads/main:refs/remotes/origin/only`
+    `git pull origin main:topic`, `git fetch --prefetch origin refs/heads/main:refs/remotes/origin/only`,
+    and `git fetch origin tag v1` (git's spelling of `refs/tags/v1:refs/tags/v1`; round 4 P3 8)
     ask, the refspecs with "Tervin did not read where this fetch stores what it fetches.";
     `git fetch`, `git fetch origin`, `git fetch origin main`, `git fetch --all`, `git fetch --tags`
     stay Low.
@@ -528,11 +619,13 @@ belong to, and the earlier IDs are unchanged.
 - [ ] T011 [REVIEW] `git::plain_line`, run by `expand` over the line and over every text it reads as
   shell, after `message_bodies`, and `continues_from_input` set in the `xargs` and `find` arms
   (plan.md, Design 1). Tests first: `plain_line_refuses_the_first_character_off_its_list` (one row
-  per refused character and per allowed one, with the offset it reports), `the_message_mark_is_plain_only_where_message_bodies_put_it`
+  per refused character and per allowed one, with the offset it reports, and one row per `=`
+  place D29 allows and per place it refuses), `the_message_mark_is_plain_only_where_message_bodies_put_it`
   (the mark spelled by hand on a line is refused), and T007's `a_word_that_is_not_plain_…` rows pass.
   Revision 3's `WordShape` is not built.
 - [ ] T012 [REVIEW] `parse_segment` keeps an assignment-only segment; `git::line_beside_git` with
-  `SHELL_WORDS` from T003's shell fixtures; D12's check in `expand` (plan.md, Design 2). `names_written`
+  `SHELL_WORDS` from T003's shell fixtures and `cd`, `echo`, `pwd`, `true`, `false` as the only
+  builtins it lets stand (D28); D12's check in `expand` (plan.md, Design 2). `names_written`
   and `computed_here` are removed and revision 3's `environment_written` is not built. T007's
   `the_rest_of_the_line_…` and environment rows and T008's D12 rows pass.
 - [ ] T013 [REVIEW] `crates/rules-engine/src/git.rs`: the tables (FR-004, FR-019, FR-020) with a
@@ -597,8 +690,8 @@ belong to, and the earlier IDs are unchanged.
   it is only as right as the directory and environment evidence a caller passes), and D19's promise
   as D21, D22 and D23 narrowed it, with its condition on configuration, its exclusions and the
   compositional consequences round 3 named (P3 10), and the sentence about the shell's state before
-  the line only if the coordinating session has confirmed D19's fourth reading, in spec.md
-  FR-027's wording, which the owner reads and may correct before it is committed. Find where the
+  the line, which rests on D34 (confirmed after round 4), in spec.md FR-027's wording, with
+  `AUTO_MERGE` in D23's list (D32), and only once D33's residual is closed (spec.md FR-027's note), which the owner reads and may correct before it is committed. Find where the
   interface shows a git line's Low verdict (candidates seen: `ContextInspector.tsx`,
   `ThreadPanel.tsx`), name it here, and add the one sentence stating the exclusions there, in the
   owner's wording; if no surface shows a Low verdict for a git line, say so
@@ -610,11 +703,12 @@ belong to, and the earlier IDs are unchanged.
   owner before merge. If the 4 MiB lookup measures above 10 ms, FR-030's 100 ms time limit is
   revisited before merge; record whether a caller in the gate's path can start a second lookup
   while a first is blocked (plan.md Risks).
-- [ ] T028 Rounds 1, 2 and 3's answers, one row each: for round 1's findings 1 to 13 and each P3
-  note, round 2's findings 1 to 12 and round 3's findings 1 to 10, the requirement that answers it
-  and the test row above that holds it, or "stated, not tested" with where it is stated
-  (review-gate.md "Round 1 findings and answers", "Round 2 findings and answers" and "Round 3
-  findings and answers" are the source). For every git citation it names, the blob hash at the tag
+- [ ] T028 Rounds 1 to 4's answers, one row each: for round 1's findings 1 to 13 and each P3
+  note, round 2's findings 1 to 12, round 3's findings 1 to 10 and round 4's findings 1 to 10, the
+  requirement that answers it and the test row above that holds it, or "stated, not tested" with
+  where it is stated (review-gate.md "Round 1 findings and answers" to "Round 4 findings and
+  answers" are the source). Round 4's P3 9 is "stated, not tested": FR-012's list of the
+  configuration Low subcommands write, and FR-020's `branch -m` entry. For every git citation it names, the blob hash at the tag
   from T003's `provenance.txt` (round 3 P3 7). No code; it is checked before T020's brief is written
   (SC-009).
 

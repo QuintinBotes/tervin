@@ -140,9 +140,15 @@ pub(crate) fn plain_line(text: &str) -> Result<(), usize>;   // Err(byte offset 
 
 It walks the line's source text once, after `message_bodies` (Design 10) has rewritten a recognised
 S1 or S2 shape, with three states: unquoted, inside single quotes, inside double quotes. Unquoted,
-every character must be an ASCII letter or digit, one of `-_./:@%+,`, `=` other than as a word's
-first character or directly after `=` or `:`, a blank or newline, or part of an operator (`;`,
-`&&`, `||`, `|`, `&`, and FR-003's redirection operators with their descriptor digits). Inside
+every character must be an ASCII letter or digit, one of `-_./:@%+,`, a blank or newline, part of
+an operator (`;`, `&&`, `||`, `|`, `&`, and FR-003's redirection operators with their descriptor
+digits), or an `=` in one of FR-005's three places (D29). For the `=`, the walk keeps, per word,
+whether everything since the word began is unquoted and still matches one of three prefixes: `-`
+then option-name characters (letters, digits, `-`); a shell identifier, in a word that stands where
+the shell reads an assignment (before a command, alone, or as `export`'s operand); or a
+configuration key (a letter, then letters, digits, `.` and `-`) in the word after `-c` or the rest
+of `-c` itself, in a segment whose program is `git`. An `=` is accepted only while that holds and
+ends it, so a second `=`, an `=` after any quote, and an `=` at the start of a word all refuse. Inside
 single quotes anything but `'` is allowed, and a closing `'` directly followed by an opening `'` is
 refused (zsh's `rcquotes`). Inside double quotes `$`, `` ` ``, `\` and `!` are refused. Any other
 character, or a quote left open at the end, is a refusal. The S1 mark is the one sequence it accepts
@@ -173,8 +179,8 @@ pub(crate) fn line_beside_git(segments: &[Segment]) -> Result<(), &'static str>;
 For every segment that is not a git command it requires one of FR-009's three forms: a program that
 is in neither `SHELL_WORDS` (the union of zsh 5.9's and bash 3.2.57's builtins and reserved words,
 read from the fixture T003 captures) nor a wrapper `expand` looks through, with no assignment before
-it except an inert one; `cd` with at most one operand, `echo`, `printf` without `-v`, `pwd`, `true`
-or `false`, with no assignment; or an assignment, or `export` of one, on FR-011's inert table. A
+it except an inert one; `cd` with at most one operand, `echo`, `pwd`, `true` or `false`, with no
+assignment (`printf` left the list after round 4, D28); or an assignment, or `export` of one, on FR-011's inert table. A
 wrapper is judged by the program `expand` finds behind it. Anything else is
 `Err("Tervin did not read what another command on this line changes in the shell that runs git.")`,
 and `git::read` turns it into a not-read verdict for every git segment on the line. A function
@@ -251,7 +257,9 @@ one option: `--dry-run`, or a final status format from `--short`, `--porcelain`,
 where no format was chosen (spec.md FR-020, research R17; round 2 P3 7), so `dry_run` is a small
 function per subcommand rather than a list where git derives it. Operand rules decide forms the
 option walk cannot: the null object id as a push source (FR-014), a fetch or pull refspec with a
-destination (FR-014: not read), `checkout`'s `-` and `@{-N}` (FR-016), `rm` without `--cached`,
+destination (FR-014: not read), a push refspec that is not `HEAD` or a plain branch name alone
+(FR-014, D33), the word `tag` among fetch's or pull's operands (FR-014), `checkout`'s `-` and
+`@{-N}` (FR-016), `rm` without `--cached`,
 `remote add --mirror`'s value, a `config` operand count that makes a write (D26).
 
 The rules revision 2 adds or splits, each with its id, level and reason as spec.md FR-020 gives
@@ -267,6 +275,14 @@ off a Low table that has no finding (D25), `rev-parse --parseopt` and `--sq-quot
 `stash pop` stays Low under D21 and `drop` and `clear` keep today's finding; `add`, `restore
 --staged`, `reset <path>` and `rm --cached` stay Low under D22; `commit`, `reset`, `fetch` and
 `merge --continue` stay Low under D23.
+
+Values the walk reads by name (D30, D31): `--pretty`/`--format` against `PRETTY_NAMES`
+(`oneline`, `short`, `medium`, `full`, `fuller`, `raw`), `--date` against `DATE_NAMES` (`iso`,
+`relative`, `short`), `--sort` against `SORT_KEYS` (`refname`, `objectname`, `authordate`,
+`committerdate`, `creatordate`, `taggerdate`, `version:refname`, `v:refname`, each with an optional
+leading `-`), and `-c`'s key against `INERT_KEYS`; any other value of those options is
+`NotReadAsSafe`, whatever it holds. `Value` gains `Named(&'static [&'static str])` for them, so
+the table and not the walk holds each list.
 
 ### 4. Wiring
 
@@ -531,14 +547,25 @@ that assert a git line's level are found and listed by T004 before anything chan
   and refuses everything else, so a form nobody named is refused because nobody listed it. What it
   still rests on is that the listed characters mean nothing to a shell, observed for zsh 5.9,
   bash 3.2.57 and `/bin/sh` under the options R19 set; bash 4 and 5 were not run, and fish and
-  PowerShell are not read as shells at all.
+  PowerShell are not read as shells at all. Round 4 found that "the character before an `=`" was
+  itself a form: a quoted piece there left `=` at the word's start after quote removal. Revision 5
+  names the three places an `=` may stand instead (D29), and takes `printf` off the builtins beside
+  git (D28), for the same reason.
 - **The coordinating session does not confirm FR-009's reach.** If D24 is kept to the git command's
   words only, `set -a; let n; git push origin` and `set -a; : "$[n]"; git push origin` are Low again
   (round 3 finding 2's second input, moved off the git segment), and FR-010 needs its revision 3 scan
   back. The plan builds FR-009 as written until told otherwise.
-- **The fourth reading of D19 is not confirmed.** Then a plain line's meaning under shell state set
-  before it (a global alias, `typeset -i` on an inert name) is a finding rather than a stated limit,
-  and the only fix is not to rate any git line Low, because no line can show that state.
+- **The fourth reading of D19 is confirmed (D34), and its recorded reason reaches only part of a
+  line with no git.** The reason holds exactly where FR-009 applies; on a line that runs no git,
+  `setopt globsubst` and `typeset -i GIT_AUTHOR_DATE` are Low today (R20), so state before a Low git
+  line can come from an agent's earlier Low line. The plan builds nothing for that until the
+  coordinating session says whether D12's check should reach those builtins.
+- **D33's residual.** A plain branch name git resolves to a ref outside `refs/heads/` and
+  `refs/tags/` pushes there, where git replaces an annotated tag with its commit (FR-014). If the
+  coordinating session chooses `HEAD` alone, `PUSH`'s operand rule loses the name form; if it
+  chooses the lookup, `checkout_question` becomes a question about push sources too, and FR-029's
+  first condition and T023's rows widen with it. Both are table and operand-rule changes, not new
+  machinery.
 - **D20 declined.** No table entry changes in revision 4: every saving stash asks under D27 whatever
   D20 says. `SECURITY.md` names a change hidden by `--assume-unchanged` beside ignored files.
 - **T027 does not pass.** Then no caller has D4's evidence, `git checkout <name>` asks everywhere,
