@@ -847,6 +847,18 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
+### Muse Code is found and read, and not yet launched
+
+`agent-runtime/src/muse/` is the first half of spec 003's adapter: discovery, the version line,
+the capability declarations, and parsers for the two MSP answers a host gives before any session,
+`initialize` and `model/list`, each tested against bytes Muse Code 1.4.20 wrote to a real pipe. It
+has no `AgentRuntime` and the registry does not hold it, because the launch needs a permission
+profile only a session on the person's own configuration can name, and registration with the
+Rules arbiter waits on its review. `~/.local/bin/muse` is a launcher that runs an update check
+with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so that variable is on every spawn,
+`--version` included. A binary is taken for Muse Code only when `--version` says so, and that is a
+test of the answer, not of the path: a wrapper that passes `--version` through answers the same.
+
 ### The ACP registry is read, never installed
 
 `agent-runtime/src/acp/registry.rs` parses the ACP project's agent index, and is not
