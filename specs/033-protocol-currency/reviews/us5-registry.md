@@ -1,11 +1,12 @@
 # Review brief: the ACP registry read (spec 033 T053, gating T058 and T060)
 
-**Status: owed.** Written 2026-11-15 by the session that landed the parse (T054, T055). The adversarial
-Codex call is refused to that session; the owner runs it. Nothing below is built.
+**Status: owed.** Written 2026-11-15 by the session that landed the parse (T054, T055); corrected
+2026-11-16 against `e5e12e4`. Brief: `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt`;
+the coordinating session runs it. Nothing below is built.
 
 ## What is asked of the reviewer
 
-Break the plan below. A finding is material when it shows a way for this read to send something
+Say where the plan below falls short. A finding is material when it shows a way for this read to send something
 the user did not attach, to reach a host the user did not see named, to be triggered without the
 button, to put registry text into a profile, a command line or a pane without a person's action,
 or to make a registry entry read as something Tervin observed.
@@ -21,13 +22,16 @@ acp_registry_2026-11-15.json` (research R14). Four unit tests.
 1. **The fetch** (T058), in the same file:
    - `pub const REGISTRY_URL: &str = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";`
    - `pub async fn read_index() -> Result<RegistryRead, ReadError>` using the crate's existing
-     `reqwest` 0.12: one `GET`, no body, no credentials, no cookie store, redirects limited to the
-     same host, a timeout of 10 s (one small JSON file from a CDN; the user is waiting on a
+     `reqwest` 0.12: one `GET`, no body, no credentials, no cookie store (the crate is built without
+     reqwest's `cookies` feature, `crates/agent-runtime/Cargo.toml:37`), redirects limited to the
+     same host (set explicitly: reqwest's default policy follows up to ten, to any host), a timeout of 10 s (one small JSON file from a CDN; the user is waiting on a
      button), and a response cap (the 2026-11-15 index is 76,130 bytes; a cap of 4 MiB refuses a
      runaway body without refusing a registry fifty times larger). `RegistryRead { url, read_at,
      index }`.
    - Errors split as the contract says: unreachable (with the transport's reason) and unreadable
      (with the parse error).
+   - `read_index()` calls a private `read_index_from(url)` with `REGISTRY_URL`; the module's tests
+     call it with a loopback address of a hand-written server, and nothing else names it.
 2. **The enumeration**, same commit: a tenth `Site` in `OUTBOUND`
    (`crates/tervin-app/tests/nothing_leaves_this_machine.rs`), `path:
    "crates/agent-runtime/src/acp/registry.rs"`, `constructs: &["reqwest"]`, reaches "the ACP
@@ -42,10 +46,11 @@ acp_registry_2026-11-15.json` (research R14). Four unit tests.
 
 ## Questions the reviewer should answer
 
-- Does a `GET` to a CDN carry anything identifying beyond what any HTTPS client sends (the
-  `User-Agent` reqwest sets by default names reqwest and its version; should it be Tervin's, or
-  nothing)? Is the Cloudflare `__cf_bm` cookie the CDN sets (seen in the 2026-11-15 response
-  headers) refused by having no cookie store?
+- Does a `GET` to a CDN carry anything identifying beyond what any HTTPS client sends? reqwest
+  0.12.28's default client sends `Accept: */*` and no `User-Agent` (`src/async_impl/client.rs:286`
+  in its registry source; corrected 2026-11-16, this said the default named reqwest). Should the
+  read send Tervin's name, or nothing? The Cloudflare `__cf_bm` cookie the CDN sets (seen in the
+  2026-11-15 response headers) has nowhere to be kept, since no cookie store is compiled in.
 - Is a same-host redirect limit enough, or should the read refuse any redirect?
 - The registry is "curated" with no signature (spec Context). A picked `npx` entry fills a command
   line that downloads a package when it first runs. Is "fills the form, adds nothing, says it
