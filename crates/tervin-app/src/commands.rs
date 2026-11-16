@@ -5552,6 +5552,9 @@ pub async fn deliver_handoff(
 ) -> Result<HandoffDelivered> {
     let edited = crate::handoff_snapshots::sha256_hex(&text) != taken.snapshot().sha256;
     let built_at = taken.snapshot().built_at;
+    // Read before `spend` consumes the snapshot: the receipt's source is the host's record of
+    // where the packet was built, and nothing the window sent.
+    let from_thread = taken.snapshot().from_thread.clone();
     let tokens_estimate = text
         .chars()
         .count()
@@ -5568,6 +5571,7 @@ pub async fn deliver_handoff(
                         prompt_event_id: sent.prompt_event.clone(),
                         edited,
                         snapshot_built_at: built_at,
+                        from_thread: Some(from_thread),
                     },
                 )
                 .with_thread(to_thread.clone());

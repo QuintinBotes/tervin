@@ -559,11 +559,17 @@ pub enum EventPayload {
     /// adapter's normaliser, pane observation or transcript maps onto it. It says where the
     /// text came from and that it went, never that the agent read it. `edited` is the host's
     /// own comparison of the bytes sent with the packet it prepared.
+    ///
+    /// `from_thread` is the Thread the packet was built from, as the host's own snapshot of it
+    /// recorded, which is what lets one record name both ends of a handoff (spec 010). Absent
+    /// on a receipt stored before it was written, and never inferred for one.
     #[serde(rename = "handoff.received")]
     HandoffReceived {
         prompt_event_id: EventId,
         edited: bool,
         snapshot_built_at: Timestamp,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_thread: Option<ThreadId>,
     },
 }
 
@@ -681,6 +687,7 @@ mod tests {
             prompt_event_id: prompt.clone(),
             edited: false,
             snapshot_built_at: crate::now(),
+            from_thread: None,
         };
         let json = serde_json::to_value(&payload).unwrap();
         assert_eq!(json["type"], "handoff.received");
@@ -697,6 +704,46 @@ mod tests {
         // A receipt is a record, not news: it raises no Deck and announces no state.
         assert!(!payload.is_notable());
         assert_eq!(payload.announces_state(), None);
+    }
+
+    #[test]
+    fn a_handoff_names_the_thread_it_was_built_from() {
+        // Spec 010's handoff edge: one record that names both ends, the receipt on the
+        // receiving Thread naming the Thread the packet was built from.
+        let from = ThreadId::new();
+        let payload = EventPayload::HandoffReceived {
+            prompt_event_id: EventId::new(),
+            edited: false,
+            snapshot_built_at: crate::now(),
+            from_thread: Some(from.clone()),
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["from_thread"], serde_json::to_value(&from).unwrap());
+        let back: EventPayload = serde_json::from_value(json).unwrap();
+        assert!(matches!(
+            back,
+            EventPayload::HandoffReceived { from_thread: Some(id), .. } if id == from
+        ));
+    }
+
+    #[test]
+    fn a_receipt_stored_before_the_source_was_recorded_still_reads_and_names_none() {
+        // Exactly what a build before spec 010 T055 wrote. No source is inferred for it:
+        // the title "Handoff from ..." names a task, not a Thread.
+        let stored = r#"{"type":"handoff.received","prompt_event_id":"evt_1",
+            "edited":true,"snapshot_built_at":"2026-11-14T10:00:00Z"}"#;
+        let payload: EventPayload = serde_json::from_str(stored).unwrap();
+        assert!(matches!(
+            payload,
+            EventPayload::HandoffReceived {
+                from_thread: None,
+                edited: true,
+                ..
+            }
+        ));
+        // And a receipt with no source writes no key, so it reads the same both ways.
+        let json = serde_json::to_value(&payload).unwrap();
+        assert!(json.get("from_thread").is_none(), "{json}");
     }
 
     #[test]
