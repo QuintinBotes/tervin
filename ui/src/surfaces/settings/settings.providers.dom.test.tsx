@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import * as api from "../../lib/api";
+import { useWorkspace } from "../../lib/store";
 import { ProvidersPanel } from "./providers";
 import { SettingsSurface } from "./SettingsSurface";
 
@@ -295,5 +296,102 @@ describe("a press, and what it says afterwards", () => {
     fireEvent.click(screen.getByTestId("provider-test-anthropic-cli"));
     await waitFor(() => expect(press).toHaveBeenCalledTimes(2));
     expect(press.mock.calls[1]).toEqual(["anthropic", "cli_status"]);
+  });
+});
+
+describe("the endpoints, Look again and the Add form live under Local", () => {
+  /** One discovered row, an endpoint when `endpoint` is given. */
+  function found(id: string, endpoint?: api.EndpointObservation): api.Discovery {
+    return {
+      runtime_id: id,
+      display_name: id,
+      available: true,
+      presence: { kind: "observed" },
+      checked_at: "2026-11-16T09:41:07Z",
+      version: null,
+      path: endpoint ? "http://127.0.0.1:1234" : `/usr/local/bin/${id}`,
+      notes: [],
+      capabilities: { native_permission_bridge: { level: "unsupported", reason: "x" }, tier: "terminal" },
+      ...(endpoint ? { endpoint } : {}),
+    } as unknown as api.Discovery;
+  }
+
+  function withLocal(): api.ProvidersStatus {
+    const s = status();
+    s.rows[4] = {
+      ...s.rows[4]!,
+      runtimes: ["local-1234"],
+      endpoints: [
+        {
+          runtime_id: "local-1234",
+          name: "LM Studio",
+          address: "http://127.0.0.1:1234",
+          presence: { kind: "observed" },
+          observation: { models: 2, product: "LM Studio", unset_key_variable: null },
+        },
+      ],
+    };
+    s.discovered_at = "2026-11-16T09:41:07Z";
+    return s;
+  }
+
+  function seed() {
+    useWorkspace.setState({
+      notices: [],
+      agents: {
+        profiles: [],
+        default_profile: null,
+        launch_options: {},
+        tiers: {},
+        profiles_path: "~/.config/tervin/agents.toml",
+        mcp_path: "~/.config/tervin/mcp.json",
+      } as unknown as api.AgentsOverview,
+      agentsDiscovery: {
+        discovered: [found("claude-code"), found("local-1234", { models: 2, product: "LM Studio", unset_key_variable: null })],
+        import_candidates: [],
+      },
+    });
+    vi.spyOn(api, "providersStatus").mockResolvedValue(withLocal());
+    vi.spyOn(api, "agentsUnclassified").mockResolvedValue([]);
+    vi.spyOn(api, "eventRawPayload").mockResolvedValue(null);
+  }
+
+  async function openAgents() {
+    fireEvent.click(screen.getByTestId("settings-nav-advanced"));
+    fireEvent.click(await screen.findByTestId("settings-nav-agents"));
+    await waitFor(() => expect(document.getElementById("settings-group-body-agents")).toBeTruthy());
+    return document.getElementById("settings-group-body-agents")!;
+  }
+
+  it("an_endpoint_row_is_drawn_under_local_and_not_under_discovered_runtimes", async () => {
+    seed();
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    const local = await screen.findByTestId("provider-row-local");
+    expect(within(local).getByTestId("provider-sub").textContent).toContain(
+      "LM Studio at http://127.0.0.1:1234 answered with 2 models.",
+    );
+    const agents = await openAgents();
+    expect(within(agents).queryAllByTitle("local-1234")).toEqual([]);
+  });
+
+  it("the_add_a_model_endpoint_form_is_under_the_local_row_and_still_asks_for_a_variable_name", async () => {
+    seed();
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    const local = await screen.findByTestId("provider-row-local");
+    expect(within(local).getByText("Add a model endpoint")).toBeTruthy();
+    expect(within(local).getByLabelText(/Key variable name/)).toBeTruthy();
+    expect(local.textContent).toContain("Local row under Model providers says so and names it.");
+    const agents = await openAgents();
+    expect(within(agents).queryByText("Add a model endpoint")).toBeNull();
+    expect(within(agents).queryByTestId("agents-look-again")).toBeNull();
+  });
+
+  it("an_agent_stays_under_discovered_runtimes", async () => {
+    seed();
+    render(<SettingsSurface />);
+    const agents = await openAgents();
+    expect(within(agents).getAllByTitle("claude-code").length).toBeGreaterThan(0);
   });
 });

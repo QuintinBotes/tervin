@@ -75,7 +75,30 @@ beforeEach(() => {
   // only the second leaves the first reaching for a Tauri `invoke` that jsdom has not
   // got, and the refresh throws before it can replace anything.
   vi.spyOn(api, "agentsOverview").mockResolvedValue(overview());
+  // Look again is under Model providers' Local row since spec 009.
+  vi.spyOn(api, "providersStatus").mockResolvedValue({
+    rows: [
+      {
+        provider: "local",
+        name: "Local",
+        runtimes: ["local-1234"],
+        variable: null,
+        cli: null,
+        tests: [],
+        endpoints: [],
+      },
+    ],
+    own_configuration: [],
+    discovered_at: null,
+  });
 });
+
+/** Settings, Model providers, with the Local row drawn and Look again under it. */
+async function openProviders() {
+  render(<SettingsSurface />);
+  fireEvent.click(await screen.findByTestId("settings-nav-providers"));
+  await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
+}
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -94,10 +117,7 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    render(<SettingsSurface />);
-    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
-    fireEvent.click(await screen.findByTestId("settings-nav-agents"));
-    await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
+    await openProviders();
 
     // The seeded state, before the press, is the thing being complained about.
     expect(useWorkspace.getState().agentsDiscovery?.discovered[0]?.available).toBe(false);
@@ -120,10 +140,8 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    render(<SettingsSurface />);
-    fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
-    fireEvent.click(await screen.findByTestId("settings-nav-agents"));
-    fireEvent.click(await screen.findByTestId("agents-look-again"));
+    await openProviders();
+    fireEvent.click(screen.getByTestId("agents-look-again"));
 
     await waitFor(() => {
       const said = useWorkspace.getState().notices.at(-1) ?? "";
@@ -142,7 +160,7 @@ describe("looking for agents again", () => {
       import_candidates: [],
     } as unknown as api.AgentsDiscovery);
 
-    await openAgents();
+    await openProviders();
     fireEvent.click(screen.getByTestId("agents-look-again"));
 
     await waitFor(() => {
@@ -152,13 +170,28 @@ describe("looking for agents again", () => {
     // "Found" includes a binary located and never run, so nothing may say it answered.
     expect(useWorkspace.getState().notices.at(-1)).not.toContain("answered");
   });
+
+  it("look_again_is_reached_from_model_providers_and_asks_the_host_once", async () => {
+    const discovery = vi.spyOn(api, "agentsDiscovery").mockResolvedValue({
+      discovered: [runtime("lmstudio", true)],
+      import_candidates: [],
+    } as unknown as api.AgentsDiscovery);
+    await openProviders();
+    const local = screen.getByTestId("provider-row-local");
+    expect(local.contains(screen.getByTestId("agents-look-again"))).toBe(true);
+    const before = discovery.mock.calls.length;
+    fireEvent.click(screen.getByTestId("agents-look-again"));
+    await waitFor(() => expect(useWorkspace.getState().notices.at(-1)).toContain("Looked again"));
+    expect(discovery.mock.calls.length - before).toBe(1);
+  });
 });
 
+/** Settings, Advanced, Agents: the Discovered runtimes list, which keeps the agents. */
 async function openAgents() {
   render(<SettingsSurface />);
   fireEvent.click(await screen.findByTestId("settings-nav-advanced"));
   fireEvent.click(await screen.findByTestId("settings-nav-agents"));
-  await waitFor(() => expect(screen.getByTestId("agents-look-again")).toBeTruthy());
+  await waitFor(() => expect(document.getElementById("settings-group-body-agents")).toBeTruthy());
 }
 
 function seed(...rows: api.Discovery[]) {

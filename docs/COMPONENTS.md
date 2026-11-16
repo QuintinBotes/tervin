@@ -750,7 +750,9 @@ builds a settings section. Notifications is the half-built case and is drawn as 
 Notification Center rows the host reports are real controls, and the events-by-channel
 matrix is an `Empty` *beside* them. Model providers (spec 009, `providers.tsx`) draws one
 setting row per provider the host returns, with Glow's `Pill` in the machine register and an
-inline `Button` per test the host offers; every sentence on it is `useProviders.ts`'s.
+inline `Button` per test the host offers; every sentence on it is `useProviders.ts`'s. Look
+again and Add a model endpoint sit under its Local row with the endpoints themselves, moved
+from Advanced, Agents, whose Discovered runtimes list now keeps the agents only.
 
 **Advanced is an honest remainder rather than a category.** The keyboard, the shell hook,
 the terminal profiles' machinery, the agents, the bridge, the hosts, the Ledger's two rows,

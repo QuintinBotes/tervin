@@ -510,7 +510,7 @@ from the probe already made, with Look again and the Add form beside it.
 **Independent test**: with LM Studio serving two models and nothing on 11434, the sub reads the
 designed sentence and the pill `Partial`; stop it and press Look again: `Nothing answering`.
 
-- [ ] T018 [US3] Look again, the Add form and the endpoint rows move into the panel. Tests
+- [x] T018 [US3] Look again, the Add form and the endpoint rows move into the panel. Tests
   first: in `ui/src/surfaces/settings/settings.lookagain.dom.test.tsx`,
   `look_again_is_reached_from_model_providers_and_asks_the_host_once`; in
   `settings.providers.dom.test.tsx`,
@@ -523,6 +523,12 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
   (`agents.tsx:222-293`) to rows whose `endpoint` is absent. Strings that point a reader at "the
   row under Discovered runtimes" (`agents.tsx:1058`, `:1065`) point at the Local row. Same
   commit: `docs/COMPONENTS.md` where it places these controls.
+  - Built 2026-11-16. Tests run first against the unchanged source: six of the seven new or
+    moved ones failed, and `an_agent_stays_under_discovered_runtimes` already held. The three
+    existing Look again tests in `settings.lookagain.dom.test.tsx` now reach the control
+    through Model providers, and the rest of that file waits for the Agents group rather than
+    for Look again. The two controls are drawn inside the Local row's column with their own
+    geometry (`SettingRow`, `Group`), which the redesign will redraw.
 - [ ] T019 [US3] The Local sub carries its time. Test first, in `settings.providers.dom.test.tsx`:
   `the_local_row_is_dated_by_when_its_discovery_reached_this_window_and_a_stale_one_keeps_its_time`.
   Then stamp the arrival of each `agentsDiscovery` reply in `useProviders.ts` and draw it as

@@ -23,7 +23,6 @@ import {
   SettingRow,
   SwitchRow,
 } from "./controls";
-import { LookAgain } from "./terminal";
 import { capabilityNote, discoveryKey } from "./useSettings";
 
 /** The dot's word for a discovered row, from the pair and never from one field alone. */
@@ -53,6 +52,9 @@ export function AgentsSection() {
   // Arrives after the profiles above, and may never arrive at all. Everything read
   // from it therefore has to render sensibly while it is still null.
   const discovery = s.agentsDiscovery;
+  // A model endpoint is drawn under Model providers' Local row (spec 009); this list keeps
+  // the agents, so one probe is not reported in two places.
+  const agentRows = (discovery?.discovered ?? []).filter((d) => !d.endpoint);
 
   return (
     <div className="col" style={{ gap: "var(--sp-5)" }}>
@@ -225,20 +227,8 @@ export function AgentsSection() {
 
       <AddAcpAgent />
 
-      <AddLocalModel />
-
-      {/* **Discovery runs once, when the window opens.** `App.tsx` fires `refreshAgents`
-          during startup and nothing re-runs it, so a local endpoint started afterwards is
-          reported as "Nothing is answering" for the life of the window, which was true
-          when it was measured and stops being true without anything noticing. That is the
-          honesty rule's harder half: a stale observation reads exactly like a current one.
-          Observed with LM Studio, whose server answers `GET /v1/models` with two models
-          while this list still said nothing was there.
-
-          A control rather than a poll. Probing nine loopback ports on a timer is a
-          background network request the user did not ask for, repeated forever; this is
-          the same request, made when somebody wants the answer. */}
-      <LookAgain />
+      {/* Look again and Add a model endpoint are under Model providers' Local row since
+          spec 009, with the endpoints themselves; this list keeps the agents. */}
 
       <Group label={t("settings.label.discoveredRuntimes")} hint={t("settings.discoveredRuntimes.hint")}>
         {/* Said rather than shown as an empty list: "nothing installed" and "not
@@ -248,9 +238,9 @@ export function AgentsSection() {
             Looking for installed agents…
           </div>
         )}
-        {(discovery?.discovered ?? []).length > 0 && (
+        {agentRows.length > 0 && (
           <div className="field-list">
-            {discovery!.discovered.map((d, index) => (
+            {agentRows.map((d, index) => (
               <div key={discoveryKey(d, index)} style={{ padding: "var(--sp-2)" }}>
                 <div className="row" style={{ gap: "var(--sp-2)" }}>
                   {/* A bare coloured dot claims whatever the reader takes it to mean, so it
@@ -947,7 +937,7 @@ function UnclassifiedRow({ row }: { row: api.UnclassifiedRuntime }) {
  * cannot run a command or change a file. Presenting the two in one form would invite
  * the assumption that they are interchangeable.
  */
-function AddLocalModel() {
+export function AddLocalModel() {
   const s = useWorkspace();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -1066,14 +1056,14 @@ function AddLocalModel() {
           The clause that went explained why a variable can be unset from Tervin's side
           when the shell exported it: an app opened from Finder is given none of a login
           shell's environment. That is the whole subject of `tervin_core::binaries` and it
-          is why the row under Discovered runtimes names the variable rather than leaving
+          is why the Local row under Model providers names the variable rather than leaving
           the reader to guess, which is what this now says instead of explaining. */}
       <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>
         The name and address are written to agents.toml, with <code>/v1</code> added if
         you leave it off, so the endpoint survives a restart. The third field is the name
         of an environment variable, not a key: its value is read from the environment
         Tervin was launched in and is never written to disk. If it is not set, the
-        endpoint&rsquo;s row under Discovered runtimes says so and names it.
+        Local row under Model providers says so and names it.
       </div>
       {result && (
         <div className="meta" style={{ marginTop: "var(--sp-2)", textWrap: "pretty" }}>

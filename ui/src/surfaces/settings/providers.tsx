@@ -27,6 +27,8 @@ import {
   subFor,
   useProviders,
 } from "./useProviders";
+import { AddLocalModel } from "./agents";
+import { LookAgain } from "./terminal";
 
 export interface ProvidersPanelProps {
   status: api.ProvidersStatus;
@@ -184,6 +186,12 @@ export function ProvidersSection() {
       onTest={test}
       pending={pending}
       refusals={refusals}
+      local={
+        <>
+          <LookAgain />
+          <AddLocalModel />
+        </>
+      }
     />
   );
 }
