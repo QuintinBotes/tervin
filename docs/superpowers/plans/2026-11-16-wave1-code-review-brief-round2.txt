@@ -1,0 +1,95 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its rules: it never claims a capability it does not have (Supported
+only once observed working); nothing leaves the machine that the person did not attach; no
+third-party code runs in Tervin's process. Read CLAUDE.md and SECURITY.md first.
+
+This is round 2 of the design and correctness review of the code that builds wave 1 of
+docs/superpowers/plans/2026-11-14-road-to-standard.md (specs 007, 008 and 009). Round 1 is recorded
+in docs/superpowers/plans/2026-11-16-wave1-code-review-round1.md: NO-GO, with two P1 and four P2
+findings, each with a concrete input. This round reviews the answers: `git diff 46a9347..HEAD`, six
+commits, one per finding, each with its regression test built from round 1's input. Read
+specs/008-isolation/spec.md, plan.md, tasks.md, review-gate.md and architecture-decision.md (A1 and
+A3) for the decided designs the answers had to keep.
+
+The six answers, and where to look:
+
+1. P1, saved defaults never reached a launch. `work::launch_isolation(state, root)` is now the one
+   place `launch_preview` and `task_launch` assemble what a launch reads about docker, and it reads
+   the captured project's table from `isolation.toml`. `container_plan` no longer falls back to the
+   probe's image: only the project's own saved tag and pinned id name the image, otherwise the tier
+   says "No image set in Settings". Tests: crates/tervin-app/tests/isolation_project_state.rs,
+   `saved_defaults_are_what_a_preview_from_the_windows_state_selects_and_its_launch_runs` and
+   `another_projects_cached_image_is_never_the_one_this_project_launches`, on an `AppState`.
+2. P1, a containerised ACP agent ran `terminal/create` on the host. A session whose launch tier is
+   not Worktree advertises `terminal: false`, and `handle_terminal_create` refuses every request
+   before the gate with `CONTAINED_TERMINAL` (crates/agent-runtime/src/acp/mod.rs). Running terminals
+   inside the container is not attempted; it is T052 in specs/008-isolation/tasks.md, for the owner.
+   `fs/read_text_file` and `fs/write_text_file` were checked and left as they are: they are confined
+   to the session's root, which for a container launch is the canonical project directory inside the
+   mounted checkout. Test: crates/agent-runtime/tests/acp_session.rs,
+   `a_containerised_agent_is_offered_no_terminal_and_one_it_asks_for_never_runs_on_the_host`.
+3. P2, the defaults writer followed links. `paths::write_private_within(base, path, contents)` and
+   `paths::open_not_following(path)` in crates/tervin-core/src/paths.rs refuse a symbolic link at the
+   file or at a directory between `base` and it; `write_private` is unchanged. Users:
+   `isolation_defaults::save` and `whole`, `isolation::write_record`, `read_record` and
+   `read_records`. Wave 0's confined writer (`replace_beside` in commands.rs) was not reused; the
+   commit message says why. Tests: `a_confined_write_follows_no_link_below_its_base_and_a_confined_read_follows_none`,
+   `a_record_is_neither_written_nor_read_through_a_link`,
+   `a_defaults_file_that_is_a_link_is_neither_read_nor_written_through`.
+4. P2, Settings could save stale fields into another project. ui/src/surfaces/settings/isolation.tsx
+   is scoped to the open project and drops replies for an earlier one; a save names the project its
+   fields were read for. Tests: `a_project_switch_empties_the_section_drops_the_earlier_reply_and_saves_for_the_project_now_shown`,
+   `the_section_draws_nothing_of_the_previous_project_while_the_next_one_is_read` (dom), and
+   `a_save_read_for_another_project_is_refused_and_written_nowhere` (Rust, on an `AppState`).
+5. P2, a completed container session never handed its record to cleanup. `work::stop_confirmed` is
+   how Stop, Approve, Reject and Send back stop a Task's Thread: a confirmed cleanup removes the
+   record; a failed removal whose docker client is gone by its kernel identity is handed to the
+   reaper (`Reaper::take_after_failed_stop`), and once the reaper confirms it (`Reaper::confirmed`)
+   the next Stop or verdict goes through. A1's "the registration and worktree are kept" on a failed
+   removal is kept. Tests: crates/tervin-app/tests/container_records.rs,
+   `a_container_session_stopped_with_its_removal_confirmed_can_then_be_approved` and
+   `a_removal_that_fails_once_is_retried_by_the_reaper_and_recovered_without_a_restart`.
+6. P2, Reject checked the quarantine before stopping. Reject now stops in Approve's step, before
+   the quarantine and before the verdict is written, and records nothing when cleanup cannot be
+   confirmed. Test: `reject_stops_a_live_container_session_and_confirms_its_cleanup_before_it_is_recorded`.
+
+The one IPC change, finding 4's: `isolation_defaults_save` takes `expected_project: String` before
+`draft` (crates/tervin-app/src/work.rs, `isolation_defaults_save` and `save_project_defaults`;
+ui/src/lib/api.ts `isolationDefaultsSave(expectedProject, draft)`; its one caller is the section).
+The host refuses with `project_moved` when the value is not the open project and otherwise writes
+into its own root. Review it: can any value of `expected_project` choose where a save is written,
+or let a save land in a project other than the one whose fields the window showed? Is a mismatch
+always refused, including a save sent while the host has moved and the window has not yet heard?
+No other IPC command, no SQLite schema, the rules engine and the shell-integration hooks are
+unchanged; confirm that from the diff.
+
+Questions:
+1. For each of the six findings, run round 1's own input against the new code and answer CLOSED or
+   OPEN. OPEN needs the input that still reaches the old result.
+2. Finding 1: is there any route by which a launch runs an image this project did not save and pin
+   (a probe read for another project, a tag two projects share, a probe read before the save), or
+   by which a saved Container default, its Dockerfile consent or its extra mounts are ignored at
+   preview or submit?
+3. Finding 2: can a container session's agent still cause a host process to start through the ACP
+   client, by any method, or reach a host path outside the previewed mounts through the file
+   methods? Is the agent told why it was refused?
+4. Finding 3: can the new writer or readers be led to write, read, chmod or create outside the
+   configuration directory, leave a partial file in place of the destination, or widen a mode?
+   `base` is trusted by design (the person may keep their configuration directory anywhere); say if
+   that is wrong.
+5. Findings 5 and 6: can any path release a Task's claim or checkout, or record a verdict, while its
+   container is not confirmed removed? Can the reaper be handed a record whose client is still
+   running? Can a session whose removal failed stay unreleasable after the reaper confirmed it,
+   short of a restart?
+6. Does any new text, capability, Settings row or test claim Supported or observed on the strength
+   of a stand-in docker, a scripted peer or configuration alone? The docker-backed tests returned
+   early on this machine (OrbStack's daemon not answering); the stand-ins are scripts and say so.
+
+Severity: a new P1 or P2 needs a concrete input (an IPC call with its arguments, a file on disk, a
+docker answer, a launch configuration, a protocol message) and what Tervin would then do or claim.
+Anything without one is P3.
+
+Report: CLOSED or OPEN for each of findings 1 to 6, with the evidence; the review of finding 4's IPC
+change; any new finding with severity, file:line and its input; then GO or NO-GO for merging, and
+for a NO-GO exactly what must change first.
