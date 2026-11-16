@@ -1286,7 +1286,14 @@ several on the machine, and what is absent is a profile saying which one to use.
 **No model is drawn for a profile that names none.** The choice is then the runtime's own default,
 and Tervin does not know what that is until a session reports one: the status bar draws *that*,
 from `thread_info`. The menu under it is the agent profile picker moved rather than rebuilt: the
-same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 6 tests.
+same rows, the same duplicate-id refusal, the same ⇧⌘P. `agentchip.dom.test.tsx`: 10 tests.
+
+**Nor for a runtime that declared it cannot be told one.** Where `AgentsOverview.model_selection`
+names the profile's runtime `unsupported` (an ACP agent reads its own configuration), the model
+segment is left out and the title ends with the adapter's reason, "by the adapter's declaration",
+because it is a declaration and not an observation. It arrives with the overview, so the chip is
+right before discovery runs. `partial` draws the model; a runtime the map does not name has
+declared nothing and draws as before.
 
 ### GitChip: the branch, and whether the tree is dirty
 
