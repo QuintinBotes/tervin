@@ -560,7 +560,7 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
   `cargo test --workspace --no-fail-fast`; `pnpm exec vitest run --maxWorkers=4`; `pnpm lint`;
   `pnpm typecheck`; the NUL sweep from CLAUDE.md, run with `bash`. Report totals from the
   `--no-fail-fast` run only.
-- [ ] T022 Write down what was not verified, in research.md R4: any live run that was skipped
+- [x] T022 Write down what was not verified, in research.md R4: any live run that was skipped
   for want of a key or a binary, whether each CLI verb reaches the network, and the Meta row
   until spec 003. Nothing in the panel is described as observed working unless a run above
   observed it.

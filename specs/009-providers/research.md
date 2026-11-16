@@ -154,3 +154,24 @@ on this machine; that is one run and not a measurement.
   was **not run**: it sends the keys in this environment to the real hosts, and nothing in this
   build session was authorised to. The header names, the three reply shapes and whether 1500 ms
   covers a TLS handshake to a remote host all remain unobserved from this machine.
+
+### R4.3 What this build did not verify (T022, 2026-11-16)
+
+- **No request reached a real provider host.** The live request test was not run, so the three
+  hosts, paths and header names, the three reply shapes the decoders accept, and whether 1500 ms
+  covers a TLS handshake to a remote host are all from public references and unobserved here.
+  Every default-run claim about the request was observed against hand-written loopback servers.
+- **fish and nushell.** Neither is installed on this machine, so every `login_env_var` test's
+  fish and nushell half returned early naming the shell. Both probes are unrun.
+- **Gemini CLI** has no status verb in the table, so the Google row offers only the request test.
+- **Whether the three CLI status verbs reach the network.** Not observed; Muse's 1.4 to 1.6 s is
+  consistent with a request and is an inference.
+- **Muse inside 1500 ms.** Observed not to be, three times out of three (R4.2).
+- **The Meta row's runtime.** Spec 003 has not registered `muse`, so the row lists none and says
+  so (T017 waits on it).
+- **The window.** Every panel claim was observed in jsdom against the host's wire shapes; nobody
+  has opened Settings, Model providers in the built app, and no screen reader has read the panel.
+
+Nothing in the panel is described as observed working beyond these. *Connected* and *Signed in*
+are drawn only from a reply received in the window, and a test establishes them only for the
+host or CLI it reached.
