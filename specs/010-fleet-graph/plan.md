@@ -151,6 +151,14 @@ What the redesign did **not** change: every behavioural claim. An edge only from
 named both ends, "observed" where Tervin cannot intercept, tokens per turn and never a rate, a
 stall measured as an absence, the gap mark on a track that was not recorded from its start.
 
+**Amended 2026-11-16 for review round 1** (`docs/superpowers/plans/2026-11-16-graphs-review-round1.md`,
+findings 5 and 6). The track's bounds are every recorded event's timestamp, and its dots stay the
+milestones (built: `spans_every_recorded_event_and_draws_dots_only_for_the_milestones`), because the
+playhead cuts reads and patches too and one after the last milestone has to be reachable. And a stored
+Thread whose events reach `thread_events`' 5,000 cap lacks its **end**, not its beginning:
+`read_thread_events` (`crates/block-engine/src/store.rs`) reads `ORDER BY rowid ASC LIMIT`. The read is
+kept and the track says so at its right edge (T046), for the reason in `review-gate.md` section B.
+
 ## What the graph can draw today with no new command
 
 Unchanged from the last plan, re-checked on this branch:

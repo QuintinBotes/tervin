@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as api from "../../lib/api";
 import { useWorkspace } from "../../lib/store";
+import { formatElapsed } from "../../lib/time";
 import { event, sealedRun, task, thread } from "./fleet.fixture";
 import { useFleet } from "./useFleet";
 
@@ -108,6 +109,33 @@ describe("the timeline the graph is replayed against", () => {
     // Positions from the events' own bounds rather than from a clock, so a session that
     // ended an hour ago is still readable across the whole track.
     expect(result.current.events.map((e) => e.t)).toEqual([0, 0.5, 1]);
+  });
+
+  it("spans_every_recorded_event_and_draws_dots_only_for_the_milestones", () => {
+    // Review round 1, finding 6. The bounds came from the five milestone kinds alone, so a
+    // read five minutes after the only milestone sat past the end of a track that stood
+    // for no time at all, and no scrub could put the playhead before it. The code map's
+    // overlay reads the same playhead, and its events are mostly reads and patches.
+    useWorkspace.setState({
+      threads: {
+        thr_one: thread({
+          events: [
+            event("thread.started", "2026-01-01T10:00:00Z"),
+            event("file.read", "2026-01-01T10:05:00Z"),
+          ],
+        }),
+      },
+    });
+    const { result } = renderHook(useFleet);
+    // One dot: a read is not a milestone and inventing one for it would be a mark
+    // standing for nothing.
+    expect(result.current.events.map((e) => [e.kind, e.t])).toEqual([["start", 0]]);
+    expect(result.current.ticks.at(-1)).toBe(formatElapsed(5 * 60_000));
+
+    act(() => result.current.onScrub(0.5));
+    expect(result.current.stamp).toBe(new Date(Date.parse("2026-01-01T10:02:30Z")).toLocaleTimeString());
+    act(() => result.current.onScrub(1));
+    expect(result.current.stamp).toBe(new Date(Date.parse("2026-01-01T10:05:00Z")).toLocaleTimeString());
   });
 
   it("labels_a_track_that_stands_for_no_elapsed_time_once_rather_than_six_times", () => {

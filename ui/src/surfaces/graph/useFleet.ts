@@ -168,29 +168,39 @@ export function useFleet() {
   }, [states]);
 
   /**
-   * Every event the stored Threads carry, in one ordered list with its own bounds.
+   * The milestones the stored Threads carry, in one ordered list, and the bounds of every
+   * event they carry.
    *
    * Bounds from the events rather than from a clock, because the track has to be readable
    * on a window opened over a session that ended an hour ago: a right edge pinned to
-   * `Date.now()` would squeeze an entire run into the first pixel of it.
+   * `Date.now()` would squeeze an entire run into the first pixel of it. From every event
+   * and not only the milestones, because the playhead cuts reads and patches too (spec 053's
+   * overlay) and one recorded after the last milestone has to be somewhere it can reach.
    */
   const trace = useMemo(() => {
     const stamped: { at: number; kind: TimelineEventKind }[] = [];
+    let first = Infinity;
+    let last = -Infinity;
     for (const thread of rows) {
       for (const event of thread.events) {
-        const kind = kindOf(event.payload.type);
-        if (!kind) continue;
         const at = Date.parse(event.ts);
         // An unparseable stamp has no place on a track: there is nowhere honest to put it
         // and a zero would draw it at the beginning of the run.
         if (!Number.isFinite(at)) continue;
-        stamped.push({ at, kind });
+        first = Math.min(first, at);
+        last = Math.max(last, at);
+        const kind = kindOf(event.payload.type);
+        if (kind) stamped.push({ at, kind });
       }
     }
     stamped.sort((a, b) => a.at - b.at);
-    const first = stamped[0]?.at ?? 0;
-    const last = stamped[stamped.length - 1]?.at ?? 0;
-    return { stamped, first, span: Math.max(0, last - first) };
+    const recorded = first <= last;
+    return {
+      stamped,
+      recorded,
+      first: recorded ? first : 0,
+      span: recorded ? last - first : 0,
+    };
   }, [rows]);
 
   const events: TimelineEvent[] = trace.stamped.map((event) => ({
@@ -215,10 +225,7 @@ export function useFleet() {
    * Blank where nothing has been recorded, because a clock over an empty track would be
    * naming a moment nothing happened at.
    */
-  const stamp =
-    trace.stamped.length === 0
-      ? ""
-      : new Date(trace.first + trace.span * position).toLocaleTimeString();
+  const stamp = trace.recorded ? new Date(trace.first + trace.span * position).toLocaleTimeString() : "";
 
   /**
    * The graph as of the playhead: a Thread that had not started yet is not on it.
@@ -227,7 +234,7 @@ export function useFleet() {
    * makes a scrubbed graph the same object as a live one. `deriveFleet` is the whole of what
    * is on it.
    */
-  const cut = live || trace.stamped.length === 0 ? null : trace.first + trace.span * position;
+  const cut = live || !trace.recorded ? null : trace.first + trace.span * position;
   const fleet = deriveFleet({ threads: rows, ...work, view, cut });
 
   const onNodeClick = useCallback(

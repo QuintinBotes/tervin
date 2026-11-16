@@ -7,9 +7,10 @@ changes an event that crosses IPC as a payload and an event `disclosure.rs` deci
 records a command the owner decided not to build, so nobody plans it again by accident. Section C is
 a contingency.
 
-**Status: not yet reviewed.** The review is `codex exec --sandbox read-only` over this file and the
-files it cites (allowed for this project on 2026-11-14). Its findings and their resolution are
-written under each section before T055 or T056 starts.
+**Status: reviewed 2026-11-16, section A GO** (T054; recorded unedited in
+`docs/superpowers/plans/2026-11-16-graphs-review-round1.md`). The review was `codex exec --sandbox
+read-only` over this file and the files it cites (allowed for this project on 2026-11-14). Its findings
+and their resolution are written under each section.
 
 **Amended 2026-11-16 for the owner's placement decision** (the graph has its own surface, Graph,
 and the Terminal's column is its preview; `plan.md`, "Where the graph lives"). Only the words that
@@ -73,7 +74,22 @@ one record that names both ends, which the receipt already is once it carries th
 
 ### Findings and resolution
 
-None yet.
+**Round 1, 2026-11-16: GO for T055 and T056.** A.1, A.2, A.3, A.5 and A.6 hold as written. Two
+conditions and one qualification, each taken:
+
+- **Capture the source before `taken.spend()`** (A.3): the spend consumes the snapshot token, so
+  `from_thread` is read from `taken.snapshot()` first and written only in the `handed_over` arm.
+- **The existing Rust test constructors and exhaustive patterns move in the field-addition commit**,
+  in particular `handoff.rs` (the receipt built in its tests, about `:3357`) and
+  `tests/handoff_send.rs` (about `:230`), so no commit has a tree that does not build.
+- **A.4's "two ids the reader can already see" is not universally true.** After a source Thread is
+  deleted its id may no longer appear in any Thread row a reader outside is served, so the arm in
+  `disclosure.rs` can disclose an id the reader cannot otherwise see. The reviewer judged the disclosed
+  fact to be the historical relation and nothing more, and the arm carries it; the sentence in A.4 is
+  read with that qualification.
+
+The review's findings 5 and 6 are against spec 010's timeline, not this section, and are answered in
+T046 and T071.
 
 ---
 
@@ -84,14 +100,23 @@ None yet.
 
 What serves it: `thread_events(thread_id, limit)` (`commands.rs:5161`, capped at 5000) returns a stored
 Thread's events, and `threads_recent` (`:4512`) lists stored Threads. T046 loads a stored Thread's track
-through `thread_events` once per Thread, while the Graph surface is open, and a Thread whose events
-reach the cap
-keeps the gap mark that says the track does not begin at its start.
+through `thread_events` once per Thread, while the Graph surface is open.
+
+**Corrected after review round 1, finding 5.** This section said a Thread whose events reach the cap
+"keeps the gap mark that says the track does not begin at its start". That described the wrong
+omission: `read_thread_events` (`crates/block-engine/src/store.rs`) reads `ORDER BY rowid ASC LIMIT`, so
+a capped answer is the Thread's first 5,000 events and what is missing is its end. Such a Thread's
+track carries an end mark that says its later events were not loaded (spec US5.6, T046), and no gap
+mark. The read is kept rather than turned to the newest 5,000: the same function serves the Thread
+panel through the store's `openThread` and the handoff packet through `thread_events_counted`, which
+names what it left out of the record as a count of rows after the first ones, so reversing it would
+change what two readers already say. It is not a schema change, which is why it would not need this
+gate; it is a change to what other readers are shown, which is why it is not made here.
 
 What the command would have added: one ordered cursor across Threads, and no 5000 cap. **What would
 reopen this:** a measured case where the per-Thread reads are the bottleneck of opening the Graph
 surface, or a
-Thread whose recorded track is cut by the cap often enough that the gap mark is the common case. Either
+Thread whose recorded track is cut by the cap often enough that the end mark is the common case. Either
 reopening starts with a plan in this section and its review, and asks first whether a cursor needs a
 column or an index in `block-engine`'s schema, which is a second gated change.
 
