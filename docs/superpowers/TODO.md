@@ -491,3 +491,58 @@ because discovering it later is the failure:
       nothing. open.
 - [ ] The three `REQ-STATUS-*` requirements in `.warden/requirements.yaml` were written and
       not ingested: the Warden pipeline was not run. open.
+
+## Spec 027: the Codex app-server, the tasks after the first gate, built 2026-11-15, not committed
+
+Carried without a new adversarial review and without the owner, so it stops at every line a
+review or a login owns. Each task's own line is in `specs/027-codex-app-server/tasks.md`. Built
+against a test peer speaking the protocol over a real pipe; `codex` was not run by hand and no
+live turn was spent.
+
+- [x] The answer to an approval is a closed three-variant type (`Decision`), and
+      `no_code_path_can_send_a_widening_decision` reads the shipped module for any other spelling.
+      done, 2026-11-15.
+- [x] A prompt during a turn is `turn/steer`; Stop cancels open questions, asks, and ends the
+      process only when the turn is still running five seconds later. done, 2026-11-15.
+- [x] Codex's own hook runs are listed with the session, a blocking one is credited to the hook,
+      and `waitingOnApproval` is the waiting state until Codex says the request resolved. done,
+      2026-11-15.
+- [x] The permission line no longer says Tervin can intercept on an installed arbiter alone: it
+      waits for the confirmation the capability already waited for. done, 2026-11-15.
+- [x] A message the adapter does not know keeps its whole body behind the event's raw pointer;
+      before, the app-server path kept the first 200 characters. done, 2026-11-15.
+
+What is not claimed:
+
+- [ ] **Nothing here has been observed on a real Codex turn.** Steering, interrupt, hook runs,
+      the waiting state, the mid-session sandbox change and the three refused questions are the
+      protocol's behaviour against Tervin's test peer. The names they match on are in the
+      installed codex's own schema (`the_codex_app_server_contract_tervin_depends_on_still_exists`
+      passes with them added); the shapes around the names were read from Codex's source on
+      2026-11-03 and not from a live session. Each capability row says partial for that reason.
+      open.
+- [ ] **Whether real Codex accepts `sandboxPolicy: {type: "workspaceWrite"}` with no other
+      field** is unverified. A refusal fails that prompt in Codex's words and the mode stays
+      pending. open.
+- [ ] **Whether Codex times an approval request out by itself** is unverified; Tervin sets no
+      timer. open.
+- [ ] **The five-second interrupt grace is not measured.** It is longer than the spec's 1.5 s
+      because the process here is the whole Thread. open.
+- [ ] **Auto-review and `model/rerouted` are unclassified**, with their bodies kept: neither
+      notice's params are on record, and the schema that has them needs the `codex` binary. open.
+- [ ] **`thread/fork` on a changed cwd is not built**: the choice needs the thread's recorded
+      cwd, from a response field research R8 marks unverified. A resume into another directory is
+      a `thread/resume` with the new cwd. open.
+- [ ] **File changes stay declined** (T015) and `apply_patch` is not an arbiter tool name
+      (T003): both wait on a plan and a review for a route that judges paths. open.
+- [ ] **A Reviewer role does not yet launch Codex read-only** (T036, T038): the Board launch in
+      `tervin-app/src/work.rs` was another agent's in-flight file then; now the block is that the launch prompt asks every agent to write a notes file, which a read-only Codex cannot. Owner's call. open.
+- [ ] **`a_real_codex_thread_survives_its_second_prompt` is not rewritten for the held
+      session**: it needs a signed-in Codex. Its `drain_one_turn` waits for a `thread.state` the
+      app-server path does not emit, so it would wait out its two minutes as written. open.
+- [ ] **A request for wider permissions and a tool's question have no form**, so both are
+      refused; spec 003's question events are what they wait for. open.
+- [ ] **String request ids** are refused with an error carrying the id, which is tested; whether
+      real Codex ever sends one is unobserved. **`generate-json-schema` side effects** outside
+      `--out` were not looked for. open.
+

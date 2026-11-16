@@ -3196,7 +3196,14 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
     return registerFileDropTarget(surface, (paths) => {
       // The trailing space is for the next argument: a path dropped onto `claude ` is
       // usually not the end of the line.
-      writeToPane(paneId, `${shellLineForPaths(paths)} `);
+      const wrote = writeToPane(paneId, `${shellLineForPaths(paths)} `);
+      if (wrote !== "written") {
+        useWorkspace
+          .getState()
+          .pushNotice(
+            wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
+          );
+      }
     });
   }, [paneId]);
   // Both members are stable for the life of the component — a `useState` setter and a

@@ -358,7 +358,7 @@ fn repeated_open_and_close_returns_to_the_same_baseline() {
 /// Not an assertion about a budget: there is no figure in the product that this is
 /// allowed to exceed, and inventing one here would turn a measurement into a gate.
 #[test]
-fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
+fn a_pane_costs_four_threads_and_three_descriptors_while_it_is_open() {
     let _alone = alone();
     let registry = TerminalRegistry::new();
     let base_threads = threads();
@@ -385,9 +385,11 @@ fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
         println!("threads now: {}", names.join(", "));
     }
 
-    // Reader, pump, termios watcher — the three `thread::Builder` calls in `pty.rs`, and
-    // named in the assertion because a change here is a change in what a pane costs and
-    // should have to be written down again.
+    // Reader, pump, writer, termios watcher — the four `thread::Builder` calls in
+    // `pty.rs`, and named in the assertion because a change here is a change in what a
+    // pane costs and should have to be written down again. It was three until spec 037:
+    // the writer is what keeps a pane whose program is not reading from stopping every
+    // other pane on its daemon connection.
     //
     // **Counted by name where the platform will say them, and as a difference only where
     // it will not.** A difference is what this used to be on both, and on Linux it is not
@@ -399,12 +401,12 @@ fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
     // pinning either would have pinned the scheduler.
     //
     // Names make it exact rather than approximate, which is why this is not simply a
-    // looser bound: three threads whose names begin `tervin-pty-` is the claim the test
+    // looser bound: four threads whose names begin `tervin-pty-` is the claim the test
     // title makes, and nothing another test does can move it.
     if names.is_empty() {
         // macOS: `ps -M` prints one line a thread and no names, and the suite is quiet
         // enough here that the difference has always been exact.
-        assert_eq!(threads_open, 3, "reader, pump and termios watcher");
+        assert_eq!(threads_open, 4, "reader, pump, writer and termios watcher");
     } else {
         let ours: Vec<&String> = names
             .iter()
@@ -412,8 +414,8 @@ fn a_pane_costs_three_threads_and_three_descriptors_while_it_is_open() {
             .collect();
         assert_eq!(
             ours.len(),
-            3,
-            "reader, pump and termios watcher; ours: {ours:?}; all: {}",
+            4,
+            "reader, pump, writer and termios watcher; ours: {ours:?}; all: {}",
             names.join(", ")
         );
     }

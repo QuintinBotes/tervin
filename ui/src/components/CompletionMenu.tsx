@@ -41,6 +41,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../lib/api";
 import { describeError, errorCode, useWorkspace, type CompletionSubject } from "../lib/store";
+import { t } from "../lib/strings";
 import { writeToPane } from "./TerminalPane";
 
 /**
@@ -147,7 +148,17 @@ export function CompletionMenu({ subject }: { subject: CompletionSubject }) {
     // `line` cannot be null here — there are no candidates to accept without one — and
     // the check is what tells the compiler so as well.
     if (line === null) return;
-    writeToPane(subject.paneId, insertionFor(line, candidate.value));
+    // A candidate is a name the shell found, and a file name can hold a line break. The
+    // menu stays open over a refusal so it does not look like a completion that landed.
+    const wrote = writeToPane(subject.paneId, insertionFor(line, candidate.value));
+    if (wrote !== "written") {
+      useWorkspace
+        .getState()
+        .pushNotice(
+          wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
+        );
+      return;
+    }
     close();
   }
 

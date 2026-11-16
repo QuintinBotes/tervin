@@ -3452,6 +3452,8 @@ pub struct PreparedLaunch {
     notes_path: String,
     review_note: Option<String>,
     repo: PathBuf,
+    /// The ref `view.base_sha` was read from, so the launch can read it again.
+    base_ref: String,
     project_subdir: PathBuf,
     thread_id: ThreadId,
     env: Vec<(String, String)>,
@@ -3496,8 +3498,11 @@ impl Launches {
     }
 }
 
-/// Fetch first, then name the exact commit that the launch will check out. The
-/// tracking ref is named explicitly: fetch does not advance the local branch.
+/// Name the exact commit the launch will check out, from what is already on disk. A
+/// preview reaches no remote: it runs on every change to the form, and a fetch is an
+/// outbound call nobody pressed a button for. `attempt_launch` fetches, and refuses a
+/// base that is no longer this commit. The tracking ref is named explicitly: a fetch
+/// does not advance the local branch.
 /// Nothing here reads Spec contents; the approval's snapshot digest is the cause.
 #[allow(
     clippy::too_many_arguments,
@@ -3542,7 +3547,6 @@ pub fn preview_launch(
             )
         })?
         .to_path_buf();
-    let fetched = git.fetch_if_remote(root)?;
     let branches = git.branches(root)?;
     let chosen_base = draft
         .base_branch
@@ -3569,10 +3573,7 @@ pub fn preview_launch(
         .upstream_ref(root, &base.name)?
         .unwrap_or_else(|| format!("refs/heads/{}", base.name));
     let base_sha = git.resolve_commit(root, &reference)?;
-    let fetch_note = match fetched {
-        git_service::Fetched::Fetched => format!("Fetch completed using Git's remote configuration. Using {reference}; remotes configured to skip fetching may not have refreshed."),
-        git_service::Fetched::Skipped {reason} => format!("{reason} Using {reference}."),
-    };
+    let fetch_note = format!("A preview does not fetch. Using {reference} as last fetched; the launch fetches the configured remotes first and stops if this base has moved.");
     let profile = profiles
         .iter()
         .find(|p| draft.profile_id.as_ref().is_some_and(|id| id == &p.id))
@@ -3765,7 +3766,7 @@ pub fn preview_launch(
         }, worktree,
         cost_basis:COST_BASIS.into(), isolation_options:[(Isolation::Worktree,"Worktree"),(Isolation::Container,"Container"),(Isolation::Gvisor,"gVisor")].into_iter().map(|(value,label)| IsolationOption { value,label:label.into(),unmet:(value != Isolation::Worktree).then(|| ISOLATION_SEGMENT_UNMET.into()) }).collect(),
         prompt, launch_unmet:unmet, approval_note:"Merge requires a separate approval. This launch does not merge; a configurable merge-approval policy is not built yet.".into(),
-    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
+    }, profile, draft:normalized_draft, task, criteria, approved_hash:spec.and_then(|s| s.spec_hash), spec_path, notes_path, review_note, repo, base_ref: reference, project_subdir, thread_id, env, runtime: None, lifecycle_unmet })
 }
 
 fn launch_prompt(
@@ -3824,6 +3825,20 @@ pub fn attempt_launch<T>(
     if view.isolation != Isolation::Worktree {
         return Err(CommandError::new("launch_unmet", ISOLATION_UNMET));
     }
+    // Before the claim and before the Ledger row: a base that moved is a preview to
+    // redo, not a launch that was attempted. The person was shown `base_sha`, so a
+    // newer tip is never checked out in its place and an older one is never started on
+    // knowingly.
+    git.fetch_if_remote(&prepared.repo)?;
+    if git.resolve_commit(&prepared.repo, &prepared.base_ref)? != view.base_sha {
+        return Err(CommandError::new(
+            "stale_preview",
+            format!(
+                "{} is no longer the commit this preview showed. Preview again.",
+                prepared.base_ref
+            ),
+        ));
+    }
     let now = chrono::Utc::now();
     let intent = |error: Option<&str>| {
         serde_json::json!({"kind":"task_launch", "prompt":view.prompt, "base":view.base_branch, "base_sha":view.base_sha, "mounts":view.mounts, "error":error}).to_string()
@@ -3875,7 +3890,7 @@ pub fn attempt_launch<T>(
             std::fs::create_dir_all(parent)?;
         }
         // No shared fallback: the preview promised an isolated checkout. The SHA is
-        // immutable even if a ref moves or another fetch finishes after the preview.
+        // the one shown, and a ref that moves after the check above does not change it.
         let checkout = git.add_worktree_from(&prepared.repo, path, &view.branch, &view.base_sha)?;
         let mut worktree = crate::state::ThreadWorktree {
             path: PathBuf::from(&checkout.path),

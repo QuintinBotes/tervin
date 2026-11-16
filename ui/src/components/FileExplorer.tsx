@@ -1053,7 +1053,13 @@ function RowMenu({
         }
         // No carriage return, and nothing runs. The picker rule: a path arrives at the
         // prompt where it can be read before it is submitted.
-        writeToPane(pane, quoteForShell(state.path));
+        const wrote = writeToPane(pane, quoteForShell(state.path));
+        if (wrote !== "written") {
+          s.pushNotice(
+            wrote === "notOneLine" ? t("app.notice.notOneLine") : t("app.notice.noShellForText"),
+          );
+          return;
+        }
         if (where === "agents") s.setSurface("terminal");
       },
     },

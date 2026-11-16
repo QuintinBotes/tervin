@@ -11,11 +11,19 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import ts from "typescript";
 import * as api from "../lib/api";
+import { dropFilesAt } from "../lib/filedrop";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { BlocksPanel } from "./BlocksPanel";
+import { CommandPalette } from "./CommandPalette";
+import { CompletionMenu } from "./CompletionMenu";
+import { DirectoryJump } from "./DirectoryJump";
+import { FileExplorer } from "./FileExplorer";
 import { TerminalPane, paneObservability } from "./TerminalPane";
 
 const PANE = "pane_oneline";
@@ -99,6 +107,42 @@ function block(command: string): api.BlockSummary {
   };
 }
 
+/** The store with one tab whose focused pane is `PANE`, and nothing else in it. */
+function focusOnPane(extra: Partial<ReturnType<typeof useWorkspace.getState>> = {}) {
+  useWorkspace.setState({
+    appearance: DEFAULT_APPEARANCE,
+    notices: [],
+    blocks: [],
+    runningBlocks: {},
+    finishedBlocks: {},
+    tabs: [{ id: "tab_oneline", title: "zsh", activePaneId: PANE } as never],
+    activeTabId: "tab_oneline",
+    panes: {
+      [PANE]: {
+        id: PANE,
+        title: "zsh",
+        cwd: "/proj",
+        threadId: null,
+        exited: false,
+        exitCode: null,
+        bell: false,
+      },
+    },
+    ...extra,
+  });
+}
+
+/** A real `TerminalPane` for `PANE`, waited on until it can actually send. */
+async function mountPane(...beside: React.ReactNode[]) {
+  render(
+    <>
+      <TerminalPane paneId={PANE} active onFocus={() => {}} />
+      {beside}
+    </>,
+  );
+  await waitFor(() => expect(paneObservability(PANE).kind).not.toBe("no-shell"));
+}
+
 /** A focused pane with a shell behind it, and the Blocks panel listing `command`. */
 async function insertFromBlocks(command: string) {
   useWorkspace.setState({
@@ -155,5 +199,152 @@ describe("a picker fills the pane and never runs", () => {
     // No `\r`: the Return is the reader's, pressed after reading the line.
     await waitFor(() => expect(written()).toEqual(["make build"]));
     expect(useWorkspace.getState().notices).not.toContain(t("app.notice.notOneLine"));
+  });
+});
+
+/**
+ * The five pickers that used to drop `writeToPane`'s answer on the floor.
+ *
+ * Each hands it a name that holds a line break, which a file system, a shell's completion
+ * system and a recorded directory can all produce. The write is refused, which was always
+ * true; what these hold is that the refusal is *said*, and that the picker does not close
+ * or switch away as though the text had landed.
+ */
+describe("a picker that is refused says so and stays where it was", () => {
+  it("a_completion_holding_a_line_break_writes_nothing_and_says_why", async () => {
+    vi.spyOn(api, "shellComplete").mockResolvedValue({
+      candidates: [{ value: "evil\nname", description: null }],
+      support: { level: "supported" },
+      help_program: null,
+    });
+    const subject = { paneId: PANE, line: "cat ", cwd: "/proj" };
+    focusOnPane({ completionMenu: subject });
+    await mountPane(<CompletionMenu key="menu" subject={subject} />);
+    await screen.findByTestId("completion-count");
+
+    fireEvent.keyDown(screen.getByTestId("completion-menu"), { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+    expect(useWorkspace.getState().completionMenu).toEqual(subject);
+  });
+
+  it("a_file_whose_name_holds_a_line_break_is_not_typed_and_says_why", async () => {
+    const name = "evil\nname.txt";
+    vi.spyOn(api, "fsListDir").mockResolvedValue([
+      { name, path: `/proj/${name}`, is_dir: false, hidden: false, ignored: false, symlink: false },
+    ]);
+    focusOnPane();
+    await mountPane(<FileExplorer key="explorer" />);
+    const row = (await screen.findByText((_, el) => el?.textContent === name && el.children.length === 0))
+      .closest('[role="treeitem"]') as HTMLElement;
+
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-insert"));
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+  });
+
+  it("a_directory_whose_name_holds_a_line_break_is_not_jumped_to_and_says_why", async () => {
+    vi.spyOn(api, "recentDirectories").mockResolvedValue([
+      { path: "/proj/evil\nname", name: "evil\nname", visits: 3, age_hours: 1, missing: false },
+    ]);
+    focusOnPane({ directoryJumpOpen: true });
+    await mountPane(<DirectoryJump key="jump" />);
+    // The query is debounced, so the row arrives after the first render.
+    await screen.findByTestId("directory-jump-result");
+
+    fireEvent.keyDown(screen.getByTestId("directory-jump-input"), { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+    expect(useWorkspace.getState().directoryJumpOpen).toBe(true);
+  });
+
+  it("a_dropped_path_holding_a_line_break_writes_nothing_and_says_why", async () => {
+    // jsdom lays nothing out, so every rectangle is empty and no point is inside a pane.
+    // One rectangle for everything is enough: the pane is the only registered target.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, x: 0, y: 0,
+      toJSON: () => ({}),
+    });
+    focusOnPane();
+    await mountPane();
+
+    expect(dropFilesAt(["/tmp/evil\nname"], 10, 10)).toBe(true);
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+  });
+
+  // Not the line-break case tasks.md names, because there is no such case: the query is
+  // an `<input>`, and an input's value strips every `\r` and `\n` (HTML's value
+  // sanitization, which jsdom implements). The first assertion is that fact. The refusal
+  // the palette can actually meet is a pane with no shell behind it, and it was dropped
+  // the same way: the surface switched and the palette closed over a write that never
+  // landed.
+  it("a_palette_query_with_no_shell_to_reach_is_not_typed_and_says_why", () => {
+    for (const name of ["gitBranches", "gitLog", "pathComplete", "workspaceList"] as const) {
+      vi.spyOn(api, name).mockResolvedValue([] as never);
+    }
+    vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
+    vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
+    // `PANE` is focused and no `TerminalPane` holds it, so it has no shell to write to.
+    focusOnPane({ surface: "board", paletteOpen: true, layouts: null, connections: [] } as never);
+    render(<CommandPalette onNewPane={() => {}} />);
+    const input = screen.getByTestId("palette-input") as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "make build\nmake deploy" } });
+    expect(input.value).toBe("make buildmake deploy");
+
+    const query = "zzqx-matches-nothing";
+    fireEvent.change(input, { target: { value: query } });
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("palette.fill.noShell", { text: query }));
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    expect(useWorkspace.getState().surface).toBe("board");
+  });
+});
+
+/** Every non-test source file under `ui/src`. */
+function sources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return sources(path);
+    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
+  });
+}
+
+describe("writeToPane's answer", () => {
+  it("no_caller_of_write_to_pane_discards_its_answer", () => {
+    // A refusal nobody reads is a picker that closes over nothing and says nothing. Read
+    // from the syntax tree rather than by pattern, so a call split across lines or wrapped
+    // in `void` is found the same as one on a line of its own.
+    const src = join(__dirname, "..");
+    const discarded: string[] = [];
+    for (const file of sources(src)) {
+      const text = readFileSync(file, "utf8");
+      if (!text.includes("writeToPane(")) continue;
+      const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+      const visit = (node: ts.Node): void => {
+        if (
+          ts.isCallExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          node.expression.text === "writeToPane" &&
+          (ts.isExpressionStatement(node.parent) || ts.isVoidExpression(node.parent))
+        ) {
+          const { line } = tree.getLineAndCharacterOfPosition(node.getStart());
+          discarded.push(`${relative(src, file)}:${line + 1}`);
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(tree);
+    }
+    expect(discarded).toEqual([]);
   });
 });

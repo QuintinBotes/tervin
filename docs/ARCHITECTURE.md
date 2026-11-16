@@ -529,6 +529,19 @@ signal and offset in it, and the pane it feeds goes quiet mid-stream. Version 3 
 `an_app_from_the_release_before_program_status_is_refused_not_half_understood` holds the refusal at
 the handshake, before any pane exists to feed.
 
+**A refusal names what it refuses.** `ControlMessage::Refused` carries `about`, the request and
+its pane, beside the reason. A resize, a close and a write are never acknowledged when they work,
+so the refusal of one arrives whenever it arrives, and until version 5 the client took the first
+refusal to land as the answer to whichever call was waiting: a spawn was reported refused on the
+strength of a resize for a pane that had just gone. The client now takes a refusal as its answer
+only when it names the request in flight, and files any other with `last_unprompted`
+(`a_refusal_about_a_resize_is_not_taken_as_the_answer_to_a_spawn`). A refusal with no `about` is
+about the connection, such as version skew or a client that fell behind, and still answers what is
+waiting. Version 5 was taken for the client's half of that claim, not for the wire: a version 5
+app on a version 4 daemon would read every refusal as about the connection.
+`an_app_from_the_release_before_refusals_named_their_request_is_refused_not_half_understood`
+holds the refusal at the handshake.
+
 ### A lost connection is not an exit
 
 When a daemon goes while panes are live, the window knows it can no longer reach them and does not
@@ -825,8 +838,12 @@ rejects every approval request itself, so nothing on that path can be asked, whi
 asks its client before anything leaves the sandbox. Both paths feed one item mapping,
 `CodexNormalizer`, because the item vocabulary is the same one in two casings. Each command Codex asks
 to run outside its sandbox goes to a person through `Answering::HumanOnce`, and file changes, network
-access and wider grants are declined, because Tervin cannot confine where Codex writes. A resumed
-Thread is held open the same way with `thread/resume`. The fallback to `exec` is said in the session's
+access and wider grants are declined, because Tervin cannot confine where Codex writes. The answer
+is a closed three-variant type, so an answer that widens Codex's own cache has no spelling in the
+adapter, and an unanswered request is `cancel`, never `accept`. A resumed
+Thread is held open the same way with `thread/resume`. A prompt during a turn is `turn/steer`, and
+a message the adapter does not know is `runtime.unclassified` with its whole body behind the
+event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 

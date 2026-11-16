@@ -178,6 +178,16 @@ Found false, drifted or incomplete (each is handled in tasks.md):
    `session.kill()` because the guard is a temporary in the `if let` scrutinee. A child that
    outlives its PTY therefore stalls `close`, and with it every reader and writer of the registry.
    Read, not reproduced; T069 reproduces it first.
+   **T069 did not reproduce it on macOS (2026-11-15), and the code is unchanged.** The reading
+   of the locks is right; the state that needs them is not reachable. The child the pump waits
+   on is the session leader, and a session holds its controlling terminal open through the
+   session itself: a child that closes all three descriptors and keeps running leaves the
+   master reading nothing, not end-of-file, so the pump is still in its read loop. A leader
+   cannot give the terminal up either: `TIOCNOTTY` on `/dev/tty` answers `EINVAL` to a session
+   leader and succeeds for a process that is not one. The pump therefore never waits on a live
+   child here. `a_child_that_closes_its_descriptors_still_holds_its_terminal_open` in
+   `pty_roundtrip.rs` pins that premise and says what to change if it ever fails. On Linux the
+   premise is false and the stall is likely real; Linux is not claimed.
 5. **US3's test names in the spec are not the ones in the tree.** The tree has
    `inserting_a_two_line_block_command_writes_nothing_and_says_why`,
    `inserting_a_one_line_block_command_writes_exactly_its_bytes`,
