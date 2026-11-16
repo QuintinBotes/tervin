@@ -389,6 +389,7 @@ dependencies = [
  "parking_lot",
  "regex",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "serde_norway",

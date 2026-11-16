@@ -460,7 +460,12 @@ also written by whoever wrote the repository, and every file in it is a command 
 `block-engine/src/workspace_dir.rs` takes a path, reads bytes and returns values: it starts no
 process, opens no pipe and alters no file, and `no_route_here_writes_or_runs_anything` checks that
 on every build, scanning the shipped half of `workspace_dir.rs`, `workflow.rs` and `notebook.rs`
-for a write route or a process route. Nothing writes *to* `.tervin/` on its own either: a product
+for a write route or a process route. That scan is a tripwire, not a capability boundary: it
+matches spellings, and a writing call spelled a way it does not list would pass it. So since spec
+051 it has a positive half as well: every file `workspace_dir.rs` opens goes through one function
+whose flags are fixed read-only and non-blocking, and the test fails if an opening call or a flag
+set appears anywhere else in the shipped file. What neither half can see is a reviewer's to
+catch. Nothing writes *to* `.tervin/` on its own either: a product
 that edited a committed file behind you would turn a reviewable artefact into one with two authors.
 The one write is a notebook you save, described under [the files Tervin writes for
 you](#the-files-tervin-writes-for-you).
@@ -480,7 +485,12 @@ over-cap without being read, and four levels of nesting. Hitting one sets `trunc
 presenting a partial listing as a complete one. Directory symlinks are not followed, since a
 cloned repository can link to `/`; a link to a *file* is followed and then confined to `.tervin/`
 itself, which is the change described under [what the final sweep
-found](#what-the-final-sweep-found) below.
+found](#what-the-final-sweep-found) below. A layout is stricter (spec 051): its text is the one
+member text a route hands back to the window to open panes with, so it is reached from `.tervin/`
+one component at a time with no link followed at any of them, read through a handle that is
+`fstat`ed and refused unless it is a regular file, and bounded while reading, so a file that grew
+after it was measured is refused rather than read to its end. Every member gets the handle, the
+regular-file check and the bound; only a layout loses the link admission.
 
 **A hostile one is a fixture rather than a thought experiment.**
 `crates/block-engine/tests/fixtures/hostile-project/` commits every shape at once: a workflow

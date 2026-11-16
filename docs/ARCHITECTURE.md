@@ -1258,7 +1258,10 @@ cannot express; `notebook.rs` parses a markdown document in which a fence is a c
 info string carries the token `tervin`, because a repository's markdown is full of fences that are
 examples. None of the three has a write path or a process route, and
 `no_route_here_writes_or_runs_anything` scans the shipped half of all three and fails the build if
-one appears.
+one appears. The scan is a tripwire rather than a capability boundary, because it matches
+spellings; its positive half is the stronger one: every open in `workspace_dir.rs` goes through
+`open_read_only`, whose flags are fixed read-only and non-blocking, and an opening call or a flag
+set anywhere else in the shipped file fails the test (spec 051, T039).
 
 `.tervin/Dockerfile` is a sixth kind of thing the directory can hold, `Member::Dockerfile`, and
 the one member the walk does not list. `workspace_dir::dockerfile` reads it under the same link
