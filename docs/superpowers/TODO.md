@@ -78,10 +78,18 @@ its own `tasks.md`:
   verbatim in `specs/029-host-hooks/research.md` R13; the Codex and Muse `-c hooks` probes (T047,
   T053); US1's remaining tests and the comments that still described only the older runtime (T006,
   T009, T014). Obsolete: T008, T011.
-- [ ] 029, the rest: every task that changes what the gate answers, the approvals path or a
-  refusal's author waits on `specs/029-host-hooks/review-gate.md` (D1 to D9; brief
-  `plans/2026-11-16-029-review-brief.txt`). Owner questions Q1, Q2, Q5, Q6, Q7 in its `plan.md`.
-  T001b, T024, T030, T040 and T052 need a model turn. Specs 001, 003 and 015 are still absent.
+- [x] 029 after review round 3's GO, 2026-11-16 (`wave-3-host-hooks`): T001b recorded live (research
+  R14), including Tervin's own six-event file under claude 2.1.325, from which five events reached
+  the server; the six-event registration from 2.1.325, dispatch before arbitration and typed replies
+  the client checks, writing no stdout on any event (T003, T004, T015, T016, T020);
+  `PermissionRequest` observed and never answered; one subagent record between the hook and the
+  stream (T017, T022, T024 live); a hook that timed out under `onFailure: "block"` credited to
+  Claude Code (T061, `UserPromptSubmit` only); `init.plugins` read (T042, T043); the hook list drawn
+  from the fired set, with the count neutral (T019, T023).
+- [ ] 029, what is left: T021, T025, T026 wait on spec 001; T027 to T030 on owner questions Q1 and Q7;
+  T059 on spec 015. Q5 (what to say about plugins) is the owner's. US3, US5, US6, a
+  `PermissionRequest` veto, review-gate D7 and the Ledger row (T018, T044 to T046, T062) are the
+  follow-up spec's, which is not numbered yet.
 - [x] 028 T004: a handoff packet gave each command its predecessor's output, because every adapter
   emits output before completion. Output now stays with the command that produced it.
 - [x] 028, three more shipped handoff defects found by its plan's review: a `## Refused actions` line in
