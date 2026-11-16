@@ -11,11 +11,14 @@ under test is mocked. The table capture runs the real `git` and returns early, n
 when git is missing or is not 2.54.0.
 
 **The corpus property is kept.** `no_line_is_rated_below_the_reading_at_c1a352a` keeps both of its
-assertions over the same 22,122 lines, and `a_more_accurate_reading_never_lowers_the_old_one` stays as
-it is. Neither is edited except to share `corpus()` with the new corpus tests (T005).
+assertions over the same 22,122 lines, frozen as a committed fixture before anything changes so that
+editing the source files they were read from cannot change them (T005; round 1 P3), and
+`a_more_accurate_reading_never_lowers_the_old_one` stays as it is. Neither is edited except to read
+`corpus()` from that fixture and `added_cases()` beside it.
 
-**Gate**: T002 (the review in [review-gate.md](review-gate.md)) must be complete, with its findings
-answered in that file, before any task marked `[REVIEW]`. Every task that touches
+**Gate**: T002 (the review in [review-gate.md](review-gate.md)) must have returned GO, with every
+finding answered in that file, before any task marked `[REVIEW]`. Round 1 returned NO-GO and is
+answered; round 2 has not run. Every task that touches
 `crates/rules-engine/` is marked: the classifier is part of the rules engine, which CLAUDE.md
 protects.
 
@@ -38,21 +41,32 @@ protects.
       else asks (FR-016, FR-028 to FR-031; T022, T023, T025, T027).
     - D5 `git branch -d` asks. D9 `commit --amend` asks. D10 `--no-verify` asks.
     - D14 Claude Code's commit form is read in 054: the two shapes of FR-032 (T024, T026).
-  - **Default, needs the owner's confirmation:** D18, new, follows from D14: the floor reads the line
-    with a recognised message body replaced (FR-034). Without it T026's floor half is dropped and
-    D14 lowers nothing.
+    - D18 confirmed (after round 1): the floor reads the line with a recognised message body
+      replaced, for exactly FR-032's shapes, and nothing else may rate below `c1a352a` (FR-034).
+    - D19 (after round 1): the promise a Low git line makes, with its two stated exclusions
+      (spec.md "What a Low git line promises"). The specification's three readings of it
+      (configuration and what it runs are the owner's, as hooks are; repository files git did not
+      write are not read) are for the owner to confirm.
+  - **Default, needs the owner's confirmation:** D20, new, follows from D19: a change the index hides
+    with `--assume-unchanged` is protected, so the plain `git stash` asks (`git.stash_reset`). If
+    declined, T008's stash rows and T006's become Low and `SECURITY.md` names the exception.
   - **Defaults, not yet decided:** D1 unrecognised forms High. D2 not read, so no allow rule covers
     them. D3 no abbreviation read. D6 lowering below `v3-p4-models` allowed above `c1a352a`, each
     line on the reviewed list. D7 and D8 the inert tables of FR-011 and FR-012. D11 FR-014's remote
     shapes. D12 GIT_* program variables on a line with no git ask. D13 out of the first version.
     D15 no Guided sentence where the floor decided. D16 FR-019 and FR-020 as the first table. D17 no
     measurement over the owner's own history.
-- [ ] T002 Request the review: the owner runs
-  `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief.txt`
-  against this branch, records the answer unedited in
-  `docs/superpowers/plans/2026-11-1X-054-review-round1.md`, and each finding gets a disposition in
-  [review-gate.md](review-gate.md) "Findings". A finding that changes FR-001 to FR-018 stops every
-  `[REVIEW]` task until the spec is revised and reviewed again.
+- [ ] T002 The review, until it returns GO.
+  - [x] Round 1: run 2026-11-16 against `8972c0a`, recorded unedited in
+    `docs/superpowers/plans/2026-11-16-054-review-round1.md`: NO-GO on thirteen findings and P3
+    notes, each answered in [review-gate.md](review-gate.md) "Round 1 findings and answers" by
+    revision 2 of these documents.
+  - [ ] Round 2: the owner runs
+    `codex exec --sandbox read-only -c model_reasoning_effort=high - < docs/superpowers/plans/2026-11-16-054-review-brief-round2.txt`
+    against this branch and records the answer unedited as
+    `docs/superpowers/plans/2026-11-1X-054-review-round2.md`; each finding gets a disposition in
+    review-gate.md. A new P1 or P2 stops every `[REVIEW]` task until the documents are revised and
+    reviewed again.
 
 **Checkpoint**: decisions taken or defaulted, review answered. Nothing in the crate has changed.
 
@@ -67,7 +81,12 @@ protects.
   when `git --version` is not 2.54.0. Run it and commit the fixtures. Write
   `fixtures/git-2.54.0/revision-options.txt` by reading `revision.c:2316-2757` and
   `handle_revision_pseudo_opt` at the tag, one option per line with its source line, since no helper
-  prints them (research R4). Record in this task the git version and date of the capture.
+  prints them (research R4). Write `fixtures/git-2.54.0/rev-parse.txt` the same way from
+  `builtin/rev-parse.c`, marking `--parseopt` and `--sq-quote` as first-word modes, and note in
+  `shortlog.txt` that its own options and the revision options form one table (round 1 P3). Record,
+  per subcommand, which options are its dry run (`push -n`/`--dry-run`, `fetch --dry-run`,
+  `commit --dry-run`, `mv -n`, `remote prune -n`, `worktree prune -n`, `reflog expire -n`, `rm -n`,
+  `clean -n`), which FR-025 reads. Record in this task the git version and date of the capture.
 - [ ] T004 [P] Find every test outside `crates/rules-engine` that asserts the level, tier, reason or
   Guided sentence of a line running git (`crates/tervin-app/tests`, `crates/tervin-app/src`,
   `ui/src`, `tests/e2e`), and list each here with the level it asserts and the level the tables give
@@ -76,17 +95,23 @@ protects.
   `acp/mod.rs`, `acp/normalize.rs`, `codex/app_server.rs`, and `agent-runtime/tests/acp_session.rs`)
   with where its directory comes from, which is what T027 decides on. No code change.
 - [ ] T005 [REVIEW] In `classify.rs`'s tests, extract `corpus()` from
-  `no_line_is_rated_below_the_reading_at_c1a352a` without changing what it returns, and add
+  `no_line_is_rated_below_the_reading_at_c1a352a` without changing what it returns, write its lines
+  once to `crates/rules-engine/tests/fixtures/054/corpus.txt` (`\`, tab and newline escaped), and
+  make `corpus()` read that fixture from then on; add `added_cases()` beside it, empty now, which
+  later tasks fill and which is never written into the fixture (plan.md Design 7; round 1 P3). Add
   `record_the_merged_level_of_every_corpus_line_that_runs_git` (`#[ignore]`), which writes
-  `crates/rules-engine/tests/fixtures/054/v3-p4-models-levels.tsv` (the line with `\`, tab and newline
-  escaped, a tab, the level) when `TERVIN_054_RECORD` names the path. Run it on the tree **before any
-  other change to the crate** and commit the fixture with the commit hash it was recorded at in the
-  commit message. The floor test must pass unchanged in the same commit.
+  `crates/rules-engine/tests/fixtures/054/v3-p4-models-levels.tsv` (the line escaped the same way, a
+  tab, the level) when `TERVIN_054_RECORD` names the path. Run both on the tree **before any other
+  change to the crate** and commit the two fixtures with the commit hash they were recorded at in the
+  commit message. The floor test must pass unchanged in the same commit, over 22,122 lines read from
+  the fixture.
 - [ ] T006 [P] [REVIEW] Write `crates/rules-engine/tests/fixtures/054/ordinary-git.txt`: at least 80
   ordinary git lines, one per row as `<level>\t<line>`, including every row of spec.md's "Ordinary
   lines" table and the shapes agents use (`git -C <dir> …`, `git log --format=…`, `git push -u origin
-  HEAD`, `git worktree add`, `git tag`, `git config user.email`), each with the level the tables give
-  it. Add `the_ordinary_git_lines_rate_as_the_fixture_says`. It fails now on the rows the tables move;
+  HEAD`, `git worktree add`, `git tag`, `git config user.email`, `git stash`, `git stash push -- src`,
+  `git rebase --continue`, `git checkout -`, `git rm --cached x`), each with the level the tables give
+  it, the floor included (`git clean -n -fdx` is High, decided by the floor). Add
+  `the_ordinary_git_lines_rate_as_the_fixture_says`. It fails now on the rows the tables move;
   note which.
 
 **Checkpoint**: the merged levels and git's tables are on disk. The reading has not changed.
@@ -127,6 +152,17 @@ protects.
     `HOME=/tmp/x git status`, `declare -n r=GIT_PAGER; r=x; git log`, `export "$n"=x; git log` ask;
     `GIT_PAGER=cat git log`, `env GIT_PAGER=cat git log`, `GIT_OPTIONAL_LOCKS=0 git status`,
     `GIT_DIR=.git git status`, `git commit -m 'set EDITOR'`, `echo $GIT_PAGER` stay Low.
+  - `an_expansion_inside_a_commit_message_is_read_like_any_other` (round 1 finding 3):
+    `set -a; git commit -m "${GIT_CONFIG_COUNT:=1}${GIT_CONFIG_KEY_0:=remote.origin.mirror}${GIT_CONFIG_VALUE_0:=true}"; git push origin`,
+    `git commit -m "$((GIT_CONFIG_COUNT=1))"`, `git commit -m "$(export GIT_DIR=x)"`,
+    zsh's `git commit -m "${(P)n::=x}"`, `: $(( $n = 1 )); git log` ask;
+    `git commit -m "fix GIT_DIR handling"`, `git commit -m 'GIT_CONFIG_COUNT=1'`,
+    `git commit -m "see $GIT_DIR"` stay Low.
+  - `a_literal_start_that_can_begin_an_option_is_an_option` (round 1 P3): `git push --"$flag" origin main`,
+    `git log -"$n"` ask; `git push origin "refs/heads/$b"` stays Low.
+  - `push_operands_after_a_double_dash_are_still_refspecs` (round 1 P3): `git push -- origin :topic`
+    is the deletion finding, Critical; `git push --repo="$r" main` and `git push --repo=ext::x main`
+    ask; `git push --repo=origin main` is Low.
   - `a_program_variable_set_through_set_a_is_read_as_the_command_it_holds`:
     `set -a; GIT_SSH_COMMAND='git -C /project reset --hard; ssh'; git fetch` is as risky as
     `git -C /project reset --hard` (round 6 finding 2).
@@ -146,6 +182,11 @@ protects.
   - `a_push_refspec_with_no_source_deletes_and_asks_as_delete_does`: `git push origin :main`,
     `git push origin :refs/tags/v1` equal `git push origin --delete main` in level and reason (round 6
     finding 4). `the_lone_matching_refspec_is_not_read_as_a_deletion`: `git push origin :` Low.
+  - `a_push_source_that_is_or_can_be_the_null_object_id_deletes` (round 1 finding 2):
+    `git push origin 0000000000000000000000000000000000000000:refs/heads/topic`, the same with 64
+    `0`s, `git push origin 0"$z":topic` equal `git push origin :topic` in level and reason;
+    `git push origin 0000000:topic` (an abbreviation, which git resolves only to an object that
+    exists) and `git push origin main:topic` stay Low.
   - `deleting_a_local_branch_tag_or_symbolic_ref_asks`: `git branch -d merged`, `git tag -d v1`,
     `git symbolic-ref --delete refs/remotes/origin/HEAD` (round 6 finding 9; D5).
   - `pruning_refs_on_fetch_or_remote_asks`: `git remote prune origin`,
@@ -155,17 +196,40 @@ protects.
     `git repack --cruft -d --cruft-expiration=now`, `git prune --dry-run --no-dry-run`, `git prune -n`
     (round 6 findings 6 and 10).
   - `checkout_with_one_plain_operand_asks_unless_the_repository_confirms_a_branch`: with no lookup
-    answer, `git checkout README.md` and `git checkout main` ask with FR-031's reason; `git checkout -`,
-    `git checkout @{-2}`, `git checkout main --`, `git checkout -b topic`, `git checkout --detach HEAD~1`
-    stay Low with no lookup (round 6 finding 8; D4). The rows with a lookup answer are T023's.
+    answer, `git checkout README.md` and `git checkout main` ask with FR-031's reason;
+    `git checkout main --`, `git checkout -b topic`, `git checkout --detach HEAD~1` stay Low with no
+    lookup (round 6 finding 8; D4). The rows with a lookup answer are T023's.
+  - `the_previous_branch_shorthand_asks_because_git_can_restore_a_file_of_that_name` (round 1
+    finding 5): `git checkout -`, `git checkout @{-1}`, `git checkout @{-2}` ask with FR-016's
+    reason, and `checkout_question` is `None` for each.
+  - `removing_from_the_work_tree_continuing_a_rebase_and_a_plain_stash_ask` (round 1 findings 6 to
+    8): `git rm conflict.txt`, `git rm -r src` (`git.rm_worktree`); `git rebase --continue` (not
+    read); under D20's default `git stash`, `git stash push`, `git stash push -u`, `git stash save x`,
+    `git stash push -k -- src` (`git.stash_reset`); `git fetch --no-show-forced-updates origin main:refs/heads/topic`,
+    `git pull --no-show-forced-updates` (not read as safe) ask. `git rm --cached x`, `git rm -n x`,
+    `git stash push -- src`, `git stash push --staged`, `git stash push -p`,
+    `git cherry-pick --continue`, `git revert --continue`, `git merge --continue`,
+    `git rebase --quit`, `git fetch --auto-maintenance origin`, `git fetch --no-auto-maintenance`
+    stay Low.
+  - `remote_and_worktree_forms_carry_the_reason_of_what_they_resolve_to` (round 1 finding 11):
+    `git remote add --mirror=fetch u https://h/r` is `git.remote_mirror_fetch`;
+    `--mirror=push` and `git clone --mirror https://h/r` are `git.remote_mirror_push`; `--mirror`
+    alone carries both; `git remote remove origin` is `git.remote_remove`; `git worktree prune` is
+    `git.worktree_prune`; none of them is `git.ref_prune`.
   - `plumbing_that_overwrites_the_work_tree_and_abandoning_a_resolution_ask`: `git checkout-index -af`,
     `git read-tree --reset -u HEAD`, `git rebase --abort`, `git rebase --skip`, `git merge --abort`,
     `git cherry-pick --abort` (round 6 finding 8).
   - `amending_a_commit_or_skipping_hooks_asks`: `git commit --amend --no-edit`,
     `git commit --no-verify -m x`, `git push --no-verify origin main` (D9, D10).
-  - `a_dry_run_is_decided_by_the_last_toggle_and_lowers_only_rm_and_clean`: `git rm -nf x`,
-    `git clean -n -fdx` Low; `git rm -n --no-dry-run -f x`, `git clean --dry-run --no-dry-run -f` ask
-    (FR-018).
+  - `a_dry_run_is_decided_by_the_last_toggle_and_lowers_only_rm_and_clean`: `git rm -nf x` and
+    `git clean -n` Low; `git clean -n -fdx` High, decided by the floor and with no sentence (the
+    reading is Low; the reading at `c1a352a` raises `clean` with `f`, `x` or `d`; round 1 P3);
+    `git rm -n --no-dry-run -f x`, `git clean --dry-run --no-dry-run -f` ask (FR-018).
+  - `a_finding_under_a_dry_run_keeps_its_level_and_takes_the_dry_run_s_reason` (round 1 finding 11):
+    `git push --dry-run origin :topic` Critical, `git push -n --force origin main` Critical,
+    `git commit --amend --dry-run` High, `git mv -n -f a b` High, `git remote prune -n origin` High,
+    `git fetch --dry-run --prune` High, each with `DRY_RUN_REASON` and no other reason;
+    `git push --dry-run --no-dry-run origin :topic` has the deletion's reason.
   - `a_remote_named_by_a_transport_helper_or_a_local_path_asks`: `git fetch 'ext::sh -c x'`,
     `git clone file:///tmp/r`, `git push ../other main` ask; `git clone https://host/r`,
     `git clone git@host:org/r.git`, `git fetch upstream` Low (D11).
@@ -196,6 +260,11 @@ protects.
     not-read reason, never a description of the command's effect.
   - `a_line_whose_level_the_floor_decided_gets_no_sentence`: `git clean -nd` (the old reading says it
     deletes), `git -C rebase status` (D15).
+  - `a_dry_run_gets_no_sentence_and_no_deletion_is_claimed_for_it` (round 1 finding 11): the dry-run
+    rows of T008 get `None`; none of their sentences contains "Deletes", "Rewrites" or "Replaces".
+  - `a_reason_asserts_nothing_tervin_did_not_observe` (round 1 finding 11): `git mv -f a b` and
+    `git tag -f v1` get their conditional reasons; `git remote add --mirror=fetch u https://h/r` gets
+    the fetch mirror's reason and not the push mirror's.
 
 ### The repository lookup (D4)
 
@@ -222,17 +291,45 @@ belong to, and the earlier IDs are unchanged.
   - `a_directory_in_no_repository_is_not_confirmed`, and a relative `dir`.
   - `a_reftable_repository_is_not_read`: `git init --ref-format=reftable` with a branch `b1`.
   - `a_symbolic_malformed_or_oversized_ref_or_dot_git_file_is_not_read`: `git symbolic-ref
-    refs/heads/alias refs/heads/main`; a loose ref holding 39 hex digits; a `.git` file over 4 KiB or
-    without `gitdir: `; a `packed-refs` over 4 MiB in which the branch is the last line.
+    refs/heads/alias refs/heads/main`; a loose ref that is a symbolic link to `refs/heads/main` and
+    one that is a symbolic link to a file of forty hex digits (R14: git reads the first as a symbolic
+    ref and follows the second); a loose ref holding 39 hex digits, one holding forty `0`s (R9), and
+    one of 257 bytes; a `.git` file over 4 KiB or without `gitdir: `; a `packed-refs` over 4 MiB in
+    which the branch is the last line, and one whose last line has no newline (EOF inside a line).
+  - `the_path_files_are_read_whole_as_git_reads_them` (round 1 finding 10): a `.git` file
+    `gitdir: <path>\r\n` and one `gitdir: <path>\n\n` are read as `<path>`, as git reads them (the
+    test runs `git rev-parse --git-dir` in the same directory and compares, in its own temporary
+    repository); a `.git` file `gitdir: <g1>\nsuffix`, where `<g1>` is a valid git directory, is not
+    confirmed, and so is a `commondir` holding `../..\nx` and one holding a NUL; an empty `commondir`
+    is not confirmed.
+  - `a_bare_repository_or_the_inside_of_a_git_directory_is_not_confirmed` (round 1 P3): `dir` a
+    bare repository made with `git init --bare` inside a work tree whose repository has the branch,
+    and `dir` the `.git` directory itself.
+  - `the_lookup_walks_the_physical_directory` (round 1 P3): a symbolic link `link` in repository A
+    pointing into repository B's work tree, with the branch only in B; `look` given `A/link`
+    confirms B's branch, because git run in `A/link` resolves the link first. The test runs
+    `git -C A/link rev-parse --git-dir` and asserts the lookup read that repository.
+  - `every_file_the_lookup_opens_must_be_a_regular_file_and_is_not_waited_on` (round 1 P3): a FIFO
+    created with `mkfifo` in place, in turn, of the `.git` file, `commondir`, the loose ref and
+    `packed-refs`; each answers not confirmed and the test finishes (it is run under a 5 s test
+    timeout, which a blocked open would exceed).
+  - `a_lookup_past_its_deadline_answers_not_confirmed`: the waiting half of FR-030's time limit,
+    given a read that sleeps 500 ms. This is a test of the waiting and not of a filesystem, and its
+    comment says so; a hung network filesystem was not available to test against, and the
+    `MNT_LOCAL` check is held only by reading `statfs`'s answer for this machine's root volume.
   - `the_lookup_runs_nothing_the_repository_configures`: `core.fsmonitor` set to a script that
     creates a marker, a `.gitattributes` clean filter that does the same, a modified tracked file;
     after the lookup, no marker exists (graphs review round 1, P1).
   - `the_lookup_starts_no_process_and_writes_nothing`: reads `repository.rs`'s own source and fails
     on any name plan.md Design 9 lists.
   - `classify_in_reads_the_directory_it_is_given_and_classify_reads_nothing`: in a real repository
-    with branch `topic`, `classify_in("git checkout topic", repo)` is Low and
-    `classify("git checkout topic", repo)` asks; after the test runs `git branch -D topic`,
-    `classify_in` asks.
+    with branch `topic`, `classify_in("git checkout topic", &Execution { dir: repo, git_location:
+    Observed })` is Low and `classify("git checkout topic", repo)` asks; after the test runs
+    `git branch -D topic`, `classify_in` asks.
+  - `without_evidence_of_the_environment_the_repository_is_not_read` (round 1 finding 9): the same
+    repository with `git_location: Unknown` asks, and the test observes that no file under it was
+    opened (its `.git` replaced by a FIFO, which a read would block on and the test's timeout would
+    catch).
 - [ ] T023 [P] [REVIEW] [US3] In `git.rs`'s test module, with lookup answers built by hand and no
   disk, each failing first:
   - `a_checkout_the_repository_confirmed_as_a_local_branch_is_low`: `git checkout main` with
@@ -240,10 +337,12 @@ belong to, and the earlier IDs are unchanged.
     reason, one sentence that names no flag.
   - `the_repository_is_asked_nothing_where_the_line_decides_where_git_runs`: `checkout_question` is
     `None`, and the line asks, for `git -C ../other checkout main`, `cd ../other && git checkout main`,
-    `GIT_DIR=../o/.git git checkout main`, `GIT_PAGER=cat git checkout main`, `nice git checkout main`,
-    `true; git checkout main`, `git checkout -f main`, `git checkout "$b"`, `git checkout 'ma*'`.
+    `GIT_DIR=../o/.git git checkout main`, `GIT_INDEX_FILE=x git checkout main`,
+    `GIT_PAGER=cat git checkout main`, `nice git checkout main`, `true; git checkout main`,
+    `git checkout -f main`, `git checkout "$b"`, `git checkout 'ma*'`, `git checkout -`,
+    `git checkout @{-1}`.
   - `a_checkout_needing_no_lookup_asks_the_repository_nothing`: `checkout_question` is `None` and the
-    line is Low for `git checkout main --`, `git checkout -`, `git checkout -b x`, `git status`.
+    line is Low for `git checkout main --`, `git checkout -b x`, `git status`.
 
 ### Claude Code's commit message (D14, D18)
 
@@ -259,8 +358,21 @@ belong to, and the earlier IDs are unchanged.
     `<<'EOF'; touch x`; `<<-'EOF'`; an S1 body holding `don't`, one holding `)`, one holding
     `)" ; touch m ; : "` (R16: bash 3.2.57 runs it); `-m "x $(cat <<'EOF'`…; `git tag -m "$(cat <<'EOF'`…;
     S2 with `| sh` after `<<'EOF'`; S2 on `git commit` without `-F -`.
+  - `a_message_shape_after_an_uncertain_context_is_not_recognised` (round 1 finding 1): the rewrite
+    returns its input unchanged, and the line rates as today, for S1 and S2 each preceded by
+    `true # ; ` on the same line, by `# note` on an earlier line, by `cat <<X` with the shape inside
+    `X`'s body, by `echo a # it's` on an earlier line, by a backslash-newline splitting the
+    introducer's line, by `echo $'a\'b';`, by `` echo `x`; ``, and by `(( 1 ));`.
+    `certain_context` is tested on its own for each refusal.
+  - `no_shell_runs_a_command_the_message_rewrite_drops` (round 1 finding 1; plan.md Design 10;
+    SC-008), in `crates/rules-engine/tests/message_shapes_in_real_shells.rs`: every line of the two
+    tests above and of `claude_code_s_commit_message_forms_are_read_as_a_message`, with each dropped
+    command written as `touch <marker>`, run under `/bin/zsh -f -c`, `/bin/zsh -f -i -c`,
+    `/bin/bash -c` and `/bin/sh -c` with a do-nothing `git` first on `PATH`; no marker exists for a
+    command `message_bodies` removed. Seen failing first on revision 1's recogniser with research
+    R16's first two context cases. Returns early, naming the shell, when one is absent.
   - `the_floor_reads_the_line_as_typed_except_a_recognised_message_body`: plan.md Design 11, over
-    `corpus()` and this task's lines.
+    `corpus()`, `added_cases()` and this task's lines.
 
 **Checkpoint**: every test above is written and seen failing, each failure noted on its task.
 
@@ -294,28 +406,48 @@ belong to, and the earlier IDs are unchanged.
   `inspect_in` and the `&Lookup` parameter of `assess`, `read` and `expand` (FR-028, FR-031; plan.md
   Design 9). After T013. T022 and T023 pass; `classify` and `inspect` read nothing, which T022's last
   test holds.
-- [ ] T026 [REVIEW] `message_bodies` in the splitter (FR-032, FR-033; plan.md Design 10) and, under
-  D18, the floor's input (FR-034; Design 11). T024 passes; `no_line_is_rated_below_the_reading_at_c1a352a`
-  and `a_more_accurate_reading_never_lowers_the_old_one` pass with the floor reading the rewrite. If the
-  owner declines D18, Design 11 is left out, T024's Low rows become "rated as the floor gives them",
-  and this task says so.
+- [ ] T026 [REVIEW] `certain_context` and `message_bodies` in the splitter (FR-032, FR-033; plan.md
+  Design 10) and, under D18 (confirmed), the floor's input (FR-034; Design 11). T024 passes, its
+  shell runs included; `no_line_is_rated_below_the_reading_at_c1a352a` and
+  `a_more_accurate_reading_never_lowers_the_old_one` pass with the floor reading the rewrite.
 - [ ] T027 [REVIEW] Callers (FR-028). A caller moves to `classify_in` or `inspect_in` only in the
-  commit that adds the test observing that its directory is the shell's:
-  - the strip: `command_inspect` uses `inspect_in` when the pane reported its directory and `inspect`
-    on the project-root fallback; `the_strip_reads_the_repository_only_in_the_directory_the_pane_reported`
-    in `crates/tervin-app`, which drives a real shell through `cd` in a real PTY;
-  - the Claude Code hook: `the_hook_payload_cwd_follows_a_cd_made_in_an_earlier_call`, gated by
-    `TERVIN_LIVE_CLAUDE=1`; record here the CLI version and the result. Until it has been seen passing,
-    the hook stays on `classify`, and this task says so rather than closing.
+  commit that adds the tests observing both its directory and its environment evidence, and those
+  tests drive the decision path the caller actually takes, not a function beside it (round 1 P3:
+  `HookRequest::cwd` being forwarded is not evidence by itself):
+  - the strip: `command_inspect` stays on `inspect` in 054, because nothing records a pane's
+    environment (FR-028). `inspect_line` gains its `Option<&Execution>` parameter and every caller
+    passes `None`; `the_strip_never_reads_a_repository_in_054` holds that. Recording the pane's
+    environment, and a test that the directory OSC 7 reports is current and local, belong to a
+    separate change to the shell-integration hooks, with its own plan and review.
+  - the Claude Code hook, each gated by `TERVIN_LIVE_CLAUDE=1` and recording here the CLI version
+    and the result: `the_hook_payload_cwd_follows_a_cd_made_in_an_earlier_call`;
+    `the_hook_client_and_the_bash_tool_see_the_same_inherited_environment` (a variable set in the
+    environment Claude Code is started with is seen by a Bash call and by the hook client);
+    `a_variable_exported_in_one_bash_call_is_absent_from_the_next`. Then
+    `a_checkout_the_hook_confirms_reaches_policy_as_low` drives a real hook request through the
+    arbiter and policy to the decision returned to the client, in a temporary repository with branch
+    `topic`, and its twin with `GIT_DIR` set in the client's environment asks. Until all four have
+    been seen passing, the hook stays on `classify`, and this task says so rather than closing.
   Every other caller stays on `classify`. The IPC commands keep their signatures.
-- [ ] T017 [P] `SECURITY.md` "Known gaps": configuration and the environment before the line, and
-  FR-031's stated residual (the lookup's answer can be stale when the line runs; it is only as right
-  as the directory a caller passes). `docs/ARCHITECTURE.md` "Rules": the allowlist paragraph, and
-  `repository.rs` as the crate's one filesystem read and what it reads (plan.md, Design 8).
+- [ ] T017 [P] `SECURITY.md` "Known gaps": configuration and the environment before the line,
+  FR-031's stated residual (the lookup is not atomic and its answer can be stale when the line runs;
+  it is only as right as the directory and environment evidence a caller passes), and D19's promise
+  with its two exclusions in spec.md FR-027's wording, which the owner reads and may correct before
+  it is committed. Find where the interface shows a git line's Low verdict (candidates seen:
+  `ContextInspector.tsx`, `ThreadPanel.tsx`), name it here, and add the one sentence stating the two
+  exclusions there, in the owner's wording; if no surface shows a Low verdict for a git line, say so
+  here and add nothing. `docs/ARCHITECTURE.md` "Rules": the allowlist paragraph, and `repository.rs`
+  as the crate's one filesystem read and what it reads (plan.md, Design 8).
 - [ ] T018 [P] [REVIEW] `cargo bench -p rules-engine` before T014 and after T015, and `classify_in`
   on `git checkout <name>` in a temporary repository with a 4 MiB `packed-refs` after T025; record
   each in this task. A slowdown above twice the old figure on any benchmark line is reported to the
-  owner before merge.
+  owner before merge. If the 4 MiB lookup measures above 10 ms, FR-030's 100 ms time limit is
+  revisited before merge; record whether a caller in the gate's path can start a second lookup
+  while a first is blocked (plan.md Risks).
+- [ ] T028 Round 1's answers, one row each: for findings 1 to 13 and each P3 note, the requirement
+  that answers it and the test row above that holds it, or "stated, not tested" with where it is
+  stated (review-gate.md "Round 1 findings and answers" is the source). No code; it is checked
+  before T020's brief is written (SC-009).
 
 ---
 
@@ -326,9 +458,10 @@ belong to, and the earlier IDs are unchanged.
   count.
 - [ ] T020 Write the review brief for the built change (the diff from the merge base, the reviewed
   list, every round 6 finding with the test that holds it, the lookup's tests and each caller's
-  observation from T027, and the message-shape tests), in the form of
-  `docs/superpowers/plans/2026-11-16-054-review-brief.txt`; the owner runs it and records it as
-  round 2.
+  observation from T027, the message-shape tests and their shell runs, and T028's table), in the
+  form of `docs/superpowers/plans/2026-11-16-054-review-brief-round2.txt`, with D19 as the promise
+  under review; the owner runs it and records it as the first review of the built change, numbered
+  after the specification's last round.
 - [ ] T021 Replace spec.md's estimate under "Approval fatigue" with T016's counts; comment on #165
   and #166 with what 054 closed and what stays open (spec.md "Round 6, #165 and #166"); close neither
   until the branch merges.
@@ -338,4 +471,4 @@ belong to, and the earlier IDs are unchanged.
 T001 and T002 first. T003 to T006 before Phase 3; T005 before any change to the reading. Phase 3
 (T007 to T010, T022 to T024) before Phase 4. T011 and T012 before T013's wiring; T013 before T014 and
 T025; T025 before T027; T026 after T013 and before T016; T014 before T015 and T016. T016 before T019
-and T021.
+and T021. T028 before T020.
