@@ -80,6 +80,7 @@ import {
   CommandList,
 } from "./ui/command";
 import { ACTION_STATUS, DEFAULT_BINDINGS, keymapFor } from "../lib/keymap";
+import { currentProjectFirst, projectName } from "../lib/layouts";
 import { ARRANGE_PRESETS, listPanes } from "../lib/panes";
 import { t } from "../lib/strings";
 import {
@@ -91,7 +92,7 @@ import {
   useWorkspace,
   waitingItems,
 } from "../lib/store";
-import { chooseProject, formatTokens, formatUsd, railCost, runAction, SURFACES } from "../App";
+import { chooseProject, formatTokens, formatUsd, railCost, requestReplaceTab, runAction, SURFACES } from "../App";
 import { toggleTerminalColumn } from "../surfaces/terminal/useTerminalSurface";
 import { sshDetail } from "./ConnectionsPanel";
 import { writeToPane } from "./TerminalPane";
@@ -1123,15 +1124,51 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
     // A row `refreshLayouts` could not read is deliberately absent: the panel is where
     // those are named and where the offer to save the arrangement again is, and a
     // palette row for one could only fail after it had been pressed.
-    for (const config of s.layouts?.configurations ?? []) {
+    //
+    // The project the window is in lists its own first, and each row says whose it is
+    // (spec 051, US7). Each opens beside the tabs; "Replace this tab with" is the second
+    // row Q4 asked for, offered only to a search so the list is not doubled, and it asks
+    // before anything ends.
+    const projectRoot = s.environment?.project_root ?? null;
+    for (const config of currentProjectFirst(s.layouts?.configurations ?? [], projectRoot)) {
+      // The count, and the project. The panel says "3 panes in 2 tabs", and that sentence
+      // is the panel's — a second copy of it here is a second thing to keep true.
+      const hint = [projectName(config.projectRoot), plural(config.panes.length, "pane")]
+        .filter(Boolean)
+        .join(" · ");
       out.push({
         id: `arrangement.${config.id}`,
         label: config.name,
         category: "Arrangement",
-        // The count alone. The panel says "3 panes in 2 tabs", and that sentence is the
-        // panel's — a second copy of it here is a second thing to keep true.
-        hint: plural(config.panes.length, "pane"),
+        hint,
         run: () => s.openLayout(config),
+      });
+      out.push({
+        id: `arrangement.replace.${config.id}`,
+        label: `Replace this tab with ${config.name}`,
+        category: "Arrangement",
+        hint,
+        typedOnly: true,
+        run: () => {
+          s.setSurface("terminal");
+          requestReplaceTab(config);
+        },
+      });
+    }
+    // The tab in front as a layout of its own, under the project the window is in. The
+    // commands a pane types are the Connections panel's form; this saves the shape.
+    if (activeTab?.root) {
+      out.push({
+        id: "arrangement.savetab",
+        label: "Save this tab as a layout",
+        category: "Arrangement",
+        hint: tabDisplayTitle(activeTab, s.panes),
+        run: () => {},
+        ask: {
+          prompt: "The tabs and panes of this tab, saved under a name. Return saves; Escape closes without saving.",
+          placeholder: "Name for this layout",
+          answered: (name) => void s.saveLayout(name, {}, activeTab.id),
+        },
       });
     }
     // Background work, mirrored from the host's registry.

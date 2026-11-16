@@ -38,7 +38,13 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 // Aliased, the way every other caller of this dialog aliases it — and here it also has
 // to be: `open` is already this file's name for opening a connection into a pane.
 import * as api from "../lib/api";
-import { fromWorkspace, unavailableProfiles, type LaunchConfiguration } from "../lib/layouts";
+import {
+  currentProjectFirst,
+  fromWorkspace,
+  projectName,
+  unavailableProfiles,
+  type LaunchConfiguration,
+} from "../lib/layouts";
 import type { SavedPane } from "../lib/session";
 import { describeError, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
@@ -807,7 +813,8 @@ function LaunchConfigurations({
         />
       )}
 
-      {layouts?.configurations.map((config) => (
+      {/* The project the window is in first, each row naming its own (spec 051, US7). */}
+      {currentProjectFirst(layouts?.configurations ?? [], s.environment?.project_root ?? null).map((config) => (
         <ArrangementRow
           key={config.id}
           config={config}
@@ -904,6 +911,7 @@ function ArrangementRow({
         </Button>
       </div>
       <span className={cn(CLIP, "text-left font-mono text-xs text-muted-foreground")}>
+        {config.projectRoot && `${projectName(config.projectRoot)} · `}
         {describeArrangement(config.tabs.length, config.panes.length)}
         {commands.length > 0 && ` · types ${commands.join(" · ")}`}
       </span>

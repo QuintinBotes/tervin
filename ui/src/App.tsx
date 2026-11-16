@@ -55,8 +55,10 @@ import {
   type Pane,
   type Surface,
   type PendingClose,
+  type Tab,
   type ThreadView,
 } from "./lib/store";
+import type { LaunchConfiguration } from "./lib/layouts";
 import { containTab } from "./lib/focustrap";
 import { beginReorderDrag } from "./lib/reorder";
 import { programStatusLabel, t } from "./lib/strings";
@@ -1305,10 +1307,22 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           }}
         >
           <span className="dot dot-amber" aria-hidden="true" />
-          <strong className="title">Close “{pending.title}”?</strong>
+          <strong className="title">
+            {pending.replaceWith
+              ? `Replace “${pending.title}” with “${pending.replaceWith.config.name}”?`
+              : `Close “${pending.title}”?`}
+          </strong>
         </div>
 
         <div style={{ padding: "16px", overflow: "auto" }}>
+          {/* A replacement ends every shell in the tab, so each is named before anything
+              running in them is (spec 051, US7 AS4). */}
+          {pending.replaceWith && (
+            <p className="meta" style={{ margin: "0 0 12px", textWrap: "pretty" }}>
+              {pending.replaceWith.shells.length === 1 ? "This shell ends: " : "These shells end: "}
+              {pending.replaceWith.shells.join(", ")}.
+            </p>
+          )}
           {pending.running.length > 0 && (
             <>
               <p className="meta" style={{ margin: 0, textWrap: "pretty" }}>
@@ -1380,13 +1394,14 @@ function CloseDialog({ pending }: { pending: PendingClose }) {
           <button
             className="btn btn-danger"
             data-testid="close-confirm"
-            onClick={() =>
-              pending.scope === "pane" && pending.paneId
-                ? s.removePane(pending.paneId)
-                : s.closeTab(pending.tabId)
-            }
+            onClick={() => {
+              if (pending.scope === "pane" && pending.paneId) return s.removePane(pending.paneId);
+              // The layout first, so the window is never left with no tab in between.
+              if (pending.replaceWith) s.openLayout(pending.replaceWith.config);
+              s.closeTab(pending.tabId);
+            }}
           >
-            {pending.scope === "pane" ? "Close pane" : "Close tab"}
+            {pending.scope === "pane" ? "Close pane" : pending.replaceWith ? "Replace tab" : "Close tab"}
           </button>
         </div>
       </div>
@@ -3269,17 +3284,7 @@ function requestCloseTab(tabId: string): void {
   const tab = s.tabs.find((t) => t.id === tabId);
   if (!tab) return;
 
-  const paneIds = tab.root ? listPanes(tab.root) : [];
-  const running = runningInPanes(s, paneIds).map((r) => r.command);
-  // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
-  // saying it four times makes the dialog look like it found four problems.
-  const unobserved = [
-    ...new Set(
-      paneIds
-        .map(paneObservability)
-        .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
-    ),
-  ];
+  const { running, unobserved } = whatEndsWith(tab);
 
   if (running.length === 0 && unobserved.length === 0) {
     s.closeTab(tabId);
@@ -3294,6 +3299,57 @@ function requestCloseTab(tabId: string): void {
     title: tabDisplayTitle(tab, s.panes),
     running,
     unobserved,
+  });
+}
+
+/** What closing a tab would end that Tervin saw running, and why it could not see the rest. */
+function whatEndsWith(tab: Tab): { running: string[]; unobserved: string[] } {
+  const s = useWorkspace.getState();
+  const paneIds = tab.root ? listPanes(tab.root) : [];
+  return {
+    running: runningInPanes(s, paneIds).map((r) => r.command),
+    // Deduplicated: four panes on the same hookless shell is one fact about the tab, and
+    // saying it four times makes the dialog look like it found four problems.
+    unobserved: [
+      ...new Set(
+        paneIds
+          .map(paneObservability)
+          .flatMap((o) => (o.kind === "unobserved" ? [o.reason] : [])),
+      ),
+    ],
+  };
+}
+
+/**
+ * Open a layout in place of the tab in front (spec 051, US7 AS4; Q4), asking first.
+ *
+ * Always asks, unlike `requestCloseTab`: the person chose a layout, not to end the shells
+ * in front of them, and the question is the only place that says which shells those are.
+ * It is `requestCloseTab`'s question with the layout named and every shell listed, and
+ * nothing ends until it is answered. With no tab in front there is nothing to replace, and
+ * the layout opens as it would beside.
+ */
+export function requestReplaceTab(config: LaunchConfiguration): void {
+  const s = useWorkspace.getState();
+  const tab = s.tabs.find((t) => t.id === s.activeTabId);
+  if (!tab?.root) {
+    s.openLayout(config);
+    return;
+  }
+  s.setPendingClose({
+    scope: "tab",
+    tabId: tab.id,
+    paneId: null,
+    title: tabDisplayTitle(tab, s.panes),
+    ...whatEndsWith(tab),
+    replaceWith: {
+      config,
+      // Named as `requestClosePane` names a pane, so the two questions agree.
+      shells: listPanes(tab.root).map((id) => {
+        const pane = s.panes[id];
+        return pane?.name ?? pane?.oscTitle ?? pane?.title ?? "a shell";
+      }),
+    },
   });
 }
 

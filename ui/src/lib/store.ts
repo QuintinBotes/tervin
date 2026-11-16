@@ -905,6 +905,11 @@ export interface PendingClose {
   running: string[];
   /** Once per distinct reason a pane here cannot be observed, in that pane's own words. */
   unobserved: string[];
+  /**
+   * Set when the question is "Replace this tab" (spec 051, US7 AS4): the layout that opens
+   * once the tab has gone, and every shell in the tab by name, since all of them end.
+   */
+  replaceWith?: { config: LaunchConfiguration; shells: string[] };
 }
 
 /**
@@ -3843,8 +3848,11 @@ interface WorkspaceActions {
    * `commands` is keyed by *current* pane id — the ids the form displayed — and holds
    * the optional command line to type into each pane when the configuration is opened.
    * Resolves to whether it was written; a refusal is already in the notice rail.
+   *
+   * Saved under the window's project root (spec 051, US7), and of one tab only when
+   * `tabId` names it ("Save this tab as a layout").
    */
-  saveLayout: (name: string, commands: Record<string, string>) => Promise<boolean>;
+  saveLayout: (name: string, commands: Record<string, string>, tabId?: string) => Promise<boolean>;
   forgetLayout: (id: string) => Promise<void>;
   /**
    * Open a saved arrangement: its tabs are added beside the ones already open.
@@ -7235,7 +7243,7 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     set({ layouts: { configurations, unreadable } });
   },
 
-  saveLayout: async (name, commands) => {
+  saveLayout: async (name, commands, tabId) => {
     const trimmed = name.trim();
     if (!trimmed) {
       get().pushNotice("A launch configuration needs a name.");
@@ -7247,6 +7255,8 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
       name: trimmed,
       savedAt: new Date().toISOString(),
       commands,
+      projectRoot: get().environment?.project_root ?? null,
+      tabId,
     });
     // `buildSnapshot` keeps only the panes a fresh shell can be started in, so a
     // workspace of nothing but agent panes produces an empty document. Saving it would
@@ -7296,11 +7306,18 @@ export const useWorkspace = create<WorkspaceState & WorkspaceActions & ToastSlic
     const known = get().terminalProfiles?.profiles.map((p) => p.id) ?? null;
     const fallbackCwd = get().environment?.project_root ?? ".";
     const created: Pane[] = [];
-    const plan = toTabs(config, known, (saved) => {
-      const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
-      created.push(pane);
-      return pane.id;
-    });
+    // Against the project the window is in now, so a layout saved in one clone opens in
+    // this one's directories (spec 051, US7).
+    const plan = toTabs(
+      config,
+      known,
+      (saved) => {
+        const pane = paneFromSaved(saved, get().terminalProfiles, fallbackCwd);
+        created.push(pane);
+        return pane.id;
+      },
+      get().environment?.project_root ?? null,
+    );
 
     if (plan.tabs.length === 0) {
       get().pushNotice(

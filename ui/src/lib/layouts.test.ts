@@ -31,6 +31,7 @@ import {
   parseLayout,
   toTabs,
   unavailableProfiles,
+  type LaunchConfiguration,
 } from "./layouts";
 
 const WHEN = "2026-08-12T09:30:00.000Z";
@@ -252,5 +253,83 @@ describe("where a configuration is stored", () => {
 
     expect(config.panes.map((p) => p.id).sort()).toEqual(["build", "edit"]);
     expect(config.panes.some((p) => p.command)).toBe(false);
+  });
+});
+
+describe("a configuration belongs to a project (spec 051, US7)", () => {
+  /** `threePanes`, saved under `/proj` and read back as the table holds it. */
+  function savedUnder(projectRoot: string | null, tabId?: string) {
+    const source = threePanes();
+    const id = newLayoutId();
+    const saved = fromWorkspace(source, { id, name: "API service", savedAt: WHEN, projectRoot, tabId });
+    const read = parseLayout(id, "API service", JSON.stringify(saved));
+    if (!read) throw new Error("a configuration this file just wrote did not parse");
+    return read;
+  }
+
+  /** Where each pane opens, by the name it was saved under, against `currentRoot`. */
+  function opensAt(config: LaunchConfiguration, currentRoot: string | null) {
+    let counter = 0;
+    const plan = toTabs(config, null, () => `fresh-${++counter}`, currentRoot);
+    return Object.fromEntries(plan.panes.map((p) => [p.restoreKey, p.cwd]));
+  }
+
+  it("a_layout_remembers_the_project_it_was_saved_under", () => {
+    expect(savedUnder("/proj").projectRoot).toBe("/proj");
+  });
+
+  it("a_layout_from_before_projects_reads_as_having_none", () => {
+    // Every configuration saved before this field existed. Its panes open where they were
+    // saved, wherever the window's project is now: there is no root to be relative to.
+    const config = savedUnder(null);
+    expect(config.projectRoot).toBeUndefined();
+    expect(opensAt(config, "/elsewhere")).toEqual({
+      edit: "/proj/edit",
+      build: "/proj/build",
+      serve: "/proj/serve",
+    });
+  });
+
+  it("a_pane_inside_the_old_root_reopens_at_the_same_relative_path", () => {
+    // A second clone of the repository: the same arrangement, under the root it is in now.
+    const config = savedUnder("/proj");
+    config.panes[0] = { ...config.panes[0]!, cwd: "/proj" };
+    expect(opensAt(config, "/home/me/clone")).toEqual({
+      edit: "/home/me/clone",
+      build: "/home/me/clone/build",
+      serve: "/home/me/clone/serve",
+    });
+    // And under the root it was saved in, exactly where it was.
+    expect(opensAt(config, "/proj")).toEqual({ edit: "/proj", build: "/proj/build", serve: "/proj/serve" });
+  });
+
+  it("a_pane_outside_the_old_root_reopens_unchanged", () => {
+    // `/projector` begins with the characters `/proj` and is not inside it.
+    const config = savedUnder("/proj");
+    config.panes = config.panes.map((p) =>
+      p.id === "edit" ? { ...p, cwd: "/projector/edit" } : p.id === "build" ? { ...p, cwd: "/tmp" } : p,
+    );
+    expect(opensAt(config, "/clone")).toEqual({
+      edit: "/projector/edit",
+      build: "/tmp",
+      serve: "/clone/serve",
+    });
+  });
+
+  it("saving_one_tab_keeps_only_that_tabs_panes", () => {
+    const source = threePanes();
+    source.tabs.push({ id: "t2", title: "logs", titlePinned: false, root: leaf("tail"), activePaneId: "tail" });
+    source.panes.tail = pane("tail");
+    source.activeTabId = "t2";
+
+    const whole = fromWorkspace(source, { id: "layout:a", name: "all", savedAt: WHEN });
+    const one = fromWorkspace(source, { id: "layout:b", name: "api", savedAt: WHEN, tabId: "t1" });
+
+    expect(whole.panes.map((p) => p.id).sort()).toEqual(["build", "edit", "serve", "tail"]);
+    expect(one.tabs).toHaveLength(1);
+    expect(one.tabs[0]!.title).toBe("api");
+    expect(one.panes.map((p) => p.id).sort()).toEqual(["build", "edit", "serve"]);
+    // It opens on the tab it holds, not on an index left over from the workspace.
+    expect(one.activeTabIndex).toBe(0);
   });
 });

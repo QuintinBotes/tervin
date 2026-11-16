@@ -77,6 +77,13 @@ export function newLayoutId(): string {
 export interface LaunchConfiguration extends SessionSnapshot {
   id: string;
   name: string;
+  /**
+   * The project root the window had when this was saved (spec 051, US7), or absent for a
+   * configuration saved before layouts had a project. A field of the JSON the `workspaces`
+   * table already stores, so it needs no column and does not move `SESSION_VERSION`, for
+   * the reason `name` and `backendId` did not.
+   */
+  projectRoot?: string;
 }
 
 /** Every stored configuration, and every row that could not be read as one. */
@@ -115,13 +122,26 @@ export interface LaunchPlan extends RestorePlan {
  */
 export function fromWorkspace(
   source: SnapshotSource,
-  meta: { id: string; name: string; savedAt: string; commands?: Record<string, string> },
+  meta: {
+    id: string;
+    name: string;
+    savedAt: string;
+    commands?: Record<string, string>;
+    /** The project it belongs to; listed first while the window is in that project. */
+    projectRoot?: string | null;
+    /** One tab rather than the whole workspace: "Save this tab as a layout". */
+    tabId?: string;
+  },
 ): LaunchConfiguration {
-  const snapshot = buildSnapshot(source, meta.savedAt);
+  const scoped = meta.tabId
+    ? { ...source, tabs: source.tabs.filter((t) => t.id === meta.tabId), activeTabId: meta.tabId }
+    : source;
+  const snapshot = buildSnapshot(scoped, meta.savedAt);
   return {
     ...snapshot,
     id: meta.id,
     name: meta.name,
+    ...(meta.projectRoot ? { projectRoot: meta.projectRoot } : {}),
     panes: snapshot.panes.map((pane) => {
       const command = meta.commands?.[pane.id]?.trim();
       return command ? { ...pane, command } : pane;
@@ -144,7 +164,45 @@ export function parseLayout(
 ): LaunchConfiguration | null {
   const snapshot = parseSnapshot(json);
   if (!snapshot) return null;
-  return { ...snapshot, id, name: name.trim() || id };
+  // `parseSnapshot` read the JSON and knows nothing of projects, so the one field it does
+  // not carry is read here, and only as a non-empty string.
+  const { projectRoot } = JSON.parse(json!) as { projectRoot?: unknown };
+  return {
+    ...snapshot,
+    id,
+    name: name.trim() || id,
+    ...(typeof projectRoot === "string" && projectRoot ? { projectRoot } : {}),
+  };
+}
+
+/**
+ * A directory saved under one project root, at the same place under another.
+ *
+ * What makes a layout saved in one clone open in a second clone's own directories. A path
+ * outside the old root is left as it was: it was never the project's (US7 AS3). Lexical
+ * only, so `/projector` is not inside `/proj`.
+ */
+function rebase(cwd: string, from: string | undefined, to: string | null | undefined): string {
+  if (!from || !to || from === to) return cwd;
+  if (cwd === from) return to;
+  return cwd.startsWith(`${from}/`) ? `${to}${cwd.slice(from.length)}` : cwd;
+}
+
+/**
+ * The configurations in the order they are offered: the current project's first, then
+ * every other, each keeping the order it had (US7 AS2).
+ */
+export function currentProjectFirst(
+  configs: LaunchConfiguration[],
+  projectRoot: string | null,
+): LaunchConfiguration[] {
+  const ours = (c: LaunchConfiguration) => Boolean(projectRoot) && c.projectRoot === projectRoot;
+  return [...configs.filter(ours), ...configs.filter((c) => !ours(c))];
+}
+
+/** A project's name as a row says it: the root's last segment, or nothing for none. */
+export function projectName(projectRoot: string | undefined): string | null {
+  return projectRoot ? (projectRoot.split("/").filter(Boolean).at(-1) ?? projectRoot) : null;
 }
 
 /**
@@ -199,9 +257,15 @@ export function toTabs(
   config: LaunchConfiguration,
   knownProfileIds: string[] | null,
   freshId: (saved: SavedPane) => string,
+  /** The window's project root now: a pane under the saved root opens under this one. */
+  projectRoot: string | null = null,
 ): LaunchPlan {
+  const panes = config.panes.map((pane) => ({
+    ...pane,
+    cwd: rebase(pane.cwd, config.projectRoot, projectRoot),
+  }));
   return {
-    ...planRestore(config, freshId),
+    ...planRestore({ ...config, panes }, freshId),
     missingProfiles: unavailableProfiles(config, knownProfileIds),
   };
 }
