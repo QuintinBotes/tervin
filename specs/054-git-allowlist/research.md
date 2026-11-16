@@ -958,6 +958,11 @@ bash), every variable (`set`, less those that change by themselves), the exporte
 | `-eux` | `errexit`, `nounset`, `xtrace` on | the same | unchanged |
 | `-euo pipefail` | `errexit`, `nounset`, `pipefail` on | the same | unchanged |
 
+So `-euo pipefail` did what `-e`, `-u` and `-o pipefail` do together, which is the observation the
+coordinating session accepted the cluster ending in `o` on after revision 6 (spec.md FR-035). The
+other spellings it keeps (`-eo pipefail`, `-uo nounset`, `-euo errexit`) were not run here; T029's
+real-shell case runs them.
+
 `SHELLOPTS` reached a child `/bin/sh` only when exported: `bash -c 'set -u; /bin/sh -c "echo \$-"'`
 printed `hBc`, and with `export SHELLOPTS` first, `huBc`. `nounset` abandoned the rest of the command
 list in all three shells: `set -u; echo $nope || echo fallback; echo after` printed only the error

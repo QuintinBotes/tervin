@@ -215,8 +215,10 @@ command changes in the shell that runs later commands.". It holds for a program 
 under that entry's condition (every form, any option, or any argument, as FR-035 lists them), for
 `set` when `set_keeps_only_control_flow` is false, and for an assignment to zsh's `commands`.
 `set_keeps_only_control_flow` compares each argument with FR-035's exact strings, or checks it is a
-`-` cluster of `e` and `u` or a `+` cluster of `e`, `u` and `x`; it reads no `-o` name beyond
-equality, so `-o ERR_EXIT` and `-euo pipefail` are false. `STATE_BUILTINS` is written by hand, each
+`-` cluster of `e` and `u`, a `+` cluster of `e`, `u` and `x`, or a `-` cluster of `e` and `u`
+ending in `o` whose next argument is `errexit`, `nounset` or `pipefail`, which it then consumes (the
+relief accepted after revision 6); it reads no `-o` name beyond equality, so `-o ERR_EXIT`,
+`-euo ERR_EXIT`, `-euxo pipefail` and a `-euo` with no next argument are false. `STATE_BUILTINS` is written by hand, each
 entry with a one-line reason as the git tables have, because it is the part of the captured
 builtins that sets state; `every_state_builtin_is_a_builtin_of_zsh_or_bash` holds it against
 `SHELL_WORDS` so a misspelt entry fails. On a line that runs git, `line_beside_git` refuses these
@@ -585,7 +587,8 @@ that assert a git line's level are found and listed by T004 before anything chan
   variable's value (`n`, `PS4`, `BASH_ENV`), which the reason never named. Revision 6's additions to
   D36's list were confirmed after revision 6, each only making a line ask.
 - **FR-035 asks on lines that run no git.** It is the one change in 054, beside D12, to how such a
-  line is rated, and `set -euo pipefail; npm test` is among what newly asks. T016's reviewed list
+  line is rated, and `set -a; npm test` and `set -x; npm test` are among what newly asks, while
+  `set -euo pipefail; npm test` stays Low. T016's reviewed list
   shows every corpus line it moves, and the fatigue table names the common ones.
 - **D35 costs the commonest named push.** D33's residual, a plain name git resolves to a ref
   outside `refs/heads/` and `refs/tags/` (FR-014; observed, R21), is closed by taking the name form

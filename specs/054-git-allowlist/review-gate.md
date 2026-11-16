@@ -123,7 +123,8 @@ keys only by name (D30), configuration and environment only from the narrowed in
 and push refspecs only as `HEAD` alone (D35, narrowing D33). Claude Code's two commit
 message shapes are the one exception, as reviewed (D14, D18). Every `git config` write asks (D26),
 and every saving `git stash` asks (D27). On a line with no git, a command that sets shell state asks
-(D36, FR-035), except `set` with only `errexit`, `nounset` or `pipefail`, or xtrace turned off.
+(D36, FR-035), except `set` with only `errexit`, `nounset` or `pipefail`, or xtrace turned off,
+`set -euo pipefail` among them.
 
 ## What D4, D14 and round 1 add to the protected surface
 
@@ -153,7 +154,7 @@ and every saving `git stash` asks (D27). On a line with no git, a command that s
 - **D36 changes how a line with no git is rated.** A segment whose program sets shell state (an
   option, a variable attribute, and by revision 6's reading a function, the command hash table or
   the set of builtins) is not read on every line, at High, so `set -a`, `setopt globsubst` and
-  `set -euo pipefail; npm test` ask where today they are Low (FR-035; observed, R21). It is the one
+  `set -x; npm test` ask where today they are Low (FR-035; observed, R21). It is the one
   change to such lines beside D12's, made so that D34's reason is true of them.
 - **Unchanged:** policy, approvals, audit, the ledger's seal, the SQLite schema, the IPC command
   surface (its commands keep their signatures; `command_inspect` keeps calling `inspect`) and the
@@ -503,6 +504,12 @@ After revision 6 (by the coordinating session, which holds the architecture and 
   its program with any option or argument, as D36's own entries are written, rather than by the
   forms named here, so `disable`, and `hash`, `enable`, `functions` and `readonly` in their other
   forms, ask with them; that is the reading the confirmation was given on, and T030 builds it.
+- **Relief accepted**: `set -euo pipefail`, and generally a cluster of `e` and `u` ending in `o`
+  whose next argument is `pipefail`, `errexit` or `nounset`, stays Low (FR-035). Reason: R21
+  observed that all three shells read `-euo pipefail` as `-e -u -o pipefail`, each of which is in
+  the kept form, so the cluster changes nothing the separate forms do not. `x` stays out, as
+  revision 6 found: `set -euxo pipefail` asks. Only `-euo pipefail` was run; T029's real-shell case
+  runs the other spellings.
 - **Round 3's (c) confirmed in so many words**: git's own options kept to `-C`, `-c`,
   `--no-pager`, `-P`, `--no-optional-locks` and `--version` (FR-004), so FR-011 loses `GIT_DIR` and
   `GIT_WORK_TREE`, and `help` and `--help` ask (FR-019). Reason: round 4 found them conservative and
@@ -513,9 +520,6 @@ After revision 6 (by the coordinating session, which holds the architecture and 
 either only makes a line ask, decides no row, or rests on the state before the line that D34
 excepts, so none is a P1 or P2 under round 5's rule.
 
-- *`set -euo pipefail`* (the coordinating session): it asks under D36's words, since `o` is not a
-  cluster letter, though all three shells read it as `-e -u -o pipefail` (R21). Reading a cluster
-  that ends in `o` followed by one of the listed names in would keep the common script form Low.
 - *Variables a shell or a program git starts runs as code* (the coordinating session, with #166):
   `PS4` where the person turned xtrace on, `PROMPT_COMMAND` in an interactive bash, `BASH_ENV` for a
   `#!/bin/bash` hook (observed, R21), beside `PAGER`, `EDITOR` and `VISUAL`, which spec.md already

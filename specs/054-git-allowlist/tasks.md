@@ -86,7 +86,10 @@ protects.
     `functions`, `hash`, `enable`, `disable`, `zmodload` and zsh's `commands` (spec.md FR-035;
     T029, T030).
   - **Confirmed 2026-11-16 by the coordinating session after revision 6**, not put to the owner:
-    revision 6's additions to D36, because each only makes a line ask (T029, T030); and round 3's
+    revision 6's additions to D36, because each only makes a line ask (T029, T030); the relief for
+    `set -euo pipefail`, a cluster of `e` and `u` ending in `o` whose next argument is `pipefail`,
+    `errexit` or `nounset`, which the shells read as the separate kept forms (R21; T029, T030); and
+    round 3's
     (c), the narrowing of git's own options (FR-004) and of FR-011, and `help` asking, which round 4
     found sound (T007's `git_s_own_options_are_read_exactly`).
   - **Confirmed 2026-11-16 by the coordinating session, after round 2** (not by the owner
@@ -643,7 +646,8 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     commands.", and `covers_everything_that_runs` false for each: `setopt globsubst`,
     `unsetopt nomatch`, `set -a`, `set -o globsubst`, `set +o nomatch`, `shopt -s extglob`,
     `emulate ksh`, `typeset -i GIT_AUTHOR_DATE`, `declare -i x`, `local -i x`, `integer x`,
-    `export -i x`, `export -p`, `set -x`, `set -o xtrace`, `set -eux`, `set -euo pipefail`,
+    `export -i x`, `export -p`, `set -x`, `set -o xtrace`, `set -eux`, `set -euxo pipefail`,
+    `set -euo ERR_EXIT`, `set -euo globsubst`, `set -euo`, `set -euo pipefail -x`,
     `set -o ERR_EXIT`, `set -e --`, `set -e foo`, `setopt globsubst; npm test`; and, from revision
     6's reading of D36, `readonly -i x`, `float x`, `autoload -U chpwd`, `functions -c f git`,
     `hash -p /tmp/x git`, `hash git=/tmp/x`, `enable -f /tmp/x.so x`, `disable cd`,
@@ -652,8 +656,10 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     `9645c00` (research R20, R21).
   - `set_keeps_only_its_control_flow_options_low` (FR-035): `set`, `set -e`, `set -u`, `set -eu`,
     `set -ue`, `set +e`, `set +x`, `set +eux`, `set -o errexit`, `set +o errexit`,
-    `set -o nounset`, `set -o pipefail`, `set +o pipefail`, `set +o xtrace`, `set -e -o pipefail`
-    and `set -e; npm test` stay Low; `unalias g`, `unset -f f`, `alias` and `hash` keep today's
+    `set -o nounset`, `set -o pipefail`, `set +o pipefail`, `set +o xtrace`, `set -e -o pipefail`,
+    `set -e; npm test`, and the relief accepted after revision 6, `set -euo pipefail`,
+    `set -ueo pipefail`, `set -eo pipefail`, `set -uo nounset`, `set -euo errexit` and
+    `set -euo pipefail; npm test`, stay Low; `unalias g`, `unset -f f`, `alias` and `hash` keep today's
     level.
   - `every_state_builtin_is_a_builtin_of_zsh_or_bash`: every entry of `STATE_BUILTINS` is in T003's
     captured shell fixtures (plan.md Design 2).
@@ -663,7 +669,8 @@ T029 and T030 were added after revision 5 with D36; the earlier IDs are unchange
     and `/bin/sh -c`, the option listing (`set -o`, and `shopt` under bash) differs only in the
     options the form names, `/usr/bin/env`'s output and `$#` are unchanged, and R19's plain words
     reach `printf '<%s>'` unchanged; and `set -a; y=1` changes `env`'s output, which shows the case
-    can fail. Returns early, naming the shell, when one is absent. It fails when a shell gives a
+    can fail. Every cluster ending in `o` that the relief keeps is among them, and each must turn on
+    exactly what its separate forms do (R21 ran only `-euo pipefail`). Returns early, naming the shell, when one is absent. It fails when a shell gives a
     kept form an effect beyond its options, which is when FR-035's kept list must shrink.
   - `xtrace_runs_what_ps4_holds_before_each_command`, in the same file (R21 as a test): under
     `/bin/bash -c` and `/bin/sh -c`, `PS4='$(touch m)+ '; set -x; true` creates `m`, and with
