@@ -101,11 +101,50 @@ function toolCalls(
   }
   const nodes: GraphNodeInput[] = [];
   const edges: GraphEdgeInput[] = [];
+
+  // Subagents (T026): a node per `Task` call a `subagent.progress` names, drawn from that
+  // event alone, so a runtime that reports none draws none and says nothing about one. Its
+  // end is the `subagent.finished` naming the same call.
+  const subagents = new Set<string>();
+  const finished = new Set(
+    thread.events
+      .filter((event) => event.payload.type === "subagent.finished" && seen(event.ts))
+      .map((event) => text(event.payload, "tool_use_id")),
+  );
+  for (const event of thread.events) {
+    if (event.payload.type !== "subagent.progress" || !seen(event.ts)) continue;
+    const callId = text(event.payload, "tool_use_id");
+    if (!callId || subagents.has(callId)) continue;
+    subagents.add(callId);
+    const kind = text(event.payload, "subagent_type") ?? "subagent";
+    nodes.push({
+      id: `${thread.id}:subagent:${callId}`,
+      thread: thread.id,
+      kind: "agent",
+      tag: kind.slice(0, 3).toUpperCase(),
+      caption: kind,
+      state: finished.has(callId) ? "done" : inFlight(thread.state) ? "running" : "idle",
+      cluster,
+      at: Date.parse(event.ts),
+    });
+  }
+  const requestedIds = new Set(
+    thread.events
+      .filter((event) => event.payload.type === "tool.requested" && seen(event.ts))
+      .map((event) => text(event.payload, "tool_use_id")),
+  );
+  for (const callId of subagents) {
+    if (requestedIds.has(callId)) {
+      edges.push({ from: `${thread.id}:tool:${callId}`, to: `${thread.id}:subagent:${callId}`, label: "started", kind: "spawn" });
+    }
+  }
+
   for (const event of thread.events) {
     if (event.payload.type !== "tool.requested" || !seen(event.ts)) continue;
     const callId = text(event.payload, "tool_use_id");
     if (!callId) continue;
     const id = `${thread.id}:tool:${callId}`;
+    const parent = text(event.payload, "parent_tool_use_id");
     const summary = text(event.payload, "input_summary")?.trim() ?? "";
     const end = ended.get(callId);
     const caption = !end
@@ -123,7 +162,9 @@ function toolCalls(
       cluster,
       at: Date.parse(event.ts),
     });
-    edges.push({ from: thread.id, to: id, label: "ran", kind: "calls" });
+    // A call a subagent made hangs off that subagent, where one is on the graph.
+    const from = parent !== undefined && subagents.has(parent) ? `${thread.id}:subagent:${parent}` : thread.id;
+    edges.push({ from, to: id, label: "ran", kind: "calls" });
   }
   return { nodes, edges };
 }

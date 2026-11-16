@@ -15,12 +15,24 @@ import { event, role, sealedRun, task, thread } from "./fleet.fixture";
 const NONE: FleetInput = { threads: [], tasks: [], roles: [], runs: [], view: "threads", cut: null };
 
 /** A tool call as both adapters write it: `tool.requested`, and `tool.completed` when it ends. */
-function requested(id: string, summary: string, ts = "2026-01-01T00:00:01Z") {
+function requested(id: string, summary: string, ts = "2026-01-01T00:00:01Z", parent: string | null = null) {
   return event("tool.requested", ts, {
     tool_use_id: id,
     tool_name: "Bash",
     input_summary: summary,
-    parent_tool_use_id: null,
+    parent_tool_use_id: parent,
+  });
+}
+
+/** Claude Code's report of a subagent at work, naming the `Task` call that started it. */
+function progress(callId: string, ts = "2026-01-01T00:00:02Z") {
+  return event("subagent.progress", ts, {
+    tool_use_id: callId,
+    subagent_type: "Explore",
+    description: "Reading the parser",
+    tool_uses: 1,
+    total_tokens: 100,
+    elapsed_ms: 1000,
   });
 }
 function completed(id: string, isError: boolean, durationMs: number | null, ts = "2026-01-01T00:00:14Z") {
@@ -83,6 +95,55 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
     expect(tools(fleet)[0]!.caption).toBe("still open");
     // The Threads view is one circle per Thread and draws no tool.
     expect(deriveFleet({ ...NONE, view: "threads", threads: [thread({ events: [requested("t1", "x")] })] }).nodes).toHaveLength(1);
+  });
+
+  it("a_subagent_is_joined_to_the_task_call_its_own_event_names", () => {
+    const fleet = trace([
+      thread({
+        events: [
+          requested("task1", "Explore the parser"),
+          progress("task1"),
+          progress("task1", "2026-01-01T00:00:03Z"),
+          // A progress naming a call this Thread never made: the subagent is drawn, and
+          // joined to nothing, because no event here names the other end.
+          progress("ghost", "2026-01-01T00:00:04Z"),
+        ],
+      }),
+    ]);
+    const subagents = fleet.nodes.filter((node) => node.id.includes(":subagent:"));
+    expect(subagents.map((node) => [node.caption, node.thread])).toEqual([
+      ["Explore", "thr_one"],
+      ["Explore", "thr_one"],
+    ]);
+    expect(fleet.edges.filter((edge) => edge.kind === "spawn")).toEqual([
+      { from: "thr_one:tool:task1", to: "thr_one:subagent:task1", label: "started", kind: "spawn" },
+    ]);
+  });
+
+  it("a_tool_a_subagent_ran_hangs_off_the_subagent", () => {
+    const fleet = trace([
+      thread({
+        events: [
+          requested("task1", "Explore the parser"),
+          progress("task1"),
+          requested("t2", "rg parse", "2026-01-01T00:00:05Z", "task1"),
+        ],
+      }),
+    ]);
+    const into = fleet.edges.filter((edge) => edge.to === "thr_one:tool:t2");
+    expect(into).toEqual([{ from: "thr_one:subagent:task1", to: "thr_one:tool:t2", label: "ran", kind: "calls" }]);
+  });
+
+  it("a_runtime_that_reports_no_subagents_gets_no_spawn_edge_and_no_sentence_about_one", () => {
+    // Nothing tests the runtime id: Codex reports none, and the edge follows the event.
+    const fleet = trace([
+      thread({ runtimeId: "codex", events: [requested("t1", "cargo test", undefined, "task1")] }),
+    ]);
+    expect(fleet.edges.filter((edge) => edge.kind === "spawn")).toEqual([]);
+    expect(fleet.nodes.some((node) => node.id.includes(":subagent:"))).toBe(false);
+    expect(JSON.stringify(fleet)).not.toMatch(/subagent/i);
+    // A parent that names no subagent on the graph leaves the tool on its agent.
+    expect(fleet.edges).toEqual([{ from: "thr_one", to: "thr_one:tool:t1", label: "ran", kind: "calls" }]);
   });
 
   it("a_tool_call_after_the_playhead_is_not_on_the_graph", () => {

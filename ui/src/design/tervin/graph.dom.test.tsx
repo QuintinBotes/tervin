@@ -170,8 +170,13 @@ describe("the graph", () => {
         nodes={[
           { id: "t1", tag: "CC", caption: "Implement auth", state: "running", thread: "t1", kind: "agent" },
           { id: "t1:tool:a", tag: "cargo", caption: "still open", state: "running", thread: "t1", kind: "tool", at: 1 },
+          // A subagent is an agent and not a Thread (spec 010 T026).
+          { id: "t1:subagent:a", tag: "EXP", caption: "Explore", state: "running", thread: "t1", kind: "agent", at: 2 },
         ]}
-        edges={[{ from: "t1", to: "t1:tool:a", label: "ran", kind: "calls" }]}
+        edges={[
+          { from: "t1", to: "t1:tool:a", label: "ran", kind: "calls" },
+          { from: "t1:tool:a", to: "t1:subagent:a", label: "started", kind: "spawn" },
+        ]}
         clusters={[]}
         onNodeClick={() => {}}
       />,

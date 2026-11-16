@@ -228,9 +228,13 @@ export function Graph({
             // would have announced as one sentence with nothing to walk into. A group keeps
             // its own name and lets the nodes be the buttons they are.
             role={preview ? "img" : "group"}
-            // Agents and handoffs only: Trace's tool nodes and their `calls` edges are neither,
-            // and counting them would name more Threads and handoffs than there are.
-            aria-label={`${laid.nodes.filter((node) => (node.kind ?? "agent") === "agent").length} ${
+            // Threads and handoffs only: Trace's tools, its subagents (an agent that is not its
+            // Thread's own node) and their edges are neither, and counting them would name more
+            // Threads and handoffs than there are.
+            aria-label={`${
+              laid.nodes.filter((node) => (node.kind ?? "agent") === "agent" && (node.thread ?? node.id) === node.id)
+                .length
+            } ${
               view === "roles" ? "roles" : "Threads"
             }, ${laid.edges.filter((edge) => (edge.kind ?? "handoff") === "handoff").length} recorded handoffs`}
           >
