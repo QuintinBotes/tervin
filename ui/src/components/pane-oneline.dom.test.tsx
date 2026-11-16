@@ -688,6 +688,41 @@ describe("a recalled paste is held to the picker's rule", () => {
 });
 
 /**
+ * Pane-writes review round 2, finding 2: a recall into a pane whose supervisor is lost was
+ * reported as landed.
+ *
+ * The paste helper asked whether the pane had a session id, which a lost supervisor keeps,
+ * rather than whether the window can still reach it, so it answered `sent`; xterm then
+ * handed the text to a write that had nowhere to go, and the picker closed and switched to
+ * Terminal over nothing.
+ */
+describe("a recalled paste that cannot be delivered says so", () => {
+  it("a_recalled_paste_into_a_pane_whose_supervisor_is_lost_stays_open_on_its_surface_and_says_nothing_was_sent", async () => {
+    const listeners = new Map<string, (payload: unknown) => void>();
+    vi.spyOn(api, "on").mockImplementation((event, handler) => {
+      listeners.set(event, handler as (payload: unknown) => void);
+      return Promise.resolve(() => {});
+    });
+    // The review's input: U+0070 U+0077 U+0064, recalled from Board.
+    recordPaste("pwd");
+    focusOnPane({ surface: "board", pasteHistoryOpen: true });
+    await mountPane(<PasteHistory key="paste" />);
+    await waitFor(() => expect(listeners.has("pane://supervisor-lost")).toBe(true));
+    const reason = "The supervisor stopped answering.";
+    act(() => listeners.get("pane://supervisor-lost")!({ pane_id: BACKEND_PANE, reason }));
+    await waitFor(() => expect(useWorkspace.getState().panes[PANE]?.supervisorLost).toBe(reason));
+    await screen.findByTestId("paste-history-result");
+
+    fireEvent.keyDown(screen.getByTestId("paste-history-input"), { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.noShellForText"));
+    expect(useWorkspace.getState().pasteHistoryOpen).toBe(true);
+    expect(useWorkspace.getState().surface).toBe("board");
+  });
+});
+
+/**
  * T101: the Ledger's "fill" is offered exactly when the pane would take the text.
  *
  * Its own copy of the rule knew the line-break half and not the control-character half,

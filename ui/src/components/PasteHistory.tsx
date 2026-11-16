@@ -91,8 +91,15 @@ export function PasteHistory() {
     // Pasted rather than written, for what remains: `pasteIntoPane` frames the line the
     // way the pane's own program asked for and puts the same length confirmation in front
     // of it that ⌘V would, and reaches the panes a broadcast covers the way a paste does.
-    if (pasteIntoPane(paneId, entry) === "no-pane") {
+    // A pane whose shell this window cannot reach, its supervisor lost, is a failed
+    // delivery and is said as one, with the picker and the surface left where they were.
+    const pasted = pasteIntoPane(paneId, entry);
+    if (pasted === "no-pane") {
       s.pushNotice("There is no pane to paste into.");
+      return;
+    }
+    if (pasted === "noShell") {
+      s.pushNotice(paneWriteRefusal(pasted, t("app.notice.noShellForText")));
       return;
     }
     // This opens over any surface. Shown whether the text landed or the pane is asking

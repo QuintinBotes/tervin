@@ -1903,13 +1903,21 @@ function deliverPaste(fromPaneId: string, text: string): void {
  * from the picker is one line with no control character in it, framed the way the pane's
  * program asked for and confirmed at the length ⌘V would confirm.
  *
- * Says which of the three things happened, because a caller that closes an overlay over
+ * Says which of the four things happened, because a caller that closes an overlay over
  * the pane needs to tell "it is in the pane" from "the pane is asking about it" from
- * "there was nothing to put it in".
+ * "there was nothing to put it in" from "there is a pane and no shell this window can
+ * reach behind it". The last is {@link writeToPane}'s `noShell`, decided by the same
+ * {@link writableBackendId}: a pane whose supervisor is lost keeps its session id, and a
+ * test of the id alone answered `sent` for a paste xterm then had nowhere to write
+ * (pane-writes review round 2, finding 2).
  */
-export function pasteIntoPane(paneId: string, text: string): "sent" | "asked" | "no-pane" {
+export function pasteIntoPane(
+  paneId: string,
+  text: string,
+): "sent" | "asked" | "no-pane" | "noShell" {
   const handles = handlesByPane.get(paneId);
-  if (!handles || handles.disposed || !handles.backendPaneId) return "no-pane";
+  if (!handles || handles.disposed) return "no-pane";
+  if (!writableBackendId(handles)) return "noShell";
   const verdict = pasteNeedsConfirmation(
     text,
     bracketedPasteEverywhere(paneId, handles.term.modes.bracketedPasteMode),
