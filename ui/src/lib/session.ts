@@ -449,14 +449,12 @@ export function planRestore(
       // A leaf with no matching pane entry cannot be started, so it is dropped and the
       // tree collapses around it — which `deserialise` already handles.
       if (!saved) return null;
-      // One new pane per saved pane, even if a malformed tree names it twice.
-      let pane = created.get(savedId);
-      if (!pane) {
-        pane = { ...saved, newId: freshId(saved), restoreKey: savedId };
-        created.set(savedId, pane);
-      } else if (idsInTab.includes(pane.newId)) {
-        return null;
-      }
+      // One new pane per saved pane, in the first tab whose tree names it: a later reference,
+      // in this tab or another, collapses as a missing pane's does. A pane drawn in two tabs
+      // is one terminal mounted twice (spec 051 review round 1, finding 26).
+      if (created.has(savedId)) return null;
+      const pane: RestoredPane = { ...saved, newId: freshId(saved), restoreKey: savedId };
+      created.set(savedId, pane);
       idsInTab.push(pane.newId);
       return pane.newId;
     });

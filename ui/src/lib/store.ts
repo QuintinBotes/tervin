@@ -4564,6 +4564,7 @@ function paneFromSaved(
   return {
     id: crypto.randomUUID(),
     title: saved.title,
+    ...(saved.name ? { name: saved.name } : {}),
     cwd: saved.cwd || fallbackCwd,
     threadId: null,
     exited: false,

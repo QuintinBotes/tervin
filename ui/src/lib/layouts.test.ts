@@ -23,9 +23,10 @@
 import { describe, expect, it } from "vitest";
 import { leaf, listPanes, splitPane, type PaneNode } from "./panes";
 import { SESSION_ID, SESSION_VERSION, type SavedPane, type SnapshotSource } from "./session";
-import * as layoutsModule from "./layouts";
-import type { DirectoryAnswer } from "./api";
 import {
+  codePoints,
+  COMMITTED_PANE_FIELDS,
+  fromCommitted,
   fromWorkspace,
   isLayoutId,
   LAYOUT_PREFIX,
@@ -33,7 +34,10 @@ import {
   parseLayout,
   toTabs,
   unavailableProfiles,
+  visibleRuns,
+  type CommittedReview,
   type LaunchConfiguration,
+  type ReviewText,
 } from "./layouts";
 
 const WHEN = "2026-08-12T09:30:00.000Z";
@@ -336,48 +340,6 @@ describe("a configuration belongs to a project (spec 051, US7)", () => {
   });
 });
 
-/**
- * A sentence the review draws: the window's own words as strings, and every piece of text the
- * file or the host supplied as an `{ untrusted }` part, kept apart so the review can draw each
- * part escaped and in its own isolate (review round 3, (b)7).
- */
-type ReviewText = (string | { untrusted: string })[];
-
-/** One pane as the review screen draws it. */
-interface CommittedPaneReview {
-  id: string;
-  name?: string;
-  /** Where its shell starts, or null while the host has not answered for its directory. */
-  opensAt: string | null;
-  /** Why that is not where the file said, or null when it is. */
-  fallback: ReviewText | null;
-  /** The command as the file wrote it, shown whether or not it will be typed. */
-  command: string | null;
-  /** Why it will not be typed, or null when it will. */
-  commandRefused: ReviewText | null;
-  /** Every forbidden field the raw pane carried, whatever its value. */
-  dropped: string[];
-}
-
-/** What `fromCommitted` (T041) answers: the review, and the snapshot Open would open. */
-interface CommittedReview {
-  /** Reasons the file opens nothing at all; empty when it can. */
-  refused: ReviewText[];
-  /** Sentences about its structure: a pane two tabs named, a share that was not a fraction. */
-  notes: ReviewText[];
-  /** Relative directories of the panes that open that the host has not answered for yet. */
-  unresolved: string[];
-  panes: CommittedPaneReview[];
-  /**
-   * Null while the file is refused whole or a relative directory is unanswered. A refused
-   * command or a directory fallback leaves it set: each opens as the review says.
-   */
-  config: LaunchConfiguration | null;
-}
-
-/** One stretch of drawn text: as itself, or one code point drawn as its `U+XXXX` escape. */
-type Run = string | { escape: string };
-
 /** A sentence as a person reads it, the quoted parts in their places. */
 function said(text: ReviewText | null | undefined): string {
   return (text ?? []).map((part) => (typeof part === "string" ? part : part.untrusted)).join("");
@@ -393,41 +355,20 @@ function hex(codePoint: number): string {
   return `U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}`;
 }
 
-/** T041's exports, reached through a cast so this file compiles before they exist. */
-const t041 = layoutsModule as unknown as {
-  fromCommitted?: typeof fromCommitted;
-  visibleRuns?: (text: string) => Run[];
-  codePoints?: (text: string) => string[] | null;
-};
-
-function fromCommitted(text: string, root: string, answers?: DirectoryAnswer[]): CommittedReview {
-  if (!t041.fromCommitted) throw new Error("fromCommitted is T041's and is not built");
-  return t041.fromCommitted(text, root, answers);
-}
-
-/** How the review draws any text from the file or the host (plan.md, US10 item 6). */
-function visibleRuns(text: string): Run[] {
-  if (!t041.visibleRuns) throw new Error("visibleRuns is T041's and is not built");
-  return t041.visibleRuns(text);
-}
-
-/** A command's code points in typed order, or null when it is printable ASCII only. */
-function codePoints(text: string): string[] | null {
-  if (!t041.codePoints) throw new Error("codePoints is T041's and is not built");
-  return t041.codePoints(text);
-}
-
 /**
  * A committed layout opens nothing it names to run (spec 051, US10; T040).
  *
  * `.tervin/layouts/*.json` arrives with `git clone`, and `fromCommitted` is the only reader of
- * its panes. **Skipped until T041 is built**: T039 and T041 are NO-GO in both runs of review
- * round 1 (`specs/051-pane-layouts/review-round1.md`, `review-round1b.md`), and T041 waits on
- * round 2. The function is reached through a cast, as T035 reaches `addToBroadcast`, and the
- * shape these read is the one plan.md's US10 section specifies.
+ * its panes. Written skipped before T041 and unskipped by it, after review round 6 said GO
+ * (`specs/051-pane-layouts/review-round6.md`). Run against the tree before T041 on
+ * 2026-11-16 (the functions reached through a cast then), every test failed: on the missing
+ * `fromCommitted`, `visibleRuns` and `codePoints`, and the shared-path three below against
+ * code that existed. Round 4's and round 5's additions (U+2800 and U+FFFC in the escape set,
+ * the exact escape for every code point, a committed name holding an escape opening as Shell,
+ * a low lone surrogate) were seen failing the same way before `layouts.ts` had them.
  *
- * Run unskipped on 2026-11-16, all sixteen failed. Thirteen failed on the missing function.
- * Three failed against code that exists today, each a defect in the path local layouts and
+ * The first run, before rounds 2 and 3, had sixteen tests, and all sixteen failed: thirteen
+ * on the missing function, and three against code that exists today, each a defect in the path local layouts and
  * session restore share: `planRestore` gives one pane to two tabs, `fromShape` keeps a share
  * that is negative or not a number, and `openLayout` drops a pane's name. None passed, so
  * none is a guard. The share test has since left this block: the shared normaliser was
@@ -450,7 +391,7 @@ function codePoints(text: string): string[] | null {
  * `workspace-layouts.dom.test.tsx`'s. These are model tests of what the review says and what
  * Open would open.
  */
-describe.skip("A committed layout opens nothing it names to run (T040; fromCommitted is T041's, after review round 3)", () => {
+describe("A committed layout opens nothing it names to run (T040, T041)", () => {
   const ROOT = "/repos/shop";
   const FORBIDDEN = ["args", "backendId", "env", "profileId", "program", "remote"];
 
@@ -544,12 +485,10 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       remote: true,
       backendId: "b",
     };
-    const table = (layoutsModule as unknown as { COMMITTED_PANE_FIELDS?: Record<string, string> })
-      .COMMITTED_PANE_FIELDS;
-    expect(table, "COMMITTED_PANE_FIELDS is T041's").toBeDefined();
-    expect(Object.keys(table!).sort()).toEqual(Object.keys(every).sort());
-    expect(Object.keys(table!).filter((k) => table![k] === "dropped").sort()).toEqual(FORBIDDEN);
-    expect(table!.cwd).toBe("directory");
+    const table: Record<string, string> = COMMITTED_PANE_FIELDS;
+    expect(Object.keys(table).sort()).toEqual(Object.keys(every).sort());
+    expect(Object.keys(table).filter((k) => table[k] === "dropped").sort()).toEqual(FORBIDDEN);
+    expect(table.cwd).toBe("directory");
   });
 
   it("an_absolute_or_escaping_directory_opens_at_the_repository_root_and_says_so", () => {
@@ -716,11 +655,15 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       ["printf '%s' 'a\u2028b'", 0x2028, "line or paragraph separator"],
       ["printf '%s' 'a\u2029b'", 0x2029, "line or paragraph separator"],
       ["echo \ud800", 0xd800, "lone surrogate"],
+      // Round 4: the low half too, alone.
+      ["echo \udc00", 0xdc00, "lone surrogate"],
     ];
     const review = fromCommitted(
       committedText([
         ...refused.map(([command], i) => ({ id: `s${i}`, cwd: "", command })),
         { id: "ok", cwd: "", command: "npm run dev" },
+        // A pair is one character, not two lone halves, and is typed.
+        { id: "pair", cwd: "", command: "echo \u{1f680}" },
       ]),
       ROOT,
     );
@@ -729,7 +672,9 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
       expect(said(review.panes[i]!.commandRefused), hex(c)).toContain(reason);
       expect(review.config!.panes[i]!.command, hex(c)).toBeUndefined();
     });
-    expect(review.config!.panes.at(-1)!.command).toBe("npm run dev");
+    expect(review.config!.panes.at(-2)!.command).toBe("npm run dev");
+    expect(review.panes.at(-1)!.commandRefused).toBeNull();
+    expect(review.config!.panes.at(-1)!.command).toBe("echo \u{1f680}");
   });
 
   it("a_committed_command_with_an_invisible_character_is_typed_as_written_and_drawn_with_its_code_point", () => {
@@ -745,23 +690,70 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     expect(codePoints(command)!.at(-1)).toBe("U+200B");
   });
 
+  it("a_braille_blank_or_an_object_replacement_character_is_escaped_and_typed_or_used_as_written", () => {
+    // Rounds 4 and 5: each draws as nothing in a font this window uses, and neither is a
+    // terminal control, so it is escaped on the review and not refused. A directory holding
+    // one is asked of the host as written, and the code-point list names it.
+    for (const c of ["\u2800", "\ufffc"]) {
+      const code = hex(c.codePointAt(0)!);
+      const review = fromCommitted(committedText([{ id: "p", cwd: `build${c}`, command: `ls build${c}` }]), ROOT, [
+        { written: `build${c}`, resolved: `${ROOT}/build${c}` },
+      ]);
+      expect(review.panes[0]!.commandRefused, code).toBeNull();
+      expect(review.config!.panes[0]!, code).toMatchObject({ cwd: `${ROOT}/build${c}`, command: `ls build${c}` });
+      expect(visibleRuns(`build${c}`), code).toEqual(["build", { escape: code }]);
+      expect(codePoints(`${ROOT}/build${c}`)!.at(-1), code).toBe(code);
+    }
+  });
+
+  it("a_committed_name_holding_an_escaped_character_opens_as_shell_and_the_review_says_so", () => {
+    // Round 4, after Open: the pane header and the tab strip draw a name as any name, outside
+    // the review's rule, so a committed name or title holding a code point of the escape set
+    // is not carried into the pane. The layout is not refused for it.
+    const review = fromCommitted(
+      committedText([
+        { id: "p", name: "Logs\u202e", cwd: "" },
+        { id: "q", title: "build\u200b", cwd: "" },
+        { id: "r", name: "Logs", title: "server", cwd: "" },
+      ]),
+      ROOT,
+    );
+    expect(review.refused).toEqual([]);
+    for (const i of [0, 1]) {
+      expect(said(review.panes[i]!.renamed)).toContain("opens named Shell");
+      expect(review.config!.panes[i]).toMatchObject({ title: "Shell" });
+      expect("name" in review.config!.panes[i]!).toBe(false);
+    }
+    expect(review.panes[2]!.renamed).toBeNull();
+    expect(review.config!.panes[2]).toMatchObject({ title: "server", name: "Logs" });
+  });
+
   it("every_code_point_of_the_escape_set_is_drawn_as_an_escape_and_no_other_is", { timeout: 60_000 }, () => {
     // Round 3, question c, and plan.md's presentation rule (US10, item 6). The set is written
     // here a second time, from Unicode's own properties as the engine knows them, and every
     // code point is checked, so an implementation holding a hand-written list fails on the
     // first member it left out.
+    // U+2800 and U+FFFC are the two named beside the properties (rounds 4 and 5): each draws
+    // blank in a font this window uses, and neither property takes it in.
     const inSet = (c: number): boolean => {
       const s = String.fromCodePoint(c);
       return (
         /[\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u.test(s) ||
-        (c !== 0x20 && /\p{Zs}/u.test(s))
+        (c !== 0x20 && /\p{Zs}/u.test(s)) ||
+        c === 0x2800 ||
+        c === 0xfffc
       );
     };
+    // The exact output for every code point, not only which of two shapes it took (round 4,
+    // C: an escape naming U+0000 for U+000F passed the shape check).
     const disagree: string[] = [];
     for (let c = 0; c <= 0x10ffff; c++) {
-      const runs = visibleRuns(String.fromCodePoint(c));
-      const escaped = runs.length === 1 && typeof runs[0] === "object";
-      if (escaped !== inSet(c)) disagree.push(hex(c));
+      const s = String.fromCodePoint(c);
+      const runs = visibleRuns(s);
+      const ok = inSet(c)
+        ? runs.length === 1 && typeof runs[0] === "object" && runs[0].escape === hex(c)
+        : runs.length === 1 && runs[0] === s;
+      if (!ok) disagree.push(hex(c));
     }
     expect(disagree.slice(0, 10)).toEqual([]);
 
@@ -772,8 +764,8 @@ describe.skip("A committed layout opens nothing it names to run (T040; fromCommi
     // spaces the shell does not split on, a tag, a supplementary variation selector, and an
     // unassigned code point.
     const named = [
-      0x00ad, 0x034f, 0x061c, 0x115f, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x2028, 0x2029, 0x202e,
-      0x2060, 0x2066, 0xfe0f, 0xfeff, 0x00a0, 0x3000, 0xe0001, 0xe0100, 0x0378,
+      0x000f, 0x00ad, 0x034f, 0x061c, 0x115f, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x2028, 0x2029,
+      0x202e, 0x2060, 0x2066, 0xfe0f, 0xfeff, 0x00a0, 0x3000, 0xe0001, 0xe0100, 0x0378, 0x2800, 0xfffc,
     ];
     for (const c of named) {
       expect(visibleRuns(`a${String.fromCodePoint(c)}b`), hex(c)).toEqual(["a", { escape: hex(c) }, "b"]);
