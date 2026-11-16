@@ -529,11 +529,16 @@ designed sentence and the pill `Partial`; stop it and press Look again: `Nothing
     through Model providers, and the rest of that file waits for the Agents group rather than
     for Look again. The two controls are drawn inside the Local row's column with their own
     geometry (`SettingRow`, `Group`), which the redesign will redraw.
-- [ ] T019 [US3] The Local sub carries its time. Test first, in `settings.providers.dom.test.tsx`:
+- [x] T019 [US3] The Local sub carries its time. Test first, in `settings.providers.dom.test.tsx`:
   `the_local_row_is_dated_by_when_its_discovery_reached_this_window_and_a_stale_one_keeps_its_time`.
   Then stamp the arrival of each `agentsDiscovery` reply in `useProviders.ts` and draw it as
   T014 draws a test's time. When spec 007 FR-004 puts a time on `Discovery`, this reads that
   instead.
+  - Built 2026-11-16 reading the host's time, since spec 007 FR-004 has landed: the Local sub
+    ends "Checked HH:MM." from `ProvidersStatus.discovered_at`, the time the cached discovery
+    was taken, with the full stamp in its title, so a row asked again with nothing newer keeps
+    the time of what it shows. No arrival stamp is kept in the window. The test failed first
+    against a sub with no time.
 
 **Checkpoint**: all three stories are drawn.
 

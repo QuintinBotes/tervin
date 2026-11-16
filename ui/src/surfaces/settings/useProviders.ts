@@ -228,6 +228,15 @@ export function localSubFor(row: api.ProviderRow, discoveredAt: string | null): 
 }
 
 /**
+ * When the discovery the Local row is drawn from was taken, as "Checked HH:MM."; empty before
+ * one. The host's time for the cached discovery, so a row asked again with nothing newer keeps
+ * the time of what it shows rather than taking the time it was redrawn.
+ */
+export function localCheckedFor(discoveredAt: string | null): string {
+  return discoveredAt === null ? "" : t("providers.local.checked", { time: formatClock(discoveredAt) });
+}
+
+/**
  * Connected when every probed address answered, Partial when some did. When none did,
  * Nothing answering only if every one refused: an address that could not be read is not
  * an absence, so a row holding one is Not reached instead.

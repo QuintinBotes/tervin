@@ -18,6 +18,7 @@ import { t } from "../../lib/strings";
 import {
   actionOf,
   buttonLabelFor,
+  localCheckedFor,
   localPillFor,
   localSubFor,
   ownConfigurationLine,
@@ -65,7 +66,9 @@ function ProviderRowView({
 }) {
   const isLocal = row.provider === "local";
   const pill = isLocal ? localPillFor(row, discoveredAt) : pillFor(row, result);
-  const sub = isLocal ? localSubFor(row, discoveredAt) : subFor(row, result);
+  const sub = isLocal
+    ? [localSubFor(row, discoveredAt), localCheckedFor(discoveredAt)].filter(Boolean).join(" ")
+    : subFor(row, result);
   // The full stamp of whatever the sub is dated by, for a reader who needs more than HH:MM.
   const stamp = isLocal ? discoveredAt : result?.checked_at;
   return (

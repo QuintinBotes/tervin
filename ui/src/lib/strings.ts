@@ -1701,6 +1701,7 @@ export const STRINGS = {
   "providers.ownConfiguration":
     "{names}: provider chosen in their own configuration; Tervin does not read it.",
   "providers.local.notRun": "Discovery has not run in this window yet.",
+  "providers.local.checked": "Checked {time}.",
   "providers.local.none": "No model endpoint is registered in this build.",
   "providers.local.answeredNamed":
     "{product} at {address} answered with {models, plural, one {# model} other {# models}}.",

@@ -395,3 +395,40 @@ describe("the endpoints, Look again and the Add form live under Local", () => {
     expect(within(agents).getAllByTitle("claude-code").length).toBeGreaterThan(0);
   });
 });
+
+describe("the Local row's time", () => {
+  it("the_local_row_is_dated_by_when_its_discovery_reached_this_window_and_a_stale_one_keeps_its_time", async () => {
+    const taken = "2026-11-16T09:41:07Z";
+    const given = status();
+    given.discovered_at = taken;
+    given.rows[4] = {
+      ...given.rows[4]!,
+      endpoints: [
+        {
+          runtime_id: "local-11434",
+          name: "Ollama",
+          address: null,
+          presence: { kind: "absent" },
+          observation: { models: 0, product: null, unset_key_variable: null },
+        },
+      ],
+    };
+    const asked = vi.spyOn(api, "providersStatus").mockResolvedValue(given);
+    render(<SettingsSurface />);
+    fireEvent.click(screen.getByTestId("settings-nav-providers"));
+    const sub = async () =>
+      within(await screen.findByTestId("provider-row-local")).getByTestId("provider-sub");
+    // Computed from the same stamp in this test's own time zone: the discovery's time, not
+    // the time the panel opened.
+    const at = new Date(taken);
+    const hhmm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    await waitFor(async () => expect((await sub()).textContent).toBe(`Not answering: Ollama. Checked ${hhmm}.`));
+    expect((await sub()).getAttribute("title")).toBe(taken);
+
+    // Asked again with nothing newer: the row keeps the time of what it shows.
+    const before = asked.mock.calls.length;
+    useWorkspace.setState({ agentsDiscovery: { discovered: [], import_candidates: [] } });
+    await waitFor(() => expect(asked.mock.calls.length).toBeGreaterThan(before));
+    expect((await sub()).textContent).toBe(`Not answering: Ollama. Checked ${hhmm}.`);
+  });
+});
