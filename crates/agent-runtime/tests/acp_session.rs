@@ -106,14 +106,18 @@ def ask_permission(command, kind="execute"):
     tool_call = {"title": "Run `%s`" % command, "rawInput": {"command": command}}
     if kind is not None:
         tool_call["kind"] = kind
+    options = [
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]
+    if os.environ.get("FAKE_OPTIONS"):
+        # An agent chooses what it offers, and ACP lets it leave a kind out.
+        options = json.loads(os.environ["FAKE_OPTIONS"])
     reply = call("session/request_permission", {
         "sessionId": SESSION,
         "toolCall": tool_call,
-        "options": [
-            {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
-            {"optionId": "always", "name": "Always allow", "kind": "allow_always"},
-            {"optionId": "no", "name": "Reject", "kind": "reject_once"},
-        ],
+        "options": options,
     })
     outcome = (reply or {}).get("result", {}).get("outcome", {})
     say("OUTCOME=%s OPTION=%s" % (outcome.get("outcome"), outcome.get("optionId")))
@@ -781,6 +785,137 @@ async fn an_allowed_permission_never_escalates_to_always() {
         .any(|e| matches!(&e.payload, EventPayload::PermissionGranted { .. })));
 
     let _ = session.session.shutdown().await;
+}
+
+/// Run `scenario` with the agent offering exactly `options`, and return what it said
+/// it received, the decision events, and the session's notes.
+async fn answered_with_options(
+    scenario: &str,
+    options: Value,
+    arbiter: Arc<dyn PermissionArbiter>,
+) -> Option<(String, Vec<EventPayload>, Vec<String>)> {
+    let fixture = Fixture::new();
+    let env = vec![("FAKE_OPTIONS".to_string(), options.to_string())];
+    let (events, session) = run_scenario(&fixture, scenario, env, arbiter).await?;
+    let decisions = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.payload,
+                EventPayload::PermissionGranted { .. } | EventPayload::PermissionDenied { .. }
+            )
+        })
+        .map(|e| e.payload.clone())
+        .collect();
+    let notes = session
+        .session
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d.severity == tervin_core::events::Severity::Warning)
+        .map(|d| d.message)
+        .collect();
+    let said = agent_said(&events);
+    let _ = session.session.shutdown().await;
+    Some((said, decisions, notes))
+}
+
+/// The one decision event, as `(granted, reason)`.
+fn the_decision(decisions: &[EventPayload]) -> (bool, String) {
+    match decisions {
+        [EventPayload::PermissionGranted { scope, .. }] => (true, scope.clone()),
+        [EventPayload::PermissionDenied { reason, .. }] => {
+            (false, reason.clone().unwrap_or_default())
+        }
+        other => panic!("expected one decision event, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_once_only_approval_never_selects_a_standing_option() {
+    // Round 1 of the ACP 2 gate review, finding 1, under version 1: offered only a
+    // standing allowance, a once-only approval used to fall back to it. The person
+    // allowed this once; `all` would have let the agent do it again unasked.
+    let options = serde_json::json!([
+        {"optionId": "all", "name": "Always allow", "kind": "allow_always"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let Some((said, decisions, notes)) = answered_with_options("allow", options, arbiter()).await
+    else {
+        return;
+    };
+    assert!(
+        said.contains("OUTCOME=cancelled"),
+        "an approval with no once-only option to send must cancel: {said}"
+    );
+    assert!(
+        !said.contains("OPTION=all"),
+        "a standing grant was sent: {said}"
+    );
+    // The decision was an approval and the agent got a cancellation: the record says
+    // both, rather than drawing a grant that was never sent.
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted, "a cancelled request was drawn as approved");
+    assert!(reason.starts_with("Allowed by Tervin Rules"), "{reason}");
+    assert!(reason.contains("no once-only allow option"), "{reason}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("offered no once-only allow option")),
+        "{notes:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_option_without_a_kind_is_never_selected() {
+    // `kind` is optional in ACP, and a missing one used to be read as `allow_once`, so
+    // an option the agent named "Always" with no kind was what an approval selected.
+    // One with a kind this build does not know is no better: nothing says what it
+    // grants.
+    let options = serde_json::json!([
+        {"optionId": "nokind", "name": "Always"},
+        {"optionId": "odd", "name": "Allow", "kind": "allow_sometimes"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+    ]);
+    let Some((said, decisions, _)) = answered_with_options("allow", options, arbiter()).await
+    else {
+        return;
+    };
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        !said.contains("OPTION=nokind") && !said.contains("OPTION=odd"),
+        "an option whose kind says nothing was selected: {said}"
+    );
+    assert!(!the_decision(&decisions).0);
+}
+
+#[tokio::test]
+async fn a_refusal_never_selects_a_standing_rejection() {
+    // The same rule for a refusal: Tervin Rules refused this one request, and a
+    // standing rejection would answer requests nobody has seen. An unknown reject-ish
+    // kind is no once-only rejection either.
+    let options = serde_json::json!([
+        {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+        {"optionId": "never", "name": "Always reject", "kind": "reject_always"},
+        {"optionId": "maybe", "name": "Reject", "kind": "reject_maybe"},
+    ]);
+    let Some((said, decisions, notes)) = answered_with_options("deny", options, arbiter()).await
+    else {
+        return;
+    };
+    assert!(said.contains("OUTCOME=cancelled"), "{said}");
+    assert!(
+        !said.contains("OPTION=never") && !said.contains("OPTION=maybe"),
+        "a refusal selected an option that is not a once-only rejection: {said}"
+    );
+    let (granted, reason) = the_decision(&decisions);
+    assert!(!granted);
+    assert!(reason.contains("no once-only reject option"), "{reason}");
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("offered no once-only reject option")),
+        "{notes:?}"
+    );
 }
 
 #[tokio::test]

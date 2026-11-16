@@ -1681,13 +1681,17 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         ArbiterDecision::Unanswered { reason } => (false, reason.clone()),
     };
 
-    // Never `allow_always` or `reject_always`: a standing grant is the user's to
-    // give, not an adapter's to infer from one decision.
-    let option = request
-        .options
-        .iter()
-        .find(|o| o.is_allow() == allow && !o.is_always())
-        .or_else(|| request.options.iter().find(|o| o.is_allow() == allow));
+    // Only the once-only option the decision calls for, matched exactly. A standing
+    // grant or rejection is the user's to give, not an adapter's to infer from one
+    // decision, and an option with no kind, or one this build does not know, says
+    // nothing a decision can be matched to.
+    let option = request.options.iter().find(|o| {
+        if allow {
+            o.is_allow_once()
+        } else {
+            o.is_reject_once()
+        }
+    });
 
     let delivered = match option {
         Some(option) => {
@@ -1704,23 +1708,24 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
             .await
         }
         None => {
-            // The agent offered no option matching the decision. Cancelling is the
-            // only honest answer: picking the opposite would invert the decision.
+            // The agent offered no once-only option matching the decision. Cancelling
+            // is the only honest answer: the opposite would invert the decision, and a
+            // standing option would widen it.
+            let kind = if allow { "allow" } else { "reject" };
             let events = conn.shared.normalizer.lock().decided(
                 &action,
                 false,
                 &format!(
-                    "{reason}. The agent offered no matching option, so the request was \
-                     cancelled."
+                    "{reason}. The agent offered no once-only {kind} option, so the request \
+                     was cancelled."
                 ),
             );
             conn.shared.emit(events);
             conn.shared.note(
                 Severity::Warning,
                 format!(
-                    "The agent asked about `{action}` but offered no {} option; the request \
-                     was cancelled.",
-                    if allow { "allow" } else { "reject" }
+                    "The agent asked about `{action}` but offered no once-only {kind} option; \
+                     the request was cancelled."
                 ),
             );
             conn.respond(id, json!({ "outcome": { "outcome": "cancelled" } }))

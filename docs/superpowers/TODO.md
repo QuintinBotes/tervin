@@ -44,6 +44,11 @@ its own `tasks.md`:
 - [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
   `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
   registry copy. Neither agent was run.
+- [x] 033 T068, an ACP 1 defect the ACP 2 reviews found: an approval or refusal now selects only the
+  once-only option of exactly that kind. A missing kind was read as `allow_once`, and with no once-only
+  option the adapter fell back to a standing one, so a person's one-time approval could be sent as
+  `allow_always`. Now such a request is cancelled and recorded as a denial that says why. Fake agent
+  over a real pipe; not seen against a real agent.
 - [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
   rounds on each of its three reviewed surfaces, the coordinating session deferred ACP 2 (US2) and the version-2
   switch with its protocol record (US3) out of 033: ACP 2 is a draft and no agent Tervin can run speaks it (Muse Code
