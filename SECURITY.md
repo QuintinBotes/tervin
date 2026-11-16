@@ -306,6 +306,18 @@ anything.
 writing only inside its own directory. **It never modifies a file you own**, asserted by test. Set
 `TERVIN_SHELL_INTEGRATION=0` to disable, or turn injection off in Settings.
 
+**A Block's exit status is the shell's report, read from the pane's own output.** The hooks write
+each prompt mark and each finished command's status as OSC 133 sequences into the same stream the
+command writes to, and that stream is the only place Tervin learns that a command ended and how.
+So any program running in the pane, or any file a command prints, can write the same bytes, and
+Tervin will close a Block with whatever status they name. Tervin has no second source to check a
+status against, and nothing in it claims one. One route needs no program at all: the zsh, bash,
+fish and PowerShell hooks write the working directory into OSC 7 as it is, so `cd` into a
+directory whose name holds a BEL followed by a prompt mark, a name a repository can commit, writes
+that mark. That route is open (issue #161; spec 037 User Story 8). Percent-encoding the directory
+in each hook closes it, and the change waits on a review of the hooks, which CLAUDE.md requires
+before they are edited. nushell writes its own OSC 7 and Tervin does not encode it.
+
 **Alias enumeration** runs `$SHELL -ic alias`, which sources your rc files. The output is treated
 as untrusted input and only ever parsed, never executed, which is why discovered profiles are
 *offered* rather than adopted.
