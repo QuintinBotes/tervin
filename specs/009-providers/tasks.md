@@ -329,7 +329,7 @@ path is driven at a hand-written server.
     child has exited when the deadline arrives returns what was read by then, so a grandchild
     holding the pipe neither extends the deadline nor discards the shell's answer. `LoginVar`
     derives nothing, because `Set` holds a key.
-- [ ] T010 [REVIEW] [US2] The one provider request, and its place in the allowlist. One commit,
+- [x] T010 [REVIEW] [US2] The one provider request, and its place in the allowlist. One commit,
   bound by `every_outbound_network_call_site_is_named_and_justified` and
   `the_security_document_enumerates_exactly_the_call_sites_this_test_declares`. Tests first, in
   new `crates/agent-runtime/tests/providers.rs`, against hand-written HTTP servers on loopback
@@ -371,6 +371,13 @@ path is driven at a hand-written server.
   naming the three hosts and saying it uses no proxy, and the proxy sentence at `SECURITY.md:160`
   gains that exception; run `ui/src/lib/docs.security.test.ts`. (Round 1 corrected this task's
   "Seven" and its two hosts.)
+  - Built 2026-11-16, with T016's `the_google_request_carries_its_key_in_the_header_the_table_names`
+    in the same file. Every test failed first to compile on the missing function. The proxy
+    and redirect tests were also run with `.no_proxy()` and `Policy::none()` taken out, and both
+    failed, so each holds its guard. A transport failure's reason is built from the error's
+    kind alone (`timed out after 1500 ms`, `could not connect`, ...), never its text. The key's
+    header value is marked sensitive. The live test, behind `TERVIN_LIVE_PROVIDERS=1`, is
+    written here (T015) and was not run.
 - [ ] T011 [REVIEW] [US2] Resolution and the request, in the host. Tests first, in
   `crates/tervin-app/tests/providers.rs`, one at a time with `HOME` redirected (the lock of
   `config_reload.rs:45-48`):

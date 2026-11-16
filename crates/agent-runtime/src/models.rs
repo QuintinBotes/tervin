@@ -1,9 +1,13 @@
 //! Model providers: whose models a runtime reaches, and how that provider is asked.
 //!
 //! One table, so the Settings panel, the status command and the test command read the same
-//! answer rather than three lists that can fall out of step (spec 009, US1). Nothing here
-//! sends a request or reads a value: a key appears only as the *name* of the variable it is
-//! read from.
+//! answer rather than three lists that can fall out of step (spec 009, US1). The table holds
+//! no value: a key appears only as the *name* of the variable it is read from.
+//!
+//! [`request_models`] is the one request a press sends, and the only network call spec 009
+//! adds. It is a site in `nothing_leaves_this_machine.rs`'s `OUTBOUND` and in SECURITY.md's
+//! enumeration. Nothing in this file logs or prints: a reason is built from a status, an
+//! error's kind or a bound, never from the reply's body or the request.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,12 +40,27 @@ pub struct Provider {
     pub route: Option<ModelsRoute>,
 }
 
-/// The one request a test may send: `GET` of `path` on `host`, with the key in `auth`.
+/// The one request a test may send: `GET` of `path` on `host`, with the key in `auth`, and
+/// the reply read by `shape`.
 #[derive(Debug, Clone, Copy)]
 pub struct ModelsRoute {
     pub host: &'static str,
     pub path: &'static str,
     pub auth: KeyHeader,
+    pub shape: ListShape,
+}
+
+/// How one route's reply is read. One decoder per route, because a shared one cannot tell an
+/// empty list from a body that is not a list at all (review gate, round 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListShape {
+    /// `{"data":[{"id":..}], "has_more": bool}`.
+    Anthropic,
+    /// `{"data":[{"id":..}]}`, with no pagination documented for this route.
+    OpenAi,
+    /// `{"models":[{"name":"models/<id>"}], "nextPageToken": ..}`, an empty page omitting
+    /// `models` as proto3's JSON mapping does.
+    Google,
 }
 
 /// Which header carries the key. Its own arm per provider, because a custom header is not
@@ -77,6 +96,7 @@ pub const PROVIDERS: [Provider; 5] = [
             auth: KeyHeader::XApiKey {
                 version: "2023-06-01",
             },
+            shape: ListShape::Anthropic,
         }),
     },
     Provider {
@@ -89,6 +109,7 @@ pub const PROVIDERS: [Provider; 5] = [
             host: "api.openai.com",
             path: "/v1/models",
             auth: KeyHeader::Bearer,
+            shape: ListShape::OpenAi,
         }),
     },
     Provider {
@@ -106,6 +127,7 @@ pub const PROVIDERS: [Provider; 5] = [
             host: "generativelanguage.googleapis.com",
             path: "/v1beta/models",
             auth: KeyHeader::GoogApiKey,
+            shape: ListShape::Google,
         }),
     },
     Provider {
@@ -151,6 +173,172 @@ pub fn provider_of(runtime_id: &str) -> Option<ProviderId> {
         // `None`; see `is_model_endpoint_id` for why the id is not normalised.
         id if is_model_endpoint_id(id) => Some(ProviderId::Local),
         _ => None,
+    }
+}
+
+/// How much of a reply is read before Tervin stops.
+///
+/// A list of a few hundred models at well under a kilobyte each is a fraction of this, and a
+/// reply past it is not a list a person needs counted. Argued, not measured against a real
+/// reply.
+pub const MODELS_REPLY_LIMIT: usize = 1024 * 1024;
+
+/// What one reply established. `Listed` only for a reply the route's own decoder accepted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModelsReply {
+    /// How many models this reply listed, and whether it said there are more.
+    Listed { models: usize, more: bool },
+    /// The connection was refused: the one failure that establishes nothing is there.
+    Refused,
+    /// Nothing was established, and why, in Tervin's words: a status, an error's kind, a bound.
+    Undecided(String),
+}
+
+/// One `GET` to `url` with `key` in `route`'s header, read by `route`'s shape.
+///
+/// No body, no query. `PROBE_TIMEOUT` covers the whole exchange, body included. No redirect is
+/// followed, because a custom key header is not stripped on a cross-host hop; no proxy is
+/// used, because the button names one destination and a proxy is a second party on the
+/// connection. A non-success status is reported from the status alone and its body is not
+/// read, so a provider that quotes the key back in an error never puts it in a reason.
+///
+/// `url` is whole so a test can point it at a loopback server; production builds it from the
+/// provider table and nothing else.
+pub async fn request_models(url: &str, route: &ModelsRoute, key: &str) -> ModelsReply {
+    use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
+    let undecided = |reason: &str| ModelsReply::Undecided(reason.to_string());
+
+    let mut headers = HeaderMap::new();
+    let value = match route.auth {
+        KeyHeader::Bearer => HeaderValue::from_str(&format!("Bearer {key}")),
+        KeyHeader::XApiKey { .. } | KeyHeader::GoogApiKey => HeaderValue::from_str(key),
+    };
+    let Ok(mut value) = value else {
+        return undecided("the key cannot be sent as a header");
+    };
+    value.set_sensitive(true);
+    match route.auth {
+        KeyHeader::Bearer => {
+            headers.insert(AUTHORIZATION, value);
+        }
+        KeyHeader::XApiKey { version } => {
+            headers.insert("x-api-key", value);
+            headers.insert("anthropic-version", HeaderValue::from_static(version));
+        }
+        KeyHeader::GoogApiKey => {
+            headers.insert("x-goog-api-key", value);
+        }
+    }
+
+    let Ok(client) = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .build()
+    else {
+        return undecided("could not start an HTTP client");
+    };
+    let mut response = match client
+        .get(url)
+        .headers(headers)
+        .timeout(crate::local::PROBE_TIMEOUT)
+        .send()
+        .await
+    {
+        Ok(response) => response,
+        Err(e) if crate::local::is_refusal(&e) => return ModelsReply::Refused,
+        Err(e) => return undecided(failure(&e)),
+    };
+
+    let status = response.status();
+    if !status.is_success() {
+        let mut reason = format!("the provider answered {status}");
+        if status.is_redirection() {
+            reason.push_str(", and Tervin does not follow a redirect with a key on it");
+        }
+        return ModelsReply::Undecided(reason);
+    }
+
+    let mut body = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                if body.len() + chunk.len() > MODELS_REPLY_LIMIT {
+                    return undecided("the reply was larger than 1 MiB");
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(e) => return undecided(failure(&e)),
+        }
+    }
+    match serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|reply| decode(route.shape, &reply))
+    {
+        Some((models, more)) => ModelsReply::Listed { models, more },
+        None => undecided("the reply was not a model list"),
+    }
+}
+
+/// A transport failure in Tervin's words, from its kind alone: never its text, which can
+/// carry the URL.
+fn failure(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() {
+        "timed out after 1500 ms"
+    } else if error.is_connect() {
+        "could not connect"
+    } else if error.is_body() || error.is_decode() {
+        "the reply could not be read"
+    } else {
+        "the request failed"
+    }
+}
+
+/// `(models in this reply, says there are more)` for a reply in `shape`, or `None`.
+fn decode(shape: ListShape, reply: &serde_json::Value) -> Option<(usize, bool)> {
+    let object = reply.as_object()?;
+    match shape {
+        ListShape::Anthropic | ListShape::OpenAi => {
+            let data = object.get("data")?.as_array()?;
+            let named = |entry: &serde_json::Value| {
+                entry
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|id| !id.is_empty())
+            };
+            if !data.iter().all(named) {
+                return None;
+            }
+            let more = shape == ListShape::Anthropic
+                && object.get("has_more").and_then(serde_json::Value::as_bool) == Some(true);
+            Some((data.len(), more))
+        }
+        ListShape::Google => {
+            let more = match object.get("nextPageToken") {
+                None => false,
+                Some(serde_json::Value::String(token)) => !token.is_empty(),
+                Some(_) => return None,
+            };
+            match object.get("models") {
+                Some(models) => {
+                    let models = models.as_array()?;
+                    // `models/{model}`: one non-empty segment after the prefix.
+                    let named = |entry: &serde_json::Value| {
+                        entry
+                            .get("name")
+                            .and_then(serde_json::Value::as_str)
+                            .and_then(|name| name.strip_prefix("models/"))
+                            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+                    };
+                    models.iter().all(named).then_some((models.len(), more))
+                }
+                // An empty page omits `models`; anything else beside the token is an error.
+                None => object
+                    .keys()
+                    .all(|k| k == "nextPageToken")
+                    .then_some((0, more)),
+            }
+        }
     }
 }
 

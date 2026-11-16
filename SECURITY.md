@@ -137,13 +137,14 @@ unattached file absent from the whole request including its headers.
 
 ### Every place Tervin's own process reaches the network
 
-Nine, as of this writing, and the test above fails when a tenth appears. Seven reach something;
+Ten, as of this writing, and the test above fails when an eleventh appears. Eight reach something;
 the last two rows are files that hold one of git's network verbs as a word to recognise, listed
 because the scan reads text and cannot tell a word matched from a word run.
 
 | Where | What it reaches | What it carries |
 | --- | --- | --- |
 | `agent-runtime/src/local/mod.rs` | The base URL of an OpenAI-compatible endpoint you configured. Every address Tervin probes unasked is `127.0.0.1`, so on an unmodified install this leaves nothing; a remote address is one you typed. The list is not counted here because it grows: `known_local_endpoints` in that file is where it is written down. | On `POST /v1/chat/completions`, your prompt and the text of your attachments. On `GET /v1/models`, which runs at discovery and therefore **outside any turn**, no body at all. A probed port may be held by something that is not a model server (on a stock Mac, AirPlay answers `:5000`), and such a program receives that one bodiless `GET` and nothing further. |
+| `agent-runtime/src/models.rs` | One of three hosts named in the provider table, `api.anthropic.com`, `api.openai.com` and `generativelanguage.googleapis.com`, on its model-list route, when you press Test on that provider's row under Settings, Model providers. The button names the host and the variable before anything is sent; nothing is sent at startup, at discovery or when the panel opens. The client follows no redirect and uses no proxy, so the connection goes to the host the button named. | One header holding the value of the variable the button named (`x-api-key` with `anthropic-version`, a bearer, or `x-goog-api-key`), read from Tervin's environment or, where that lacks it, your login shell, for that one request. No body and no query. The value is not written to a file, logged, sent to the window or kept between presses. |
 | `agent-runtime/src/local/identify.rs` | The same host and port as the row above, on a product's own route (`/api/version`, `/api/v1/models`, `/props`, `/info`) rather than under `/v1`, which is the shared dialect and cannot tell two servers apart. Nothing is asked of an address until its `GET /v1/models` has answered. | Nothing. Each is a bare `GET` with no body, and deliberately without the bearer token: the key was configured for the model API, not for a route whose semantics Tervin does not know. It runs outside any turn and stops at the first reply carrying the key that names its product. |
 | `session-manager/src/probe.rs` | One host from your own `~/.ssh/config`, on an explicit per-host action. Never at startup and never across the file: probing a hundred hosts on launch is a port scan of somebody's infrastructure. | Nothing. The socket is opened, checked for a peer, and dropped, so the host sees a connection and an immediate EOF. `ssh -O check` is not a network call: it asks a multiplexing master you already started, over that master's local control socket. |
 | `session-manager/src/lib.rs` | The host behind a saved connection, when you open it. This is a pane running `ssh`, so the bytes on it are your own session. | `LC_TERVIN=1`, and nothing else. It is the exception documented in full below. |
@@ -158,7 +159,9 @@ Claude Code, an ACP agent or Codex and speaks to it over stdio, and that program
 connection to its own provider. No test here can speak for what it sends; what Tervin controls is
 that it is handed your prompt and your attachments and nothing else. And **the destination is
 subject to your proxy settings**, since reqwest consults `ALL_PROXY`/`HTTP_PROXY`/`HTTPS_PROXY`
-and, on macOS, the system network configuration, exactly as `curl` does.
+and, on macOS, the system network configuration, exactly as `curl` does, except the provider test
+in `agent-runtime/src/models.rs`, which uses no proxy: its button names one destination, and a
+network that requires a proxy for it answers "could not establish" with the error's kind.
 
 The scan finds the shapes it names. A call assembled at runtime, or an outbound path spelled in a
 way nobody listed, is invisible to it: it is a tripwire on the plausible edit rather than a proof

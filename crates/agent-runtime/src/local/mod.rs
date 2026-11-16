@@ -48,7 +48,7 @@ use tokio::sync::mpsc;
 ///
 /// Short: discovery runs at startup for every configured endpoint, and a machine
 /// with none of them running must not pay for that.
-const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
+pub(crate) const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// An endpoint that answered with an empty list: there, and nothing to choose.
 const NO_MODEL_LOADED: &str =
@@ -581,7 +581,7 @@ impl From<&ProbeOutcome> for crate::runtime::Presence {
 ///
 /// The kind is read off the `io::Error` at the bottom of the chain rather than from
 /// `reqwest::Error::is_connect`, which is also true of a name that would not resolve.
-fn is_refusal(err: &reqwest::Error) -> bool {
+pub(crate) fn is_refusal(err: &reqwest::Error) -> bool {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
     while let Some(e) = source {
         if let Some(io) = e.downcast_ref::<std::io::Error>() {
