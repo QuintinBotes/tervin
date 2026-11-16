@@ -62,6 +62,14 @@ changes in this feature, so no `SCHEMA_VERSION` is taken.
 > part (a live login), T036 and T038 (`work.rs` is held by another agent), T040 and T041. No task in this
 > list edits `ui/src`, so none is deferred to spec 048.
 
+> **Landed 2026-11-16: what the installed schema settled.** The 2026-11-15 note blamed several blocks
+> on the `codex` binary being refused to the session; it was not, and codex-cli 0.169.0's
+> `generate-json-schema` was read (research R12). That settled auto-review and `model/rerouted`
+> (T017, T024) and the recorded cwd and `thread/fork` (T031, T033), and the owner's login ran the
+> live tests (T034). **Still blocked, by a review or the owner and not by any binary**: T003's
+> `apply_patch` half and T015 (refused by review-gate.md; a new plan with its own adversarial
+> review, approved by the owner), and T036 and T038 (the owner's call on a Reviewer's notes).
+
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency on an incomplete task)
@@ -172,7 +180,7 @@ changes in this feature, so no `SCHEMA_VERSION` is taken.
 
 - [X] T039 Run `cargo fmt`, `cargo clippy --workspace`, and the NUL-byte sweep from `CLAUDE.md` (with `bash`) over the changed files: `crates/agent-runtime/src/codex/app_server.rs`, `crates/agent-runtime/src/codex/normalize.rs`, `crates/agent-runtime/src/codex/runtime.rs`, `crates/agent-runtime/src/codex/mod.rs`, `crates/agent-runtime/src/registry.rs`, `crates/agent-runtime/tests/codex_app_server.rs`, `crates/tervin-app/src/state.rs`, `crates/tervin-app/src/work.rs`. (2026-11-15, for `crates/agent-runtime` only: `cargo +1.97.1 fmt -p agent-runtime`, `cargo +1.97.1 clippy -p agent-runtime --all-targets` clean, the NUL sweep over the five changed files. `state.rs` and `work.rs` were not changed by this pass.)
 - [ ] T040 Run the repository gates and record the results in the commit message: `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`, `pnpm lint`, `pnpm typecheck` (SC-005); confirm `docs.cratemap.test.ts` names `app_server.rs`.
-- [ ] T041 Walk `specs/027-codex-app-server/quickstart.md` steps 1 to 6, and step 5 if credentials are available; write what could not be verified (live turn, field drift, `generate-json-schema` side effects, string request ids) into `docs/superpowers/TODO.md`.
+- [X] T041 Walk `specs/027-codex-app-server/quickstart.md` steps 1 to 6, and step 5 if credentials are available; write what could not be verified (live turn, field drift, `generate-json-schema` side effects, string request ids) into `docs/superpowers/TODO.md`. (walked 2026-11-16 on codex-cli 0.169.0: steps 1 to 4 and 6 inside T040's workspace run plus the schema test; step 5's three live tests each run once with `TERVIN_LIVE_CODEX=1` against the owner's login and passed, the denial among them: a real request reached the arbiter, was declined, and the file was absent. Steps 3 and 4 had stale expectations (a `Partial` bridge with no arbiter; an argv `command`; `apply_patch` as a `FileWrite`) and now say what was built. Not verifiable here, in `docs/superpowers/TODO.md`: steering, interrupt, hooks, auto-review and a reroute on a real turn; shapes around the schema's names; string request ids; step 7 in the app.)
 
 ---
 
