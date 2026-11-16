@@ -844,6 +844,12 @@ export interface HookRun {
   is_tervin: boolean;
 }
 
+/** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
+export interface TervinHookEvent {
+  event: string;
+  fired: boolean;
+}
+
 export interface SessionMetadata {
   resume_id: string | null;
   model: string | null;
@@ -855,6 +861,13 @@ export interface SessionMetadata {
   instruction_sources: string[];
   /** The user's own hooks, as they actually ran. */
   hook_runs: HookRun[];
+  /**
+   * Each event Tervin's own hook is registered on for this session, and whether a valid
+   * payload for it has reached Tervin. The panel's "fired" is this flag and nothing else:
+   * a `HookRun` from a Tervin hook that answered with silence carries no marker. Absent
+   * from a host built before it was sent.
+   */
+  tervin_hook_events?: TervinHookEvent[];
   /**
    * Where this Thread is working, as the runtime reports it.
    *
