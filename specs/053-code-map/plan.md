@@ -1,0 +1,236 @@
+# Implementation Plan: The code map
+
+**Branch**: `053-code-map` (planned on `spec-053-graphs`, from `redesign-shadcn`) | **Date**: 2026-11-16 | **Spec**: [spec.md](spec.md) | **Research**: [research.md](research.md)
+
+## Summary
+
+A fourth view of the agent graph dock, "Code", draws the project's structure from a source that
+already knows it, chosen and read when the person presses it, and draws this window's Threads on it:
+which modules each one read, proposed to change and changed. Tervin parses no source code.
+
+Three things are built:
+
+1. **One host command, `code_map_read(source)`**, in a new `crates/tervin-app/src/code_map.rs`, with
+   three arms: `cargo` (runs `cargo metadata` the one way `research.md` R1 measured as safe), `node`
+   (reads `package.json`, `pnpm-workspace.yaml` and `tsconfig.json` files as data) and `graph_file`
+   (reads graphify's `graph.json` as data and reduces it to file pairs). It is the only gated change,
+   and `review-gate.md` is its plan.
+2. **One pure module in the window, `codemap.ts`**, that places the paths four event payloads carry
+   onto the map and rolls file pairs up to the level on screen. It reads nothing over IPC.
+3. **One fix in the transcript reader**, so that an observed Claude Code session's `file.changed` is a
+   change and not a request (`research.md` R6). Not gated; it lands before the overlay says "changed".
+
+Everything else is reused: `Graph.tsx` and `graph-layout.ts` draw it, `fs_list_dir` is the way into a
+package, `thread_worktrees` and the project root place a path, `git_branches` gives HEAD.
+
+## Technical Context
+
+**Language/Version**: Rust 1.82 MSRV (host), TypeScript with React 19 (window).
+
+**Primary Dependencies**: none new to the lockfile. `tervin-app` gains two direct dependencies that are
+already in `Cargo.lock`: `serde_norway` 0.9.42 (what `block-engine` reads `.tervin/` YAML with, for
+`pnpm-workspace.yaml`) and `globset` (already present through `ignore`, for workspace patterns). The
+`Cargo.toml` line for `serde_norway` repeats `block-engine`'s note that its `unsafe-libyaml-norway` is
+not memory-safe Rust reading somebody else's text.
+
+**Storage**: none. Nothing is persisted (D8); no SQLite schema, settings row or file is written.
+
+**Testing**: `cargo test -p tervin-app --test code_map` against real temporary workspaces, the real
+`cargo` (each test returns early, saying so, when `binaries::locate("cargo")` finds none), real
+manifest files and a real graphify output committed as a fixture; `pnpm exec vitest run
+--maxWorkers=4` for `codemap.ts` over real event shapes and dom tests for the view;
+`cargo test -p agent-runtime` for the transcript fix over a real transcript excerpt.
+
+**Target Platform**: macOS.
+
+**Performance Goals**: none asserted. `cargo metadata --no-deps` took 0.02 s on this repository and
+Python parsed the 20.2 MB graph file in 0.09 s (`research.md` R1, R4); T018 times the Rust reduction of
+that file and writes the figure in the commit message, not as a claim in a document.
+
+**Constraints**:
+
+- *Nothing runs on opening the view* (FR-002). The one read on open is a root listing through the
+  existing `fs_list_dir`.
+- *The repository never chooses what runs.* `cargo` is resolved by `tervin_core::binaries` from the
+  person's PATH, started from their home directory with `--manifest-path`, with fixed arguments; the
+  only input taken from the repository is the path `<root>/Cargo.toml`.
+- *Nothing leaves the machine.* `--offline`, `CARGO_NET_OFFLINE=true`, `RUSTUP_AUTO_INSTALL=0`; no file
+  contents cross IPC; the graph file's reduction carries paths, relation names and counts.
+- *Nothing on this path writes* (FR-015).
+- *An agent touched a file only if a payload field says so* (FR-010).
+- *State that changes per frame does not live in React*: the overlay is derived per render from the
+  store's events and the playhead, as `useFleet` derives the graph, and pan and zoom are spec 010's.
+- *The redesign's rules*: no colour outside the theme file, a count and a word rather than a colour,
+  12px text, glow only under `data-live` (the code view draws none of its own).
+
+**Scale/Scope**: one Rust module and one test file; one TypeScript module, one hook, one component and
+their tests; edits to `Graph.tsx`, `graph-layout.ts`, `Dock.tsx`, `useFleet.ts`, `store.ts`, the palette,
+`api.ts`, `lib.rs`, `transcript.rs`; one section of `docs/ARCHITECTURE.md`.
+
+## Constitution Check
+
+| Principle | Status | How |
+|---|---|---|
+| I Honesty | Pass | Every map names its source, read time and what that source cannot tell; nothing inferred is drawn; the overlay reads four payload fields; "proposed" is never "changed"; the transcript fix removes a false "changed". |
+| II Real-thing testing | Pass | Real cargo, real workspaces with real traps, real manifests, a real graphify output, real event shapes. Stated limit: the fixture is graphify's output on a small project, not on this repository, because the 20 MB file is not committed. |
+| III Consent | Pass | Nothing is sent; nothing runs until pressed. |
+| IV Gate integrity | Pass with required review | One new IPC command, planned in `review-gate.md`, reviewed before its code. No rules, approvals, audit, seal, schema or shell hook is touched. |
+| V Out-of-process | Pass | cargo is a separate process run briefly; graphify and Unknot are never run. |
+| VI Host neutrality | Pass | The overlay reads the provider-neutral vocabulary; a runtime's absent reads are its capability, said per runtime, not coded per id. |
+| VII One list | Pass | The four overlay fields are one table in `codemap.ts`; the dock's views are one list that this joins; the graph file's import family is one constant; the manifest size bound is `block_engine::workspace_dir::MAX_MEMBER_BYTES`, not a second number. |
+| VIII Smallest change | Pass | One command with three arms instead of three commands; no new crate, surface or package. |
+
+## Where it is drawn
+
+The dock's view switch gains "Code" (spec 010's views are Trace, Threads and Roles). The palette gains
+"Show the code map", which sets the surface to Terminal, opens the dock if it is closed, and sets its
+view to Code. For the palette to choose a view, `useFleet`'s `view` moves into the store as `dockView`
+beside `graphDockOpen`, not persisted, which is the same move spec 048 made for the open flag and for
+`boardView`.
+
+Inside the view, top to bottom: the offer (one row per source the root has, each saying what pressing
+it does) or, once read, the header (source, read time, origin, the cannot-tell sentence, the not-drawn
+counts, a switch between sources already read); a breadcrumb; the canvas; the inspector, as spec 010
+draws it. The dock's timeline stays under it and its playhead cuts the overlay.
+
+## The host command
+
+`code_map_read(source: "cargo" | "node" | "graph_file") -> CodeMap`. The project root is read from
+`AppState`, never passed, as `role_list` does (`crates/tervin-app/src/work.rs:1229-1238`). Work runs on
+the blocking pool.
+
+**`cargo`.** `binaries::locate("cargo")`; on `NotInstalled` or `Unproven`, an error carrying
+`Located::note`. Otherwise `Command::new(path)` with `current_dir(dirs::home_dir())`, args `metadata
+--format-version 1 --offline --no-deps --manifest-path <root>/Cargo.toml`, env `RUSTUP_AUTO_INSTALL=0`
+and `CARGO_NET_OFFLINE=true`, through `binaries::run_briefly_for_status` (which drains stdout and
+discards stderr). A non-zero status is an error naming the status: cargo's own message is not read,
+which is a stated limit. The command is built by one function, `cargo_command(cargo, root)`, so a test
+can read its arguments, environment and directory without running it. Parsed into a struct that declares
+only the fields `research.md` R1 quotes.
+
+**`node`.** Root `package.json`'s `workspaces` (array) or root `pnpm-workspace.yaml`'s `packages`;
+patterns compiled with `globset`, matched against directories under the root found by a walk that does
+not follow symlinks and stops at a bound; a match is a member only if it holds a `package.json`; pnpm's
+root always included. Edges from the four dependency fields to member names. Then `tsconfig.json` at the
+root and in each member, and the files their `references` name, read by `jsonc_to_json` (a reader that
+drops `//` and `/* */` comments and trailing commas outside strings) and `serde_json`. Every file is
+checked against `MAX_MEMBER_BYTES` from its metadata before it is read, and confined to the root by
+`confined_to_project`, the helper `fs_read_text` and `review_attribution` already use
+(`commands.rs:6752`, `:2335`).
+
+**`graph_file`.** `<root>/graphify-out/graph.json`, size-checked against `MAX_GRAPH_FILE_BYTES` before
+it is opened; `.graphify_root`, if present, compared with the project root; parsed by `serde_json` into
+structs that declare `graph`, `built_at_commit`, `nodes[].{id, source_file, external}` and
+`links[].{source, target, relation, confidence}`; reduced to `FilePair`s; HEAD from `git-service` as
+`git_branches` reads it.
+
+**Bounds**, each a constant with its reason in the code:
+
+| Constant | Value | Reason |
+|---|---|---|
+| `CARGO_TIMEOUT` | 30 s | 0.02 s measured here; the bound is for a hung rustup proxy or a cold network filesystem, not for cargo's work, and over it the answer is "Tervin stopped waiting", never an empty map |
+| `CARGO_OUTPUT_BYTES` | 32 MiB | 63 KB for 11 packages, about 5.7 KB each; 32 MiB is about 5,000 packages, past which the 360px column draws nothing readable anyway |
+| `MAX_MEMBER_BYTES` | 256 KiB, reused from `block-engine` | the same bound `.tervin/` members get, for the same reason: somebody else's text, named without being read when over |
+| `MAX_PACKAGES` | 2,000 | a ceiling on nodes, said when hit; spec 010 T051 measures the canvas at 200 and 500 |
+| `MAX_WALK_DIRS` | 20,000 | the workspace-pattern walk's ceiling, said when hit; `node_modules` and ignored directories are skipped |
+| `MAX_REFERENCE_DEPTH` | 16 | `references` are followed transitively; a cycle or a deep chain stops and says where |
+| `MAX_GRAPH_FILE_BYTES` | 128 MiB | about six times the real 20.2 MB file for a 1,087-file repository; a bound on memory, since the file is parsed whole |
+| `MAX_FILE_PAIRS` | 50,000 | the real file reduces to 3,022; the answer crossing IPC stays well under a few MB |
+
+## The window
+
+- `ui/src/lib/api.ts`: `codeMapRead(source)` and the `CodeMap` types.
+- `ui/src/surfaces/terminal/codemap.ts` (pure): `OVERLAY_FIELDS` (the four payload fields, one table),
+  `touchesFrom(threads, cut)`, `placePath(path, cwd, roots)`, `overlayFor(nodes, touches)`,
+  `rollUp(filePairs, level)`, `MANIFESTS` and `IMPORT_FAMILY`. In `surfaces/terminal`, not `lib`, as
+  spec 010's `fleet.ts` is, so `exports.reachable.test.ts` is not engaged by its internals.
+- `ui/src/surfaces/terminal/useCodeMap.ts`: the root listing on open; the read on press; maps held per
+  source in memory; the breadcrumb; `fs_list_dir` for the level below; `thread_worktrees` with the first
+  map; HEAD for a graph file. Dropped when `environment.project_root` changes.
+- `ui/src/design/tervin/CodeMap.tsx`: the offer, the header, the breadcrumb and the inspector, from stock
+  components. Markup in `design/tervin` because Tailwind reads that folder.
+- `Graph.tsx` and `graph-layout.ts` (`research.md` R8): `GraphView` gains `"code"`; `GraphNodeInput` gains
+  an optional `overlay: { count: number; word: string }`, drawn as text beside the node and in its
+  `aria-label`, never as a ring or a state; the canvas's `aria-label` is per view; in the code view an
+  edge's label is its path's `<title>`, not text on the line. `dagre` lays it out, left to right.
+
+## The transcript fix
+
+`crates/agent-runtime/src/claude/transcript.rs`: a `FileChanges` beside `ShellCalls` (`:171-192`),
+bounded the same way, holding a `FileChange` by `tool_use` id; `file.changed` is pushed on the matching
+`tool_result` when `is_error` is false, and dropped otherwise. The plan-file recognition and the shell
+path are untouched. Review's attribution of observed sessions changes with it, correctly: a refused edit
+stops being attributed. Events stored by earlier builds are not rewritten.
+
+## Review gates
+
+| Change | Why it is gated | Plan and review | Gated tasks |
+|---|---|---|---|
+| `code_map_read` | A new command in `generate_handler!`; it starts a process and reads somebody else's files | `review-gate.md`, requested in T003 | T007, T008, T010, T013, T014, T015, T016 |
+
+No task touches the rules engine, the ledger, a SQLite schema or a shell hook. The transcript fix
+changes what an adapter emits, which is not on CLAUDE.md's list, and it narrows a claim rather than
+widening one.
+
+## Project Structure
+
+```text
+specs/053-code-map/
+├── spec.md
+├── research.md
+├── plan.md            # this file
+├── tasks.md
+└── review-gate.md
+
+crates/tervin-app/
+├── Cargo.toml                         # + serde_norway, globset (both already in Cargo.lock)
+├── src/code_map.rs                    # NEW: the command and its three readers
+├── src/lib.rs                         # mod code_map; generate_handler! gains code_map_read
+└── tests/
+    ├── code_map.rs                    # NEW
+    └── fixtures/graphify/             # NEW: graphify 0.9.108's output on a three-file project
+crates/agent-runtime/src/claude/transcript.rs   # the fix, with its tests
+ui/src/lib/api.ts                      # codeMapRead and its types
+ui/src/lib/store.ts                    # dockView beside graphDockOpen
+ui/src/components/CommandPalette.tsx   # "Show the code map"
+ui/src/surfaces/terminal/
+├── codemap.ts, codemap.test.ts        # NEW
+├── useCodeMap.ts, usecodemap.test.ts  # NEW
+├── useFleet.ts, Dock.tsx, dock.dom.test.tsx   # the fourth view
+ui/src/design/tervin/
+├── CodeMap.tsx, codemap.dom.test.tsx  # NEW
+├── Graph.tsx, graph-layout.ts and their tests
+docs/ARCHITECTURE.md                   # a section naming code_map.rs
+```
+
+## Consistency tests this plan engages
+
+| Test | What moves with what | Task |
+|---|---|---|
+| `ui/src/lib/docs.cratemap.test.ts` | `crates/tervin-app/src/code_map.rs` named in `docs/ARCHITECTURE.md` | T008 |
+| `ui/src/lib/ipc.registered.test.ts` | `code_map_read` in `generate_handler!` with an `invoke()` caller | T008 |
+| `ui/src/lib/exports.reachable.test.ts` | `codeMapRead` and its types read outside `api.ts` (by `useCodeMap.ts`) | T008 |
+| `ui/src/components/empty.dom.test.tsx` | the view's "no source here" and "no map read yet" sentences as registered sites | T009 |
+| `ui/src/design/tailwind-usage.test.ts`, `type-floor.test.ts`, `dots.test.ts`, `motion.test.ts` | every class in `CodeMap.tsx` and the `Graph.tsx` additions | T006, T009, T012 |
+| the palette's tests (`ui/src/components/palette.dom.test.tsx`) | the new "Show" row | T009 |
+| `crates/block-engine` `no_route_here_writes_or_runs_anything` | not engaged; its twin for `code_map.rs` is new (T010) | T010 |
+| `docs.claudemd.test.ts`, `docs.readme.test.ts` | not engaged under D1's default: the surface count stays eight | none |
+
+## Not verified, and said so
+
+- Whether `tervin_core::binaries` finds cargo on the owner's machine, where a login, non-interactive
+  `zsh` did not (`research.md` R1). Observed in the real window in T018, and whatever it says is what
+  the row shows.
+- Yarn's object form of `workspaces`, which no page read here documents. Not read; a `package.json`
+  carrying it is named as "a workspaces form Tervin does not read".
+- A real `tsconfig.json` with `references` on this machine: none was found, so those tests are fixtures.
+- graphify's output on this repository is not committed (20 MB); its shape is tested on graphify's
+  output for a small project, and T018 reads the real file once in the window.
+
+## Complexity Tracking
+
+| Deviation | Why | Simpler alternative rejected because |
+|---|---|---|
+| One command with three arms | One confinement, one bound table, one review | Three commands are three IPC promises and three places to get confinement wrong |
+| A hand-written JSONC reader | `serde_json` refuses comments; this repository's own `tsconfig` files carry comments and `"@/*"` in a string | A JSON5 crate is a new dependency for about forty lines, and JSON5 accepts more than `tsc` does |
+| The graph file reduced on the host | 20 MB does not cross IPC well and `fs_read_text` refuses it at 4 MiB | Raising `MAX_TEXT_FILE` widens the editor's read for every file to serve one |
