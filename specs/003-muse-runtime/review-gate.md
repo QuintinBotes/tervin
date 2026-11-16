@@ -108,3 +108,13 @@ no review.
 ## Round 2
 
 Not run. Record its answer here: each P2 CLOSED or OPEN, any new finding, and GO or NO-GO per area.
+
+## Coordinating session's correction to the round 1 answer on questions (normative)
+
+Decided 2026-11-16 by the coordinating session, after the round 1 amendments, and taking precedence over every earlier sentence in spec.md (around :243 and :319), plan.md ("Round 1 amendments" §2, around :292 to :305), tasks.md (T032 to T034) and this file (item g) that says `userInput/engaged` is sent when the card is drawn:
+
+- Muse's schema defines `userInput/engaged` as "the user started interacting". Sending it on display would tell Muse something that did not happen. So Tervin sends `userInput/engaged` on the person's **first interaction with the question card** (focus moving into the card, a key press in it, or a pointer press on it), once per question, and never on display, never from the backend on its own, and never after the question settled.
+- The window reports that interaction through the new IPC command, named `thread_question_engaged` (replacing `thread_question_seen`; still protected, still in this gate's list).
+- Consequence, stated on the card and in the spec: a question can time out while it is on screen and untouched, as well as unseen; either way it is recorded as "timed out, unanswered" (`question.closed`), never as an answer or consent.
+- Tests: `engaged_is_sent_on_the_first_interaction_with_the_card_and_never_on_display`, `a_drawn_question_nobody_touched_times_out_as_unanswered`, plus the closed-window, delayed-render, late-press and `-32056` cases already named.
+

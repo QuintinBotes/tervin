@@ -71,3 +71,10 @@ state) and file:line; P3s may be stated briefly. Then GO or NO-GO for each area:
 (items a, b, c, j), the IPC and question design (items g, h, m), the discovery spawn (item i), and
 the mode and route decisions (items d, k), and for a NO-GO exactly what must change. The built code
 is unchanged since round 1 and is not under review again.
+
+Note added by the coordinating session before this round ran: the timing of `userInput/engaged`
+was changed after the amendments were written. It is now sent on the person's first interaction
+with the question card, never on display, through `thread_question_engaged` (replacing
+`thread_question_seen`). Review items b and d against that, as written in review-gate.md's section
+"Coordinating session's correction to the round 1 answer on questions (normative)".
+
