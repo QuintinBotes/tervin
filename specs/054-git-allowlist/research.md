@@ -27,6 +27,15 @@ by moving the anchors: every citation below leads with its symbol, which is what
 copy of the tag can find. Two things round 2 found are corrected: R4's description of `shortlog`,
 and R17's anchor for the `exec` branch of `pick_commits`.
 
+**After round 3 (P3 7).** Round 3 read the tag from the same host and found round 2's proposed lines
+holding the symbols, as round 2 said, so two readings of one URL disagree and line numbers cannot
+settle it. Revision 4 stops arguing numbers: T003 records the tag's commit and the blob hash of
+every git source file a citation names (`git rev-parse v2.54.0^{commit}`, `git rev-parse
+v2.54.0:<path>`), so a reader holding another copy can check whether it is the same text, and every
+citation keeps leading with its symbol. Round 3 also found two statements in R17 wrong rather than
+misplaced, `merge --continue` reloading nothing and `status.short` reaching commit; both are
+corrected where they stand. R19 holds what revision 4 observed and read.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -565,8 +574,13 @@ repository.
   `git-merge-review` a second time. A revert ignores a saved strategy (`command == TODO_REVERT` in
   the test above); spec.md FR-020 asks on both continuations anyway and says why.
 - **`git merge --continue`.** It runs `git commit` and nothing else (`builtin/merge.c:1455-1469`,
-  `continue_current_merge`): the merge's strategy ran when the merge stopped, and nothing saved is
-  reloaded.
+  `continue_current_merge`): the merge's strategy ran when the merge stopped, and no saved option is
+  reloaded. **Corrected after round 3 (P3 7, finding 5):** revision 3 said that nothing saved is
+  reloaded, which is wrong. The commit it runs applies a merge's saved autostash and then deletes
+  `MERGE_AUTOSTASH` (round 3 cites `builtin/commit.c`'s autostash application and the sequencer's
+  saved-autostash handling), and when that autostash alone held its commits they are then in no ref
+  and no reflog. D23 takes that loss out of outcome 3; spec.md keeps `merge --continue` Low on it.
+  Not run.
 - **Stash cleanup, in git's order (round 2 P3 8).** `do_push_stash` (`builtin/stash.c:1598`): `-p`
   sets `keep_index` unless `--no-keep-index` was given (`:1610-1611`) and turns `--staged` off
   (`:1621-1622`); then `if (!(patch_mode || only_staged))` (`:1688`) separates the patch cleanup
@@ -609,9 +623,12 @@ repository.
   (`finalize_deferred_config`, `:1256-1273`), and `parse_and_validate_options` sets `dry_run` for
   any format other than none (`:1422-1423`), so `git commit --amend --short` prints status and
   commits nothing. `--no-short` and the like set the format back to none (an `OPT_SET_INT`
-  negation), which FR-008's last-wins ordering follows. The configuration `status.short` reaches
-  commit too (`git_commit_config` calls `git_status_config`, `:1695`), which can only make a commit
-  a dry run, never the reverse.
+  negation), which FR-008's last-wins ordering follows. **Corrected after round 3 (P3 7):** revision
+  3 said the configuration `status.short` reaches commit and can make it a dry run. It does not:
+  `git_commit_config` does end in `git_status_config`, but `cmd_commit` then sets
+  `status_format = STATUS_FORMAT_NONE; /* Ignore status.short */` straight after
+  `status_init_config` (read at the tag on 2026-11-16, fetched from `raw.githubusercontent.com`).
+  Only the flags on the line make a commit a dry run.
 - **`fetch --no-show-forced-updates` (round 1 P3).** `builtin/fetch.c:1047-1055`: with the forced-
   update check off, `fast_forward` is set to 1 without computing ancestry, so a non-fast-forward
   update into a local branch is taken as a fast-forward. Not run. The same holds when
@@ -653,7 +670,8 @@ its own brackets; "ran" means a `touch` the case held created its file. Nothing 
 
 So a quoted word is one argument only when its expansion is not an array or positional one, and
 zsh reads `"$a[@]"` as an array where bash reads `$a` and literal text. `"$*"` and `"${a[*]}"`
-joined into one word in every shell run; spec.md FR-005 counts them as any number anyway.
+joined into one word in every shell run; revision 3's FR-005 counted them as any number anyway, and
+revision 4's refuses every `$`.
 
 **Expansions that run or assign what the line does not show (finding 2).**
 
@@ -678,6 +696,94 @@ joined into one word in every shell run; spec.md FR-005 counts them as any numbe
 
 The splitter keeps a word such as `*(e:…:)` or `=(touch` whole rather than reading a subshell
 (`split_nested`, which opens one only where a command starts, so that `ls *(.)` survives), so git
-would be given it as an operand; spec.md FR-003 refuses an unquoted `(` or `)` in a git word, and
-FR-009 refuses an unquoted expansion, because whether it globs with qualifiers depends on an option
-the person's startup files can set.
+would be given it as an operand; revision 3's FR-003 refused an unquoted `(` or `)` in a git word,
+and its FR-009 an unquoted expansion, because whether it globs with qualifiers depends on an option
+the person's startup files can set. Revision 4's FR-005 refuses both, and every other expansion, by
+allowing only plain characters (R19).
+
+## R19 Plain words, what else may stand on a git line, and the forms round 3 named (revision 4)
+
+Run on 2026-11-16 in a temporary directory made with `mktemp -d` and removed afterwards, holding
+empty files named `--discard-changes`, `other`, `HEAD`, `1` and `x`, so that a glob would hand git
+an option. `printf '<%s>'` stood in for git. Shells: `/bin/zsh -f` 5.9, `/bin/bash` 3.2.57,
+`/bin/sh` (bash 3.2.57 in POSIX mode); git 2.54.0 (Apple Git-157) was installed but not run. The
+probe script is not committed; each case is written out below.
+
+**A plain word reaches the program as written** (spec.md FR-005). The words `HEAD`, `main...HEAD`,
+`--format=%h`, `user.name=x`, `origin/main:refs/heads/x`, `a,b`, `-1`, `@`, `a+b`, `src/a.ts`,
+`a%b`, `"fix the gate"`, `'HEAD~1'` and `''` printed as
+`<HEAD><main...HEAD><--format=%h><user.name=x><origin/main:refs/heads/x><a,b><-1><@><a+b><src/a.ts><a%b><fix the gate><HEAD~1><>`,
+one argument each and unchanged, under every one of:
+
+| Shell | Options set |
+|---|---|
+| zsh 5.9 | none (`-f`) |
+| zsh 5.9 | `extendedglob globsubst magicequalsubst rcquotes kshglob braceccl shwordsplit nomatch` |
+| bash 3.2.57 | none |
+| bash 3.2.57 | `extglob` |
+| `/bin/sh` | none |
+
+**Characters FR-005 refuses, doing what they are refused for.**
+
+| Case | Observed |
+|---|---|
+| zsh `setopt extendedglob; printf '<%s>' ^x` | `<--discard-changes><1><HEAD><other>`: the files, an option among them |
+| zsh `printf '<%s>' =ls` | `</bin/ls>` |
+| zsh `setopt magicequalsubst; printf '<%s>' --x==ls` | `<--x=/bin/ls>` |
+| zsh `setopt magicequalsubst; printf '<%s>' --x=b:=ls` | `<--x=b:/bin/ls>`: so `=` after `:` is refused too |
+| zsh `setopt extendedglob; printf '<%s>' HEAD~1`, a file `HEAD` present | `<HEAD~1>`, unchanged. One pattern, not a rule: spec.md "Approval fatigue" names it as a relief that needs more observation |
+
+`rcquotes` was set on the same `-c` line as the word it would change, which zsh had already parsed,
+so `'a''b'` printed `<ab>` and the case says nothing; FR-005 refuses adjacent single-quoted pieces on
+the zsh manual's description of the option, not on an observation.
+
+**Evaluation with no `$` on the line** (spec.md FR-009). With `n='GIT_CONFIG_COUNT=1'` and `set -a`,
+each form below was followed by `env`, and `GIT_CONFIG_COUNT=1` was looked for:
+
+| Form | zsh 5.9 | bash 3.2.57 | `/bin/sh` |
+|---|---|---|---|
+| `let n` | set | set | set |
+| `(( n ))` | set | set | set |
+| `[[ n -eq 1 ]]` | set | set | set |
+| `test n -eq 1` | not set | not set | not set |
+| `typeset -i x; x=n` | set | set | set |
+| `a[n]=1` | set | set | set |
+
+So arithmetic evaluates a variable's value as an expression, assignments included, wherever the
+shells evaluate arithmetic: a command, a test, an integer variable's assignment and an array
+subscript. FR-005 refuses `((`, `[[` and `a[n]` for `(` and `[`; `let n` and the integer assignment
+are plain words, which is why FR-009 lists what may stand beside git instead of what may not. `test`
+did not evaluate, and FR-009 refuses it anyway as a builtin.
+
+**A zsh global alias defined on the line.** `alias -g XX=--y` and then `printf '<%s>' XX` printed
+`<XX>` on one `zsh -f -c` line, on two lines of one `-c` text, and inside one `eval`: zsh had parsed
+the text before the alias existed. So a global alias that changes a plain word is state from before
+the line (spec.md, the proposed fourth reading of D19), not something a line can do to itself in
+these three forms.
+
+**Read at the tag on 2026-11-16**, each file fetched from
+`https://raw.githubusercontent.com/git/git/v2.54.0/<path>` and the lines quoted from it, not run:
+
+- `builtin/stash.c`, `do_push_stash`: after "No local changes to save", `if
+  (!refs_reflog_exists(get_main_ref_store(the_repository), ref_stash) && do_clear_stash())`, ahead
+  of every cleanup mode, so every saving form deletes a `refs/stash` that has no reflog before it
+  saves (round 3 finding 4; spec.md D27).
+- `remote.c`, `set_ref_status_for_push`: for a ref that is not a deletion and whose old value is not
+  null, the reason is `REF_STATUS_REJECT_ALREADY_EXISTS` under `refs/tags/`, `FETCH_FIRST` when the
+  old object is missing, `NEEDS_FORCE` when either value is not a commit, and `NONFASTFORWARD` when
+  the new value is not newer; `if (!force_ref_update) ref->status = reject_reason;`. This is what
+  spec.md FR-014 and FR-020's `push` entry rest on.
+- `unpack-trees.c`, `verify_uptodate_1`: "CE_VALID and CE_SKIP_WORKTREE cheat, we better check again
+  if this entry is truly up-to-date because this file may be overwritten.", then `ie_match_stat`
+  with `CE_MATCH_IGNORE_VALID|CE_MATCH_IGNORE_SKIP_WORKTREE`, after returning early only for
+  `o->index_only` or, for an unmarked entry, `o->reset` or an up-to-date entry. So a switch or merge
+  re-checks a marked file before overwriting it, which R17 observed for `switch`, and a reset does
+  not, which is how `git stash`'s cleanup loses the change (R17, D20).
+- `builtin/commit.c`, `cmd_commit`: `status_format = STATUS_FORMAT_NONE; /* Ignore status.short */`
+  after `status_init_config` (R17, corrected).
+
+**Not checked, and where round 3's reading stands instead.** `filter_prefetch_refspec`
+(`builtin/fetch.c`), the transient-state cleanups of round 3 finding 5 (`branch.c`'s merge-state
+removal, the sequencer's cherry-pick cleanup, `builtin/reset.c`, `FETCH_HEAD`'s truncation) and
+commit's application of a saved autostash were not re-read: revision 4 takes `--prefetch` off fetch's
+table and puts the commits that state holds under D23, so neither answer depends on the detail.
