@@ -1099,6 +1099,26 @@ fn judge(
     }
 }
 
+/// Why both container segments are unmet for a Claude profile (T002 as decided).
+pub const CLAUDE_HELD_BACK: &str = "Container is not offered for Claude Code until a Claude in a \
+    container has been observed asking for permission through Tervin. Use a profile for another \
+    agent, or launch in a worktree.";
+
+/// `Some` with the hold's sentence for a Claude profile: runtime `claude-code` (the native
+/// adapter's id) or `claude-code-acp` whatever the binary, or a binary whose file name is
+/// `claude` or `claude-code-acp` under any runtime. The narrower reading the decision took:
+/// a wrapper with another name that runs Claude under another runtime is not recognised.
+pub fn container_hold(runtime_id: &str, binary: &str) -> Option<&'static str> {
+    let held_runtime = [crate::claude::RUNTIME_ID, crate::acp::CLAUDE_ACP_RUNTIME_ID];
+    let name = Path::new(binary)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(binary);
+    (held_runtime.contains(&runtime_id)
+        || ["claude", crate::acp::CLAUDE_ACP_RUNTIME_ID].contains(&name))
+    .then_some(CLAUDE_HELD_BACK)
+}
+
 // ------------------------------------------------- a launch's container (A1 as decided)
 
 /// What cleanup needs to find a launch's container again: its name, the Thread it was
@@ -2754,5 +2774,29 @@ mod tests {
         );
         assert_eq!(abandoned.finish().await, Ok(()));
         assert!(take_abandoned().is_empty());
+    }
+
+    #[test]
+    fn a_claude_profile_is_held_back_from_containers_by_runtime_or_binary() {
+        for (runtime, binary) in [
+            ("claude-code", "/opt/agents/claude-work"),
+            ("claude-code", "claude"),
+            ("claude-code-acp", "/usr/local/bin/claude-agent-acp"),
+            ("custom-acp", "/usr/local/bin/claude"),
+            ("custom-acp", "/opt/bin/claude-code-acp"),
+        ] {
+            assert_eq!(
+                container_hold(runtime, binary),
+                Some(CLAUDE_HELD_BACK),
+                "{runtime} {binary}"
+            );
+        }
+        for (runtime, binary) in [
+            ("codex", "/usr/local/bin/codex"),
+            ("custom-acp", "/opt/bin/claude-other"),
+            ("gemini-acp", "gemini"),
+        ] {
+            assert_eq!(container_hold(runtime, binary), None, "{runtime} {binary}");
+        }
     }
 }

@@ -89,6 +89,10 @@ const READER_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// A well-behaved agent leaves immediately at EOF. The kill exists because a badly
 /// behaved one would otherwise outlive the workspace, and an orphaned agent holding
 /// a model connection is worse than an abrupt one.
+/// The Claude Code ACP bridge's runtime id: its registration and the container hold read
+/// this one spelling (spec 008, T002 as decided).
+pub const CLAUDE_ACP_RUNTIME_ID: &str = "claude-code-acp";
+
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Largest file Tervin will read on an agent's behalf.
@@ -148,7 +152,7 @@ pub fn known_acp_agents() -> Vec<AcpAgentSpec> {
             install_hint: "Install GitHub Copilot CLI and sign in with `copilot`.".into(),
         },
         AcpAgentSpec {
-            runtime_id: "claude-code-acp".into(),
+            runtime_id: CLAUDE_ACP_RUNTIME_ID.into(),
             display_name: "Claude Code (ACP)".into(),
             // The renamed bridge's binary. The runtime id stays, because profiles and the
             // Ledger already carry it.
