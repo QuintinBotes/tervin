@@ -76,6 +76,12 @@ variables, and the fresh-shell half only for a runtime T031 has observed. What t
 `set_keeps_only_control_flow` reads one more cluster (Design 2); D37 adds no code, only T031's
 observations and FR-027's wording; Risks say what it leaves to the owner.
 
+**Revision 8, after review round 5** (NO-GO on three P2 findings, answered in
+[review-gate.md](review-gate.md) "Round 5 findings and answers"). The coordinating session decided
+D38: no push is Low (spec.md FR-014). What that changes here: `PUSH` has no Low entry and no Low
+operand shape, and its operand rule reads refspecs only for the deletion and force findings
+(Design 3); the tests that assert a push Low move (below); Risks say what it costs.
+
 ## Technical Context
 
 **Language/Version**: Rust 1.82 MSRV, verified on rustc 1.100.0 on this machine.
@@ -293,9 +299,9 @@ one option: `--dry-run`, or a final status format from `--short`, `--porcelain`,
 where no format was chosen (spec.md FR-020, research R17; round 2 P3 7), so `dry_run` is a small
 function per subcommand rather than a list where git derives it. Operand rules decide forms the
 option walk cannot: the null object id as a push source (FR-014), a fetch or pull refspec with a
-destination (FR-014: not read), a push refspec that is not `HEAD` alone (FR-014, D35: not read,
-"Tervin did not read which ref this push updates on the remote.", unless a deletion or force finding
-matches it), the word `tag` among fetch's or pull's operands (FR-014), `checkout`'s `-` and
+destination (FR-014: not read), every push (FR-014, D38: not read, "Tervin did not read the refs
+this push changes on a remote it cannot read.", its refspecs still read for the deletion and force
+findings, which rate it Critical), the word `tag` among fetch's or pull's operands (FR-014), `checkout`'s `-` and
 `@{-N}` (FR-016), `rm` without `--cached`,
 `remote add --mirror`'s value, a `config` operand count that makes a write (D26).
 
@@ -539,6 +545,10 @@ its comment says why.
 | any test asserting Low for a git line holding a word that is not plain (FR-005), a builtin beside git (FR-009), `git cherry-pick --continue`, `git revert --continue`, a fetch refspec with a destination, a `git config` write, or an option off a D25 table (T004 lists them) | those lines | Low | High (FR-005, FR-009, round 2 findings 3 and 4, D25, D26) |
 | any test asserting Low for a line with no git that runs a command FR-035 names (none in `crates/rules-engine/src` on 2026-11-16, searched; T004 lists any elsewhere) | those lines | Low | High (D36) |
 | `a_command_the_classifier_cannot_describe_gets_no_sentence` (`explain.rs`) | `git push origin :main`, `git branch -d old-work` | None | their finding's reason |
+| same, and the test beside it that lists the same lines | `git push` | None | D38's not-read reason |
+| `git_s_own_options_do_not_hide_the_subcommand_or_a_force` | `git push -u origin main` | Low | High (D38) |
+| `configuration_given_to_a_git_command_that_can_overwrite_or_discard_is_asked_about`, `a_literal_discard_or_forced_branch_deletion_asks_at_its_short_form_s_level` | `git push origin main` | Low | High (D38) |
+| `a_push_that_deletes_on_the_remote_asks_as_a_force_push_does` | `git push origin main`, `main:main`, `src:dst`, `HEAD:refs/heads/topic`, `:`, `--no-prune origin`, `-o ci.skip origin main`, `--dry-run origin main` | Low | High (D38; earlier D25, D33 and D35 for all but the first). The test's claim, that these neither force nor delete, still holds, so it keeps them as not Critical and moves their level |
 
 Every other git assertion in `classify.rs` was read and keeps its level under the tables, including
 the floor list in `nothing_is_rated_lower_than_it_was_before_the_hardening`. Tests outside the crate
@@ -606,13 +616,12 @@ that assert a git line's level are found and listed by T004 before anything chan
   line is rated, and `set -a; npm test` and `set -x; npm test` are among what newly asks, while
   `set -euo pipefail; npm test` stays Low. T016's reviewed list
   shows every corpus line it moves, and the fatigue table names the common ones.
-- **D35 costs the commonest named push.** D33's residual, a plain name git resolves to a ref
-  outside `refs/heads/` and `refs/tags/` (FR-014; observed, R21), is closed by taking the name form
-  off `PUSH`'s operand rule: `git push origin main` asks, and `git push origin HEAD` and `git push`
-  with an upstream stay Low. The fatigue table says so. Making a name Low again through D4's lookup
-  would turn `checkout_question` into a question about push sources too, widen FR-029's first
-  condition and T023's rows, and need the lookup to read every ref `count_refspec_match` weighs; that
-  is a later revision with its own review, not 054.
+- **D38 costs every push.** Round 5 showed `HEAD` alone reaching a remote-tracking ref through a
+  weak match on a ref git wrote locally, and a tag through a symbolic ref the remote wrote
+  (FR-014; reproduced, R23), so no push is Low: `git push` with an upstream asks, and so does
+  `git push -u origin HEAD`, the form an agent uses for a new branch. The fatigue table says so.
+  Making a push Low through evidence of the remote's refs would need them, and its symbolic refs,
+  read before the push runs; that is not 054.
 - **D20 declined.** No table entry changes in revision 4: every saving stash asks under D27 whatever
   D20 says. `SECURITY.md` names a change hidden by `--assume-unchanged` beside ignored files.
 - **T027 does not pass.** Then no caller has D4's evidence, `git checkout <name>` asks everywhere,

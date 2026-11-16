@@ -50,6 +50,10 @@ same files on 2026-11-16.
 by where a line runs. R22 holds what revision 7 read in Tervin's own code for it: where each runtime
 runs a command, and which routes put a line into a pane's shell. Nothing in R22 was run.
 
+**After round 5.** Round 5 found two states in which `git push origin HEAD` reaches a ref other than
+the branch `HEAD` names, which defeats R21's conclusion about `HEAD`; the conclusion is corrected
+where it stands, and R23 holds what revision 8 reproduced and observed for D38 and D39.
+
 ## R1 What the tree does with git today
 
 | Thing | Where | What it does |
@@ -943,7 +947,10 @@ branch `archive/release`.
 So a plain name that is not a local branch is pushed to the ref it resolves to, outside
 `refs/heads/` and `refs/tags/`, and the annotated tag there is replaced by its commit without a
 force, as R20 read from `count_refspec_match` and `set_ref_status_for_push`; `HEAD` alone reached
-the branch it names or nothing.
+the branch it names or nothing. **Corrected after round 5**: that held for the states run here and
+not in general. A direct local `refs/remotes/HEAD` makes `HEAD` a weak match for that ref, and a
+remote `refs/heads/<branch>` that is a symbolic ref aimed at a tag takes the push into the tag; both
+reproduced in R23, which is why D38 makes no push Low.
 
 **The `set` forms D36 keeps Low (spec.md FR-035).** Each form was given to `<shell> -c` with two
 positional parameters, in a directory holding empty files named `--discard-changes`, `other`,
@@ -1061,3 +1068,33 @@ pane can be neither the person's nor consented to, and D37's third bullet does n
 pane. Neither D12 nor FR-035 reaches `export XDG_CONFIG_HOME=…` or `export HOME=…` on a line of its
 own (`export FOO=1` was Low at `9645c00`, R21), and git reads its configuration through both
 (spec.md FR-010). Read, not observed.
+
+## R23 What revision 8 rests on (D38, D39)
+
+Run on 2026-11-16 on macOS with git 2.54.0 (Apple Git-157) and `/bin/zsh -f` 5.9, in directories
+under the session's scratchpad, with `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`. The
+probe scripts are not committed; each case is written out below.
+
+**Round 5's two push inputs (spec.md FR-014, D38).** In each, a bare repository stood for the
+remote, a repository with one commit C on `main` pushed to it, and an annotated tag T of C was made
+locally, pushed where the case says, and deleted locally.
+
+| Case | State | Observed |
+|---|---|---|
+| finding 1 | T pushed to the remote's `refs/remotes/HEAD`; local `refs/remotes/HEAD` set to C with `git update-ref` (direct, not symbolic); `origin` added | `git push origin HEAD` printed `7c7f249..33ef7c2  HEAD -> HEAD` and exited 0; the remote's `refs/remotes/HEAD` went from T (type `tag`) to C (type `commit`) without a force, and the remote gained no `refs/heads/main` |
+| finding 2 | T pushed to the remote's `refs/tags/release`; on the remote, `git symbolic-ref refs/heads/main refs/tags/release`; locally `origin` added, fetched, `main` given upstream `origin/main` | `git push origin HEAD` printed `7c7f249..33ef7c2  HEAD -> main` and exited 0; the remote's `refs/tags/release` went from T to C, and its `refs/heads/main` still pointed at it |
+| finding 2, no refspec | the same state, fresh | `git push origin` printed `main -> main`, exited 0, and left the remote's `refs/tags/release` a commit |
+
+So both of round 5's inputs do what it read from `remote.c`, `refs.c` and `builtin/receive-pack.c`:
+the first through a weak match on a ref written locally (here by `git update-ref`; round 5 says git
+writes such a ref by itself, which was not reproduced here), the second through a symbolic ref
+written on the remote, which no reading of the local repository could see.
+
+**A fetch under a configured forced mapping (spec.md "What a Low git line promises", FR-027).** A
+repository with branches `main` and `other` and `work` checked out, and `git remote add
+--mirror=fetch origin ../U`, which wrote `remote.origin.fetch=+refs/*:refs/*`: `git fetch origin`
+printed `+ e7b31c2...5015d32 main -> main (forced update)` and the same for `other`, exit status 0,
+and `other`'s reflog kept the old commit as `other@{1}`. So under that configuration a Low
+`git fetch origin` replaces local branches with the remote's, which is the example FR-027 now gives
+in place of the mirror push D38 took off the Low surface. A bare repository, which keeps no reflog
+by default, was not run.

@@ -68,7 +68,8 @@ protects.
     formats, date formats and sort keys Low only by name (T003, T007, T013); D31 the inert tables
     narrowed to what cannot turn on signing, verification or a program (T007, T013); D32 `AUTO_MERGE`
     read into D23's list, the coordinating session's reading and not a new owner decision (T008,
-    T017); D33 a push refspec Low only as `HEAD` or a plain branch name alone (T008, T013); D34 D19's
+    T017); D33 a push refspec Low only as `HEAD` or a plain branch name alone, superseded by D38
+    (T008, T013); D34 D19's
     fourth reading confirmed (T017). **Put back to the coordinating session by revision 5:** how
     far D34's reason reaches on a line with no git, D33's residual, and revision 5's reading of D29
     (spec.md, review-gate.md "Decisions recorded").
@@ -79,8 +80,7 @@ protects.
     FR-009 reaches every word and segment on the line (T007, T012).
   - **Decided 2026-11-16 by the coordinating session after revision 5**, not put to the owner: D35
     only `HEAD` is a Low push source, alone, with no destination, which closes D33's residual and
-    makes `git push origin main` ask; widening it through D4's lookup is a later revision (T006,
-    T008, T013). D36 a builtin that sets shell state asks on every line, extending D12, with one
+    makes `git push origin main` ask, superseded by D38 after round 5 (T006, T008, T013). D36 a builtin that sets shell state asks on every line, extending D12, with one
     form of `set` kept Low for its control-flow options; revision 6's shell checks took `-x` and
     `-o xtrace` out of that form, and its reading adds `readonly`, `float`, `autoload`,
     `functions`, `hash`, `enable`, `disable`, `zmodload` and zsh's `commands` (spec.md FR-035;
@@ -99,6 +99,10 @@ protects.
     observed per runtime (T031) and claimed for none before; in a pane the earlier lines are the
     person's or consented to. D36 stays as built; the variables join #166 (T021). FR-027's wording
     names each runtime not yet observed (T017).
+  - **Decided 2026-11-16 by the coordinating session after round 5**, not put to the owner: D38
+    no push is Low, with or without a refspec, `HEAD` included, because a push changes refs on a
+    remote Tervin cannot read; it supersedes D33 and D35, and making a push Low through evidence of
+    the remote's refs is not this specification (T006, T007, T008, T010, T013).
   - **Put to the owner by revision 7, not decided:** `tervin ctl send-text --submit`, which with
     External control on runs a Low line in a pane with nobody asked, and ACP `terminal/create`'s
     `env`, which no classified line shows (spec.md FR-036; research R22; review-gate.md
@@ -199,10 +203,11 @@ protects.
 - [ ] T006 [P] [REVIEW] Write `crates/rules-engine/tests/fixtures/054/ordinary-git.txt`: at least 80
   ordinary git lines, one per row as `<level>\t<line>`, including every row of spec.md's "Ordinary
   lines" table and the shapes agents use (`git -C <dir> …`, `git log --format=…`, `git push -u origin
-  HEAD`, `git worktree add`, `git tag`, `git config user.email`, `git stash`, `git stash push -- src`,
+  HEAD` (High since D38), `git worktree add`, `git tag`, `git config user.email`, `git stash`, `git stash push -- src`,
   `git log --format=%h -1` and `git for-each-ref --format='%(refname:short)'` (both High since D30),
   `git push origin HEAD:topic` (High since D33), `git push origin main` (High since D35),
-  `git push origin HEAD` (Low), `git branch --sort=-committerdate`,
+  `git push origin HEAD`, `git push -u origin HEAD` and `git push` (High since D38),
+  `git branch --sort=-committerdate`,
   `git rebase --continue`, `git checkout -`, `git rm --cached x`), each with the level the tables give
   it, the floor included (`git clean -n -fdx` is High, decided by the floor). Add
   `the_ordinary_git_lines_rate_as_the_fixture_says`. It fails now on the rows the tables move;
@@ -351,7 +356,8 @@ protects.
   - `git_s_own_options_are_read_exactly` (FR-004, D25): `git --exec-path=/tmp/x status`,
     `git --frobnicate status`, `git --git-dir=.git status`, `git -p log`, `git --help`,
     `git help log`, `git push --help` ask; `git --no-pager log`, `git -P log`, `git -C repo status`,
-    `git --no-optional-locks status`, `git --version`, `git version`, `git push -h`, `git` stay Low.
+    `git --no-optional-locks status`, `git --version`, `git version`, `git status -h`, `git` stay
+    Low; `git push -h` asks with every push (D38).
 
 ### User Story 2 - Destructive forms are named
 
@@ -366,25 +372,33 @@ protects.
     (FR-005); `git push origin 0000000:topic` (an abbreviation, which git resolves only to an object
     that exists) and `git push origin main:topic`, Low in revision 4, ask now with no deletion
     finding (D33: a destination is not read).
-  - `a_push_refspec_is_low_only_as_head_alone` (FR-014, D33, D35; round 4 finding 6):
+  - `no_push_is_low` (FR-014, D38; round 5 findings 1 and 2, round 4 finding 6): `git push`,
+    `git push origin`, `git push origin HEAD`, `git push -u origin HEAD`, `git push -q origin HEAD`,
+    `git push --tags origin`, `git push --dry-run origin HEAD`, `git push -h`,
     `git push origin HEAD:refs/archive/release`, `git push origin HEAD:topic`,
     `git push -u origin HEAD:feature`, `git push origin main:refs/heads/topic`,
     `git push origin refs/heads/main`, `git push origin tag v1`, `git push origin main`,
-    `git push -u origin feature/login` and `git push origin archive/release` ask with "Tervin did
-    not read which ref this push updates on the remote." and no deletion finding;
-    `git push origin HEAD`, `git push -u origin HEAD`, `git push origin`, `git push` stay Low. Its
-    comment names D35 and the test below that shows why a plain name asks.
-  - `a_push_replaces_an_annotated_tag_outside_branches_and_tags_with_its_commit`, in the
-    real-repository file below: round 4 finding 6 and D35's reason as one test (R21 observed it). A
-    bare "remote" whose `refs/archive/release` holds an annotated tag T of commit C, and a local
-    repository holding T's object and C: `git push <remote> HEAD:refs/archive/release` with `HEAD`
-    at C succeeds without a force and leaves the remote's ref at C; and, with local
-    `refs/archive/release` at C and no branch of that name, `git push <remote> archive/release` does
-    the same; and `git push <remote> refs/tags/t:refs/heads/x`, where local tag `t` is T and the
-    remote's `refs/heads/x` is C, is refused by the remote ("trying to write non-commit object"),
-    which is what makes a branch destination safe; and `git push <remote> HEAD` lands on
-    `refs/heads/<branch>` with `HEAD` on a branch and fails with `HEAD` detached. Returns early
-    without git 2.54.0. This is the evidence for FR-014's corrected argument and for D35.
+    `git push -u origin feature/login` and `git push origin archive/release` each ask at High with
+    "Tervin did not read the refs this push changes on a remote it cannot read." and no deletion or
+    force finding; `git push origin :main`, `git push --force origin main` and
+    `git push origin +HEAD` keep their findings, Critical. Its comment names D38 and the test
+    below that shows why no local reading settles a push.
+  - `a_push_s_destination_is_not_settled_by_its_line`, in the real-repository file below: round 4
+    finding 6, D35's input and round 5's findings 1 and 2 as one test, each against a bare "remote"
+    built with the real git, under `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`
+    (R21 and R23 observed each). (a) The remote's `refs/archive/release` holds an annotated tag T of
+    commit C and the local repository holds T's object and C: `git push <remote>
+    HEAD:refs/archive/release` with `HEAD` at C succeeds without a force and leaves the remote's
+    ref at C; with local `refs/archive/release` at C and no branch of that name, `git push <remote>
+    archive/release` does the same. (b) Round 5 finding 1: local `HEAD` on `main` at C, a direct
+    `refs/remotes/HEAD` at C, and the remote's `refs/remotes/HEAD` holding T: `git push origin
+    HEAD` exits 0 and leaves the remote's `refs/remotes/HEAD` a commit, C, and the remote with no
+    `refs/heads/main`. (c) Round 5 finding 2: the remote's `refs/tags/release` holds T, its
+    `refs/heads/main` is a symbolic ref to `refs/tags/release` made with `git symbolic-ref`, and
+    local `main` is at C with upstream `origin/main`: `git push origin HEAD` and, in a fresh copy of
+    that state, `git push origin` each exit 0 and leave the remote's `refs/tags/release` a commit,
+    C. The test asserts the remote's object types and ids, not git's printed lines. Returns early
+    without git 2.54.0. This is the evidence for D38.
   - `deleting_a_local_branch_tag_or_symbolic_ref_asks`: `git branch -d merged`, `git tag -d v1`,
     `git symbolic-ref --delete refs/remotes/origin/HEAD` (round 6 finding 9; D5).
   - `pruning_refs_on_fetch_or_remote_asks`: `git remote prune origin`,
@@ -519,8 +533,11 @@ protects.
     `CORPUS` so `a_guided_explanation_is_one_sentence_or_none` reads their sentences.
   - `a_git_form_tervin_did_not_read_is_explained_by_what_it_did_not_read`: `git co main`,
     `git reset --har`, `git push origin "$branch"` (FR-005's reason), `set -e; git pull` (FR-009's),
-    `git stash push -- src` (D27's), `git fetch origin pull/1/head:pr-1` (FR-014's): one sentence,
-    no flag, and the sentence is a not-read reason, never a description of the command's effect.
+    `git stash push -- src` (D27's), `git fetch origin pull/1/head:pr-1` (FR-014's), and `git push`
+    and `git push --dry-run origin HEAD` (D38's; remove `git push` from
+    `a_command_the_classifier_cannot_describe_gets_no_sentence` and the list beside it in the same
+    commit): one sentence, no flag, and the sentence is a not-read reason, never a description of
+    the command's effect.
   - `a_line_whose_level_the_floor_decided_gets_no_sentence`: `git clean -nd` (the old reading says it
     deletes), `git -C rebase status` (D15).
   - `a_dry_run_gets_no_sentence_and_no_deletion_is_claimed_for_it` (round 1 finding 11): the dry-run
@@ -809,7 +826,8 @@ rather than seen failing first.
   compositional consequences round 3 named (P3 10), and the sentence about the shell's state before
   the line, which rests on D34 (confirmed after round 4), in spec.md FR-027's wording, with
   `AUTO_MERGE` in D23's list (D32), which the owner reads and may correct before it is committed
-  (D33's residual, which FR-027's note held the wording back for, is closed by D35). The sentences
+  (the push half of its opening sentence rests on D38, no push being Low, since round 5 showed
+  D35's argument false), and the sentence saying Tervin asks before every push. The sentences
   that rest on D37 name each runtime as T031 left it, checked only under the record its test
   passed with and "not yet checked" otherwise; the pane sentence is not committed until the owner
   has answered the `tervin ctl send-text --submit` finding (spec.md FR-027, FR-036). Find where the
