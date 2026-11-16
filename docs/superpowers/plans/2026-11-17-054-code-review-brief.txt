@@ -7,7 +7,7 @@ This is a design and correctness review of the code that builds specification 05
 allowlist. Its design reached GO at round 7 (docs/superpowers/plans/2026-11-16-054-review-round7.md)
 on revision 9 of specs/054-git-allowlist/ (spec.md FR-001 to FR-037, plan.md, tasks.md, research.md
 R19 to R24, review-gate.md D19 to D40 and the readings (a) to (j) as confirmed). The change is
-`git diff 20602c71..HEAD -- crates` (the merge of the base at dea9f738 is not under review).
+`git diff dea9f738..HEAD -- crates`, which starts after the merge of the base at dea9f738.
 
 Read first:
   crates/rules-engine/src/git.rs, git_others.rs, repository.rs   the reader and the ref lookup
