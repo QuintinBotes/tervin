@@ -1,6 +1,6 @@
 # Data model: Protocol currency
 
-No SQLite table or column changes. Two new value types, three new fields.
+No SQLite table or column changes. Two new value types, and the new fields below.
 
 ## ProtocolSeen (new, `crates/agent-runtime/src/runtime.rs`)
 
@@ -50,5 +50,6 @@ objects, kept as they came). `RegistryRead { url, read_at, version, entries }` b
 | `AgentProfile` (`crates/agent-runtime/src/profile.rs:93`) | `acp_protocol: Option<u32>` | `None` = 1; `#[serde(default, skip_serializing_if = "Option::is_none")]` | Saved through `agents_save_profiles` (`crates/tervin-app/src/commands.rs:3835`). Only `1` and `2` are accepted on save. |
 | `LaunchConfig` (`crates/agent-runtime/src/runtime.rs:255`) | `acp_protocol: Option<u32>` | `None` in `LaunchConfig::new` | Set from the profile at `commands.rs:4927` and `work.rs:3985`, beside `extra_args`. |
 | `SessionMetadata` (`runtime.rs:384`) | `protocol: Option<ProtocolSeen>` | `None`; `#[serde(default, skip_serializing_if = "Option::is_none")]` | Mirrored in `ui/src/lib/api.ts:853` as `protocol?: ProtocolSeen \| null`. |
-| `PermissionRequest` (`crates/agent-runtime/src/acp/protocol.rs:411`) | `cwd: Option<String>`, `placed: bool` | v1 requests: `None`, `true` | Research R3. |
+| `PermissionRequest` (`crates/agent-runtime/src/acp/protocol.rs:411`) | `cwd: Option<String>`, `placed: bool`, `tool_call_id: Option<String>`, `description: Option<String>` | v1 requests: `None`, `true`, the tool call's id, `None` | Research R3; `reviews/us2-gate.md` D4. An option with a missing or unknown `kind` is kept with none and never selected. |
+| `ArbiterRequest` (`crates/agent-runtime/src/runtime.rs:583`) | `subject: Option<Subject>`, `asked: Option<&str>`, `notes: &[String]` | `None`, `None`, empty for every caller but an ACP 2 session | `reviews/us2-gate.md` D5. |
 | `StopReason` (`protocol.rs:491`) | variant `Error` | | v2 `idle {stopReason: "error"}`; not a success. |

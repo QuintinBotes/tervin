@@ -52,7 +52,7 @@ needed (none planned); the ACP v2 draft may move (spec Assumptions).
 
 | Principle | Status | How this plan meets it |
 | --- | --- | --- |
-| I Honesty | Pass | Discovery's `native_permission_bridge` drops to `Partial` until a session on this machine answered a request (R5); v2 sessions are `Partial` until the first answer; a refused version is a sentence, not a silent retry; nothing in the UI names a version the agent did not answer. Owner decision 2 is flagged because it overturns `acp/mod.rs:197-202`. |
+| I Honesty | Pass | Discovery's `native_permission_bridge` drops to `Partial` until a session on this machine answered a request (R5); v2 sessions are `Partial` for their whole life, and `Unsupported` once the agent reports running an action Tervin refused (`reviews/us2-gate.md` D10, after its first review round); a refused version is a sentence, not a silent retry; nothing in the UI names a version the agent did not answer. Owner decision 2 is flagged because it overturns `acp/mod.rs:197-202`. |
 | II Real-thing testing | Pass | Every ACP behaviour is asserted on the fake agent over a real pipe; MCP on the real `tervin` binary over real stdio; registry parsing on a fixture copied from the live index (copy step is a task); live Gemini behind `TERVIN_LIVE_ACP=1`. |
 | III Consent | Pass | Registry: one `GET`, on a button, URL on the button; joins `OUTBOUND` and `SECURITY.md`. A picked entry fills a form and adds nothing; a `binary` entry downloads nothing; `env` is shown, never applied. |
 | IV Gate integrity | Pass with review tasks | FR-002 to FR-005 (approvals path and the gate's claims), the `acp_registry_read` IPC, the "Request ACP 2" switch and FR-009 MRTR each get a "write a plan and request an adversarial Codex review" task before their code. No rules-engine policy, ledger seal, SQLite schema or shell hook changes. |
@@ -74,9 +74,9 @@ Post-design re-check: unchanged. No Complexity Tracking entry.
      (`crates/tervin-app/src/state.rs:2749`) and `Unanswered` for a timeout (`:2750`); a dismissal has no variant of its own.
      Settled on the 2026-11-16 re-read: the sheet's deny button resolves `Deny`
      (`ui/src/components/ApprovalSheet.tsx:651-653`, `crates/tervin-app/src/commands.rs:3023`), and with ACP's `wait: None`
-     (`acp/mod.rs:1123`) `Unanswered` reaches the adapter only when the hold is dropped, so the default below sends a
-     person's Stop as the reject option; `reviews/us2-gate.md` D6 puts that to the review. Default: under v2, `Unanswered` and a request whose options hold no
-     matching kind reply `cancelled`; `Deny` picks the reject option, as today.
+     (`acp/mod.rs:1123`) `Unanswered` reaches the adapter only when the hold is dropped. Decided after the first review
+     round (`reviews/us2-gate.md` D6): under v2 every refusal, a person's Stop, a deny rule and no answer, replies
+     `cancelled`, and the three stay distinct in the audit and the ledger; no reject option is picked under v2.
    - **`protocol.seen.*` is writable from the webview**: `settings_set` (`crates/tervin-app/src/commands.rs:7626-7633`) writes
      any key. Default: the review in T039 decides whether `settings_set` refuses the `protocol.seen.` prefix; that
      refusal is an IPC change and stays behind the review.
@@ -192,7 +192,7 @@ The owed reviews are three, each with a written plan and a brief the coordinatin
 
 | Review | Plan | Brief | Gates |
 | --- | --- | --- | --- |
-| ACP 2 under the gate | `reviews/us2-gate.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate.txt` | T003, T016 to T028, T030 to T035, T037 |
+| ACP 2 under the gate | `reviews/us2-gate.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate.txt`, on record at `reviews/acp-v2-gate-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate-round2.txt` | T003, T016 to T028, T030 to T035, T037, T064, T065 |
 | The protocol record and the switch | `reviews/us3-switch.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt` | T008, T013, T039, T041, T043; T042 and T045 with spec 048 |
 | The registry read | `reviews/us5-registry.md` | `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt` | T053, T058, T060 |
 
