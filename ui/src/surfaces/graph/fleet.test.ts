@@ -146,6 +146,50 @@ describe("the Trace view's tool calls (spec 010 T024)", () => {
     expect(fleet.edges).toEqual([{ from: "thr_one", to: "thr_one:tool:t1", label: "ran", kind: "calls" }]);
   });
 
+  it("an_edge_is_drawn_only_from_an_event_that_named_both_ends", () => {
+    // T028, the guard on T024 to T026. Two Threads under one Task, tools, a failed call and
+    // an open one, and no `subagent.*`, `permission.*` or handoff source: only `calls`, and
+    // every one of them traceable to the request on the edge's own Thread that named its tool.
+    const threads = [
+      thread({ events: [event("thread.started"), requested("a", "cargo test"), completed("a", true, 10)] }),
+      thread({ id: "thr_two", events: [event("thread.started"), requested("b", "pnpm build")] }),
+    ];
+    const runs = [
+      sealedRun({ thread_id: "thr_one", task_id: "task_one" }),
+      sealedRun({ id: "run_two", thread_id: "thr_two", task_id: "task_one" }),
+    ];
+    const fleet = deriveFleet({ ...NONE, view: "trace", threads, tasks: [task()], runs });
+    expect(fleet.edges.length).toBeGreaterThan(0);
+    for (const edge of fleet.edges) {
+      expect(edge.kind).toBe("calls");
+      const owner = threads.find((t) => t.id === edge.from)!;
+      const named = owner.events.some(
+        (e) => e.payload.type === "tool.requested" && edge.to === `${owner.id}:tool:${String(e.payload.tool_use_id)}`,
+      );
+      expect(named, `${edge.from} -> ${edge.to}`).toBe(true);
+    }
+  });
+
+  it("two_threads_under_one_task_are_not_joined", () => {
+    // Replaces `reports_no_edges_between_two_threads_that_merely_share_a_project`: a shared
+    // Task, like a shared project, is a grouping and not a handoff.
+    const runs = [
+      sealedRun({ thread_id: "thr_one", task_id: "task_one" }),
+      sealedRun({ id: "run_two", thread_id: "thr_two", task_id: "task_one" }),
+    ];
+    for (const view of ["trace", "threads", "roles"] as const) {
+      const fleet = deriveFleet({
+        ...NONE,
+        view,
+        threads: [thread(), thread({ id: "thr_two", title: "update the changelog" })],
+        tasks: [task()],
+        runs,
+      });
+      expect(fleet.edges, view).toEqual([]);
+      expect(fleet.nodes.map((node) => node.cluster), view).toEqual(["task_one", "task_one"]);
+    }
+  });
+
   it("a_tool_call_after_the_playhead_is_not_on_the_graph", () => {
     const fleet = deriveFleet({
       ...NONE,

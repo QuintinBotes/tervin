@@ -26,20 +26,10 @@ afterEach(() => {
 });
 
 describe("the orchestration graph, in the phase that has no handoffs to draw", () => {
-  it("reports_no_edges_between_two_threads_that_merely_share_a_project", () => {
-    useWorkspace.setState({
-      threads: {
-        thr_one: thread(),
-        thr_two: thread({ id: "thr_two", title: "update the changelog" }),
-      },
-    });
-    const { result } = renderHook(useFleet);
-    expect(result.current.nodes).toHaveLength(2);
-    expect(result.current.edges).toEqual([]);
-    // Said out loud rather than left as blank space between the circles: a graph with
-    // nothing between its nodes reads as one still loading.
-    expect(result.current.noEdges).toBe("No handoffs recorded");
-  });
+  // `reports_no_edges_between_two_threads_that_merely_share_a_project` stood here and was
+  // replaced by `two_threads_under_one_task_are_not_joined` in `fleet.test.ts` (spec 010
+  // T028), which holds it for a shared Task in every view. The sentence it also read is
+  // `says_no_handoffs_recorded_rather_than_leaving_the_space_between_nodes_blank`'s.
 
   // `draws_a_failed_thread_still_rather_than_borrowing_a_live_state_for_its_colour` stood
   // here and moved to `fleet.test.ts` as `a_failed_thread_is_drawn_failed_and_not_idle`
