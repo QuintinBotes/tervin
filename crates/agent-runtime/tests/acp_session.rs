@@ -38,10 +38,11 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A minimal ACP agent. Scenario-driven so each test drives one exchange.
 const FAKE_AGENT: &str = r#"
-import json, os, sys
+import json, os, sys, time
 
 SESSION = "fake-session-1"
 next_id = 1000
+prompt_id = None
 # The mode the agent believes it is in. Only session/set_mode moves it, so a scenario
 # reporting it back is the agent's own evidence of what Tervin did or did not send.
 mode = "default"
@@ -122,6 +123,24 @@ def ask_permission(command, kind="execute"):
     outcome = (reply or {}).get("result", {}).get("outcome", {})
     say("OUTCOME=%s OPTION=%s" % (outcome.get("outcome"), outcome.get("optionId")))
     return "end_turn"
+
+def scenario_deaf():
+    """Stop reading, then ask: Tervin's answer has nowhere to go, and stdout stays open."""
+    os.close(0)
+    options = [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]
+    if os.environ.get("FAKE_OPTIONS"):
+        options = json.loads(os.environ["FAKE_OPTIONS"])
+    send({"jsonrpc": "2.0", "id": 4242, "method": "session/request_permission", "params": {
+        "sessionId": SESSION,
+        "toolCall": {"title": "Run `ls -la`", "kind": "execute",
+                     "rawInput": {"command": "ls -la"}},
+        "options": options,
+    }})
+    # The turn ends here, since nothing Tervin writes can arrive, and the process stays
+    # alive with stdout open until Tervin shuts it down.
+    send({"jsonrpc": "2.0", "id": prompt_id, "result": {"stopReason": "end_turn"}})
+    time.sleep(60)
+    os._exit(0)
 
 def scenario_fs():
     allowed = call("fs/read_text_file",
@@ -295,6 +314,8 @@ def run(name):
         return ask_permission("rm -rf /", "delete")
     if name == "allow":
         return ask_permission("ls -la")
+    if name == "deaf":
+        return scenario_deaf()
     if name == "fs":
         return scenario_fs()
     if name == "terminal":
@@ -333,7 +354,7 @@ def run(name):
     return "end_turn"
 
 def main():
-    global mode
+    global mode, prompt_id
     scenario = sys.argv[1] if len(sys.argv) > 1 else "basic"
     load_session = os.environ.get("FAKE_LOAD_SESSION", "1") == "1"
 
@@ -410,6 +431,8 @@ def main():
             mode = msg.get("params", {}).get("modeId", mode)
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/prompt":
+            # For a scenario that answers the prompt itself, having stopped reading.
+            prompt_id = mid
             stop = run(scenario)
             send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": stop}})
         elif method == "session/cancel":
@@ -1434,6 +1457,61 @@ async fn an_unanswered_request_is_not_recorded_as_a_denial() {
         let said = agent_said(&events);
         assert!(said.contains(sent), "expected {sent}: {said}");
         unanswered_is_not_a_decision(&events, &session, did);
+        let _ = session.session.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn an_unanswered_request_the_agent_never_read_the_answer_to_is_not_said_to_be_sent() {
+    // Code review round 1, P2: the note said "Tervin sent" before the write, so an agent
+    // that had stopped reading was recorded as told. This agent closes its end of stdin
+    // and keeps stdout open, so the write fails against a live process rather than an
+    // ended session.
+    for (options, not_sent) in [
+        (None, "Tervin could not deliver the agent's reject option"),
+        (
+            Some(serde_json::json!([
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            ])),
+            "Tervin could not deliver cancelled",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let env = options
+            .map(|o| vec![("FAKE_OPTIONS".to_string(), o.to_string())])
+            .unwrap_or_default();
+        let Some((_, session)) = run_scenario(&fixture, "deaf", env, Arc::new(NobodyHome)).await
+        else {
+            return;
+        };
+
+        // The request is handled off the reader, so its note can land after the turn ends.
+        let deadline = std::time::Instant::now() + TIMEOUT;
+        let notes = loop {
+            let notes: Vec<String> = session
+                .session
+                .diagnostics()
+                .into_iter()
+                .map(|d| d.message)
+                .filter(|m| m.contains("Nobody answered"))
+                .collect();
+            if !notes.is_empty() {
+                break notes;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no note about the unanswered request arrived"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert!(
+            notes.iter().all(|n| !n.contains("Tervin sent")),
+            "the agent was not reading, and a note says Tervin sent it something: {notes:?}"
+        );
+        assert!(
+            notes.iter().any(|n| n.contains(not_sent)),
+            "no note says {not_sent:?}: {notes:?}"
+        );
         let _ = session.session.shutdown().await;
     }
 }

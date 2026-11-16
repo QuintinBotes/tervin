@@ -1702,60 +1702,73 @@ async fn handle_permission(conn: Arc<Conn>, id: u64, params: Value) {
         }
     });
 
-    let delivered = match option {
+    // With what the note says if nobody answered: on delivery, and on a failed write.
+    let (delivered, (sent, not_sent)) = match option {
         Some(option) => {
-            match &reason {
-                Some(reason) => {
-                    let events = conn
-                        .shared
-                        .normalizer
-                        .lock()
-                        .decided(&action, allow, reason);
-                    conn.shared.emit(events);
-                }
-                None => conn
+            if let Some(reason) = &reason {
+                let events = conn
                     .shared
-                    .note_unanswered(&action, "Tervin sent the agent's reject option"),
+                    .normalizer
+                    .lock()
+                    .decided(&action, allow, reason);
+                conn.shared.emit(events);
             }
-            conn.respond(
-                id,
-                json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
+            let delivered = conn
+                .respond(
+                    id,
+                    json!({ "outcome": { "outcome": "selected", "optionId": option.id } }),
+                )
+                .await;
+            (
+                delivered,
+                (
+                    "Tervin sent the agent's reject option",
+                    "Tervin could not deliver the agent's reject option",
+                ),
             )
-            .await
         }
         None => {
             // The agent offered no once-only option matching the decision. Cancelling
             // is the only honest answer: the opposite would invert the decision, and a
             // standing option would widen it.
             let kind = if allow { "allow" } else { "reject" };
-            match &reason {
-                Some(reason) => {
-                    let events = conn.shared.normalizer.lock().decided(
-                        &action,
-                        false,
-                        &format!(
-                            "{reason}. The agent offered no once-only {kind} option, so the \
-                             request was cancelled."
-                        ),
-                    );
-                    conn.shared.emit(events);
-                    conn.shared.note(
-                        Severity::Warning,
-                        format!(
-                            "The agent asked about `{action}` but offered no once-only {kind} \
-                             option; the request was cancelled."
-                        ),
-                    );
-                }
-                None => conn.shared.note_unanswered(
+            if let Some(reason) = &reason {
+                let events = conn.shared.normalizer.lock().decided(
                     &action,
-                    "the agent offered no once-only reject option, so Tervin sent cancelled",
-                ),
+                    false,
+                    &format!(
+                        "{reason}. The agent offered no once-only {kind} option, so the \
+                         request was cancelled."
+                    ),
+                );
+                conn.shared.emit(events);
+                conn.shared.note(
+                    Severity::Warning,
+                    format!(
+                        "The agent asked about `{action}` but offered no once-only {kind} \
+                         option; the request was cancelled."
+                    ),
+                );
             }
-            conn.respond(id, json!({ "outcome": { "outcome": "cancelled" } }))
-                .await
+            let delivered = conn
+                .respond(id, json!({ "outcome": { "outcome": "cancelled" } }))
+                .await;
+            (
+                delivered,
+                (
+                    "the agent offered no once-only reject option, so Tervin sent cancelled",
+                    "the agent offered no once-only reject option, and Tervin could not \
+                     deliver cancelled",
+                ),
+            )
         }
     };
+    // After the write, because "sent" is a claim about the pipe: an agent that stopped
+    // reading was never told, and a note written first said it was.
+    if reason.is_none() {
+        conn.shared
+            .note_unanswered(&action, if delivered { sent } else { not_sent });
+    }
     // Tervin's answer reaching the agent is the observation that the gate is on this
     // agent's path; an answer that could not be written is not one. The first is kept.
     if delivered {
