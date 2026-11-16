@@ -84,9 +84,14 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
 |---|---|---|
 | stdin of `WorktreeCreate` | `crates/agent-runtime/tests/fixtures/claude-hooks/WorktreeCreate.json` | 2026-11-16, claude 2.1.325, no model turn (R13) |
 | stdin of `SessionStart`, `UserPromptSubmit`, `SessionEnd` (not registered by this spec; they show the common fields) | fixtures beside it | same run |
-| stdin of `PreToolUse`, `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop`, `TaskCompleted`, `WorktreeRemove` | to record: each needs a model turn (T001b) | schema only, R13 |
-| `agent_id` equals `task_started.tool_use_id` | to record (T001b) | |
-| `-p` process after `tool_deferred` | exits / idles: to record (T001b) | |
+| stdin of `PreToolUse`, `PermissionRequest`, `Stop`, `SubagentStart`, `SubagentStop` | fixtures beside `WorktreeCreate.json` | 2026-11-16, claude 2.1.325, a model turn (R14) |
+| stdin of `TaskCompleted` | not recorded: the session's tool list had no `TaskCreate` or `TaskUpdate`, so nothing could complete a task | R14 |
+| stdin of `WorktreeRemove` | not recorded: it did not fire when a worktree-isolated subagent finished, as it did not at the end of a `-p -w` session (R13) | R14 |
+| `agent_id` equals `task_started.tool_use_id` | **no**. `SubagentStart.agent_id` equals the stream's `task_id` (on `task_started`, `task_progress`, `task_notification` and the subagent's `permission_denied`); `task_started.tool_use_id` is the parent `Agent` call's id | R14 |
+| `PermissionRequest` stdin carries `tool_use_id` | **no**: the schema is right and the help text wrong | R14 |
+| `-p` process after `tool_deferred` | idles: with stdin open it had not exited 20 s after the `result` line | R14 |
+| timed-out `PreToolUse` with `onFailure: "block"` | blocked, but **no** `system/informational` line: the block is the call's error `tool_result` (R14) | R14 |
+| exec-form `args` inside the brackets of a timed-out hook's line | **yes**, space-joined and unquoted: `[/bin/bash -c sleep 8 --tervin-hook /run/h.sock]` | R14, no model turn |
 | `init.plugins` shape | `[{name, path, source, version?}]`; never empty on 2.1.325: four built-ins with `path: "builtin"` | 2026-11-16, R13 |
 | exit-1 hook, no `onFailure` | tool ran | 2026-11-04, claude 2.1.318, `-p`, haiku, hook `/usr/bin/false` |
 | exit-1 hook, `onFailure: "block"` | tool blocked | same run |
@@ -344,3 +349,53 @@ under `"timeout": 2, "onFailure": "block"`.
    reports the `hook_response` as "hook failed (exit 1)" (`normalize.rs:704-724`) and keeps the
    `informational` line that says it blocked as unclassified, so the refusal is in the raw
    timeline and credited to nobody; T061.
+
+## R14. T001b, recorded 2026-11-16 with a model turn
+
+Claude Code 2.1.325, `--model haiku`, two short turns on the owner's login and two runs with no turn.
+Every run used `--setting-sources project --strict-mcp-config` in a scratch git repository, so none
+of the owner's own hooks, plugins or MCP servers loaded beside the recorder. The recorder (exec form,
+`/bin/bash rec.sh <dir>`) saved each stdin and answered per event: it refused a `PermissionRequest`
+for `probe-a` with `{"behavior":"deny"}`, slept past its 2 s timeout on a `PreToolUse` for `probe-c`,
+answered `defer` on a `PreToolUse` for `probe-d`, and made a directory and printed its path on
+`WorktreeCreate`. A Python driver played the SDK host on stream-json stdin and stdout, as Tervin
+does, answering `can_use_tool` itself (allow `probe-b`, deny anything else). The fixtures have the
+scratch directory as `<probe>`, the config directory as `<config>` and the project slug as
+`<project-slug>`; nothing else was rewritten, and no credential or environment was recorded.
+
+- **Run A** (`--permission-mode manual`, recorder on the eight events of T001, 2 turns, $0.009):
+  `claude-hooks/{PreToolUse,PermissionRequest,SubagentStart,SubagentStop,Stop}.json` and the whole
+  stream as `claude-stream/subagent-with-hooks.jsonl`. The `Agent` call took `isolation: "worktree"`
+  and ran `is_backgrounded: true`; `WorktreeCreate` fired for it with `name: "agent-<task_id>"`, and
+  the subagent's hooks carried `cwd` set to the recorder's printed path. The `Stop` hook fired at the
+  end of each of the two turns (the second turn began unprompted when the subagent's
+  `task_notification` arrived), and `SubagentStop` fired before `task_updated` and
+  `task_notification {status: "completed"}`. `init.plugins` listed three built-ins this time
+  (`cc-plugin-agents-md`, `cc-plugin-privacy`, `cc-plugin-plugin-authoring`; R13 saw four, with
+  `cc-plugin-telemetry`, and this run reported `analytics_disabled: true`).
+- **No `can_use_tool` arrived in run A**, for either call that needed approval: launched with no
+  `--permission-prompt-tool`, the runtime answered the call itself with a `system/permission_denied`
+  line ("… needs approval") and an error result. Tervin's own launch arguments name no prompt tool
+  either (`claude/mod.rs` `build_args`); whether its sessions receive `can_use_tool` was not part of
+  029 and was not checked further here.
+- **Run B** (`--permission-prompt-tool stdio` added, recorder on `PreToolUse` with `timeout: 2` and
+  `onFailure: "block"` and on `PermissionRequest`, 1 turn, $0.002): the stream as
+  `claude-stream/tool-deferred.jsonl`.
+  - **`can_use_tool` is not held back by a `PermissionRequest` hook.** For `probe-a` the
+    `control_request` arrived *before* the `PermissionRequest` hook's `hook_started`, the driver's
+    deny produced the error result, and the hook's own refusal arrived after it. The two run
+    concurrently and the first answer decides. This is the follow-up spec's evidence for the
+    `PermissionRequest` veto (review-gate D3); Tervin's hook in 029 answers nothing, so it cannot race.
+  - **A timed-out `PreToolUse` blocks without a `system/informational` line**: `hook_response
+    {exit_code: 1, outcome: "cancelled"}`, then the call's `tool_result {is_error: true}` whose content
+    is `PreToolUse:Bash hook error: [<command> <args>]: timed out; blocking because onFailure is
+    "block"`, with `tool_result_meta[].permission_decision {decision: "reject", source: "hook"}`. The
+    shape D9's recogniser reads exists for `UserPromptSubmit` only, so its `PreToolUse` branch is not
+    admitted (T061).
+  - `defer` on `probe-d` ended the turn: `result {stop_reason: "tool_deferred"}`. With stdin open the
+    process had not exited 20 s later.
+- **Two runs with no turn** (empty `HOME` and `CLAUDE_CONFIG_DIR`, `num_turns: 0`, cost 0), a
+  `UserPromptSubmit` hook timing out under `onFailure: "block"`: as `/bin/sleep 8`, and as `/bin/bash
+  -c "sleep 8" --tervin-hook /run/h.sock`. Saved as `claude-stream/user-prompt-submit-timed-out-
+  {user,tervin}.jsonl`. Both lines match R13's format, and the brackets carry the args: `[/bin/sleep
+  8]` and `[/bin/bash -c sleep 8 --tervin-hook /run/h.sock]`.

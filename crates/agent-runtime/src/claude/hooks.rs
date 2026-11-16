@@ -1424,10 +1424,10 @@ mod tests {
 
     /// Hook stdin recorded from Claude Code 2.1.325, read the way the gate reads it.
     ///
-    /// Recorded without a model turn (research R13), so only the events that fire before
-    /// one are here. `cwd` is the field this matters for: the gate hands it to the
-    /// arbiter as the directory a command runs in, and a payload whose `cwd` parsed as ""
-    /// would be classified against the wrong place without any error.
+    /// Four were recorded without a model turn (research R13) and five with one (T001b,
+    /// research "Recorded live facts"). `cwd` is the field this matters for: the gate hands
+    /// it to the arbiter as the directory a command runs in, and a payload whose `cwd`
+    /// parsed as "" would be classified against the wrong place without any error.
     #[test]
     fn every_hook_payload_recorded_from_claude_code_reads_its_event_session_and_directory() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/claude-hooks");
@@ -1451,8 +1451,13 @@ mod tests {
         assert_eq!(
             read,
             [
+                "PermissionRequest",
+                "PreToolUse",
                 "SessionEnd",
                 "SessionStart",
+                "Stop",
+                "SubagentStart",
+                "SubagentStop",
                 "UserPromptSubmit",
                 "WorktreeCreate"
             ],
