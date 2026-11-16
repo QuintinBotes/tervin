@@ -112,6 +112,37 @@ struct SubagentRecord {
     finished: bool,
 }
 
+/// The event and the hook's command line of a `system/informational` line saying a hook
+/// that timed out blocked the event, read only in the exact format recorded for it.
+///
+/// The whole line is read: `level`, `prevent_continuation`, a `content` of exactly two
+/// lines, and the field the event carries to agree. Admitted per event only where the
+/// line was recorded: `UserPromptSubmit` (research R13, R14). `PreToolUse` blocks through
+/// an error tool result and writes no such line (R14), so a line naming it is a format
+/// nobody has seen, and stays unclassified.
+fn timed_out_block(value: &Value) -> Option<(String, String)> {
+    if value.get("level")?.as_str()? != "warning"
+        || !value.get("prevent_continuation")?.as_bool()?
+    {
+        return None;
+    }
+    let (head, tail) = value.get("content")?.as_str()?.split_once('\n')?;
+    let event = head.strip_suffix(" operation blocked by hook:")?;
+    let command = tail
+        .strip_prefix('[')?
+        .strip_suffix("]: timed out; blocking because onFailure is \"block\"")?;
+    let agrees = match event {
+        "UserPromptSubmit" => {
+            value
+                .pointer("/prompt_submit_outcome/no_verdict_kind")
+                .and_then(Value::as_str)
+                == Some("hook_timed_out")
+        }
+        _ => false,
+    };
+    (agrees && !command.contains('\n')).then(|| (event.to_string(), command.to_string()))
+}
+
 /// What is known about a running subagent, carried so its end can be reported.
 ///
 /// A progress report never says a subagent has finished, so the end has to come from
@@ -744,6 +775,55 @@ impl Normalizer {
                     .with_raw(raw),
                 );
             }
+
+            // A hook that timed out under `onFailure: "block"`. The runtime blocked, and
+            // this line is the only place it says so (research R13); the `cancelled`
+            // `hook_response` before it keeps its own diagnostic, and the refusal is added
+            // beside it rather than tied to that one run, because hooks run in parallel and
+            // one hook's failure must not vanish under another's block (review-gate D9).
+            "informational" => match timed_out_block(value) {
+                Some((event, command)) => {
+                    let reason = if command.contains(crate::claude::hooks::HOOK_FLAG) {
+                        format!(
+                            "Claude Code blocked {event}: Tervin's hook timed out, and \
+                             onFailure is \"block\"."
+                        )
+                    } else {
+                        format!(
+                            "Claude Code blocked {event}: your `{command}` hook timed out, \
+                             and onFailure is \"block\"."
+                        )
+                    };
+                    let action = format!("{event} (a hook timed out)");
+                    self.denials.push(format!("{action}: {reason}"));
+                    let raw = self.stash_raw(value);
+                    out.push(
+                        self.event(
+                            format!("{event} blocked: a hook timed out"),
+                            EventPayload::PermissionDenied {
+                                request_id: None,
+                                action,
+                                // The runtime enforced it, through a setting on the hook.
+                                authority: DecisionAuthority::ProviderNative,
+                                reason: Some(reason),
+                            },
+                        )
+                        .with_raw(raw),
+                    );
+                }
+                None => {
+                    let raw = self.stash_raw(value);
+                    out.push(
+                        self.event(
+                            format!("Runtime: {subtype}"),
+                            EventPayload::RuntimeUnclassified {
+                                source_type: format!("system/{subtype}"),
+                            },
+                        )
+                        .with_raw(raw),
+                    );
+                }
+            },
 
             // Named here rather than left to the catch-all so a reader can see they
             // were recognised and still not modelled. Each is a restatement, not a
@@ -3524,6 +3604,155 @@ mod tests {
                 "a fault is not a refusal by anyone: {:?}",
                 kinds(&events)
             );
+        }
+    }
+
+    /// A `UserPromptSubmit` hook that timed out under `onFailure: "block"`, recorded with
+    /// no model turn (research R14): as the user's `/bin/sleep 8`, and as a command line
+    /// carrying Tervin's hook flag.
+    fn timed_out_recording(whose: &str) -> Vec<serde_json::Value> {
+        let text = match whose {
+            "user" => include_str!(
+                "../../tests/fixtures/claude-stream/user-prompt-submit-timed-out-user.jsonl"
+            ),
+            "tervin" => include_str!(
+                "../../tests/fixtures/claude-stream/user-prompt-submit-timed-out-tervin.jsonl"
+            ),
+            other => panic!("no recording for {other}"),
+        };
+        text.lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    fn denial(events: &[TervinEvent]) -> Option<(String, DecisionAuthority, String)> {
+        events.iter().find_map(|e| match &e.payload {
+            EventPayload::PermissionDenied {
+                action,
+                authority,
+                reason,
+                ..
+            } => Some((
+                action.clone(),
+                *authority,
+                reason.clone().unwrap_or_default(),
+            )),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn a_hook_that_timed_out_under_block_is_a_refusal_enforced_by_claude() {
+        // The runtime blocked the prompt and says so only in this line. It was kept as
+        // unclassified, so the refusal was in the raw timeline and credited to nobody.
+        let mut n = normalizer();
+        let events: Vec<TervinEvent> = timed_out_recording("user")
+            .iter()
+            .flat_map(|line| n.ingest(line))
+            .collect();
+        let (action, authority, reason) = denial(&events).expect("a block is a refusal");
+        assert_eq!(action, "UserPromptSubmit (a hook timed out)");
+        // Claude Code enforced it, through the user's own setting: not Tervin's decision.
+        assert_eq!(authority, DecisionAuthority::ProviderNative);
+        assert_eq!(
+            reason,
+            "Claude Code blocked UserPromptSubmit: your `/bin/sleep 8` hook timed out, and \
+             onFailure is \"block\"."
+        );
+        assert!(
+            !events.iter().any(|e| matches!(
+                &e.payload,
+                EventPayload::RuntimeUnclassified { source_type } if source_type == "system/informational"
+            )),
+            "the line is classified now: {:?}",
+            kinds(&events)
+        );
+    }
+
+    #[test]
+    fn the_timed_out_hooks_failure_is_still_reported() {
+        // Nothing is suppressed: the `cancelled` run is a true report that a hook timed
+        // out, and the refusal stands beside it rather than replacing it.
+        let mut n = normalizer();
+        let events: Vec<TervinEvent> = timed_out_recording("user")
+            .iter()
+            .flat_map(|line| n.ingest(line))
+            .collect();
+        assert!(
+            events.iter().any(|e| e.kind() == "diagnostic.detected"),
+            "{:?}",
+            kinds(&events)
+        );
+        assert!(denial(&events).is_some());
+    }
+
+    #[test]
+    fn a_timed_out_tervin_hook_is_never_called_your_hook() {
+        let mut n = normalizer();
+        let events: Vec<TervinEvent> = timed_out_recording("tervin")
+            .iter()
+            .flat_map(|line| n.ingest(line))
+            .collect();
+        let (_, authority, reason) = denial(&events).expect("a block is a refusal");
+        assert_eq!(authority, DecisionAuthority::ProviderNative);
+        assert_eq!(
+            reason,
+            "Claude Code blocked UserPromptSubmit: Tervin's hook timed out, and onFailure is \
+             \"block\"."
+        );
+    }
+
+    #[test]
+    fn a_line_that_differs_from_the_recorded_format_stays_unclassified() {
+        let recorded = timed_out_recording("user")
+            .into_iter()
+            .find(|v| v["subtype"] == "informational")
+            .unwrap();
+        let near_misses: Vec<serde_json::Value> = vec![
+            {
+                let mut v = recorded.clone();
+                v["level"] = serde_json::json!("info");
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["prevent_continuation"] = serde_json::json!(false);
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["content"] =
+                    serde_json::json!(format!("{}\nand more", v["content"].as_str().unwrap()));
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["prompt_submit_outcome"]["no_verdict_kind"] = serde_json::json!("hook_failed");
+                v
+            },
+            // `PreToolUse` blocks through an error tool result and writes no such line
+            // (research R14), so a line naming it is not one this recogniser has seen.
+            {
+                let mut v = recorded.clone();
+                v["content"] = serde_json::json!(
+                    "PreToolUse operation blocked by hook:\n[/bin/sleep 8]: timed out; blocking because onFailure is \"block\""
+                );
+                v.as_object_mut().unwrap().remove("prompt_submit_outcome");
+                v
+            },
+            {
+                let mut v = recorded.clone();
+                v["content"] = serde_json::json!(
+                    "UserPromptSubmit operation blocked by hook:\n[/bin/sleep 8]: exited 3"
+                );
+                v
+            },
+        ];
+        for line in near_misses {
+            let mut n = normalizer();
+            let events = n.ingest(&line);
+            assert_eq!(kinds(&events), ["runtime.unclassified"], "{line}");
+            assert!(events[0].raw.is_some(), "kept whole: {line}");
         }
     }
 
