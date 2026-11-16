@@ -1,10 +1,26 @@
 # Plan for review: the protocol record, the discovery level and the version switch (spec 033 T039, gating T008, T013, T043; T042, T045 and T067 with spec 048)
 
-**Status: round 2 owed.** Written 2026-11-16 against `e5e12e4`. Round 1 ran on 2026-11-16 against `217de553` and is on
-record at `reviews/protocol-record-review-round1.md`: NO-GO, with E1, E3 and E5 NO-GO, E2 and E6 GO with changes, and E4
-GO. This version answers it. Brief: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record-round2.txt`; the
-coordinating session runs it. Nothing below is built. It reads `bridge_level` from `reviews/us2-gate.md` D10, and the
-switch offers what that plan builds: read D1, D2, D5 and D10 there, as amended after their own first round.
+**Status: deferred out of 033 after round 2.** Written 2026-11-16 against `e5e12e4`. Round 1 ran on 2026-11-16 against
+`217de553` and is on record at `reviews/protocol-record-review-round1.md`: NO-GO, with E1, E3 and E5 NO-GO, E2 and E6 GO
+with changes, and E4 GO. This version answers it. Round 2 ran against `8b686585` and is on record at
+`reviews/protocol-record-review-round2.md`: NO-GO, with E1 and E5 NO-GO, E2, E3, E4 and E6 GO, and new findings N1 and N2
+(P1), N3 and N4 (P2) and N5 and N6 (P3). Nothing below is built. It reads `bridge_level` from `reviews/us2-gate.md` D10,
+and the switch offers what that plan builds: read D1, D2, D5 and D10 there, as amended after their own first round.
+
+## Deferred out of 033 (the coordinating session's decision, 2026-11-16)
+
+**The version-2 switch and its protocol record are deferred out of 033**, with ACP 2 support (`reviews/us2-gate.md`).
+
+- **Reason.** The switch exists to ask an agent for ACP 2, and the record to say what it negotiated. ACP 2 is a draft
+  (the spec's own Context, from the 2026-11-04 migration page), and no agent Tervin can run speaks it: Muse Code 1.4.20
+  speaks ACP 1 (spec 003 R4). The spec's own input says nothing is claimed until observed against a real peer, and
+  `CLAUDE.md`'s testing standard says to test against the real thing. Two review rounds have each found P1s in surfaces
+  that would be built against a document, not a peer; here, round 2's N1 and N2 on the consent token and the save.
+- **Unblocks when** ACP 2 is published as stable and an installable agent speaks it. The coordinating session then
+  re-plans from round 2's findings, which stay on record as the starting point. The decisions below are the plan round 2
+  reviewed, unchanged by this deferral. Nothing from this plan is built in 033: E3's `settings_set` refusal and Claude
+  Code's record go with it, because what reads a record is the deferred row, and E4 has no field to validate without
+  T003, which is deferred with US2.
 
 ## Rulings after round 1
 

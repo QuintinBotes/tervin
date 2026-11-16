@@ -1,11 +1,42 @@
 # Plan for review: ACP 2 under Tervin's gate (spec 033 T016, gating T003, T017 to T028, T030 to T035, T037, T064, T065)
 
-**Status: round 2 owed.** Written 2026-11-16 against `e5e12e4`, after specs 027, 003 and 029 merged. Round 1 ran on
-2026-11-16 against `217de553` and is on record at `reviews/acp-v2-gate-review-round1.md`: NO-GO, with D5, D6, D8 and D10
-NO-GO, D4, D7, D9 and D11 GO with changes, and D1, D2, D3 and D12 GO. This version answers it. Brief:
-`docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate-round2.txt`; the coordinating session runs it. Nothing
-below is built. The ACP 2 field names are the spec author's reading of the draft migration page on 2026-11-04 and have
-not been re-read; D12 makes that a step before code.
+**Status: deferred out of 033 after round 2.** Written 2026-11-16 against `e5e12e4`, after specs 027, 003 and 029
+merged. Round 1 ran on 2026-11-16 against `217de553` and is on record at `reviews/acp-v2-gate-review-round1.md`: NO-GO,
+with D5, D6, D8 and D10 NO-GO, D4, D7, D9 and D11 GO with changes, and D1, D2, D3 and D12 GO. This version answers it.
+Round 2 ran against `8b686585` and is on record at `reviews/acp-v2-gate-review-round2.md`: NO-GO, with D5, D6, D8 and D10
+NO-GO and new findings N1 (P1) and N2 to N5 (P2). Nothing below is built for version 2. The ACP 2 field names are the
+spec author's reading of the draft migration page on 2026-11-04 and have not been re-read; D12 makes that a step before
+code.
+
+## Deferred out of 033 (the coordinating session's decision, 2026-11-16)
+
+**ACP 2 support is deferred out of 033**, with the version-2 switch and its record (`reviews/us3-switch.md`).
+
+- **Reason.** ACP 2 is a draft (the spec's own Context, from the 2026-11-04 migration page), and no agent Tervin can run
+  speaks it: Muse Code 1.4.20 speaks ACP 1 (spec 003 R4). The spec's own input says nothing is claimed until observed
+  against a real peer, and `CLAUDE.md`'s testing standard says to test against the real thing. Two review rounds have
+  each found P1s in surfaces that would be built against a document, not a peer.
+- **Unblocks when** ACP 2 is published as stable and an installable agent speaks it. The coordinating session then
+  re-plans from round 2's findings, which stay on record as the starting point. The decisions below are the plan round 2
+  reviewed, unchanged by this deferral.
+
+**What 033 builds from this plan: the version 1 fixes.** Both rounds accepted two changes to today's ACP 1 code as fixes,
+and they are built for version 1 as the decisions below describe them (`tasks.md` T068, T069):
+
+- *The option fallback* (D4's option bullet, D5's last paragraph). An option is selected only when its kind is exactly
+  `allow_once` for an allowance or `reject_once` for a refusal. A missing or unknown kind, which `protocol.rs:460` read as
+  `allow_once`, and both standing kinds are never selected. With no such option the reply is `cancelled`, recorded as the
+  no-matching-option branch already recorded it: `permission.denied` whose reason states the decision and that no
+  once-only option was offered, and a Warning note.
+- *The unanswered record* (D6's second paragraph). `Unanswered` is no longer `permission.denied`: no decision event, and
+  a Warning note naming what Tervin sent. The wire answer under 1 is unchanged: the reject option, or `cancelled` when
+  none is offered. Two departures from D6 as written, each for the reviewer of the code:
+  - The note does not end "so <agent> does not proceed". Round 2 (N3) found that clause promises nonexecution that
+    nothing observes. The note says that nobody answered, that nothing was decided, and what Tervin sent.
+  - D6 names one path, `handle_permission`. The hosted `fs/write_text_file` and `terminal/create` gates turned
+    `Unanswered` into `permission.denied` the same way (`acp/mod.rs:1969-1978`, `:2076-2085`), and D6's rule ("no longer
+    becomes `permission.denied`, under either version") is applied to them too. Their refusals to the agent are
+    unchanged, and the note says what Tervin did not do: "Tervin wrote nothing", "Tervin started nothing".
 
 ## Rulings after round 1
 

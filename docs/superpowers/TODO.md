@@ -44,16 +44,14 @@ its own `tasks.md`:
 - [x] 033 FR-007: Gemini is started with `--acp`, and the Claude bridge is looked for as
   `claude-agent-acp` and hinted as `@agentclientprotocol/claude-agent-acp`, both held against the
   registry copy. Neither agent was run.
-- [ ] 033's other 44 tasks, sorted on 2026-11-15 in `specs/033-protocol-currency/tasks.md` and re-read on
-  2026-11-16 against 027, 003 and 029 as merged (its `plan.md` "Re-read, 2026-11-16"). Blocked on three
-  design reviews the coordinating session runs, each with a written plan and a brief:
-  ACP 2 under the gate (T003, T016 to T028, T030 to T035, T037;
-  `plans/2026-11-16-033-review-brief-acp-v2-gate.txt`), the protocol record and the switch (T008,
-  T013, T039, T041 to T043, T045; `plans/2026-11-16-033-review-brief-protocol-record.txt`) and the
-  registry read (T053, T058, T060; `plans/2026-11-16-033-review-brief-registry.txt`). Blocked
-  elsewhere: T029 (a live Gemini), T038 (spec 030), T046 (Muse unregistered, no recorded Codex
-  version, spec 048), T049 to T052 (spec 014). Interface, waiting for spec 048: T036, T040, T044,
-  T057, T061.
+- [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
+  rounds on each of its three reviewed surfaces, the coordinating session deferred ACP 2 (US2) and the version-2
+  switch with its protocol record (US3) out of 033: ACP 2 is a draft and no agent Tervin can run speaks it (Muse Code
+  1.4.20 speaks ACP 1). They return, re-planned from round 2's findings, when ACP 2 is stable and an installable agent
+  speaks it (`plan.md`, "Deferred out of 033"). 033 keeps two ACP 1 defects the reviews found (T068, an option with no
+  kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
+  an agent's arguments twice) and T063. Blocked elsewhere: T049 to T052 (spec 014), and the registry read and picker,
+  T057, T058, T060 and T061 (spec 048), with registry round 2's corrections written into `reviews/us5-registry.md`.
   Counts on 2026-11-16 (033 T063) on `e5e12e4`'s code, the commits after it being documents only:
   `cargo test --workspace --no-fail-fast` 2,865 passed, 0 failed in 97 test binaries; Vitest 5,501
   passed in 386 files, none timed out; `pnpm lint` and `pnpm typecheck` exit 0; clippy exit 0 with

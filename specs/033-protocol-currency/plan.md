@@ -17,6 +17,39 @@ existing Add form (US5). The approach reuses what exists: the ACP adapter's one 
 existing `agents_save_profiles` IPC, `reqwest` already in `agent-runtime`, `sha2` already in `tervin-app`, and the fake Python
 agent over a real pipe in `acp_session.rs`.
 
+## Deferred out of 033: ACP 2 and the version switch (the coordinating session's decision, 2026-11-16)
+
+After two design rounds on each of its three surfaces (`reviews/*-review-round{1,2}.md`, round 2 recorded at `dc53b498`),
+the coordinating session, which holds this spec's architecture decisions, took **ACP 2 support (US2) and the version-2
+switch with its protocol record (US3)** out of 033. This overrides the parts of this plan, `research.md`, `data-model.md`
+and `contracts/` that describe them; they stay as the record of what was planned.
+
+- **Reason.** ACP 2 is a draft: the spec's own Context reads it so from the migration and updates pages on 2026-11-04. No
+  agent Tervin can run speaks it: Muse Code 1.4.20, the one real ACP handshake on record on this machine, speaks ACP 1
+  (spec 003 research R4). The spec's own input says nothing is claimed until observed against a real peer, and
+  `CLAUDE.md`'s testing standard says to test against the real thing, so US2 and US3 could only be built against a
+  document. Two review rounds have each found P1s in surfaces that would be built that way (ACP 2 gate round 2 N1;
+  protocol record round 2 N1 and N2).
+- **Unblocks when** ACP 2 is published as stable and an installable agent speaks it. The coordinating session then
+  re-plans from round 2's findings, which stay on record as the starting point: `reviews/acp-v2-gate-review-round2.md`
+  against `reviews/us2-gate.md`, and `reviews/protocol-record-review-round2.md` against `reviews/us3-switch.md`.
+- **Tasks.** Every US2 and US3 task in `tasks.md` is marked "[DEFERRED: ACP 2 is a draft and no agent speaks it; unblocks
+  when one does; the coordinating session re-plans from reviews/*-round2.md]", and so is T003, whose field exists only to
+  request 2 and whose first reader is US2's T034.
+- **Documents.** `docs/AGENTS.md` keeps T011's paragraph, which says Tervin reads ACP version 1 only. The ACP 2 rewrite
+  D11 planned (T037) is deferred with US2, so nothing in the guide claims ACP 2.
+
+What 033 keeps and builds:
+
+1. **Two ACP 1 defects the ACP 2 reviews found in today's code** (T068, T069), built as `reviews/us2-gate.md` D4, D5 and
+   D6 describe them for version 1, which both rounds accepted as fixes: no option is selected unless its kind is exactly
+   the once-only kind the decision calls for, so an option with no kind (read as `allow_once` at `protocol.rs:460`) or a
+   standing one is never sent; and an unanswered request is no longer recorded as `permission.denied`.
+2. **T066**, the arguments `agents_add_acp` passed twice on a launch in the same app session. Registry round 2: GO, on
+   the condition that its test builds the spec and profile through the production code and observes the launched argv.
+3. US1 and US4's dual-era half, landed before. T058 and T060 stay deferred to spec 048, with registry round 2's
+   corrections written into `reviews/us5-registry.md` F7 and F9 now.
+
 ## Technical Context
 
 **Language/Version**: Rust (MSRV 1.82 per `Cargo.toml`), TypeScript with React 19 (`ui/`).
@@ -189,12 +222,12 @@ was done by the merged specs. What they changed:
 8. **`docs/AGENTS.md` moved.** "What an agent can reach" is `:858-878`, the mid-turn paragraph `:470`, the table rows
    `:15` and `:18`; there is no "Add an ACP agent" section, only the row at `:18`.
 
-The owed reviews are three, each with a written plan and a brief the coordinating session runs:
+The three design reviews, each with a written plan and briefs the coordinating session ran:
 
-| Review | Plan | Brief | Gates |
+| Review | Plan | Rounds | Outcome |
 | --- | --- | --- | --- |
-| ACP 2 under the gate | `reviews/us2-gate.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate.txt`, on record at `reviews/acp-v2-gate-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate-round2.txt` | T003, T016 to T028, T030 to T035, T037, T064, T065 |
-| The protocol record and the switch | `reviews/us3-switch.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt`, on record at `reviews/protocol-record-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record-round2.txt` | T008, T013, T039, T043; T042, T045 and T067 with spec 048; T041 deferred |
-| The registry read | `reviews/us5-registry.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt`, on record at `reviews/registry-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-registry-round2.txt` | T053, T066; T058 and T060, which land with T061 in spec 048 |
+| ACP 2 under the gate | `reviews/us2-gate.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate.txt`, `reviews/acp-v2-gate-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-acp-v2-gate-round2.txt`, `reviews/acp-v2-gate-review-round2.md` (NO-GO) | Deferred out of 033 (above): T003, T016 to T038, T064, T065. Its version 1 fixes are T068 and T069 |
+| The protocol record and the switch | `reviews/us3-switch.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record.txt`, `reviews/protocol-record-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-protocol-record-round2.txt`, `reviews/protocol-record-review-round2.md` (NO-GO) | Deferred out of 033 (above): T008, T013, T039 to T046, T067 |
+| The registry read | `reviews/us5-registry.md` | round 1: `docs/superpowers/plans/2026-11-16-033-review-brief-registry.txt`, `reviews/registry-review-round1.md` (NO-GO); round 2: `docs/superpowers/plans/2026-11-16-033-review-brief-registry-round2.txt`, `reviews/registry-review-round2.md` | GO for T066; T058 and T060 NO-GO as written, corrected in F7 and F9, and land with T061 in spec 048 |
 
 MRTR (T049 to T052) has no brief: its subject is spec 014's `tervin_memory_append`, which is not in `crates/`.
