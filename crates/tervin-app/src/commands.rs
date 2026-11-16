@@ -538,6 +538,22 @@ fn pane_sink(
                 );
             }
 
+            // A program stating its own status, OSC 7501, read here for the reasons
+            // progress is: before the Block engine because a full-screen agent is
+            // who reports one, live only by position, JSON because it is a parsed
+            // signal. At most the last report and a prompt that began after it.
+            for change in
+                terminal_core::program_status_changes(chunk.signals.iter().map(|s| &s.signal))
+            {
+                let _ = app.emit(
+                    "pane://program-status",
+                    serde_json::json!({
+                        "paneId": chunk.pane_id.as_str(),
+                        "change": change,
+                    }),
+                );
+            }
+
             // `133;B` is deliberately *not* announced here. It says the shell has drawn
             // a prompt and is reading, and what the UI wants from it is a column — which
             // only means anything at the point in the byte stream where the marker sits.

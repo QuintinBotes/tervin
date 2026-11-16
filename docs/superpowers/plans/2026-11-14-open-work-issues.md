@@ -23,6 +23,8 @@ reviews), `docs/superpowers/plans/2026-11-14-028-stage7-handover.md`, and the au
 
 | F9 | #150 Quick terminal: run it in the real app (chord delivery, focus-loss hide, second monitor, full-screen space), SC-001 timing, SC-004 pid check, a macOS-table row, the Dock click | verification | 035 |
 | F10 | #151 Program banners: send a pane's place and SSH profile to the host (`SpawnRequest`, every attach path) so the banner can say where it came from; see a real banner and a real click | enhancement | 036 US4 AS2, AS4 |
+| F11 | Program status (OSC 7501): read, drawn as the program's claim, and a blocked report makes the pane one that wants you **(built from revision 0.4, read 2026-11-15; never run in the real app, no program observed emitting it)** | enhancement | 039 US1 to US3 |
+| F12 | Program status: run it in the real app (T046), then decide the feature-detection reply, child records (`id=`), and whether `done` and `error` clear on a visit | verification, enhancement | 039 T046, research.md |
 
 ## Hardening (spec 037)
 

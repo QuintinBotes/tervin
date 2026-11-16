@@ -1363,6 +1363,41 @@ export interface PaneProgressEvent {
   progress: PaneProgress;
 }
 
+/**
+ * What OSC 7501 said — the Program Status Protocol, `ProgramStatus` in Rust.
+ *
+ * The program's own claim about itself. Any process can print it, including one on a
+ * remote host, and Tervin cannot check it, so nothing drawn from this may read as
+ * Tervin's word. One member per state revision 0.4 of the protocol defines.
+ */
+export type ProgramStatus =
+  | { state: "idle" }
+  | { state: "working" }
+  | { state: "done" }
+  | { state: "blocked" }
+  | { state: "error" };
+
+/**
+ * What a chunk of output did to a pane's program status, `ProgramStatusChange` in Rust.
+ *
+ * `prompt_started` is not a report: a shell prompt began after the last one, which is
+ * where the protocol ends the claim of a program that was killed before it could say so.
+ */
+export type ProgramStatusChange =
+  | { change: "reported"; status: ProgramStatus }
+  | { change: "withdrawn" }
+  | { change: "prompt_started" };
+
+/**
+ * `pane://program-status` — a program in this pane stating its own status.
+ *
+ * Named by the backend's pane id and live output only, as `pane://progress` is.
+ */
+export interface PaneProgramStatusEvent {
+  paneId: string;
+  change: ProgramStatusChange;
+}
+
 export const ptyWrite = (paneId: string, data: Uint8Array) =>
   invoke<void>("pty_write", { paneId, data: Array.from(data) });
 

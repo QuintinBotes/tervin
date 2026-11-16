@@ -285,6 +285,35 @@
     - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list draws_no_second_navigation_in_the_top_bar"
     - "ui/src/shell/shell.dom.test.tsx::the one rendering of one list says_on_more_what_a_folded_surface_is_waiting_with_while_it_is_closed"
 
+- id: REQ-STATUS-parsed-or-refused
+  title: >-
+    A program's own status report (OSC 7501) is parsed to the state it spells or refused
+    whole, and no input produces a state the program did not report
+  type: story
+  tests:
+    - "terminal_core::signals::tests::each_state_the_protocol_defines_parses_to_its_own_variant"
+    - "terminal_core::signals::tests::a_state_this_build_does_not_model_is_refused_and_not_guessed"
+    - "terminal_core::signals::tests::no_payload_produces_a_state_the_payload_did_not_spell"
+
+- id: REQ-STATUS-the-programs-claim
+  title: >-
+    A reported status is drawn with the words "reported by the program" wherever it
+    appears, changes no Thread, and goes when the claim stops standing
+  type: story
+  tests:
+    - "ui/src/app.programstatus.dom.test.tsx::a program's reported status on the pane and its tab a_reported_status_is_drawn_with_the_words_reported_by_the_program"
+    - "ui/src/app.programstatus.dom.test.tsx::a program's reported status on the pane and its tab a_lost_supervisor_removes_the_status_and_says_nothing_finished"
+    - "ui/src/app.programstatus.dom.test.tsx::what a reported status is not a_reported_status_changes_no_thread_state"
+
+- id: REQ-STATUS-blocked-wants-you
+  title: >-
+    A pane whose program reports it is blocked on input is ringed, marked on its tab in
+    its own sentence and reached by the chord, and the three agree
+  type: story
+  tests:
+    - "ui/src/app.attention.dom.test.tsx::a program reporting it is blocked the_ring_the_tab_marker_and_the_chord_agree_on_a_blocked_pane"
+    - "ui/src/app.attention.dom.test.tsx::a program reporting it is blocked the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence"
+
 # ---------------------------------------------------------------------------------------
 # What the desktop suite holds, which is the only claim here evidenced against the
 # assembled application rather than against a module of it.

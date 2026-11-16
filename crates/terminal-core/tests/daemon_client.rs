@@ -49,6 +49,12 @@ fn a_programs_own_progress_number_survives_the_socket() {
 }
 
 #[test]
+fn every_state_the_protocol_defines_survives_the_socket() {
+    // Protocol 4 exists for this variant, as 3 does for the one above.
+    harness::claims::every_state_the_protocol_defines_survives_a_real_terminal(&Daemon::start());
+}
+
+#[test]
 fn an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer_through_the_socket() {
     harness::claims::an_osc_52_write_becomes_a_request_and_an_osc_52_read_gets_no_answer(
         &Daemon::start(),

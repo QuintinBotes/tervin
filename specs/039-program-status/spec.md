@@ -2,7 +2,7 @@
 
 **Feature Branch**: `039-program-status`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Draft, written 2026-11-14 against `c1a352a`; no plan or tasks yet
+**Status**: Built 2026-11-15 from `plan.md` and `tasks.md`, not committed and not run in the real application (T046). The grammar is in `research.md`, read from the specification on 2026-11-15. The foot of this file says what is not claimed.
 **Input**: Owner, 2026-11-14: every unbuilt feature captured as a spec. `docs/superpowers/plans/2026-11-14-road-to-standard.md`, gap 10: "Program status from the terminal itself (OSC 7501)", shipped by kitty 0.50.0 and parsed by libghostty 1.4.0.
 
 ## Context
@@ -20,6 +20,8 @@
 **Why this is an observation.** The report is bytes any program can print, including one on a remote host over SSH. Tervin can see it and cannot check it. CLAUDE.md: "Never present an observation as a gate." So the status is drawn with its source in words, changes no Thread state, and answers nothing to the rules engine.
 
 **Related.** Spec 036 (pane attention) built the derivation this feeds. Spec 029 US7 owns OSC 9, 99 and 777.
+
+**Corrected on 2026-11-15, after the document was read and the tree re-read.** The wire's states are `idle`, `working`, `done`, `blocked` and `error`: this spec's "finished" is `done` and its "failed" is `error`, and `clear` is a withdrawal and not a state. A malformed *pair* is skipped and an unknown key ignored, so FR-003's "malformed report" is a report with no readable `state`; a trailing unknown field does not refuse it. The protocol also has records addressed by `id`, a feature-detection query, text fields and a lifetime rule at the shell prompt, none of which this spec knew about; `research.md` says what was done with each. In the tree: `paneWantsYou` is at `ui/src/lib/store.ts`, not at `:8118`; the `pane://progress` listener, and so the new one, is in `ui/src/components/TerminalPane.tsx`; a new `ShellSignal` variant costs a daemon protocol version (now 4) and an arm in `crates/block-engine/src/builder.rs`. FR-006 gained one more place the status is dropped: a shell prompt ends `working`, `blocked` and `idle`.
 
 ## User Scenarios & Testing
 
@@ -106,3 +108,14 @@
 - Whether a blocked report may raise the opt-in program banner of spec 036 US4. This spec says no.
 - The words for each state, and the tab sentence in US3.
 - Whether Tervin's own adapters should emit the sequence for agents they host. Not proposed here: Tervin already knows those states first-hand.
+
+## What is not claimed (2026-11-15)
+
+- No program on this machine is known to emit OSC 7501. Every test printed the sequence itself, and "observed from a real program" is unmade.
+- Nothing here was run in the real application or seen on a screen (T046). The host's `emit` of `pane://program-status` has no test of its own.
+- The two sources read, the specification and Ghostty's parser, were found to agree; `research.md` T002 lists the three points the second one settles.
+- The feature-detection query is not answered, so a program that asks first and waits will report nothing to Tervin.
+- A report addressed to a child record (`id=`) is refused whole. `msg`, `title`, `kind`, `progress` and `app` are not drawn.
+- Without shell integration, a killed program's `working` or `blocked` stands until the pane's process ends.
+- A single pane draws no head, so US2 AS1's "the pane's head" holds in a split; alone, the status is on the tab and in the pane's spoken name.
+- US3 AS4's interface half has no test: the interface has no call that raises a program banner, so there is nothing for one to spy on. The host's half is `a_program_status_is_never_a_reason_for_a_banner`.

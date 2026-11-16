@@ -21,7 +21,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use terminal_core::daemon::{DaemonClient, Supervisor};
 use terminal_core::{
-    PrivateMode, ProgressState, PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal,
+    PrivateMode, ProgramStatus, ProgressState, PtyChunk, PtyConfig, PtyEvent, PtySession,
+    ShellSignal,
 };
 use tervin_core::PaneId;
 
@@ -577,6 +578,63 @@ pub mod claims {
                 ProgressState::Percent { percent: 42 },
                 ProgressState::Indeterminate,
                 ProgressState::Clear,
+            ],
+            "{}: the program's own states did not survive the round trip: {:?}",
+            pane.transport,
+            pane.signals
+        );
+    }
+
+    /// OSC 7501, the Program Status Protocol, from a real program in a real PTY.
+    ///
+    /// One report per state revision 0.4 defines, then the withdrawal, each ended
+    /// with one of the two terminators the protocol allows. The bytes are the ones
+    /// `specs/039-program-status/research.md` quotes. **Printed by this test**: no
+    /// program on the machine this was written on is known to emit the sequence,
+    /// so "observed from a real program" is not what passing here means. Through
+    /// the socket this is also the claim protocol 4 was taken for.
+    pub fn every_state_the_protocol_defines_survives_a_real_terminal(transport: &dyn Transport) {
+        let script = format!(
+            concat!(
+                r#"printf '\033]7501;state=idle\033\\';"#,
+                r#"printf '\033]7501;state=working:app=rsync:progress=40\033\\';"#,
+                r#"printf '\033]7501;state=done\007';"#,
+                r#"printf '\033]7501;state=blocked:kind=permission\033\\';"#,
+                r#"printf '\033]7501;state=error\007';"#,
+                r#"printf '\033]7501;state=clear\033\\';"#,
+                "echo {}\n",
+            ),
+            only_in_output("STATUS-DONE"),
+        );
+        let pane = run(transport, "/bin/sh", &[], &[&script], |text| {
+            text.contains("STATUS-DONE")
+        });
+
+        assert!(
+            pane.plain().contains("STATUS-DONE"),
+            "{}: the script never ran, so nothing reported a status:\n{:?}",
+            pane.transport,
+            pane.text
+        );
+        let reported: Vec<Option<ProgramStatus>> = pane
+            .signals
+            .iter()
+            .filter_map(|s| match s {
+                ShellSignal::ProgramStatus { status } => Some(*status),
+                _ => None,
+            })
+            .collect();
+        // In order, because a withdrawal overtaking the state it withdraws would
+        // leave the pane holding a claim the program had already taken back.
+        assert_eq!(
+            reported,
+            vec![
+                Some(ProgramStatus::Idle),
+                Some(ProgramStatus::Working),
+                Some(ProgramStatus::Done),
+                Some(ProgramStatus::Blocked),
+                Some(ProgramStatus::Error),
+                None,
             ],
             "{}: the program's own states did not survive the round trip: {:?}",
             pane.transport,

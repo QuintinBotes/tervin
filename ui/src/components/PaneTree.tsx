@@ -33,7 +33,7 @@ import {
 } from "../lib/panes";
 import { beginAxisDrag } from "../lib/drag";
 import { clampPaneDim, paneWantsYou, useKeymap, useWorkspace } from "../lib/store";
-import { t } from "../lib/strings";
+import { programStatusWords, t } from "../lib/strings";
 import { TerminalPane } from "./TerminalPane";
 
 interface Props {
@@ -152,6 +152,9 @@ function PaneLeaf({
   const dim = useWorkspace((s) => clampPaneDim(s.appearance.inactivePaneDim));
   // The pane with the keyboard is already being looked at, so it draws no ring.
   const wantsYou = useWorkspace((s) => !active && paneWantsYou(s, paneId));
+  // What the program here says about itself (OSC 7501). Part of the pane's name whether
+  // or not it has the keyboard: it is what the pane is, not a call for someone.
+  const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
   // Null once the action has been unbound, and the notice then stops at "Process
   // exited." A pane carries no close control of its own, so with the chord gone the
   // only route left is closing the tab — which is a worse sentence to write than none,
@@ -181,9 +184,13 @@ function PaneLeaf({
       role="group"
       // The ring is drawn and so is silent: the words join the pane's name only while
       // it is asking, so entering the group says which pane wants someone.
-      aria-labelledby={
-        wantsYou ? `${paneNameId(paneId)} ${paneNameId(paneId)}-waiting` : paneNameId(paneId)
-      }
+      aria-labelledby={[
+        paneNameId(paneId),
+        programStatus && `${paneNameId(paneId)}-status`,
+        wantsYou && `${paneNameId(paneId)}-waiting`,
+      ]
+        .filter(Boolean)
+        .join(" ")}
       // The focused pane is marked by a hairline, not a glow or a shadow — and what that
       // hairline is lives in `base.css`'s `[data-pane][data-focused]` rule, which carries
       // the argument for its weight, its offset and its colour. This is the state only.
@@ -203,7 +210,13 @@ function PaneLeaf({
         // `hidden`, which a name computed through `aria-labelledby` still reads, so the
         // words take no room and the terminal is not resized by a notification.
         <span id={`${paneNameId(paneId)}-waiting`} hidden>
-          {t("pane.waiting")}
+          {/* Which kind of waiting: a blocked program is its own claim, and is said as one. */}
+          {t(programStatus === "blocked" ? "pane.programWaiting" : "pane.waiting")}
+        </span>
+      )}
+      {programStatus && (
+        <span id={`${paneNameId(paneId)}-status`} hidden>
+          {programStatusWords(programStatus)}
         </span>
       )}
       {remote && (

@@ -23,8 +23,8 @@ use terminal_core::daemon::protocol::{
     ProtocolError, SpawnConfig, PROTOCOL_VERSION,
 };
 use terminal_core::{
-    ChunkAssembler, ModeChange, PendingMarker, PositionedSignal, PrivateMode, PtyChunk, PtyConfig,
-    PtyEvent, PtySession, ShellSignal, TerminalQuery,
+    ChunkAssembler, ModeChange, PendingMarker, PositionedSignal, PrivateMode, ProgramStatus,
+    PtyChunk, PtyConfig, PtyEvent, PtySession, ShellSignal, TerminalQuery,
 };
 use tervin_core::PaneId;
 
@@ -267,6 +267,42 @@ fn a_chunks_modes_queries_and_screen_state_survive_the_socket() {
     assert!(received.alternate_screen);
     assert!(received.color_scheme_updates);
     assert_eq!(received.bytes, sent.bytes);
+}
+
+#[test]
+fn a_chunk_carrying_a_program_status_round_trips_through_a_frame() {
+    // What protocol 4 was taken for. Both shapes of the signal, because the
+    // withdrawal is a `null` where the state would be and a codec that dropped
+    // nulls would turn it into a parse failure for the whole chunk.
+    let pane = PaneId::from("pane_status");
+    let mut sent = PtyChunk::plain(pane, b"ab".to_vec());
+    sent.signals = vec![
+        PositionedSignal {
+            signal: ShellSignal::ProgramStatus {
+                status: Some(ProgramStatus::Blocked),
+            },
+            start: Some(0),
+            end: 1,
+        },
+        PositionedSignal {
+            signal: ShellSignal::ProgramStatus { status: None },
+            start: Some(1),
+            end: 2,
+        },
+    ];
+
+    let mut wire = Vec::new();
+    encode_chunk(&sent, &mut wire).expect("a chunk with a program status encodes");
+    let received = as_chunk(ferry(wire, 3, 5).into_iter().next().expect("one message"));
+
+    let states = |chunk: &PtyChunk| -> Vec<(ShellSignal, Option<usize>, usize)> {
+        chunk
+            .signals
+            .iter()
+            .map(|s| (s.signal.clone(), s.start, s.end))
+            .collect()
+    };
+    assert_eq!(states(&received), states(&sent));
 }
 
 #[test]

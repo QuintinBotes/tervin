@@ -28,12 +28,16 @@ import { nextPaneWantingYou, useWorkspace, type Pane, type ThreadView } from "./
 
 let spawnCount = 0;
 let handlers: Map<string, (payload: unknown) => void>;
+/** Every handler per event, for the events each pane subscribes to on its own. */
+let everyHandler: Map<string, ((payload: unknown) => void)[]>;
 
 function backend(): void {
   spawnCount = 0;
   handlers = new Map();
+  everyHandler = new Map();
   vi.spyOn(api, "on").mockImplementation((event, handler) => {
     handlers.set(event, handler as (payload: unknown) => void);
+    everyHandler.set(event, [...(everyHandler.get(event) ?? []), handler as (p: unknown) => void]);
     return Promise.resolve(() => {});
   });
   vi.spyOn(api, "ptySpawn").mockImplementation(async (request) => {
@@ -320,5 +324,208 @@ describe("a Thread waiting on you in a pane", () => {
     expect(named(first)).toHaveLength(1);
     await act(async () => useWorkspace.getState().setActivePane(second));
     expect(named(second)).toHaveLength(1);
+  });
+});
+
+describe("a program reporting it is blocked", () => {
+  /** A program's OSC 7501 report, as the host emits it, to every pane's listener. */
+  async function programSays(
+    backendPaneId: string,
+    change: api.ProgramStatusChange,
+  ): Promise<void> {
+    const listening = everyHandler.get("pane://program-status") ?? [];
+    if (listening.length === 0) throw new Error("no pane subscribed to pane://program-status");
+    await act(async () => {
+      for (const handler of listening) handler({ paneId: backendPaneId, change });
+    });
+  }
+  const blocked = (backendPaneId: string) =>
+    programSays(backendPaneId, { change: "reported", status: { state: "blocked" } });
+
+  function tabMarks(container: HTMLElement): { glyph: string; says: string | null }[] {
+    return [...container.querySelectorAll('[role="tab"] [data-tab-activity].tone-amber')].map(
+      (el) => ({ glyph: el.textContent ?? "", says: el.getAttribute("title") }),
+    );
+  }
+
+  function activePane(): string | null {
+    const s = useWorkspace.getState();
+    return s.tabs.find((t) => t.id === s.activeTabId)!.activePaneId;
+  }
+
+  it("a_pane_whose_program_reports_blocked_is_ringed_and_reached_by_the_chord", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    expect(ringed(container)).toEqual([]);
+
+    await blocked("backend-/split");
+
+    expect(ringed(container)).toEqual([second]);
+    expect(tabMarks(container)).toHaveLength(1);
+    const { reachedTarget } = pressKey(document.body, "u", { meta: true, alt: true });
+    expect(reachedTarget).toBe(false);
+    expect(activePane()).toBe(second);
+  });
+
+  it("a_blocked_report_withdrawn_by_the_program_removes_the_ring", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    await blocked("backend-/split");
+    expect(ringed(container)).toEqual([second]);
+
+    // The program got its answer some other way and went back to work. Nobody visited.
+    await programSays("backend-/split", { change: "reported", status: { state: "working" } });
+
+    expect(ringed(container)).toEqual([]);
+    expect(tabMarks(container)).toEqual([]);
+    expect(nextPaneWantingYou(useWorkspace.getState())).toBeNull();
+  });
+
+  it("the_ring_the_tab_marker_and_the_chord_agree_on_a_blocked_pane", async () => {
+    // One blocked pane, one belled pane and one idle pane, with the keyboard on the idle
+    // one. The panes ringed, the panes the chord visits and the tab marked are one set.
+    backend();
+    const { container } = await mountApp();
+    // Panes of its own rather than `twoPanes`'s: a third split moves a pane in the tree,
+    // and the terminal kept for a pane that moved outlives the test under its id.
+    await panesReady(1);
+    const first = Object.values(useWorkspace.getState().panes).find((p) => p.cwd === ".")!.id;
+    const [second, third] = [shell("/blocked"), shell("/belled")];
+    await act(async () => useWorkspace.getState().splitFocusedPane("row", second));
+    await panesReady(2);
+    await act(async () => useWorkspace.getState().setActivePane(first));
+    await act(async () => useWorkspace.getState().splitFocusedPane("row", third));
+    await panesReady(3);
+    await act(async () => useWorkspace.getState().setActivePane(first));
+
+    await blocked("backend-/blocked");
+    await notify("backend-/belled");
+
+    const wanting = [second.id, third.id].sort();
+    expect(ringed(container).sort()).toEqual(wanting);
+    const visited: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      pressKey(document.body, "u", { meta: true, alt: true });
+      visited.push(activePane()!);
+      // Back to the idle pane, so each press starts from the same place and the bell the
+      // visit cleared stays cleared.
+      await act(async () => useWorkspace.getState().setActivePane(first));
+    }
+    expect([...new Set(visited)].sort()).toEqual(wanting);
+    expect(tabMarks(container)).toHaveLength(1);
+  });
+
+  it("draws_no_ring_on_the_pane_with_the_keyboard_while_its_program_is_blocked", async () => {
+    backend();
+    const { container } = await mountApp();
+    await twoPanes();
+
+    await blocked("backend-.");
+
+    expect(ringed(container)).toEqual([]);
+  });
+
+  it("a_blocked_pane_is_ringed_again_after_it_is_visited_and_left", async () => {
+    // A bell is an event and a visit answers it. A blocked report is a state: the program
+    // is still waiting after you looked, so the ring comes back when you leave.
+    backend();
+    const { container } = await mountApp();
+    const { first, second } = await twoPanes();
+    await blocked("backend-/split");
+
+    await act(async () => useWorkspace.getState().setActivePane(second));
+    expect(ringed(container)).toEqual([]);
+    await act(async () => useWorkspace.getState().setActivePane(first));
+
+    expect(ringed(container)).toEqual([second]);
+  });
+
+  it("a_blocked_program_that_is_killed_takes_its_ring_with_it", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    await blocked("backend-/split");
+    expect(ringed(container)).toEqual([second]);
+
+    // Killed without a word: the shell's next prompt is what says it is gone.
+    await programSays("backend-/split", { change: "prompt_started" });
+
+    expect(ringed(container)).toEqual([]);
+    expect(tabMarks(container)).toEqual([]);
+  });
+
+  it("the_tab_says_a_program_in_it_is_waiting_for_input_and_not_the_bells_sentence", async () => {
+    backend();
+    const { container } = await mountApp();
+    await twoPanes();
+
+    await blocked("backend-/split");
+
+    expect(tabMarks(container)).toEqual([
+      { glyph: "[>]", says: "A program in this tab says it is waiting for input" },
+    ]);
+    const mark = container.querySelector('[role="tab"] [data-tab-activity].tone-amber')!;
+    expect(mark.getAttribute("aria-label")).toBe(
+      "A program in this tab says it is waiting for input",
+    );
+  });
+
+  it("names_all_three_when_the_tab_holds_a_bell_a_waiting_thread_and_a_blocked_program", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    const thread: ThreadView = {
+      id: "thr_waiting",
+      profileId: "profile_1",
+      runtimeId: "claude-code",
+      title: "Rebuild the index",
+      state: "waiting_for_permission",
+      events: [],
+      capabilities: null,
+      permissions: null,
+      info: null,
+      paneId: null,
+      windowPaneId: second,
+    };
+    await act(async () => useWorkspace.setState({ threads: { [thread.id]: thread } }));
+    await notify("backend-/split");
+
+    await blocked("backend-/split");
+
+    expect(tabMarks(container)).toEqual([
+      {
+        glyph: "[!]",
+        says:
+          "A pane in this tab rang the bell or sent a notification, and a Thread in it is waiting on you. " +
+          "A program in this tab says it is waiting for input",
+      },
+    ]);
+  });
+
+  it("adds_the_programs_claim_to_the_panes_spoken_name_only_while_it_stands", async () => {
+    backend();
+    const { container } = await mountApp();
+    const { second } = await twoPanes();
+    const spoken = (id: string): string[] =>
+      container
+        .querySelector(`[data-pane="${id}"]`)!
+        .getAttribute("aria-labelledby")!
+        .split(" ")
+        .slice(1)
+        .map((part) => document.getElementById(part)?.textContent ?? "");
+    expect(spoken(second)).toEqual([]);
+
+    await blocked("backend-/split");
+
+    // Which kind of waiting, in the program's name and not Tervin's.
+    expect(spoken(second)).toEqual([
+      "blocked · reported by the program",
+      "a program here says it is waiting for input",
+    ]);
+
+    await programSays("backend-/split", { change: "withdrawn" });
+    expect(spoken(second)).toEqual([]);
   });
 });

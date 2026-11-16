@@ -522,6 +522,13 @@ started it. **Nothing kills a daemon to make room for a newer one:** version ske
 halves with a sentence naming both protocol versions, and the incumbent keeps running, because it
 holds the user's builds.
 
+**A new signal variant always costs a protocol version.** `ShellSignal` is tag-dispatched, so an
+app handed a frame carrying a variant it does not know fails to parse the whole chunk, every
+signal and offset in it, and the pane it feeds goes quiet mid-stream. Version 3 was taken for
+`ShellSignal::Progress` and version 4 for `ShellSignal::ProgramStatus`;
+`an_app_from_the_release_before_program_status_is_refused_not_half_understood` holds the refusal at
+the handshake, before any pane exists to feed.
+
 ### A lost connection is not an exit
 
 When a daemon goes while panes are live, the window knows it can no longer reach them and does not
@@ -1948,6 +1955,22 @@ window has answered the question. `tervin-app/tests/macos_capabilities.rs` reads
 manifest and holds each notification row to what the build can reach, so
 `away_from_the_mac_the_section_is_one_stated_absence_rather_than_twenty_wrong_rows` and
 `a_notification_row_cannot_claim_a_banner_while_nothing_here_can_post_one` fail first.
+
+**A program's own status report is read, held and drawn as the program's claim.** OSC 7501, the
+Program Status Protocol kitty 0.50.0 ships, is parsed by `parse_osc7501` in `signals.rs` from
+revision 0.4 of its specification, quoted with its URL and the date read in
+`specs/039-program-status/research.md`. The host reads it off the live chunk in `pane_sink`, for the
+reason it reads progress there: the alternate screen pauses Block capture, and a full-screen agent
+is exactly who reports one. `program_status_changes` leaves at most the last report in the chunk
+and a shell prompt that began after it, and each is emitted as `pane://program-status`. It makes no
+`BlockEvent`, reaches no rules decision, writes no audit row and changes no Thread:
+`a_program_status_makes_no_block_event_and_changes_no_block` and
+`a_program_status_is_never_a_reason_for_a_banner` hold the first two by construction. Three things
+it does not do, each on purpose and each written in `research.md`: it answers no feature-detection
+query, because a reply is a write to a program that may be on another host; it holds the root
+record only, so a report addressed to a child record (`id=`) is refused whole; and it carries the
+state alone, with `msg`, `title`, `kind`, `progress` and `app` validated where the specification
+discards a bad report and otherwise dropped.
 
 **A program's notification is surfaced always and performed only on the person's switch.**
 `terminal-core` turns OSC 9, 99 and 777 into `ShellSignal::Notification` and never acts on one.

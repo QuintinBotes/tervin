@@ -384,4 +384,35 @@ mod notification_policy {
             assert!(line.chars().count() <= FIELD_CHARS + 1, "uncapped: {line}");
         }
     }
+    #[test]
+    fn a_program_status_is_never_a_reason_for_a_banner() {
+        // True by construction, and this asserts the construction. The program
+        // banner's rule is reached from one place, the host's arm for
+        // `BlockEvent::NotificationRequested`, and the Block engine makes that
+        // event from OSC 9, 99 and 777 only. So the claim is that a program saying
+        // it is blocked (OSC 7501) produces no such event, with a notification
+        // beside it to show the probe can see one.
+        use block_engine::{BlockBuilder, BlockEvent};
+        use terminal_core::ChunkAssembler;
+        use tervin_core::{PaneId, SessionId};
+
+        let requests = |bytes: &[u8]| {
+            let pane = PaneId::new();
+            let dir = tempfile::tempdir().expect("could not make a temporary directory");
+            let mut builder = BlockBuilder::new(pane.clone(), SessionId::new(), "/tmp", dir.path());
+            let mut batch = ChunkAssembler::new();
+            batch.push(bytes);
+            builder
+                .consume(&batch.take(pane, false, false))
+                .into_iter()
+                .filter(|e| matches!(e, BlockEvent::NotificationRequested { .. }))
+                .count()
+        };
+
+        assert_eq!(
+            requests(b"\x1b]7501;state=blocked:kind=permission\x1b\\"),
+            0
+        );
+        assert_eq!(requests(b"\x1b]9;Build done\x07"), 1);
+    }
 }

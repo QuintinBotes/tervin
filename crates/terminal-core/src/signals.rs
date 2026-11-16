@@ -15,6 +15,9 @@
 //! inside a pane. Tervin reads the sequence
 //! agents already emit rather than asking them to emit a second Tervin-shaped one.
 //!
+//! A program stating its own status is read from OSC 7501, the Program Status
+//! Protocol kitty 0.50.0 ships. It is the program's claim and is surfaced as one.
+//!
 //! The one addition is OSC 7373, which carries what OSC 133 has no field for —
 //! most importantly the submitted command text. Scraping the command off the
 //! screen between the `B` and `C` marks is what other terminals do, and it is
@@ -78,6 +81,78 @@ pub enum ShellSignal {
     /// `tervin_core::TaskProgress` deliberately cannot express this — its counts
     /// have no total — which is why this is its own shape rather than a reuse.
     Progress { progress: ProgressState },
+    /// OSC 7501 — a program stating its own status, for the pane's root record.
+    ///
+    /// The program's claim and nothing more: any process can print it, including
+    /// one on a remote host, and nothing here can check it. `None` is the
+    /// program withdrawing what it said (`state=clear`), which the protocol calls
+    /// "Not a state" and which therefore has no variant.
+    ProgramStatus { status: Option<ProgramStatus> },
+}
+
+/// What OSC 7501 said, one variant per state revision 0.4 of the protocol defines.
+///
+/// No catch-all: a state this build does not model is refused by the parser, "so a
+/// state added later never turns into idle on an older terminal", in the
+/// protocol's own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ProgramStatus {
+    /// `state=idle` — "At rest, waiting for the user's next instruction."
+    Idle,
+    /// `state=working` — "Running."
+    Working,
+    /// `state=done` — "Finished a piece of work."
+    Done,
+    /// `state=blocked` — "Cannot continue until the user does something."
+    Blocked,
+    /// `state=error` — "Failed and stopped."
+    Error,
+}
+
+/// What one chunk of output did to a pane's program status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum ProgramStatusChange {
+    /// The program reported this state, replacing whatever stood.
+    Reported { status: ProgramStatus },
+    /// The program withdrew its report.
+    Withdrawn,
+    /// A shell prompt began (OSC 133;A) after the last report. The protocol ends
+    /// `working` and `blocked` there, because a program that was killed never says
+    /// it stopped; which states go is the holder's rule, since only the holder
+    /// knows what stands.
+    PromptStarted,
+}
+
+/// The changes a chunk's signals leave for the host to announce, oldest first.
+///
+/// At most two. Only the last report travels: each one replaces the record
+/// completely, so the earlier ones were superseded within the same flush. A prompt
+/// that began before that report is superseded with them; one that began after it
+/// still has to be told.
+pub fn program_status_changes<'a>(
+    signals: impl IntoIterator<Item = &'a ShellSignal>,
+) -> Vec<ProgramStatusChange> {
+    let mut changes = Vec::new();
+    for signal in signals {
+        match signal {
+            ShellSignal::ProgramStatus { status } => {
+                changes.clear();
+                changes.push(match status {
+                    Some(status) => ProgramStatusChange::Reported { status: *status },
+                    None => ProgramStatusChange::Withdrawn,
+                });
+            }
+            ShellSignal::PromptStart
+                if changes.last() != Some(&ProgramStatusChange::PromptStarted) =>
+            {
+                changes.push(ProgramStatusChange::PromptStarted);
+            }
+            _ => {}
+        }
+    }
+    changes
 }
 
 /// What OSC 9;4 said, one variant per state the sequence defines.
@@ -226,6 +301,7 @@ pub fn parse(payload: &[u8]) -> Option<ShellSignal> {
         "52" => parse_osc52(rest),
         "133" => parse_osc133(rest),
         "777" => parse_osc777(rest),
+        "7501" => parse_osc7501(rest),
         TERVIN_OSC => parse_tervin(rest),
         _ => None,
     }
@@ -421,6 +497,120 @@ fn parse_osc9(rest: &[u8]) -> Option<ShellSignal> {
         _ => return None,
     };
     Some(ShellSignal::Progress { progress })
+}
+
+/// The longest OSC 7501 body read, everything after `7501;`.
+///
+/// The protocol caps the whole sequence, "OSC through ST", at 4096 bytes: this is
+/// that less the seven bytes of `ESC ] 7501 ;` and the two of `ESC \`. A report
+/// ended with BEL is held one byte tighter than the protocol allows, which it
+/// permits ("Terminals MAY choose lower limits") and which spares the parser
+/// knowing which terminator the scanner saw.
+const PROGRAM_STATUS_MAX_BODY: usize = 4096 - 7 - 2;
+
+/// Base64 as OSC 7501 writes `msg` and `title`: the standard alphabet, and
+/// "Padding is optional".
+const PROGRAM_STATUS_TEXT: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::new(
+    &base64::alphabet::STANDARD,
+    base64::engine::GeneralPurposeConfig::new()
+        .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
+);
+
+/// `OSC 7501 ; key=value[:key=value…]` — the Program Status Protocol.
+///
+/// VERIFIED_AGAINST: revision 0.4 of the specification at
+/// <https://www.superlogical.com/rex/docs/build/program-status>, which is the
+/// revision kitty 0.50.0 says it implements at
+/// <https://sw.kovidgoyal.net/kitty/misc-protocol/#program-status>; both read on
+/// 2026-11-15 and quoted in `specs/039-program-status/research.md`. Every rule
+/// below is that document's, and every number is from its Limits table, where "a
+/// report that breaks a limit is discarded whole". The sequences in this
+/// repository's tests were printed by the tests: no program has been observed
+/// emitting one.
+///
+/// Forgiving about a pair and strict about the report, as the document is: a
+/// malformed or unknown pair is skipped, and a report that is over a limit,
+/// carries text that does not decode, or names no state this build models
+/// yields nothing at all. Nothing is defaulted, so no input produces a state the
+/// program did not spell.
+///
+/// The feature-detection query (`?`) yields nothing and is answered with
+/// nothing: a reply is a write to a program that may be on another host.
+///
+// shortcut: the root record only. A report carrying an `id` addresses a child
+// record, which this build does not hold, so it is refused whole (it must never
+// fall back to the root, where a `clear` would remove everything). `kind`,
+// `progress`, `app`, `title` and `msg` are validated where the document requires
+// and not carried. Upgrade when a program is seen reporting child records.
+fn parse_osc7501(rest: &[u8]) -> Option<ShellSignal> {
+    if rest.len() > PROGRAM_STATUS_MAX_BODY {
+        return None;
+    }
+    // `[A-Za-z0-9_.,+/=-]*`, the document's value set.
+    let in_value_set = |value: &[u8]| {
+        value
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.,+/=-".contains(b))
+    };
+    // The decoded text is checked and dropped: this build draws none of it, but a
+    // report whose text is bad is one the document says was never made.
+    let text_is_sound = |encoded: &[u8], max_decoded: usize| -> bool {
+        PROGRAM_STATUS_TEXT
+            .decode(encoded)
+            .ok()
+            .filter(|bytes| bytes.len() <= max_decoded)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .is_some_and(|text| !text.chars().any(char::is_control))
+    };
+
+    // The last value of each key wins, so these are overwritten as pairs go by
+    // and judged once at the end.
+    let (mut state, mut title, mut msg) = (None, None, None);
+    for pair in rest.split(|b| *b == b':') {
+        let Some(eq) = pair.iter().position(|b| *b == b'=') else {
+            continue;
+        };
+        let (key, value) = (pair[..eq].trim_ascii(), pair[eq + 1..].trim_ascii());
+        // Limits are checked on every pair, a replaced one included, and before
+        // the value set is: an over-long value is over-long whatever is in it.
+        let over_limit = key.len() > 16
+            || match key {
+                b"app" => value.len() > 32,
+                b"title" => value.len() > 256,
+                b"msg" => value.len() > 2732,
+                _ => false,
+            };
+        if over_limit || key == b"id" {
+            return None;
+        }
+        if !in_value_set(value) {
+            continue;
+        }
+        match key {
+            b"state" => state = Some(value),
+            b"title" => title = Some(value),
+            b"msg" => msg = Some(value),
+            _ => {}
+        }
+    }
+    if title.is_some_and(|t| !text_is_sound(t, 192)) || msg.is_some_and(|m| !text_is_sound(m, 2048))
+    {
+        return None;
+    }
+
+    let status = match state? {
+        b"idle" => Some(ProgramStatus::Idle),
+        b"working" => Some(ProgramStatus::Working),
+        b"done" => Some(ProgramStatus::Done),
+        b"blocked" => Some(ProgramStatus::Blocked),
+        b"error" => Some(ProgramStatus::Error),
+        // "Not a state": the program withdrew its report.
+        b"clear" => None,
+        // A state from a later revision, "so a state added later never turns
+        // into idle on an older terminal".
+        _ => return None,
+    };
+    Some(ShellSignal::ProgramStatus { status })
 }
 
 /// `OSC 52 ; selection ; base64`
@@ -1086,6 +1276,266 @@ mod tests {
         assert_eq!(parse(b"9;9;/tmp"), None);
         assert_eq!(parse(b"9;12"), None);
         assert_eq!(parse(b"9;"), None);
+    }
+
+    /// Every variant, for the count the document holds this build to. The match is
+    /// what fails to compile when a variant is added without a row here.
+    const EVERY_STATUS: [(&str, ProgramStatus); 5] = [
+        ("idle", ProgramStatus::Idle),
+        ("working", ProgramStatus::Working),
+        ("done", ProgramStatus::Done),
+        ("blocked", ProgramStatus::Blocked),
+        ("error", ProgramStatus::Error),
+    ];
+
+    fn reported(status: ProgramStatus) -> Option<ShellSignal> {
+        Some(ShellSignal::ProgramStatus {
+            status: Some(status),
+        })
+    }
+
+    #[test]
+    fn each_state_the_protocol_defines_parses_to_its_own_variant() {
+        for (spelling, status) in EVERY_STATUS {
+            let payload = format!("7501;state={spelling}");
+            assert_eq!(parse(payload.as_bytes()), reported(status), "{payload}");
+        }
+        // The document's own examples, with the keys this build does not carry.
+        assert_eq!(
+            parse(b"7501;state=working:app=rsync:progress=40"),
+            reported(ProgramStatus::Working)
+        );
+        assert_eq!(
+            parse(b"7501;state=blocked:kind=auth:app=brew:msg=UGFzc3dvcmQgcmVxdWlyZWQgdG8gaW5zdGFsbCB1cGRhdGVz"),
+            reported(ProgramStatus::Blocked)
+        );
+        // "Whitespace around keys and values is removed", "Unknown keys MUST be
+        // ignored", "If a key repeats, the last value wins", and base64 "Padding
+        // is optional".
+        assert_eq!(
+            parse(b"7501; state = done :later=yes"),
+            reported(ProgramStatus::Done)
+        );
+        assert_eq!(
+            parse(b"7501;state=idle:state=error"),
+            reported(ProgramStatus::Error)
+        );
+        assert_eq!(
+            parse(b"7501;state=done:msg=SGVhbHRoeQ"),
+            reported(ProgramStatus::Done)
+        );
+    }
+
+    #[test]
+    fn the_variant_count_equals_the_states_the_document_defines() {
+        // research.md, T003: five rows.
+        assert_eq!(EVERY_STATUS.len(), 5);
+        for (_, status) in EVERY_STATUS {
+            match status {
+                ProgramStatus::Idle
+                | ProgramStatus::Working
+                | ProgramStatus::Done
+                | ProgramStatus::Blocked
+                | ProgramStatus::Error => {}
+            }
+        }
+    }
+
+    #[test]
+    fn a_withdrawn_report_is_not_a_state() {
+        assert_eq!(
+            parse(b"7501;state=clear"),
+            Some(ShellSignal::ProgramStatus { status: None })
+        );
+    }
+
+    #[test]
+    fn a_state_this_build_does_not_model_is_refused_and_not_guessed() {
+        assert_eq!(parse(b"7501;state=paused"), None);
+        assert_eq!(parse(b"7501;state=waiting:app=cargo"), None);
+        // The last value wins, so a later unknown state is not rescued by an
+        // earlier known one.
+        assert_eq!(parse(b"7501;state=working:state=thinking"), None);
+    }
+
+    #[test]
+    fn a_malformed_status_report_yields_no_signal() {
+        assert_eq!(parse(b"7501"), None);
+        assert_eq!(parse(b"7501;"), None);
+        // No `=`: the pair is skipped, and a report with no state is ignored.
+        assert_eq!(parse(b"7501;stateworking"), None);
+        assert_eq!(parse(b"7501;working"), None);
+        // A byte outside the value set, here not UTF-8 either.
+        assert_eq!(parse(b"7501;state=work\xffing"), None);
+        assert_eq!(parse(b"7501;state=work ing"), None);
+        // Keys are lower case.
+        assert_eq!(parse(b"7501;STATE=working"), None);
+        // A malformed pair is skipped "and the rest of the report is still
+        // processed": it takes nothing else down with it.
+        assert_eq!(
+            parse(b"7501;state=working:oops:=x:state=bad value"),
+            reported(ProgramStatus::Working)
+        );
+    }
+
+    #[test]
+    fn a_query_is_read_as_nothing_and_answered_with_nothing() {
+        // `parse` returns a `ShellSignal`, which is not a `TerminalQuery`, so no
+        // path from here writes to the program. The reply a supporting terminal
+        // would send carries no state and is nothing either when echoed back.
+        assert_eq!(parse(b"7501;?"), None);
+        assert_eq!(
+            parse(b"7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_report_for_a_child_record_never_touches_the_root() {
+        assert_eq!(parse(b"7501;state=blocked:id=eu-west"), None);
+        assert_eq!(parse(b"7501;state=clear:id=us-east"), None);
+        // A malformed id must not fall back to the root record, where a `clear`
+        // would remove everything.
+        assert_eq!(parse(b"7501;state=clear:id=a b"), None);
+        assert_eq!(parse(b"7501;state=working:id="), None);
+    }
+
+    #[test]
+    fn a_report_that_breaks_a_limit_or_carries_bad_text_is_discarded_whole() {
+        let engine = base64::engine::general_purpose::STANDARD;
+        let msg = |text: &[u8]| format!("7501;state=working:msg={}", engine.encode(text));
+
+        assert_eq!(
+            parse(msg(b"Installing updates").as_bytes()),
+            reported(ProgramStatus::Working)
+        );
+        // 2048 decoded bytes is the limit, and it is 2732 encoded.
+        assert_eq!(
+            parse(msg(&[b'a'; 2048]).as_bytes()),
+            reported(ProgramStatus::Working)
+        );
+        assert_eq!(parse(msg(&[b'a'; 2049]).as_bytes()), None);
+        // Control characters, the C1 range included, and text that is not UTF-8.
+        assert_eq!(parse(msg(b"two\nlines").as_bytes()), None);
+        assert_eq!(parse(msg(b"tab\there").as_bytes()), None);
+        assert_eq!(parse(msg("c1\u{85}".as_bytes()).as_bytes()), None);
+        assert_eq!(parse(msg(b"\xff\xfe").as_bytes()), None);
+        // Base64 that does not decode.
+        assert_eq!(parse(b"7501;state=working:msg=a"), None);
+
+        let title = |n: usize| format!("7501;state=done:title={}", engine.encode(vec![b't'; n]));
+        assert_eq!(parse(title(192).as_bytes()), reported(ProgramStatus::Done));
+        assert_eq!(parse(title(193).as_bytes()), None);
+
+        // A key over 16 bytes, an app over 32, and a value over its limit that a
+        // later pair replaces: "Check every pair".
+        assert_eq!(parse(b"7501;state=idle:abcdefghijklmnopq=1"), None);
+        assert_eq!(
+            parse(b"7501;state=idle:abcdefghijklmnop=1"),
+            reported(ProgramStatus::Idle)
+        );
+        let app = |n: usize| format!("7501;state=idle:app={}", "a".repeat(n));
+        assert_eq!(parse(app(32).as_bytes()), reported(ProgramStatus::Idle));
+        assert_eq!(parse(app(33).as_bytes()), None);
+        assert_eq!(parse(format!("{}:app=ok", app(33)).as_bytes()), None);
+
+        // The whole sequence, at this build's bound on the body.
+        let padded = |len: usize| {
+            let head = "7501;state=idle";
+            let mut body = String::from(head);
+            while body.len() < "7501;".len() + len {
+                let room = "7501;".len() + len - body.len();
+                // Unknown keys with values short enough to break no other limit.
+                body.push_str(&format!(
+                    ":k={}",
+                    "v".repeat(room.saturating_sub(3).min(900))
+                ));
+            }
+            body.truncate("7501;".len() + len);
+            body
+        };
+        assert_eq!(
+            parse(padded(PROGRAM_STATUS_MAX_BODY).as_bytes()),
+            reported(ProgramStatus::Idle)
+        );
+        assert_eq!(parse(padded(PROGRAM_STATUS_MAX_BODY + 1).as_bytes()), None);
+    }
+
+    #[test]
+    fn no_payload_produces_a_state_the_payload_did_not_spell() {
+        // SC-002 over near-misses of every spelling: each is refused, or is
+        // exactly a state whose spelling it is.
+        let spelled = |candidate: &str| {
+            EVERY_STATUS
+                .iter()
+                .find(|(spelling, _)| *spelling == candidate)
+                .map(|(_, status)| *status)
+        };
+        let mut candidates: Vec<String> = Vec::new();
+        for (spelling, _) in EVERY_STATUS.iter().chain(&[("clear", ProgramStatus::Idle)]) {
+            candidates.push(spelling.to_string());
+            candidates.push(spelling.to_uppercase());
+            candidates.push(format!("{spelling}{spelling}"));
+            candidates.push(format!("{spelling}s"));
+            candidates.push(format!("x{spelling}"));
+            for cut in 0..spelling.len() {
+                candidates.push(spelling[..cut].to_string());
+                let mut changed = spelling.as_bytes().to_vec();
+                changed[cut] = changed[cut].wrapping_add(1);
+                candidates.push(String::from_utf8(changed).expect("ascii stays ascii"));
+            }
+        }
+        for candidate in candidates {
+            let got = parse(format!("7501;state={candidate}").as_bytes());
+            match spelled(&candidate) {
+                Some(status) => assert_eq!(got, reported(status), "{candidate}"),
+                None if candidate == "clear" => {
+                    assert_eq!(got, Some(ShellSignal::ProgramStatus { status: None }))
+                }
+                None => assert_eq!(got, None, "{candidate} was read as a state"),
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_last_report_and_a_prompt_after_it_are_left_to_announce() {
+        let report = |status| ShellSignal::ProgramStatus { status };
+        let working = report(Some(ProgramStatus::Working));
+        let blocked = report(Some(ProgramStatus::Blocked));
+        let prompt = ShellSignal::PromptStart;
+
+        assert_eq!(program_status_changes(&[]), vec![]);
+        assert_eq!(
+            program_status_changes(&[working.clone(), ShellSignal::PromptEnd, blocked.clone()]),
+            vec![ProgramStatusChange::Reported {
+                status: ProgramStatus::Blocked
+            }]
+        );
+        assert_eq!(
+            program_status_changes(&[blocked.clone(), report(None)]),
+            vec![ProgramStatusChange::Withdrawn]
+        );
+        // A killed program never says it stopped; the prompt that follows does.
+        assert_eq!(
+            program_status_changes(&[blocked, prompt.clone(), prompt.clone()]),
+            vec![
+                ProgramStatusChange::Reported {
+                    status: ProgramStatus::Blocked
+                },
+                ProgramStatusChange::PromptStarted
+            ]
+        );
+        // A prompt before the report is superseded with everything else before it.
+        assert_eq!(
+            program_status_changes(&[prompt.clone(), working]),
+            vec![ProgramStatusChange::Reported {
+                status: ProgramStatus::Working
+            }]
+        );
+        assert_eq!(
+            program_status_changes(&[prompt]),
+            vec![ProgramStatusChange::PromptStarted]
+        );
     }
 
     fn titled(title: &str, body: &str) -> Option<ShellSignal> {

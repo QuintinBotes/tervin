@@ -75,7 +75,7 @@ import { createPortal } from "react-dom";
 import { nextMarkLine } from "../lib/blocknav";
 import { writeClipboard } from "../lib/clipboard";
 import { registerFileDropTarget, shellLineForPaths } from "../lib/filedrop";
-import { t } from "../lib/strings";
+import { programStatusLabel, t } from "../lib/strings";
 import { formatChord } from "../lib/keymap";
 import { stickyCommandFor } from "../lib/sticky";
 import { describeBehind, linesBehind } from "../lib/viewport";
@@ -3149,6 +3149,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
   const setPaneCwd = useWorkspace((s) => s.setPaneCwd);
   const setPaneTitle = useWorkspace((s) => s.setPaneTitle);
   const setPaneProgress = useWorkspace((s) => s.setPaneProgress);
+  const applyProgramStatusChange = useWorkspace((s) => s.applyProgramStatusChange);
   const noteLogLine = useWorkspace((s) => s.noteLogLine);
   const noteBlockStarted = useWorkspace((s) => s.noteBlockStarted);
   const clearRunningBlocks = useWorkspace((s) => s.clearRunningBlocks);
@@ -4651,6 +4652,16 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       setPaneProgress(paneId, payload.progress.state === "clear" ? null : payload.progress);
     });
 
+    // The program in this pane stating its own status, through OSC 7501. Here for the
+    // reason the progress listener is: this component holds both pane ids.
+    const programStatusUnlisten = api.on<api.PaneProgramStatusEvent>(
+      "pane://program-status",
+      (payload) => {
+        if (payload.paneId !== handles.backendPaneId) return;
+        applyProgramStatusChange(paneId, payload.change);
+      },
+    );
+
     /**
      * How long a stored command waits for a prompt to be typed at.
      *
@@ -5208,6 +5219,7 @@ export function TerminalPane({ paneId, active, onFocus }: Props) {
       void integrationUnlisten.then((un) => un());
       void titleUnlisten.then((un) => un());
       void progressUnlisten.then((un) => un());
+      void programStatusUnlisten.then((un) => un());
       // Synchronous, unlike the IPC subscriptions around it: a parser handler belongs to
       // the terminal, and a pane being moved keeps its terminal. Disposing it here is
       // what stops a re-mount from stacking a second handler on the same instance.
@@ -5901,6 +5913,7 @@ function PaneHead({
   // the two look alike, so the `~` folding below is refused for these.
   const remote = useWorkspace((s) => s.panes[paneId]?.remote ?? false);
   const home = useWorkspace((s) => s.environment?.home ?? null);
+  const programStatus = useWorkspace((s) => s.panes[paneId]?.programStatus?.state);
   // The program this pane was opened to run, or the shell the environment reported.
   // `Shell::from_env` answers null for anything outside zsh/bash/fish/pwsh/nu — an unset
   // `$SHELL` and a `ksh` login both land there — so the last arm is a neutral noun rather
@@ -6198,6 +6211,21 @@ function PaneHead({
           }}
         >
           focused
+        </span>
+      )}
+      {/*
+        What the program in this pane says about itself (OSC 7501), in its own words and
+        marked as its own. A glyph and a word, never a colour alone, and no motion: Tervin
+        cannot see whether the claim is true, so it draws nothing that vouches for it.
+      */}
+      {programStatus && (
+        <span
+          data-testid="pane-head-status"
+          data-program-status={programStatus}
+          className="truncate"
+          style={{ flex: "0 1 auto", minWidth: 0 }}
+        >
+          {programStatusLabel(programStatus)}
         </span>
       )}
       <span style={{ flex: 1, minWidth: "var(--sp-2)" }} />
