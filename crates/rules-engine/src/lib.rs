@@ -40,7 +40,8 @@ pub mod policy;
 
 pub use blast::{blast_radius, BlastRadius, Ground, NamedPath, Reach, Widening};
 pub use classify::{
-    classify, inspect, split_segments, Argument, ArgumentRole, LineParse, ParsedCommand, Segment,
+    classify, classify_subject, inspect, split_segments, Argument, ArgumentRole, LineParse,
+    ParsedCommand, Segment, Subject,
 };
 pub use explain::explain;
 pub use policy::{

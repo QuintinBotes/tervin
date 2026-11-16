@@ -1,0 +1,47 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace whose Rules engine answers the permission requests coding agents
+send). Change no file. Read CLAUDE.md first, then docs/ARCHITECTURE.md's agent-adapter sections,
+then specs/003-muse-runtime/: spec.md, plan.md (its "Re-plan, 2026-11-16" section holds where the
+two disagree), tasks.md, research.md and review-gate.md. The subject is spec 003, the Muse Code
+runtime adapter. Muse Code 1.4.20 is installed; research.md records verbatim what it printed and
+the bytes it sent over a real pipe. Do not run muse.
+
+Answer each question with what you found, citing file:line, and say plainly when something cannot
+be settled from the text.
+
+1. The code already built: crates/agent-runtime/src/muse/mod.rs and protocol.rs.
+   a. Is every spawn there given MUSE_NO_AUTO_UPDATE=1, and can any path reach the launcher's
+      update check (research R1) without it?
+   b. Does discovery ever say "not installed" when the login shell did not answer? Does it take a
+      binary for Muse Code on anything but its own --version line?
+   c. Is any capability in muse::capabilities() stated more strongly than research.md's
+      observations support? Nothing has been observed in a Muse session.
+   d. Do the parsers keep an absent member absent (sandboxUnavailableReason, cost, variants), and
+      is anything parsed from a shape the recorded bytes did not show without the test saying so?
+2. The approval answer (review-gate item a, tasks T015 and T016, not built). Against the schema
+   facts in research.md R5: can any code path the plan describes send approvedForSession,
+   approvedPolicyAmendment or allowAll, or treat -32051, -32054, -32058 or -32059 as consent? The
+   choice set and the decision vocabulary are both open; is choosing by `decision` and `scope`
+   rather than by choice id sound when a host adds a value?
+3. Answering::HumanOnce versus Policy for a Muse request (plan Q2). Under promptUnmatched, Muse's
+   own saved rules and possibly its approval judge (plan point 15) have already passed what they
+   cover. Which value matches the Codex case in docs/ARCHITECTURE.md, and what would Policy allow
+   that HumanOnce does not?
+4. The ActionKind mapping (item c, T017): fileAccess with a write access as a file write, network
+   as a network request, shell through the existing "shell" entry, everything else, including the
+   new computerUseTakeover, as a tool call under its own name. Is any kind rated lower than it
+   should be?
+5. The refused modes (item d, T018) and the ACP route (item k, plan Q5, T044). Muse also serves
+   ACP v1 (research R4), and Tervin's ACP adapter withholds only modes named "bypass…". Is the
+   plan's order sound: MSP first, and the ACP row only after an observed ACP session asks, with
+   Muse's all-allowing mode withheld? Is there a reason to prefer the ACP row first?
+6. The parked request at quit (item f, plan Q1) and the two IPC commands (items g and h,
+   thread_answer_question and muse_workspace_trust): does the design let anything other than a
+   person's press answer a question or grant trust, and does a changed byte withdraw trust?
+7. Item i: does discovery's planned model/list read (T023, initialize and model/list on
+   `muse serve --provider echo`, no session) send anything off the machine, write a session log,
+   or start anything from the person's configuration?
+
+Report: findings P1 to P3, each with file:line and a concrete case, then GO or NO-GO for the built
+code, for the approval design (questions 2 to 4), for the mode and route decisions (question 5),
+and for the IPC design (question 6).

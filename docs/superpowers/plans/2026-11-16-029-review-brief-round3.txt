@@ -1,0 +1,91 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its first rule is that it never claims a capability it does not have:
+a gate it cannot enforce is drawn as observed, never as a gate, and it never answers `allow` through
+a Claude Code hook. Read CLAUDE.md first, then docs/AGENTS.md "How long an agent waits for you" and
+"What the hook gate cannot do".
+
+This is round 3 of a design and correctness review of specification 029, host hooks, before any of
+the code it describes is written. Round 1 is recorded in specs/029-host-hooks/review-round1.md
+(against 2a9c474) and round 2 in specs/029-host-hooks/review-round2.md (against 6a1c5d0): D1, D5
+and D9 GO; D2 and D4 GO with changes; D3 and D7 NO-GO.
+
+What was deferred, and is not under review in this round. The coordinating session, which holds this
+repository's architecture decisions, took the alternatives each round's closing paragraph offered.
+After round 1, these left 029 for a new follow-up specification:
+
+  1. The PermissionRequest failure veto (`onFailure: "block"` on that handler), round 1 finding 3.
+  2. US3, deferring a tool call to the host (D6), round 1 findings 1 and 2.
+  3. D8, Codex hooks, round 1 findings 9 and 10, and with it US6, Tervin's own Muse hook.
+
+After round 2, these left as well:
+
+  4. Any PermissionRequest veto, including a refusal on a deny rule (`permission_deny`), with
+     `deny_rule_for`, `standing_deny`, the action renderer shared with `TervinArbiter::decide`, and
+     the choice of which route writes the refusal record: round 2 finding 1.
+  5. D7 whole: the refused-call set, echo reconciliation, overrule detection and the corrected gate
+     sentence: round 2 findings 2 to 4.
+  6. D7's arbitration authority (`ArbiterDecision::Deny.authority`, `TervinPolicy` against `Tervin`):
+     round 2 faulted it only for the missing rule name (finding 7), and no remaining decision reads it.
+  7. US4's Ledger half (T044 to T046, SC-007, owner question Q2), because its row records the
+     overruled refusal that D7 would have detected.
+
+Do not review the deferred items. Do say if any remaining decision still depends on one of them, or
+if anything in the specification still claims one.
+
+What changed since round 2, and what is under review. The PermissionRequest hook is now
+observational: after validation the server adds the event to its fired set and replies
+`no_objection` at once, every time; it never asks the arbiter, reads a rule, opens a hold, writes an
+audit or Ledger row, or emits a `permission.*` event, and `can_use_tool` answers the call as it does
+today. PreToolUse keeps Tervin's deny, never `allow` and never `defer`. As a consequence D1's closed
+set is `no_objection`, `deny { reason }` and `protocol_error { reason }`, and the client prints no
+stdout on any event. D2's panel reads "fired" from the server's validated fired set, carried in
+`SessionMetadata.tervin_hook_events`, never from `HookRun.is_tervin`. D4's evidence sentence now says
+which events R13 saw fire, and T001b runs Tervin's own generated settings file before any claim that
+the registration works. D5 records the existing exclusion of detached subagents from parent-tool
+completion. D9 is unchanged.
+
+The plan is specs/029-host-hooks/review-gate.md: "Decisions by the coordinating session after round
+2", the decisions as amended (D1, D2, D3 rewritten, D4, D5, D9; D7 is one paragraph saying what 029
+leaves as it is), "Deferred to a follow-up spec", "Round 2 findings and answers", and six questions
+for this round. The one matrix of events, versions and replies is
+specs/029-host-hooks/contracts/hook-replies.md; the wire is contracts/hook-socket.md and
+contracts/claude-settings.md; the in-memory shapes are data-model.md (E2, E4, E9). The changes since
+round 2 are `git diff 6f04dad -- specs/029-host-hooks`. The evidence is research.md section R13.
+
+Read the code the plan changes:
+  crates/agent-runtime/src/claude/hooks.rs        serve_one, ArbiterHandler, HookGate, run_hook_client
+  crates/agent-runtime/src/claude/mod.rs          session_metadata(), permissions(), gate_events,
+                                                  handle_inbound_control
+  crates/agent-runtime/src/claude/normalize.rs    ingest_hook_response, task_started,
+                                                  task_notification, the tool_result arm
+  crates/agent-runtime/src/runtime.rs             SessionMetadata, HookRun, PermissionArbiter
+  ui/src/components/ThreadPanel.tsx               HookRuns
+
+For each remaining decision, D1, D2, the observational D3, D4, D5 and D9, answer GO, GO with
+changes, or NO-GO, and say why in terms of the code and the matrix:
+
+1. Can any path in the plan make the hook client print anything on stdout, print `allow`, `ask` or
+   `defer`, print before its check, or give an exit code that keeps a Stop or a SubagentStop working?
+2. Can any path make the PermissionRequest hook refuse or allow, reach the arbiter or a rule, open a
+   hold, write an audit or Ledger row, or emit a permission event? Can any remaining path leave a
+   `can_use_tool` approval answering a call that a hook already decided?
+3. Can the panel draw an event "fired" when no valid payload for it reached the server, or
+   "registered, not consulted yet" after one did?
+4. Is every capability, note or sentence the plan would change true below 2.1.295, between 2.1.295
+   and 2.1.325, and from 2.1.325, and on the three events where the runtime ignores `onFailure`?
+   With D7 deferred, does any remaining decision make the tree's current sentences about a refusal
+   less true than they are today?
+5. For round 2's findings in scope: 1 (P2), 5 and 6 (P3), answer CLOSED or OPEN. Findings 2, 3, 4
+   and 7, and round 1 finding 8, are deferred with D7.
+6. Answer the six questions at the end of review-gate.md, Q1 to Q6.
+
+Severity: a new P1 or P2 needs a concrete input, that is the payload, stream line or sequence of
+events, and what Tervin would then print, record or claim. Anything without one is P3, however it is
+worded. The owner's open decisions (Q1 and Q7 worktrees, Q2 the Ledger, Q5 built-in plugins) keep
+their stated boundaries and are not findings.
+
+Report: one line per decision with its verdict; each round 2 finding in scope CLOSED or OPEN; each
+new finding with its severity, file:line where it is in code or the decision and sentence where it
+is in the plan, and its input; then GO or NO-GO for starting the code of the remaining decisions,
+and for a NO-GO exactly what must change in the plan first.

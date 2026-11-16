@@ -1,0 +1,54 @@
+You are reviewing, read-only, a code change in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its first rule is that it never claims a capability it does not have:
+what it cannot enforce is drawn as observed, and a shape nobody has read is kept as
+`runtime.unclassified` with its body rather than guessed. Read CLAUDE.md first.
+
+This is round 2 of the design and correctness review of the code that finishes specification 027, the
+Codex app-server adapter. Round 1 is recorded in specs/027-codex-app-server/code-review-round1.md: a
+NO-GO on three P2s, each with a concrete input. The change under review is `git diff 399bbf0..HEAD`:
+one commit per finding, each with a regression test built from round 1's own input, and this brief.
+The schema it was built against was generated from codex-cli 0.169.0 (research.md R12).
+
+The code under review:
+  crates/agent-runtime/src/codex/runtime.rs      `start` resolves the launch directory once
+                                                 (`absolute_cwd`); both transports take that value
+  crates/agent-runtime/src/codex/app_server.rs   the session's model on `model/rerouted`
+  crates/agent-runtime/src/codex/normalize.rs    `reroute`, shared by the model and the timeline;
+                                                 how an `execve` auto-review action is described
+  crates/agent-runtime/tests/codex_app_server.rs the tests, against a scripted peer over a real pipe
+
+For each of round 1's findings, answer CLOSED or OPEN, with the reason:
+
+1. Relative cwd. Tervin's cwd is `/w`, the launch cwd is `"repo"`, `thread/read` returns
+   `thread.cwd: "/w/repo"`, and `/w/repo/repo` exists. Is one absolute directory now used for the
+   child's working directory, for the `thread/read` comparison, and in `thread/start`,
+   `thread/resume` and `thread/fork`? Can any request still carry a relative `cwd`? Consider a launch
+   cwd of `""`, `.`, one containing `..`, one reached through a symlink, and an absolute one with a
+   trailing slash, which existing tests pass. Does the `codex exec` fallback path see the same value?
+   The test `a_relative_launch_directory_reaches_codex_as_one_absolute_directory` changes the
+   process's directory, so it re-runs itself in a copy of the test binary that runs only that test:
+   is that sound, and can the outer test pass without the inner one having run?
+
+2. Reroute validation. After opening `thr_1`, these `model/rerouted` params arrive in order:
+     {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-big","toModel":"gpt-small","reason":"highRiskCyberActivity"}
+     {"threadId":"thr_1","turnId":"t1","fromModel":"gpt-small","toModel":"","reason":"highRiskCyberActivity"}
+   and, separately, one with `toModel` and no `fromModel`. Do the session's model and the timeline now
+   read the notice through the same validation, so neither changes on a notice the other keeps as
+   `runtime.unclassified`? Is the previous model kept, and is the body kept whole?
+
+3. The program an execve auto-review runs. For
+     {"threadId":"thr_1","turnId":"t1","reviewId":"r1","targetItemId":"c1","startedAtMs":1,"completedAtMs":2,"decisionSource":"agent","review":{"status":"approved"},"action":{"type":"execve","program":"/bin/rm","argv":["echo","-rf","/w/out"],"cwd":"/w","source":"shell"}}
+   does the drawn action name `/bin/rm`, with the argv kept distinct from it, so it cannot read as
+   `echo -rf /w/out`? Consider a program with spaces or quotes, a blank program, a missing or empty
+   argv, and a summary clipped at 120 characters.
+
+Then: did the three commits introduce a new defect, change a behaviour the earlier tests held without
+saying so, or leave a document describing the old behaviour?
+
+Severity: a new P1 or P2 needs a concrete input (a JSON-RPC message sequence, a path pair, or a
+working directory and launch cwd) and what Tervin would then do or claim. Anything without one is P3.
+
+Report: CLOSED or OPEN for each of the three findings; then each new finding with severity,
+file:line and its input; then GO or NO-GO for merging, and for a NO-GO exactly what must change
+first.

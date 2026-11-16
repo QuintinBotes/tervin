@@ -12,6 +12,7 @@ generate-json-schema` output.
 | `initialize` | spawn | `{clientInfo: {name: "tervin", title: "Tervin", version: <CARGO_PKG_VERSION>}, capabilities: {}}` |
 | `initialized` (notification) | after `initialize` answers | `{}` |
 | `thread/start` | launch | `{cwd, model?, approvalPolicy: "on-request", approvalsReviewer: "user", sandbox, serviceName: "tervin", config: {model_reasoning_effort?}}` |
+| `thread/read` | `resume()`, first, for the thread's recorded `thread.cwd` | `{threadId, includeTurns: false}`; an error fails the launch with Codex's words |
 | `thread/resume` | `resume()` into the same cwd | `{threadId, cwd, approvalPolicy: "on-request", approvalsReviewer: "user", sandbox}` |
 | `thread/fork` | `resume()` into a different cwd | `{threadId, cwd, approvalPolicy: "on-request", approvalsReviewer: "user", sandbox}` |
 | `turn/start` | prompt with no active turn | `{threadId, input: [{type: "text", text}], effort?, sandboxPolicy?}` (`sandboxPolicy` only after `set_permission_mode`) |
@@ -48,7 +49,7 @@ Never answered: `acceptForSession`, `acceptWithExecpolicyAmendment`,
 
 ## Depends on (asserted by the schema test)
 
-Methods: `initialize`, `thread/start`, `thread/resume`, `thread/fork`, `turn/start`, `turn/steer`,
+Methods: `initialize`, `thread/start`, `thread/read`, `thread/resume`, `thread/fork`, `turn/start`, `turn/steer`,
 `turn/interrupt`, `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`,
 `item/permissions/requestApproval`, `serverRequest/resolved`, `thread/status/changed`,
 `turn/completed`, `item/started`, `item/completed`, `item/commandExecution/outputDelta`,

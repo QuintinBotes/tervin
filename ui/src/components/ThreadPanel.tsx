@@ -42,7 +42,7 @@ import { t } from "../lib/strings";
 import { profileRows, shadowedProfileNote } from "../lib/profiles";
 import { PathComplete } from "./PathComplete";
 import { Shortcut } from "./Shortcut";
-import { writeToPane } from "./TerminalPane";
+import { paneWriteRefusal, writeToPane } from "./TerminalPane";
 
 /**
  * Where the composer's next send goes. Two values and no third: an "auto" arm would be
@@ -606,12 +606,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
       s.pushNotice(
         wrote === null
           ? t("thread.fill.noPane")
-          : wrote === "notOneLine"
-            ? // Names both ways out without assuming the text is a command that could be
-              // split. It routinely is not: a prepared briefing lands in this same
-              // composer, and "send it one line at a time" is advice nobody can act on.
-              t("thread.fill.multiline")
-            : t("thread.fill.noShell"),
+          : // `multiline` names both ways out without assuming the text is a command that
+            // could be split. It routinely is not: a prepared briefing lands in this same
+            // composer, and "send it one line at a time" is advice nobody can act on.
+            paneWriteRefusal(wrote, t("thread.fill.noShell"), t("thread.fill.multiline")),
       );
       return;
     }
@@ -1097,7 +1095,10 @@ export function ThreadPanel({ zone = "all" }: { zone?: ThreadZone }) {
             <SubagentLine key={String(progress.tool_use_id ?? i)} progress={progress} />
           ))}
           {liveReasoning && <ReasoningLine progress={liveReasoning} />}
-          <HookRuns runs={thread.info?.metadata?.hook_runs ?? []} />
+          <HookRuns
+            runs={thread.info?.metadata?.hook_runs ?? []}
+            events={thread.info?.metadata?.tervin_hook_events ?? []}
+          />
           <RuntimeDiagnostics diagnostics={diagnostics} />
         </div>
       )}
@@ -2926,9 +2927,15 @@ function groupFailures(runs: api.HookRun[]): { run: api.HookRun; count: number }
   return out;
 }
 
-function HookRuns({ runs }: { runs: api.HookRun[] }) {
+function HookRuns({
+  runs,
+  events,
+}: {
+  runs: api.HookRun[];
+  events: api.TervinHookEvent[];
+}) {
   const theirs = runs.filter((r) => !r.is_tervin);
-  if (theirs.length === 0) return null;
+  if (theirs.length === 0 && events.length === 0) return null;
 
   const failed = theirs.filter((r) => r.exit_code !== 0 && r.exit_code !== 2);
   const blocked = theirs.filter((r) => r.exit_code === 2);
@@ -2936,6 +2943,24 @@ function HookRuns({ runs }: { runs: api.HookRun[] }) {
 
   return (
     <div className="meta col" style={{ gap: "var(--sp-0)", marginTop: "var(--sp-1)" }}>
+      {/* Tervin's own registrations, one row per event this launch registered. "fired" is
+          the server's fired set and nothing else: a Tervin run that answered with silence
+          carries no marker among the runs below, so reading them would draw an event Tervin
+          was consulted on as one it never was. */}
+      {events.length > 0 && <div className="tone-muted">{t("thread.hook.events")}</div>}
+      {events.map((e) => (
+        <div
+          key={e.event}
+          className="row"
+          style={{ gap: "var(--sp-2)" }}
+          data-testid="thread-hook-event"
+        >
+          <span className="mono">{e.event}</span>
+          <span className={e.fired ? undefined : "tone-muted"}>
+            {t(e.fired ? "thread.hook.event.fired" : "thread.hook.event.registered")}
+          </span>
+        </div>
+      ))}
       {/* Grouped, not listed. One broken hook fires per tool call, so an hour of
           work produced 59 byte-identical lines and a panel nobody could read. The
           same reasoning the working hooks already got: the count is the

@@ -2,7 +2,7 @@
 
 **Feature Branch**: `039-program-status`
 **Created**: 2026-11-14 (written against `c1a352a`)
-**Status**: Built 2026-11-15 from `plan.md` and `tasks.md`, not committed and not run in the real application (T046). The grammar is in `research.md`, read from the specification on 2026-11-15. The foot of this file says what is not claimed.
+**Status**: Built 2026-11-15 from `plan.md` and `tasks.md`, committed as `c474b93`, and run in the real application on 2026-11-16 (T046, `tests/e2e/program-status.e2e.ts`). The grammar is in `research.md`, read from the specification on 2026-11-15. The foot of this file says what is not claimed.
 **Input**: Owner, 2026-11-14: every unbuilt feature captured as a spec. `docs/superpowers/plans/2026-11-14-road-to-standard.md`, gap 10: "Program status from the terminal itself (OSC 7501)", shipped by kitty 0.50.0 and parsed by libghostty 1.4.0.
 
 ## Context
@@ -112,7 +112,9 @@
 ## What is not claimed (2026-11-15)
 
 - No program on this machine is known to emit OSC 7501. Every test printed the sequence itself, and "observed from a real program" is unmade.
-- Nothing here was run in the real application or seen on a screen (T046). The host's `emit` of `pane://program-status` has no test of its own.
+- Run in the real application on 2026-11-16 (T046): `tests/e2e/program-status.e2e.ts` drives the e2e build with a real zsh and vim and crosses the host's `emit` of `pane://program-status`, which still has no unit test of its own. What it did not reach: the daemon (no `tervin` is on this machine's PATH), `ssh` (no `sshd` listens here), and a key pressed through macOS (the chords are dispatched in the page).
+- The ring of US3 AS1 is set and does not paint: a photograph on 2026-11-16 showed none, because the pane's positioned, opaque `.terminal-surface` is painted over the pane's inset outline. The tab's `[>]` mark and sentence do paint. Spec 036's drawing; recorded in `docs/superpowers/TODO.md`.
+- On the pane head of a half-width pane in a 1440px window, the label is elided (`[>] b…`), so the provenance words are whole on the tab and in the spoken name and not on the head.
 - The two sources read, the specification and Ghostty's parser, were found to agree; `research.md` T002 lists the three points the second one settles.
 - The feature-detection query is not answered, so a program that asks first and waits will report nothing to Tervin.
 - A report addressed to a child record (`id=`) is refused whole. `msg`, `title`, `kind`, `progress` and `app` are not drawn.

@@ -42,7 +42,7 @@ import { registerFileDropTarget, shellLineForPaths } from "../../lib/filedrop";
 import { isSubmit } from "../../lib/editing";
 import { deckGroup, inFlight, threadStatus } from "../../lib/threadstate";
 import { t } from "../../lib/strings";
-import { writeToPane } from "../../components/TerminalPane";
+import { paneWriteRefusal, writeToPane } from "../../components/TerminalPane";
 import { profileRows, shadowedProfileNote } from "../../lib/profiles";
 import { ROLE_ICONS, type Role } from "../../design/glow/icons";
 import type { SelectGroup } from "../../design/glow/Select";
@@ -676,9 +676,7 @@ export function useComposer() {
       s.pushNotice(
         wrote === null
           ? t("thread.fill.noPane")
-          : wrote === "notOneLine"
-            ? t("thread.fill.multiline")
-            : t("thread.fill.noShell"),
+          : paneWriteRefusal(wrote, t("thread.fill.noShell"), t("thread.fill.multiline")),
       );
       return;
     }

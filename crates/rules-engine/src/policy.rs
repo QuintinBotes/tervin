@@ -532,6 +532,38 @@ impl RulesEngine {
         ctx: &ActionContext,
         answering: tervin_core::Answering,
     ) -> Decision {
+        self.decide(action, kind, ctx, answering, || {
+            crate::classify::classify(action, &ctx.cwd)
+        })
+    }
+
+    /// [`Self::evaluate_with`] for a request that is not a command line (spec 003 FR-012).
+    ///
+    /// Every step is the same but the fifth, which rates `subject` from its kind with
+    /// [`crate::classify::classify_subject`] instead of reading `action` as a shell line.
+    /// Deny and ask rules still match the rendered `action`, and the audit still carries it.
+    pub fn evaluate_subject(
+        &self,
+        action: &str,
+        kind: ActionKind,
+        subject: &crate::classify::Subject<'_>,
+        ctx: &ActionContext,
+        answering: tervin_core::Answering,
+    ) -> Decision {
+        self.decide(action, kind, ctx, answering, || {
+            crate::classify::classify_subject(subject, &ctx.ground)
+        })
+    }
+
+    /// The one body both entry points share; `rate` is step 5.
+    fn decide(
+        &self,
+        action: &str,
+        kind: ActionKind,
+        ctx: &ActionContext,
+        answering: tervin_core::Answering,
+        rate: impl FnOnce() -> tervin_core::RiskAssessment,
+    ) -> Decision {
         let human_once = answering == tervin_core::Answering::HumanOnce;
         // 1. Denials win outright, before anything can grant an exception.
         let rules = self.rules.read();
@@ -584,7 +616,7 @@ impl RulesEngine {
         // that read a whole pipeline: a check applied here instead would be a rule the
         // surfaces that call `classify` directly — the strip above a prompt — cannot see,
         // and the strip would report `curl … | sh` as two ordinary commands.
-        let mut risk = crate::classify::classify(action, &ctx.cwd);
+        let mut risk = rate();
         // Tervin's gate is only real when Tervin is the one executing.
         risk.enforceable = ctx.enforceable;
 

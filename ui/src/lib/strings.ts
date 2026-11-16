@@ -134,6 +134,12 @@ export const STRINGS = {
     "The focused pane has no shell this window can reach, so nothing was sent.",
   "app.notice.notOneLine":
     "The command is more than one line, and a pane runs every line a line break ends, so nothing was typed and nothing ran.",
+  "app.notice.controlCharacter":
+    "The text holds a control character, which a shell reads as a key press and some of which run the line, so nothing was typed and nothing ran.",
+  "app.notice.dropNoShell":
+    "The pane the files were dropped on has no shell this window can reach, so nothing was typed.",
+  "app.notice.storedCommandNoShell":
+    "The pane this command was restored into has no shell this window can reach, so it was not typed.",
   "app.notice.noThreadToInterrupt": "No Thread is selected, so there is no turn to interrupt.",
   "app.notice.noPaneToClear": "No pane is focused, so there is no terminal to clear.",
   "app.notice.noPaneWaiting": "No other pane is waiting on you.",
@@ -1075,7 +1081,12 @@ export const STRINGS = {
   "thread.hook.failed": "failed (exit {code})",
   "thread.hook.failedWith": "failed (exit {code}): {message}",
   "thread.hook.times": "{n} times",
-  "thread.hook.ran": "{n} of your hooks ran",
+  // Neutral on purpose: a Tervin hook that answered with silence carries no marker, so
+  // these runs can be Tervin's as well as the user's (review round 3, finding 1).
+  "thread.hook.ran": "{n, plural, one {# hook run completed} other {# hook runs completed}}",
+  "thread.hook.events": "Tervin's hook",
+  "thread.hook.event.fired": "fired",
+  "thread.hook.event.registered": "registered, not consulted yet",
   "thread.hook.blocked": "{n} blocked an action",
 
   "thread.diagnostics.undrawn":
@@ -2162,6 +2173,9 @@ export const UNSHORTENABLE: ReadonlySet<StringKey> = new Set<StringKey>([
   "app.notice.noPaneForText",
   "app.notice.noShellForText",
   "app.notice.notOneLine",
+  "app.notice.controlCharacter",
+  "app.notice.dropNoShell",
+  "app.notice.storedCommandNoShell",
   "app.notice.noThreadToInterrupt",
   "app.notice.noPaneToClear",
   "app.notice.noPaneToSelect",

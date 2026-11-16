@@ -2,7 +2,10 @@
 
 **Feature Branch**: `003-muse-runtime`
 **Created**: 2026-11-03 (rewritten 2026-11-03 against `4a5c3a9`)
-**Status**: Draft
+**Status**: Draft. Amended 2026-11-16 after review round 1 (`review-round1.md`): how a request
+that is not a shell command is rated (US2.7, FR-012), questions that time out (Edge Cases,
+FR-010), and when Muse's models are read (FR-005). Each amendment is a decision of the
+coordinating session; `review-gate.md` "Round 1 findings and answers" records them.
 **Input**: "Build for Claude, Codex and Muse so it works everywhere and Tervin is the main surface and terminal."
 
 ## Context
@@ -65,7 +68,10 @@ test shape of `crates/agent-runtime/tests/acp_session.rs:1-70`.
   "codex not found on PATH") is `Located`'s sentence for `muse`. The runtime line (D:433, computed
   at D:1499 "Runs on <runtime> at <path>") reads "Runs on Muse Code <version> at <resolved path>".
   Empty: `model/list` returned no rows, so the note slot (D:429 `mo.note`) reads "Muse reported no
-  models (catalogue: <source>)" and Launch stays enabled on the host's default model.
+  models (catalogue: <source>)" and Launch stays enabled on the host's default model. Not read:
+  nobody has pressed "Read Muse's models" since the app started (FR-005), so the note reads "Muse's
+  models have not been read; read them in Settings, or launch on Muse's default model", never
+  "reported no models", and Launch stays enabled.
 - Thread card and graph node, D:563-568: `name` "Muse Code"; `tag` derived by
   `ui/src/surfaces/terminal/useFleet.ts:62-66` ("MUS"); `rate` is tokens in the last turn with
   its interval named, never tok/s (ruling 6, R8).
@@ -79,7 +85,8 @@ test shape of `crates/agent-runtime/tests/acp_session.rs:1-70`.
 - A `userInput/request` is drawn nowhere in the design: composed from the inspector sheet, kind
   chip "Question" (D:373), the 2 to 3 options as the sheet's 30px actions (D:388-390). Design gap.
 - Settings → Model providers, D:1426-1431: the Muse row is spec 009's; this spec supplies its
-  `Discovery` (path, version, `Located` sentence).
+  `Discovery` (path, version, `Located` sentence) and one control, "Read Muse's models" (FR-005),
+  with its sentence beside it. Design gap: the row has no such control in the design.
 
 ## User Scenarios & Testing
 
@@ -154,19 +161,30 @@ with no saved rules and asserts a prompt arrives and the denied command left no 
 4. **Given** `approval/resolved` with `resolvedBy: policy` or `llmJudge`, **Then** the row reads
    "allowed by Muse's <policy|judge>, not by Tervin" with `DecisionAuthority::ProviderNative`.
 5. **Given** any launch, **Then** the mode is `promptUnmatched`; a profile or `.tervin/` file
-   naming `allowAll`, `onRequest` or `denyUnmatched` is refused with "Muse <mode> would let
-   stages run without asking Tervin".
+   naming another mode is refused with that mode's sentence, each true of what the mode does:
+   `allowAll` "Muse allowAll would run every stage without asking Tervin"; `onRequest` "Muse
+   onRequest would let its own pre-filter pass stages without asking Tervin"; `denyUnmatched`
+   "Muse denyUnmatched would refuse every stage no saved rule allows, without presenting it to
+   Tervin". (Round 1: `denyUnmatched` denies unmatched stages; it never lets them run.)
 6. **Given** a pending Muse approval when Tervin quits, **Then** Tervin decides nothing: stdin
-   closes, the approval stays parked in the durable session, the Ledger row reads "unanswered;
-   parked in Muse session <sessionId>, re-issued on resume", and `session/resume.pendingRequests`
-   puts it back on the sheet next time.
+   closes, the approval stays parked in the durable session, and the Ledger row reads "unanswered;
+   parked in Muse session <sessionId>". Muse's schema says `session/resume.pendingRequests`
+   re-issues it (research R5); no session has shown that yet, so the row does not promise it, and
+   T025 and T043 are where it is first seen.
+7. **Given** a request whose subject is not a shell command with a command line, **Then** it is
+   never classified as shell text: its rating comes from its kind, and its reason names the kind
+   (FR-012). `fileAccess` is Low only when `access` is exactly `read` and `path` places inside the
+   project; a write, any other access, an absent path or a path outside the project is at least
+   Moderate; `network` is at least Moderate; `computerUseTakeover` is High; every other kind,
+   unrecognised ones included, is High and kept under its own name. Under `HumanOnce` every one of
+   them, a Low read included, still waits for a person.
 
 ### User Story 3 - Models, efforts, cost and resume (Priority: P2)
 
 The launch modal offers Muse's models and each model's own efforts; the status bar shows the model
 the session reported; a Thread resumes with `session/resume`.
 
-**Independent Test**: in `muse_echo.rs`, `launch_options()` after `model/list` equals `models[]`
+**Independent Test**: in `muse_echo.rs`, `launch_options()` after `read_models()` equals `models[]`
 by `modelId` with `efforts` from `variants`; the group is labelled with `ModelListResult.source`
 when it is not `providerCatalog`; after `session/modelChanged`, `SessionMetadata.model` equals its
 `modelId`.
@@ -210,16 +228,38 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
    is a second consent, because the `.tervin/` digest covers only `.tervin/`'s members
    (`workspace_dir.rs:128-146`); a changed byte withdraws it as `Consent::Stale` does. Until then the panel
    reads "workspace untrusted: project skills, rules and hooks not loaded", which is what Muse
-   reports (`project-skills-untrusted`).
+   reports (`project-skills-untrusted`). Two limits, said on the trust sheet (round 1): trust is
+   per host process, so a changed byte withdraws it for the next launch, and whether a running
+   trusted host re-reads those files is not observed; and the digest covers the three named paths,
+   which Tervin has not shown are everything a trusted host loads.
 
 ### Edge Cases
 
 - `muse serve` exits mid-turn: `thread.failed {reason}` names the exit code by Muse's table (0
   drain, 1 unhandled, 2 usage, 3 configuration, 4 session lease held elsewhere, 5 SDK surface,
   other or signal = crash); `session/closed` is never sent on a crash, so none is waited for.
-- `userInput/request`: `userInput/engaged` is sent the moment the question is drawn when
-  `autoResolutionMs` is set, so it cannot settle `timedOut` unseen; answered with
-  `userInput/answer`; emitted as `question.asked`/`question.answered` (FR-010).
+- `userInput/request` is `question.asked`. When `autoResolutionMs` is set, Muse settles a prompt
+  nobody engaged with as `timedOut` after that many milliseconds per question (research R8).
+  Tervin sends `userInput/engaged` only when the window reports the question card drawn: mounted
+  in a window whose document is visible (`thread_question_seen`, FR-010). Delivery of the event is
+  not drawing, and the backend never engages on its own. Muse's schema describes `engaged` as "the
+  user started interacting"; Tervin sends it on display, which is the coordinating session's
+  reading (a person shown a question has started on it). Engagement is not an answer.
+- **A question can time out unseen.** One that arrives while no Tervin window is open, or whose
+  card has not been drawn (the Agents surface not open, its chunk still loading, the window
+  hidden), is not engaged, and Muse can settle it `timedOut` before anyone sees it. Tervin says so
+  in docs/AGENTS.md (T035) rather than implying every question reaches a person.
+- `userInput/settled`: `answered` with `decidedByCommandId` equal to the `commandId` of Tervin's own
+  `userInput/answer` is `question.answered`, and only that. Every other settlement, `timedOut`
+  included and any outcome Tervin does not know kept under its own name, is `question.closed
+  {question_id, outcome}`, drawn as "timed out, unanswered" for `timedOut` and "<outcome>,
+  unanswered" otherwise; its `answers` stay in `raw` and are never shown as the person's. A
+  timeout is never recorded as an answer or as consent, whether the window was open, closed or not
+  yet drawn. What Muse does after its own timeout is Muse's; Tervin records that nobody answered.
+- A press after the settlement sends nothing when Tervin has already seen `userInput/settled`; if
+  the two cross, Muse refuses it `-32056 userInputAlreadySettled`. Either way the card says "This
+  question timed out before it was answered; Muse did not receive your answer", and no
+  `question.answered` is emitted.
 - A `subagent` item is `subagent.progress`/`subagent.finished`, `childSessionId` kept in `raw`;
   its `usage` is never folded into the Thread's cost (the wire says so).
 - `--disable-sandbox`, `--disable-shell`, `--disable-write`, `--no-session-log` and `--listen` are
@@ -258,26 +298,52 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
   hooks are spec 029"). `plan_mode` and `remote_execution` are `Unsupported`: "MSP has no plan
   mode; a plan is the Task's on the Board"; "one `muse serve` per Thread on this machine; the
   `--listen` daemon is not used".
-- **FR-005**: `launch_options` is empty until `discover` has read `model/list` through a
-  short-lived echo session (nothing leaves the machine) and is rebuilt per launch; the reported
-  model is `session/modelChanged.modelId`, never the requested one.
+- **FR-005**: Discovery never starts `muse serve`: `discover()` runs `--version` with
+  `MUSE_NO_AUTO_UPDATE=1` and nothing else (built, T013), and that is all of Muse that every caller
+  of `agents_discovery` runs, Settings and the launch-time `refreshAgents` alike. Muse's models are
+  read only when the person presses "Read Muse's models" in Settings, which calls
+  `runtime_read_models` (T023): it starts `<resolved path> serve --provider echo` with
+  `MUSE_NO_AUTO_UPDATE=1`, in an empty temporary directory, sends `initialize`, `initialized` and
+  `model/list`, closes stdin and keeps the catalogue for the life of the app. Beside the control,
+  before it is pressed: "Starts `muse serve --provider echo` with `MUSE_NO_AUTO_UPDATE=1`, asks it
+  for its model list and closes it. Tervin has not observed whether `muse serve` makes network
+  attempts or starts anything from your Muse configuration." Until it is pressed `launch_options`
+  is empty and the modal says the models have not been read. The reported model is
+  `session/modelChanged.modelId`, never the requested one. (Round 1: the earlier "nothing leaves
+  the machine" was observed only with the network denied, research R6, and is withdrawn.)
 - **FR-006**: `session/tokenUsage` and `session/contextUsage` map as US3.3 says; a field MSP
   omits stays absent, never zero.
 - **FR-007**: Unmapped kinds, methods and notifications become `runtime.unclassified` with `raw`.
 - **FR-008**: Tests: `tests/muse_session.rs` (fake peer: denial, allow once, stale
-  `requirementId` -32053 and unknown `approvalId` -32050 handled, exit-code table,
-  `userInput/engaged`), `tests/muse_echo.rs` (real echo host: handshake, turn, `model/list`,
-  resume, `approval/listPending` empty, early return when absent), `TERVIN_LIVE_MUSE=1` (real
-  host, real denial). Names are claims, e.g. `a_denied_shell_stage_never_runs_and_muse_is_told_why`.
+  `requirementId` -32053 and unknown `approvalId` -32050 handled, the four newer approval errors
+  none read as an allow, exit-code table, `userInput/engaged` only after the window reports the
+  card drawn, a timeout never recorded as an answer), `tests/muse_echo.rs` (real echo host:
+  handshake, turn, `model/list`, resume, `approval/listPending` empty, early return when absent;
+  every spawn under the network-denying seatbelt profile research R6 used, so the suite never runs
+  an unrestricted Muse host, and early return where `sandbox-exec` is absent), `TERVIN_LIVE_MUSE=1`
+  (real host, real denial). Names are claims, e.g.
+  `a_denied_shell_stage_never_runs_and_muse_is_told_why`.
 - **FR-009**: The child's environment is `LaunchConfig.env` plus `MUSE_NO_AUTO_UPDATE=1`; `HOME`
   is kept (the launcher's credential path); `--trust-workspace` only after consent (US4.2); the
   durable default is kept so US3.4 can resume.
 - **FR-010**: `tervin-core` gains `question.asked {question_id, header, question, options,
-  selection}` and `question.answered {question_id, answers}` in `events.rs`, with ARCHITECTURE's
-  event list in the same commit; spec 032's Open-question row reads them.
+  selection}`, `question.answered {question_id, answers}` and `question.closed {question_id,
+  outcome}` in `events.rs`, with ARCHITECTURE's event list in the same commit; spec 032's
+  Open-question row reads all three, so a timed-out question leaves it. Two IPC commands answer a
+  question's two moments: `thread_question_seen` (the card was drawn; Muse sends
+  `userInput/engaged` once and nothing after a settlement) and `thread_answer_question` (a
+  person's press). `AgentSession` gains `question_seen` and `answer_question`, both refused by
+  default with "this runtime asks no questions".
 - **FR-011**: `docs/AGENTS.md` gains "## Muse Code" after the Codex section that opens at `:27`, with the four permission
   sentences of `:406-425` answered for Muse; "How long an agent waits for you" (`:463`) gains that
-  Muse waits for as long as you take and keeps the request across a restart.
+  Muse waits for as long as you take and keeps the request across a restart, and that a Muse
+  question with a countdown can time out before it is shown.
+- **FR-012**: A Muse request that is not a shell command with a command line is rated by
+  `rules_engine::classify::classify_subject(&Subject, &Ground)`, a pure function of those two
+  arguments, through `RulesEngine::evaluate_subject`, and never by `classify` over its rendered
+  text. The arbiter builds the provider-neutral `Subject` from `subject.kind` and its fields; the
+  rules engine knows no runtime. The table is in plan.md "Round 1 amendments" §1. This changes the
+  rules engine's inputs, a protected area, and is review-gate item c.
 
 ### Key Entities
 
@@ -295,8 +361,9 @@ grows by one per `hookRun` item with `runStatus` as `outcome`.
   under `TERVIN_LIVE_MUSE=1`, on the real host.
 - **SC-003**: `every_capability_a_runtime_declares_absent_says_why` and
   `the_capability_walk_covers_every_adapter_the_app_registers` pass with `muse` in `FAMILIES`.
-- **SC-004**: The modal's Muse list equals `model/list.models[]` for the installed binary,
-  labelled with `source` when it is not `providerCatalog`.
+- **SC-004**: After "Read Muse's models", the modal's Muse list equals `model/list.models[]` for
+  the installed binary, labelled with `source` when it is not `providerCatalog`; before it, the
+  modal says the models have not been read.
 - **SC-005**: `pnpm exec vitest run --maxWorkers=4`, `cargo test --workspace --no-fail-fast`,
   `pnpm lint`, `pnpm typecheck` green; `docs.cratemap.test.ts` names the three new modules.
 
@@ -318,5 +385,6 @@ None. The Stint checkout and the owner's Muse configuration are read, never modi
 - US2.6 chooses "decide nothing at quit, leave the approval parked" over "send the denied choice
   before EOF". Both are honest; parked keeps the decision for resume. Overturn if a parked turn
   blocking idle unload is worse than a recorded denial.
-- Three design gaps to draw in Claude Design: a Muse group in `MODELS` (D:493-499), a Muse
-  sentence in `DEADLINE` (D:492), and a `userInput` question in the inspector sheet (D:370-392).
+- Four design gaps to draw in Claude Design: a Muse group in `MODELS` (D:493-499), a Muse
+  sentence in `DEADLINE` (D:492), a `userInput` question in the inspector sheet (D:370-392), and
+  the "Read Muse's models" control with its sentence on the Settings row (round 1).

@@ -844,6 +844,12 @@ export interface HookRun {
   is_tervin: boolean;
 }
 
+/** One event Tervin's own hook is registered on, and whether a valid call for it arrived. */
+export interface TervinHookEvent {
+  event: string;
+  fired: boolean;
+}
+
 export interface SessionMetadata {
   resume_id: string | null;
   model: string | null;
@@ -855,6 +861,13 @@ export interface SessionMetadata {
   instruction_sources: string[];
   /** The user's own hooks, as they actually ran. */
   hook_runs: HookRun[];
+  /**
+   * Each event Tervin's own hook is registered on for this session, and whether a valid
+   * payload for it has reached Tervin. The panel's "fired" is this flag and nothing else:
+   * a `HookRun` from a Tervin hook that answered with silence carries no marker. Absent
+   * from a host built before it was sent.
+   */
+  tervin_hook_events?: TervinHookEvent[];
   /**
    * Where this Thread is working, as the runtime reports it.
    *
@@ -871,6 +884,12 @@ export interface SessionMetadata {
   modes: SessionMode[];
   /** The protocol version this session's handshake settled on, as observed. */
   protocol?: ProtocolSeen | null;
+  /**
+   * The plugins the runtime says it loaded, by name. Shown as a list and never judged:
+   * every Claude Code session names its built-ins here, so what a sentence may say about
+   * one waits on the owner. Absent from a host built before it was read.
+   */
+  plugins?: string[];
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */
@@ -2233,6 +2252,16 @@ export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
 /**
+ * Read one runtime's model catalogue now, on a person's press (spec 003 FR-005).
+ *
+ * For Muse this starts `muse serve --provider echo` with its update check off, asks it for its
+ * model list and closes it; every other runtime refuses, because discovery reads its models. The
+ * catalogue arrives through `agentsOverview`, which the caller reads again.
+ */
+export const runtimeReadModels = (runtimeId: string) =>
+  invoke<void>("runtime_read_models", { runtimeId });
+
+/**
  * How much each runtime has sent that Tervin could not classify.
  *
  * Counted over the whole event store rather than over the Threads this session has
@@ -2681,6 +2710,20 @@ export const threadsRecent = (limit?: number) =>
 
 export const threadSetPermissionMode = (threadId: string, mode: string) =>
   invoke<void>("thread_set_permission_mode", { threadId, mode });
+
+/**
+ * Answer a question the Thread's runtime asked, with the labels the person chose (spec 003
+ * FR-010). Only a press calls this: the window answers nothing on anyone's behalf.
+ */
+export const threadAnswerQuestion = (threadId: string, questionId: string, answers: string[]) =>
+  invoke<void>("thread_answer_question", { threadId, questionId, answers });
+
+/**
+ * The person started interacting with a question's card: focus moved into it, or a key or a
+ * pointer was pressed in it. Never called on display (review round 2's correction to spec 003).
+ */
+export const threadQuestionEngaged = (threadId: string, questionId: string) =>
+  invoke<void>("thread_question_engaged", { threadId, questionId });
 
 export const threadInfo = (threadId: string) =>
   invoke<ThreadInfo | null>("thread_info", { threadId });

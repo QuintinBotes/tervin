@@ -2,7 +2,9 @@
  * @vitest-environment jsdom
  *
  * A picker fills the pane and never runs: `writeToPane` refuses text with a line break
- * in it, because each `\r` or `\n` written to a prompt is a Return nobody pressed.
+ * in it, because each `\r` or `\n` written to a prompt is a Return nobody pressed, and
+ * text with any other control character, because a line editor acts on each as a key
+ * and a Return is not the only key that runs the line.
  *
  * Driven through a real surface (the Blocks panel's insert button, whose text is a
  * recorded command and can hold the newline of a multi-line zsh entry) into a real
@@ -24,7 +26,7 @@ import { CommandPalette } from "./CommandPalette";
 import { CompletionMenu } from "./CompletionMenu";
 import { DirectoryJump } from "./DirectoryJump";
 import { FileExplorer } from "./FileExplorer";
-import { TerminalPane, paneObservability } from "./TerminalPane";
+import { TerminalPane, paneObservability, writeToPane } from "./TerminalPane";
 
 const PANE = "pane_oneline";
 const BACKEND_PANE = "backend_oneline";
@@ -199,6 +201,67 @@ describe("a picker fills the pane and never runs", () => {
     // No `\r`: the Return is the reader's, pressed after reading the line.
     await waitFor(() => expect(written()).toEqual(["make build"]));
     expect(useWorkspace.getState().notices).not.toContain(t("app.notice.notOneLine"));
+  });
+
+  it("inserting_a_block_command_ending_in_ctrl_o_writes_nothing_and_says_why", async () => {
+    // The text `pty_roundtrip.rs`'s `a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return`
+    // writes to a real zsh and watches run. It holds no `\r` and no `\n`.
+    await insertFromBlocks("printf 'RAN%s' -BY-CTRL-O-\x0f");
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.controlCharacter"));
+    expect(useWorkspace.getState().notices).not.toContain(t("app.notice.notOneLine"));
+  });
+});
+
+/** `U+000F`, so a failure names the character rather than printing it. */
+function codeOf(ch: string): string {
+  return `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`;
+}
+
+describe("writeToPane types text and no key", () => {
+  it("refuses_text_holding_any_c0_control_del_or_c1_control_and_writes_nothing", async () => {
+    focusOnPane();
+    await mountPane();
+    // Every code point in the class, not a list of the ones known to run a line: zsh's
+    // Ctrl-O is accept-line-and-down-history and readline's is operate-and-get-next, ESC
+    // starts a key sequence, Tab asks the shell to complete, and the next keymap names
+    // another. C1 because a terminal reads U+0080 to U+009F as controls too.
+    const controls = [
+      ...Array.from({ length: 0x20 }, (_, code) => code),
+      0x7f,
+      ...Array.from({ length: 0x20 }, (_, i) => 0x80 + i),
+    ].map((code) => String.fromCodePoint(code));
+    expect(controls.length).toBe(65);
+
+    const answers = controls.map((ch) => [codeOf(ch), writeToPane(PANE, `echo a${ch}b`)]);
+    expect(answers).toEqual(
+      controls.map((ch) => [
+        codeOf(ch),
+        // A line break keeps its own answer, because its notice says more than this one.
+        ch === "\r" || ch === "\n" ? "notOneLine" : "controlCharacter",
+      ]),
+    );
+    expect(written()).toEqual([]);
+  });
+
+  it("writes_ordinary_text_including_letters_beyond_ascii_and_emoji", async () => {
+    focusOnPane();
+    await mountPane();
+    // The class's neighbours on both sides: space, `~`, and U+00A0 just past C1.
+    const texts = ["echo café 日本語 ñ", "git commit -m '🙂 ship it'", " ~\u00a0"];
+    expect(texts.map((text) => writeToPane(PANE, text))).toEqual(["written", "written", "written"]);
+    await waitFor(() => expect(written()).toEqual(texts));
+  });
+
+  it("writes_the_erase_it_was_asked_for_ahead_of_the_text_and_nothing_else", async () => {
+    focusOnPane();
+    await mountPane();
+    // The completion menu replacing `chec` with `Checkout`: the DEL is the door's, counted,
+    // not carried in the text, so the text is still held to the rule above.
+    expect(writeToPane(PANE, "Checkout", 4)).toBe("written");
+    expect(writeToPane(PANE, "x\x0f", 4)).toBe("controlCharacter");
+    await waitFor(() => expect(written()).toEqual(["\x7f\x7f\x7f\x7fCheckout"]));
   });
 });
 

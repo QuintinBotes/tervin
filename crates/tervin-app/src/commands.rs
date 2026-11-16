@@ -3418,6 +3418,29 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     })
 }
 
+/// Read one runtime's model catalogue on a person's press (spec 003 FR-005).
+///
+/// For a runtime whose discovery does not read its models because reading them starts
+/// its host: Muse's starts `muse serve --provider echo`. Every other runtime refuses in
+/// its own words. Nothing is returned: the window re-reads `agents_overview`, which reads
+/// the catalogue as it reads every other cached one.
+#[tauri::command]
+pub async fn runtime_read_models(
+    state: State<'_, Arc<AppState>>,
+    runtime_id: String,
+) -> Result<()> {
+    let runtime = state.agents.read().get(&runtime_id).ok_or_else(|| {
+        CommandError::new(
+            "runtime_read_models",
+            format!("No runtime `{runtime_id}` is registered."),
+        )
+    })?;
+    runtime
+        .read_models()
+        .await
+        .map_err(|e| CommandError::new("runtime_read_models", e))
+}
+
 /// Probe every adapter and every generic agent.
 ///
 /// The loop's body lives in `agent-runtime` rather than here: it was also written in
@@ -5181,6 +5204,40 @@ pub async fn thread_set_permission_mode(
         .set_permission_mode(&mode)
         .await
         .map_err(|e| CommandError::new("permission_mode", e))
+}
+
+/// Answer a question the Thread's runtime asked, from the person's press (spec 003 FR-010).
+///
+/// `answers` are the labels they chose. Reached only from a press: nothing in the host
+/// answers a question on anyone's behalf, and a runtime that asks none refuses.
+#[tauri::command]
+pub async fn thread_answer_question(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    question_id: String,
+    answers: Vec<String>,
+) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    session
+        .answer_question(&question_id, answers)
+        .await
+        .map_err(|e| CommandError::new("answer_question", e))
+}
+
+/// The person started interacting with a question's card (review round 2's correction to
+/// spec 003: never sent on display). The runtime decides what that disarms; Muse stops a
+/// timed question's countdown, once, and not after it settled.
+#[tauri::command]
+pub async fn thread_question_engaged(
+    state: State<'_, Arc<AppState>>,
+    thread_id: String,
+    question_id: String,
+) -> Result<()> {
+    let session = session_for(&state, &thread_id)?;
+    session
+        .question_engaged(&question_id)
+        .await
+        .map_err(|e| CommandError::new("question_engaged", e))
 }
 
 /// Take a handle to a live session, releasing the registry lock immediately.

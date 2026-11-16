@@ -33,7 +33,7 @@
 
 mod harness;
 
-use harness::{only_in_output, run, InProcess};
+use harness::{only_in_output, plain, run, InProcess};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -227,6 +227,43 @@ fn a_two_line_paste_into_a_shell_without_bracketed_paste_runs_both_commands() {
     assert!(
         first < second,
         "the two lines ran, but not in the pasted order:\n{text}"
+    );
+}
+
+#[test]
+fn a_line_ending_in_ctrl_o_runs_in_a_real_zsh_without_a_return() {
+    if !shell_present("zsh") {
+        return;
+    }
+    // The evidence behind `writeToPane`'s refusal of control characters, which lives in
+    // `ui/src/components/TerminalPane.tsx` and is held there by
+    // `inserting_a_block_command_ending_in_ctrl_o_writes_nothing_and_says_why`, on this
+    // same text: a picker refusing a byte is only a safeguard if the byte does something.
+    // This is what it does. 0x0F is zsh's accept-line-and-down-history, so a "fill" that
+    // ends in it runs, with no `\r` or `\n` anywhere in what was written.
+    //
+    // `-f` and `bindkey -e` so the keymap is zsh's own emacs one, the default, rather than
+    // whatever this machine's rc files or an `EDITOR` naming vi would select. What this
+    // does not show is any other keymap or shell; readline's operate-and-get-next is the
+    // same byte, and the refusal is by class so that no one keymap has to be measured.
+    let fill = "printf 'RAN%s' -BY-CTRL-O-\x0f";
+    assert!(
+        !fill.contains(['\r', '\n']),
+        "the fill carries its own Return"
+    );
+    let collected = run(
+        &InProcess,
+        "zsh",
+        &["-f", "-i"],
+        &["bindkey -e\n", fill],
+        |text| plain(text).contains("RAN-BY-CTRL-O-"),
+    );
+    // The echo of the typed line reads `printf 'RAN%s' -BY-CTRL-O-`; only running it
+    // joins the two halves.
+    assert!(
+        collected.plain().contains("RAN-BY-CTRL-O-"),
+        "a line ending in Ctrl-O did not run:\n{}",
+        collected.plain()
     );
 }
 

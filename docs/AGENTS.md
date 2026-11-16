@@ -55,8 +55,14 @@ this paragraph is exercised against a test peer speaking the protocol over a rea
 (`crates/agent-runtime/tests/codex_app_server.rs`); none of it has been observed on a real Codex
 turn yet, and the capability strip says partial for each.
 
-A resumed Thread is held open the same way, with `thread/resume` and the same policy, so it is
-gated as a new one is. When the binary does not answer as an app-server it runs on
+A resumed Thread is held open the same way and with the same policy, so it is gated as a new one
+is. Tervin first reads where the thread ran (`thread/read`): in that directory it is a
+`thread/resume`; anywhere else, such as a Task's fresh worktree, it is a `thread/fork`, so the
+earlier history stays with the earlier directory and the Thread continues as the fork, which its
+diagnostics name. A thread Codex cannot read is not resumed on a guess; the launch fails in
+Codex's words. Observed on codex-cli 0.169.0 after one real turn
+(`a_real_thread_resumes_where_it_ran_and_forks_anywhere_else`); a thread that never had a turn
+cannot be resumed at all, because Codex wrote nothing for it. When the binary does not answer as an app-server it runs on
 `codex exec --json` instead, and the session's diagnostics say so. `codex exec --json` prints
 structured JSONL, so Tervin reads every message, command, file change and token count as data
 rather than scraping a screen. That makes it a strong integration for *reading*.
@@ -92,6 +98,34 @@ Three things the adapter is deliberately careful about:
 - **A declined command is a refusal, not a failure.** Codex's sandbox or approval policy
   stopped it, so it never ran, and the event credits Codex, not Tervin Rules, because
   claiming Tervin's gate fired when it did not would be the worst kind of wrong.
+
+## Muse Code
+
+**Not launchable yet, and Settings does not list it.** The adapter is built
+(`crates/agent-runtime/src/muse/`): it holds one `muse serve` per Thread over its stdio, starts
+every session in Muse's `promptUnmatched` mode so each stage no saved Muse rule allows is put to
+Tervin, and answers with Muse's own allow-once or deny choice. What it waits on is one fact
+nobody has observed: which of Muse's permission profiles asks Tervin before a stage runs. That
+shows only in a real model turn on your own Muse configuration, and a session started on Muse's
+default can start on `:unrestricted`, which asks nothing. Until it is observed every launch is
+refused, and Muse is registered with nothing.
+
+What it will do once it is, each held by a test against a peer that speaks Muse's protocol over
+a real pipe: a denied stage does not run and Muse is told why
+(`a_denied_shell_stage_never_runs_and_muse_is_told_why`); an allowance is for that stage once,
+never for the session (`an_allowed_stage_is_answered_approved_once_and_never_for_the_session`);
+an error Muse returns for an answer is recorded and never read as an allowance
+(`the_four_newer_approval_errors_are_recorded_and_none_is_read_as_an_allow`). A profile or a
+launch asking for another approval mode is refused with a sentence true of that mode, and so is
+a profile argument that turns off the sandbox, the durable session or the approval prompts.
+Every `muse` Tervin starts runs with `MUSE_NO_AUTO_UPDATE=1`, because the launcher otherwise
+checks for an update with `curl` on every invocation.
+
+Muse's models are not read when Settings opens, because reading them starts `muse serve`. They
+are read when you press **Read Muse's models**, which starts `muse serve --provider echo` with
+the update check off, asks it for its model list and closes it. Tervin has not observed whether
+`muse serve` makes network attempts or starts anything from your Muse configuration. The
+control belongs to the Settings row spec 009 draws and is not in the window yet.
 
 ## Agents you start yourself
 
@@ -472,6 +506,12 @@ can stop the session, but does not gate individual actions.
 
 **"Nothing to approve"**: a model endpoint. It cannot act.
 
+A **Muse** Thread, once one can be launched, starts as "installed but not consulted yet" and
+reads as gated only after Muse records a person's decision as the one Tervin sent, on the Muse
+schema Tervin was built against. A request Muse's own saved rules or its approval judge settle
+is shown as Muse's decision, "allowed by Muse's saved rules, not by Tervin", and never as
+Tervin's.
+
 A risk chip marked **"observed"** means Tervin classified the action but could not
 prevent it. That distinction is the whole point; nothing in the interface blurs it.
 
@@ -527,11 +567,20 @@ it, and whether Codex gives up on a request by itself has not been observed. Sto
 the Thread, answers an open request `cancel`: an answer nobody gave is never sent as an
 allowance.
 
+A **Muse** approval waits the same way: Muse starts no timer on it, and Tervin sends nothing
+until you answer. Quitting Tervin with one open decides nothing; the request stays parked in
+Muse's own session, and the row says "unanswered; parked in Muse session …". Muse's schema says
+a resumed session asks again; no session has shown that yet. A Muse **question** is different:
+one with a countdown settles as timed out if nobody engages with it, and that can happen while
+the window is closed, before its card is drawn, or while it is on screen and untouched. Tervin
+records that as **timed out, unanswered**, never as your answer and never as consent, and stops
+the countdown only when you first interact with the card.
+
 The **hook** cannot wait that long, and how long it can depends on the release. On Claude Code
 2.1.295 or later its timeout is sixty seconds and a hook that runs out blocks the call, so Tervin
 holds the call for fifty-eight and a half seconds: long enough to read the command at the sheet.
-On an older release the client gives up after five seconds and treats a hook that has not
-answered as a non-blocking error, which would let the call through, so Tervin holds it for three
+On an older release the runtime gives up on the hook after five seconds and treats a hook that has
+not answered as a non-blocking error, which would let the call through, so Tervin holds it for three
 and a half seconds and answers before that happens. When the hold runs out Tervin **denies the
 call** and the agent is told nobody answered in time. On an older release that denial has a
 second and a half to arrive; a machine slow enough to miss that lets the call through, because
@@ -543,8 +592,8 @@ lets the retry through without asking again.
 ### What the hook gate cannot do
 
 On **Claude Code 2.1.295 or later** the hook gate **fails closed**. Tervin writes
-`"onFailure": "block"` on its hook, so a hook that cannot reach Tervin, cannot start or
-times out is a denial rather than a pass. The version is read from the binary the launch is
+`"onFailure": "block"` on its `PreToolUse` hook, so a hook that cannot reach Tervin, cannot
+start or times out is a denial rather than a pass. The version is read from the binary the launch is
 about to start, not the one discovery found, because a profile can pin another install.
 Observed on 2.1.318: with the socket removed, `touch` did not run and the runtime said it was
 "blocking because onFailure is \"block\"".
@@ -555,9 +604,31 @@ other than 2 is non-blocking, so if Tervin is unreachable the action proceeds. E
 hook writes `This tool call was NOT checked against Tervin Rules` to stderr rather than
 failing quietly, and it appears in the agent's transcript.
 
-Tervin also never answers `allow` through a hook: only `deny` or `defer`. Turning the
-gate on can only add refusals; it can never turn something the runtime would have asked
-about into something it does silently.
+Tervin also never answers `allow` through a hook. It answers `deny`, or it says nothing,
+which the runtime reads as no opinion; it does not print `defer` either, which on a `-p` run
+parks the call and ends the agent's turn. Turning the gate on can only add refusals; it can
+never turn something the runtime would have asked about into something it does silently.
+
+On **Claude Code 2.1.325 or later** the same settings file also registers the hook on
+`PermissionRequest`, `SubagentStart`, `SubagentStop`, `Stop` and `TaskCompleted`. None of them
+is asked anything: only `PreToolUse` reaches Tervin Rules, and the other five are answered
+with nothing. That includes `PermissionRequest`, because the `can_use_tool` bridge answers the
+same question and the two run side by side (observed on 2.1.325), so a refusal sent from the
+hook could race an approval the bridge is still holding. The subagent events let the Thread
+say a subagent started as soon as either the hook or the stream does, and only once. Fail-closed
+is claimed for `PreToolUse` alone: the runtime ignores `onFailure` on `Stop`, `SubagentStop`
+and `TaskCompleted`. The Thread panel draws each registered event as "registered, not
+consulted yet" until a call for it reaches Tervin, and "fired" after. An older release gets the
+`PreToolUse` hook alone, because a settings file the runtime rejects is discarded without a
+word, and it would take the gate with it.
+
+The `can_use_tool` bridge does answer `allow`, and the two are different acts. A hook runs
+before anything else, so a hook's `allow` would skip the prompt the runtime would otherwise
+have put to a person (its deny and ask rules still apply). `can_use_tool` *is* that prompt:
+the runtime reaches it only after hooks, deny
+rules, the permission mode and allow rules have left the call undecided, or an ask rule sent it
+there, so answering it `allow` is a person answering the question the runtime asked, and it
+skips nothing a deny rule would have stopped.
 
 ## Your own hooks
 
@@ -568,7 +639,10 @@ It also passes `--include-hook-events`, so your hooks become visible. A hook tha
 fails is named in the Thread panel with its exit code and stderr: hooks otherwise run
 silently, and a broken one degrades every session with no message anywhere. A hook that
 *blocks* something appears in the timeline as a denial attributed to the runtime, not
-to Tervin.
+to Tervin. So does one that timed out under your own `"onFailure": "block"`, which blocks
+the prompt it guarded; the failure is still named beside the refusal. The count of hook
+runs that completed does not say whose they were: a Tervin hook that answered with
+silence looks the same in the stream as one of yours.
 
 ## The instruction files a project already has
 
