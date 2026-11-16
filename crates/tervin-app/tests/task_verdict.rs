@@ -21,6 +21,7 @@ struct Fixture {
     threads: RwLock<HashMap<ThreadId, ThreadRuntime>>,
     worktrees: RwLock<HashMap<ThreadId, tervin_app::state::ThreadWorktree>>,
     serial: tokio::sync::Mutex<()>,
+    containers: tervin_app::containers::Reaper,
 }
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -54,13 +55,20 @@ impl Fixture {
         std::fs::write(root.join("source"), "base\n").unwrap();
         git(&root, &["add", "source"]);
         git(&root, &["commit", "-m", "base"]);
+        let board = Arc::new(Store::open(&dir.path().join("board.sqlite3")).unwrap());
+        let containers = tervin_app::containers::Reaper::new(
+            dir.path().join("records"),
+            board.clone(),
+            git_service::GitService::new(),
+        );
         Some(Self {
-            board: Arc::new(Store::open(&dir.path().join("board.sqlite3")).unwrap()),
+            board,
             dir,
             git: git_service::GitService::new(),
             threads: RwLock::new(HashMap::new()),
             worktrees: RwLock::new(HashMap::new()),
             serial: tokio::sync::Mutex::new(()),
+            containers,
         })
     }
     fn root(&self) -> PathBuf {
@@ -74,7 +82,7 @@ impl Fixture {
             threads: &self.threads,
             worktrees: &self.worktrees,
             serial: &self.serial,
-            records: self.dir.path().join("records"),
+            containers: &self.containers,
         }
     }
     fn task(&self, launched: bool) -> Task {

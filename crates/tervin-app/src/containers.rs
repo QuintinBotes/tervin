@@ -182,6 +182,9 @@ pub struct Reaper {
     /// Threads whose client this process has stopped and reaped: their records are this
     /// reaper's to clean, where a live session's are not.
     handed: Mutex<HashSet<String>>,
+    /// Threads whose container this reaper confirmed removed after their session could not:
+    /// that session's own stop still answers with the removal it saw fail.
+    confirmed: Mutex<HashSet<String>>,
 }
 
 impl Reaper {
@@ -191,6 +194,7 @@ impl Reaper {
             board,
             git,
             handed: Mutex::default(),
+            confirmed: Mutex::default(),
         }
     }
 
@@ -198,6 +202,31 @@ impl Reaper {
     /// reaper's to confirm: `container_unconfirmed`, or an abandoned launch once finished.
     pub fn hand(&self, thread: &ThreadId) {
         self.handed.lock().insert(thread.as_str().to_string());
+    }
+
+    /// A session of this process whose stop did not confirm its container removed. When the
+    /// record's docker client is gone by its kernel identity, the record is this reaper's to
+    /// retry from now on and `true` is returned; a client still there, or one that cannot be
+    /// told, is not handed, because the reaper's removal takes the client as reaped.
+    pub fn take_after_failed_stop(&self, task: &TaskId, thread: &ThreadId) -> bool {
+        let path = isolation::record_path(&self.dir, task.as_str(), thread.as_str());
+        let Ok(record) = isolation::read_record(&path) else {
+            return false;
+        };
+        let pid = record.client.as_ref().map_or(0, |c| c.pid);
+        let gone = matches!(
+            isolation::classify(record.client.as_ref(), &isolation::read_process(pid)),
+            ClientState::Gone
+        );
+        if record.cleaned_at.is_none() && gone {
+            self.hand(thread);
+        }
+        record.cleaned_at.is_none() && gone
+    }
+
+    /// Whether this reaper confirmed `thread`'s container removed after its session could not.
+    pub fn confirmed(&self, thread: &ThreadId) -> bool {
+        self.confirmed.lock().contains(thread.as_str())
     }
 
     /// One pass over every record. Blocking: it runs docker and reads the kernel.
@@ -269,7 +298,9 @@ impl Reaper {
                 );
             }
         }
-        self.handed.lock().remove(&record.thread);
+        if self.handed.lock().remove(&record.thread) {
+            self.confirmed.lock().insert(record.thread.clone());
+        }
         Ok(())
     }
 

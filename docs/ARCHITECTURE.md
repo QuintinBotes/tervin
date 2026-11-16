@@ -895,7 +895,10 @@ container launch writes under `config_dir()/containers/` before its client is sp
 that releases a Task's claim or retires a checkout refuses while one names it uncleaned, and its
 `Reaper` confirms each cleanup, stopping a client that outlived a crashed Tervin only when the pid,
 start time and executable the kernel reports still match the record, and leaves what happens to
-the Task to the record's outcome.
+the Task to the record's outcome. Stop and the verdicts stop a Task's Thread through one function,
+`work::stop_confirmed`: a confirmed cleanup removes the record, and a removal that failed after
+the client was reaped is handed to the `Reaper`, whose later confirmation is what lets the next
+Stop or verdict through while Tervin keeps running.
 
 The wrapper works with no adapter change because every adapter spawns `binary extra_args... <its
 own>` with `env` applied to the child. The adapter's arguments land after the agent's name, the

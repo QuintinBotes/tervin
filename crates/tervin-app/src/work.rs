@@ -1168,8 +1168,9 @@ pub struct VerdictHost<'a> {
     pub threads: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
     pub worktrees: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadWorktree>>,
     pub serial: &'a tokio::sync::Mutex<()>,
-    /// The container records a releasing verdict reads first (008, A1 part 7).
-    pub records: PathBuf,
+    /// The reaper whose directory holds the container records a releasing verdict reads
+    /// first (008, A1 part 7), and which takes a removal a stop could not confirm.
+    pub containers: &'a crate::containers::Reaper,
 }
 
 pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
@@ -1180,8 +1181,39 @@ pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
         threads: &state.threads,
         worktrees: &state.worktrees,
         serial: &state.verdicts,
-        records: state.containers.dir.clone(),
+        containers: &state.containers,
     }
+}
+
+/// Stop a Task's Thread and see its container launch's cleanup to the end (wave 1 code
+/// review, finding 5). `Ok` once the client was reaped and the container confirmed removed,
+/// by the session or since by the reaper, with the record of that cleanup removed. A removal
+/// that failed after the client was reaped is handed to the reaper, which retries it while
+/// Tervin runs, and the error says so; the record stays, and so does the quarantine it holds.
+async fn stop_confirmed(
+    host: &VerdictHost<'_>,
+    session: &Arc<dyn agent_runtime::runtime::AgentSession>,
+    task: &TaskId,
+    thread: &ThreadId,
+) -> std::result::Result<(), String> {
+    if let Err(e) = session.shutdown_and_wait().await {
+        // The session keeps answering with the removal it saw fail; the reaper's later
+        // confirmation is what ends it.
+        if !host.containers.confirmed(thread) {
+            return Err(match host.containers.take_after_failed_stop(task, thread) {
+                true => format!(
+                    "{e} Tervin retries the removal every {} s while it runs.",
+                    crate::containers::REMOVE_RETRY.as_secs()
+                ),
+                false => e.to_string(),
+            });
+        }
+    }
+    crate::containers::forget(&host.containers.dir, task, thread).map_err(|e| {
+        // Cleaned up and still on disk: the reaper removes it, as for a launch it was handed.
+        host.containers.hand(thread);
+        e.message
+    })
 }
 
 #[tauri::command]
@@ -1392,30 +1424,29 @@ pub async fn give_verdict(
     // A closed protocol stream can make an adapter unable to continue before its
     // process exits. Ready for agent must not release that process's launch claim.
     if verdict == Verdict::Approve || (verdict == Verdict::SendBack && !thread_live) {
-        if let Some((session, _)) = &live {
-            session.shutdown_and_wait().await.map_err(|e| {
-                CommandError::new(
-                    "verdict_stop",
-                    format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
-                )
-            })?;
-            remove_verdict_thread(&host, &task, session);
+        if let (Some((session, _)), Some(thread)) = (&live, &task.thread_id) {
             // Stopped with its cleanup confirmed, so its record, if a container launch
             // left one, goes before the check below reads the records.
-            if let Some(thread) = &task.thread_id {
-                crate::containers::forget(&host.records, &task.id, thread)?;
-            }
+            stop_confirmed(&host, session, &task.id, thread)
+                .await
+                .map_err(|e| {
+                    CommandError::new(
+                        "verdict_stop",
+                        format!("The Thread could not be confirmed stopped, so no verdict was recorded: {e}"),
+                    )
+                })?;
+            remove_verdict_thread(&host, &task, session);
         }
     }
     // A verdict that releases the Task's claim or checkout refuses while a container
     // started for it is not confirmed removed (008, A1 part 7).
     if verdict != Verdict::SendBack || !thread_live {
-        crate::containers::quarantine(&host.records, &task.id, task.thread_id.is_some())?;
+        crate::containers::quarantine(&host.containers.dir, &task.id, task.thread_id.is_some())?;
     }
     let board = host.board.clone();
     let git = host.git.clone();
     let root = host.root.clone();
-    let records = host.records.clone();
+    let records = host.containers.dir.clone();
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
@@ -1443,7 +1474,7 @@ pub async fn give_verdict(
     }).await;
     forget_removed_checkout(&host, &task);
     let decided = decided?;
-    if let Some((session, _)) = live {
+    if let (Some((session, _)), Some(thread)) = (live, &task.thread_id) {
         match verdict {
             Verdict::SendBack if thread_live => {
                 let delivered = session
@@ -1464,9 +1495,9 @@ pub async fn give_verdict(
                         .err()
                         .map(ToString::to_string)
                         .unwrap_or_else(|| "The session ended during delivery".into());
-                    // Observe termination before releasing the claim that prevents
-                    // a second agent from sharing this Task's work.
-                    session.shutdown_and_wait().await.map_err(|stop| CommandError::new("verdict_stop", format!("Send back is recorded, but {delivery_note} and the Thread could not be confirmed stopped: {stop}. Its launch claim is kept.")))?;
+                    // Observe termination, and a container's removal, before releasing the
+                    // claim that prevents a second agent from sharing this Task's work.
+                    stop_confirmed(&host, &session, &task.id, thread).await.map_err(|stop| CommandError::new("verdict_stop", format!("Send back is recorded, but {delivery_note} and the Thread could not be confirmed stopped: {stop}. Its launch claim is kept.")))?;
                     let board = host.board.clone();
                     let expected = decided.clone();
                     let recovered = blocking(move || {
@@ -1521,25 +1552,28 @@ pub async fn stop_before_retirement(host: VerdictHost<'_>, id: &ThreadId) -> Res
         let board = host.board.clone();
         let thread = id.clone();
         let path = host.worktrees.read().get(id).map(|w| w.path.clone());
-        let task_owned = blocking(move || {
+        let owner = blocking(move || {
             let tasks = board
                 .tasks(&TaskFilter {
                     include_archived: true,
                     ..Default::default()
                 })
                 .map_err(|e| CommandError::new("board_unreadable", e))?;
-            Ok(tasks.iter().any(|task| {
-                task.thread_id.as_ref() == Some(&thread)
-                    || path.as_ref().is_some_and(|path| {
-                        task.worktree.as_deref().map(Path::new) == Some(path.as_path())
-                    })
-            }))
+            Ok(tasks
+                .into_iter()
+                .find(|task| {
+                    task.thread_id.as_ref() == Some(&thread)
+                        || path.as_ref().is_some_and(|path| {
+                            task.worktree.as_deref().map(Path::new) == Some(path.as_path())
+                        })
+                })
+                .map(|task| task.id))
         })
         .await?;
         // A stopped Task Thread becomes eligible for a later approval. Removing its
         // registration before it exits would let that approval race its final writes.
-        if task_owned {
-            session.shutdown_and_wait().await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
+        if let Some(task) = owner {
+            stop_confirmed(&host, &session, &task, id).await.map_err(|e| CommandError::new("thread_stop", format!("The Task's Thread could not be confirmed stopped; its registration and worktree are kept: {e}")))?;
         } else {
             session
                 .shutdown()

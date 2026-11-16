@@ -9,6 +9,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use agent_runtime::isolation::{self, ClientIdentity, ContainerRecord, KernelRead, Outcome};
+use agent_runtime::runtime::{AgentRuntime, AgentSession, LaunchConfig};
 use parking_lot::RwLock;
 use tervin_app::containers::{self, Reaper};
 use tervin_app::work::{self, TaskDraft, VerdictHost};
@@ -38,6 +39,8 @@ struct Fixture {
     threads: RwLock<std::collections::HashMap<ThreadId, tervin_app::state::ThreadRuntime>>,
     worktrees: RwLock<std::collections::HashMap<ThreadId, tervin_app::state::ThreadWorktree>>,
     serial: tokio::sync::Mutex<()>,
+    /// The reaper the host's Stop and verdicts hand to, as `AppState.containers` is.
+    containers: Reaper,
 }
 
 const PORT: u16 = 50123;
@@ -57,13 +60,20 @@ impl Fixture {
         std::fs::write(root.join("source"), "base\n").unwrap();
         git(&root, &["add", "source"]);
         git(&root, &["commit", "-m", "base"]);
+        let board = Arc::new(Store::open(&dir.path().join("board.sqlite3")).unwrap());
+        let containers = Reaper::new(
+            dir.path().join("records"),
+            board.clone(),
+            git_service::GitService::new(),
+        );
         Some(Self {
-            board: Arc::new(Store::open(&dir.path().join("board.sqlite3")).unwrap()),
+            board,
             dir,
             git: git_service::GitService::new(),
             threads: RwLock::default(),
             worktrees: RwLock::default(),
             serial: tokio::sync::Mutex::new(()),
+            containers,
         })
     }
     fn root(&self) -> PathBuf {
@@ -80,7 +90,7 @@ impl Fixture {
             threads: &self.threads,
             worktrees: &self.worktrees,
             serial: &self.serial,
-            records: self.records(),
+            containers: &self.containers,
         }
     }
     fn reaper(&self) -> Reaper {
@@ -141,7 +151,8 @@ impl Fixture {
         self.board.task(&task.id).unwrap().unwrap()
     }
     /// A stand-in docker that answers as daemon `daemon-a`, or not at all while `down`
-    /// exists beside it, and logs every call.
+    /// exists beside it, and logs every call. `--host <socket> run <program> ...` starts the
+    /// program in its own place, standing for a container's agent; it is not a container.
     fn docker(&self) -> PathBuf {
         let path = self.dir.path().join("docker");
         let down = self.dir.path().join("down");
@@ -149,7 +160,7 @@ impl Fixture {
         std::fs::write(
             &path,
             format!(
-                "#!/bin/sh\necho \"$*\" >> '{log}'\n[ -e '{down}' ] && exit 1\ncase \"$*\" in *info*) echo '{{\"ServerVersion\":\"1\",\"ID\":\"daemon-a\"}}' ;; esac\n",
+                "#!/bin/sh\necho \"$*\" >> '{log}'\n[ \"$3\" = run ] && shift 3 && exec \"$@\"\n[ -e '{down}' ] && exit 1\ncase \"$*\" in *info*) echo '{{\"ServerVersion\":\"1\",\"ID\":\"daemon-a\"}}' ;; esac\n",
                 log = log.display(),
                 down = down.display()
             ),
@@ -671,4 +682,174 @@ async fn a_client_that_outlived_its_tervin_is_stopped_before_the_container_is_re
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&listed.stdout).trim().is_empty());
+}
+
+// --------------------------------- a live container session (code review findings 5 and 6)
+
+/// The ACP peer behind the stand-in docker client: it answers the handshake and leaves at
+/// end of input, as an agent asked to stop does.
+const PEER: &str = r#"import sys, json
+for line in sys.stdin:
+    r = json.loads(line)
+    m = r.get("method")
+    if m == "initialize":
+        result = {"protocolVersion": 1, "agentCapabilities": {}}
+    elif m == "session/new":
+        result = {"sessionId": "fixture"}
+    else:
+        result = {}
+    if "id" in r:
+        print(json.dumps({"jsonrpc": "2.0", "id": r["id"], "result": result}), flush=True)
+"#;
+
+/// The interpreter's own path, or `None` without one: the tests below then return early.
+fn python() -> Option<PathBuf> {
+    let located = tervin_core::binaries::locate("python3")
+        .path()
+        .map(Path::to_path_buf)?;
+    let out = Command::new(located)
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
+/// A live session for `task`'s Thread, launched as a container launch is: its record written
+/// first and owned by this process, the ACP adapter's client the stand-in docker, whose `run`
+/// starts the peer in place of a container, and the session registered as the window does.
+/// The stand-in is not a container, and nothing here is read as one observed.
+async fn container_session(
+    f: &Fixture,
+    task: &Task,
+) -> Option<(
+    Arc<dyn AgentSession>,
+    PathBuf,
+    tokio::sync::mpsc::UnboundedReceiver<tervin_core::TervinEvent>,
+)> {
+    let python = python()?;
+    let script = f.dir.path().join("peer.py");
+    std::fs::write(&script, PEER).unwrap();
+    let thread = task.thread_id.clone().unwrap();
+    let (path, mut record) = f.record(task, Some(Outcome::Launched), None);
+    record.owner_pid = std::process::id();
+    isolation::write_record(&path, &record).unwrap();
+    let runtime = agent_runtime::acp::AcpRuntime::custom(
+        "fixture",
+        "Fixture",
+        python.display().to_string(),
+        vec![script.display().to_string()],
+    );
+    let mut config = LaunchConfig::new(thread.clone(), task.worktree.clone().unwrap());
+    config.isolation = tervin_core::Isolation::Container;
+    config.binary = Some(record.docker.display().to_string());
+    config.extra_args = vec![
+        "--host".into(),
+        record.socket.clone(),
+        "run".into(),
+        python.display().to_string(),
+    ];
+    config.container = Some(isolation::ContainerIdentity {
+        name: record.container.clone(),
+        thread: thread.clone(),
+        docker: record.pinned(),
+        record: path.clone(),
+    });
+    let launched = runtime.launch(config).await.unwrap();
+    let session: Arc<dyn AgentSession> = launched.session.into();
+    f.threads.write().insert(
+        thread,
+        tervin_app::state::ThreadRuntime {
+            session: session.clone(),
+            profile_id: "fixture".into(),
+            runtime_id: "fixture".into(),
+            identity: tervin_core::AgentIdentity::new(
+                "fixture",
+                "Fixture",
+                tervin_core::Tier::Structured,
+            ),
+            cwd: PathBuf::from(task.worktree.as_ref().unwrap()),
+        },
+    );
+    Some((session, path, launched.events))
+}
+
+/// Whether the stand-in was asked to remove `task`'s container.
+fn removal_asked(f: &Fixture, task: &Task) -> bool {
+    let name = format!(
+        "rm -f tervin-launch-{}",
+        task.thread_id.as_ref().unwrap().as_str()
+    );
+    std::fs::read_to_string(f.dir.path().join("docker.log"))
+        .unwrap_or_default()
+        .contains(&name)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_container_session_stopped_with_its_removal_confirmed_can_then_be_approved() {
+    // The review's input: Stop a container Task's Thread, docker removing the container,
+    // then Approve.
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let Some((session, record, _events)) = container_session(&f, &task).await else {
+        return;
+    };
+    let thread = task.thread_id.clone().unwrap();
+    work::stop_before_retirement(f.host(), &thread)
+        .await
+        .expect("stopped");
+    assert!(!session.is_running());
+    assert!(removal_asked(&f, &task));
+    assert!(
+        !record.exists(),
+        "the record of a confirmed cleanup was kept"
+    );
+    let approved = verdict(&f, &task, Verdict::Approve)
+        .await
+        .expect("approved");
+    assert_eq!(approved.status, TaskStatus::Done);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_that_fails_once_is_retried_by_the_reaper_and_recovered_without_a_restart() {
+    let Some(f) = Fixture::new() else { return };
+    let task = f.launched();
+    let Some((_session, record, _events)) = container_session(&f, &task).await else {
+        return;
+    };
+    let thread = task.thread_id.clone().unwrap();
+    f.docker_down(true);
+    let refused = work::stop_before_retirement(f.host(), &thread)
+        .await
+        .expect_err("a stop whose removal failed was reported stopped");
+    assert!(
+        refused.message.contains("could not be removed"),
+        "{}",
+        refused.message
+    );
+    assert!(
+        record.exists(),
+        "the record of an unconfirmed removal was dropped"
+    );
+    assert!(
+        f.threads.read().contains_key(&thread),
+        "A1: the registration is kept"
+    );
+    let held = verdict(&f, &task, Verdict::Approve)
+        .await
+        .expect_err("approved over an unconfirmed container");
+    assert!(held.contains("could not be"), "{held}");
+
+    // The reaper this process runs retries while docker still does not answer, and then
+    // once it does: no restart in between.
+    f.containers.pass();
+    assert!(record.exists());
+    f.docker_down(false);
+    f.containers.pass();
+    assert!(!record.exists(), "{:?}", containers::notes());
+    let approved = verdict(&f, &task, Verdict::Approve)
+        .await
+        .expect("approved");
+    assert_eq!(approved.status, TaskStatus::Done);
 }
