@@ -27,8 +27,13 @@ const NO_NETWORK: &str = "(version 1)(allow default)(deny network-outbound (remo
 /// launch is; whether it is the one that gates is T002's question, and this file asks none.
 const PROFILE: &str = ":read-only";
 
-/// A `muse` that runs the installed one inside the seatbelt with the echo provider after
-/// the adapter's own `serve`, and the launch that uses it on an empty configuration. `None`, with the reason printed, where either is absent.
+/// A `muse` that runs the installed one inside the seatbelt, on an empty configuration,
+/// with the echo provider after the adapter's own `serve` unless the caller named one,
+/// and a launch in an empty workspace. `None`, with the reason printed, where either the
+/// host or the seatbelt is absent.
+///
+/// The configuration is set by the wrapper rather than by the launch's environment, so
+/// the model read, which takes no launch environment, is held to it too.
 fn sandboxed_muse() -> Option<(tempfile::TempDir, LaunchConfig)> {
     let located = tervin_core::binaries::locate("muse");
     let Some(muse) = located.path() else {
@@ -42,32 +47,28 @@ fn sandboxed_muse() -> Option<(tempfile::TempDir, LaunchConfig)> {
         return None;
     }
     let dir = tempfile::tempdir().unwrap();
+    for sub in ["workspace", "config", "data"] {
+        std::fs::create_dir(dir.path().join(sub)).unwrap();
+    }
+    let root = dir.path().display();
+    let run = format!(
+        "/usr/bin/sandbox-exec -p '{NO_NETWORK}' '{}'",
+        muse.display()
+    );
     let program = dir.path().join("muse");
     std::fs::write(
         &program,
         format!(
-            "#!/bin/sh\nexec /usr/bin/sandbox-exec -p '{NO_NETWORK}' '{}' \"$@\" --provider echo\n",
-            muse.display()
+            "#!/bin/sh\nexport XDG_CONFIG_HOME='{root}/config' XDG_DATA_HOME='{root}/data'\n\
+             case \" $* \" in *\" --provider \"*) exec {run} \"$@\" ;; esac\n\
+             exec {run} \"$@\" --provider echo\n"
         ),
     )
     .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    for sub in ["workspace", "config", "data"] {
-        std::fs::create_dir(dir.path().join(sub)).unwrap();
-    }
     let workspace = dir.path().join("workspace");
     let mut config = LaunchConfig::new(ThreadId::new(), workspace.to_str().unwrap());
     config.binary = Some(program.to_str().unwrap().to_string());
-    config.env = vec![
-        (
-            "XDG_CONFIG_HOME".into(),
-            dir.path().join("config").to_str().unwrap().into(),
-        ),
-        (
-            "XDG_DATA_HOME".into(),
-            dir.path().join("data").to_str().unwrap().into(),
-        ),
-    ];
     Some((dir, config))
 }
 
@@ -107,4 +108,20 @@ async fn an_echo_turn_streams_an_agent_message_and_ends_idle() {
     );
     assert_eq!(metadata.runtime_version.as_deref(), Some("1.4.20"));
     launched.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn read_models_finishes_against_the_installed_host() {
+    let Some((_dir, config)) = sandboxed_muse() else {
+        return;
+    };
+    let runtime = MuseRuntime::new().with_binary(config.binary.clone().unwrap());
+    assert!(
+        runtime.launch_options().models.is_empty(),
+        "nothing read before the press"
+    );
+    runtime.read_models().await.unwrap();
+    // On an empty configuration the host answers its bundled catalogue, which is empty
+    // (research R10), so what this shows is that the read finishes against the real host.
+    assert!(runtime.launch_options().models.is_empty());
 }

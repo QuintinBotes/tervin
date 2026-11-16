@@ -2233,6 +2233,16 @@ export const agentsOverview = () => invoke<AgentsOverview>("agents_overview");
 export const agentsDiscovery = () => invoke<AgentsDiscovery>("agents_discovery");
 
 /**
+ * Read one runtime's model catalogue now, on a person's press (spec 003 FR-005).
+ *
+ * For Muse this starts `muse serve --provider echo` with its update check off, asks it for its
+ * model list and closes it; every other runtime refuses, because discovery reads its models. The
+ * catalogue arrives through `agentsOverview`, which the caller reads again.
+ */
+export const runtimeReadModels = (runtimeId: string) =>
+  invoke<void>("runtime_read_models", { runtimeId });
+
+/**
  * How much each runtime has sent that Tervin could not classify.
  *
  * Counted over the whole event store rather than over the Threads this session has

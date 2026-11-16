@@ -3418,6 +3418,29 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
     })
 }
 
+/// Read one runtime's model catalogue on a person's press (spec 003 FR-005).
+///
+/// For a runtime whose discovery does not read its models because reading them starts
+/// its host: Muse's starts `muse serve --provider echo`. Every other runtime refuses in
+/// its own words. Nothing is returned: the window re-reads `agents_overview`, which reads
+/// the catalogue as it reads every other cached one.
+#[tauri::command]
+pub async fn runtime_read_models(
+    state: State<'_, Arc<AppState>>,
+    runtime_id: String,
+) -> Result<()> {
+    let runtime = state.agents.read().get(&runtime_id).ok_or_else(|| {
+        CommandError::new(
+            "runtime_read_models",
+            format!("No runtime `{runtime_id}` is registered."),
+        )
+    })?;
+    runtime
+        .read_models()
+        .await
+        .map_err(|e| CommandError::new("runtime_read_models", e))
+}
+
 /// Probe every adapter and every generic agent.
 ///
 /// The loop's body lives in `agent-runtime` rather than here: it was also written in

@@ -647,6 +647,16 @@ pub trait AgentRuntime: Send + Sync {
         LaunchOptions::default()
     }
 
+    /// Read this runtime's model catalogue now, on a person's press.
+    ///
+    /// For a runtime whose discovery does not read its models because reading them
+    /// starts its host (spec 003 FR-005, Muse). The default refuses: every other runtime's
+    /// models are read during discovery, and a second way to read them would be a second
+    /// answer about one catalogue.
+    async fn read_models(&self) -> std::result::Result<(), String> {
+        Err("this runtime's models are read during discovery".into())
+    }
+
     /// Start a new session.
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession>;
 
@@ -964,6 +974,15 @@ mod tests {
         let config = LaunchConfig::new(tervin_core::ThreadId::new(), "/tmp");
         assert!(config.binary.is_none());
         assert!(config.extra_args.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_runtime_that_reads_models_in_discovery_refuses_read_models() {
+        let refused = crate::codex::CodexRuntime::new().read_models().await;
+        assert_eq!(
+            refused,
+            Err("this runtime's models are read during discovery".to_string())
+        );
     }
 
     #[test]

@@ -1182,6 +1182,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::audit_recent,
             // agents
             commands::agents_overview,
+            commands::runtime_read_models,
             commands::agents_discovery,
             commands::agents_unclassified,
             commands::event_raw_payload,

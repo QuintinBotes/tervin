@@ -506,3 +506,17 @@ What it settles:
 - `PatchSummary.files` is a count of files, not a list of paths (schema, R5); the paths are behind
   `patchRef`, fetched with `item/readOutput`. A per-file `patch.applied` therefore cannot be drawn
   from the summary without inventing paths.
+
+## R10. Reading the models on an empty configuration, timed
+
+**Read**: 2026-11-16, during the build. `muse serve --provider echo` under the R6 seatbelt, on
+an empty temporary configuration as in R9, sent `initialize`, `initialized` and `model/list`
+and nothing else. Three starts answered `model/list` in 0.69 s, 0.29 s and 0.27 s from the
+spawn, and exited 0.01 to 0.02 s after stdin closed. That is the measurement `MODELS_BUDGET`
+(ten seconds) is argued from.
+
+On an empty configuration the answer was `source: "bundledCatalog"` with **no models**; R6, on
+the person's configuration, answered `providerCatalog` with five. So the catalogue depends on
+the person's configuration, and a test on an empty one can show that the read finishes, not
+what it reads; `launch_options_equal_model_list_by_model_id_with_efforts_from_variants` reads
+R6's recorded bytes for that.

@@ -817,3 +817,27 @@ async fn a_drifted_schema_keeps_the_bridge_partial_after_resolved_by_user() {
     }
     session.session.shutdown_and_wait().await.unwrap();
 }
+
+// ------------------------------------------------------------------ models
+
+#[tokio::test]
+async fn the_reported_model_is_the_one_session_model_changed_named() {
+    let changed = json!({"send": {"jsonrpc": "2.0", "method": "session/modelChanged", "params": {
+        "sessionId": "s-1", "modelId": "muse-ember-1.0", "providerId": "meta", "source": "client",
+        "sourceRange": "r", "viewCursor": "v2"}}});
+    let (peer, mut config) = Peer::new(json!([changed, {"sleep": 0.2}]), json!([]));
+    config.model = Some("muse-spark-1.3".into());
+    let session = runtime(Arc::default()).launch(config).await.unwrap();
+    peer.until(|lines| lines.iter().any(|l| l["steps"] == "done"))
+        .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while session.session.session_metadata().model.as_deref() != Some("muse-ember-1.0") {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "{:?}",
+            session.session.session_metadata().model
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    session.session.shutdown_and_wait().await.unwrap();
+}

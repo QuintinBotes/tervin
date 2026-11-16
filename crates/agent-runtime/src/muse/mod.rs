@@ -218,6 +218,11 @@ const REFUSED_FLAGS: [&str; 11] = [
     "--trust-workspace",
 ];
 
+/// How long the person's model read may take, start to answer. Three starts of the echo
+/// host under the seatbelt answered `initialize` and `model/list` in 0.27 to 0.69 s on
+/// this machine (research R10); ten seconds is fifteen times the slowest.
+const MODELS_BUDGET: Duration = Duration::from_secs(10);
+
 /// Why a session is not started on the host's default profile.
 const NO_GATING_PROFILE: &str = "a Muse session yet: which of Muse's permission profiles asks \
     Tervin before a stage no saved rule allows has not been observed (spec 003 T002), and \
@@ -245,6 +250,10 @@ pub struct MuseRuntime {
     /// The permission profile every session names on `session/start`. `None` until T002
     /// observes which one gates, and a launch is refused while it is.
     gating_profile: Option<String>,
+    /// What discovery and the model read resolve: `muse`, or an install a profile names.
+    binary: String,
+    /// The catalogue the person's press read, kept for the life of the app.
+    models: Mutex<Option<protocol::ModelList>>,
 }
 
 impl Default for MuseRuntime {
@@ -258,7 +267,15 @@ impl MuseRuntime {
         Self {
             arbiter: None,
             gating_profile: None,
+            binary: BINARY.to_string(),
+            models: Mutex::new(None),
         }
+    }
+
+    /// Read `binary` instead of `muse` for the version and the models.
+    pub fn with_binary(mut self, binary: impl Into<String>) -> Self {
+        self.binary = binary.into();
+        self
     }
 
     pub fn with_arbiter(mut self, arbiter: Arc<dyn PermissionArbiter>) -> Self {
@@ -278,6 +295,73 @@ impl MuseRuntime {
             runtime: "Tervin's Muse adapter".into(),
             feature: feature.into(),
         }
+    }
+
+    /// `<path> serve --provider echo` in an empty directory, asked `initialize`,
+    /// `initialized` and `model/list`, then closed (spec FR-005). Nothing else is sent:
+    /// no session is started, so nothing is written to a session log.
+    async fn read_catalogue(&self) -> std::result::Result<protocol::ModelList, String> {
+        let found = discovery_for(crate::path::locate(&self.binary)).await;
+        let (true, Some(program)) = (found.available, found.path) else {
+            return Err(found.notes.join(" "));
+        };
+        let dir = std::env::temp_dir().join(format!("tervin-muse-models-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).map_err(|e| format!("No empty directory for the read: {e}."))?;
+        let read = async {
+            let mut child = Command::new(&program)
+                .args(["serve", "--provider", "echo"])
+                .env(NO_AUTO_UPDATE.0, NO_AUTO_UPDATE.1)
+                .current_dir(&dir)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .kill_on_drop(true)
+                .spawn()
+                .map_err(|e| format!("`muse serve` could not start: {e}."))?;
+            let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+                return Err("`muse serve`'s stdio was not piped.".to_string());
+            };
+            let asked = [
+                json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                    "clientInfo": {"name": "tervin", "title": "Tervin", "version": env!("CARGO_PKG_VERSION")},
+                    "capabilities": {"userInputDialogs": false}}}),
+                json!({"jsonrpc": "2.0", "method": "initialized"}),
+                json!({"jsonrpc": "2.0", "id": 2, "method": "model/list", "params": {}}),
+            ]
+            .iter()
+            .map(|m| format!("{m}\n"))
+            .collect::<String>();
+            stdin
+                .write_all(asked.as_bytes())
+                .await
+                .map_err(|e| format!("`muse serve` did not take the request: {e}."))?;
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let Ok(answer) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if answer["id"] != 2 {
+                    continue;
+                }
+                drop(stdin);
+                let _ = tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await;
+                return match answer.get("result") {
+                    Some(result) => serde_json::from_value(result.clone())
+                        .map_err(|e| format!("`model/list` answered an unexpected shape: {e}.")),
+                    None => Err(format!("`model/list` was refused: {}.", answer["error"])),
+                };
+            }
+            Err("`muse serve` closed its output before answering `model/list`.".to_string())
+        };
+        let answered = tokio::time::timeout(MODELS_BUDGET, read).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        // On expiry the read's future is dropped, and the child with it (`kill_on_drop`).
+        answered.unwrap_or_else(|_| {
+            Err(format!(
+                "Reading Muse's models did not finish within {}s, so `muse serve` was ended and nothing was kept.",
+                MODELS_BUDGET.as_secs()
+            ))
+        })
     }
 
     async fn open(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
@@ -458,6 +542,25 @@ impl AgentRuntime for MuseRuntime {
 
     fn capabilities(&self) -> Capabilities {
         capabilities()
+    }
+
+    /// Empty until the person's press has read the catalogue, and never a guess.
+    fn launch_options(&self) -> crate::runtime::LaunchOptions {
+        crate::runtime::LaunchOptions {
+            models: self
+                .models
+                .lock()
+                .as_ref()
+                .map(protocol::ModelList::launch_choices)
+                .unwrap_or_default(),
+            ..crate::runtime::LaunchOptions::default()
+        }
+    }
+
+    async fn read_models(&self) -> std::result::Result<(), String> {
+        let list = self.read_catalogue().await?;
+        *self.models.lock() = Some(list);
+        Ok(())
     }
 
     async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
@@ -1269,6 +1372,150 @@ mod tests {
             !found.notes[0].contains("is not installed"),
             "an unestablished absence is never called one"
         );
+    }
+
+    /// A stand-in `muse` that logs how it was started and answers `--version` with the
+    /// recorded line and `serve` with the two lines the real host wrote to the same
+    /// requests (research R1, R6). `mode` `"silent"` answers nothing; `"other"` is not Muse.
+    fn stand_in(dir: &tempfile::TempDir, mode: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let log = dir.path().join("log.jsonl");
+        let recorded = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/muse_1.4.20/serve_echo.recv.jsonl"
+        );
+        let py = dir.path().join("stand_in.py");
+        std::fs::write(
+            &py,
+            format!(
+                r#"import json, os, sys, time
+with open({log:?}, "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(), "cwd_entries": os.listdir("."),
+                        "no_update": os.environ.get("MUSE_NO_AUTO_UPDATE")}}) + "\n")
+if sys.argv[1:] == ["--version"]:
+    print("muse 2.0.1 (a music tool)" if {mode:?} == "other" else "Muse Code 1.4.20 (1.4.20-R8619.1)")
+    sys.exit(0)
+if {mode:?} == "silent":
+    time.sleep(600)
+answers = {{json.loads(l)["id"]: l for l in open({recorded:?})}}
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" in msg:
+        sys.stdout.write(answers[msg["id"]].rstrip("\n") + "\n")
+        sys.stdout.flush()
+"#
+            ),
+        )
+        .unwrap();
+        let program = script(
+            dir,
+            &format!("exec /usr/bin/python3 -I '{}' \"$@\"", py.display()),
+        );
+        (program, log)
+    }
+
+    fn started(log: &std::path::Path) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn discovery_starts_no_muse_serve() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, log) = stand_in(&dir, "replay");
+        let found = discovery_for(Located::OnPath(program)).await;
+        assert!(found.available, "{found:?}");
+        let argvs: Vec<_> = started(&log)
+            .into_iter()
+            .map(|l| l["argv"].clone())
+            .collect();
+        assert_eq!(argvs, [serde_json::json!(["--version"])]);
+    }
+
+    #[tokio::test]
+    async fn launch_options_are_empty_until_read_models_is_called() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, log) = stand_in(&dir, "replay");
+        let runtime = MuseRuntime::new().with_binary(program.to_str().unwrap());
+        assert!(runtime.launch_options().models.is_empty());
+        assert!(
+            started(&log).is_empty(),
+            "asking for the options started nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn read_models_starts_serve_with_echo_and_auto_update_off_in_an_empty_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, log) = stand_in(&dir, "replay");
+        let runtime = MuseRuntime::new().with_binary(program.to_str().unwrap());
+        runtime.read_models().await.unwrap();
+        let starts = started(&log);
+        assert_eq!(starts.len(), 2, "{starts:?}");
+        assert_eq!(starts[0]["argv"], serde_json::json!(["--version"]));
+        assert_eq!(
+            starts[1]["argv"],
+            serde_json::json!(["serve", "--provider", "echo"])
+        );
+        assert_eq!(starts[1]["no_update"], "1");
+        assert_eq!(
+            starts[1]["cwd_entries"],
+            serde_json::json!([]),
+            "an empty directory"
+        );
+        assert!(
+            !std::path::Path::new(starts[1]["cwd"].as_str().unwrap()).exists(),
+            "and removed after"
+        );
+    }
+
+    #[tokio::test]
+    async fn launch_options_equal_model_list_by_model_id_with_efforts_from_variants() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, _log) = stand_in(&dir, "replay");
+        let runtime = MuseRuntime::new().with_binary(program.to_str().unwrap());
+        runtime.read_models().await.unwrap();
+        let models = runtime.launch_options().models;
+        let ids: Vec<&str> = models.iter().map(|m| m.value.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "muse-wonder-1.0",
+                "muse-wonder-full-1.0",
+                "muse-ember-1.0",
+                "muse-spark-1.3",
+                "muse-spark-1.2"
+            ]
+        );
+        assert!(
+            models.iter().all(|m| m.efforts.is_empty()),
+            "every row's variants were unknown"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_binary_that_is_not_muse_code_is_refused_before_serve_is_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, log) = stand_in(&dir, "other");
+        let refused = MuseRuntime::new()
+            .with_binary(program.to_str().unwrap())
+            .read_models()
+            .await
+            .unwrap_err();
+        assert!(refused.contains("not Muse Code"), "{refused}");
+        assert_eq!(started(&log).len(), 1, "only `--version` ran");
+    }
+
+    #[tokio::test]
+    async fn a_read_that_does_not_finish_ends_the_host_and_keeps_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (program, _log) = stand_in(&dir, "silent");
+        let runtime = MuseRuntime::new().with_binary(program.to_str().unwrap());
+        let refused = runtime.read_models().await.unwrap_err();
+        assert!(refused.contains("did not finish"), "{refused}");
+        assert!(runtime.launch_options().models.is_empty());
     }
 
     #[test]
