@@ -115,6 +115,16 @@ T008 as written cannot be built without changing the host, either `pty_spawn` re
 
 Each new and moved chord is checked against `reservedByTerminal` by the keymap's own tests, and against macOS on the machine in T002 rather than assumed. iTerm2, Ghostty and Warp all ship ⌥⌘arrows and ⌃⌘arrows as macOS defaults, which is evidence that macOS lets an application have them and not proof that nothing on this machine takes them first. ⇧⌃⌘arrows has no precedent in research.md and is the least certain of the table.
 
+**What T002 established (2026-11-16), by reading the machine's settings and not by pressing keys.** Darwin 27.2.0, the owner's machine.
+
+- `defaults read com.apple.symbolichotkeys AppleSymbolicHotKeys` stores nineteen entries. Twelve (15 to 26) are disabled. 60 and 61 are enabled with their chords written out: ⌃Space and ⌃⌥Space, the input-source switch. 79 to 82, the "move a space" group, are enabled with no parameters, which means macOS's built-in chords apply; this plist does not spell them, and on the macOS versions documented they are ⌃← and ⌃→ with no ⌘. Entry 164 is disabled. **No stored symbolic hotkey names any chord in the table above.** Every hotkey this plist does not list (Mission Control, application windows, the screenshot chords) runs on the operating system's default, which this file cannot show.
+- `defaults read -g NSUserKeyEquivalents` does not exist: no per-application menu shortcut has been set by hand.
+- Input sources: U.S. and ABC enabled, ABC selected (`com.apple.HIToolbox`). Both put `[`, `]` and `=` where the U.S. layout does, so ⇧⌘[ ⇧⌘] and ⌃⌘= are the physical keys the table assumes. The Character Palette input method is enabled, whose default chord (⌃⌘Space or the Globe key) is not in the table.
+- No third-party hotkey or window tool is installed in `/Applications` or running: no Rectangle, Magnet, Raycast, BetterTouchTool, Karabiner, Moom, Amethyst, AeroSpace, yabai, skhd, Hammerspoon, Keyboard Maestro, Alfred.
+- The window's own menu: Tervin sets no application menu (the only `set_menu` in `crates/tervin-app/src/lib.rs` is the menu bar extra's, which has no accelerators), so Tauri 2.11.5's `Menu::default` applies. Read from its source (`tauri-2.11.5/src/menu/menu.rs:142-241`): Hide ⌘H, Hide Others ⌥⌘H, Quit ⌘Q, Close Window ⌘W, Undo ⌘Z, Redo ⇧⌘Z, Cut, Copy, Paste and Select All, Enter Full Screen ⌃⌘F, Minimize ⌘M, and Zoom with no chord. **None of them is in the table.**
+
+**What this could not establish.** Whether WindowServer or AppKit takes any of these chords at runtime: an operating-system default that the plist does not write out (macOS 27's window tiling and its Spaces chords included), items AppKit adds to the Window menu on its own (window tabbing's Show Previous Tab and Show Next Tab), and whether WKWebView hands a ⌘ chord to the page before the menu sees it. Each needs the chord pressed in a running window with a key logger, which T002 asked for and was not done: the dev build is a full Tauri build on a machine running at a load average far above its core count. So the table is clear of everything this machine stores and of everything the window's menu declares, and is **unverified against a key actually pressed**.
+
 ## Where each interface task lands
 
 | Slot | Component | File |

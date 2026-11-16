@@ -30,7 +30,7 @@ although it is not on `CLAUDE.md`'s protected list, because it decides what reac
 ## Phase 1: Setup
 
 - [ ] T001 [P] Real-window scaffold, no behaviour: `tests/e2e/layouts.e2e.ts` with a `describe` that opens the Terminal surface through `tests/e2e/pane.ts`, makes nested temporary directories (`a/b/c`) and a scratch git repository, and helpers that read a pane's `pwd` and `echo $$` back from its Blocks (`waitForBlock`, `blockOutput`). Compiles with zero tests.
-- [ ] T002 On this machine, for every chord in plan.md's Q1 table (⌥⌘arrows, ⌃⌘arrows, ⇧⌥⌘arrows, ⇧⌃⌘arrows, ⌃⌘=, ⇧⌘[, ⇧⌘], ⌘T), record in plan.md whether macOS, an input source or the window takes it before the webview sees it, by pressing it in a running `pnpm app` with a key logger pane (`cat -v`). No code.
+- [ ] T002 On this machine, for every chord in plan.md's Q1 table (⌥⌘arrows, ⌃⌘arrows, ⇧⌥⌘arrows, ⇧⌃⌘arrows, ⌃⌘=, ⇧⌘[, ⇧⌘], ⌘T), record in plan.md whether macOS, an input source or the window takes it before the webview sees it, by pressing it in a running `pnpm app` with a key logger pane (`cat -v`). No code. **Half done (2026-11-16): read, not pressed.** The stored symbolic hotkeys, the global key equivalents, the input sources, the installed and running tools and the window's own menu (Tauri's default, read from its source) take none of the table's chords; recorded in plan.md, "What T002 established". Pressing them in a running window was not done, so what the operating system takes by default without writing it down is unverified.
 
 ---
 
