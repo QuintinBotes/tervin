@@ -350,7 +350,14 @@ token moved. `Tervin.dc.html` was identical again.
 
 ## Phase 4: isolation and providers (spec 9, 7)
 
-- [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. open.
+- [ ] `agent-runtime/src/isolation.rs`: container and gVisor wrappers; `isolation_probe`. partly
+      done 2026-11-16 (spec 008 T045 to T051, `0da795d` to `885c8d7`): the wrapper with
+      `--entrypoint`, `--mount` and a pinned `--host`; the bounded, pinned probe; the hardened,
+      named and removed short containers; the record, the client's kernel identity, the launch
+      guard and the four adapters' removal on reap; `tervin-app/src/containers.rs`'s quarantine,
+      reaper and startup sweep. Not built: T019 (container launches stay refused, with T020 and
+      T032), `isolation_probe` and the defaults (T033 to T037), the gVisor path (T029, T030), the
+      window (T021, T026, T031, T035, T040, deferred to spec 048).
 - [ ] docker and runsc discovery through `binaries`; Settings Isolation defaults with image and mounts. open.
 - [ ] Mounts recorded in the Ledger row. open.
 - [x] `models.rs` provider to runtime table and its test. done 2026-11-16 (spec 009 T001,
@@ -362,7 +369,28 @@ token moved. `Tervin.dc.html` was identical again.
       provider host (the `TERVIN_LIVE_PROVIDERS=1` request test was not run), Google's route,
       fish and nushell, and whether the three CLI verbs reach the network. The Meta row lists no
       runtime until spec 003 registers `muse`.
-- [ ] Real-docker tests with return-early skips. open.
+- [x] Real-docker tests with return-early skips. done 2026-11-16 for what is built (spec 008).
+      Run on this machine against docker 29.8.2 under OrbStack, started for the run, with
+      `alpine:3.20.3`, `hello-world:linux` and `python:3.12-alpine` already local; none returned
+      early. Ran: `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities`,
+      `observing_a_tier_reports_supported_only_when_every_check_held`,
+      `an_image_entrypoint_never_runs_in_a_version_read_an_observation_or_a_launch`,
+      `the_version_read_runs_under_the_launchs_hardening`,
+      `a_version_read_or_observation_past_its_deadline_leaves_no_container`,
+      `a_path_with_a_colon_is_mounted_where_the_plan_says`,
+      `an_observation_carries_when_it_was_taken_and_on_which_daemon`,
+      `observe_reports_partial_when_the_write_reaches_the_host_owned_by_another_uid` (OrbStack
+      maps the write to the person, so ownership was reached and differed),
+      `docker_reports_the_endpoint_each_single_selector_names`,
+      `a_daemon_that_changed_behind_the_socket_refuses_the_launch_and_leaves_removal_unconfirmed`
+      (the `ID` comparison against the real daemon; a second daemon behind one socket was not
+      arranged, and the test prints so), `an_acp_launch_whose_container_cannot_be_removed_returns_container_unconfirmed`,
+      `reaped_is_published_only_after_the_container_is_gone`,
+      `a_dropped_launch_stops_and_reaps_its_client_before_removing_the_container`, the two in
+      `isolation_gate.rs`, and `a_client_that_outlived_its_tervin_is_stopped_before_the_container_is_removed`
+      in `tervin-app/tests/container_records.rs`. Not run: the workspace suite with docker absent
+      from PATH (SC-006's second half); any gVisor container (`runsc` is not registered here);
+      a real Claude in a container (T027).
 
 **Choosing a CLI and a model**, researched 2026-09-14 across four fronts and written up in
 `docs/research/choosing-a-cli-and-a-model.md`. The headline refutes a comment in this tree:
