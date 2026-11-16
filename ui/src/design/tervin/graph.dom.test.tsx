@@ -16,8 +16,11 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/react";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { Profiler } from "react";
 import { Graph, SVG_NODE_CEILING } from "./Graph";
+import { ROLE_ICONS } from "./roles";
 import type { GraphClusterInput, GraphEdgeInput, GraphNodeInput } from "./graph-layout";
 
 afterEach(() => {
@@ -240,6 +243,109 @@ describe("the graph", () => {
     expect(bodies.map((el) => el.hasAttribute("data-live"))).toEqual([true, false, false]);
     expect(bodies[0]!.getAttribute("class")).toContain("data-[live]:[filter:var(--live-filter)]");
     expect(bodies[0]!.getAttribute("class")).toContain("stroke-primary");
+  });
+
+  it("a_tool_is_a_rectangle_a_gate_a_diamond_and_an_agent_a_circle", () => {
+    // Spec 010 T030. The shape says what a node is before its tag is read, so a reader scanning
+    // a column tells a tool call from the agent that made it without reading either.
+    const { container } = render(
+      <Graph
+        view="trace"
+        nodes={[
+          { id: "a", tag: "CC", caption: "agent", state: "idle", thread: "a", kind: "agent" },
+          { id: "a:tool", tag: "cargo", caption: "tool", state: "done", thread: "a", kind: "tool", at: 1 },
+          { id: "a:gate", tag: "gate", caption: "gate", state: "done", thread: "a", kind: "gate", at: 2 },
+          { id: "a:you", tag: "Q", caption: "you", state: "waiting", thread: "a", kind: "you", at: 3 },
+          { id: "a:join", tag: "J", caption: "join", state: "idle", thread: "a", kind: "join", at: 4 },
+        ]}
+        edges={[]}
+        clusters={[]}
+        onNodeClick={() => {}}
+      />,
+    );
+    const body = (id: string) =>
+      [...container.querySelectorAll('[data-slot="graph-node"]')]
+        .find((el) => el.getAttribute("aria-label") === id)!
+        .querySelector('[data-slot="graph-node-body"]')!;
+    const corners = (el: Element) => (el.getAttribute("points") ?? "").trim().split(/\s+/).length;
+    expect(body("agent").tagName).toBe("circle");
+    expect(body("you").tagName).toBe("circle");
+    expect(body("tool").tagName).toBe("rect");
+    expect([body("gate").tagName, corners(body("gate"))]).toEqual(["polygon", 4]);
+    expect([body("join").tagName, corners(body("join"))]).toEqual(["polygon", 6]);
+  });
+
+  it("a_node_with_a_role_carries_its_glyph_and_its_name", () => {
+    // The theme has no role hues, so the glyph and the word are the whole of how a role is
+    // told apart: both are drawn, and a role whose stored glyph is gone keeps its word.
+    const { container } = graph({
+      nodes: [
+        { ...NODES[0]!, glyph: "coder" },
+        { ...NODES[1]!, glyph: undefined },
+      ],
+      edges: [],
+    });
+    const [coder, reviewer] = [...container.querySelectorAll('[data-slot="graph-node"]')];
+    const glyph = coder!.querySelector('[data-slot="graph-node-glyph"]')!;
+    expect(glyph.getAttribute("data-role")).toBe("coder");
+    expect(glyph.querySelector("path")!.getAttribute("d")).toBe(ROLE_ICONS.coder);
+    // A picture of the word beside it, so it is hidden from a reader who already has the word.
+    expect(glyph.getAttribute("aria-hidden")).toBe("true");
+    expect(coder!.querySelector('[data-slot="graph-node-label"]')!.textContent).toBe("Coder");
+    expect(reviewer!.querySelector('[data-slot="graph-node-glyph"]')).toBeNull();
+    expect(reviewer!.querySelector('[data-slot="graph-node-label"]')!.textContent).toBe("Reviewer");
+  });
+
+  it("a_live_unflagged_node_blooms_under_data_live_and_an_idle_one_carries_nothing", () => {
+    // A bloom says "running and nothing is wrong". A running node Tervin has flagged is told by
+    // its flag, and a glow on it would say the opposite of the flag beside it.
+    const { container } = graph({
+      nodes: [
+        { id: "live", tag: "CC", caption: "live", state: "running" },
+        { id: "flagged", tag: "CC", caption: "flagged", state: "running", flag: "stalled" },
+        { id: "idle", tag: "CC", caption: "idle", state: "idle" },
+        { id: "tool", tag: "cargo", caption: "tool", state: "running", kind: "tool" },
+      ],
+      edges: [],
+      clusters: [],
+    });
+    const live = (caption: string) =>
+      [...container.querySelectorAll('[data-slot="graph-node"]')]
+        .find((el) => el.getAttribute("aria-label") === caption)!
+        .querySelector('[data-slot="graph-node-body"]')!;
+    expect(["live", "flagged", "idle", "tool"].map((c) => live(c).hasAttribute("data-live"))).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    // Idle carries no live ink at all, not merely no attribute.
+    expect(live("idle").getAttribute("class")).not.toMatch(/stroke-primary|live-filter/);
+  });
+
+  it("in_the_light_theme_a_live_node_is_told_by_its_ring_and_word_alone", () => {
+    // The light theme's `--live-filter` is `none`, so the bloom is not there to read: the ring
+    // and the word under the node are what say it is running, in every shape.
+    // jsdom's `import.meta.url` is not a file URL, so the sheet is found from where vitest ran.
+    const theme = ["ui/src/design/theme.css", "src/design/theme.css"]
+      .map((candidate) => resolve(process.cwd(), candidate))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path, "utf8"))[0]!;
+    const light = /:root\s*\{([^}]*)\}/.exec(theme)![1]!;
+    expect(light).toMatch(/--live-filter:\s*none;/);
+    const { container } = graph({
+      nodes: [
+        { id: "agent", tag: "CC", caption: "agent", state: "running" },
+        { id: "tool", tag: "cargo", caption: "tool", state: "running", kind: "tool" },
+      ],
+      edges: [],
+      clusters: [],
+    });
+    for (const node of container.querySelectorAll('[data-slot="graph-node"]')) {
+      const body = node.querySelector('[data-slot="graph-node-body"]')!;
+      expect(body.getAttribute("class")).toContain("stroke-primary [stroke-width:2]");
+      expect(node.querySelector('[data-slot="graph-node-state"]')!.textContent).toBe("Running");
+    }
   });
 
   it("records_the_threshold_the_canvas_path_is_measured_against_in_phase_five", () => {

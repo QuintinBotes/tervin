@@ -43,7 +43,9 @@ import {
   type GraphEdgeInput,
   type GraphNodeInput,
   type GraphView,
+  type LaidNode,
 } from "./graph-layout";
+import { ROLE_ICONS } from "./roles";
 
 export interface GraphProps {
   view: GraphView;
@@ -107,6 +109,64 @@ interface Hand {
   dk: number;
   dx: number;
   dy: number;
+}
+
+/**
+ * A tool call's rectangle (spec 010 T030), the design's 78 by 38: wide enough for a command's
+ * first word in the 12px mono tag, and shorter than a circle so a column reads agent, then
+ * the calls under it. Its corner is the design's 8.
+ */
+const TOOL_WIDTH = 78;
+const TOOL_HEIGHT = 38;
+const TOOL_CORNER = 8;
+
+/** The role glyph's side, inside the circle above the tag: one 12px line, as the tag is. */
+const GLYPH_SIZE = 12;
+
+/** How far down from a node's centre its body reaches, which is where its words start. */
+function extent(node: LaidNode): number {
+  return node.kind === "tool" ? TOOL_HEIGHT / 2 : node.r;
+}
+
+/**
+ * A node's body in the shape of what it is (spec 010 T030): a tool call is a rectangle, a
+ * gate a diamond, a join a hexagon, and an agent or an open request to you a circle. `grow`
+ * draws the same shape that much further out, which is the selection ring.
+ */
+function NodeShape({
+  node,
+  grow = 0,
+  ...paint
+}: {
+  node: LaidNode;
+  grow?: number;
+  "data-slot": string;
+  "data-live"?: string;
+  className: string;
+}) {
+  const { x, y } = node;
+  const r = node.r + grow;
+  if (node.kind === "tool") {
+    return (
+      <rect
+        {...paint}
+        x={x - TOOL_WIDTH / 2 - grow}
+        y={y - TOOL_HEIGHT / 2 - grow}
+        width={TOOL_WIDTH + 2 * grow}
+        height={TOOL_HEIGHT + 2 * grow}
+        rx={TOOL_CORNER + grow}
+      />
+    );
+  }
+  if (node.kind === "gate" || node.kind === "join") {
+    const corners = node.kind === "gate" ? 4 : 6;
+    const points = Array.from({ length: corners }, (_, i) => {
+      const angle = (i * 2 * Math.PI) / corners - (node.kind === "gate" ? Math.PI / 2 : 0);
+      return `${(x + r * Math.cos(angle)).toFixed(1)},${(y + r * Math.sin(angle)).toFixed(1)}`;
+    });
+    return <polygon {...paint} points={points.join(" ")} />;
+  }
+  return <circle {...paint} cx={x} cy={y} r={r} />;
 }
 
 function placed(fit: FitTransform, hand: Hand): FitTransform {
@@ -337,30 +397,46 @@ export function Graph({
                 {/* The node the inspector is open on: a ring of its own outside the body, so
                     the choice is a shape as well as a colour, beside `aria-pressed`. */}
                 {node.selected && !preview && (
-                  <circle
+                  <NodeShape
+                    node={node}
+                    grow={5}
                     data-slot="graph-node-selected"
                     className="fill-none stroke-foreground [stroke-width:1.5]"
-                    cx={node.x}
-                    cy={node.y}
-                    r={node.r + 5}
                   />
                 )}
                 {/* A running node rings in the primary colour and glows, because it is
                     running; a waiting one is ringed in the ink and dashed, and says so in
-                    the word under it. The word is the statement in both. */}
-                <circle
+                    the word under it. The word is the statement in both. A flagged one does
+                    not glow: the flag says something is wrong, and a bloom would say not. */}
+                <NodeShape
+                  node={node}
                   data-slot="graph-node-body"
-                  data-live={node.state === "running" ? "" : undefined}
+                  data-live={node.state === "running" && !node.flag ? "" : undefined}
                   className={cn(
                     "fill-primary/15 stroke-border group-focus-visible:stroke-ring group-focus-visible:[stroke-width:3]",
                     node.state === "running" &&
                       "stroke-primary [stroke-width:2] data-[live]:[filter:var(--live-filter)]",
                     node.state === "waiting" && "stroke-foreground [stroke-width:2] [stroke-dasharray:4_3]",
                   )}
-                  cx={node.x}
-                  cy={node.y}
-                  r={node.r}
                 />
+                {node.glyph && (
+                  // The role's glyph, as its path: the theme has no role hues, so this and the
+                  // word under the node are how a role is told apart. Hidden, because the
+                  // node's name already says the role.
+                  <svg
+                    data-slot="graph-node-glyph"
+                    data-role={node.glyph}
+                    aria-hidden
+                    x={node.x - GLYPH_SIZE / 2}
+                    y={node.y - node.r + GLYPH_SIZE / 2}
+                    width={GLYPH_SIZE}
+                    height={GLYPH_SIZE}
+                    viewBox="0 0 24 24"
+                    className="fill-none stroke-foreground [stroke-width:2] [stroke-linecap:round] [stroke-linejoin:round]"
+                  >
+                    <path d={ROLE_ICONS[node.glyph]} />
+                  </svg>
+                )}
                 <text
                   data-slot="graph-node-tag"
                   className="fill-foreground font-mono text-xs font-medium"
@@ -378,7 +454,7 @@ export function Graph({
                       (node.state === "running" || node.state === "waiting") && "font-semibold",
                     )}
                     x={node.x}
-                    y={node.y + node.r + 18}
+                    y={node.y + extent(node) + 18}
                     textAnchor="middle"
                   >
                     {node.role}
@@ -388,7 +464,7 @@ export function Graph({
                   data-slot="graph-caption"
                   className="fill-muted-foreground text-xs"
                   x={node.x}
-                  y={node.y + node.r + 34}
+                  y={node.y + extent(node) + 34}
                   textAnchor="middle"
                 >
                   {node.caption}
@@ -398,7 +474,7 @@ export function Graph({
                     data-slot="graph-node-state"
                     className="fill-foreground text-xs font-medium"
                     x={node.x}
-                    y={node.y + node.r + 50}
+                    y={node.y + extent(node) + 50}
                     textAnchor="middle"
                   >
                     {STATE_WORD[node.state]}
