@@ -286,9 +286,25 @@ const OUTBOUND: &[Site] = &[
     },
     Site {
         path: "crates/rules-engine/src/classify.rs",
-        constructs: &["\"clone\"", "\"fetch\"", "\"push\""],
+        constructs: &["\"fetch\"", "\"push\""],
         reaches: "nowhere. The classifier reads a command somebody else is about to run \
-                  and matches these words in it to rate the risk. It spawns nothing.",
+                  and matches these words in it (`gem push`, `docker push`, the `fetch` \
+                  downloader) to rate the risk; git's own are `git.rs`'s since spec 054. \
+                  It spawns nothing.",
+        carries: "nothing.",
+    },
+    Site {
+        path: "crates/rules-engine/src/git.rs",
+        constructs: &[
+            "\"clone\"",
+            "\"fetch\"",
+            "\"ls-remote\"",
+            "\"pull\"",
+            "\"push\"",
+        ],
+        reaches: "nowhere. Spec 054's reader of git commands names these as subcommands in \
+                  git's own option tables, to rate a command somebody else is about to run. \
+                  It spawns nothing.",
         carries: "nothing.",
     },
     Site {
@@ -686,8 +702,8 @@ fn the_security_document_enumerates_exactly_the_call_sites_this_test_declares() 
 
     // The count is spelled, because English does not use digits for these. Three sites,
     // and the sentence that says so is the one a reader takes away.
-    const NUMERAL: [&str; 10] = [
-        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+    const NUMERAL: [&str; 11] = [
+        "Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
     ];
     let stated = NUMERAL[OUTBOUND.len()];
     assert!(
