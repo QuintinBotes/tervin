@@ -1543,10 +1543,26 @@ const ERASABLE = /^[\x20-\x7e]*$/;
  * {@link paneWriteRefusal} is the sentence for each.
  */
 export function writeToPane(paneId: string, text: string, replacing = ""): PaneWrite {
-  if (/[\r\n]/.test(text)) return "notOneLine";
-  if (CONTROL_CHARACTER.test(text)) return "controlCharacter";
+  const refused = paneTextRefusal(text);
+  if (refused !== null) return refused;
   if (!ERASABLE.test(replacing)) return "cannotErase";
   return submitToPane(paneId, "\x7f".repeat(replacing.length) + text) ? "written" : "noShell";
+}
+
+/**
+ * The refusal {@link writeToPane} gives `text` whatever pane it is aimed at, or null for
+ * text it would type.
+ *
+ * The one copy of the rule, newline first because its sentence says more. A caller that
+ * decides whether to offer a fill at all asks this rather than restating it: the Ledger
+ * kept half of it, the line-break half, and offered a row holding U+000F that the write
+ * then refused. A pane with no shell is not here, because that is a fact about the moment
+ * of the write and only the write can see it.
+ */
+export function paneTextRefusal(text: string): "notOneLine" | "controlCharacter" | null {
+  if (/[\r\n]/.test(text)) return "notOneLine";
+  if (CONTROL_CHARACTER.test(text)) return "controlCharacter";
+  return null;
 }
 
 /**

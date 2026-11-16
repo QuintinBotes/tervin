@@ -22,6 +22,7 @@ import { dropFilesAt } from "../lib/filedrop";
 import { clear as clearPasteHistory, record as recordPaste } from "../lib/pasteboard";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
+import { LedgerSurface } from "../surfaces/ledger/LedgerSurface";
 import { BlocksPanel } from "./BlocksPanel";
 import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
@@ -584,6 +585,55 @@ describe("a picker opened over another surface shows the pane it filled", () => 
     await waitFor(() => expect(written()).toEqual(["pwd"]));
     expect(useWorkspace.getState().surface).toBe("terminal");
     expect(useWorkspace.getState().pasteHistoryOpen).toBe(false);
+  });
+});
+
+/**
+ * T101: the Ledger's "fill" is offered exactly when the pane would take the text.
+ *
+ * Its own copy of the rule knew the line-break half and not the control-character half,
+ * so a row holding U+000F was offered and then refused with a notice.
+ */
+describe("one rule for what a pane takes", () => {
+  it("a_ledger_row_whose_intent_the_pane_would_refuse_offers_no_fill", async () => {
+    const run = (id: string, intent: string, seq: number): api.SealedRun => ({
+      id,
+      parent_id: null,
+      actor: { kind: "human" },
+      intent,
+      cwd: "/proj",
+      repo_root: "/proj",
+      worktree: null,
+      branch: "main",
+      started_at: "2026-01-01T00:00:00Z",
+      ended_at: "2026-01-01T00:00:01Z",
+      exit_code: 0,
+      outcome: "ok",
+      gate: "ungated",
+      thread_id: null,
+      block_id: null,
+      cost_json: null,
+      task_id: null,
+      spec_hash: null,
+      seq,
+      prev_hash: "0".repeat(64),
+      hash: String(seq).repeat(64),
+    });
+    vi.spyOn(api, "ledgerRecent").mockResolvedValue([
+      run("typeable", "git status", 1),
+      run("return", "x\r", 2),
+      run("ctrl-o", "x\x0f", 3),
+    ]);
+    focusOnPane();
+    let container!: HTMLElement;
+    await act(async () => {
+      container = render(<LedgerSurface />).container;
+    });
+    const offered = [...container.querySelectorAll<HTMLElement>(".glow-row")].map((row) =>
+      row.hasAttribute("tabindex"),
+    );
+    // In the order the host sent them; only the first is a control.
+    expect(offered).toEqual([true, false, false]);
   });
 });
 
