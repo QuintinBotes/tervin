@@ -631,6 +631,94 @@ export interface Discovery {
   capabilities: Capabilities;
 }
 
+// ------------------------------------------------------- model providers (spec 009)
+
+/** `models.rs`'s `ProviderId`: one lowercase word each, held by a test on the Rust side. */
+export type ProviderId = "anthropic" | "openai" | "google" | "meta" | "local";
+
+/** Which of a row's two tests a press asks for. The host refuses one the row does not offer. */
+export type TestAction = "request" | "cli_status";
+
+/** What a row's button will do, decided by the host so the label and the act cannot differ. */
+export type TestPlan =
+  | { kind: "request"; host: string; path: string; variable: string }
+  | { kind: "cli"; command: string };
+
+/** A variable by name and presence in Tervin's own environment. Never its value. */
+export interface VariableStatus {
+  name: string;
+  set: boolean;
+  /** Ids of the agent profiles whose `secrets_from_env` names it. */
+  named_by: string[];
+}
+
+/** `located` is null where Tervin has not read the login shell's PATH and so did not look. */
+export interface CliPresence {
+  binary: string;
+  located: Located | null;
+}
+
+/** What a model endpoint's probe established beside its presence. No address, no reason. */
+export interface EndpointObservation {
+  /** How many models the answer listed; 0 unless it answered. */
+  models: number;
+  /** The product its reply proved, if any. */
+  product: string | null;
+  /** A key variable the endpoint names that was unset, by name. */
+  unset_key_variable: string | null;
+}
+
+export interface EndpointRow {
+  runtime_id: string;
+  name: string;
+  /** The endpoint's origin, never its configured base URL; null where nothing answered. */
+  address: string | null;
+  presence: Presence;
+  observation: EndpointObservation | null;
+}
+
+export interface ProviderRow {
+  provider: ProviderId;
+  name: string;
+  runtimes: string[];
+  variable: VariableStatus | null;
+  cli: CliPresence | null;
+  tests: TestPlan[];
+  endpoints: EndpointRow[];
+}
+
+export interface ProvidersStatus {
+  rows: ProviderRow[];
+  /** Display names of registered agents whose provider is set in their own configuration. */
+  own_configuration: string[];
+  /** When the cached discovery the endpoint rows come from was taken; null before one. */
+  discovered_at: string | null;
+}
+
+export type TestOutcome =
+  | "answered"
+  | "refused"
+  | "undecided"
+  | "signed_in"
+  | "not_signed_in"
+  | "variable_unset"
+  | "variable_unusable"
+  | "could_not_check";
+
+/** One press's answer. Nothing in it is filled from a key or from a CLI's own output. */
+export interface TestResult {
+  kind: "request" | "cli";
+  outcome: TestOutcome;
+  /** Listed in this reply. */
+  models: number;
+  /** The reply said there are more than it listed. */
+  more: boolean;
+  reason: string | null;
+  from: "tervin" | "login_shell" | null;
+  /** RFC 3339, when the reply arrived. */
+  checked_at: string;
+}
+
 export interface ImportCandidate {
   profile: AgentProfile;
   source: string;

@@ -33,7 +33,7 @@ Design; if the review reshapes them, these move with it.
   `provider_of` exactly as plan.md, Design. No `reqwest` in this task. Add `pub mod models;` to
   `crates/agent-runtime/src/lib.rs`. Same commit: `docs/ARCHITECTURE.md` names
   `agent-runtime/src/models.rs` in the agent adapters section (`docs.cratemap.test.ts`).
-- [ ] T002 [P] [US1] Row sentences and pills, pure. Tests first, in
+- [x] T002 [P] [US1] Row sentences and pills, pure. Tests first, in
   `ui/src/surfaces/settings/useproviders.test.ts`:
   `a_row_nobody_has_tested_says_not_tested_and_never_connected`;
   `connected_and_signed_in_are_reachable_only_from_a_test_result_with_a_time`;

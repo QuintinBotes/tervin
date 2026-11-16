@@ -1668,6 +1668,36 @@ export const STRINGS = {
   "settings.nav.providers": "Model providers",
   "settings.nav.providers.line":
     "Phase 4 brings providers: Anthropic, OpenAI, Google and the local endpoints, each with a key and what it answered.",
+  // Model providers (spec 009). Every sentence names whose answer it is: a reply Tervin
+  // received, a CLI's own words, or what Tervin could not establish.
+  "providers.cli.manages": "{binary} manages its own sign-in; Tervin does not read it.",
+  "providers.cli.unread": "Tervin has not read your login shell's PATH yet, so it did not look for {binary}.",
+  "providers.cli.absent": "{binary} is on neither Tervin's PATH nor your login shell's.",
+  "providers.cli.unproven": "Could not check whether {binary} is installed: {reason}.",
+  "providers.variable.set": "{name} is set in Tervin's environment{namedBy}.",
+  "providers.variable.notSet": "{name} is not set in Tervin's environment{namedBy}.",
+  "providers.variable.namedBy": ", named by profile {profiles}",
+  "providers.result.answered":
+    "Reached {host}, {models, plural, one {# model} other {# models}} listed, {time}.",
+  "providers.result.answeredMore":
+    "Reached {host}, {models, plural, one {# model} other {# models}} listed in this reply, {time}; the provider says there are more.",
+  "providers.result.fromLoginShell": "The key was read from your login shell.",
+  "providers.result.refused": "Nothing is answering at {host}. Checked {time}.",
+  "providers.result.undecided": "Could not establish what is at {host}: {reason}. Checked {time}.",
+  "providers.result.signedIn": "{command} reports signed in, {time}.",
+  "providers.result.notSignedIn": "{command} reports not signed in, {time}.",
+  "providers.result.noKey": "No key set. {binary} not found on PATH either.",
+  "providers.result.unset":
+    "{name} is not set in your environment: neither Tervin's nor your login shell's has it. Nothing was sent.",
+  "providers.result.unusable": "{name} {where} {reason}, so nothing was sent.",
+  "providers.result.unusable.tervin": "in Tervin's environment",
+  "providers.result.unusable.loginShell": "in your login shell",
+  "providers.result.couldNotCheckVariable": "Could not check whether {name} is set: {reason}.",
+  "providers.result.couldNotCheckCli": "Could not check with {command}: {reason}.",
+  "providers.button.request": "Test: GET {host}{path} with {variable}",
+  "providers.button.requestLoginShell":
+    "Test: GET {host}{path} with {variable}, read from your login shell if Tervin's environment does not have it",
+  "providers.button.cli": "Test: {command}",
   "settings.nav.isolation": "Isolation defaults",
   "settings.nav.isolation.line":
     "Phase 4 brings isolation: the default tier, the image, what is mounted, and whether docker and runsc were found.",
