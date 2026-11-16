@@ -1512,11 +1512,22 @@ fn ready_probe() -> Probe {
     probe
 }
 
-/// What a launch reads about docker, with records kept under `records`.
+/// What a launch reads about docker, with records kept under `records`, for a project that
+/// saved the image `probe` was read for, pinned to the id it found: only a project's own saved
+/// selection names the image a container launch runs.
 fn injected(probe: Probe, records: &Path) -> LaunchIsolation {
+    let defaults = tervin_app::isolation_defaults::ProjectIsolation {
+        default_tier: Isolation::Worktree,
+        image: probe.requested_image.clone(),
+        image_id: probe.image.as_ref().map(|i| i.digest.clone()),
+        image_source: Some(tervin_app::isolation_defaults::ImageSource::Settings),
+        consented_digest: None,
+        extra_mounts: Vec::new(),
+    };
     LaunchIsolation {
         probe,
         records: records.join("containers"),
+        defaults: tervin_app::isolation_defaults::Saved::Read { defaults },
         ..Default::default()
     }
 }

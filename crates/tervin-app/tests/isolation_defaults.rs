@@ -343,7 +343,8 @@ fn a_missing_defaults_file_is_no_defaults_and_an_unreadable_one_is_not() {
         return;
     }
     // The Task's own tier is Container, so "no defaults" is visible as Container rather
-    // than as the Worktree an absence would otherwise be confused with.
+    // than as the Worktree an absence would otherwise be confused with. With no image saved
+    // for this project, the image the probe was read for is not its own to run.
     let f = Fixture::new();
     assert_eq!(f.saved(), Saved::Absent, "no file is no defaults");
     let prepared = f.preview(
@@ -351,7 +352,11 @@ fn a_missing_defaults_file_is_no_defaults_and_an_unreadable_one_is_not() {
         &f.docker(ready_probe()),
     );
     assert_eq!(prepared.view.isolation, Isolation::Container);
-    assert_eq!(prepared.view.launch_unmet, None);
+    assert_eq!(
+        prepared.view.launch_unmet.as_deref(),
+        Some(isolation::NO_IMAGE)
+    );
+    assert!(prepared.plan.is_none());
 
     let other = tempfile::tempdir().unwrap();
     isolation_defaults::save(&f.defaults_file(), other.path(), &tier(Isolation::Gvisor)).unwrap();

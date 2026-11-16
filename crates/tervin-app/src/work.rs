@@ -3478,11 +3478,13 @@ fn container_plan(
     if let Some(why) = iso::unmet(&docker.probe, tier) {
         return Err(why);
     }
-    let image = match saved {
-        Some(Ok(image)) => Some(image),
-        _ => docker.probe.image.clone(),
+    // Only this project's own saved selection names the image. The probe on `AppState`
+    // answered for whichever project's saved tag it was last read with, so its image alone
+    // is never this project's.
+    let Some(Ok(image)) = saved else {
+        return Err(iso::NO_IMAGE.into());
     };
-    let (Some(pinned), Some(image)) = (docker.probe.pinned(), image) else {
+    let Some(pinned) = docker.probe.pinned() else {
         return Err(iso::COULD_NOT_CHECK.into());
     };
     let agent = Path::new(&profile.binary)
@@ -3765,6 +3767,17 @@ impl Default for LaunchIsolation {
             defaults: Default::default(),
         }
     }
+}
+
+/// What a launch in the project at `root` reads about docker: the probe and observations
+/// `AppState` holds, the Claude configuration locations its profiles name, and `root`'s
+/// saved defaults as `isolation.toml` holds them now. The one place a preview and a submit
+/// assemble it, so neither can launch without the project's own defaults.
+pub fn launch_isolation(state: &AppState, root: &Path) -> LaunchIsolation {
+    let mut docker = state.isolation.read().clone();
+    docker.config_locations = config_locations(&state.profiles.read().profiles);
+    docker.defaults = crate::isolation_defaults::read(&crate::isolation_defaults::path(), root);
+    docker
 }
 
 /// Docker before anything asked it: a preview runs no docker, so this is what both tiers
@@ -4702,8 +4715,7 @@ pub async fn launch_preview(
             .iter()
             .map(|(id, runtime)| (id.clone(), runtime.launch_options()))
             .collect();
-        let mut docker = state.isolation.read().clone();
-        docker.config_locations = config_locations(&profiles);
+        let docker = launch_isolation(&state, &root);
         let mut prepared = preview_launch(
             &state.work,
             &state.git,
@@ -4992,8 +5004,7 @@ pub async fn task_launch(
         )
     })?;
     let current = runtime.launch_options();
-    let mut docker = state.isolation.read().clone();
-    docker.config_locations = config_locations(&state.profiles.read().profiles);
+    let docker = launch_isolation(&state, &state.project_root());
     let host = state.clone();
     let bridge = tokio::runtime::Handle::current();
     let identity = runtime.identity();
