@@ -246,6 +246,91 @@ describe("what a map says about itself", () => {
   });
 });
 
+describe("a way into one package (T011)", () => {
+  const CRATE = `${A}/crates/rules-engine`;
+
+  beforeEach(() => {
+    listDir.mockImplementation(async (path) => {
+      if (path === CRATE) {
+        return listing(CRATE, ["src/", "target/", "Cargo.toml"]).map((e) =>
+          e.name === "target" ? { ...e, ignored: true } : e,
+        );
+      }
+      if (path === `${CRATE}/src`) return listing(`${CRATE}/src`, ["policy.rs"]);
+      return listing(path ?? A, EVERY_SOURCE);
+    });
+  });
+
+  const into = async (container: HTMLElement, name: string) => {
+    const node = [...container.querySelectorAll('[data-slot="graph-node"]')].find((el) =>
+      el.getAttribute("aria-label")?.startsWith(name),
+    )!;
+    await act(async () => fireEvent.click(node));
+  };
+
+  it("the_breadcrumb_says_where_the_reader_is_and_goes_back_a_level", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    // The top level has no trail: it is the map's own header that says where this is.
+    expect(screen.queryByTestId("code-trail")).toBeNull();
+
+    await into(view.container, "rules-engine");
+    await waitFor(() => expect(screen.getByTestId("code-trail").textContent).toContain("Cargo workspace / rules-engine"));
+    await into(view.container, "src");
+    await waitFor(() =>
+      expect(screen.getByTestId("code-trail").textContent).toContain("Cargo workspace / rules-engine / src"),
+    );
+    expect(view.container.querySelector('[data-slot="graph-canvas"]')!.textContent).toContain("policy.rs");
+
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Up to rules-engine" })));
+    expect(screen.getByTestId("code-trail").textContent).toContain("Cargo workspace / rules-engine");
+    expect(screen.getByTestId("code-trail").textContent).not.toContain("/ src");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Up to Cargo workspace" })));
+    expect(screen.queryByTestId("code-trail")).toBeNull();
+    expect(nodeNames(view.container)).toEqual(["rules-engine", "tervin-core"]);
+  });
+
+  it("a_level_with_no_graph_file_has_no_edges_and_says_where_module_edges_come_from", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    expect(view.container.querySelectorAll('[data-slot="graph-edge"]')).toHaveLength(1);
+
+    await into(view.container, "rules-engine");
+    await waitFor(() => expect(screen.getByTestId("code-trail")).toBeTruthy());
+    // Never a guess: Cargo's map has nothing to say inside a crate, and the view says so.
+    expect(view.container.querySelectorAll('[data-slot="graph-edge"]')).toHaveLength(0);
+    expect(view.container.textContent).toContain(
+      "Neither Cargo nor package.json knows which module uses which. A graph file another tool wrote is where module edges come from.",
+    );
+  });
+
+  it("an_ignored_directory_is_drawn_as_ignored_in_words", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    await into(view.container, "rules-engine");
+    await waitFor(() => expect(nodeNames(view.container)).toContain("target, ignored by git"));
+    // In words under the node as well as in its name, and not on the ones git does not ignore.
+    const target = [...view.container.querySelectorAll('[data-slot="graph-node"]')].find(
+      (el) => el.getAttribute("aria-label") === "target, ignored by git",
+    )!;
+    expect(target.querySelector('[data-slot="graph-caption"]')!.textContent).toBe("ignored by git");
+    expect(nodeNames(view.container)).toContain("src");
+  });
+
+  it("a_file_on_a_level_is_a_picture_and_not_a_control", async () => {
+    const view = await opened();
+    await press("Read the Cargo workspace");
+    await into(view.container, "rules-engine");
+    await waitFor(() => expect(nodeNames(view.container)).toContain("src"));
+    // `Cargo.toml` is drawn, and there is no way into a file, so it is not a button that does nothing.
+    const file = [...view.container.querySelectorAll('[data-slot="graph-node"]')].find((el) =>
+      el.textContent?.includes("Cargo.toml"),
+    )!;
+    expect(file.getAttribute("role")).toBeNull();
+    expect(file.getAttribute("tabindex")).toBeNull();
+  });
+});
+
 describe("an answer is kept only for the press that asked for it", () => {
   it("changing_project_drops_the_map_and_returns_to_the_offer", async () => {
     const view = await opened();

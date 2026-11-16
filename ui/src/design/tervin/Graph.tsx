@@ -398,8 +398,8 @@ export function Graph({
                 key={node.id}
                 data-slot="graph-node"
                 data-state={node.state}
-                className={cn("group outline-none", !preview && "cursor-pointer")}
-                {...(!preview && {
+                className={cn("group outline-none", !preview && !node.inert && "cursor-pointer")}
+                {...(!preview && !node.inert && {
                   role: "button",
                   tabIndex: 0,
                   "aria-label": `${
@@ -417,7 +417,7 @@ export function Graph({
               >
                 {/* The node the inspector is open on: a ring of its own outside the body, so
                     the choice is a shape as well as a colour, beside `aria-pressed`. */}
-                {node.selected && !preview && (
+                {node.selected && !preview && !node.inert && (
                   <NodeShape
                     node={node}
                     grow={5}

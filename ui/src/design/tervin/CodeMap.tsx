@@ -7,6 +7,9 @@
  * which stay literal here because `components/empty.dom.test.tsx` reads them out of the
  * markup.
  *
+ * **A way into a package** (T011): pressing a node lists its directory, one level, and the
+ * trail above the map says where the reader is and goes back up.
+ *
  * **One source at a time** (D10). The rows above the map are the switch between sources
  * already read as well as the offer of the rest: a read source's row shows it again and
  * reads nothing, and two maps are never drawn as one.
@@ -49,8 +52,27 @@ export function CodeMap({ view }: { view: ReturnType<typeof useCodeMap> }) {
         </section>
       )}
 
+      {view.trail && (
+        <nav
+          data-testid="code-trail"
+          aria-label={view.trailLabel}
+          className="flex flex-none items-center gap-3 border-b px-5 py-2 text-sm"
+        >
+          <Button variant="ghost" size="sm" onClick={view.onUp}>
+            {view.up}
+          </Button>
+          <span className="min-w-0">{view.trail}</span>
+        </nav>
+      )}
+      {view.levelSays && <p className="m-0 flex-none px-5 py-2 text-sm text-muted-foreground">{view.levelSays}</p>}
+
       {view.drawn ? (
-        <Graph view="code" nodes={view.nodes} edges={view.edges} clusters={[]} />
+        view.levelBlank ? (
+          // Holds the track at the surface's foot while a level has nothing to draw.
+          <div className="min-h-0 flex-1" />
+        ) : (
+          <Graph view="code" nodes={view.nodes} edges={view.edges} clusters={[]} onNodeClick={view.onNodeClick} />
+        )
       ) : view.noSource ? (
         <div data-slot="empty" data-testid="code-no-source" className="flex-1 p-5 text-sm text-muted-foreground">
           No Cargo.toml, package.json, pnpm-workspace.yaml or graphify-out/graph.json at this

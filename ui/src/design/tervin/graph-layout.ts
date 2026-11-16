@@ -96,6 +96,12 @@ export interface GraphNodeInput {
    * never "Running" for a running Thread having read it.
    */
   overlay?: { count: number; word: string };
+  /**
+   * A picture rather than a control, on a canvas whose other nodes are controls: a file in
+   * the Code view, which has no way into it (spec 053 T011). A button that does nothing is a
+   * silent disabled control, so it is not drawn as one.
+   */
+  inert?: boolean;
 }
 
 export interface GraphEdgeInput {

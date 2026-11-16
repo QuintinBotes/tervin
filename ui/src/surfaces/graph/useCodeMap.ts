@@ -11,6 +11,12 @@
  * both are still what was captured; a failure is drawn only under the generation it was
  * asked in. The maps live in the store, so leaving the surface and coming back reads
  * nothing again.
+ *
+ * **The way into a package is `fs_list_dir`, one level per press** (T011, FR-009): the
+ * command the file explorer uses, so nothing is added to the IPC surface. The trail is the
+ * view's and starts at the top level on each visit. Below the top there are no edges unless
+ * a graph file was read, because neither Cargo nor package.json knows which module uses
+ * which, and the view says so rather than drawing a guess.
  */
 
 import { useEffect, useState } from "react";
@@ -53,6 +59,14 @@ export interface CodeOffer {
   /** What pressing it does, or what it is doing, or why it failed, in the host's words. */
   says: string;
   onPress: () => void;
+}
+
+/** One level below the top: a directory, its listing once it answers, or why it did not. */
+interface Level {
+  name: string;
+  path: string;
+  entries: DirEntry[] | null;
+  failed?: string;
 }
 
 export interface CodeHeader {
@@ -119,6 +133,42 @@ export function useCodeMap() {
   });
 
   const map: Map | null = shown ? (maps[shown] ?? null) : null;
+
+  // The levels opened into the map drawn now, and into no other: a switch of source, a new
+  // read or a project change leaves them behind without an effect to clear them.
+  const drawing = map ? `${generation}:${map.source}:${map.read_at}` : "";
+  const [opened, setOpened] = useState<{ of: string; levels: Level[] }>({ of: "", levels: [] });
+  const levels = opened.of === drawing ? opened.levels : [];
+  const level = levels.at(-1);
+
+  const open = (name: string, path: string) => {
+    const depth = levels.length;
+    setOpened({ of: drawing, levels: [...levels, { name, path, entries: null }] });
+    // Kept only if the reader is still on that level of that map when the listing answers.
+    const answer = (got: Partial<Level>) =>
+      setOpened((now) =>
+        now.of === drawing && now.levels.length === depth + 1 && now.levels[depth]!.path === path
+          ? { of: drawing, levels: [...now.levels.slice(0, depth), { name, path, entries: null, ...got }] }
+          : now,
+      );
+    api.fsListDir(path).then(
+      (entries) => answer({ entries }),
+      (e: unknown) => answer({ failed: describeError(e) }),
+    );
+  };
+
+  const onNodeClick = (id: string) => {
+    if (!map) return;
+    if (!level) {
+      const node = map.nodes.find((n) => n.id === id);
+      if (node) open(node.name, node.dir === "" ? map.root : `${map.root}/${node.dir}`);
+      return;
+    }
+    const entry = level.entries?.find((e) => e.path === id);
+    if (entry?.is_dir) open(entry.name, entry.path);
+  };
+
+  const top = map ? say(map.source, "name") : "";
   return {
     sourcesLabel: t("graph.code.sources"),
     /** Null while the listing is out; a sentence when it failed. */
@@ -127,9 +177,43 @@ export function useCodeMap() {
     noSource: here !== undefined && here.sources !== null && here.sources.length === 0,
     offers,
     header: map ? headerOf(map) : null,
-    nodes: map ? nodesOf(map) : [],
-    edges: map ? edgesOf(map) : [],
+    nodes: !map ? [] : level ? (level.entries ?? []).map(nodeOfEntry) : nodesOf(map),
+    edges: map && !level ? edgesOf(map) : [],
     drawn: map !== null,
+    onNodeClick,
+    trailLabel: t("graph.code.trail"),
+    /** Empty at the top level, where the header already says what this is. */
+    trail: level ? [top, ...levels.map((l) => l.name)].join(" / ") : "",
+    up: level ? t("graph.code.up", { name: levels.at(-2)?.name ?? top }) : "",
+    onUp: () => setOpened({ of: drawing, levels: levels.slice(0, -1) }),
+    /** What this level is waiting on, why it is not drawn, or why it has no edges. */
+    levelSays: !level
+      ? null
+      : level.failed
+        ? t("graph.code.unlistedLevel", { name: level.name, detail: level.failed })
+        : level.entries === null
+          ? t("graph.code.listingLevel", { name: level.name })
+          : level.entries.length === 0
+            ? t("graph.code.emptyLevel")
+            : map?.source === "graph_file"
+              ? null
+              : t("graph.code.noModuleEdges"),
+    /** A level that has not answered, failed, or holds nothing draws no canvas. */
+    levelBlank: level !== undefined && (level.entries === null || level.entries.length === 0),
+  };
+}
+
+function nodeOfEntry(entry: DirEntry): GraphNodeInput {
+  const ignored = t("graph.code.ignored");
+  return {
+    id: entry.path,
+    tag: entry.is_dir ? "dir" : "file",
+    role: entry.name,
+    name: entry.ignored ? `${entry.name}, ${ignored}` : entry.name,
+    caption: entry.ignored ? ignored : "",
+    state: "idle",
+    // A file has no way into it, so it is drawn and not pressed.
+    inert: !entry.is_dir,
   };
 }
 
