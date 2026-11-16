@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatDuration, formatElapsed } from "../../lib/time";
 import { deriveFleet, inspectorRows, type FleetInput } from "./fleet";
-import { event, role, sealedRun, spec, task, thread } from "./fleet.fixture";
+import { event, role, sealedRun, spec, syntheticFleet, task, thread } from "./fleet.fixture";
 
 const NONE: FleetInput = {
   threads: [],
@@ -563,5 +563,18 @@ describe("meters (spec 010 T040)", () => {
       .filter((line) => line.trim().startsWith('"graph.'));
     expect(graphStrings.length).toBeGreaterThan(0);
     expect(graphStrings.join("\n")).not.toContain("tok/s");
+  });
+});
+
+describe("scale (spec 010 T048)", () => {
+  it("five_hundred_threads_derive_five_hundred_nodes_and_none_is_thinned", () => {
+    // Above `SVG_NODE_CEILING` and drawn anyway: dropping nodes to stay fast would be the same
+    // defect as inventing edges, one direction over. Trace draws each Thread's tool call too.
+    const threads = syntheticFleet(500);
+    expect(deriveFleet({ ...NONE, view: "threads", threads }).nodes).toHaveLength(500);
+    const trace = deriveFleet({ ...NONE, view: "trace", threads });
+    expect(trace.nodes).toHaveLength(1000);
+    expect(trace.edges).toHaveLength(500);
+    expect(new Set(trace.nodes.map((node) => node.thread)).size).toBe(500);
   });
 });

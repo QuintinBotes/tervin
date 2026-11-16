@@ -139,3 +139,21 @@ export function spec(over: Partial<api.SpecSummary> = {}): api.SpecSummary {
     ...over,
   };
 }
+
+/**
+ * `n` Threads, each with a start and one tool call, a minute apart: a fleet at a scale nobody
+ * runs by hand, for the claims that nothing is thinned to stay fast (spec 010 T048).
+ */
+export function syntheticFleet(n: number): ThreadView[] {
+  return Array.from({ length: n }, (_, i) => {
+    const ts = new Date(Date.parse(AT) + i * 60_000).toISOString();
+    return thread({
+      id: `thr_${String(i).padStart(4, "0")}`,
+      title: `synthetic ${i}`,
+      events: [
+        event("thread.started", ts),
+        event("tool.requested", ts, { tool_use_id: `call_${i}`, tool_name: "Bash", input_summary: "cargo test" }),
+      ],
+    });
+  });
+}
