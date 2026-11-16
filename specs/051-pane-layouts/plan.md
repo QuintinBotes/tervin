@@ -99,7 +99,7 @@ T008 as written cannot be built without changing the host, either `pty_spawn` re
 
 **Committed layout (US10).** A host route `workspace_layout_read(path)` matches `path` against discovery's listing (never joins it), refuses `workspace_not_enabled` unless consent is `given` for the current digest, reads the file under the member bounds, and returns its text and the repository root. Rust still has no opinion about a pane: the text is parsed by `parseSnapshot` in the window, and `fromCommitted(snapshot, root)` keeps `id`, `title`, `name`, the tree and the active pane, resolves `cwd` lexically against the root (absolute or escaping gives the root, with a sentence), keeps `command`, and drops `program`, `args`, `env`, `profileId`, `remote` and `backendId`, listing each drop. A test enumerates `SavedPane`'s keys and fails on one `fromCommitted` does not classify, so a field added later is decided rather than inherited. `[REVIEW]`
 
-**Chords (Q1 default).**
+**Chords (Q1, decided by the owner on 2026-11-15: this table).**
 
 | Action | Default | Was | Why this one |
 |---|---|---|---|
@@ -130,7 +130,7 @@ Each new and moved chord is checked against `reservedByTerminal` by the keymap's
 
 ## Open questions
 
-Q1 to Q8 in the spec, each a `[BLOCKED: owner]` task (T046 to T053) with its default built.
+Q1 to Q8 in the spec, each a task (T046 to T053) with its default built. Q1 and Q4 were decided by the owner on 2026-11-15 (the convention; beside the current tabs); the other six are `[BLOCKED: owner]` with their defaults.
 
 ## Project Structure
 

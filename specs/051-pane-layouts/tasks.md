@@ -148,10 +148,10 @@ although it is not on `CLAUDE.md`'s protected list, because it decides what reac
 
 ## Phase 15: Blocked on the owner
 
-- [ ] T046 [BLOCKED: owner] Q1: the chord table. Default: plan.md's, built by T013, T016 and T023.
+- [x] T046 Q1: the chord table. **Decided by the owner on 2026-11-15** (through the coordinating session's question): follow the convention, plan.md's table as written. ⌘T new tab, ⇧⌘[ / ⇧⌘] previous and next tab, ⌥⌘ arrows focus by direction, ⌃⌘ arrows resize, ⌃⌘= even out, ⇧⌥⌘ arrows move a pane by direction, ⇧⌃⌘←/→ move tab; New pane keeps ⌘D / ⇧⌘D and loses ⌘T; Swap pane loses ⇧⌘]. Chords a person set themselves are kept. Built by T013, T016 and T023.
 - [ ] T047 [BLOCKED: owner] Q2: a new tab's directory. Default: the focused pane's, built by T006.
 - [ ] T048 [BLOCKED: owner] Q3: the zoom badge's words and the tab's "· zoomed". Default as in US4.
-- [ ] T049 [BLOCKED: owner] Q4: opening a layout beside the tabs or into the current one. Default: beside, with "Replace this tab" asking first (T031).
+- [x] T049 Q4: opening a layout beside the tabs or into the current one. **Decided by the owner on 2026-11-15**: beside, with "Replace this tab" asking first (T031).
 - [ ] T050 [BLOCKED: owner] Q5: broadcast leaving agent and full-screen panes out. Default: left out, named, addable (T036).
 - [ ] T051 [BLOCKED: owner] Q6: non-terminal leaves in the pane tree. Default: not in this spec.
 - [ ] T052 [BLOCKED: owner] Q7: `tervin ctl split`. Default: not built (T043 stays blocked).
