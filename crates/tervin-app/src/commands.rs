@@ -3362,6 +3362,15 @@ pub struct AgentsOverview {
     /// costs a subprocess per adapter and may never arrive, and a marker that appears a
     /// second after the picker opens is one the reader has already decided without.
     pub tiers: std::collections::BTreeMap<String, tervin_core::Tier>,
+    /// Whether each runtime can be told a model, keyed by runtime id: the adapter's own
+    /// declaration, as `tiers` is, and never an observation.
+    ///
+    /// Here and not with discovery for the reason `tiers` is: the default-agent chip and
+    /// the composer decide whether to draw a model before any probe has run, and a runtime
+    /// that declared it cannot be told one must not have one drawn for it in the meantime.
+    /// A configured Claude profile before any Thread reads `Supported` here because the
+    /// adapter says it can take a model, not because a launch showed it.
+    pub model_selection: std::collections::BTreeMap<String, tervin_core::CapabilityLevel>,
     /// Where the files the UI mentions actually are.
     ///
     /// Resolved rather than written into the interface, because the location differs by
@@ -3407,12 +3416,14 @@ pub async fn agents_overview(state: State<'_, Arc<AppState>>) -> Result<AgentsOv
         .iter()
         .map(|a| (a.runtime_id().to_string(), a.capabilities().tier))
         .collect();
+    let model_selection = model_selection_by_runtime(&adapters);
 
     Ok(AgentsOverview {
         default_profile: profiles.default_profile,
         profiles: profiles.profiles,
         launch_options,
         tiers,
+        model_selection,
         profiles_path: tervin_core::paths::abbreviate(&ProfileConfig::path()),
         mcp_path: tervin_core::paths::abbreviate(&agent_runtime::McpConfig::path()),
     })

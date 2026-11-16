@@ -685,6 +685,14 @@ export interface AgentsOverview {
    * nothing rather than as a guess.
    */
   tiers: Record<string, Capabilities["tier"]>;
+  /**
+   * Whether each runtime can be told a model, keyed by runtime id: the adapter's own
+   * declaration, never an observation. Here for the reason `tiers` is, so a surface that
+   * draws a model can leave it out for a runtime that declared it cannot take one before
+   * any probe has run. A runtime the map does not name has declared nothing, which is no
+   * refusal.
+   */
+  model_selection: Record<string, CapabilityLevel>;
   /** Resolved paths, because they differ by platform. Never hard-code them. */
   profiles_path: string;
   mcp_path: string;
