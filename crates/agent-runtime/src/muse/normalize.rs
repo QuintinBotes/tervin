@@ -44,8 +44,8 @@ pub struct MuseNormalizer {
     kinds: HashMap<String, String>,
     /// Agent messages already streamed, so their completion is not shown twice.
     streamed: HashSet<String>,
-    /// Items of a kind this cannot read, already kept as unclassified.
-    unread: HashSet<String>,
+    /// Items of a kind this cannot read, with the last message kept as unclassified for each.
+    unread: HashMap<String, Value>,
     /// What each approval asked for, by id, for a resolution that names only the id.
     approvals: HashMap<String, String>,
     raws: Vec<(String, String)>,
@@ -66,7 +66,7 @@ impl MuseNormalizer {
             project,
             kinds: HashMap::new(),
             streamed: HashSet::new(),
-            unread: HashSet::new(),
+            unread: HashMap::new(),
             approvals: HashMap::new(),
             raws: Vec::new(),
             raw_seq: 0,
@@ -345,13 +345,15 @@ impl MuseNormalizer {
             }
             "userShell" => Vec::new(),
             // Kept whole when it is first received, so an item whose completion never
-            // comes is still kept, and once, so it is one unclassified item and not one
-            // per message. A later revision of a kept item is therefore not kept: no
-            // event carries a body without counting as another unclassified item. A
-            // subagent lands here too: `subagent.progress` carries counts MSP does not
-            // report, and its `usage` is the child's and never the Thread's.
-            _ if self.unread.insert(id.to_string()) => vec![self.unclassified(kind, message)],
-            _ => Vec::new(),
+            // comes is still kept, and again for every message that differs from the
+            // last one kept for it, the method included, so no revision is lost. Only an
+            // identical repeat adds nothing. A subagent lands here too:
+            // `subagent.progress` carries counts MSP does not report, and its `usage` is
+            // the child's and never the Thread's.
+            _ => match self.unread.insert(id.to_string(), message.clone()) {
+                Some(last) if last == *message => Vec::new(),
+                _ => vec![self.unclassified(kind, message)],
+            },
         }
     }
 
@@ -599,7 +601,14 @@ mod tests {
     fn an_unmapped_kind_method_or_notification_is_runtime_unclassified_with_raw() {
         let mut n = normalizer();
         let events = replay(&mut n);
-        // The three `reminderChild` items the echo turn sent, each once, when it started.
+        // The three `reminderChild` items the echo turn sent, each when it started and again
+        // when it completed, which says what the start did not (`revision` 2, `completed`).
+        let reminders: Vec<Value> = RECORDED
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|m| m.pointer("/params/item/kind") == Some(&json!("reminderChild")))
+            .collect();
+        assert_eq!(reminders.len(), 6);
         let unclassified: Vec<&TervinEvent> = events
             .iter()
             .filter(|e| matches!(e.payload, EventPayload::RuntimeUnclassified { .. }))
@@ -611,14 +620,21 @@ mod tests {
                 _ => unreachable!(),
             })
             .collect();
-        assert_eq!(sources, ["muse/reminderChild"; 3], "{sources:?}");
-        assert!(unclassified.iter().all(|e| e.raw.is_some()));
+        assert_eq!(sources, ["muse/reminderChild"; 6], "{sources:?}");
         let raws = n.take_raws();
-        assert_eq!(raws.len(), 3);
-        assert!(
-            raws[0].1.contains("skill-reminder"),
-            "the whole message is kept"
+        let pointers: Vec<&str> = unclassified
+            .iter()
+            .map(|e| e.raw.as_ref().unwrap().pointer.as_str())
+            .collect();
+        assert_eq!(
+            pointers,
+            raws.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>()
         );
+        let kept: Vec<Value> = raws
+            .iter()
+            .map(|(_, body)| serde_json::from_str(body).unwrap())
+            .collect();
+        assert_eq!(kept, reminders, "every message whole, the completions too");
 
         let other = feed(&mut n, "session/goalChanged", json!({"goal": null}));
         assert!(

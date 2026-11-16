@@ -1052,47 +1052,68 @@ async fn a_crashed_or_incomplete_last_turn_is_drawn_as_its_ending_and_never_as_c
 
 // ------------------------------------------------------------------ items
 
+/// Whole bodies of the `futureKind` rows among `events`, read back through their pointers.
+fn kept_unknown_items(
+    events: &[TervinEvent],
+    raws: &mut tokio::sync::mpsc::UnboundedReceiver<(String, String)>,
+) -> Vec<Value> {
+    let bodies: std::collections::HashMap<String, String> =
+        std::iter::from_fn(|| raws.try_recv().ok()).collect();
+    events
+        .iter()
+        .filter(|e| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind"))
+        .map(|e| serde_json::from_str(&bodies[&e.raw.as_ref().unwrap().pointer]).unwrap())
+        .collect()
+}
+
 #[tokio::test]
-async fn an_unknown_item_is_kept_when_it_starts_and_its_completion_is_not_a_second_row() {
+async fn an_unknown_item_is_kept_when_it_starts_though_the_host_is_gone_before_it_completes() {
     // Code review round 1, P2 5: `i-1` starts and the host is gone before it completes.
-    // `i-2` before it starts and completes, which must stay one row.
-    let item = |method: &str, id: &str, body: &str| {
-        json!({"send": {"jsonrpc": "2.0", "method": method,
-            "params": {"item": {"itemId": id, "kind": "futureKind", "payload": body}}}})
-    };
+    let started = json!({"jsonrpc": "2.0", "method": "item/started",
+        "params": {"item": {"itemId": "i-1", "kind": "futureKind", "payload": "unread-body"}}});
     let steps = json!([
         // The launch's last call, so the exit below does not end the launch itself.
         {"wait": "skill/list"},
         {"sleep": 0.2},
-        item("item/started", "i-2", "first-of-two"),
-        item("item/completed", "i-2", "first-of-two"),
-        item("item/started", "i-1", "unread-body"),
+        {"send": started},
         {"exit": 0},
     ]);
     let (_peer, config) = Peer::new(steps, json!([]));
     let mut session = runtime(Arc::default()).launch(config).await.unwrap();
-    let raws = session.session.take_raw_stream().unwrap();
-    let unread = |e: &TervinEvent| matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind");
-    let seen = std::cell::Cell::new(0);
+    let mut raws = session.session.take_raw_stream().unwrap();
     let events = events_until(&mut session, |e| {
-        seen.set(seen.get() + usize::from(unread(e)));
-        seen.get() == 2
+        matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/futureKind")
     })
     .await;
-    let mut raws = raws;
-    let bodies: std::collections::HashMap<String, String> =
-        std::iter::from_fn(|| raws.try_recv().ok()).collect();
-    let kept: Vec<Value> = events
-        .iter()
-        .filter(|e| unread(e))
-        .map(|e| serde_json::from_str(&bodies[&e.raw.as_ref().unwrap().pointer]).unwrap())
-        .collect();
-    assert_eq!(kept[0]["method"], "item/started", "{kept:?}");
-    assert_eq!(kept[0]["params"]["item"]["itemId"], "i-2");
+    assert_eq!(kept_unknown_items(&events, &mut raws), [started]);
+    session.session.shutdown_and_wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn every_distinct_body_an_unknown_item_sends_is_kept_and_an_identical_repeat_adds_nothing() {
+    // Code review round 2, its P2's two lines exactly: a completion that carries what the
+    // start did not. The completion then arrives a second time, unchanged.
+    let started = json!({"jsonrpc": "2.0", "method": "item/started", "params": {"item":
+        {"itemId": "i-1", "kind": "futureKind", "revision": 1, "payload": "starting"}}});
+    let completed = json!({"jsonrpc": "2.0", "method": "item/completed", "params": {"item":
+        {"itemId": "i-1", "kind": "futureKind", "revision": 2, "payload": "completion-only-result"}}});
+    // Also kept as unclassified, and read after the repeat by the one reader, so anything
+    // the repeat made has arrived before it.
+    let after =
+        json!({"jsonrpc": "2.0", "method": "session/goalChanged", "params": {"goal": null}});
+    let steps =
+        json!([{"send": started}, {"send": completed}, {"send": completed}, {"send": after}]);
+    let (_peer, config) = Peer::new(steps, json!([]));
+    let mut session = runtime(Arc::default()).launch(config).await.unwrap();
+    let mut raws = session.session.take_raw_stream().unwrap();
+    let events = events_until(&mut session, |e| {
+        matches!(&e.payload, EventPayload::RuntimeUnclassified { source_type } if source_type == "muse/session/goalChanged")
+    })
+    .await;
     assert_eq!(
-        kept[1]["params"]["item"],
-        json!({"itemId": "i-1", "kind": "futureKind", "payload": "unread-body"}),
-        "the second row is `i-1`'s start, not `i-2`'s completion"
+        kept_unknown_items(&events, &mut raws),
+        [started, completed],
+        "both bodies, whole, and the repeat not a third"
     );
     session.session.shutdown_and_wait().await.unwrap();
 }
