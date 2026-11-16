@@ -1109,7 +1109,8 @@ pub async fn task_delete(state: State<'_, Arc<AppState>>, task_id: String) -> Re
     // shape anyway: what it answers is "was a Thread running when you asked", and a
     // Thread that starts in the millisecond after is a race no lock here would settle.
     let live: HashSet<ThreadId> = state.threads.read().keys().cloned().collect();
-    blocking(move || delete_task(&board, &project, &id, &live)).await
+    let records = state.containers.dir.clone();
+    blocking(move || delete_task(&board, &project, &id, &live, &records)).await
 }
 
 /// Replace a card's acceptance criteria with the list given.
@@ -1160,6 +1161,8 @@ pub struct VerdictHost<'a> {
     pub threads: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadRuntime>>,
     pub worktrees: &'a parking_lot::RwLock<HashMap<ThreadId, crate::state::ThreadWorktree>>,
     pub serial: &'a tokio::sync::Mutex<()>,
+    /// The container records a releasing verdict reads first (008, A1 part 7).
+    pub records: PathBuf,
 }
 
 pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
@@ -1170,6 +1173,7 @@ pub(crate) fn verdict_host(state: &AppState) -> VerdictHost<'_> {
         threads: &state.threads,
         worktrees: &state.worktrees,
         serial: &state.verdicts,
+        records: state.containers.dir.clone(),
     }
 }
 
@@ -1389,11 +1393,22 @@ pub async fn give_verdict(
                 )
             })?;
             remove_verdict_thread(&host, &task, session);
+            // Stopped with its cleanup confirmed, so its record, if a container launch
+            // left one, goes before the check below reads the records.
+            if let Some(thread) = &task.thread_id {
+                crate::containers::forget(&host.records, &task.id, thread)?;
+            }
         }
+    }
+    // A verdict that releases the Task's claim or checkout refuses while a container
+    // started for it is not confirmed removed (008, A1 part 7).
+    if verdict != Verdict::SendBack || !thread_live {
+        crate::containers::quarantine(&host.records, &task.id, task.thread_id.is_some())?;
     }
     let board = host.board.clone();
     let git = host.git.clone();
     let root = host.root.clone();
+    let records = host.records.clone();
     let expected = task.clone();
     let gate_id = gate_id.map(str::to_owned);
     let submitted_note = note.clone();
@@ -1415,7 +1430,7 @@ pub async fn give_verdict(
             Ok(())
         }).map_err(|e| CommandError::new("verdict_failed", format!("{e}. If Git already committed before the board write failed, reconcile that commit before retrying.")))?;
         if let Some(merged) = merged {
-            cleanup_approved(&git, &merged).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
+            cleanup_approved(&git, &merged, &records).map_err(|e| CommandError::new("verdict_cleanup", format!("The merge landed and the approval is recorded; cleanup is incomplete. {e}")))?;
         }
         Ok(result)
     }).await;
@@ -1605,8 +1620,12 @@ pub(crate) fn remove_thread_worktree(
     git: &git_service::GitService,
     repo: &Path,
     path: &Path,
-) -> std::result::Result<(), git_service::GitError> {
-    git.remove_worktree(repo, path, false)?;
+    records: &Path,
+) -> std::result::Result<(), String> {
+    // A checkout a container may still be writing is never retired (008, A1 part 7).
+    crate::containers::worktree_quarantine(records, path)?;
+    git.remove_worktree(repo, path, false)
+        .map_err(|e| e.to_string())?;
     if let Some(thread) = path.file_name().and_then(|name| name.to_str()) {
         // The checkout is gone either way; a ref left behind is a listing nobody
         // reads, so it is logged rather than reported as a failed removal.
@@ -1620,6 +1639,7 @@ pub(crate) fn remove_thread_worktree(
 fn cleanup_approved(
     git: &git_service::GitService,
     merged: &VerdictMerge,
+    records: &Path,
 ) -> std::result::Result<(), String> {
     let unchanged = || -> std::result::Result<(), String> {
         let tip = git
@@ -1636,7 +1656,7 @@ fn cleanup_approved(
     unchanged()?;
     // Non-force removal is the defence for an agent's uncommitted work. A successful
     // squash proves nothing about edits made after its source commit.
-    remove_thread_worktree(git, &merged.repo, &merged.path).map_err(|e| {
+    remove_thread_worktree(git, &merged.repo, &merged.path, records).map_err(|e| {
         format!(
             "Worktree {} and branch {} were kept: {e}",
             merged.path.display(),
@@ -2842,8 +2862,10 @@ pub fn delete_task(
     project: &str,
     id: &TaskId,
     live: &HashSet<ThreadId>,
+    records: &Path,
 ) -> Result<()> {
     let task = task_row(board, project, id)?;
+    crate::containers::quarantine(records, &task.id, task.thread_id.is_some())?;
     if let Some(thread) = task.thread_id.as_ref().filter(|id| live.contains(id)) {
         return Err(CommandError::new(
             "thread_running",
@@ -4095,7 +4117,12 @@ pub fn attempt_launch<T>(
             if let Some(worktree) = created {
                 // Git owns the dirty-work refusal. A failed runtime may have written
                 // before refusing, so never force-delete this checkout or its branch.
-                if let Err(e) = remove_thread_worktree(git, &worktree.repo, &worktree.path) {
+                if let Err(e) = remove_thread_worktree(
+                    git,
+                    &worktree.repo,
+                    &worktree.path,
+                    &agent_runtime::isolation::records_dir(),
+                ) {
                     message.push_str(&format!(
                         " Worktree kept at {}: {e}",
                         worktree.path.display()

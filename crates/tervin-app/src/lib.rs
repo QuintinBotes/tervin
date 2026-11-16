@@ -27,6 +27,7 @@ pub mod cli;
 pub mod commands;
 pub mod config_watch;
 pub mod connection_profiles;
+pub mod containers;
 pub mod ctl;
 pub mod disclosure;
 pub mod handoff_snapshots;

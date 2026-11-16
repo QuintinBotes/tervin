@@ -4081,7 +4081,12 @@ pub fn place_thread(
         // [`thread_worktrees`] to report — Tervin passing `--force` on a path it
         // chose, in a branch nobody is watching, is exactly the habit this slice's
         // cleanup policy exists to not have.
-        let _ = crate::work::remove_thread_worktree(git, &repo, &root);
+        let _ = crate::work::remove_thread_worktree(
+            git,
+            &repo,
+            &root,
+            &agent_runtime::isolation::records_dir(),
+        );
         let _ = git.delete_branch(&repo, &branch);
 
         return shared(format!(
@@ -4161,7 +4166,12 @@ pub fn retire_worktree(
     // `false`, always. See [`git_service::GitService::remove_worktree`]: without it
     // git refuses a worktree that "contains modified or untracked files", and that
     // refusal is the policy rather than an obstacle to it.
-    if let Err(e) = crate::work::remove_thread_worktree(git, &worktree.repo, &worktree.path) {
+    if let Err(e) = crate::work::remove_thread_worktree(
+        git,
+        &worktree.repo,
+        &worktree.path,
+        &agent_runtime::isolation::records_dir(),
+    ) {
         // Counted *after* the refusal, never before. What keeps a worktree is git's
         // answer; this is only the sentence that describes it, and a count taken first
         // would be a second opinion competing with the one that decided.

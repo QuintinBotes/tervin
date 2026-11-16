@@ -873,13 +873,25 @@ thing that has to agree with the installed daemon.
 The module keeps three claims apart because each is weaker than the next. `probe` reads what
 docker says it has, a server version, a runtime list and whether an image is in the local store.
 That is configuration, so the level it returns for a tier is never `Supported`. `wrap` rewrites a
-`LaunchConfig` so the docker client is the program and the agent is its last argument before the
-profile's own; it is argv and runs nothing. `observe` starts one container under the same flags
+`LaunchConfig` so the docker client is the program, pinned with `--host` to the one socket the
+probe resolved, and the agent is its `--entrypoint`, with the profile's arguments after the image
+id; it is argv and runs nothing. `observe` starts one container under the same flags
 and returns `Supported` only when a write inside the mount reached the host, a write outside was
 refused, the process held no capabilities and the exit status was the script's own.
 `a_container_cannot_write_outside_its_mount_and_holds_no_capabilities` in
 `agent-runtime/tests/isolation_container.rs` holds that against a real docker and returns early
 without one.
+
+A container outlives a killed docker client, so a launch's container has an owner and a record.
+Each adapter's reaper publishes `reaped` only once the client was reaped and the container was
+confirmed removed on its pinned socket, and until the session is handed over the client's stop
+sender is held by a `LaunchGuard`, which records the client's kernel identity first and, dropped,
+hands the client to a process-wide list. `tervin-app/src/containers.rs` reads the records every
+container launch writes under `config_dir()/containers/` before its client is spawned: each path
+that releases a Task's claim or retires a checkout refuses while one names it uncleaned, and its
+`Reaper` confirms each cleanup, stopping a client that outlived a crashed Tervin only when the pid,
+start time and executable the kernel reports still match the record, and leaves what happens to
+the Task to the record's outcome.
 
 The wrapper works with no adapter change because every adapter spawns `binary extra_args... <its
 own>` with `env` applied to the child. The adapter's arguments land after the agent's name, the

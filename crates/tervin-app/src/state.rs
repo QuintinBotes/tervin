@@ -968,6 +968,9 @@ pub struct AppState {
     pub launches: crate::work::Launches,
     /// Serializes verdict effects across awaits without holding the Thread registry.
     pub verdicts: tokio::sync::Mutex<()>,
+    /// Owns the cleanup of containers whose removal was not confirmed, and names the
+    /// records directory every release path reads (spec 008, A1).
+    pub containers: Arc<crate::containers::Reaper>,
     pub git: GitService,
     /// Project file index, backing `@path` completion and file search.
     pub files: FileIndex,
@@ -1282,6 +1285,12 @@ impl AppState {
             problems,
         };
 
+        let containers = Arc::new(crate::containers::Reaper::new(
+            agent_runtime::isolation::records_dir(),
+            work.clone(),
+            GitService::new(),
+        ));
+        crate::containers::start(containers.clone());
         let state = Arc::new(Self {
             holds: Arc::default(),
             terminals,
@@ -1294,6 +1303,7 @@ impl AppState {
             work,
             launches: crate::work::Launches::default(),
             verdicts: tokio::sync::Mutex::new(()),
+            containers: containers.clone(),
             git: GitService::new(),
             files: FileIndex::new(),
             index_pending: Mutex::new(None),

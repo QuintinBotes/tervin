@@ -1450,6 +1450,99 @@ pub fn clear_client(record: &Path) -> Result<(), String> {
     write_record(record, &written)
 }
 
+/// Stop a client the record names, by its kernel identity alone: read again immediately
+/// before the signal and sent only if pid, start time and path still match; then read
+/// until it is gone, within `within` (A1 part 8). A command line is never read.
+///
+/// Two residuals stay, written in A1 part 8: a process carrying all three of the client's
+/// values, and the client ending and its pid being issued again between the last read and
+/// `kill`. Both need a coincidence inside one read-and-signal step on one thread.
+pub fn stop_recorded_client(recorded: &ClientIdentity, within: Duration) -> Result<(), String> {
+    match classify(Some(recorded), &read_process(recorded.pid)) {
+        ClientState::Gone => return Ok(()),
+        ClientState::Ambiguous(why) => return Err(why),
+        ClientState::Recorded => {}
+    }
+    #[cfg(unix)]
+    {
+        let Ok(pid) = i32::try_from(recorded.pid) else {
+            return Err(format!("{} is not a process id", recorded.pid));
+        };
+        // SAFETY: `kill` takes plain integers and touches no memory.
+        unsafe {
+            libc::kill(pid, libc::SIGKILL);
+        }
+    }
+    let until = Instant::now() + within;
+    while Instant::now() < until {
+        if classify(Some(recorded), &read_process(recorded.pid)) == ClientState::Gone {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Err(format!("the docker client {} did not stop", recorded.pid))
+}
+
+/// The startup sweep, a second net under the records (A1, "Common to every option"):
+/// remove each container labelled `org.tervin.purpose` whose `org.tervin.pid` names no
+/// running process, or one started after the container was created. Anything it cannot
+/// attribute is left and said. Reads only the socket it is given.
+pub fn sweep(docker: &Docker, deadline: Instant) -> Vec<String> {
+    let mut said = Vec::new();
+    let listed = bounded(
+        docker.command().args([
+            "container",
+            "ls",
+            "-a",
+            "--filter",
+            &format!("label={PURPOSE_LABEL}"),
+            "--format",
+            &format!("{{{{.Names}}}}\t{{{{.Label \"{PID_LABEL}\"}}}}\t{{{{.CreatedAt}}}}"),
+        ]),
+        deadline,
+    );
+    let Ok((status, listed)) =
+        listed.map_err(|why| said.push(format!("the sweep could not list containers: {why}")))
+    else {
+        return said;
+    };
+    if !status.success() {
+        said.push(exited("container ls", status));
+        return said;
+    }
+    for line in String::from_utf8_lossy(&listed).lines() {
+        let mut fields = line.split('\t');
+        let (Some(name), Some(pid), Some(created)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        // `CreatedAt` reads `2026-11-16 17:05:46 +0100 CET`; the zone name is dropped.
+        let created = chrono::DateTime::parse_from_str(
+            created.rsplit_once(' ').map_or(created, |(at, _)| at),
+            "%Y-%m-%d %H:%M:%S %z",
+        );
+        let owner_gone = match (pid.parse::<u32>(), created) {
+            (Ok(pid), Ok(created)) => match read_process(pid) {
+                KernelRead::NoSuchProcess | KernelRead::Zombie => true,
+                KernelRead::Running(p) => chrono::DateTime::from_timestamp(p.start_sec as i64, 0)
+                    .is_some_and(|started| started > created),
+                KernelRead::Refused(_) => false,
+            },
+            _ => false,
+        };
+        if !owner_gone {
+            said.push(format!(
+                "{name}: left, its Tervin process is running or cannot be told"
+            ));
+            continue;
+        }
+        if let Err(why) = remove(docker, name, deadline) {
+            said.push(format!("{name}: could not be removed: {why}"));
+        }
+    }
+    said
+}
+
 type ReapedWatch = crate::runtime::Reaped;
 
 /// From a container launch's spawn until its session is handed over, the client's stop
@@ -2400,6 +2493,36 @@ mod tests {
             );
         }
         assert!(!wrapped.env.iter().any(|(_, v)| v.contains("elsewhere")));
+    }
+
+    #[test]
+    fn the_startup_sweep_lists_and_removes_through_the_pinned_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_listener, endpoint) = socket_in(dir.path());
+        let docker = stand_in(
+            dir.path(),
+            &endpoint,
+            // One labelled container whose Tervin process is gone, created in 2020.
+            "case \"$*\" in *'container ls -a --filter label='*) \
+             printf 'tervin-launch-x\\t999999\\t2020-01-01 00:00:00 +0000 UTC\\n'; exit 0 ;; esac",
+        );
+        let pinned = Docker {
+            path: docker,
+            destination: Destination {
+                socket: endpoint.clone(),
+                daemon_id: "daemon-a".into(),
+            },
+        };
+        let said = sweep(&pinned, soon());
+        assert!(said.is_empty(), "{said:?}");
+        let made = calls(dir.path());
+        assert!(
+            made.iter().any(|c| c.contains("rm -f tervin-launch-x")),
+            "{made:#?}"
+        );
+        for call in &made {
+            assert!(call.starts_with(&format!("--host {endpoint} ")), "{call}");
+        }
     }
 
     #[test]

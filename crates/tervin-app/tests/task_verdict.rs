@@ -74,6 +74,7 @@ impl Fixture {
             threads: &self.threads,
             worktrees: &self.worktrees,
             serial: &self.serial,
+            records: self.dir.path().join("records"),
         }
     }
     fn task(&self, launched: bool) -> Task {

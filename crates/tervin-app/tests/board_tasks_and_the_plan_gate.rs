@@ -12,7 +12,7 @@
 //! for the whole machine and a scope tested against one project is not tested at all.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tervin_app::work::{self, CriterionDraft, ProposedTask, TaskDraft, TaskPatch, TaskQuery};
 use tervin_core::ThreadId;
 use tervin_work::{
@@ -155,7 +155,14 @@ fn a_task_named_by_another_project_cannot_be_read_moved_or_deleted_from_here() {
         "another project's Task was archived from here"
     );
     assert!(
-        work::delete_task(&f.board, &mine, &elsewhere, &nothing_running()).is_err(),
+        work::delete_task(
+            &f.board,
+            &mine,
+            &elsewhere,
+            &nothing_running(),
+            Path::new("/nonexistent-records")
+        )
+        .is_err(),
         "another project's Task was deleted from here"
     );
 
@@ -488,8 +495,14 @@ fn a_task_whose_thread_this_window_is_running_is_not_deleted() {
 
     let mut live = HashSet::new();
     live.insert(thread.clone());
-    let refused = work::delete_task(&f.board, &project, &card.task.id, &live)
-        .expect_err("a live Thread stops a delete");
+    let refused = work::delete_task(
+        &f.board,
+        &project,
+        &card.task.id,
+        &live,
+        Path::new("/nonexistent-records"),
+    )
+    .expect_err("a live Thread stops a delete");
     assert_eq!(refused.code, "thread_running");
     assert!(
         refused.message.starts_with("Stop the agent first."),
@@ -502,7 +515,14 @@ fn a_task_whose_thread_this_window_is_running_is_not_deleted() {
     );
 
     // Once that Thread is not running, the card goes.
-    work::delete_task(&f.board, &project, &card.task.id, &nothing_running()).expect("deleted");
+    work::delete_task(
+        &f.board,
+        &project,
+        &card.task.id,
+        &nothing_running(),
+        Path::new("/nonexistent-records"),
+    )
+    .expect("deleted");
     assert!(f.board.task(&card.task.id).expect("a read").is_none());
 }
 
