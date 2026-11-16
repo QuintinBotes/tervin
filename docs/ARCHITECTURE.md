@@ -847,17 +847,24 @@ event's raw pointer. The fallback to `exec` is said in the session's
 diagnostics, because the user is owed the difference between a Thread Tervin can stop and one it can
 only watch.
 
-### Muse Code is found and read, and not yet launched
+### Muse Code has a runtime, and nothing registers it
 
-`agent-runtime/src/muse/` is the first half of spec 003's adapter: discovery, the version line,
-the capability declarations, and parsers for the two MSP answers a host gives before any session,
-`initialize` and `model/list`, each tested against bytes Muse Code 1.4.20 wrote to a real pipe. It
-has no `AgentRuntime` and the registry does not hold it, because the launch needs a permission
-profile only a session on the person's own configuration can name, and registration with the
-Rules arbiter waits on its review. `~/.local/bin/muse` is a launcher that runs an update check
-with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so that variable is on every spawn,
-`--version` included. A binary is taken for Muse Code only when `--version` says so, and that is a
-test of the answer, not of the path: a wrapper that passes `--version` through answers the same.
+`agent-runtime/src/muse/` is spec 003's adapter: discovery, the version line, the capability
+declarations, the parsers for what a host answers (`protocol.rs`), the view notifications as
+events (`normalize.rs`), and `MuseRuntime`, which holds one `muse serve` per Thread over its stdio.
+The parsers and the normaliser are tested against bytes Muse Code 1.4.20 wrote to a real pipe, and
+`muse_echo.rs` runs a whole turn through the installed host with the echo provider. **Nothing
+registers it, and a launch is refused** until the gating permission profile is known: which of the
+host's profiles asks the client about a stage no saved rule allows shows only in a real model turn
+on the person's own configuration (spec 003 T002), and a session started on the host's default can
+start on `:unrestricted`. Every session is started in `promptUnmatched`; a profile or launch naming
+another approval mode is refused with a sentence true of that mode, and so is a profile argument
+that removes the sandbox, the durable session or the single stdio client. `~/.local/bin/muse` is a
+launcher that runs an update check with `curl` on any invocation unless `MUSE_NO_AUTO_UPDATE=1`, so
+that variable is on every spawn, `--version` included. A binary is taken for Muse Code only when
+`--version` says so, and that is a test of the answer, not of the path: a wrapper that passes
+`--version` through answers the same. The tests never start an unrestricted host: each runs inside
+a seatbelt profile that denies the network, on an empty temporary configuration.
 
 ### The ACP registry is read, never installed
 

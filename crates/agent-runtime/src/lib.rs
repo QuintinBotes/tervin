@@ -19,8 +19,8 @@
 //!   Conversational, not agentic: they answer and cannot act.
 //! - [`mcp`] — MCP servers Tervin supplies to ACP agents, which have no config of
 //!   their own to read.
-//! - [`muse`] — Muse Code's discovery and the protocol answers read before a session.
-//!   Not a runtime yet, and not registered.
+//! - [`muse`] — Muse Code over its session protocol. A runtime that nothing registers
+//!   yet, and whose launch is refused until the profile that gates is known (spec 003).
 //! - [`path`] — the one PATH resolution, shared by every lookup and every spawn.
 //!   A `.app` launched from Finder has launchd's PATH, not the user's.
 //! - [`profile`] — multiple installs or accounts of the same runtime.

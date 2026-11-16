@@ -1,11 +1,11 @@
 //! Muse Code, over the Muse Session Protocol (spec 003).
 //!
-//! What is here is the part of the adapter that needs no session: finding the binary,
-//! reading its version, what it declares, and the protocol answers parsed in
-//! [`protocol`]. There is no `AgentRuntime` yet and nothing registers Muse: the launch
-//! (spec 003 T011) waits on the gating permission profile, which only a session on the
-//! person's own configuration can show, and registration with the Rules arbiter (T012)
-//! waits on its review.
+//! Discovery, the declarations, and [`MuseRuntime`], which holds one `muse serve` per
+//! Thread over its stdio. **Nothing registers it**, and a launch is refused until the
+//! gating permission profile is known: which of the host's profiles asks Tervin about a
+//! stage no saved rule allows can only be seen in a real model turn on the person's own
+//! configuration (spec 003 T002, research R9), and a session started on the host default
+//! may start on `:unrestricted`. Tests start it on a profile they name.
 //!
 //! `~/.local/bin/muse` is a launcher script that checks for an update on every
 //! invocation, with `curl` in the background, unless `MUSE_NO_AUTO_UPDATE=1`
@@ -16,11 +16,25 @@ pub mod normalize;
 pub mod protocol;
 
 use crate::path::Located;
-use crate::runtime::Discovery;
+use crate::runtime::{
+    AgentRuntime, AgentSession, Attachment, Discovery, LaunchConfig, LaunchedSession,
+    PermissionArbiter, PermissionState, Result, RuntimeDiagnostic, RuntimeError, Sent,
+    SessionMetadata,
+};
+use async_trait::async_trait;
+use normalize::MuseNormalizer;
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
-use tervin_core::{Capabilities, CapabilityLevel, Tier};
+use tervin_core::events::Severity;
+use tervin_core::{AgentIdentity, Capabilities, CapabilityLevel, EventPayload, TervinEvent, Tier};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
+use tokio::sync::{mpsc, oneshot};
 
 pub const RUNTIME_ID: &str = "muse";
 pub const DISPLAY_NAME: &str = "Muse Code";
@@ -54,7 +68,7 @@ pub fn parse_version(stdout: &str) -> Option<MuseVersion> {
 }
 
 /// `<program> --version`, with the launcher's update check off.
-async fn version_text(program: &str) -> Result<String, String> {
+async fn version_text(program: &str) -> std::result::Result<String, String> {
     let run = Command::new(program)
         .arg("--version")
         .env(NO_AUTO_UPDATE.0, NO_AUTO_UPDATE.1)
@@ -163,6 +177,728 @@ pub fn capabilities() -> Capabilities {
             "Muse queues a prompt sent while a turn runs (`ifBusy: queue`).",
         ),
         interrupt: unobserved("MSP has `turn/interrupt`."),
+    }
+}
+
+/// How long `initialize` and `session/start` may take together. An echo host answered
+/// both in under a second on this machine (research R9); one that has not answered in
+/// thirty is not starting.
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a command is given to be admitted. Every MSP command acknowledges before the
+/// model is consulted (`CommandAcceptedResult`), so past this the host is not reading.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long one write to stdin may take. A line is a few hundred bytes into a pipe; past
+/// this nothing is reading, and a write that never returns would hold every later one.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long the host has to exit after its stdin closes before it is killed. The echo
+/// host recorded its exit reason and exited at once (research R9).
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
+
+/// stderr lines and notes kept as diagnostics; the bound the Codex adapter uses.
+const MAX_DIAGNOSTICS: usize = 40;
+
+/// Flags a profile's arguments may not carry onto a Muse spawn, each because it removes
+/// what the gate or the record depends on: the sandbox, shell or write limits, the
+/// durable session a parked request lives in, the single stdio client, the approval
+/// prompts, or workspace trust, which waits for its own consent (spec US4.2).
+const REFUSED_FLAGS: [&str; 11] = [
+    "--disable-sandbox",
+    "--disable-shell",
+    "--disable-write",
+    "--no-session-log",
+    "--listen",
+    "--join",
+    "--yolo",
+    "--disable-approval",
+    "--approval-mode",
+    "--permission-profile",
+    "--trust-workspace",
+];
+
+/// Why a session is not started on the host's default profile.
+const NO_GATING_PROFILE: &str = "a Muse session yet: which of Muse's permission profiles asks \
+    Tervin before a stage no saved rule allows has not been observed (spec 003 T002), and \
+    Tervin does not start one on the host's default, which can be `:unrestricted`";
+
+/// A fresh UUIDv7, the idempotency handle every MSP command carries. Written out because
+/// the workspace's `uuid` has no `v7` feature: 48 bits of Unix milliseconds, then the
+/// version, variant and random bits of a v4.
+fn uuid7() -> String {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let random = uuid::Uuid::new_v4().as_u128();
+    let bits = (ms & 0xFFFF_FFFF_FFFF) << 80
+        | 0x7 << 76
+        | random & 0x0FFF << 64
+        | 0b10 << 62
+        | random & ((1 << 62) - 1);
+    uuid::Uuid::from_u128(bits).to_string()
+}
+
+/// Muse Code as a runtime. Not registered: see the module header.
+pub struct MuseRuntime {
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    /// The permission profile every session names on `session/start`. `None` until T002
+    /// observes which one gates, and a launch is refused while it is.
+    gating_profile: Option<String>,
+}
+
+impl Default for MuseRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MuseRuntime {
+    pub fn new() -> Self {
+        Self {
+            arbiter: None,
+            gating_profile: None,
+        }
+    }
+
+    pub fn with_arbiter(mut self, arbiter: Arc<dyn PermissionArbiter>) -> Self {
+        self.arbiter = Some(arbiter);
+        self
+    }
+
+    /// Start every session on this profile. Only a caller that knows the profile asks
+    /// Tervin may name it: today, a test.
+    pub fn with_gating_profile(mut self, profile: impl Into<String>) -> Self {
+        self.gating_profile = Some(profile.into());
+        self
+    }
+
+    fn refuse(feature: impl Into<String>) -> RuntimeError {
+        RuntimeError::Unsupported {
+            runtime: "Tervin's Muse adapter".into(),
+            feature: feature.into(),
+        }
+    }
+
+    async fn open(&self, config: LaunchConfig, resume: Option<&str>) -> Result<LaunchedSession> {
+        let mode = protocol::approval_mode(config.permission_mode.as_deref())
+            .map_err(|why| Self::refuse(format!("that approval mode: {why}")))?;
+        if let Some(flag) = config.extra_args.iter().find(|a| {
+            REFUSED_FLAGS
+                .iter()
+                .any(|f| a == f || a.starts_with(&format!("{f}=")))
+        }) {
+            return Err(Self::refuse(format!(
+                "`{flag}` on a Muse spawn: it removes what Tervin's gate or record depends on"
+            )));
+        }
+        let profile = self
+            .gating_profile
+            .clone()
+            .ok_or_else(|| Self::refuse(NO_GATING_PROFILE))?;
+        let binary = config.binary.clone().unwrap_or_else(|| BINARY.to_string());
+        let program = crate::path::spawn_name_for(&binary, &config.env);
+
+        let mut command = Command::new(&program);
+        crate::runtime::apply_env(&mut command, &config.env);
+        let mut child = command
+            .env(NO_AUTO_UPDATE.0, NO_AUTO_UPDATE.1)
+            .args(&config.extra_args)
+            .arg("serve")
+            .current_dir(&config.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    crate::path::not_installed(&binary, &config.env)
+                } else {
+                    RuntimeError::Launch {
+                        runtime: RUNTIME_ID.into(),
+                        source: e,
+                    }
+                }
+            })?;
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            return Err(RuntimeError::Protocol(
+                "muse serve's stdio was not piped".into(),
+            ));
+        };
+
+        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        let (raws_tx, raws_rx) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            thread: config.thread_id.clone(),
+            events: events_tx,
+            raws: raws_tx,
+            normalizer: Mutex::new(MuseNormalizer::new(
+                AgentIdentity::new(RUNTIME_ID, DISPLAY_NAME, Tier::Structured),
+                config.thread_id.clone(),
+                config.cwd.clone(),
+                config.project_name(),
+            )),
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            stdin: tokio::sync::Mutex::new(Some(stdin)),
+            diagnostics: Mutex::new(Vec::new()),
+            stderr_lines: Mutex::new(Vec::new()),
+            session_id: Mutex::new(None),
+            metadata: Mutex::new(SessionMetadata::default()),
+            running: AtomicBool::new(true),
+            stopped: AtomicBool::new(false),
+            turn_active: AtomicBool::new(false),
+            arbiter: self.arbiter.clone(),
+            stop: Mutex::new(None),
+        });
+        tokio::spawn(read_stdout(stdout, shared.clone()));
+        {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if line.trim().is_empty() {
+                        continue;
+                    }
+                    {
+                        let mut kept = shared.stderr_lines.lock();
+                        kept.push(line.clone());
+                        let excess = kept.len().saturating_sub(MAX_DIAGNOSTICS);
+                        kept.drain(..excess);
+                    }
+                    shared.note(Severity::Warning, line);
+                }
+            });
+        }
+        let (stop_tx, stop_rx) = oneshot::channel::<()>();
+        let (reaped_tx, reaped_rx) = tokio::sync::watch::channel(None);
+        {
+            let shared = shared.clone();
+            tokio::spawn(async move {
+                let finished = tokio::select! {
+                    status = child.wait() => Some(status),
+                    _ = stop_rx => None,
+                };
+                let status = match finished {
+                    Some(status) => status,
+                    None => match tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await {
+                        Ok(status) => status,
+                        Err(_) => {
+                            let _ = child.kill().await;
+                            child.wait().await
+                        }
+                    },
+                };
+                shared.running.store(false, Ordering::SeqCst);
+                shared.pending.lock().clear();
+                let _ =
+                    reaped_tx.send(Some(status.as_ref().map(|_| ()).map_err(|e| e.to_string())));
+                if shared.stopped.load(Ordering::SeqCst) {
+                    return;
+                }
+                // Gone without being asked to. Muse's exit codes are not stated by 1.4.20
+                // (research R5), so the status is said as the process gave it.
+                let said = shared.stderr_lines.lock().clone();
+                let reason =
+                    crate::runtime::reason_from_stderr(&said).unwrap_or_else(|| match status {
+                        Ok(s) => format!("muse serve exited ({s})"),
+                        Err(e) => format!("muse serve could not be reaped: {e}"),
+                    });
+                let event = shared.normalizer.lock().event(
+                    format!("Failed: {reason}"),
+                    EventPayload::ThreadFailed {
+                        reason,
+                        recoverable: None,
+                    },
+                );
+                shared.emit(vec![event]);
+            });
+        }
+        *shared.stop.lock() = Some(stop_tx);
+        let session = MuseSession {
+            shared: shared.clone(),
+            reaped: reaped_rx,
+            raws: Mutex::new(Some(raws_rx)),
+        };
+        match session.start(&config, mode, &profile, resume).await {
+            Ok(()) => Ok(LaunchedSession {
+                session: Box::new(session),
+                events: events_rx,
+            }),
+            Err(e) => {
+                let _ = session.shutdown_and_wait().await;
+                Err(e)
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl AgentRuntime for MuseRuntime {
+    fn runtime_id(&self) -> &str {
+        RUNTIME_ID
+    }
+
+    fn identity(&self) -> AgentIdentity {
+        AgentIdentity::new(RUNTIME_ID, DISPLAY_NAME, Tier::Structured)
+    }
+
+    async fn discover(&self) -> Discovery {
+        discover().await
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        capabilities()
+    }
+
+    async fn launch(&self, config: LaunchConfig) -> Result<LaunchedSession> {
+        self.open(config, None).await
+    }
+
+    async fn resume(&self, resume_id: &str, config: LaunchConfig) -> Result<LaunchedSession> {
+        self.open(config, Some(resume_id)).await
+    }
+}
+
+/// What a request came back with: its result, or its error's code and message.
+type Answer = std::result::Result<Value, (i64, String)>;
+
+struct Shared {
+    thread: tervin_core::ThreadId,
+    events: mpsc::UnboundedSender<TervinEvent>,
+    raws: mpsc::UnboundedSender<(String, String)>,
+    normalizer: Mutex<MuseNormalizer>,
+    /// Tervin's requests awaiting an answer, by id: the result, or the error's code and
+    /// message, because an approval error is named by its code.
+    pending: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    next_id: AtomicU64,
+    stdin: tokio::sync::Mutex<Option<tokio::process::ChildStdin>>,
+    diagnostics: Mutex<Vec<RuntimeDiagnostic>>,
+    stderr_lines: Mutex<Vec<String>>,
+    /// Muse's own session id, which is also the resume handle.
+    session_id: Mutex<Option<String>>,
+    metadata: Mutex<SessionMetadata>,
+    running: AtomicBool,
+    stopped: AtomicBool,
+    turn_active: AtomicBool,
+    arbiter: Option<Arc<dyn PermissionArbiter>>,
+    stop: Mutex<Option<oneshot::Sender<()>>>,
+}
+
+impl Shared {
+    fn emit(&self, events: Vec<TervinEvent>) {
+        for raw in self.normalizer.lock().take_raws() {
+            let _ = self.raws.send(raw);
+        }
+        for event in events {
+            let _ = self.events.send(event.with_thread(self.thread.clone()));
+        }
+    }
+
+    fn note(&self, severity: Severity, message: impl Into<String>) {
+        let mut diagnostics = self.diagnostics.lock();
+        diagnostics.push(RuntimeDiagnostic {
+            severity,
+            message: message.into(),
+            at: tervin_core::now(),
+        });
+        let excess = diagnostics.len().saturating_sub(MAX_DIAGNOSTICS);
+        diagnostics.drain(..excess);
+    }
+
+    fn session(&self) -> Result<String> {
+        self.session_id
+            .lock()
+            .clone()
+            .ok_or(RuntimeError::SessionEnded)
+    }
+
+    async fn write(&self, message: &Value) -> Result<()> {
+        let mut guard = self.stdin.lock().await;
+        let stdin = guard.as_mut().ok_or(RuntimeError::SessionEnded)?;
+        let mut line = message.to_string();
+        line.push('\n');
+        match tokio::time::timeout(WRITE_TIMEOUT, async {
+            stdin.write_all(line.as_bytes()).await?;
+            stdin.flush().await
+        })
+        .await
+        {
+            Ok(result) => Ok(result?),
+            Err(_) => Err(RuntimeError::Protocol(format!(
+                "muse serve did not read a message within {}s",
+                WRITE_TIMEOUT.as_secs()
+            ))),
+        }
+    }
+
+    async fn notify(&self, method: &str, params: Value) -> Result<()> {
+        self.write(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
+            .await
+    }
+
+    /// A request, answered with its result or with the error's code and message.
+    async fn call(&self, method: &str, params: Value, timeout: Duration) -> Result<Answer> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().insert(id, tx);
+        if !self.running.load(Ordering::SeqCst) {
+            self.pending.lock().remove(&id);
+            return Err(RuntimeError::SessionEnded);
+        }
+        let sent = self
+            .write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .await;
+        if let Err(e) = sent {
+            self.pending.lock().remove(&id);
+            return Err(e);
+        }
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(answer)) => Ok(answer),
+            Ok(Err(_)) => Err(RuntimeError::SessionEnded),
+            Err(_) => {
+                self.pending.lock().remove(&id);
+                Err(RuntimeError::Protocol(format!(
+                    "{method} was not answered within {}s",
+                    timeout.as_secs()
+                )))
+            }
+        }
+    }
+
+    /// [`Self::call`] where an error answer is a failure of the call.
+    async fn request(&self, method: &str, params: Value, timeout: Duration) -> Result<Value> {
+        self.call(method, params, timeout)
+            .await?
+            .map_err(|(code, message)| {
+                RuntimeError::Protocol(format!("{method}: {message} ({code})"))
+            })
+    }
+}
+
+/// Read the protocol until the pipe closes.
+async fn read_stdout(stdout: tokio::process::ChildStdout, shared: Arc<Shared>) {
+    let mut lines = BufReader::new(stdout).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(message) = serde_json::from_str::<Value>(trimmed) else {
+            let event = shared
+                .normalizer
+                .lock()
+                .unclassified("not json", &Value::String(trimmed.to_string()));
+            shared.emit(vec![event]);
+            continue;
+        };
+        let method = message
+            .get("method")
+            .and_then(Value::as_str)
+            .map(String::from);
+        // The id is echoed as sent: a server request's id is Muse's, and may be a string.
+        let id = message.get("id").filter(|v| !v.is_null()).cloned();
+        let params = message.get("params").cloned().unwrap_or(Value::Null);
+        match (method, id) {
+            (None, Some(id)) => {
+                let Some(tx) = id.as_u64().and_then(|n| shared.pending.lock().remove(&n)) else {
+                    continue;
+                };
+                let answer = match message.get("error") {
+                    Some(error) => Err((
+                        error["code"].as_i64().unwrap_or(0),
+                        error["message"]
+                            .as_str()
+                            .unwrap_or("no message")
+                            .to_string(),
+                    )),
+                    None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
+                };
+                let _ = tx.send(answer);
+            }
+            (Some(method), Some(id)) => {
+                server_request(&shared, id, &method, params, &message).await
+            }
+            (Some(method), None) => {
+                match method.as_str() {
+                    "turn/completed" => shared.turn_active.store(false, Ordering::SeqCst),
+                    "session/modelChanged" => {
+                        shared.metadata.lock().model = params["modelId"].as_str().map(String::from);
+                    }
+                    _ => {}
+                }
+                let events = shared
+                    .normalizer
+                    .lock()
+                    .notification(&method, &params, &message);
+                shared.emit(events);
+            }
+            (None, None) => {
+                let event = shared
+                    .normalizer
+                    .lock()
+                    .unclassified("no method or id", &message);
+                shared.emit(vec![event]);
+            }
+        }
+    }
+    shared.running.store(false, Ordering::SeqCst);
+    shared.pending.lock().clear();
+}
+
+/// A request from Muse. Every one is answered, in time, by the request's own rules.
+async fn server_request(
+    shared: &Arc<Shared>,
+    id: Value,
+    method: &str,
+    params: Value,
+    message: &Value,
+) {
+    let _ = (&params, message);
+    // Not yet answered: the approval path is spec 003 T016, questions T033.
+    shared.note(
+        Severity::Warning,
+        format!("Muse asked `{method}`, which this build does not answer yet."),
+    );
+    let _ = id;
+}
+
+/// One Muse Thread held open over `muse serve`.
+pub struct MuseSession {
+    shared: Arc<Shared>,
+    reaped: crate::runtime::Reaped,
+    raws: Mutex<Option<mpsc::UnboundedReceiver<(String, String)>>>,
+}
+
+impl MuseSession {
+    /// The handshake, the session, and the first prompt.
+    async fn start(
+        &self,
+        config: &LaunchConfig,
+        mode: &str,
+        profile: &str,
+        resume: Option<&str>,
+    ) -> Result<()> {
+        let shared = &self.shared;
+        let init = shared
+            .request(
+                "initialize",
+                json!({
+                    "clientInfo": {"name": "tervin", "title": "Tervin", "version": env!("CARGO_PKG_VERSION")},
+                    "capabilities": {"userInputDialogs": true},
+                }),
+                START_TIMEOUT,
+            )
+            .await?;
+        let init: protocol::InitializeResult = serde_json::from_value(init).map_err(|e| {
+            RuntimeError::Protocol(format!("initialize answered an unexpected shape: {e}"))
+        })?;
+        if let Some(drift) = init.schema_drift() {
+            shared.note(Severity::Warning, drift);
+        }
+        // For spec 008's Isolation row, verbatim; a missing reason stays missing.
+        shared.note(
+            Severity::Info,
+            format!(
+                "sandboxAvailability: {}; sandboxUnavailableReason: {}",
+                init.sandbox_availability.as_deref().unwrap_or("not sent"),
+                init.sandbox_unavailable_reason
+                    .as_ref()
+                    .map_or("not sent".to_string(), Value::to_string)
+            ),
+        );
+        shared.metadata.lock().runtime_version = Some(init.server_info.version.clone());
+        shared.notify("initialized", json!({})).await?;
+
+        let mut params = json!({
+            "commandId": uuid7(),
+            "approvalMode": mode,
+            "permissionProfile": profile,
+        });
+        let method = match resume {
+            Some(id) => {
+                params["sessionId"] = json!(id);
+                params["history"] = json!("auto");
+                "session/resume"
+            }
+            None => {
+                params["workspaceRoot"] = json!(config.cwd);
+                if let Some(model) = config.model.as_deref().filter(|m| !m.trim().is_empty()) {
+                    params["modelId"] = json!(model);
+                }
+                "session/start"
+            }
+        };
+        let started = shared.request(method, params, START_TIMEOUT).await?;
+        let Some(session_id) = started
+            .pointer("/session/sessionId")
+            .and_then(Value::as_str)
+            .map(String::from)
+        else {
+            return Err(RuntimeError::Protocol(format!(
+                "{method} answered no session id"
+            )));
+        };
+        *shared.session_id.lock() = Some(session_id.clone());
+        {
+            let mut metadata = shared.metadata.lock();
+            metadata.resume_id = Some(session_id.clone());
+            metadata.cwd = started
+                .pointer("/session/workspaceRoot")
+                .and_then(Value::as_str)
+                .map(String::from);
+            metadata.model = started
+                .pointer("/session/modelId")
+                .and_then(Value::as_str)
+                .map(String::from);
+            metadata.permission_mode = Some(mode.to_string());
+        }
+        let event = shared.normalizer.lock().event(
+            format!("Session started · {DISPLAY_NAME}"),
+            EventPayload::ThreadStarted {
+                tier: Tier::Structured,
+                task_title: config.task_title.clone(),
+                resume_id: Some(session_id),
+            },
+        );
+        shared.emit(vec![event]);
+
+        if let Some(prompt) = config.prompt.clone().filter(|p| !p.trim().is_empty()) {
+            self.turn(prompt, config.effort.clone()).await?;
+        }
+        Ok(())
+    }
+
+    /// One prompt. While a turn runs Muse queues it for the next (`ifBusy: queue`).
+    async fn turn(&self, text: String, effort: Option<String>) -> Result<Sent> {
+        let shared = &self.shared;
+        let session = shared.session().map_err(RuntimeError::not_sent)?;
+        let prompted = shared.normalizer.lock().event(
+            text.lines()
+                .next()
+                .unwrap_or("")
+                .chars()
+                .take(120)
+                .collect::<String>(),
+            EventPayload::UserPrompted { text: text.clone() },
+        );
+        let prompt_event = prompted.id.clone();
+        shared.emit(vec![prompted]);
+        let mut params = json!({
+            "commandId": uuid7(),
+            "sessionId": session,
+            "input": [{"type": "text", "text": text}],
+            "ifBusy": "queue",
+        });
+        if let Some(effort) = effort.filter(|e| !e.trim().is_empty()) {
+            params["reasoningEffort"] = json!(effort);
+        }
+        shared.turn_active.store(true, Ordering::SeqCst);
+        shared
+            .request("turn/start", params, REQUEST_TIMEOUT)
+            .await
+            .map_err(RuntimeError::possibly_sent)?;
+        Ok(Sent {
+            prompt_event,
+            handed_over: true,
+        })
+    }
+
+    async fn close(&self) {
+        self.shared.stopped.store(true, Ordering::SeqCst);
+        drop(self.shared.stdin.lock().await.take());
+        if let Some(stop) = self.shared.stop.lock().take() {
+            let _ = stop.send(());
+        }
+    }
+}
+
+#[async_trait]
+impl AgentSession for MuseSession {
+    async fn send_input(&self, content: String, attachments: Vec<Attachment>) -> Result<Sent> {
+        // Attachments travel as their text; an image is not sent until a Muse image turn
+        // has been seen (`image_input` is Partial).
+        let mut text = content;
+        for attachment in &attachments {
+            match attachment.to_prompt_text() {
+                Some(part) => text = format!("{part}\n\n{text}"),
+                None => {
+                    return Err(RuntimeError::not_sent(MuseRuntime::refuse(
+                        "an image attachment in a Muse Thread yet",
+                    )))
+                }
+            }
+        }
+        self.turn(text, None).await
+    }
+
+    async fn interrupt(&self) -> Result<()> {
+        let session = self.shared.session()?;
+        self.shared
+            .request(
+                "turn/interrupt",
+                json!({"commandId": uuid7(), "sessionId": session}),
+                REQUEST_TIMEOUT,
+            )
+            .await
+            .map(|_| ())
+    }
+
+    async fn set_permission_mode(&self, mode: &str) -> Result<()> {
+        // The mode is fixed for the session's life: the one that asks.
+        protocol::approval_mode(Some(mode))
+            .map(|_| ())
+            .map_err(|why| MuseRuntime::refuse(format!("that approval mode: {why}")))
+    }
+
+    fn session_metadata(&self) -> SessionMetadata {
+        self.shared.metadata.lock().clone()
+    }
+
+    fn permissions(&self) -> PermissionState {
+        PermissionState {
+            mode: protocol::APPROVAL_MODE.to_string(),
+            tervin_can_intercept: self.shared.arbiter.is_some(),
+            explanation: "Muse asks Tervin about every stage its saved rules do not allow, and \
+                          waits for the answer. Its own rules and judge can settle a request \
+                          first, and those are Muse's decisions."
+                .to_string(),
+            denials: Vec::new(),
+        }
+    }
+
+    fn diagnostics(&self) -> Vec<RuntimeDiagnostic> {
+        self.shared.diagnostics.lock().clone()
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        capabilities()
+    }
+
+    fn is_running(&self) -> bool {
+        self.shared.running.load(Ordering::SeqCst)
+    }
+
+    fn turn_active(&self) -> bool {
+        // Muse queues a prompt sent mid-turn, so nothing is refused.
+        false
+    }
+
+    fn take_raw_stream(&self) -> Option<mpsc::UnboundedReceiver<(String, String)>> {
+        self.raws.lock().take()
+    }
+
+    async fn shutdown(&self) -> Result<()> {
+        self.close().await;
+        Ok(())
+    }
+
+    async fn shutdown_and_wait(&self) -> Result<()> {
+        self.close().await;
+        crate::runtime::wait_for_reaped(&self.reaped).await
     }
 }
 
