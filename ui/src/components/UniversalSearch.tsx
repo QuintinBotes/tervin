@@ -407,7 +407,8 @@ interface Row {
   /** A command, a path or a sha is mono; a prompt and a commit subject are prose. */
   mono: boolean;
   hint: string | null;
-  activate: () => void;
+  /** `false` is a refusal the row has already said, and the box stays open for it. */
+  activate: () => boolean | void;
 }
 
 /**
@@ -642,19 +643,25 @@ export function UniversalSearch() {
     /**
      * Put a command line on the focused pane's prompt, unrun.
      *
-     * No newline is written here, ever. The surface is switched first because a line
+     * No newline is written here, ever. The surface switches to the pane because a line
      * typed into a pane nobody is looking at cannot be read before Return is pressed,
-     * and reading it first is the whole of what "fills and does not run" is worth.
+     * and reading it first is the whole of what "fills and does not run" is worth. After
+     * the write and only on success: switching first showed an empty prompt as the place
+     * a refused text had gone.
      */
-    const fill = (command: string) => {
+    const fill = (command: string): boolean => {
       const pane = focusedPane();
       if (pane === null) {
         s.pushNotice(`There is no focused pane to put “${command}” in.`);
-        return;
+        return false;
+      }
+      const wrote = writeToPane(pane, command);
+      if (wrote !== "written") {
+        s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+        return false;
       }
       s.setSurface("terminal");
-      const wrote = writeToPane(pane, command);
-      if (wrote !== "written") s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
+      return true;
     };
 
     // The one group this process answers itself rather than asking the host for. Written
@@ -786,9 +793,12 @@ export function UniversalSearch() {
 
   const close = () => s.setUniversalSearch(false);
 
-  /** Do what a row offers, and close: the box has answered the question it was open for. */
+  /**
+   * Do what a row offers, and close: the box has answered the question it was open for.
+   * Not over a refusal, which the row has said and which leaves the question open.
+   */
   function activate(row: Row) {
-    row.activate();
+    if (row.activate() === false) return;
     close();
   }
 
@@ -1543,7 +1553,7 @@ function scrollbackBound(panes: number, findChord: string | null): string {
  */
 function rowFor(
   hit: api.SearchHit,
-  fill: (command: string) => void,
+  fill: (command: string) => boolean,
   s: ReturnType<typeof useWorkspace.getState>,
 ): Omit<Row, "index"> {
   switch (hit.kind) {

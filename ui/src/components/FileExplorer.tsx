@@ -1017,7 +1017,8 @@ function RowMenu({
   where: ExplorerSurface;
 }) {
   const s = useWorkspace();
-  const items: { label: string; testid: string; run: () => void }[] = [];
+  // `false` from `run` is a refusal it has already said, and the menu stays up for it.
+  const items: { label: string; testid: string; run: () => boolean | void }[] = [];
 
   // Directories are not opened in the panel, since there is nothing to render, so the row
   // that would do nothing is absent rather than present and dim. Expanding one is what
@@ -1049,14 +1050,14 @@ function RowMenu({
         const pane = st.tabs.find((tab) => tab.id === st.activeTabId)?.activePaneId ?? null;
         if (pane === null) {
           s.pushNotice(t("explorer.menu.insert.nopane"));
-          return;
+          return false;
         }
         // No carriage return, and nothing runs. The picker rule: a path arrives at the
         // prompt where it can be read before it is submitted.
         const wrote = writeToPane(pane, quoteForShell(state.path));
         if (wrote !== "written") {
           s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
-          return;
+          return false;
         }
         if (where === "agents") s.setSurface("terminal");
       },
@@ -1094,7 +1095,7 @@ function RowMenu({
           role="menuitem"
           data-testid={item.testid}
           onClick={() => {
-            item.run();
+            if (item.run() === false) return;
             onClose();
           }}
           className="row truncate"

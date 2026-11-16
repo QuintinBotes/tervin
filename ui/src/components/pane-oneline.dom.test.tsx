@@ -27,6 +27,7 @@ import { CompletionMenu } from "./CompletionMenu";
 import { DirectoryJump } from "./DirectoryJump";
 import { FileExplorer } from "./FileExplorer";
 import { TerminalPane, paneObservability, writeToPane } from "./TerminalPane";
+import { UniversalSearch } from "./UniversalSearch";
 
 const PANE = "pane_oneline";
 const BACKEND_PANE = "backend_oneline";
@@ -371,6 +372,108 @@ describe("a picker that is refused says so and stays where it was", () => {
     expect(useWorkspace.getState().notices).toContain(t("palette.fill.noShell", { text: query }));
     expect(useWorkspace.getState().paletteOpen).toBe(true);
     expect(useWorkspace.getState().surface).toBe("board");
+  });
+});
+
+/** The calls the palette makes on opening, answered with nothing. */
+function quietPalette(files: api.Completion[] = []) {
+  for (const name of ["gitBranches", "gitLog", "workspaceList"] as const) {
+    vi.spyOn(api, name).mockResolvedValue([] as never);
+  }
+  vi.spyOn(api, "pathComplete").mockResolvedValue(files);
+  vi.spyOn(api, "workspaceLoad").mockResolvedValue(null);
+  vi.spyOn(api, "connectionProfiles").mockResolvedValue({ profiles: [], unreadable: [] });
+}
+
+/**
+ * Pane-writes review round 1, finding 2: the refusal was said and then dismissed.
+ *
+ * Each picker below chose the right sentence and wrote nothing, and then an outer handler
+ * closed it, or switched surface before the write was tried, exactly as it would have
+ * after a write that landed. Each input is the review's own, and each starts on Board so a
+ * surface switch is something a test can see.
+ */
+describe("a refused picker stays where it was", () => {
+  it("a_palette_block_row_refused_for_a_control_character_leaves_the_palette_open", async () => {
+    quietPalette();
+    // U+0078 U+000F: a recorded Block ending in zsh's accept-line-and-down-history.
+    focusOnPane({
+      surface: "board",
+      paletteOpen: true,
+      layouts: null,
+      connections: [],
+      blocks: [block("x\x0f")],
+    } as never);
+    await mountPane(<CommandPalette key="palette" onNewPane={() => {}} />);
+    const input = screen.getByTestId("palette-input");
+    fireEvent.change(input, { target: { value: "x\x0f" } });
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.controlCharacter"));
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    expect(useWorkspace.getState().surface).toBe("board");
+  });
+
+  it("a_palette_file_row_refused_for_a_control_character_leaves_the_palette_open", async () => {
+    // The palette's second fill, written out apart from the first because it is built in
+    // another memo; the same input reaches it as a path from the file index.
+    quietPalette([{ path: "x\x0f", is_dir: false, score: 1, positions: [] }]);
+    focusOnPane({ surface: "board", paletteOpen: true, layouts: null, connections: [] } as never);
+    await mountPane(<CommandPalette key="palette" onNewPane={() => {}} />);
+    const input = screen.getByTestId("palette-input");
+    fireEvent.change(input, { target: { value: "x\x0f" } });
+    await screen.findByTestId("palette-result");
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.controlCharacter"));
+    expect(useWorkspace.getState().paletteOpen).toBe(true);
+    expect(useWorkspace.getState().surface).toBe("board");
+  });
+
+  it("an_inserted_path_refused_for_a_line_break_leaves_the_explorer_menu_open", async () => {
+    // U+002F U+0078 U+000D.
+    vi.spyOn(api, "fsListDir").mockResolvedValue([
+      { name: "x\r", path: "/x\r", is_dir: false, hidden: false, ignored: false, symlink: false },
+    ]);
+    focusOnPane();
+    await mountPane(<FileExplorer key="explorer" />);
+    const row = (
+      await screen.findByText((_, el) => el?.textContent === "x\r" && el.children.length === 0)
+    ).closest('[role="treeitem"]') as HTMLElement;
+
+    fireEvent.contextMenu(row);
+    fireEvent.click(screen.getByTestId("explorer-menu-insert"));
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.notOneLine"));
+    expect(screen.queryByTestId("explorer-menu")).not.toBeNull();
+  });
+
+  it("a_search_result_refused_for_a_control_character_leaves_the_search_open_and_the_surface_alone", async () => {
+    vi.spyOn(api, "searchAll").mockResolvedValue({
+      hits: [{ kind: "block", block: block("x\x0f") }],
+      sources: [{ source: "blocks", matches: 1, unavailable: null, partial: null }],
+    });
+    focusOnPane({ surface: "board", universalSearchOpen: true });
+    await mountPane(<UniversalSearch key="search" />);
+    const input = screen.getByTestId("universal-search-input");
+    fireEvent.change(input, { target: { value: "x" } });
+    await screen.findByTestId("universal-search-result");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(written()).toEqual([]);
+    expect(useWorkspace.getState().notices).toContain(t("app.notice.controlCharacter"));
+    // Board, not Terminal: the switch came before the write was tried, so a refusal
+    // showed an empty prompt as the place the text had gone.
+    expect(useWorkspace.getState().surface).toBe("board");
+    expect(useWorkspace.getState().universalSearchOpen).toBe(true);
   });
 });
 

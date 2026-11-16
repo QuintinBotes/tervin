@@ -135,7 +135,12 @@ export interface Entry {
    * looking for it has only those words to search with.
    */
   reason?: string;
-  run: () => void;
+  /**
+   * Do what the row offers. `false` is a refusal the row has already said, and keeps the
+   * palette open on the row that was pressed; closing over it would look exactly like
+   * the fill that did not happen.
+   */
+  run: () => boolean | void;
   /**
    * A word this row cannot be run without, asked for in the palette's own box.
    *
@@ -411,7 +416,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
      * give for the same absence. A pane whose supervisor this window has lost is the
      * same failure one case further on and is said the same way.
      */
-    const fill = (command: string) => {
+    const fill = (command: string): boolean => {
       const pane = focusedPane();
       // Both refusals, not only the first. A pane whose supervisor this window has lost
       // takes no bytes and says so by returning false, and a fill that reported nothing
@@ -423,10 +428,11 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
             ? t("palette.fill.noPane", { text: command })
             : paneWriteRefusal(wrote, t("palette.fill.noShell", { text: command })),
         );
-        return;
+        return false;
       }
       // After the write, so the surface only changes on a write that landed.
       s.setSurface("terminal");
+      return true;
     };
 
     out.push({
@@ -1176,9 +1182,10 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
               ? t("palette.fill.noPane", { text })
               : paneWriteRefusal(wrote, t("palette.fill.noShell", { text })),
           );
-          return;
+          return false;
         }
         s.setSurface("terminal");
+        return true;
       },
     }));
 
@@ -1204,7 +1211,8 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
       setQuery("");
       return;
     }
-    entry.run();
+    // A refusal stays open with its notice, as the empty state's own offer below does.
+    if (entry.run() === false) return;
     s.setPalette(false);
   }
 
@@ -1232,7 +1240,7 @@ export function CommandPalette({ onNewPane }: { onNewPane: () => void }) {
    *
    * The same act every other row performs, with the query standing in for a label
    * nobody wrote: the text goes across verbatim, no newline follows it, and the surface
-   * switches first so it can be read where it landed. Unquoted, deliberately — this is
+   * switches once it has landed, so it can be read there. Unquoted, deliberately — this is
    * a command line the user typed, not a path the palette chose for them, and quoting
    * it would send something other than what the empty state said it would.
    *
