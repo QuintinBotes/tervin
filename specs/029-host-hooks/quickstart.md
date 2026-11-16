@@ -65,6 +65,6 @@ Expected: two `Notification` signals and one `Progress`; `pane://notification` i
 
 ## 7. In the app
 
-`pnpm app`, start a Claude Thread, open the Thread panel: on 2.1.325 or later the hook list names six events (one below it); each reads "registered, not consulted yet" until it fires, then "fired". Hold an approval and leave it: the Needs-your-answer word reads "holds about 58s, then denied" on 2.1.295 or later.
+`pnpm app`, start a Claude Thread, open the Thread panel: on 2.1.325 or later the hook list names six events (one below it); each reads "registered, not consulted yet" until a valid payload for it reaches Tervin, then "fired". Hold an approval and leave it: the Needs-your-answer word reads "holds about 58s, then denied" on 2.1.295 or later.
 
-Not covered here: US2 AS5 (worktrees, blocked on plan Q1), US4's Ledger row (blocked on plan Q2). US3, US5 and US6 are the follow-up spec's.
+Not covered here: US2 AS5 (worktrees, blocked on plan Q1). US3, US5 and US6 are the follow-up spec's, and after review round 2 so are a `PermissionRequest` veto, US4's refusal that did not hold and its Ledger row (Q2).

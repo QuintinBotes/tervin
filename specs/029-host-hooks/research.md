@@ -28,6 +28,7 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
 - **Rationale**: `WorktreeCreate` answers with a path on stdout, `PermissionRequest` deny is JSON on stdout with exit 0, and `defer` is JSON on stdout with exit 0. Today the client prints nothing on exit 0 (`hooks.rs:575-587`), which is still right for "no objection".
 - **Alternatives**: event-specific client code. Rejected: the client must stay a connect, a write and a read with no knowledge of events.
 - **Amended after review round 1** (`review-gate.md` D1): the reply is a typed variant, not a `stdout` string, and the client checks it against the event its own stdin names before rendering anything, because a server-supplied string could only be checked as bytes. The client still does a connect, a write and a read, and now also knows one table (`contracts/hook-replies.md`).
+- **Amended after review round 2** (`review-gate.md` D1, D3): `PermissionRequest` is observed and never answered with a veto, so its JSON deny has no variant and the client renders no stdout on any event. `WorktreeCreate`'s path (after Q1) would be the first.
 
 ## R5. `defer`
 
@@ -58,6 +59,7 @@ Phase 0 for `plan.md`. Sources: the tree at `4a5c3a9` (working tree on `v3-p4-mo
 
 - **Finding**: rows are append-only and sealed (`run.rs:12-18`); `ledger.rs:9-21` names exactly two write moments; the refusal row is written inside `TervinArbiter::decide` (`state.rs:2614`) before any `tool_result`.
 - **Decision**: none in this plan. Options in plan Q2; T044 is the decision and adversarial review. The event-level overrule (US4 AS2 `permission.granted`) does not touch the Ledger and is planned.
+- **Moved to the follow-up spec after review round 2** with `review-gate.md` D7 (findings 2 to 4): the event-level overrule is not 029's any more, so neither is the row that would record it.
 
 ## R10. `TaskCompleted` gates
 
