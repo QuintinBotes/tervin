@@ -67,9 +67,9 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 **Acceptance Scenarios**:
 
-1. **Given** `rm -rf build` approved "for this workspace" for agent A in repository X, **When** agent B in repository Y sends the same string, **Then** it is classified and asked about (`find_grant`, `policy.rs:791-807`; a `Grant` carries its directory and actor).
-2. **Given** the newest ledger rows are deleted (`DELETE FROM runs WHERE seq > 40`, after dropping the `runs_refuse_delete` trigger that otherwise refuses it, `block-engine/src/store.rs:562-566`), **Then** verification does not say intact (`block-engine/src/run.rs:646-708`; the head `(seq, hash)` is anchored outside the SQLite file), or the result names the head it checked to.
-3. **Given** a reverted or staged hunk, **Then** it is the hunk that was shown: selection travels as header and content, and a diff that changed since it was drawn is refused (`git_apply_hunks`, `commands.rs:2239-2271`; `git-service/src/model.rs:197-230`).
+1. **Given** `rm -rf build` approved "for this workspace" for agent A in repository X, **When** agent B in repository Y sends the same string, **Then** it is classified and asked about (`find_grant`, `policy.rs:791-807`; a `Grant` carries its place, host and actor). **And** the same runtime asking from a directory outside X while the window still names X, or with no working directory, inherits nothing and is not offered "this workspace"; and a grant covers its exact text only, so `rm -rf 'build cache'` is asked about after `rm -rf 'build  cache'` was approved. *Widened after review round 1 (plan.md part 2, A).*
+2. **Given** the newest ledger rows are deleted (`DELETE FROM runs WHERE seq > 40`, after dropping the `runs_refuse_delete` trigger that otherwise refuses it, `block-engine/src/store.rs:562-566`), **Then** verification still reports a shorter, intact ledger, and every place that describes verification (`docs/ARCHITECTURE.md`, the Settings seal hint, the MCP `tervin_verify_ledger` answer) says that rows removed from the end are not detected. *Narrowed after review round 1: the first wording anchored the head outside the SQLite file so that verification would not say intact; that is deferred (plan.md D1), and this keeps the half that changes no seal code.*
+3. ~~**Given** a reverted or staged hunk, **Then** it is the hunk that was shown: selection travels as header and content, and a diff that changed since it was drawn is refused (`git_apply_hunks`, `commands.rs:2239-2271`; `git-service/src/model.rs:197-230`).~~ *Deferred after review round 1 (plan.md D2): binding a hunk to what was shown needs a byte-preserving diff parser and an apply that cannot move a hunk, which is a new write path.*
 
 ### User Story 6 - What leaves this machine is listed, and a switch that is off is off (Priority: P2)
 
@@ -107,7 +107,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 
 ### Edge Cases
 
-- A classifier change that raises a level changes what a stored "this workspace" grant was given for: a grant made before the change is honoured for the same normalised text only.
+- A classifier change that raises a level changes what a stored "this workspace" grant was given for: a grant made before the change is honoured for the same normalised text only. *After review round 1: the same exact text only (US5 AS1); and grants end at restart while the classifier changes only with the binary, so no grant outlives a classifier change.*
 - `explain.rs`'s Guided sentence stays `None` for any form the table cannot describe; a wrapper does not get a sentence written for the bare command unless it is true of the wrapped one.
 - Lowercasing the program name must not lowercase arguments or paths.
 
@@ -121,7 +121,7 @@ Tervin's claim is a gate that holds and a product that stays inside the project 
 - **FR-004**: The home directory is never a project root by way of a link.
 - **FR-005**: The refusal of a line break lives in `writeToPane`; the two writers that submit use a second, named write.
 - **FR-006**: `Unanswered` is a refusal on every agent route.
-- **FR-007**: Principle IV applies to US1's `policy.rs` regex, US5 (grants, the ledger's seal), US6 (the MCP surface), US8 (the hooks) and US9.1 (the schema): each has a written plan and an adversarial review before code.
+- **FR-007**: Principle IV applies to US1's `policy.rs` regex, US5 (grants, the ledger's seal), US6 (the MCP surface), US8 (the hooks) and US9.1 (the schema): each has a written plan and an adversarial review before code. *After review round 1, US5's seal work is the narrowed US5.2, which changes no seal code but is still reviewed.*
 - **FR-008**: Each fix lands with a test that fails without it, named as the claim, against the real thing.
 
 ## Success Criteria
@@ -174,7 +174,7 @@ lists every commit; this is the summary.
 | US3 | Landed (`5a8bd6d`, `baa2418`, `359965c`). One copy of the newline test is left in `useLedger.ts` (T101, under review) |
 | US4.1 | Landed (`d9d6ec7`) |
 | US4.2 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `docs/superpowers/plans/2026-11-16-037-review-brief-edit-and-run-round2.txt` |
-| US5 | Under review: `…-review-brief-approvals.txt`, three parts |
+| US5 | Round 1 NO-GO on all three parts (`b0b8d36`). US5.1 met as worded and US5.2 narrowed to what verification says it cannot detect; round 2: `…-review-brief-approvals-round2.txt`, parts A and B. US5.3 and the anchored head deferred (plan.md D1, D2) |
 | US6.1 | Landed (`b76503c`) |
 | US6.2, US6.3 | Round 1 NO-GO (`b0b8d36`); amended as worded; round 2: `…-review-brief-mcp-server-round2.txt` |
 | US7 | Landed (`20e96e6`, `a0feb9a`, `98a3d27`); US7.4 did not reproduce on macOS (`8d1fb38`) |

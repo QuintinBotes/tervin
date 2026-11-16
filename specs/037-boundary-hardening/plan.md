@@ -122,7 +122,8 @@ bash, fish and PowerShell for the four hooks US8 edits.
 **Storage**: two SQLite files. `block-engine`'s workspace database is at schema 2 and
 `tervin-work`'s board database at schema 5. **No task in this plan takes a `SCHEMA_VERSION`.**
 US9.1 deletes rows and US9.2 changes how a migration takes its lock; neither adds a column or a
-table. US5.2 adds one small file outside the database (the ledger's anchored head).
+table. US5.2 adds one small file outside the database (the ledger's anchored head). *After round 1:
+the anchored head is deferred (D1), so no file is added.*
 
 **Testing**: `cargo test --workspace --no-fail-fast`, `pnpm exec vitest run --maxWorkers=4`,
 `pnpm lint`, `pnpm typecheck`. Per story: real PTYs in `crates/terminal-core/tests`, a real Unix
@@ -150,7 +151,7 @@ tasks, 16 of them a record of committed work.
 
 | Principle | Status | How this plan meets it |
 |---|---|---|
-| I Honesty | Pass | The ledger's verification names the head it checked to and never says more than that (US5.2). A preview stops fetching, and the fetch that remains is listed (US6.1). `SECURITY.md` says a Block's exit status can be forged from the stream (US8.2). What could not be closed is written down in T108. |
+| I Honesty | Pass | Verification says that it walks the rows present and does not detect rows removed from the end, in the document, the Settings hint and the MCP answer (US5.2 as narrowed after round 1; the anchored head is D1). A preview stops fetching, and the fetch that remains is listed (US6.1). `SECURITY.md` says a Block's exit status can be forged from the stream (US8.2). What could not be closed is written down in T108. |
 | II Real-thing testing | Pass | Every test task names its claim and its real counterpart. Three limits are stated where they apply: `plan_save` has no test of its own because it needs Tauri `State`; the two notebook directory cases were seen passing only; nothing in the built half has been run in the real application (T107). |
 | III Consent | Pass | US3 and T099 to T102 keep "a picker fills the pane" true for every caller. No new path sends anything. |
 | IV Gate integrity | Pass with required reviews | Round 3 and its successors to round 7 are on record. The open protected work is grouped into seven briefs on 2026-11-16, each a design and correctness review before code: edit-and-run (US4.2), approvals (US5.1 to US5.3), mcp-server (US6.2, US6.3), shell-hooks (US8.1), stores (US9.1, US9.2, US9.4), pane-writes (T101, and the two landed caller commits), file-writes (T034). See "The open protected work, grouped for review". |
@@ -178,9 +179,9 @@ is `docs/superpowers/plans/2026-11-16-037-review-brief-<name>.txt`.
 | US2 / FR-002, the spec save | owner's review R1 | The fourth save, by path today | none, until found on 2026-11-16 | brief `file-writes` (T034) |
 | US3, US9.5, the five callers | none | UI and a workflow parser | none | Landed; the callers are under brief `pane-writes` after the fact, with T101 |
 | US4.2 | 1 | Releases a held approval and writes an audit row; the sheet's copy for the answer | T042 | Round 1 NO-GO; amended as worded; brief `edit-and-run-round2` |
-| US5.1 | 1 | `Grant` and `find_grant` | T046 | brief `approvals`, part A |
-| US5.2 | 2 | What verification may say about the chain's head | T050 | brief `approvals`, part B |
-| US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | brief `approvals`, part C |
+| US5.1 | 1 | `Grant` and `find_grant`; a refused scope in `resolve` | T046 | Round 1 NO-GO; met as worded; brief `approvals-round2`, part A |
+| US5.2 | 2, by adjacency | What verification says it cannot detect; no seal code | T050 | Round 1 NO-GO; anchor deferred (D1); narrowed to copy; brief `approvals-round2`, part B |
+| US5.3 | 4 | `git_apply_hunks` takes a new argument shape | T054 | Deferred (D2) |
 | US6.1 | none | The command keeps its shape; the preview's `fetched` value changes | none | Landed (`b76503c`) |
 | US6.2, US6.3 | spec FR-007 | The MCP surface | T061 | Round 1 NO-GO; amended as worded; brief `mcp-server-round2` |
 | US7.1, US7.4 | none | `terminal-core` only | none | Landed (`20e96e6`, `8d1fb38`) |
@@ -337,17 +338,22 @@ tasks.md and block nothing else.
 - **Q2 (owner)** Where the ledger's head is anchored (US5.2). Default: a 0600 file beside the
   workspace database, written with `tervin_core::paths::write_private`. The Keychain is the
   alternative. Either way the module's own caveat stands: anyone who can write the database as
-  this user can write the anchor.
+  this user can write the anchor. *Deferred with the anchor (D1): no longer asked.*
 - **Q3 (owner)** Whether `audit` ages on the history retention setting or on one of its own
   (US9.1). Default: the same setting, `history.retention_days`.
 - **Q4 (owner)** What "this workspace" means for a grant's directory (US5.1). Default: the project
   root from `ActionContext.ground` when the ground names one, the `cwd` otherwise, plus `host` and
-  `actor`.
+  `actor`. *After round 1 the default is narrower, because the first one let a request outside the
+  project inherit the window's root: the Thread's own worktree or the project root, whichever
+  canonically holds the request's `cwd`, and otherwise no workspace grant at all (plan.md part 2,
+  A). Still the owner's to change; the exact-directory alternative refuses `/X/backend` what was
+  approved in `/X/frontend`.*
 - **Q5 (review)** Finding 10 above: replace the three regex rules or keep them beside the new ones.
   *Answered: keep them (revision 4, GO in round 4).*
 - **Q6 (review)** US5.2 when the ledger is ahead of its anchor (a crash between the append and the
   anchor write). Default: not a break; verification says the anchor is at `n` and the ledger at
-  `m > n`, and the next append rewrites the anchor.
+  `m > n`, and the next append rewrites the anchor. *Deferred with the anchor (D1); round 1 showed
+  the default unsafe: rewriting the anchor on the next append erases a tail cut.*
 - **Q7** H25: whether `awk -f file`, `find -exec {} \;` and any `case` statement ask too often in
   ordinary work. Not answerable before the classifier is used; T109 records it as a follow-up.
 
@@ -426,30 +432,87 @@ real SQLite file; the integration test that pins today's behaviour is rewritten 
 (round 1, P3-4: `approval_decision_path.rs:443-479` asserts no decision row for the original); and
 T110's DOM tests for the sheet's two sentences, one of them after a failed refresh.
 
-### 2. approvals: an approval covers what was looked at (US5.1, US5.2, US5.3; T046, T048 to T050, T052 to T057)
+### 2. approvals: an approval covers what was looked at (US5.1, US5.2; T046 to T049, T111)
 
-Three parts, three verdicts, one claim: what a person approved, verified or reverted is what they
-were shown.
+*Round 1 NO-GO on all three parts (`reviews/approvals-review-round1.md`). After it: part A meets
+the required changes as worded; part B's anchored head is deferred (D1) and what is kept is a
+narrowed US5.2 that changes no seal code; part C is deferred whole (D2). Round 2:
+`2026-11-16-037-review-brief-approvals-round2.txt`, parts A and B.*
 
-- **A, grants.** `Grant` (`policy.rs:460-466`) gains `place`, `host` and `actor`; `place` is the
-  project root from `ActionContext.ground` when it names one, else `cwd` (Q4, T047). The place is
-  computed in `decide` and kept beside the pending request inside the engine, so
-  `ApprovalRequest`, which crosses IPC, does not change shape. `find_grant` (`:791-807`) requires
-  all four of key, place, host and actor for `Workspace`, and adds actor to `Task`. An empty place
-  or actor matches nothing. `ApprovalScope` and its labels are unchanged; grants stay in memory.
-- **B, the ledger's head.** After each `append_run` (`block-engine/src/store.rs:1901`) the head
-  `(seq, hash)` is written beside the database with `tervin_core::paths::write_private`
-  (`tervin-core/src/paths.rs:207`; Q2, T051). `verify` (`run.rs:646-708`) takes the anchor;
-  `Verification` (`run.rs:599-639`) gains `Truncated { checked, anchored_seq, found_seq }` and
-  `Intact` names its head. No anchor: intact to the head found, and says nothing anchors it. Ahead
-  of the anchor: said, not a failure (Q6). Every reader carries the arm: `ledger_verify`
-  (`commands.rs:5825`), `tervin_verify_ledger` (`mcp_server.rs:264-302`), `ledger.rs`,
-  `useLedger.ts`, `settings/ledger.tsx`. No row is resealed.
-- **C, hunks.** `Hunk` (`git-service/src/model.rs:147-156`) gains a `digest` computed in Rust when
-  the diff is built, so the webview never hashes (this replaces T054's first wording, in which the
-  webview computed it). `git_apply_hunks` (`commands.rs:2239-2271`) takes `{ header, digest }` per
-  hunk in place of an index, keeps its name, and refuses `diff_changed`, applying nothing, when a
-  selected hunk is not found or is found twice. `useChanges.ts:308` sends what it drew.
+One claim: what a person approved or verified is what they were shown, and the product says no
+more than that.
+
+**A, grants (round 1: two P2, one P3; met as worded).**
+
+- **Identity is the exact action text** (round 1, P2-2). `Grant.key` is `request.action` as it was
+  asked, compared byte for byte, not `normalise`'s whitespace-collapsed text (`policy.rs:856-858`),
+  which makes `rm -rf 'build  cache'` and `rm -rf 'build cache'` one key though they delete
+  different directories. `normalise` stays where `Pattern::Exact` and `Pattern::Prefix` use it
+  (`:85-90`); only grants stop using it.
+- **The place is validated, not taken from the window** (round 1, P2-1). `ground.project_root` is
+  the window's project whatever the request's `cwd` (`state.rs:1463-1475`), so the first wording let
+  a request standing in `/repos/Y` inherit a grant given in `/repos/X` while the window still named
+  X, and let a request with an empty `cwd` (a hook's missing field, `claude/hooks.rs:191`) take the
+  project's identity. Now the engine computes a request's place once, in `evaluate`, when it builds
+  the pending request (`:651-681`), from `ctx.cwd` and `ctx.ground`:
+  - `cwd` must be non-empty and absolute, and `std::fs::canonicalize` must succeed on it and on the
+    root it is compared with; any failure is an unknown place;
+  - if the canonical `cwd` is the Thread's own worktree root or beneath it
+    (`ground.worktree_root`, which `ground_for` sets only for a Thread Tervin gave a worktree), the
+    place is that worktree;
+  - else, if it is the canonical project root or beneath it, the place is the project root;
+  - else the place is unknown. A directory outside the project the window names, an empty `cwd`,
+    and a directory reached through a link that lands outside the project are all unknown.
+  Containment is component-wise, as `blast::under` already does it (`blast.rs:439`). Canonical
+  rather than lexical, unlike `blast.rs`, because here the error that lexical placing makes, a link
+  inside the project that lands outside it, is in the direction of letting something through; the
+  call is one syscall per root and is made once per held request, not per keystroke.
+- **Unknown place, no workspace grant.** `evaluate` offers `Workspace` in `available_scopes`
+  (`:631-640`) only when the place is known, exactly as it offers `Task` only inside a Thread. And
+  `resolve` refuses an `Approve` whose scope the request was not offered, with
+  `ResolveResult::Refused` and nothing decided, as it already refuses a scope a `once_only` request
+  does not take (`:699-705`): the sheet offers only what was offered, and the host holds that rather
+  than trusting it.
+- **What a grant holds and matches.** `Grant { key, scope, place, host, actor }`. The place, with
+  the request, is kept in the engine's pending entry (a private `Pending { request, place }`), so
+  `ApprovalRequest`, which crosses IPC, does not change shape; `note_hold` and `pending_requests`
+  (`:763`, `:769`) read through it and keep their return shapes. `find_grant` (`:791-807`) matches a
+  `Workspace` grant only when the key, the host and the actor are equal, the actor is non-empty, and
+  the asking request's validated place equals the grant's; a `Task` grant when the key, the
+  `thread_id` and the actor are equal. The place for a match is computed the same way, and only when
+  a grant with the same key and actor exists.
+- **Breadth, said plainly** (round 1, P3-3, and its analysis of the scope). An actor is a runtime's
+  identity (`claude-code`), not one session, so a workspace grant covers every Thread of that
+  runtime standing in the same place. A project place covers every directory under the project
+  root: `rm -rf build` approved in `/X/frontend` also answers `rm -rf build` in `/X/backend`, a
+  different directory. The person's own actor (`user`) never shares a grant with an agent, because
+  the actor is part of the match.
+- **Unchanged.** `ApprovalScope` and its labels; grants stay in memory and end at restart, which is
+  also why the spec's edge case about a classifier change needs nothing of its own: the classifier
+  changes only with the binary, and exact text means a grant covers its own text and nothing else.
+  `clear_task_grants` and `clear_all_grants` (`:780-789`) need no new field.
+
+**B, verification, narrowed (the anchored head deferred, D1).** Round 1's four findings on the
+anchor (a tail cut followed by one append overwrites the evidence; three cross-process interleavings
+of append, anchor and verify; `write_private` following a link at the anchor's own name; readers and
+anchor status) are not answered with more mechanism: the anchor is taken out, under decision 4.
+What is kept is the half of US5 AS2 that needs no seal change, the "or" in "verification does not
+say intact, or the result names the head it checked to": **the product stops implying that
+verification would notice rows removed from the end.** Today it does not, and three places come
+close to saying it does:
+- `docs/ARCHITECTURE.md`, "Tamper-evident, not signed" (`:1745-1748` after `809d0a1`): "an intact
+  result means the file has not been edited by something that did not know how". Removing the
+  newest rows needs no knowledge of the chain, only dropping a trigger.
+- `tervin_verify_ledger`'s answer begins "Intact." (`mcp_server.rs:266-270`), which an agent can
+  repeat as "complete".
+- The Settings seal hint (`strings.ts:1849-1850`) names resealing and not truncation.
+Each gains one sentence, the same claim in each: verification walks the rows that are present and
+checks each against the one before it; rows removed from the end are not detected, and a ledger cut
+at its tail verifies as a shorter, intact one. No `Verification` variant, no reader, no store code
+and no seal byte changes. A test in `block-engine` pins the behaviour the sentence describes, so the
+sentence cites evidence rather than reasoning.
+
+**C, hunks: deferred whole (D2).**
 
 ### 3. mcp-server: off is off, and a read is bounded (US6.2, US6.3; T061 to T063)
 
@@ -643,6 +706,36 @@ design, T108 carries it into `docs/superpowers/plans/2026-11-14-open-work-issues
 The entries are numbered by when they were decided, not by surface: D1 and D2 are approvals, D3 to
 D6 are stores, D7 is the shell hooks. edit-and-run and the MCP server took nothing out.
 
+- **D1. The ledger's anchored head** (US5.2 as first written; T050, T051 and owner question Q2,
+  T052, T053; Q6). Approvals round 1, part B: P2, an unconditional anchor write after each append
+  erases the evidence of a tail cut once one more row is appended (cut 41 to 50, append, and the
+  anchor reads `(41, H41′)`); P2, append, anchor publication and verification need one protocol
+  across the app and `tervin mcp`, which both append (the anchor can go backwards; a verify can
+  read rows before an append and the anchor after it and report a truncation that did not happen);
+  P2, `write_private` follows a link at the destination name by design, so an anchor path planted
+  as a link to `agents.toml` would be overwritten; P3, `seal.ts` and `useRuns.ts` were missing from
+  the readers and an anchor needs an explicit status. Meeting them is a cross-process lock around
+  the append, an anchor-specific writer and a new result shape, on the ledger's seal; decision 4
+  defers that rather than plan it with the cross-process questions open. Kept instead: plan.md part
+  2's narrowed B, which says the limit in three places and changes no seal code (T111). **Found by
+  the same review in today's code** (interleaving 2): `append_run` reads the tail outside any
+  write transaction and its doc says there is "exactly one writer process"
+  (`block-engine/src/store.rs:1895-1925`), which `tervin mcp` falsifies, so two appends at once
+  can choose the same `seq` and the unique constraint refuses one, losing that recording. Not
+  fixed here: it changes the ledger's append, which needs its own plan and review. T108.
+- **D2. A reverted or staged hunk bound to the hunk that was shown** (US5.3; T054 to T057).
+  Approvals round 1, part C: P2, the patch carries the file's whole header, so a mode change made
+  after the diff was drawn is staged or reverted with the hunk (`model.rs:201`, `diff.rs:58`); P2,
+  `git apply` may place a hunk at another occurrence of the same lines after the selection is
+  re-checked (`lib.rs:817`), so the claim needs an apply that checks the preimage at the shown
+  position and refuses to move; P2, the parser drops a line's CR before anything could hash it
+  (`diff.rs:17`, `str::lines()`), and the rebuilt patch writes LF; P3, the canonical header and a
+  vanished diff. Meeting them is a byte-preserving parser and a position-pinned apply that Tervin
+  performs itself, a new write path into the working tree and the index; decision 1 takes the part
+  out rather than plan that. Selection stays positional, as today, with its limit. **Found by the
+  same review in today's code**, independent of this spec: staging one hunk of a file whose
+  working copy uses CRLF writes LF into the index, and a mode change made after drawing is staged
+  or reverted with the hunk. T108.
 - **D7. Taking over nushell's OSC 7, or turning its OSC 2 title off** (shell-hooks round 1, P3-6).
   Not taken. Round 1 called the takeover unnecessary for a four-hook change, and noted it would
   not close the title route anyway; turning the title off would change how nushell behaves in a
@@ -672,23 +765,23 @@ docs/superpowers/plans/
 crates/rules-engine/src/classify.rs     # US1: round 2 and 3 answers, H24 (in flux, other agents)
 crates/rules-engine/src/policy.rs       # US1.2: Pattern::Git, GitMark; US5.1: Grant, find_grant
 crates/rules-engine/tests/program_rules.rs
-crates/tervin-app/src/commands.rs       # US2 (in flux); US4.2 resolve_request; US5.3 git_apply_hunks;
-                                        # US9.4 thread_events
+crates/tervin-app/src/commands.rs       # US2 (in flux); US4.2 resolve_request; US5.3 git_apply_hunks
+                                        # (deferred, D2); US9.4 thread_events
 crates/tervin-app/src/state.rs          # US4.2: the other ResolveResult match; US9.1: retention call
 crates/tervin-app/src/work.rs           # US6.1: preview_launch; FR-002: replace_file
 crates/tervin-app/src/mcp_server.rs     # US6.2, US6.3
 crates/tervin-app/src/tasks.rs          # US9.1: prune_history
 crates/tervin-app/tests/nothing_leaves_this_machine.rs   # US6.1
-crates/block-engine/src/run.rs          # US5.2: verify, Verification
-crates/block-engine/src/store.rs        # US5.2: verify_ledger; US9.1: prune; US9.2: migrate
+crates/block-engine/src/run.rs          # US5.2: verify, Verification (deferred, D1: unchanged)
+crates/block-engine/src/store.rs        # US5.2: a test pinning a tail cut; US9.1: prune; US9.2: migrate
 crates/tervin-work/src/store.rs         # US9.2: migrate
-crates/git-service/src/model.rs         # US5.3: selection by header and content
+crates/git-service/src/model.rs         # US5.3: selection by header and content (deferred, D2)
 crates/terminal-core/src/pty.rs         # US7.1: a writer per pane; US7.4: the child mutex
 crates/terminal-core/src/registry.rs    # US7.4: close
 crates/terminal-core/src/daemon/{protocol,client,server}.rs   # US7.3
 crates/shell-integration/assets/tervin.{zsh,bash,fish,ps1}    # US8.1
 ui/src/components/{CompletionMenu,FileExplorer,DirectoryJump,TerminalPane,CommandPalette}.tsx
-ui/src/surfaces/review/useChanges.ts    # US5.3
+ui/src/surfaces/review/useChanges.ts    # US5.3 (deferred, D2)
 ui/src/surfaces/settings/rules.tsx      # US1.2: the sentence for a Git rule
 ui/src/surfaces/terminal/TerminalSurface.tsx, ui/src/lib/store.ts, ui/src/lib/api.ts   # US9.4
 SECURITY.md, docs/AGENTS.md, docs/ARCHITECTURE.md   # SC-004, in the commit that changes the code
@@ -702,5 +795,5 @@ so `docs.cratemap.test.ts` has nothing new to bind.
 | Addition | Why it is needed | Simpler alternative rejected because |
 |---|---|---|
 | `Pattern::Git { subcommand, mark }`, serialised | A default rule must say in Settings what it matches (round 1, P2) | A private matcher behind a displayed regex was option (b), withdrawn in revision 2 |
-| A file holding the ledger's head | A chain cut at its tail is a shorter intact chain; only something outside the chain can say where it ended | Storing the head in the same SQLite file is deleted by the same statement that deletes the rows |
+| ~~A file holding the ledger's head~~ | Deferred after round 1 (D1); nothing is added | The narrowed US5.2 says the limit instead |
 | A writer thread per pane | `write_all` to a PTY whose program is not reading blocks the caller, and the caller is the daemon connection's only thread | A non-blocking master changes the read side too, which the OSC scanner and the sync hold are written against |
