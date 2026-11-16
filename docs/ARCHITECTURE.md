@@ -2087,6 +2087,19 @@ notification id, and a click comes back through `commands::answer_from_banner` a
 window translates the backend id and moves the keyboard. The banner says only "a pane": tab order
 and the SSH profile a pane was opened from are webview state the host is never sent.
 
+**The menu bar extra lists what programs said and reaches the window only through its own
+actions** (spec 050). `macos::menu_bar::note_program_notification` keeps each pane's latest
+program notification in `AppState::program_notices`, cleaned by `program::clean`, before
+`pane://notification` is emitted; the menu lists them newest first under a heading naming them as
+a program's, prunes them to the panes the registry holds, and a row goes to its pane through
+`pane://focus-request`. The host never learns which pane has the keyboard, so a row stays until it
+is pressed, marked read, or its pane closes. Every other item that needs the window sends
+`menu://action` with an id from `menu_bar::WINDOW_ACTIONS`, which `App.tsx` runs through
+`runAction`, the function a keystroke reaches, or `pane://attention-cleared`, which clears the bell
+marks. No command was added. `macos::keep_awake` is Keep Mac Awake: an IOKit
+`PreventUserIdleSystemSleep` assertion held in `AppState::keep_awake`, the choice stored under
+`power.keep_awake`, and the checkmark reads the assertion held rather than the choice.
+
 **Touch ID lives in `commands::resolve_request`, not in the approval sheet.** It runs before
 `RulesEngine::resolve`, whose first act is to take the request out of the pending set, and a
 confirmation asked after that point would already have destroyed the thing a refusal exists to leave

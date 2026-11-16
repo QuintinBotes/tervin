@@ -949,6 +949,13 @@ pub struct AppState {
     /// cleared when a pane closes: one entry per pane that ever raised a banner in this
     /// process is the whole of what it can grow to.
     pub program_banners: Mutex<HashMap<PaneId, Instant>>,
+    /// Spec 050: each pane's latest program notification, for the menu bar extra.
+    ///
+    /// Written by `macos::menu_bar::note_program_notification`, emptied by the menu's
+    /// Mark Read, and pruned to the open panes whenever the menu is built.
+    pub program_notices: Mutex<HashMap<PaneId, crate::macos::menu_bar::ProgramNotice>>,
+    /// Spec 050: the idle-sleep assertion, while Keep Mac Awake holds one.
+    pub keep_awake: Mutex<Option<crate::macos::keep_awake::Assertion>>,
     pub store: Arc<Store>,
     /// The board: Specs, Tasks, Roles, verdicts and gate requests.
     ///
@@ -1278,6 +1285,8 @@ impl AppState {
             panes: RwLock::new(HashMap::new()),
             secure_input: RwLock::new(HashSet::new()),
             program_banners: Mutex::new(HashMap::new()),
+            program_notices: Mutex::new(HashMap::new()),
+            keep_awake: Mutex::new(None),
             store,
             work,
             launches: crate::work::Launches::default(),
