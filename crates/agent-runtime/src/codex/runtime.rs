@@ -1472,11 +1472,14 @@ mod tests {
             }
             match tokio::time::timeout(left, launched.events.recv()).await {
                 Ok(Some(event)) => {
+                    // `exec` ends a turn with a state, the app-server with `thread.completed`
+                    // or `thread.failed`; reading only the first waited out the budget.
                     let done = matches!(
                         event.payload,
                         EventPayload::ThreadState {
                             state: ThreadState::Completed | ThreadState::Failed
-                        }
+                        } | EventPayload::ThreadCompleted { .. }
+                            | EventPayload::ThreadFailed { .. }
                     );
                     seen.push(format!("{} · {}", event.kind(), event.summary));
                     if done {
@@ -1528,6 +1531,11 @@ mod tests {
         assert!(
             resumed_from.is_some(),
             "a completed turn should leave an id to resume from: {first:#?}"
+        );
+        // Only a held session is still alive between turns; `exec` had exited by now.
+        assert!(
+            launched.session.is_running(),
+            "the Thread's one Codex process should outlive its first turn: {first:#?}"
         );
 
         // The second prompt is the whole point: this is the one that used to exit 2.
