@@ -290,6 +290,21 @@ answers" maps each finding to one of these:
 5. **A cached address is displayed only after spec 007's corrected origin** (the request parser's
    origin) has landed.
 
+### Round 3 amendments (2026-11-16)
+
+Round 3 returned NO-GO (`docs/superpowers/plans/2026-11-16-wave1-review-round3.md`) on two points
+and ruled that neither needs an architectural change. `review-gate.md`'s "Round 3 findings and
+answers" maps each to one of these:
+
+1. **`locate_cached`'s deadline covers the whole lookup.** The lock, the snapshot and
+   `locate_with`'s filesystem calls run on a worker thread; the caller waits for its answer only
+   until the deadline and then answers "could not check in time", a reason that claims no cause.
+   A late answer goes into a closed channel and starts nothing; `run_briefly_bounded` spawns
+   nothing once its deadline has passed. At most eight workers are alive at once. Spec 008's probe
+   uses the same function, so this is the fix for both.
+2. **The cached address waits on 007's round 3 helper**, which prints an origin only for `http`
+   and `https`; a `blob:` URL is "the configured address".
+
 ## Consistency tests this feature moves
 
 | Test | What must move in the same commit |

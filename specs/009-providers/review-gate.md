@@ -2,7 +2,7 @@
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md), sections "Where a key lives, and
 what proves it", "Design" and "Review gate" | **Written**: 2026-11-15, amended after round 1 the same day
-and after round 2 on 2026-11-16 | **Blocks**: T006 to T014, T023
+and after rounds 2 and 3 on 2026-11-16 | **Blocks**: T006 to T014, T023
 
 **Tree read**: branch `wave-1-review-gates` at `5fc74f1`. Every `file:line` below was read there
 on 2026-11-15. Line numbers move daily in this tree; each is given with its symbol. Nothing this
@@ -30,6 +30,16 @@ decoder handles both edges of its mapping (009-20, 009-21), and the cached endpo
 on spec 007's corrected origin (009-3, 009-8). They are written into items 1, 4, 5 and 6 below
 (each marked **Round 2**) and listed in "Round 2 findings and answers" at the end. Round 3 is
 requested with `docs/superpowers/plans/2026-11-16-wave1-review-brief-round3.txt`.
+
+**Round 3 returned NO-GO on 2026-11-16; this file is amended for round 4.** Round 3 is recorded
+unedited in `docs/superpowers/plans/2026-11-16-wave1-review-round3.md` (`3abc3b8`). It closed
+009-20, 009-21, 009-N2 and 009-N3, and left four rows open on two points, each inside the existing
+architecture as it ruled: the cached address still waits on a 007 helper that would print a
+`blob:` URL's path (009-3, 009-8), and `locate_cached`'s deadline bounded acquiring the lock but
+not the filesystem lookup under it (009-29, 009-N1; its P2 is 009-R3-1). Spec 008's probe uses the
+same function, so one answer serves both. The answers are in item 1 and item 6 (marked **Round
+3**) and in "Round 3 findings and answers" at the end. Round 4 is requested with
+`docs/superpowers/plans/2026-11-16-wave1-review-brief-round4.txt`.
 
 ## What changes and what does not
 
@@ -193,7 +203,9 @@ both when both hold, none otherwise.
   its own for that reason: it is a separate lock acquisition, and a Thread launch calls
   `retry_login_search_path` (round 1: "a prior Thread launch can create that empty-cache
   condition").
-- **Round 2: the lookup never waits past its caller's deadline.** `login_search_path` holds the
+- **Round 2: the lookup never waits past its caller's deadline** (**Round 3 replaced the mechanism
+  in this bullet**: the `try_lock` poll bounded only the lock, and the next bullet bounds the whole
+  lookup; the paragraph is kept for the record). `login_search_path` holds the
   `LOGIN_PATH` lock across the whole login-shell probe (`binaries.rs:334-353`), which is up to
   twenty seconds: `LOGIN_PATH_TIMEOUT` and `run_briefly`'s second drain interval
   (`binaries.rs:567-570`). Spec 008's round 2 input showed a blocking acquisition outliving the
@@ -210,6 +222,54 @@ both when both hold, none otherwise.
   lock other than a probe in flight (each other holder clones the cached answer or writes one
   field), and short enough that opening the panel is not visibly held up. Spec 008's probe and
   item 6's CLI test pass their own deadlines.
+- **Round 3: the deadline covers the whole lookup, filesystem included.** Round 3's input: the
+  cache holds a successful answer; the inherited PATH begins with `/Volumes/paused/bin`, on a
+  filesystem that withholds metadata replies for five seconds. Round 2's design bounded only the
+  lock: once it held the guard, `locate_with` → `resolve_in` → `is_executable_file` →
+  `std::fs::metadata` (`binaries.rs:246`, `:156-169`, `:219`) took no deadline, so the CLI action
+  outlived its 1500 ms before reaching `run_briefly_bounded`; a second lookup, timing out behind
+  the first, said PATH discovery was in flight when none was; and spec 008's probe inherited both.
+  Now:
+  - **The lookup runs on a worker the caller can stop waiting for.** `locate_cached(binary,
+    deadline)` starts one `std::thread` that takes the `LOGIN_PATH` lock with an ordinary blocking
+    `lock()` (a poisoned lock taken with `into_inner`, as every acquisition here is), clones the
+    cached `Option<Result<OsString, String>>`, releases the lock, runs `locate_with` over the
+    inherited PATH and that clone, and sends the answer on a channel. The caller waits on the
+    channel with `recv_timeout` until `deadline` and returns what arrived. Past the deadline it
+    returns `Some(Located::Unproven { reason: "could not check in time" })` and drops the receiver,
+    so the worker's late answer is sent into a closed channel and discarded. A late answer
+    therefore starts nothing: the only code that spawns a CLI is the caller's, and it acts only on
+    an answer it received by the deadline.
+  - **The snapshot is still one coherent answer.** Checking and reading the cache are one
+    acquisition: the clone is the cache as it was at one instant (no answer, a cached failure, or a
+    cached PATH), and `locate_with` runs over the clone outside the lock. A
+    `retry_login_search_path` (`:390-405`) after the clone changes the cache and not the snapshot,
+    which is the guarantee round 2 closed in 009-2. This is how `locate` already uses the cache:
+    `login_search_path` returns a clone and `locate_with` runs after the guard is gone
+    (`:232-238`, `:338-340`). It also stops holding `LOGIN_PATH` across filesystem calls, so a
+    stalled mount delays the lookup that touched it and not every agent launch waiting for the
+    lock.
+  - **The reason says only what is known.** "could not check in time" makes no claim about why:
+    the worker may be waiting behind a login-shell probe that holds the lock (up to twenty seconds,
+    `:334-353`) or on a filesystem that does not answer, and the caller cannot tell which. Round
+    2's "could not check while PATH discovery is in flight" asserted the first and was false for
+    the second, so it is gone everywhere it was written.
+  - **No worker starts once the deadline has passed, and at most `LOOKUP_WORKERS` (8) are alive at
+    once**, process-wide: a counter is incremented before a spawn and decremented when the worker
+    ends, and a lookup that finds eight alive answers "could not check in time" without starting a
+    ninth. The bound's reason: one status call looks up at most four CLIs (the table's four `cli`
+    values) and spec 008's probe one, so eight lets a status call and a probe overlap while an
+    earlier lookup is still held; a stalled mount holds every worker that touches it until it
+    answers, and a ninth thread waiting on the same mount would learn nothing the first eight will
+    not. A thread that cannot be started (`std::thread::Builder::spawn` returns an error) answers
+    `Unproven` with "could not check: <the error>".
+  - **One deadline per status call.** `status_from_state` takes `Instant::now() +
+    STATUS_LOOKUP_WAIT` once and passes that one `Instant` to every row's lookup, so the panel's
+    lookups together take at most 250 ms. The 250 ms and its reason are unchanged: every holder of
+    the lock other than a probe in flight clones the answer or writes one field, and `locate_with`
+    over a filesystem that answers is a few `stat` calls.
+  - Item 6's CLI action and spec 008's probe call the same function with their own deadlines.
+    There is one fix, here, for the three of them.
 - *Variables.* `std::env::var_os` only, as before. The login shell is asked only by
   `provider_test`.
 - *Endpoint addresses.* `EndpointRow.address` is the cached `Discovery.path`, which spec 007's C4
@@ -219,7 +279,13 @@ both when both hold, none otherwise.
   answer derives the origin from the request's own URL parser (`reqwest::Url`) with a constant
   where it cannot parse. This feature displays no cached address until that version of 007's
   T018 has landed: T006 and T008 depend on it by name (tasks.md, "Dependencies"), and T008's
-  `the_status_wire_type_has_no_field_a_key_could_sit_in` gains the backslash input.
+  `the_status_wire_type_has_no_field_a_key_could_sit_in` gains the backslash input. **Round 3**:
+  that version still printed a `blob:` URL's path (`blob:https://<secret>.invalid/v1` gave
+  `https://<secret>.invalid`), and 007's round 3 answer prints an origin only for `http` and
+  `https`, with "the configured address" for every other scheme. The dependency now names 007's
+  T018 in its round 3 form, and the same wire test gains a cached endpoint whose base URL is
+  `blob:https://SENTINEL.invalid/v1`, whose `EndpointRow.address` must be "the configured
+  address".
 
 **What a caller sees**: five rows in the table's order, each naming its runtimes, its variable by
 name and presence, its CLI by `Located`, what its Test button will do, and for Local the
@@ -266,7 +332,17 @@ test binary of its own in `tervin-core`, `crates/tervin-core/tests/locate_cached
 `a_cached_lookup_returns_by_its_deadline_while_the_login_shell_is_being_read` (`SHELL=/bin/sh`,
 `HOME` at a temporary directory whose `.profile` runs `sleep 5`; a thread calls
 `prime_login_search_path`; after 100 ms, `locate_cached("sh", now + 200 ms)` returns
-`Unproven` with the in-flight reason in under one second). In the earlier
+`Unproven` with **round 3**'s "could not check in time" in under one second). **Round 3**, in the
+same binary: `a_cached_lookup_returns_by_its_deadline_while_the_filesystem_does_not_answer` and
+`a_second_lookup_behind_a_stalled_one_says_could_not_check_in_time_and_nothing_about_discovery`
+(the cache primed with a successful answer; the resolution `locate_cached` runs on its worker is
+replaced, through `locate_cached_over(binary, deadline, resolve)`, the seam production calls with
+`locate_with`, by one that sleeps five seconds; each call returns `Unproven` with "could not check
+in time" within 100 ms of its deadline). No test stalls a real filesystem: the sleeping resolver
+stands in for `metadata` on a mount that does not answer, and the test's comment says so, because
+what is under test is the deadline, not a mount. And `at_most_eight_lookups_wait_at_once` (eight
+lookups whose resolvers wait on a barrier; a ninth returns "could not check in time" at once and
+starts no thread, read from the counter; the barrier is then released). In the earlier
 draft `composing_the_rows_sends_nothing_and_spawns_no_shell` asserted only the recorder, which
 round 1 showed passes while a shell spawns; it is replaced by this test.
 `model_providers_draws_rows_and_no_longer_an_absence` and
@@ -705,11 +781,14 @@ earlier design gave the CLI alone), and spends it on both steps:
    deadline. `Some(OnPath(p))` or `Some(OnLoginPath(p))` goes on to step 2 with that absolute
    path. Any other answer is `could_not_check` and nothing is spawned: `None` with "Tervin has not
    read your login shell's PATH yet, so it did not look for <cli>."; `Some(NotInstalled)` with
-   "<cli> is on neither PATH."; `Some(Unproven { reason })` with the reason, which includes "could
-   not check while PATH discovery is in flight".
+   "<cli> is on neither PATH."; `Some(Unproven { reason })` with the reason, which includes
+   (**round 3**) "could not check in time". A lookup answer that arrives after the deadline is
+   never seen by `cli_status` (item 1, round 3), so it cannot lead to a spawn.
 2. `run_briefly_bounded(Command::new(path).args(verb), deadline, CLI_OUTPUT_LIMIT)`, whose
    deadline is the same `Instant` (T009 defines its `deadline` parameter as an `Instant` for this
-   reason), with stdin closed.
+   reason), with stdin closed. **Round 3**: `run_briefly_bounded` spawns nothing when its deadline
+   has already passed and returns its timeout outcome ("could not check in time"), so a lookup that
+   answered at the last instant does not start a CLI the bound cannot cover.
 
 No path in `provider_test` reaches the PATH runner: `providers.rs` and `models.rs` call none of
 `spawn_name`, `spawn_name_for`, `which`, `locate`, `run_briefly` or `run_briefly_for_status`, which
@@ -770,9 +849,16 @@ stand-in printing an address and a sentinel key: neither is in the serialised re
 `nothing_in_the_provider_path_can_start_a_shell_to_find_a_binary` (the same source scan as the
 one before it, over `spawn_name`, `spawn_name_for`, `which(`, `locate(`, `run_briefly(` and
 `run_briefly_for_status`) and `a_cli_whose_lookup_cannot_answer_in_time_could_not_be_checked_and_nothing_ran`
-(the lookup answering the in-flight `Unproven`: `could_not_check` with that reason, and the
+(the lookup answering `Unproven` with "could not check in time", round 3's reason in place of
+round 2's in-flight one: `could_not_check` with that reason, and the
 stand-in CLI's marker file absent; `cli_status` takes the lookup as a parameter for this, as T007's
-`status` does, and production passes `binaries::locate_cached`).
+`status` does, and production passes `binaries::locate_cached`). **Round 3**:
+`a_lookup_that_answers_after_the_deadline_starts_no_cli` (`cli_status` given
+`locate_cached_over` with a resolver that sleeps past the 1500 ms and then answers `OnPath` with
+the stand-in CLI: `could_not_check` with "could not check in time"; the test then waits until the
+resolver has answered and asserts the stand-in's marker file is still absent) and, in
+`binaries.rs`, `a_runner_whose_deadline_has_passed_starts_nothing` (`run_briefly_bounded` with a
+deadline in the past and a command that would touch a marker: the timeout outcome, no marker).
 
 ## Where a key lives, and what proves it
 
@@ -907,3 +993,32 @@ reqwest 0.12.28 `no_proxy()` covers `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`.
 Round 2 ruled every 009 correction to be within the existing architecture. None of the answers
 above adds a module, a command or a stored value: they change `binaries.rs`'s lookup and probe
 choice, the Google decoder and the order of two steps in `providers.rs`.
+
+## Round 3 findings and answers
+
+Round 3: NO-GO, 2026-11-16 (`docs/superpowers/plans/2026-11-16-wave1-review-round3.md`, section
+"009"). It closed 009-20, 009-21, 009-N2 and 009-N3, which are not repeated here. One row per item
+it left open and one for its new finding (009-R3-1). "Accepted" means the design changed as the
+answer says; "Disputed" would mean this file disagrees, with the line that shows why. Nothing is
+disputed. Each cited `binaries.rs` line was re-read at HEAD, whose code is `5fc74f1`'s.
+
+| # | Round 3 said | Answer | Where it now lives |
+|---|---|---|---|
+| 009-3 | OPEN: a cached `Discovery` for `blob:https://s3cr3t.invalid/v1` still displays `https://s3cr3t.invalid` after 007's round 2 helper lands | Accepted. 007's round 3 answer prints an origin only for `http` and `https` and "the configured address" otherwise; this feature displays no cached address before 007's T018 in that form, and T008's wire test gains the `blob:` input. | Item 1 "Endpoint addresses"; tasks.md "Dependencies"; T008; spec 007 C4 |
+| 009-8 | OPEN: the same input reaches `EndpointRow.address` through the cached `Discovery.path` | Accepted, as 009-3. | Item 1, item 3; T006, T008 |
+| 009-29 | OPEN: with a resolved login cache and an inherited PATH beginning on a stalled filesystem, `locate_cached` enters blocking `metadata` after acquiring the guard and can exceed 1500 ms | Accepted. The whole lookup (lock, snapshot, `locate_with`) runs on a worker; the caller waits for its answer only until the deadline, and a late answer goes into a closed channel. `run_briefly_bounded` spawns nothing past its deadline. | Item 1 "the deadline covers the whole lookup"; item 6 steps 1 and 2; plan.md "Round 3 amendments" 1; T009, T012, T023 |
+| 009-N1 | OPEN: the same filesystem input escapes the lookup deadline, though the old shell-probe escape is gone | Accepted, as 009-29. | Item 1; T023 |
+| 009-R3-1 | P2: the deadline bounds lock acquisition but not the lookup under the lock (`review-gate.md:203`); a second lookup says discovery is in flight when none is; 008's probe inherits it. Cover filesystem resolution, keep the coherent snapshot, and do not assert discovery unless known | Accepted, all four parts. Worker with a deadline; the snapshot is one acquisition's clone, as `locate` already takes it; the reason is "could not check in time", which asserts no cause; one function serves the status rows, the CLI action and 008's probe. Workers are bounded at eight process-wide, with the reason. Tests: the deadline under a resolver that does not answer (a stand-in for a stalled mount, said so), a second lookup behind it, the eight-worker bound, a late answer that starts no CLI, and a runner past its deadline that starts nothing. | Item 1; item 6 tests; T009, T012, T023 |
+
+Round 3's other checks found nothing to change and the gate keeps them: no specified route in the
+provider path reaches `spawn_name`, `which`, `locate`, `search_path_from` or either old runner;
+the request action's login-shell read uses the bounded runner directly; the output caps close the
+earlier unbounded reader; the own-binary status test proves its no-spawn claim; no ordering with
+`retry_login_search_path` or `login_path_is_resolved` changes the cache beneath an acquired guard;
+fish's quoted list expansion agrees with the framing, and pwsh and tcsh correctly answer
+`could_not_check`; Google's `models/{model}` pattern and `nextPageToken` support both decoder rules,
+which remain an inference from the schema and not a live observation.
+
+Round 3 ruled that no architectural change is needed. The answer changes the inside of one
+function in `binaries.rs` and the reason it gives, and adds a check to `run_briefly_bounded`; no
+module, command or stored value is added.
