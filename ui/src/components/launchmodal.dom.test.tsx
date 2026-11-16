@@ -285,12 +285,24 @@ it("a_runtime_without_observed_termination_is_unavailable_with_the_hosts_visible
 
 it("a_runtime_that_publishes_no_model_list_says_so_rather_than_opening_an_empty_picker", async () => {
   // A picker with no rows is a silent disabled control: it opens onto nothing and says
-  // nothing about why. Where the host reports no models for a profile, the sentence goes
-  // where the picker would have been, and it names what the launch will use instead.
-  const silent = { ...preview().profiles[0]!, id: "silent", name: "Silent", models: [], default_model: null, note: null };
+  // nothing about why. Where the host reports no models for a profile, the adapter's own
+  // sentence goes where the picker would have been; the profile's note is a PATH or
+  // lifecycle sentence and stays on the profile line.
+  const sentence = "Codex's model catalogue is read during discovery, which has not run yet.";
+  const silent = { ...preview().profiles[0]!, id: "silent", name: "Silent", models: [], default_model: null,
+    note: "PROFILE NOTE", models_absent: sentence };
+  vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ profile_id: "silent", model: null, profiles: [silent] }));
+  const view = mount(); await flush();
+  expect(screen.queryByRole("button", { name: "Model" })).toBeNull();
+  const row = [...view.container.querySelectorAll("label.launch-choice")].find((label) => label.textContent?.startsWith("Model"));
+  expect(row?.textContent).toContain(sentence);
+  expect(row?.textContent).not.toContain("PROFILE NOTE");
+});
+
+it("an_empty_list_with_no_sentence_keeps_the_generic_one", async () => {
+  const silent = { ...preview().profiles[0]!, id: "silent", name: "Silent", models: [], default_model: null, note: null, models_absent: null };
   vi.spyOn(api, "launchPreview").mockResolvedValue(preview({ profile_id: "silent", model: null, profiles: [silent] }));
   mount(); await flush();
-  expect(screen.queryByRole("button", { name: "Model" })).toBeNull();
   expect(screen.getByRole("dialog").textContent).toContain(
     "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default.",
   );

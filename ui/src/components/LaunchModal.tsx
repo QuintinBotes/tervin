@@ -185,8 +185,9 @@ export function LaunchModal({ taskId, returnFocusTo, onClose, onLaunched, onFail
             {(profile?.models ?? []).length === 0 ? (
               // An empty picker is a silent disabled control: it opens onto nothing and
               // says nothing, which is the defect this product rejects by name. Where a
-              // runtime publishes no list, its own sentence goes where the picker would be.
-              <p className="glow-reason">{profile?.note ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
+              // runtime publishes no list, its own sentence goes where the picker would be;
+              // the profile's note is a PATH or lifecycle sentence and stays on its line.
+              <p className="glow-reason">{profile?.models_absent ?? "This runtime publishes no model list. The launch uses the profile's own model, or the runtime's default."}</p>
             ) : (
 <Select label="Model" placeholder="Select a model" value={draft.model ?? preview.model} searchable
               groups={[{ label: profile?.name ?? "Models", rows: (profile?.models ?? []).map((entry) => ({ ...row(entry.value, entry.label), note: entry.note ?? undefined })) }]}
