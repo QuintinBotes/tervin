@@ -49,6 +49,11 @@ its own `tasks.md`:
   option the adapter fell back to a standing one, so a person's one-time approval could be sent as
   `allow_always`. Now such a request is cancelled and recorded as a denial that says why. Fake agent
   over a real pipe; not seen against a real agent.
+- [x] 033 T069, the second ACP 1 defect the ACP 2 reviews found: a request nobody answered was drawn
+  on the timeline as `permission.denied`, a refusal nobody gave, while the arbiter's own audit and
+  ledger rows called it unanswered. Now the permission request, the hosted write and the hosted
+  command each record no decision and note that nobody answered and what Tervin sent or did not do;
+  the agent is refused exactly as before. Fake agent over a real pipe.
 - [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
   rounds on each of its three reviewed surfaces, the coordinating session deferred ACP 2 (US2) and the version-2
   switch with its protocol record (US3) out of 033: ACP 2 is a draft and no agent Tervin can run speaks it (Muse Code

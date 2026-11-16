@@ -1371,6 +1371,73 @@ impl PermissionArbiter for NobodyHome {
     }
 }
 
+/// Nobody answering is nobody refusing: no decision event on the timeline, nothing among
+/// the session's denials, and a Warning that says so and what Tervin did instead.
+fn unanswered_is_not_a_decision(events: &[TervinEvent], session: &LaunchedSession, did: &str) {
+    let decided: Vec<&str> = events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.payload,
+                EventPayload::PermissionGranted { .. } | EventPayload::PermissionDenied { .. }
+            )
+        })
+        .map(|e| e.kind())
+        .collect();
+    assert!(
+        decided.is_empty(),
+        "nobody answered, and the timeline records a decision: {decided:?}"
+    );
+    let denials = session.session.permissions().denials;
+    assert!(
+        denials.is_empty(),
+        "nobody answered, and the session lists a denial: {denials:?}"
+    );
+    let diagnostics = session.session.diagnostics();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.severity == tervin_core::events::Severity::Warning
+                && d.message.contains("Nobody answered")
+                && d.message.contains("nothing was decided")
+                && d.message.contains(did)),
+        "no note says nobody answered and {did:?}: {diagnostics:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_unanswered_request_is_not_recorded_as_a_denial() {
+    // `Unanswered` reaches the adapter when a hold is let go with nobody's answer, and
+    // the arbiter's own audit row and ledger row already call it unanswered. The
+    // timeline used to call it `permission.denied`, a refusal nobody gave. What goes
+    // back to the agent under version 1 is unchanged: its reject option, or a
+    // cancellation when it offered none.
+    for (options, sent, did) in [
+        (None, "OPTION=no", "Tervin sent the agent's reject option"),
+        (
+            Some(serde_json::json!([
+                {"optionId": "once", "name": "Allow once", "kind": "allow_once"},
+            ])),
+            "OUTCOME=cancelled",
+            "Tervin sent cancelled",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let env = options
+            .map(|o| vec![("FAKE_OPTIONS".to_string(), o.to_string())])
+            .unwrap_or_default();
+        let Some((events, session)) =
+            run_scenario(&fixture, "allow", env, Arc::new(NobodyHome)).await
+        else {
+            return;
+        };
+        let said = agent_said(&events);
+        assert!(said.contains(sent), "expected {sent}: {said}");
+        unanswered_is_not_a_decision(&events, &session, did);
+        let _ = session.session.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn an_unanswered_write_is_refused_and_the_file_is_never_made() {
     let fixture = Fixture::new();
@@ -1404,6 +1471,7 @@ async fn an_unanswered_write_is_refused_and_the_file_is_never_made() {
         !target.exists(),
         "an unanswered question is not permission, and the file was written"
     );
+    unanswered_is_not_a_decision(&events, &session, "Tervin wrote nothing");
 
     let _ = session.session.shutdown().await;
 }
@@ -1431,6 +1499,7 @@ async fn an_unanswered_command_is_never_started() {
         !kinds(&events).contains(&"command.started"),
         "an unanswered question is not permission, and the command started"
     );
+    unanswered_is_not_a_decision(&events, &session, "Tervin started nothing");
 
     let _ = session.session.shutdown().await;
 }
