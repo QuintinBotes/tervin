@@ -212,27 +212,25 @@ pub fn write_private(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result
         // A file someone keeps as a link into their dotfiles stays a link: the rename
         // lands on what it points at. A path that does not exist yet is used as given.
         let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        // A fresh UUID per write, so two writers in one process never share a name (spec
+        // 008, A3 as decided): a file found at it is another writer's, never a leftover.
         let mut name = path.file_name().unwrap_or_default().to_os_string();
-        name.push(format!(".tmp-{}", std::process::id()));
+        name.push(format!(
+            ".tmp-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
         let temp = path.with_file_name(name);
 
         // `create_new`, so a file is never opened through a link left at this name, and
-        // `mode` on creation, so it is never briefly wider than 0o600. A leftover from a
-        // process that died with this pid is removed once and the open tried again.
-        let open = || {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&temp)
-        };
-        let mut file = match open() {
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                std::fs::remove_file(&temp)?;
-                open()?
-            }
-            other => other?,
-        };
+        // `mode` on creation, so it is never briefly wider than 0o600. A file already there
+        // is an error and is not removed. A write that crashed leaves its temporary file,
+        // mode 0600 and never read.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temp)?;
         let written = file
             .write_all(contents.as_ref())
             .and_then(|()| file.sync_all())
@@ -535,13 +533,21 @@ mod tests {
         std::fs::write(&real, "old").expect("write failed");
         std::os::unix::fs::symlink(&real, &path).expect("symlink failed");
 
-        // Something left at the name the temporary file takes, pointing elsewhere.
+        // Something left at the name the temporary file took before it carried a UUID,
+        // pointing elsewhere. The writer never opens that name, and never removes it.
         let victim = dir.join("victim");
         std::fs::write(&victim, "untouched").expect("write failed");
         let temp = dir.join(format!("dotfiles-agents.toml.tmp-{}", std::process::id()));
         std::os::unix::fs::symlink(&victim, &temp).expect("symlink failed");
 
         write_private(&path, "new").expect("write failed");
+        assert!(
+            std::fs::symlink_metadata(&temp)
+                .expect("the link at the old temporary name was removed")
+                .file_type()
+                .is_symlink(),
+            "a file another writer may own was removed"
+        );
 
         assert!(
             std::fs::symlink_metadata(&path)
@@ -556,6 +562,54 @@ mod tests {
             "untouched",
             "the write went through a link left at the temporary name"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn two_private_writes_in_one_process_never_take_each_others_temporary_file() {
+        // Spec 008, A3 as decided: one writer used to find the other's temporary file at
+        // the pid-only name, remove it as a dead process's leftover and rename over it,
+        // so a reader could see half a file and a writer could report a rename that
+        // failed. Large enough that a write is still in progress when the other starts.
+        const SIZE: usize = 256 * 1024;
+        let dir = scratch();
+        let path = dir.join("isolation.toml");
+        write_private(&path, vec![b'a'; SIZE]).expect("write failed");
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writers: Vec<_> = [b'a', b'b']
+            .into_iter()
+            .map(|byte| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..200 {
+                        write_private(&path, vec![byte; SIZE]).expect("a write failed");
+                    }
+                })
+            })
+            .collect();
+        let reader = {
+            let (path, stop) = (path.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let read = std::fs::read(&path).expect("read failed");
+                    assert_eq!(read.len(), SIZE, "a reader saw a partial file");
+                    assert!(
+                        read.iter().all(|b| *b == read[0]),
+                        "a reader saw two writes in one file"
+                    );
+                }
+            })
+        };
+        for writer in writers {
+            writer.join().expect("a writer failed");
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        reader.join().expect("the reader failed");
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .expect("read_dir failed")
+            .map(|e| e.expect("entry").file_name())
+            .collect();
+        assert_eq!(left, vec![std::ffi::OsString::from("isolation.toml")]);
         std::fs::remove_dir_all(&dir).ok();
     }
 }
