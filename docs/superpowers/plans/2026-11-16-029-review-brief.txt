@@ -1,0 +1,36 @@
+You are reviewing, read-only, a written plan in the repository in the current directory. Change no
+file. Tervin is a terminal workspace for the owner's own machine; it launches coding agents and gates
+what they do with Tervin Rules. Its first rule is that it never claims a capability it does not have:
+a gate it cannot enforce is drawn as observed, and it never answers `allow` through a Claude Code
+hook. Read CLAUDE.md first, then docs/AGENTS.md "How long an agent waits for you" and "What the hook
+gate cannot do".
+
+This is a design and correctness review of specification 029, host hooks, before any of the code it
+describes is written. The plan is specs/029-host-hooks/review-gate.md, decisions D1 to D9. The
+evidence it rests on is specs/029-host-hooks/research.md section R13, which records what Claude Code
+2.1.325, Codex 0.169.0 and Muse 1.4.20 ship and do, observed on 2026-11-16 without a model turn. The
+specification is specs/029-host-hooks/spec.md and the re-plan is plan.md "Re-plan, 2026-11-16".
+
+Read the code the plan changes:
+  crates/agent-runtime/src/claude/hooks.rs        the socket server, the client, the settings
+  crates/agent-runtime/src/claude/mod.rs          start_gate, permissions(), capabilities()
+  crates/agent-runtime/src/claude/normalize.rs    ingest_hook_response, the system arms
+  crates/agent-runtime/src/runtime.rs             PermissionArbiter, ArbiterRequest
+  crates/rules-engine/src/policy.rs               evaluate_with, note_hold, pending requests
+  crates/tervin-app/src/state.rs                  TervinArbiter::decide
+  crates/agent-runtime/src/codex/app_server.rs    the Codex adapter D8 would extend
+
+For each decision D1 to D9, answer GO, GO with changes, or NO-GO, and say why in terms of the code:
+
+1. Can any path in the plan make Tervin print `allow`, `ask`, or a `defer` it did not mean, through a
+   Claude Code or a Codex hook? Name the path.
+2. Can any path register a second pending approval for one tool call, write an audit row for a
+   question nobody was asked, or let an event that is not a tool call reach the arbiter as one?
+3. Is every capability or sentence the plan would change true on both runtimes, the one at or above
+   2.1.295 and the one below it, and on the three events where the runtime ignores `onFailure`?
+4. Does each refusal keep its author: Tervin's own, Tervin policy's, the host's, the user's hook?
+5. Answer the six questions R1 to R6 at the end of the plan.
+
+Report: one line per decision with its verdict; each finding with file:line where it is in code, or
+the decision and sentence where it is in the plan, and an example; then GO or NO-GO for starting
+the code, and for a NO-GO exactly what must change in the plan first.
