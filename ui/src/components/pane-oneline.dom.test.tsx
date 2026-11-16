@@ -19,13 +19,17 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 import * as api from "../lib/api";
 import { dropFilesAt } from "../lib/filedrop";
+import { clear as clearPasteHistory, record as recordPaste } from "../lib/pasteboard";
 import { DEFAULT_APPEARANCE, useWorkspace } from "../lib/store";
 import { t } from "../lib/strings";
 import { BlocksPanel } from "./BlocksPanel";
+import { CommandHistory } from "./CommandHistory";
 import { CommandPalette } from "./CommandPalette";
 import { CompletionMenu } from "./CompletionMenu";
 import { DirectoryJump } from "./DirectoryJump";
 import { FileExplorer } from "./FileExplorer";
+import { PasteHistory } from "./PasteHistory";
+import { SavedCommands } from "./SavedCommands";
 import { TerminalPane, paneObservability, writeToPane } from "./TerminalPane";
 import { UniversalSearch } from "./UniversalSearch";
 
@@ -81,6 +85,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.localStorage.clear();
+  // Module state, like the store: an entry left here is a row in the next test's picker.
+  clearPasteHistory();
 });
 
 function block(command: string): api.BlockSummary {
@@ -474,6 +480,75 @@ describe("a refused picker stays where it was", () => {
     // showed an empty prompt as the place the text had gone.
     expect(useWorkspace.getState().surface).toBe("board");
     expect(useWorkspace.getState().universalSearchOpen).toBe(true);
+  });
+});
+
+/**
+ * Pane-writes review round 1, finding 4: a fill that landed where nobody could read it.
+ *
+ * These pickers open on any surface, and they closed over a successful write without
+ * showing the pane it went to, so the line sat at a prompt behind Board until somebody
+ * went looking. Paste History opens the same way and was not named in the finding; it is
+ * held to the same claim here.
+ */
+describe("a picker opened over another surface shows the pane it filled", () => {
+  it("a_history_command_filled_from_another_surface_shows_the_pane_it_landed_in", async () => {
+    vi.spyOn(api, "commandHistory").mockResolvedValue([
+      { command: "pwd", uses: 1, age_hours: 1, failed_last_time: false },
+    ]);
+    focusOnPane({ surface: "board", commandHistoryOpen: true });
+    await mountPane(<CommandHistory key="history" />);
+    await screen.findByTestId("command-history-result");
+
+    fireEvent.keyDown(screen.getByTestId("command-history-input"), { key: "Enter" });
+
+    await waitFor(() => expect(written()).toEqual(["pwd"]));
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    expect(useWorkspace.getState().commandHistoryOpen).toBe(false);
+  });
+
+  it("a_saved_command_filled_from_another_surface_shows_the_pane_it_landed_in", async () => {
+    vi.spyOn(api, "savedCommands").mockResolvedValue([
+      { id: "cmd_pwd", name: "where am I", template: "pwd", description: null, uses: 0, parameters: [] },
+    ]);
+    vi.spyOn(api, "savedCommandRender").mockResolvedValue("pwd");
+    focusOnPane({ surface: "board", savedCommandsOpen: true });
+    await mountPane(<SavedCommands key="saved" />);
+    await screen.findByTestId("saved-commands-result");
+
+    fireEvent.keyDown(screen.getByTestId("saved-commands-input"), { key: "Enter" });
+
+    await waitFor(() => expect(written()).toEqual(["pwd"]));
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    expect(useWorkspace.getState().savedCommandsOpen).toBe(false);
+  });
+
+  it("a_directory_jumped_to_from_another_surface_shows_the_pane_it_landed_in", async () => {
+    vi.spyOn(api, "recentDirectories").mockResolvedValue([
+      { path: "/tmp", name: "tmp", visits: 3, age_hours: 1, missing: false },
+    ]);
+    focusOnPane({ surface: "board", directoryJumpOpen: true });
+    await mountPane(<DirectoryJump key="jump" />);
+    await screen.findByTestId("directory-jump-result");
+
+    fireEvent.keyDown(screen.getByTestId("directory-jump-input"), { key: "Enter" });
+
+    await waitFor(() => expect(written()).toEqual(["cd /tmp"]));
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    expect(useWorkspace.getState().directoryJumpOpen).toBe(false);
+  });
+
+  it("a_recalled_paste_from_another_surface_shows_the_pane_it_landed_in", async () => {
+    recordPaste("pwd");
+    focusOnPane({ surface: "board", pasteHistoryOpen: true });
+    await mountPane(<PasteHistory key="paste" />);
+    await screen.findByTestId("paste-history-result");
+
+    fireEvent.keyDown(screen.getByTestId("paste-history-input"), { key: "Enter" });
+
+    await waitFor(() => expect(written()).toEqual(["pwd"]));
+    expect(useWorkspace.getState().surface).toBe("terminal");
+    expect(useWorkspace.getState().pasteHistoryOpen).toBe(false);
   });
 });
 

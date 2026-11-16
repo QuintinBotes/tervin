@@ -85,6 +85,8 @@ export function CommandHistory() {
       );
       return;
     }
+    // This opens over any surface, and a line nobody can see cannot be read before Return.
+    s.setSurface("terminal");
     close();
   }
 

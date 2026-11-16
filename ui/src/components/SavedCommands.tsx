@@ -93,6 +93,8 @@ export function SavedCommands() {
         s.pushNotice(paneWriteRefusal(wrote, t("app.notice.noShellForText")));
         return;
       }
+      // This opens over any surface, and a line nobody can see cannot be read before Return.
+      s.setSurface("terminal");
       close();
     } catch (e) {
       s.pushNotice(describeError(e));

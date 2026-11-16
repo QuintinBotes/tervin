@@ -88,6 +88,9 @@ export function PasteHistory() {
       s.pushNotice("There is no pane to paste into.");
       return;
     }
+    // This opens over any surface. Shown whether the text landed or the pane is asking
+    // about it, because the confirmation is drawn in the pane and the line is read there.
+    s.setSurface("terminal");
     close();
   }
 
