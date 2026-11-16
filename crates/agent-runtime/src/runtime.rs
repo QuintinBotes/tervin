@@ -408,6 +408,12 @@ pub struct SessionMetadata {
     /// with silence carries no marker and would read as never consulted.
     #[serde(default)]
     pub tervin_hook_events: Vec<TervinHookEvent>,
+    /// The plugins the runtime says it loaded, by name.
+    ///
+    /// Read and shown, never judged: every Claude Code 2.1.325 session lists its built-ins
+    /// here, so what any sentence should say about a plugin waits on the owner (plan Q5).
+    #[serde(default)]
+    pub plugins: Vec<String>,
     /// Permission or operating modes this session will accept.
     ///
     /// Reported rather than hard-coded in the UI, because they differ per runtime

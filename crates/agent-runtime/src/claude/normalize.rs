@@ -55,6 +55,8 @@ pub struct Normalizer {
     pub tools: Vec<String>,
     pub mcp_servers: Vec<crate::runtime::McpServerState>,
     pub slash_commands: Vec<String>,
+    /// The plugins `init` names, which Claude Code lists in every session (research R13).
+    pub plugins: Vec<String>,
     pub cost: CostSnapshot,
     pub denials: Vec<String>,
     /// Raw payloads to persist, keyed by the pointer referenced from events.
@@ -185,6 +187,7 @@ impl Normalizer {
             tools: Vec::new(),
             mcp_servers: Vec::new(),
             slash_commands: Vec::new(),
+            plugins: Vec::new(),
             cost: CostSnapshot::default(),
             denials: Vec::new(),
             raw_sink: Vec::new(),
@@ -398,6 +401,15 @@ impl Normalizer {
                     self.cwd = cwd.to_string();
                 }
                 self.tools = string_array(value.get("tools"));
+                self.plugins = value
+                    .get("plugins")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.get("name")?.as_str().map(String::from))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 self.slash_commands = value
                     .get("slash_commands")
                     .and_then(Value::as_array)
@@ -3639,6 +3651,22 @@ mod tests {
             )),
             _ => None,
         })
+    }
+
+    #[test]
+    fn init_plugins_are_read_into_the_session_metadata() {
+        // Every 2.1.325 session names its built-ins here (research R13, R14). Read, and
+        // nothing concluded from them: a plugin list is not evidence of an overrule.
+        let mut n = normalizer();
+        n.ingest(&recorded_line("init"));
+        assert_eq!(
+            n.plugins,
+            [
+                "cc-plugin-agents-md",
+                "cc-plugin-privacy",
+                "cc-plugin-plugin-authoring"
+            ]
+        );
     }
 
     #[test]

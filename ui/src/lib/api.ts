@@ -871,6 +871,12 @@ export interface SessionMetadata {
   modes: SessionMode[];
   /** The protocol version this session's handshake settled on, as observed. */
   protocol?: ProtocolSeen | null;
+  /**
+   * The plugins the runtime says it loaded, by name. Shown as a list and never judged:
+   * every Claude Code session names its built-ins here, so what a sentence may say about
+   * one waits on the owner. Absent from a host built before it was read.
+   */
+  plugins?: string[];
 }
 
 /** Mirrors `agent_runtime::ProtocolSeen`. */

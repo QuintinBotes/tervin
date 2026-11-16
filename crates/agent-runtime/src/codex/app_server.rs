@@ -1399,6 +1399,7 @@ impl AgentSession for AppServerSession {
             // Codex's own, as it reported them; Tervin installs none here.
             hook_runs: self.shared.normalizer.lock().hook_runs(),
             tervin_hook_events: Vec::new(),
+            plugins: Vec::new(),
             modes: Vec::new(),
             instruction_sources: Vec::new(),
             cwd: Some(self.shared.cwd.clone()),
