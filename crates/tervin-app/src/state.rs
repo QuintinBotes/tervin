@@ -1380,6 +1380,22 @@ impl AppState {
             }),
         });
         *state.agents.write() = RuntimeRegistry::new(Some(arbiter.clone()));
+        // ACP agents added in Settings, rebuilt from their saved profiles by Add's own
+        // construction, so their arguments mean after a restart what they meant before it.
+        // One whose id is a built-in's keeps the built-in, and `resolve_launch` refuses its
+        // profile. `tests/added_acp_agents.rs` builds state over a saved file to hold this.
+        let saved_profiles = state.profiles.read().profiles.clone();
+        {
+            let mut agents = state.agents.write();
+            for spec in saved_profiles
+                .iter()
+                .filter_map(crate::commands::added_acp_spec)
+            {
+                if agents.get(&spec.runtime_id).is_none() {
+                    agents.add_acp_agent(spec, Some(arbiter.clone()));
+                }
+            }
+        }
         // Endpoints the user added by hand, which `agents.toml` holds the address of.
         // Reading them back here is the half that makes them survive a restart: a
         // registry built without them has never heard of an endpoint the user added.

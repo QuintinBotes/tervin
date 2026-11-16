@@ -3639,6 +3639,19 @@ pub fn add_acp_agent(
 ) -> Result<String> {
     let (spec, profile) = added_acp_agent(display_name, binary, args)?;
     let runtime_id = profile.runtime_id.clone();
+    // Registering it would replace the built-in for this session, and the profile saved
+    // would resolve to the built-in after a restart, which `resolve_launch` then refuses.
+    if let Some(built_in) = built_in_named(&runtime_id) {
+        return Err(CommandError::new(
+            "invalid_agent",
+            format!(
+                "`{}` would be added under the id `{runtime_id}`, which is Tervin's own \
+                 {built_in} adapter, and after a restart the two could not be told apart. \
+                 Add it under another name.",
+                profile.name
+            ),
+        ));
+    }
 
     {
         let arbiter = state.arbiter();
@@ -3706,6 +3719,45 @@ fn added_acp_agent(
         sensitive: false,
     };
     Ok((spec, profile))
+}
+
+/// The spec Add built for a saved profile, when the profile is one Add wrote: built by
+/// Add's own construction, and the id Add mints from its name is the id it carries. A
+/// profile is all Add saves, so this is what a restart rebuilds an added agent from.
+pub(crate) fn added_acp_spec(profile: &AgentProfile) -> Option<agent_runtime::AcpAgentSpec> {
+    let (spec, added) =
+        added_acp_agent(&profile.name, &profile.binary, profile.args.clone()).ok()?;
+    (added.id == profile.id && added.runtime_id == profile.runtime_id).then_some(spec)
+}
+
+/// The name of the adapter Tervin itself ships under an id, if it ships one.
+fn built_in_named(runtime_id: &str) -> Option<String> {
+    agent_runtime::RuntimeRegistry::new(None)
+        .get(runtime_id)
+        .map(|runtime| runtime.identity().display_name)
+}
+
+/// Refuse a profile Add wrote under the id of an adapter Tervin ships.
+///
+/// After a restart that id resolves to the built-in, whose arguments the adapter appends to
+/// the added command line, and nothing in the file says which of the two the profile
+/// means. So the launch is refused before anything is spawned.
+pub(crate) fn refuse_an_added_agent_over_a_built_in(profile: &AgentProfile) -> Result<()> {
+    let Some(built_in) = added_acp_spec(profile).and_then(|s| built_in_named(&s.runtime_id)) else {
+        return Ok(());
+    };
+    Err(CommandError::new(
+        "ambiguous_agent",
+        format!(
+            "`{}` was added in Settings under the id `{}`, which is also Tervin's own \
+             {built_in} adapter, so Tervin cannot tell which of the two this profile means \
+             and starts neither. Add the agent again under another name, and delete this \
+             profile from {}.",
+            profile.name,
+            profile.runtime_id,
+            tervin_core::paths::abbreviate(&ProfileConfig::path()),
+        ),
+    ))
 }
 
 /// Register a user-configured model endpoint, and write down both records it needs.
@@ -4868,6 +4920,7 @@ pub fn resolve_launch(state: &AppState, profile_id: Option<&str>) -> Result<Reso
             ),
         ));
     }
+    refuse_an_added_agent_over_a_built_in(&profile)?;
 
     let runtime = state
         .agents

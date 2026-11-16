@@ -55,6 +55,44 @@ runtime_id = "claude-code"
 binary = "claude"
 "#;
 
+/// The file Add leaves behind for "Argv fixture": the profile and nothing else, because a
+/// profile is all Add saves.
+const ADDED_ARGV_FIXTURE: &str = r#"
+default_profile = "claude"
+
+[[profile]]
+id = "claude"
+name = "Claude Code"
+runtime_id = "claude-code"
+binary = "claude"
+
+[[profile]]
+id = "argv-fixture-acp"
+name = "Argv fixture"
+runtime_id = "argv-fixture-acp"
+binary = "/usr/bin/python3"
+args = ["SCRIPT", "--acp", "--model=x"]
+"#;
+
+/// Code review round 1's input: an agent added as "Gemini", whose id is the built-in Gemini
+/// CLI adapter's.
+const ADDED_AS_GEMINI: &str = r#"
+default_profile = "claude"
+
+[[profile]]
+id = "claude"
+name = "Claude Code"
+runtime_id = "claude-code"
+binary = "claude"
+
+[[profile]]
+id = "gemini-acp"
+name = "Gemini"
+runtime_id = "gemini-acp"
+binary = "/usr/bin/python3"
+args = ["SCRIPT", "--acp", "--model=x"]
+"#;
+
 struct World {
     home: tempfile::TempDir,
     project: PathBuf,
@@ -166,5 +204,87 @@ async fn an_added_acp_agent_launches_with_its_arguments_once() {
         argv,
         ["--acp", "--model=x"],
         "the agent was not started with each of its arguments once"
+    );
+}
+
+#[tokio::test]
+async fn an_added_acp_agent_saved_before_a_restart_launches_with_its_arguments_once() {
+    // Code review round 1, P1 (#213): startup rebuilt only the built-in registry, so an
+    // agent added in an earlier run had a profile and no adapter, and could not launch. The
+    // state is built from the file Add leaves, with no Add in this run.
+    let Some(world) = World::start(ADDED_ARGV_FIXTURE) else {
+        return;
+    };
+
+    let argv = world
+        .launch("argv-fixture-acp")
+        .await
+        .unwrap_or_else(|e| panic!("the added agent did not launch after a restart: {e:?}"));
+    assert_eq!(
+        argv,
+        ["--acp", "--model=x"],
+        "the agent was not started with each of its arguments once after a restart"
+    );
+}
+
+#[tokio::test]
+async fn an_agent_added_under_a_built_in_id_is_refused_after_a_restart_before_it_starts() {
+    // Code review round 1, P1: after a restart this profile's id resolves to the built-in
+    // Gemini CLI adapter, which appends its own `--acp` to the added command line. Which of
+    // the two the profile means cannot be told from the file, so nothing is started.
+    let Some(world) = World::start(ADDED_AS_GEMINI) else {
+        return;
+    };
+
+    match world.launch("gemini-acp").await {
+        Ok(argv) => panic!("the ambiguous profile started an agent with {argv:?}"),
+        Err(refusal) => {
+            assert!(
+                refusal.message.contains("Gemini CLI") && refusal.message.contains("another name"),
+                "the refusal does not name the built-in and what to do instead: {}",
+                refusal.message
+            );
+        }
+    }
+    assert!(
+        !world.project.join("argv.json").exists(),
+        "a refused launch started the agent"
+    );
+}
+
+#[tokio::test]
+async fn adding_an_agent_under_a_built_in_id_is_refused_and_the_built_in_is_kept() {
+    // Add used to replace the built-in adapter for the rest of the session, and save a
+    // profile that the next start resolves to the built-in: the ambiguity above, created.
+    let Some(world) = World::start(CLAUDE_ONLY) else {
+        return;
+    };
+
+    let refusal = world
+        .add("Gemini", &["--acp", "--model=x"])
+        .expect_err("Add accepted an agent under the built-in Gemini CLI adapter's id");
+    assert!(
+        refusal.message.contains("Gemini CLI") && refusal.message.contains("another name"),
+        "the refusal does not name the built-in and what to do instead: {}",
+        refusal.message
+    );
+    assert!(
+        world.state.profiles.read().get("gemini-acp").is_none(),
+        "the refused agent's profile was kept"
+    );
+    let saved = {
+        let _turn = HOME.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::set_var("HOME", world.home.path());
+        std::fs::read_to_string(tervin_core::paths::config_dir().join("agents.toml")).unwrap()
+    };
+    assert!(
+        !saved.contains("gemini-acp"),
+        "the refused agent's profile was saved:\n{saved}"
+    );
+    let built_in = world.state.agents.read().get("gemini-acp").unwrap();
+    assert_eq!(
+        built_in.identity().display_name,
+        "Gemini CLI",
+        "the built-in adapter was replaced by the refused agent"
     );
 }
