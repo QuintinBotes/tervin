@@ -154,6 +154,39 @@ function readTheWindow(): Reading {
   };
 }
 
+/**
+ * Run one palette row by its label, and wait for the palette to close.
+ *
+ * ⌘K, which reaches the palette with a pane holding the keyboard since spec 048 moved Clear
+ * terminal to ⌘⇧K. The row is required to be the only one left before Return is pressed,
+ * because the palette runs whichever row is highlighted: `selectAgentProfile` in
+ * `agents.ts` makes the same check for the same reason.
+ */
+async function fromThePalette(label: string): Promise<void> {
+  await browser.keys([Key.Command, "k"]);
+  const input = $('[data-testid="palette-input"]');
+  await input.waitForDisplayed({ timeout: 20_000, timeoutMsg: "⌘K did not open the palette" });
+  await input.setValue(label);
+  let rows: string[] = [];
+  await browser
+    .waitUntil(
+      async () => {
+        rows = await browser.execute(() =>
+          Array.from(document.querySelectorAll('[data-testid="palette-result"]')).map(
+            (row) => row.textContent ?? "",
+          ),
+        );
+        return rows.length === 1 && rows[0]!.includes(label);
+      },
+      { timeout: 10_000 },
+    )
+    .catch(() => {
+      throw new Error(`the palette did not narrow to "${label}" alone; it showed: ${rows.join(" | ")}`);
+    });
+  await browser.keys([Key.Enter]);
+  await input.waitForDisplayed({ reverse: true, timeoutMsg: "the palette stayed open" });
+}
+
 /** Put the window at a width and read it once it has settled there. */
 async function readAt(cssWidth: number): Promise<Reading> {
   await setCssWidth(cssWidth, HEIGHT);
@@ -311,7 +344,17 @@ describe("The shell, in a window it may not be wider than", () => {
 
   it("keeps the run timeline's playhead layer out of every box outside the track", async () => {
     await openTerminalSurface();
-    const reading = await readAt(STANDARD);
+    // The dock is closed when the Terminal opens since spec 048 (seen.md, T054), and the
+    // palette row is its one route in. The choice is remembered, so it is put back below:
+    // every spec after this one measures a window without it.
+    const opened = !(await $('[data-testid="dock"]').isExisting());
+    if (opened) await fromThePalette("Show the agent graph dock");
+    let reading: Reading;
+    try {
+      reading = await readAt(STANDARD);
+    } finally {
+      if (opened) await fromThePalette("Hide the agent graph dock");
+    }
 
     claim(
       reading.dock !== null,
@@ -363,8 +406,10 @@ describe("The shell, in a window it may not be wider than", () => {
       }
       await settle();
 
+      // Any `aria-current`, not only "page": a row is the page, and More marks a place
+      // under it with "true", because the trigger is not the page (`MoreMenu.tsx`).
       const current = await browser.execute(() => {
-        const marked = document.querySelector<HTMLElement>('[data-testid="sidebar"] [aria-current="page"]');
+        const marked = document.querySelector<HTMLElement>('[data-testid="sidebar"] [aria-current]');
         return marked?.getAttribute("aria-label") ?? marked?.textContent ?? "";
       });
       // A place under More marks More, and says which: "More, on History".

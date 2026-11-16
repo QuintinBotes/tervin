@@ -641,6 +641,13 @@ export async function tryCssWidth(
     // The last reading stands, and `refusal` is what says what it means. Swallowed rather
     // than rethrown because this function's whole job is to report the answer.
   }
+  // The `resize` the page is owed, delivered now. WebKit fires it at its next rendering
+  // update, and this webview is hidden and runs none on its own (`well.e2e.ts` counts 0
+  // frames in an idle second), so the event arrives late or not before the next reading.
+  // Since spec 048 the sidebar reads the width on that event (`Sidebar.tsx`), and a 900px
+  // window was measured still drawing its 256px column. The width itself is the one read
+  // back above: this tells the page about a size it already has, and invents none.
+  await browser.execute(() => window.dispatchEvent(new Event("resize")));
   const asked = { cssWidth, cssHeight };
   const display = await readDisplay();
   return {
