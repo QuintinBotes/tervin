@@ -1,0 +1,73 @@
+You are a read-only design and correctness reviewer of the repository in the current directory
+(Tervin, a terminal workspace whose Rules engine answers the permission requests coding agents
+send). Change no file. Do not run muse. Read CLAUDE.md first: the honesty rule, "never present an
+observation as a gate", "do not drop what you cannot classify", and the rule that nothing leaves the
+machine the person did not attach.
+
+This is round 2 of the review of spec 003, the Muse Code runtime adapter. Round 1 is recorded
+unedited in specs/003-muse-runtime/review-round1.md: no P1, the built code GO, and three P2s in the
+design. The coordinating session decided how each P2 is answered, and the documents were amended to
+those decisions. Read specs/003-muse-runtime/review-gate.md "Round 1 findings and answers" and
+plan.md "Round 1 amendments, 2026-11-16" first, then the amended spec.md (US2.5 to US2.7, Edge
+Cases, FR-005, FR-008, FR-010, FR-012), tasks.md (T009, T010, T012b, T015, T017, T018, T022, T023,
+T026, T032 to T035) and research.md R7 and R8 (R8 is three schema reads from the same schema file
+R5 read, by the same SHA-256). The decisions themselves are not under review; whether the documents
+carry them out, and whether what they specify is correct, is.
+
+Cited code, as it is today: crates/tervin-app/src/state.rs `decide` and `SHELL_TOOLS`;
+crates/rules-engine/src/policy.rs `evaluate_with`; crates/rules-engine/src/classify.rs `classify`
+and `CREDENTIAL_MARKERS`; crates/rules-engine/src/blast.rs `fold`, `place` and its module header;
+crates/tervin-core/src/risk.rs; crates/tervin-app/src/commands.rs `agents_overview` and
+`agents_discovery`; ui/src/App.tsx where `refreshAgents` is called; crates/agent-runtime/src/muse/.
+
+Answer each question citing file:line, and say plainly when something cannot be settled from the
+text.
+
+1. P2 1, rating a request that is not a shell command (item c, T017). CLOSED or OPEN.
+   a. Can any Muse subject other than `shell` with a `command` string still reach
+      `classify::classify` as text, including `shell` with no `command` (R8: not required)?
+   b. Is `classify_subject` as specified a pure function of its `Subject` and `Ground`, and is it
+      the only rater, with nothing rating in the arbiter?
+   c. Is any kind or access rated lower than the decision's floors, or lower than the rendered text
+      is rated today (for example a `.env` read, which `credentials.access` rates High now)?
+   d. Does the specified change leave every other caller's rating unchanged: `evaluate_with`'s
+      callers, Claude's and ACP's tool calls, the deny and ask rules matched on `action`?
+   e. Three choices are the amendment's own, inside the decision's floors: a write outside the
+      project is High; `unixSocket`, `process` and `tool` take the unknown kind's High; the
+      credential markers are read against `path`. Is any of them wrong, and why?
+   f. Does T017's test `a_muse_file_write_the_shell_reading_rates_low_is_rated_moderate_from_its_kind`
+      establish the defect's input before it asserts the fix?
+
+2. P2 2, questions that time out (item g, T032 to T034). CLOSED or OPEN.
+   a. Is there any sequence in which a `timedOut` settlement, or any settlement Tervin did not
+      answer, is recorded as `question.answered` or reaches the person's record as their answer or
+      as consent: no window open, the card not yet drawn, the window hidden, a press after the
+      settlement, a press that crosses it (-32056), an outcome Tervin does not know?
+   b. Is `userInput/engaged` sent only from the window's report that the card was drawn in a
+      visible document, at most once per question, and never after a settlement?
+   c. Do the spec and T035 say plainly that a question can time out unseen?
+   d. The schema calls `engaged` "the user started interacting"; Tervin sends it on display. Does
+      sending it then misstate anything to Muse or to the person?
+
+3. P2 3, when Muse's models are read (item i and the new item m, T023). CLOSED or OPEN.
+   a. Does any path start `muse serve` without the person's press: `discover()`, `agents_discovery`
+      from Settings or from `refreshAgents` at launch, `agents_overview`, a Thread launch reading
+      the catalogue, or the test suite (`muse_echo.rs`, T010 and T022)?
+   b. Does any text in spec.md, plan.md, tasks.md or review-gate.md still claim the echo host has
+      no outbound or startup effects, or claim more than research R6 observed?
+   c. Is the sentence beside the control (FR-005) accurate to research R1 and R6, and does the
+      modal's not-read state avoid saying Muse reported no models?
+   d. Is the press correctly listed as a protected IPC change, and is anything else on this path one?
+
+4. The P3s and the record's other notes (review-gate.md "P3, capability notes" and "P3-level
+   notes"): is each answer adequate?
+
+5. Anything the amendments add that the gate does not list as protected, or that contradicts a
+   paragraph left unamended.
+
+Report: P2 1, P2 2 and P2 3, each CLOSED or OPEN, and for OPEN the input or sequence that keeps it
+open. A new P1 or P2 only with a concrete input (a request, a message sequence, a file or a window
+state) and file:line; P3s may be stated briefly. Then GO or NO-GO for each area: the approval design
+(items a, b, c, j), the IPC and question design (items g, h, m), the discovery spawn (item i), and
+the mode and route decisions (items d, k), and for a NO-GO exactly what must change. The built code
+is unchanged since round 1 and is not under review again.
