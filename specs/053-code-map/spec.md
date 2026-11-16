@@ -5,7 +5,7 @@
 
 ## Context
 
-- **What exists.** The agent graph dock (`ui/src/surfaces/terminal/Dock.tsx`) draws Threads and roles on `ui/src/design/tervin/Graph.tsx` with a `dagre` layout (`graph-layout.ts`). It is a 360px column of the Terminal surface, closed by default and opened by the palette's "Show the agent graph dock" (spec 048 T054). Nothing in the tree draws the code's structure.
+- **What exists.** The agent graph dock (`ui/src/surfaces/terminal/Dock.tsx`) draws Threads and roles on `ui/src/design/tervin/Graph.tsx` with a `dagre` layout (`graph-layout.ts`). It is a 360px column of the Terminal surface, closed by default and opened by the palette's "Show the agent graph dock" (spec 048 T054). Nothing in the tree draws the code's structure. **Since the owner's decision of 2026-11-16 (D1) both graphs move to a surface of their own, Graph, and the column stays as a preview of the agent graph** (spec 010 T068 to T070).
 - **What already knows the structure** (`research.md` R1 to R5): `cargo metadata` knows a Rust workspace's crates and the path dependencies between them; `package.json` workspaces and `pnpm-workspace.yaml` know a TypeScript monorepo's packages and their declared dependencies; `tsconfig.json` `references` know which TypeScript project's build reads which; graphify's `graphify-out/graph.json` knows, as of the commit it was built at, which file imports and calls which. Unknot documents no file another tool can read.
 - **What the window already holds about agents** (`research.md` R6, R7): `file.read`, `patch.proposed`, `patch.applied` and `file.changed` carry file paths, from Claude Code, ACP agents and Codex, on every Thread this window holds events for. Command lines and tool summaries mention paths in text and are not evidence.
 - **The redesign draws no code map** and no graph (`research.md` R10).
@@ -47,7 +47,7 @@ A person running three agents sees, on the map, that all three are in `rules-eng
 
 **Why this priority**: it is what the map adds beyond what a dependency viewer already gives, and it is the owner's second question asked of the first picture.
 
-**Independent Test**: `codemap.test.ts` over real event shapes from each adapter; `dock.dom.test.tsx` over the drawn counts.
+**Independent Test**: `codemap.test.ts` over real event shapes from each adapter; `codemap.dom.test.tsx` over the drawn counts.
 
 **Acceptance Scenarios**:
 
@@ -56,7 +56,7 @@ A person running three agents sees, on the map, that all three are in `rules-eng
 3. **Given** a `patch.proposed` with no `patch.applied` after it, **Then** the file is listed under "proposed a change to", never under "changed".
 4. **Given** a Codex Thread, **Then** its inspector says "Codex reports changes, not reads" rather than counting it as reading nothing.
 5. **Given** a Thread in its own worktree whose `patch.applied` names `<worktree>/crates/tervin-core/src/ids.rs`, **Then** it is placed on `tervin-core`; **Given** a path under neither the project nor a Thread worktree (a plans file in the agent's home directory), **Then** it is counted under "outside this map" and placed nowhere.
-6. **Given** the dock's timeline scrubbed to minute 3, **Then** the overlay counts only events at or before the playhead, the same `cut` the agent graph uses.
+6. **Given** the Graph surface's timeline scrubbed to minute 3, **Then** the overlay counts only events at or before the playhead, the same `cut` the agent graph uses.
 7. **Given** a Thread read back from the database and never opened, **Then** the overlay names it as not included, because the window does not hold its events.
 
 ### User Story 4 - TypeScript workspaces and project references (Priority: P2)
@@ -97,7 +97,7 @@ A person running three agents sees, on the map, that all three are in `rules-eng
 
 ### Functional Requirements
 
-- **FR-001** The code view is a fourth view of the agent graph dock, "Code", beside spec 010's Trace, Threads and Roles, opened by the view switch or by the palette row "Show the code map", which opens the dock on that view (D1).
+- **FR-001** (amended 2026-11-16, D1 decided) The code view is the **Code** view of the Graph surface (`graph`, under More, full width), beside spec 010's **Agents** view and over the same timeline, opened by the surface's view switch or by the palette row "Show the code map", which opens the Graph surface on that view. A map read this session survives leaving the surface and coming back; a project change drops it.
 - **FR-002** Opening the view reads one thing: a listing of the project root through the existing `fs_list_dir`, to know which sources are present. It runs nothing and reads no source until its row is pressed (D2).
 - **FR-003** One new host command, `code_map_read(source)`, with `source` one of `cargo`, `node`, `graph_file`, and no path parameter: the project is read from the host's state, as `role_list` reads it. It is an addition to the IPC command surface and waits for `review-gate.md` and its review.
 - **FR-004** `cargo`: `tervin_core::binaries::locate("cargo")`, started from the person's home directory, as `cargo metadata --format-version 1 --offline --no-deps --manifest-path <root>/Cargo.toml` with `RUSTUP_AUTO_INSTALL=0` and `CARGO_NET_OFFLINE=true`, through `binaries::run_briefly_for_status` with a bounded time and a bounded output. Nodes are workspace members; edges are path dependencies between members, `normal` and `build` drawn, `dev` listed and not drawn (D9), a self-dependency never drawn; registry dependencies counted per member.
@@ -108,7 +108,7 @@ A person running three agents sees, on the map, that all three are in `rules-eng
 - **FR-009** The way into a node is `fs_list_dir` on its directory, one level at a time. Edges at a level below the top exist only from a graph file, rolled up from file pairs by path prefix to the children on screen.
 - **FR-010** The overlay is derived in the window from the events it holds, by a pure function, from these payload fields only: `file.read.path` (read), `patch.proposed.files[].path` (proposed), `patch.applied.files[].path` and `file.changed.change.path` (changed). No other field, no `summary`, no command line and no `links[]` entry is read for it.
 - **FR-011** A path is placed by: reading it against the event's `cwd` if relative; finding which of the project root and the Thread worktrees (`thread_worktrees`) holds it, by whole path components; taking it relative to that root; and matching it to the deepest node whose directory holds it. A path under none of those roots is counted under "outside this map".
-- **FR-012** The overlay on a node is a number and a word ("3 Threads"), never a colour alone and never a node state: a package is not "Running". The inspector lists each Thread, its runtime, and its read, proposed and changed files with their times. A Thread whose runtime reports no reads says so (Codex). The overlay honours the dock's playhead `cut`.
+- **FR-012** The overlay on a node is a number and a word ("3 Threads"), never a colour alone and never a node state: a package is not "Running". The inspector lists each Thread, its runtime, and its read, proposed and changed files with their times. A Thread whose runtime reports no reads says so (Codex). The overlay honours the Graph surface's playhead `cut`.
 - **FR-013** The transcript reader writes `file.changed` for an observed Claude Code session only once the tool's result says the edit succeeded (`research.md` R6, the finding). This lands before the overlay draws "changed".
 - **FR-014** Nothing leaves the machine: no network, no source sent anywhere, no file contents in the answer (the graph file's reduction carries paths, relation names and counts, never source text or a node's label).
 - **FR-015** Nothing on this path writes. `code_map.rs` has one process route, the cargo arm, and no write; a structural test fails the build if a second route or a write appears, as `no_route_here_writes_or_runs_anything` does for `.tervin/`.
@@ -139,7 +139,7 @@ A person running three agents sees, on the map, that all three are in `rules-eng
 
 Each has a default that the plan builds on.
 
-1. **D1 Where the map lives.** Default: a "Code" view of the agent graph dock, so code and agents share one column, one timeline and one palette route. Alternative: a surface of its own under More, which moves the surface count from eight (`SURFACES` and the tests bound to it) and would give both pictures room the 360px column does not. Asked once for both specs.
+1. **D1 Where the map lives. Decided by the owner on 2026-11-16, through the coordinating session: its own surface, not a dock view.** A surface named Graph under More in the sidebar, full width, with Agents (spec 010) and Code (this spec) as its two views and one timeline under both; the Terminal's column stays as a small live preview of the agent graph. The default this spec was written on, a fourth view of the 360px dock, is withdrawn. The surface count moves from eight to nine in spec 010's T069, which builds the surface; this spec adds the Code view to it and moves no count.
 2. **D2 What opening the view reads.** Default: only the root listing; every source on press. Alternative: read the manifest files on open (they run nothing), cargo still on press.
 3. **D3 Which graph files.** Default: `graphify-out/graph.json` at the project root, nothing else, no file picker. Alternative: a file the person picks (`tauri-plugin-dialog` is already a dependency), which widens what the command can be pointed at and goes back to review.
 4. **D4 Unknot.** Default: not read; it documents no file another tool can read (`research.md` R5). Revisit when it does.

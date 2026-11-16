@@ -326,3 +326,8 @@ agent graph is a column of the Terminal surface, closed by default and opened fr
 overlay is a picture of Threads in code, and its timeline is the agent graph's. So the least surprising
 place is a fourth view of that same column, "Code", with its own palette row; a surface of its own is the
 owner's question D1.
+
+**Answered 2026-11-16 by the owner, through the coordinating session: its own surface, not a dock view.**
+A surface named Graph under More, full width, with Agents (spec 010) and Code (this spec) as its views
+and one timeline under both; the Terminal's column stays as a live preview of the agent graph. The
+paragraph above is the reasoning for the default that was withdrawn, kept as the record.

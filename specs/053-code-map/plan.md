@@ -1,11 +1,11 @@
 # Implementation Plan: The code map
 
-**Branch**: `053-code-map` (planned on `spec-053-graphs`, from `redesign-shadcn`) | **Date**: 2026-11-16 | **Spec**: [spec.md](spec.md) | **Research**: [research.md](research.md)
+**Branch**: `053-code-map` (planned on `spec-053-graphs`, from `redesign-shadcn`) | **Date**: 2026-11-16, amended the same day for D1's answer | **Spec**: [spec.md](spec.md) | **Research**: [research.md](research.md)
 
 ## Summary
 
-A fourth view of the agent graph dock, "Code", draws the project's structure from a source that
-already knows it, chosen and read when the person presses it, and draws this window's Threads on it:
+The **Code** view of the Graph surface (`graph`, under More, beside spec 010's Agents view; D1,
+decided by the owner on 2026-11-16) draws the project's structure from a source that already knows it, chosen and read when the person presses it, and draws this window's Threads on it:
 which modules each one read, proposed to change and changed. Tervin parses no source code.
 
 Three things are built:
@@ -64,8 +64,9 @@ that file and writes the figure in the commit message, not as a claim in a docum
   12px text, glow only under `data-live` (the code view draws none of its own).
 
 **Scale/Scope**: one Rust module and one test file; one TypeScript module, one hook, one component and
-their tests; edits to `Graph.tsx`, `graph-layout.ts`, `Dock.tsx`, `useFleet.ts`, `store.ts`, the palette,
-`api.ts`, `lib.rs`, `transcript.rs`; one section of `docs/ARCHITECTURE.md`.
+their tests; edits to `Graph.tsx`, `graph-layout.ts`, `GraphSurface.tsx`, `store.ts`, the palette, `api.ts`,
+`lib.rs`, `transcript.rs`; one section of `docs/ARCHITECTURE.md`. No surface count moves here: spec
+010's T069 builds the surface and moves them.
 
 ## Constitution Check
 
@@ -77,21 +78,32 @@ their tests; edits to `Graph.tsx`, `graph-layout.ts`, `Dock.tsx`, `useFleet.ts`,
 | IV Gate integrity | Pass with required review | One new IPC command, planned in `review-gate.md`, reviewed before its code. No rules, approvals, audit, seal, schema or shell hook is touched. |
 | V Out-of-process | Pass | cargo is a separate process run briefly; graphify and Unknot are never run. |
 | VI Host neutrality | Pass | The overlay reads the provider-neutral vocabulary; a runtime's absent reads are its capability, said per runtime, not coded per id. |
-| VII One list | Pass | The four overlay fields are one table in `codemap.ts`; the dock's views are one list that this joins; the graph file's import family is one constant; the manifest size bound is `block_engine::workspace_dir::MAX_MEMBER_BYTES`, not a second number. |
-| VIII Smallest change | Pass | One command with three arms instead of three commands; no new crate, surface or package. |
+| VII One list | Pass | The four overlay fields are one table in `codemap.ts`; the Graph surface's views are one list (`GRAPH_VIEWS`) that this joins; the graph file's import family is one constant; the manifest size bound is `block_engine::workspace_dir::MAX_MEMBER_BYTES`, not a second number. |
+| VIII Smallest change | Pass | One command with three arms instead of three commands; no new crate or package. The surface it is drawn on is spec 010's T069, by the owner's decision, and this spec adds a view to it rather than a surface. |
 
 ## Where it is drawn
 
-The dock's view switch gains "Code" (spec 010's views are Trace, Threads and Roles). The palette gains
-"Show the code map", which sets the surface to Terminal, opens the dock if it is closed, and sets its
-view to Code. For the palette to choose a view, `useFleet`'s `view` moves into the store as `dockView`
-beside `graphDockOpen`, not persisted, which is the same move spec 048 made for the open flag and for
-`boardView`.
+**Decided by the owner on 2026-11-16, through the coordinating session (D1): its own surface, not a
+dock view.** The code map is the **Code** view of the Graph surface, which spec 010's T069 adds: id
+`graph`, under More in the sidebar after History, lazy inside the one `Suspense` boundary, with
+`graphView: "agents" | "code"` in the store and `showGraph(view)` beside `showBoard` and `showHistory`.
+This spec adds `code` to the surface's one list of views, `GRAPH_VIEWS`, which makes the `PageHeader`'s
+switch appear (Agents, Code). The palette gains "Show the code map", which calls `showGraph("code")`.
+The Terminal's column is spec 010's preview of the agent graph and draws no code map.
 
-Inside the view, top to bottom: the offer (one row per source the root has, each saying what pressing
-it does) or, once read, the header (source, read time, origin, the cannot-tell sentence, the not-drawn
-counts, a switch between sources already read); a breadcrumb; the canvas; the inspector, as spec 010
-draws it. The dock's timeline stays under it and its playhead cuts the overlay.
+Inside the view, full width, top to bottom: the offer (one row per source the root has, each saying
+what pressing it does) or, once read, the header (source, read time, origin, the cannot-tell sentence,
+the not-drawn counts, a switch between sources already read); a breadcrumb; the canvas; the inspector,
+as spec 010 draws it. The surface's one timeline is under both views and its playhead cuts the overlay.
+
+A surface is unmounted when it is left, where the dock stayed mounted while somebody worked in the
+terminal beside it. So the maps read this session are held in the store as `codeMaps`, not persisted
+(D8), and dropped when `environment.project_root` changes: leaving the surface and coming back keeps a
+map and reads nothing again. The breadcrumb is the view's and starts at the top level on each visit.
+
+What the placement moves for this spec's window code: `codemap.ts`, `useCodeMap.ts` and their tests are
+in `ui/src/surfaces/graph/`, not `surfaces/terminal/`, and reach the window only through `GraphSurface`,
+so they are in its lazy chunk and nothing of the code map is fetched at launch.
 
 ## The host command
 
@@ -129,7 +141,7 @@ structs that declare `graph`, `built_at_commit`, `nodes[].{id, source_file, exte
 | Constant | Value | Reason |
 |---|---|---|
 | `CARGO_TIMEOUT` | 30 s | 0.02 s measured here; the bound is for a hung rustup proxy or a cold network filesystem, not for cargo's work, and over it the answer is "Tervin stopped waiting", never an empty map |
-| `CARGO_OUTPUT_BYTES` | 32 MiB | 63 KB for 11 packages, about 5.7 KB each; 32 MiB is about 5,000 packages, past which the 360px column draws nothing readable anyway |
+| `CARGO_OUTPUT_BYTES` | 32 MiB | 63 KB for 11 packages, about 5.7 KB each; 32 MiB is about 5,000 packages, past the 2,000 `MAX_PACKAGES` draws |
 | `MAX_MEMBER_BYTES` | 256 KiB, reused from `block-engine` | the same bound `.tervin/` members get, for the same reason: somebody else's text, named without being read when over |
 | `MAX_PACKAGES` | 2,000 | a ceiling on nodes, said when hit; spec 010 T051 measures the canvas at 200 and 500 |
 | `MAX_WALK_DIRS` | 20,000 | the workspace-pattern walk's ceiling, said when hit; `node_modules` and ignored directories are skipped |
@@ -140,13 +152,14 @@ structs that declare `graph`, `built_at_commit`, `nodes[].{id, source_file, exte
 ## The window
 
 - `ui/src/lib/api.ts`: `codeMapRead(source)` and the `CodeMap` types.
-- `ui/src/surfaces/terminal/codemap.ts` (pure): `OVERLAY_FIELDS` (the four payload fields, one table),
+- `ui/src/surfaces/graph/codemap.ts` (pure): `OVERLAY_FIELDS` (the four payload fields, one table),
   `touchesFrom(threads, cut)`, `placePath(path, cwd, roots)`, `overlayFor(nodes, touches)`,
-  `rollUp(filePairs, level)`, `MANIFESTS` and `IMPORT_FAMILY`. In `surfaces/terminal`, not `lib`, as
+  `rollUp(filePairs, level)`, `MANIFESTS` and `IMPORT_FAMILY`. In `surfaces/graph`, not `lib`, as
   spec 010's `fleet.ts` is, so `exports.reachable.test.ts` is not engaged by its internals.
-- `ui/src/surfaces/terminal/useCodeMap.ts`: the root listing on open; the read on press; maps held per
-  source in memory; the breadcrumb; `fs_list_dir` for the level below; `thread_worktrees` with the first
-  map; HEAD for a graph file. Dropped when `environment.project_root` changes.
+- `ui/src/surfaces/graph/useCodeMap.ts`: the root listing on open; the read on press; maps held per
+  source in the store's `codeMaps`, so they outlive a visit to the surface; the breadcrumb; `fs_list_dir`
+  for the level below; `thread_worktrees` with the first map; HEAD for a graph file. Dropped when
+  `environment.project_root` changes.
 - `ui/src/design/tervin/CodeMap.tsx`: the offer, the header, the breadcrumb and the inspector, from stock
   components. Markup in `design/tervin` because Tailwind reads that folder.
 - `Graph.tsx` and `graph-layout.ts` (`research.md` R8): `GraphView` gains `"code"`; `GraphNodeInput` gains
@@ -172,6 +185,13 @@ No task touches the rules engine, the ledger, a SQLite schema or a shell hook. T
 changes what an adapter emits, which is not on CLAUDE.md's list, and it narrows a claim rather than
 widening one.
 
+**D1's answer adds no gated change and does not change `review-gate.md`.** The surface is spec 010's
+T069: a row in `SURFACES`, a lazy import, a store field, a keymap action with its status, and a glyph,
+all window code, with no command, event, schema or hook, and the host keeps no list of surfaces.
+`code_map_read` is the same command whichever surface calls it. The one placement-shaped claim in the
+gate, that nothing calls it when the view opens, still holds on the surface, and a return to the
+surface reads nothing either (`leaving_the_surface_and_coming_back_keeps_the_maps_read_and_runs_nothing_again`).
+
 ## Project Structure
 
 ```text
@@ -191,12 +211,12 @@ crates/tervin-app/
     └── fixtures/graphify/             # NEW: graphify 0.9.108's output on a three-file project
 crates/agent-runtime/src/claude/transcript.rs   # the fix, with its tests
 ui/src/lib/api.ts                      # codeMapRead and its types
-ui/src/lib/store.ts                    # dockView beside graphDockOpen
+ui/src/lib/store.ts                    # codeMaps (graphView and showGraph are spec 010 T069's)
 ui/src/components/CommandPalette.tsx   # "Show the code map"
-ui/src/surfaces/terminal/
+ui/src/surfaces/graph/                 # spec 010 T069's folder
 ├── codemap.ts, codemap.test.ts        # NEW
 ├── useCodeMap.ts, usecodemap.test.ts  # NEW
-├── useFleet.ts, Dock.tsx, dock.dom.test.tsx   # the fourth view
+├── GraphSurface.tsx, graphsurface.dom.test.tsx   # code joins GRAPH_VIEWS; the Code branch
 ui/src/design/tervin/
 ├── CodeMap.tsx, codemap.dom.test.tsx  # NEW
 ├── Graph.tsx, graph-layout.ts and their tests
@@ -213,8 +233,9 @@ docs/ARCHITECTURE.md                   # a section naming code_map.rs
 | `ui/src/components/empty.dom.test.tsx` | the view's "no source here" and "no map read yet" sentences as registered sites | T009 |
 | `ui/src/design/tailwind-usage.test.ts`, `type-floor.test.ts`, `dots.test.ts`, `motion.test.ts` | every class in `CodeMap.tsx` and the `Graph.tsx` additions | T006, T009, T012 |
 | the palette's tests (`ui/src/components/palette.dom.test.tsx`) | the new "Show" row | T009 |
+| `ui/src/app.codesplit.test.ts` | not edited: this spec's window modules are reached only through `GraphSurface`, which spec 010 T069 puts in `LAZY`; a static import of one from the Terminal would put it in the entry chunk, and none is planned | none |
 | `crates/block-engine` `no_route_here_writes_or_runs_anything` | not engaged; its twin for `code_map.rs` is new (T010) | T010 |
-| `docs.claudemd.test.ts`, `docs.readme.test.ts` | not engaged under D1's default: the surface count stays eight | none |
+| `docs.claudemd.test.ts`, `docs.readme.test.ts` | engaged by spec 010's T069, which adds the Graph surface and moves the count from eight to nine; this spec moves no count. The README's Graph bullet gains the Code view in T009's commit, saying what it reads and what it runs | T009 |
 
 ## Not verified, and said so
 
