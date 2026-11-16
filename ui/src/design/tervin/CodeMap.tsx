@@ -65,6 +65,11 @@ export function CodeMap({ view }: { view: ReturnType<typeof useCodeMap> }) {
         </nav>
       )}
       {view.levelSays && <p className="m-0 flex-none px-5 py-2 text-sm text-muted-foreground">{view.levelSays}</p>}
+      {view.levelOthers && (
+        <p data-testid="code-level-others" className="m-0 flex-none px-5 py-2 text-sm text-muted-foreground">
+          {view.levelOthers}
+        </p>
+      )}
 
       {view.drawn ? (
         view.levelBlank ? (

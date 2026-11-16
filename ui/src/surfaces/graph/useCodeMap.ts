@@ -21,10 +21,11 @@
 
 import { useEffect, useState } from "react";
 import * as api from "../../lib/api";
-import type { CodeMap as Map, CodeMapSource, DirEntry } from "../../lib/api";
+import type { CodeMap as Map, CodeMapSource, DirEntry, RepoStatus } from "../../lib/api";
 import { describeError, useWorkspace } from "../../lib/store";
 import { t, type StringKey } from "../../lib/strings";
 import type { GraphEdgeInput, GraphNodeInput } from "../../design/tervin/graph-layout";
+import { rollUp } from "./codemap";
 
 /**
  * The sources, in the order their rows are drawn, and the root entry that says each is
@@ -83,15 +84,24 @@ export function useCodeMap() {
   const shown = useWorkspace((s) => s.codeMapShown);
   const keep = useWorkspace((s) => s.keepCodeMap);
   const show = useWorkspace((s) => s.showCodeMap);
+  // HEAD as this window last observed it, for a graph file's header. Read, never asked for.
+  const status = useWorkspace((s) => s.gitStatus);
 
   // The listing is the root's it was asked for, and is not drawn for any other.
-  const [listing, setListing] = useState<{ root: string; sources: CodeMapSource[] | null; failed?: string }>();
+  const [listing, setListing] = useState<{
+    root: string;
+    entries: DirEntry[];
+    sources: CodeMapSource[] | null;
+    failed?: string;
+  }>();
   useEffect(() => {
     if (root === null) return;
     let current = true;
     api.fsListDir(root).then(
-      (entries) => current && setListing({ root, sources: SOURCES.filter((s) => entries.some(s.present)).map((s) => s.source) }),
-      (e: unknown) => current && setListing({ root, sources: null, failed: describeError(e) }),
+      (entries) =>
+        current &&
+        setListing({ root, entries, sources: SOURCES.filter((s) => entries.some(s.present)).map((s) => s.source) }),
+      (e: unknown) => current && setListing({ root, entries: [], sources: null, failed: describeError(e) }),
     );
     return () => {
       current = false;
@@ -157,16 +167,30 @@ export function useCodeMap() {
     );
   };
 
+  // A graph file names no packages, so its top level is the repository's directories, as the
+  // root listing gave them; every level below is a listing, whatever the source.
+  const listed: DirEntry[] | null = level
+    ? level.entries
+    : map && map.source === "graph_file"
+      ? (here?.entries ?? []).filter((e) => e.is_dir)
+      : null;
+
   const onNodeClick = (id: string) => {
     if (!map) return;
-    if (!level) {
-      const node = map.nodes.find((n) => n.id === id);
-      if (node) open(node.name, node.dir === "" ? map.root : `${map.root}/${node.dir}`);
-      return;
-    }
-    const entry = level.entries?.find((e) => e.path === id);
+    const node = listed === null ? map.nodes.find((n) => n.id === id) : undefined;
+    if (node) open(node.name, node.dir === "" ? map.root : `${map.root}/${node.dir}`);
+    const entry = listed?.find((e) => e.path === id);
     if (entry?.is_dir) open(entry.name, entry.path);
   };
+
+  // Module edges at the level on screen, from a graph file's pairs and nothing else.
+  const rolled =
+    map?.source === "graph_file" && listed
+      ? rollUp(
+          map.file_pairs,
+          listed.map((e) => ({ id: e.path, path: e.path.slice(map.root.length + 1) })),
+        )
+      : null;
 
   const top = map ? say(map.source, "name") : "";
   return {
@@ -176,9 +200,22 @@ export function useCodeMap() {
     /** Listed, and none of the files a map is read from is at the root. */
     noSource: here !== undefined && here.sources !== null && here.sources.length === 0,
     offers,
-    header: map ? headerOf(map) : null,
-    nodes: !map ? [] : level ? (level.entries ?? []).map(nodeOfEntry) : nodesOf(map),
-    edges: map && !level ? edgesOf(map) : [],
+    header: map ? headerOf(map, status) : null,
+    nodes: !map ? [] : listed ? listed.map(nodeOfEntry) : nodesOf(map),
+    edges: rolled
+      ? rolled.edges.map((e) => ({ from: e.from, to: e.to, label: t("graph.code.imports", { n: e.count }) }))
+      : map && !level
+        ? edgesOf(map)
+        : [],
+    /** The relations between the children on screen that are not drawn, counted by name. */
+    levelOthers:
+      rolled && Object.keys(rolled.others).length > 0
+        ? t("graph.code.others", {
+            list: Object.entries(rolled.others)
+              .map(([relation, n]) => `${count(n)} ${relation}`)
+              .join(", "),
+          })
+        : null,
     drawn: map !== null,
     onNodeClick,
     trailLabel: t("graph.code.trail"),
@@ -217,7 +254,34 @@ function nodeOfEntry(entry: DirEntry): GraphNodeInput {
   };
 }
 
-function headerOf(map: Map): CodeHeader {
+/** A count as a reader writes it: 2,225. The interface is English only (`strings.ts`). */
+const count = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * Where a graph file came from, and the HEAD beside it (US5.2): HEAD is the one this window
+ * last observed for this project, through its `git_status`, and nothing here asks for one.
+ * A status for another root is no status for this one, so a project opened through a
+ * symlink git resolves differently says "not observed", the safe direction.
+ */
+function provenanceOf(map: Map, status: RepoStatus | null): string {
+  const { version, built_at_commit: built, modified_at: written } = map.origin;
+  const head = status && status.root === map.root ? status.head_sha : null;
+  const parts = [
+    version ? t("graph.code.graphify", { version }) : t("graph.code.graphifyUnversioned"),
+    !built
+      ? t("graph.code.builtUnrecorded")
+      : head === built
+        ? t("graph.code.builtAtHead")
+        : t("graph.code.builtAt", { commit: built.slice(0, 7) }),
+    ...(written
+      ? [t("graph.code.written", { when: new Date(written).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })]
+      : []),
+  ];
+  const tail = head === null ? t("graph.code.headUnobserved") : head === built ? null : t("graph.code.head", { sha: head.slice(0, 7) });
+  return tail ? `${parts.join(", ")}; ${tail}` : parts.join(", ");
+}
+
+function headerOf(map: Map, status: RepoStatus | null): CodeHeader {
   const name = say(map.source, "name");
   const time = clock(map.read_at);
   const title = map.origin.program
@@ -229,8 +293,9 @@ function headerOf(map: Map): CodeHeader {
     title,
     cannotTell: map.cannot_tell,
     lines: [
+      ...(map.source === "graph_file" ? [provenanceOf(map, status)] : []),
       ...(map.truncated ? [map.truncated] : []),
-      ...Object.entries(map.not_drawn).map(([what, n]) => t("graph.code.notDrawn", { n, what })),
+      ...Object.entries(map.not_drawn).map(([what, n]) => t("graph.code.notDrawn", { n: count(n), what })),
       ...(map.outside.length > 0 ? [t("graph.code.outside", { paths: map.outside.join(", ") })] : []),
       ...map.notes,
     ],

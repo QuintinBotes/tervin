@@ -22,9 +22,11 @@ import { describe, expect, it } from "vitest";
 import type * as api from "../../lib/api";
 import { thread } from "./fleet.fixture";
 import {
+  IMPORT_FAMILY,
   OVERLAY_FIELDS,
   overlayFor,
   placePath,
+  rollUp,
   touchesFrom,
   type MapNode,
   type Touch,
@@ -556,5 +558,61 @@ describe("the four fields", () => {
     });
     const result = touchesFrom([thread({ events })], LIVE);
     expect(result.touches).toEqual([]);
+  });
+});
+
+describe("module edges from a graph file (T017)", () => {
+  /** Three children on screen at the top of a repository, by their project-relative paths. */
+  const CHILDREN = [
+    { id: "a", path: "crates/a" },
+    { id: "b", path: "crates/b" },
+    { id: "ui", path: "ui" },
+  ];
+  const pair = (from: string, to: string, relations: Record<string, number>): api.FilePair => ({ from, to, relations });
+
+  it("file_pairs_roll_up_to_the_children_on_screen_and_a_pair_inside_one_child_is_no_edge", () => {
+    const { edges } = rollUp(
+      [
+        pair("crates/a/src/x.rs", "crates/b/src/y.rs", { imports: 2 }),
+        pair("crates/a/src/z.rs", "crates/b/src/lib.rs", { imports_from: 1 }),
+        // Inside one child: its own business at this level, and no edge.
+        pair("crates/a/src/x.rs", "crates/a/src/z.rs", { imports: 5 }),
+        pair("crates/b/src/y.rs", "ui/src/App.tsx", { imports: 1 }),
+        // An end under no child on screen: nothing to draw it between.
+        pair("docs/notes.md", "crates/a/src/x.rs", { imports: 1 }),
+        // `crates/a` does not hold `crates/ab`: whole components, as placement is.
+        pair("crates/ab/x.rs", "crates/b/y.rs", { imports: 1 }),
+      ],
+      CHILDREN,
+    );
+    expect(edges).toEqual([
+      { from: "a", to: "b", count: 3 },
+      { from: "b", to: "ui", count: 1 },
+    ]);
+
+    // One level in, the same pairs roll up to that level's children instead.
+    const inside = rollUp(
+      [pair("crates/a/src/x.rs", "crates/a/tests/t.rs", { imports: 1 })],
+      [
+        { id: "src", path: "crates/a/src" },
+        { id: "tests", path: "crates/a/tests" },
+      ],
+    );
+    expect(inside.edges).toEqual([{ from: "src", to: "tests", count: 1 }]);
+  });
+
+  it("only_the_import_family_is_drawn_and_the_other_relations_are_counted", () => {
+    const { edges, others } = rollUp(
+      [
+        pair("crates/a/x.rs", "crates/b/y.rs", { imports: 1, calls: 10 }),
+        // Only relations outside the family: counted, and no edge at all.
+        pair("crates/b/y.rs", "crates/a/x.rs", { contains: 2, calls: 1 }),
+      ],
+      CHILDREN,
+    );
+    expect(edges).toEqual([{ from: "a", to: "b", count: 1 }]);
+    expect(others).toEqual({ calls: 11, contains: 2 });
+    // D6's default, one list.
+    expect([...IMPORT_FAMILY].sort()).toEqual(["depends_on", "dynamic_import", "imports", "imports_from", "re_exports"]);
   });
 });

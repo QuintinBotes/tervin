@@ -331,6 +331,91 @@ describe("a way into one package (T011)", () => {
   });
 });
 
+describe("module edges from a graph file (T017)", () => {
+  const BUILT = "5a8bd6d0c1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6";
+  const HEAD = "7f9e887aa1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
+
+  const graphFile = (): api.CodeMap =>
+    map("graph_file", A, {
+      origin: {
+        program: null,
+        file: "graphify-out/graph.json",
+        version: "0.9.108",
+        built_at_commit: BUILT,
+        modified_at: "2026-11-15T09:00:00Z",
+      },
+      nodes: [],
+      edges: [],
+      file_pairs: [
+        { from: "crates/a/src/lib.rs", to: "ui/src/App.tsx", relations: { imports: 1, calls: 4 } },
+        { from: "crates/a/src/lib.rs", to: "crates/b/src/lib.rs", relations: { imports: 2 } },
+      ],
+      cannot_tell: "graphify's picture as of 5a8bd6d; links it inferred are not drawn",
+      not_drawn: { "links graphify marked INFERRED": 2225, "links graphify marked AMBIGUOUS": 3 },
+    });
+
+  const status = (root: string, head: string) =>
+    ({ root, head_sha: head, branch: "main", files: [] }) as unknown as api.RepoStatus;
+
+  beforeEach(() => {
+    read.mockImplementation(async (source) => (source === "graph_file" ? graphFile() : map(source)));
+    listDir.mockImplementation(async (path) => listing(path ?? A, ["crates/", "ui/", "graphify-out/", "README.md"]));
+  });
+
+  const header = async () => {
+    await opened();
+    await press("Read graphify-out/graph.json");
+    return screen.getByTestId("code-header").textContent!;
+  };
+
+  it("the_header_says_built_at_and_head_as_this_window_last_observed_it_or_built_at_head", async () => {
+    useWorkspace.setState({ gitStatus: status(A, HEAD) });
+    const said = await header();
+    expect(said).toContain("graphify 0.9.108, built at 5a8bd6d, written ");
+    expect(said).toContain("; HEAD is 7f9e887");
+
+    // The commit the graph was built at is the one this window last saw checked out.
+    cleanup();
+    useWorkspace.setState({ codeMaps: {}, codeMapShown: null, gitStatus: status(A, BUILT) });
+    const same = await header();
+    expect(same).toContain("graphify 0.9.108, built at HEAD, written ");
+    expect(same).not.toContain("HEAD is");
+  });
+
+  it("the_header_says_head_not_observed_when_the_window_has_no_status_for_this_root", async () => {
+    // A status for another project is no status for this one.
+    useWorkspace.setState({ gitStatus: status(B, HEAD) });
+    expect(await header()).toContain("built at 5a8bd6d, written ");
+    expect(screen.getByTestId("code-header").textContent).toContain("; HEAD not observed in this window");
+    cleanup();
+    useWorkspace.setState({ codeMaps: {}, codeMapShown: null, gitStatus: null });
+    expect(await header()).toContain("; HEAD not observed in this window");
+    // And nothing asked git for one.
+    for (const spy of unasked) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("the_header_counts_what_graphify_inferred_and_was_not_drawn", async () => {
+    const said = await header();
+    expect(said).toContain("2,225 links graphify marked INFERRED, not drawn");
+    expect(said).toContain("3 links graphify marked AMBIGUOUS, not drawn");
+  });
+
+  it("the_top_level_of_a_graph_file_is_the_repositorys_directories", async () => {
+    await header();
+    const canvas = document.querySelector('[data-slot="graph-canvas"]')!;
+    // The root's directories, as `fs_list_dir` listed them; `README.md` is a file and is not one.
+    expect(
+      [...canvas.querySelectorAll('[data-slot="graph-node"]')].map((el) => el.getAttribute("aria-label")),
+    ).toEqual(["crates", "graphify-out", "ui"]);
+    // `crates/a` to `crates/b` is inside one directory here; `crates` to `ui` is the one edge.
+    const edges = [...canvas.querySelectorAll('[data-slot="graph-edge"]')];
+    expect(edges.map((edge) => edge.querySelector("title")!.textContent)).toEqual(["1 import link"]);
+    expect(screen.getByTestId("code-level-others").textContent).toBe(
+      "Between these, not drawn: 4 calls.",
+    );
+  });
+});
+
 describe("an answer is kept only for the press that asked for it", () => {
   it("changing_project_drops_the_map_and_returns_to_the_offer", async () => {
     const view = await opened();

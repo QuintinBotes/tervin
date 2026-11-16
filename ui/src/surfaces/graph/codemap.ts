@@ -230,3 +230,59 @@ export function overlayFor(
   }
   return { nodes: overlay, outside, onNoNode };
 }
+
+/**
+ * The graphify relations drawn as a module edge (spec 053 D6's default): the ones that say a
+ * file's code reads another file's. Every other relation (`calls`, `contains`, `uses` and
+ * whatever graphify adds) is counted beside the map and not drawn, because a call or a
+ * containment between two directories is not a dependency between them.
+ *
+ * - `imports`, `imports_from`: a static import, the dependency itself.
+ * - `re_exports`: an import that is also handed on, so still a read of the other file.
+ * - `dynamic_import`: an import made at run time; still the other file's code being loaded.
+ * - `depends_on`: graphify's word for a declared dependency between files.
+ */
+export const IMPORT_FAMILY: ReadonlySet<string> = new Set([
+  "imports",
+  "imports_from",
+  "re_exports",
+  "dynamic_import",
+  "depends_on",
+]);
+
+/**
+ * A graph file's pairs rolled up to the children on screen (spec 053 FR-009): each pair goes
+ * to the child that holds each end, by whole path components, and an edge is drawn between
+ * two children only for the import family. A pair inside one child is that child's own
+ * business at this level and no edge; a pair with an end under no child on screen is not
+ * this level's to draw. `others` counts the other relations between children, by name.
+ */
+export function rollUp(
+  pairs: readonly { from: string; to: string; relations: Record<string, number> }[],
+  children: readonly { id: string; path: string }[],
+): { edges: { from: string; to: string; count: number }[]; others: Record<string, number> } {
+  const dirs = children.map((child) => ({ id: child.id, parts: components(child.path) }));
+  const holder = (path: string) => {
+    const parts = components(path);
+    return dirs.find((dir) => holds(dir.parts, parts))?.id;
+  };
+  const counts = new Map<string, { from: string; to: string; count: number }>();
+  const others: Record<string, number> = {};
+  for (const pair of pairs) {
+    const from = holder(pair.from);
+    const to = holder(pair.to);
+    if (from === undefined || to === undefined || from === to) continue;
+    for (const [relation, n] of Object.entries(pair.relations)) {
+      if (!IMPORT_FAMILY.has(relation)) {
+        others[relation] = (others[relation] ?? 0) + n;
+        continue;
+      }
+      const key = `${from}\n${to}`;
+      const edge = counts.get(key) ?? { from, to, count: 0 };
+      edge.count += n;
+      counts.set(key, edge);
+    }
+  }
+  const edges = [...counts.values()].sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  return { edges, others };
+}
