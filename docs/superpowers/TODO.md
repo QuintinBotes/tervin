@@ -53,17 +53,27 @@ its own `tasks.md`:
   on the timeline as `permission.denied`, a refusal nobody gave, while the arbiter's own audit and
   ledger rows called it unanswered. Now the permission request, the hosted write and the hosted
   command each record no decision and note that nobody answered and what Tervin sent or did not do;
-  the agent is refused exactly as before. Fake agent over a real pipe.
+  the agent is refused exactly as before. Since code review round 1, the permission request's note
+  says "sent" only after the write succeeded, and says Tervin could not deliver its answer when the
+  agent had stopped reading. Fake agent over a real pipe.
 - [x] 033 T066: an ACP agent added in Settings and launched in the same app session ran with its
   arguments twice, because Add put them on both the adapter's spec and the profile. The spec now
-  carries none; a real ACP agent over pipes records being started with each argument once.
+  carries none; a real ACP agent over pipes records being started with each argument once, added
+  through Add's own body and launched through the Thread's own assembly.
+- [x] 033 T070 (#213, code review round 1's P1): startup rebuilt only the built-in agents, so an
+  agent added in Settings could not launch after a restart, and one added under a built-in's id
+  (round 1's "Gemini") launched as the built-in with `--acp` twice. Startup now rebuilds each added
+  agent from its saved profile through Add's construction; a profile under a built-in's id is
+  refused before anything starts, and Add refuses such a name. Real `AppState` over a saved
+  `agents.toml` and a real ACP agent over pipes. A profile added to the file while Tervin runs
+  still needs a restart.
 - [ ] 033's remaining tasks, in `specs/033-protocol-currency/tasks.md`. On 2026-11-16, after two design
   rounds on each of its three reviewed surfaces, the coordinating session deferred ACP 2 (US2) and the version-2
   switch with its protocol record (US3) out of 033: ACP 2 is a draft and no agent Tervin can run speaks it (Muse Code
   1.4.20 speaks ACP 1). They return, re-planned from round 2's findings, when ACP 2 is stable and an installable agent
   speaks it (`plan.md`, "Deferred out of 033"). 033 keeps two ACP 1 defects the reviews found (T068, an option with no
   kind or a standing kind is never selected; T069, an unanswered request is not recorded as a denial), T066 (Add passed
-  an agent's arguments twice) and T063. Blocked elsewhere: T049 to T052 (spec 014), and the registry read and picker,
+  an agent's arguments twice), T070 (an added agent after a restart) and T063. Blocked elsewhere: T049 to T052 (spec 014), and the registry read and picker,
   T057, T058, T060 and T061 (spec 048), with registry round 2's corrections written into `reviews/us5-registry.md`.
   Counts on 2026-11-16 (033 T063) on `8b22ee17`'s code, which holds T068, T069 and T066 (after it,
   one unused import dropped from T066's test, rechecked with clippy and the test, and documents):
@@ -72,6 +82,12 @@ its own `tasks.md`:
   cargo 1.100.0's manifest warnings only. `cargo fmt --all --check` differs in
   `crates/tervin-core/src/ids.rs` and `work.rs`, untouched by 033: the installed rustfmt splits the
   `define_id!` arguments. The NUL sweep found only `ui/src/lib/markdown.test.ts`.
+  Counts on 2026-11-17 on `1310cc8d`, after code review round 1's three fixes: `cargo test --workspace
+  --no-fail-fast` 2,874 passed, 1 failed in 98 test binaries. The failure is the Muse test
+  `the_bridge_is_partial_until_muse_reports_resolved_by_user_after_tervins_decide`, untouched by this
+  round: it reads the bridge as Partial straight after launch, which an Allow arbiter can already
+  have raised. Alone, its binary passed 40 of 40 and the test 5 of 5. Vitest 5,501 passed in 386
+  files, none timed out; `pnpm lint`, `pnpm typecheck` and clippy with `-D warnings` exit 0.
 - [x] 029 US1, the fail-closed half: Tervin's Claude hook carries `"onFailure": "block"` when the
   binary being launched is 2.1.295 or later, observed live on 2.1.318. The 60 s hold is not landed.
 - [x] 027 US1: a new Codex Thread is held open over `codex app-server`, declining every approval until
